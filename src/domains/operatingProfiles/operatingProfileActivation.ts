@@ -97,6 +97,8 @@ const TRUE_WEAKER: Rule = { kind: "trueIsWeaker" };
 const FALSE_WEAKER: Rule = { kind: "falseIsWeaker" };
 const ADDED_WEAKER: Rule = { kind: "addedIsWeaker" };
 const REMOVED_WEAKER: Rule = { kind: "removedIsWeaker" };
+/** HL-05: a rule's or tool's notes (why, source, removeWhen, reviewBy) change no decision, so they weaken and tighten nothing. */
+const CONTROL_NOTES: readonly [RegExp, Rule] = [/\]\.(why|source|removeWhen|reviewBy)$/, { kind: "ignore" }];
 const order = (...weakestFirst: string[]): Rule => ({ kind: "order", weakestFirst });
 
 const ASSURANCE_RULES: Rules = [
@@ -118,6 +120,7 @@ const BUDGET_RULES: Rules = [
   [/^consequences\.onExceed$/, REMOVED_WEAKER]
 ];
 const TOOLS_RULES: Rules = [
+  CONTROL_NOTES,
   [/^denyByDefault$/, FALSE_WEAKER],
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
@@ -126,6 +129,7 @@ const TOOLS_RULES: Rules = [
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER]
 ];
 const ACTION_RULES: Rules = [
+  CONTROL_NOTES,
   [/^defaultMode$/, order("ALLOW", "DENY")],
   [/^riskTierDefaults\.\w+\.requireSandboxForExecute$/, FALSE_WEAKER],
   [/\]\.minEffectiveQuestionLevels\.[^.]+$/, FLOOR],

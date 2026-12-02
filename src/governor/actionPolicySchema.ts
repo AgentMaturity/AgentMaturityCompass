@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_CLASSES } from "./actionCatalog.js";
+import { controlNoteFields } from "./controlNote.js";
 import {
   policyEvidenceLogicSchema,
   validatePolicyEvidenceLogicForRule,
@@ -53,7 +54,9 @@ export const actionPolicyRuleSchema = z.object({
    * It never lifts a refused or tampered run, findings against the agent, an untrusted config, a freeze, a budget, an
    * execution ticket, a work order or `allowExecute: false`.
    */
-  executeOnApproval: z.boolean().optional()
+  executeOnApproval: z.boolean().optional(),
+  /** HL-05: why the rule exists, where it came from, when it can go and when to review it. Notes only; no decision reads them. */
+  ...controlNoteFields
 }).superRefine((rule, context) => {
   if (!rule.evidenceLogic) return;
   try {

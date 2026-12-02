@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toolDefinitionSchema } from "../src/toolhub/toolsSchema.js";
+import YAML from "yaml";
+import { defaultToolsConfig, toolDefinitionSchema, toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
 
 /**
  * The signed tools file's refinements (P1-02, P1-04, P2-02, HP-21): each refusal names what is wrong, so a file that
@@ -55,5 +56,22 @@ describe("ruleExamples", () => {
       expect(messages({ ...bash, ruleExamples: [{ rule: "rm\\s+-rf", match: [`rm -rf dir${index}`] }] })).toEqual([]);
     }
     expect(messages({ ...bash, ruleExamples: [{ rule: "rm\\s+-rf", not_match: ["rm -rf build"] }] })).toHaveLength(1);
+  });
+});
+
+describe("HL-05 control notes on a tool entry", () => {
+  const notes = { why: "Agents run tests here.", source: "AGENTS.md:14", removeWhen: "CI runs every check.", reviewBy: "2027-01-31" };
+
+  it("survive the parse and YAML rewrite that amc tools init uses, without a version bump", () => {
+    const config = defaultToolsConfig();
+    const tools = { tools: { ...config.tools, allowedTools: config.tools.allowedTools.map((tool, index) => index === 0 ? { ...tool, ...notes } : tool) } };
+    const rewritten = toolsConfigSchema.parse(YAML.parse(YAML.stringify(toolsConfigSchema.parse(tools))));
+    expect(rewritten.tools.version).toBe(config.tools.version);
+    expect(rewritten.tools.allowedTools[0]).toMatchObject(notes);
+    expect(rewritten.tools.allowedTools[1]).not.toHaveProperty("why");
+  });
+
+  it("leave the default tools config byte-for-byte as it was", () => {
+    expect(YAML.stringify(toolsConfigSchema.parse(defaultToolsConfig()))).toBe(YAML.stringify(defaultToolsConfig()));
   });
 });

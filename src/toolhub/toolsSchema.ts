@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
+import { controlNoteFields } from "../governor/controlNote.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
 
@@ -112,6 +113,9 @@ export const toolDefinitionSchema = z.object({
   maxBytes: z.number().int().positive().optional(),
   requireExecTicket: z.boolean().optional(),
   denyByDefault: z.boolean().optional(),
+  // HL-05: why the entry exists, where it came from, when it can go and when to review it. Notes only, so they need no
+  // version 2: a build that drops them loses no enforcement.
+  ...controlNoteFields,
   context: toolContextSchema.optional(),
   // HP-21: examples a person writes next to a rule, checked when the file is read. `rule` is one entry of
   // `allow.commands` or `deny.argvRegexDenylist`; `match` lists commands the rule must catch (a deny pattern refuses
