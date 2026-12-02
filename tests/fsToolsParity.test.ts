@@ -261,8 +261,9 @@ describe("diffs and evidence", () => {
     const before = h.bytes("f.txt");
     await h.run("fs.read", { path: "f.txt" });
     const outcome = await h.run("fs.edit", { path: "f.txt", find: "old", replace: "new" });
-    expect(outcome.output).toBe("edited f.txt (1 replacement)\n--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n keep\n-old line\n+new line");
     const after = h.bytes("f.txt");
+    const diffText = "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n keep\n-old line\n+new line";
+    expect(outcome.output).toBe(`edited f.txt (1 replacement)\n${diffText}\n[amc: earlier fs.read output of f.txt in this conversation is stale; the file is now sha256 ${sha256(after)}]`);
     const audit = h.audits().find(row => row.tool === "fs.edit")!;
     expect(audit.fileChanges).toEqual([{
       path: "f.txt",
@@ -271,7 +272,7 @@ describe("diffs and evidence", () => {
       bytesBefore: before.length,
       bytesAfter: after.length,
       replacements: 1,
-      diffSha256: sha256(outcome.output.slice(outcome.output.indexOf("\n") + 1)),
+      diffSha256: sha256(diffText),
       diffTruncated: false
     }]);
     expect(JSON.stringify(h.audits())).not.toContain("old line");
@@ -293,7 +294,7 @@ describe("diffs and evidence", () => {
     h.put("f.txt", "a\n");
     await h.run("fs.read", { path: "f.txt" });
     const outcome = await h.run("fs.write", { path: "f.txt", content: "b\n" });
-    expect(outcome.output).toBe("wrote f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-a\n+b");
+    expect(outcome.output).toBe(`wrote f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-a\n+b\n[amc: earlier fs.read output of f.txt in this conversation is stale; the file is now sha256 ${sha256("b\n")}]`);
     expect(h.audits().find(row => row.tool === "fs.write")!.fileChanges).toMatchObject([{ beforeSha256: sha256("a\n"), afterSha256: sha256("b\n") }]);
   });
 
@@ -302,7 +303,7 @@ describe("diffs and evidence", () => {
     h.put("f.bin", Buffer.from([0x00, 0x01]));
     await h.run("fs.read", { path: "f.bin" });
     const outcome = await h.run("fs.write", { path: "f.bin", content: "text\n" });
-    expect(outcome.output).toBe("wrote f.bin\nBinary files a/f.bin and b/f.bin differ");
+    expect(outcome.output).toBe(`wrote f.bin\nBinary files a/f.bin and b/f.bin differ\n[amc: earlier fs.read output of f.bin in this conversation is stale; the file is now sha256 ${sha256("text\n")}]`);
   });
 
   it("redacts secrets from the diff before it reaches the tool result or the evidence", async () => {
@@ -322,6 +323,25 @@ describe("diffs and evidence", () => {
     const { h, outcome } = await editAfterRead("a", { find: "zz", replace: "y" });
     expect(outcome.ok).toBe(false);
     expect(h.audits().find(row => row.tool === "fs.edit")).not.toHaveProperty("fileChanges");
+  });
+});
+
+describe("HL-19: an edit result marks earlier reads of the file stale", () => {
+  const stale = (name: string, content: string) => `\n[amc: earlier fs.read output of ${name} in this conversation is stale; the file is now sha256 ${sha256(content)}]`;
+
+  it("ends fs.edit and an overwriting fs.write with the stale-read line and the new digest", async () => {
+    const { h, outcome } = await editAfterRead("a\n", { find: "a", replace: "b" });
+    expect(outcome.output.endsWith(stale("f.txt", "b\n"))).toBe(true);
+    const wrote = await h.run("fs.write", { path: "f.txt", content: "c\n" });
+    expect(wrote.output.endsWith(stale("f.txt", "c\n"))).toBe(true);
+  });
+
+  it("adds no line to a created file or a SIMULATE edit", async () => {
+    const h = harness();
+    expect((await h.run("fs.write", { path: "new.txt", content: "x\n" })).output).toBe("created new.txt");
+    h.put("f.txt", "a\n");
+    await h.run("fs.read", { path: "f.txt" });
+    expect((await h.run("fs.edit", { path: "f.txt", find: "a", replace: "b" }, "SIMULATE")).output).not.toContain("is stale");
   });
 });
 

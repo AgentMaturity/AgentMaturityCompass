@@ -216,6 +216,8 @@ One to eight checks; `timeoutMs` is optional (two minutes when left out). If `.a
 
 **After an edit to a JSON file.** When `fs.write`, `fs.edit` or `apply_patch` leaves a `.json` file that does not parse as strict JSON, the tool result gets one extra line saying so. This is the only check of its kind: it needs nothing installed and runs no project code. Files that allow comments, like `tsconfig.json`, may ignore it. There is no other syntax check, linter or language server after edits.
 
+**After an overwrite or edit.** When `fs.write` replaces an existing file, or `fs.edit` or an in-place `apply_patch` update changes one, the tool result ends with a line saying that earlier `fs.read` output of that file in the conversation is stale, with the file's new sha256. A created file, a moved or deleted file and a SIMULATE run get no such line.
+
 ## Rewind files and conversation
 
 ```

@@ -6,7 +6,7 @@ import { defineTool } from "../toolRegistry.js";
 import type { FileChange, ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { MAX_PATCH_BYTES, parsePatch, type PatchSection } from "./applyPatchParse.js";
 import { applyHunks, locateBudget, type HunkPlan, type LocateBudget } from "./applyPatchPlan.js";
-import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
+import { commitPlanned, CommitStopped, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, type PlannedChange } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import type { FileCheckpoint } from "./fileCheckpoint.js";
 import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
@@ -241,7 +241,8 @@ export function applyPatchTool(deps: { readonly ledger: ReadBeforeEditLedger; re
       const landed = all;
       const bytes = landed.reduce((sum, entry) => sum + entry.bytesAfter, 0);
       const jsonNotes = operations.map(op => op.kind === "delete" ? "" : strictJsonNote((op.kind === "update" && op.moveTo !== null ? op.moveTo : op.target).path, op.after)).join("");
-      return { ok: true, output: render(`applied patch: ${operations.length} file(s)`, operations) + jsonNotes, bytes, effect: "applied", fileChanges: landed };
+      const staleNotes = operations.map(op => op.kind === "update" && op.moveTo === null ? staleReadNote(op.target.path, op.after) : "").join("");
+      return { ok: true, output: render(`applied patch: ${operations.length} file(s)`, operations) + staleNotes + jsonNotes, bytes, effect: "applied", fileChanges: landed };
     }
   });
 }
