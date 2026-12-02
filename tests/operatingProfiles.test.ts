@@ -403,6 +403,20 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     expect(await applyDryRun(workspace, emitted.path, true)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f‮]/);
   });
 
+  test("A4 keeps 64 dropped-notes entries and says how many there were; an uncut list carries no total", () => {
+    const noted = (count: number) => {
+      const workspace = initialized();
+      addTools(workspace, Array.from({ length: count }, (_, n) => ({ name: `noted-${n}`, actionClass: "READ_ONLY", why: "x" })));
+      return permissionsDryRun(dryRunInput(workspace));
+    };
+    const many = noted(70);
+    expect(many.notesDropped).toHaveLength(64);
+    expect(many.notesDroppedTotal).toBe(70);
+    const few = noted(3);
+    expect(few.notesDropped).toHaveLength(3);
+    expect(few).not.toHaveProperty("notesDroppedTotal");
+  });
+
   test("amc domain apply --activate-profile prints the dropped notes under their own heading and in --json, and nothing new without them", async () => {
     const workspace = initialized();
     const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });

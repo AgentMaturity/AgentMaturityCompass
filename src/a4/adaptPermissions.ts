@@ -44,6 +44,8 @@ export interface AdaptPermissionsFacts {
   readonly wideningsSha256: string | null;
   /** HL-05: the controls whose notes activation would drop (names and field names); present only when non-empty, outside the digest. */
   readonly notesDropped?: readonly string[];
+  /** How many controls' notes activation would drop; present only when `notesDropped` was cut to its first entries. */
+  readonly notesDroppedTotal?: number;
   readonly configs: ReadonlyArray<{ readonly config: string; readonly sha256: string | null }>;
   readonly error: string | null;
 }
@@ -75,7 +77,8 @@ export function permissionsDryRun(input: { workspace: string; agentId: string; s
     const { configs, widenings: found, notesDropped } = planActivationWidenings(input.workspace, profile, input.agentId);
     const widenings = found.slice(0, MAX_WIDENINGS).map((entry) => entry.slice(0, 300));
     return { station: input.station, profileSha256: sha256Hex(`${JSON.stringify(profile, null, 2)}\n`), riskTier: profile.riskTier, widenings,
-      wideningsSha256: sha256Hex(canonicalize(found)), ...(notesDropped.length === 0 ? {} : { notesDropped: notesDropped.slice(0, MAX_WIDENINGS) }), configs, error: null };
+      wideningsSha256: sha256Hex(canonicalize(found)), ...(notesDropped.length === 0 ? {} : { notesDropped: notesDropped.slice(0, MAX_WIDENINGS) }),
+      ...(notesDropped.length > MAX_WIDENINGS ? { notesDroppedTotal: notesDropped.length } : {}), configs, error: null };
   } catch (error) {
     return { station: input.station, ...none, error: profileCode(error) };
   }
