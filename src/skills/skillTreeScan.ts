@@ -1,5 +1,5 @@
 import { describeUntrustedFindings, scanUntrustedText } from "../shield/injection/untrustedTextScan.js";
-import { secretRegions } from "../shield/redaction/redactSecrets.js";
+import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions } from "../shield/redaction/redactSecrets.js";
 import { readSkillFiles } from "./skillTree.js";
 
 /**
@@ -29,9 +29,8 @@ export interface SkillTreeScan {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-/** Key-shaped secret types only: bearer_token, connection_string, password_in_url and amc_* hit placeholders in docs. */
-const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth", "anthropic_key", "openai_key",
-  "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
+/** The shared key-shaped list plus jwt: a token in a skill folder is worth a person's look, though the write guard allows it. */
+const SKILL_SECRET_TYPES: ReadonlySet<string> = new Set([...KEY_SHAPED_SECRET_TYPES, "jwt"]);
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
 // ponytail: reads text, not a shell parse, so a line continuation, a variable, `sh -c`, brace expansion, a `+ref` more
 // than 200 characters after `push`, more than four git global options or an all-digit ref name (`+1`) are not seen, and
@@ -56,17 +55,6 @@ const DESTRUCTIVE: readonly RegExp[] = [
 
 /** One file needs one finding to be flagged; the list is for the person reviewing it, so it is cut after this many. */
 export const SKILL_FILE_FINDINGS_SHOWN = 5;
-
-/** Line numbers from one pass over the text: the untrusted text may hold thousands of matches. */
-function lineFinder(text: string): (index: number) => number {
-  const starts = [0];
-  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
-  return index => {
-    let low = 0, high = starts.length - 1;
-    while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid]! <= index) low = mid; else high = mid - 1; }
-    return low + 1;
-  };
-}
 
 function riskFindings(text: string): string[] {
   const lineOf = lineFinder(text);

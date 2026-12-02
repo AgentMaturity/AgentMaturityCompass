@@ -8,7 +8,10 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { ToolRegistry, defineTool } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
-import { budgetGuard, runtimeFirewallGuard } from "../src/tools/guards/policyGuards.js";
+import { budgetGuard, runtimeFirewallGuard, writeContentGuard } from "../src/tools/guards/policyGuards.js";
+import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
+import type { VerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
 
 /**
  * AMC's policy engines deciding real tool calls.
@@ -177,5 +180,115 @@ describe("guards compose without either one weakening the other", () => {
       const budgetDenied = await both.execute(call("deploy"));
       expect(budgetDenied.denied?.guardLabel).toBe("budgets");
     });
+  });
+});
+
+/**
+ * HL-06: the write-content guard. Driven with execution objects and a snapshot, as the guard pass hands them over;
+ * the native pipeline (toolEvidenceRecording) and ToolHub (governedCallParity) cases live beside those planes' tests.
+ * Fake keys only, in documented shapes: AWS's published example key and a GitHub token of x's.
+ */
+describe("HL-06 the write-content guard", () => {
+  const AWS = "AKIAIOSFODNN7EXAMPLE";
+  const GITHUB = `ghp_${"x".repeat(36)}`;
+  const snapshot = (contentGuard: boolean, signatureValid = true): VerifiedToolsConfigSnapshot => ({
+    signatureValid, signatureExists: true, reason: signatureValid ? null : "tampered", digestSha256: "0".repeat(64),
+    config: toolsConfigSchema.parse({ tools: { version: 3, allowedTools: [], ...(contentGuard ? { contentGuard: { secrets: "refuse" } } : {}) } })
+  });
+  const on = writeContentGuard(() => snapshot(true));
+  const off = writeContentGuard(() => snapshot(false));
+  const exec = (name: string, args: Record<string, unknown>, mode: "EXECUTE" | "SIMULATE" = "EXECUTE", preApproval?: "EXECUTE" | "SIMULATE"): ToolExecution => ({
+    token: "t", callId: "c", rootCallId: "c", parentToken: null, name, agentId: AGENT, workspace: "/w", actionClass: "WRITE_LOW",
+    requestedMode: mode, effectiveMode: mode, arguments: args, ...(preApproval === undefined ? {} : { preApproval: { mode: preApproval } })
+  });
+  const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+  const keyed = `const region = "eu";\nconst x = 1;\nconst key = "${AWS}";\n`;
+  const ORDINARY = [
+    'const owner = "dev@example.com";',
+    'const host = "10.0.0.1";',
+    'const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U";',
+    'password = "changeme"',
+    'const shown = "[AMC_REDACTED:aws_key]";',
+    'const header = "Authorization: Bearer test-token-123456";',
+    'const db = "postgres://app:app@localhost/app";',
+    'const apiKey = "api_key=0123456789abcdef0123";'
+  ].join("\n");
+
+  it("refuses fs.write content holding a key, naming the type and line and never the key", () => {
+    const reason = on(exec("fs.write", { path: "a.ts", content: keyed }));
+    expect(reason).toBe("The new content holds what looks like a secret (aws_key, line 3 of the content). Nothing was written. Keep secrets out of files; read them from the environment.");
+    expect(off(exec("fs.write", { path: "a.ts", content: keyed }))).toBeUndefined();
+  });
+
+  it("names the first three findings and counts the rest", () => {
+    const content = [AWS, GITHUB, AWS, GITHUB, AWS].join("\n");
+    const reason = on(exec("fs.write", { path: "a.ts", content }))!;
+    expect(reason).toContain("(aws_key, line 1 of the content; github_token, line 2 of the content; aws_key, line 3 of the content; and 2 more)");
+    expect(reason).not.toContain(AWS);
+    expect(reason).not.toContain(GITHUB);
+  });
+
+  it("does not refuse ordinary code: an email, an IP, a JWT-shaped string, a plain password, a placeholder, bearer and connection strings", () => {
+    for (const [name, args] of [["fs.write", { path: "a.ts", content: ORDINARY }], ["fs.edit", { path: "a.ts", find: "x", replace: ORDINARY }],
+      ["apply_patch", { patch: patch("*** Add File: a.ts", ...ORDINARY.split("\n").map(line => `+${line}`)) }]] as const) {
+      expect(on(exec(name, args)), name).toBeUndefined();
+    }
+  });
+
+  it("fs.edit: a key in replace or in an edits[].replace is refused; a key only in find is not", () => {
+    expect(on(exec("fs.edit", { path: "a.ts", find: "x", replace: `a\n${AWS}` }))).toContain("(aws_key, line 2 of the replacement)");
+    expect(on(exec("fs.edit", { path: "a.ts", edits: [{ find: "a", replace: "b" }, { find: "c", replace: GITHUB }] })))
+      .toContain("(github_token, line 1 of edit 2)");
+    expect(on(exec("fs.edit", { path: "a.ts", find: AWS, replace: "process.env.AWS_KEY" }))).toBeUndefined();
+    expect(on(exec("fs.edit", { path: "a.ts", edits: [{ find: AWS, replace: "x" }] }))).toBeUndefined();
+    expect(off(exec("fs.edit", { path: "a.ts", find: "x", replace: AWS }))).toBeUndefined();
+  });
+
+  it("apply_patch: a key on an added line is refused; on a context or removed line it is not", () => {
+    expect(on(exec("apply_patch", { patch: patch("*** Add File: a.ts", "+one", `+${AWS}`) }))).toContain("(aws_key, line 2 of the added lines)");
+    expect(on(exec("apply_patch", { patch: patch("*** Update File: a.ts", "@@", " keep", `+${AWS}`) }))).toContain("(aws_key, line 1 of the added lines)");
+    expect(on(exec("apply_patch", { patch: patch("*** Update File: a.ts", "@@", ` ${AWS}`, "+const x = 1;") }))).toBeUndefined();
+    expect(on(exec("apply_patch", { patch: patch("*** Update File: a.ts", "@@", `-${AWS}`, "+process.env.KEY") }))).toBeUndefined();
+    expect(off(exec("apply_patch", { patch: patch("*** Add File: a.ts", `+${AWS}`) }))).toBeUndefined();
+    expect(on(exec("apply_patch", { patch: "not a patch" })), "the body refuses a patch that does not parse").toBeUndefined();
+  });
+
+  it("modes: refuses EXECUTE and the early look before a person is asked; a plain SIMULATE keeps its preview", () => {
+    const args = { path: "a.ts", content: AWS };
+    expect(on(exec("fs.write", args, "EXECUTE"))).toContain("aws_key");
+    expect(on(exec("fs.write", args, "SIMULATE", "EXECUTE"))).toContain("aws_key");
+    expect(on(exec("fs.write", args, "SIMULATE"))).toBeUndefined();
+    expect(on(exec("fs.write", args, "SIMULATE", "SIMULATE"))).toBeUndefined();
+  });
+
+  it("an unverified tools file: this guard says nothing (the allowlist guard refuses)", () => {
+    expect(writeContentGuard(() => snapshot(true, false))(exec("fs.write", { path: "a.ts", content: AWS }))).toBeUndefined();
+  });
+
+  it("a detector that throws: the guard refuses in plain words and does not throw", () => {
+    const broken = writeContentGuard(() => snapshot(true), () => { throw new Error("boom"); });
+    expect(broken(exec("fs.write", { path: "a.ts", content: "x" }))).toBe("The new content could not be checked for secrets, so nothing was written.");
+  });
+
+  it("other tools are not touched: bash with a key in the command, fs.read", () => {
+    expect(on(exec("bash", { command: `echo ${AWS} > key.txt` }))).toBeUndefined();
+    expect(on(exec("fs.read", { path: AWS }))).toBeUndefined();
+    expect(on(exec("fs.write", { path: "a.ts" })), "no content argument (hook control passes the path only)").toBeUndefined();
+  });
+
+  it("checks a 2,000,000-byte hostile patch in under a second", () => {
+    const head = "*** Begin Patch\n*** Add File: a.ts\n", tail = "\n*** End Patch";
+    const line = `+${"eyJaaaaaaaaaaa.".repeat(4)}sk-${"a".repeat(8)} //a:b AKIA xox- AIza ghp_ аpi_key=`;
+    const body: string[] = [];
+    const step = Buffer.byteLength(line) + 1;
+    let size = head.length + tail.length;
+    while (size + step < 2_000_000) { body.push(line); size += step; }
+    const text = head + body.join("\n") + tail;
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2_000_000);
+    const started = performance.now();
+    on(exec("apply_patch", { patch: text }));
+    const elapsed = performance.now() - started;
+    console.log(`HL-06 write-content guard on a ${Buffer.byteLength(text)}-byte hostile patch: ${elapsed.toFixed(0)} ms`);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });

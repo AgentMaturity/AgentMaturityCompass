@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
@@ -22,6 +22,7 @@ import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import type { ToolOutcome } from "../src/tools/toolTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -199,6 +200,29 @@ describe("a governed call leaves evidence", () => {
     );
     expect(JSON.stringify(projected), "neither meta nor payload carries the arguments")
       .not.toContain("SECRET-MARKER");
+  });
+});
+
+describe("HL-06: the write-content guard on the native pipeline", () => {
+  it("a write holding a key leaves no file and a denial naming write-content; with the guard off the same write lands", async () => {
+    const content = 'export const key = "AKIAIOSFODNN7EXAMPLE";\n';
+    const run = async (guard: boolean, file: string) => {
+      const workspace = readyWorkspace();
+      const defaults = defaultToolsConfig().tools;
+      initToolsConfig(workspace, { tools: { ...defaults, version: 3, ...(guard ? { contentGuard: { secrets: "refuse" as const } } : {}) } });
+      const toolset = agentToolset({ workspace, agentId: "default", sessionId: "toolset-test-session" });
+      open.push(toolset);
+      await toolset.seam.execute(call("fs.write", { path: `workspace/output/${file}`, content }));
+      return { workspace, landed: existsSync(join(workspace, "workspace", "output", file)) };
+    };
+    const refused = await run(true, "keyed.ts");
+    expect(refused.landed).toBe(false);
+    const denials = rows(refused.workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denials[0]?.meta["denialReason"])).toContain("aws_key, line 1 of the content");
+    expect(JSON.stringify(denials[0]?.meta)).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect((await run(false, "plain.ts")).landed, "the control: the same write with the guard off").toBe(true);
   });
 });
 

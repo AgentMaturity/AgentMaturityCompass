@@ -36,6 +36,25 @@ const globalise = (pattern: RegExp): RegExp => new RegExp(pattern.source, `${pat
 export interface Region { readonly type: string; readonly start: number; readonly end: number }
 
 /**
+ * Secret types shaped like a provider key (HL-30, HL-06): the ones a check on ordinary code or docs can refuse or flag.
+ * Left out: bearer_token, connection_string, password_in_url, generic_api_key, basic_auth, jwt, amc_*, secret_field and
+ * fold_overflow, which match fixtures, examples and placeholders in ordinary code.
+ */
+export const KEY_SHAPED_SECRET_TYPES: ReadonlySet<string> = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth",
+  "anthropic_key", "openai_key", "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key"]);
+
+/** Line numbers (from 1) for offsets into `text`, from one pass over it: untrusted text may hold thousands of matches. */
+export function lineFinder(text: string): (index: number) => number {
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
+  return index => {
+    let low = 0, high = starts.length - 1;
+    while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid]! <= index) low = mid; else high = mid - 1; }
+    return low + 1;
+  };
+}
+
+/**
  * What the table alone does not read, as regions of the original text: the value of a secret-named XML element or HTML
  * input and a free-text Basic token that decodes to a user:password pair (the protected-data walk's rules,
  * src/dataflow/detectors.ts), and a table match in the text read as the
