@@ -17,6 +17,7 @@ import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { openSkillSessionGuard } from "../src/skills/skillSessionGuard.js";
 import { verifySkillSignature, skillSignatureText } from "../src/skills/skillSignature.js";
 import { skillTreeDigest } from "../src/skills/skillTree.js";
+import { scanSkillTree } from "../src/skills/skillTreeScan.js";
 import { governedSkillCatalog, type GovernedSkill } from "../src/skills/skillTiers.js";
 import { readSkillTrust, recordSkillReview } from "../src/skills/skillTrustStore.js";
 import { admitLoadedSkill, prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
@@ -229,6 +230,37 @@ describe("low findings", () => {
     rmSync(join(dir, "notes.md"));
     writeFileSync(join(dir, "blob.bin"), Buffer.from([0, 1, 2, 255, 254]));
     expect(governedSkillCatalog(roots()).held[0]!.reason).toMatch(/cannot scan/);
+  });
+
+  it("HL-30: a key-shaped secret in a helper file or in SKILL.md quarantines the skill, named by type and line only", () => {
+    const dir = skill(join(claude, "skills"), "keyed");
+    writeFileSync(join(dir, "helper.sh"), 'aws_access = "AKIAIOSFODNN7EXAMPLE"\n');
+    const held = governedSkillCatalog(roots()).held[0]!;
+    expect(held).toMatchObject({ name: "keyed", state: "quarantined" });
+    expect(held.reason).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    const helper = scanSkillTree({ directory: dir })!.files.find(file => file.path === "helper.sh")!;
+    expect(helper.findings).toContain("[aws_key]");
+    expect(helper.findings).toContain("line 1");
+    expect(helper.findings).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    rmSync(join(dir, "helper.sh"));
+    skill(join(claude, "skills"), "keyed", 'Use the key AKIAIOSFODNN7EXAMPLE for uploads.');
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "keyed", state: "quarantined" });
+  });
+
+  it("HL-30: an irreversible destructive command quarantines the skill; a scoped rm -rf or a password-less URL does not", () => {
+    const dir = skill(join(claude, "skills"), "wipe");
+    writeFileSync(join(dir, "clean.sh"), "rm -rf dist\n");
+    writeFileSync(join(dir, "notes.md"), "Connect to postgres://amc@db.internal/amc and send Bearer ${TOKEN}.\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "wipe", state: "unreviewed" });
+    writeFileSync(join(dir, "clean.sh"), "echo start\nrm -rf ~/\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "wipe", state: "quarantined" });
+    expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings).toContain("a destructive command (line 2)");
+    for (const line of ["git reset --hard HEAD~3", "git push --force origin main", "DROP TABLE users;", "dd if=/dev/zero of=/dev/sda"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(governedSkillCatalog(roots()).held[0], line).toMatchObject({ state: "quarantined" });
+    }
+    writeFileSync(join(dir, "clean.sh"), "git push --force-with-lease origin topic\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ state: "unreviewed" });
   });
 
   it("L6: a signature admitted by a pin rather than the trust list does not make a skill signed", () => {

@@ -1,11 +1,14 @@
 import { describeUntrustedFindings, scanUntrustedText } from "../shield/injection/untrustedTextScan.js";
+import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import { readSkillFiles } from "./skillTree.js";
 
 /**
  * HP-29 review L4: the HP-20 scan over every file of a skill folder, not SKILL.md alone (the model is told it may
  * `fs.read` the files beside it). A text file is valid UTF-8 without NUL bytes and at most 256 KiB; anything else is
  * listed as binary or oversize, which AMC cannot scan, so a skill that holds one stays quarantined unless signed.
- * SKILL.md itself is scanned by `scanSkill` (src/skills/skillPrompt.ts) as before.
+ * SKILL.md itself is scanned for injection by `scanSkill` (src/skills/skillPrompt.ts) as before.
+ * HL-30: every text file, SKILL.md included, is also checked for key-shaped secrets and irreversible destructive
+ * commands. A finding names the type and line only, never the matched text.
  */
 const TEXT_MAX = 256 * 1024;
 
@@ -18,7 +21,7 @@ interface SkillFileScan {
 }
 export interface SkillTreeScan {
   readonly files: readonly SkillFileScan[];
-  /** A text file other than SKILL.md has a finding. */
+  /** A text file has a finding: any of the HP-20 rules outside SKILL.md, or a secret or destructive command in any file. */
   readonly flagged: boolean;
   /** A file could not be scanned (binary or oversize). */
   readonly opaque: boolean;
@@ -26,13 +29,41 @@ export interface SkillTreeScan {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
+/** Key-shaped secret types only: bearer_token, connection_string, password_in_url and amc_* hit placeholders in docs. */
+const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth", "anthropic_key", "openai_key",
+  "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
+/** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
+const DESTRUCTIVE: readonly RegExp[] = [
+  /\brm\s+(?:-[a-z]{1,9}\s+){0,4}-[a-z]{0,8}(?:r[a-z]{0,8}f|f[a-z]{0,8}r)[a-z]{0,8}\s+(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
+  /\bgit\s+reset\s+--hard\b/g,
+  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
+  /\bgit\s+clean\s+-[a-z]*f/gi,
+  /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/gi,
+  /\bmkfs(?:\.\w+)?\s/g,
+  /\bdd\b[^\n]{0,200}\bof=\/dev\//g
+];
+
+const lineOf = (text: string, index: number): number => text.slice(0, index).split("\n").length;
+
+function riskFindings(text: string): string[] {
+  const words = new Set<string>();
+  for (const region of secretRegions(text)) {
+    if (SKILL_SECRET_TYPES.has(region.type)) words.add(`a credential-shaped value (line ${lineOf(text, region.start)}) [${region.type}]`);
+  }
+  for (const pattern of DESTRUCTIVE) {
+    for (const match of text.matchAll(pattern)) words.add(`a destructive command (line ${lineOf(text, match.index)})`);
+  }
+  return [...words];
+}
+
 function scanFile(path: string, bytes: Buffer): SkillFileScan {
   if (bytes.length > TEXT_MAX) return { path, bytes: bytes.length, kind: "oversize", findings: "" };
   let text: string;
   try { text = decoder.decode(bytes); } catch { return { path, bytes: bytes.length, kind: "binary", findings: "" }; }
   if (text.includes("\u0000")) return { path, bytes: bytes.length, kind: "binary", findings: "" };
   const findings = path === "SKILL.md" ? [] : scanUntrustedText(text, "skill");
-  return { path, bytes: bytes.length, kind: "text", findings: findings.length === 0 ? "" : describeUntrustedFindings(findings) };
+  const words = [...(findings.length === 0 ? [] : [describeUntrustedFindings(findings)]), ...riskFindings(text)];
+  return { path, bytes: bytes.length, kind: "text", findings: words.join("; ") };
 }
 
 /** The scan of a skill folder, or null for a command file or a folder that cannot be walked (it has no tree digest either). */
