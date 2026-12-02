@@ -44,7 +44,10 @@ async function runCase(c: Case): Promise<Verdict> {
     // The loop's step (HP-14): coercion before anything else reads the call.
     const coerced = coerceToolArguments(registry.visible("a").get(name), args);
     const outcome = await run(name, coerced?.arguments ?? args);
-    const clean = (text: string) => text.split(realpathSync(ws)).join("/private<ws>").split(ws).join("<ws>").split(root).join("<base>");
+    // HL-19 added a stale-read line to every applied edit after the base build froze these verdicts; it is stripped here
+    // rather than rewriting the frozen fixture, and fsToolsParity/applyPatchTool assert the line itself.
+    const clean = (text: string) => text.replace(/\n\[amc: earlier fs\.read output of .* in this conversation is stale; the file is now sha256 [0-9a-f]{64}\]/g, "")
+      .split(realpathSync(ws)).join("/private<ws>").split(ws).join("<ws>").split(root).join("<base>");
     return { ok: outcome.ok, output: clean(outcome.output), after: readFileSync(join(ws, "f.txt")).toString("base64"), coercions: [...(coerced?.coercions ?? [])] };
   } finally {
     rmSync(root, { recursive: true, force: true });
