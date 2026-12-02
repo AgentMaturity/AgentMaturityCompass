@@ -16,6 +16,7 @@ import {
 } from "../src/guide/guideGenerator.js";
 import type { QuestionScore } from "../src/types.js";
 import { questionBank } from "../src/diagnostic/questionBank.js";
+import { scanUntrustedText } from "../src/shield/injection/untrustedTextScan.js";
 
 function makeScore(questionId: string, level: number): QuestionScore {
   return {
@@ -209,7 +210,12 @@ describe("guideGenerator", () => {
     const md = guideToGuardrails(guide, "crewai");
 
     expect(md).toContain("# AMC Trust Guardrails");
-    expect(md).toContain("Non-Negotiable Rules");
+    expect(md).toContain("## Rules (advisory)");
+    expect(md).not.toContain("not suggestions");
+    expect(md).not.toContain("Non-Negotiable");
+    expect(md).toContain("nothing in AMC blocks a breach");
+    // AMC's own comment must never read as a hidden instruction to AMC's own scan.
+    expect(scanUntrustedText(md, "context-file")).toEqual([]);
     expect(md).toContain("CrewAI");
     expect(md).toContain("Evidence Requirements");
     expect(md).toContain("Verification");

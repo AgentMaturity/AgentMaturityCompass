@@ -55,7 +55,7 @@ describe("one-click fix engine", () => {
       expect(content).toContain("# My agent");
       expect(content).toContain("<!-- AMC-GUARDRAILS-START -->");
       expect(content).toContain("<!-- AMC-GUARDRAILS-END -->");
-      expect(content).toContain("Non-Negotiable Rules");
+      expect(content).toContain("## Rules (advisory)");
 
       expect(result.receiptPath).toBe(join(".amc", "fix", `receipt-${FIXED_NOW}.json`));
       const receipt = JSON.parse(readFileSync(join(workspace, result.receiptPath!), "utf8"));
