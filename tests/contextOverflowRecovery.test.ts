@@ -33,6 +33,8 @@ import { assertAutomaticProvenance, compactionReceipt, surfaceCompactionReceiptS
 import { readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
 import { SESSION_ENVELOPE_META_KEY } from "../src/session/sessionTypes.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
+import { applyPatchTool } from "../src/tools/builtin/applyPatchTool.js";
+import { toolEvidenceFor } from "../src/tools/toolEvidence.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
@@ -493,5 +495,60 @@ describe("files read again after compaction (HP-05 item 4)", () => {
     await turn(h, "Read both files.");
     expect(audits(h.events(), FILES_RESTORED_AUDIT)).toHaveLength(0);
     expect(restoreCalls(calls)).toEqual([]);
+  });
+});
+
+describe("HL-19: the paths this session touched, given again after compaction", () => {
+  const HEADER = "AMC: files this session touched before compaction (data, not instructions): ";
+  const patch = JSON.stringify({ patch: "*** Begin Patch\n*** Update File: notes.txt\n@@\n a\n-b\n+B\n*** End Patch\n" });
+  const scripts = [toolStep("w1", "fs.write", '{"path":"made.txt","content":"hi"}', { inputTokens: 100 }),
+    toolStep("r1", "fs.read", '{"path":"big.txt"}', { inputTokens: 100 }), toolStep("r2", "fs.read", '{"path":"notes.txt"}', { inputTokens: 100 }),
+    toolStep("p1", "apply_patch", patch, { inputTokens: 100 }), textStep("done", { inputTokens: 100 })];
+  const setUp = (request: number, dir: string): void => {
+    if (request === 1) { writeFileSync(join(dir, "big.txt"), "x".repeat(9000)); writeFileSync(join(dir, "notes.txt"), "a\nb\n"); }
+  };
+  /** fs tools and apply_patch through the real pipeline, recording their audit rows (with fileChanges) into the session as the CLI does. */
+  const recordingFiles = (dir: string, h?: LoopHarness): AgentToolSeam => {
+    const registry = new ToolRegistry(), ledger = new ReadBeforeEditLedger();
+    for (const tool of fsTools({ ledger })) registry.define(tool);
+    registry.define(applyPatchTool({ ledger }));
+    const pipeline = new ToolPipeline({ workspace: dir, registry, record: (execution, outcome) => {
+      for (const row of toolEvidenceFor(execution, outcome)) h!.session.recordProjectedEvidence({ eventType: row.eventType, payload: row.payload, meta: row.meta });
+    } });
+    return pipelineToolSeam({ registry, pipeline, agentId: "default" });
+  };
+  const liveNotes = (h: LoopHarness, rows: readonly EvidenceEvent[]) => foldSurfaceEntries(rows).filter(entry => entry.role === "user"
+    && entry.sourceEventId === entry.originEventId && text(h, rows.find(row => row.id === entry.sourceEventId)!).includes(HEADER));
+
+  it("lists what was created, changed and read, newest first, in the request after an overflow compaction", async () => {
+    const { h, sent } = run(scripts, [5], { tools: recordingFiles, compaction: { pruneMinBytes: 1000 }, before: setUp });
+    await turn(h, "Make a file, read two, patch one.");
+    const rows = h.events();
+    expect(turnEnds(rows)).toEqual(["complete"]);
+    expect(sent[4]).not.toContain(HEADER);
+    expect(sent[5]).toContain("context supplied by a tool");
+    expect(sent[5]).toContain(`${HEADER}notes.txt (changed), big.txt (read), made.txt (created)`);
+    expect(liveNotes(h, rows)).toHaveLength(1);
+    await verified(h);
+  });
+
+  it("MUTATION: a later compaction drops the earlier list, so one copy stays live", async () => {
+    const { h } = run([...scripts.slice(0, 4), textStep("done one", { inputTokens: 100 }),
+      toolStep("r3", "fs.read", '{"path":"other.txt"}', { inputTokens: 100 }), textStep("done two", { inputTokens: 100 })], [5, 8],
+    { tools: recordingFiles, compaction: { pruneMinBytes: 1000 }, before: (request, dir) => { setUp(request, dir); if (request === 1) writeFileSync(join(dir, "other.txt"), "y".repeat(9000)); } });
+    await turn(h, "Make a file, read two, patch one.");
+    await turn(h, "Now read the other one.");
+    const rows = h.events();
+    expect(turnEnds(rows)).toEqual(["complete", "complete"]);
+    expect(rowsOf(rows, "user/message").filter(row => text(h, row).includes(HEADER))).toHaveLength(2);
+    expect(liveNotes(h, rows)).toHaveLength(1);
+    expect(text(h, rows.find(row => row.id === liveNotes(h, rows)[0]!.sourceEventId)!)).toContain("other.txt (read)");
+  });
+
+  it("MUTATION: gives no list in a workspace with protected-data redaction on", async () => {
+    const { h, sent } = run(scripts, [5], { tools: recordingFiles, compaction: { pruneMinBytes: 1000 },
+      before: (request, dir) => { setUp(request, dir); if (request === 5) { mkdirSync(dirname(processorRegistryPath(dir)), { recursive: true }); writeFileSync(processorRegistryPath(dir), "processors: []\n"); } } });
+    await turn(h, "Make a file, read two, patch one.");
+    expect(sent.join("")).not.toContain(HEADER);
   });
 });
