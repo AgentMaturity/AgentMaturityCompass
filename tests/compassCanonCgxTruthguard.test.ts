@@ -349,6 +349,46 @@ describe("compass canon + cgx + truthguard", () => {
     expect(disallowed.result.violations.some((row) => row.kind === "DISALLOWED_MODEL")).toBe(true);
   });
 
+  test("truthguard accepts the evh:<hash> reference form the prompt pack writes, and nothing looser", () => {
+    const workspace = newWorkspace();
+    const ledger = openLedger(workspace);
+    let eventId = "";
+    let eventHash = "";
+    try {
+      ledger.startSession({ sessionId: "tg-refs", runtime: "any", binaryPath: "test", binarySha256: "test" });
+      eventId = ledger.appendEvidence({
+        sessionId: "tg-refs",
+        runtime: "any",
+        eventType: "audit",
+        payload: JSON.stringify({ ok: true }),
+        payloadExt: "json",
+        inline: true,
+        meta: { trustTier: "OBSERVED", auditType: "TEST_EVIDENCE" }
+      });
+      ledger.sealSession("tg-refs");
+      eventHash = ledger.getAllEvents().find((row) => row.id === eventId)?.event_hash ?? "";
+    } finally {
+      ledger.close();
+    }
+    expect(eventHash).not.toBe("");
+    const check = (ref: string) => validateTruthguardForWorkspace({
+      workspace,
+      output: { v: 1, answer: "Done.", claims: [{ text: "I executed diagnostics.", evidenceRefs: [ref] }], unknowns: [], nextActions: [] }
+    }).result;
+
+    // The prompt pack lists task evidence as evh:<event_hash> (promptCompiler evidenceToVerify).
+    const prefixed = check(`evh:${eventHash}`);
+    expect(prefixed.missingEvidenceRefs).toEqual([]);
+    expect(prefixed.status).toBe("PASS");
+    expect(check(eventHash).status).toBe("PASS");
+    expect(check(eventId).status).toBe("PASS");
+    for (const ref of ["evh:deadbeef", `evh:${eventHash}x`, `run:${eventId}`, `evh:evh:${eventHash}`]) {
+      const result = check(ref);
+      expect(result.status).toBe("FAIL");
+      expect(result.missingEvidenceRefs).toEqual([ref]);
+    }
+  });
+
   test("console pages serve without CDN or secret patterns", async () => {
     const workspace = newWorkspace();
     const port = await pickPort();

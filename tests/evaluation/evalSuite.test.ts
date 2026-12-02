@@ -248,6 +248,16 @@ describe("end to end through the CLI with the stub provider", () => {
     const grader = first.graders[0]!;
     if (confined) { expect(grader.status, grader.detail).toBe("pass"); expect(grader.confined).toBe(true); expect(repo.score.passes).toBe(2); }
     else { expect(grader.status).toBe("error"); expect(grader.detail).toContain("unconfined grader refused"); expect(repo.score.errors).toBe(2); }
+    // The printed run shows each task's 95% interval over graded attempts, and planned against ran and graded.
+    const exactLine = logs.find((line) => line.includes("echo-exact") && line.includes("pass@1")) ?? "";
+    expect(exactLine).toContain("2/2 graded pass");
+    expect(exactLine).toContain("95% CI 34.2–100.0%");
+    expect(logs.some((line) => line.includes(`planned 6 attempt(s) (3 task(s) × 2); ran 6; graded ${confined ? 6 : 4}`)), logs.join("\n")).toBe(true);
+    if (!confined) {
+      const fileLine = logs.find((line) => line.includes("answer-file") && line.includes(" pass")) ?? "";
+      expect(fileLine).toContain("0/0 graded pass, 2 error(s) not graded");
+      expect(fileLine).toContain("95% CI n/a");
+    }
     // Evidence: every attempt is a sealed signed session with the eval stamp, plus one EVAL_SUITE_RUN audit row with the digest.
     const rows = allEvents(ws);
     const audit = rows.filter((row) => row.event_type === "audit" && (JSON.parse(row.meta_json) as { auditType?: string }).auditType === "EVAL_SUITE_RUN");

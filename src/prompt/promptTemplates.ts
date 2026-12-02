@@ -1,5 +1,6 @@
 import type { PromptPack, PromptPackProvider } from "./promptPackSchema.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
+import { EVIDENCE_REF_FORM_HINT } from "../truthguard/truthguardRules.js";
 
 function toTitle(input: string): string {
   return input
@@ -88,6 +89,7 @@ export function renderNorthstarSystemPrompt(params: {
   lines.push(`- schemaId: ${pack.northstar.outputContract.schemaId}`);
   lines.push("- Return UNKNOWN when evidence is missing.");
   lines.push("- Strong claims must include evidenceRefs.");
+  lines.push(`- ${EVIDENCE_REF_FORM_HINT}`);
   lines.push("");
   lines.push("Continuous recurrence self-check:");
   lines.push(`- Cadence: every ${pack.northstar.recurrence.cadenceHours}h`);

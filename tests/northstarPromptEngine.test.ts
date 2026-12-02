@@ -153,6 +153,9 @@ describe("northstar prompt engine", () => {
     expect(one.providerFiles.openai.systemMessage).toBe(two.providerFiles.openai.systemMessage);
     expect(one.providerFiles.anthropic.system).toBe(two.providerFiles.anthropic.system);
     expect(one.providerFiles.gemini.systemInstruction).toBe(two.providerFiles.gemini.systemInstruction);
+    // The model is told which evidence reference form truthguard resolves.
+    expect(one.providerFiles.openai.systemMessage).toContain("Cite evidenceRefs as a ledger event id or event hash");
+    expect(one.providerFiles.anthropic.system).toContain("Cite evidenceRefs as a ledger event id or event hash");
     expect(one.lint.status).toBe("PASS");
     expect(two.lint.status).toBe("PASS");
 

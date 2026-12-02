@@ -12,6 +12,7 @@
  *   <path>.down               every connect and query fails like a lost primary
  *   <path>.drop-after-commit  the next COMMIT lands, then the reply is lost
  *   <path>.hang               queries never answer
+ *   <path>.read-only          every query is refused like a demoted primary (SQLSTATE 25006)
  */
 const Database = require("better-sqlite3");
 const { EventEmitter } = require("node:events");
@@ -49,6 +50,9 @@ class Client extends EventEmitter {
   async query(text, params = []) {
     if (existsSync(`${this.file}.hang`)) await new Promise(() => {});
     this.checkUp();
+    if (existsSync(`${this.file}.read-only`)) {
+      throw Object.assign(new Error("cannot execute statement in a read-only transaction"), { code: "25006" });
+    }
     const bound = [];
     let sql = text.replace(/\s+FOR UPDATE\b/gi, "").replace(/\$(\d+)/g, (_, n) => {
       bound.push(params[Number(n) - 1]);
