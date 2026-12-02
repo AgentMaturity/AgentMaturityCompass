@@ -51,7 +51,13 @@ import { readUtf8 } from "../../utils/fs.js";
 export const POSTGRES_URL_FILE_ENV = "AMC_POSTGRES_URL_FILE";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-/** Longest single wait slice, so a worker death flagged on cell 1 is noticed promptly. */
+/**
+ * Longest single wait slice, so a worker death flagged on cell 1 is noticed promptly.
+ * It bounds one race: the worker sets cell 1 and notifies after the caller read
+ * cell 1 as 0 and before the caller enters `Atomics.wait` on cell 0. That notify
+ * is lost and cell 0 still holds the old count, so an unsliced wait would sleep
+ * to the full timeout. No test pins it; the window is too narrow to hit on demand.
+ */
 const DEATH_POLL_MS = 50;
 
 class PostgresDriverMissingError extends Error {
