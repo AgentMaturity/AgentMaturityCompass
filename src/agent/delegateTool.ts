@@ -245,9 +245,10 @@ export function delegateTool(capability: SubagentCapability, open?: OpenDelegate
 }
 
 /**
- * HL-25: a delegate's reply (in-process or `--delegate-provider`) as the parent model sees it: inside AMC's fence with a
- * fresh random id per call (the default id hashes the text, which the child controls), AMC markers in it rewritten, and
- * lines that read like instructions to a model named by category outside the fence, as ACP delegate replies are.
+ * HL-25: a delegate's reply (in-process or `--delegate-provider`; from `delegate`, `delegate_continue` and `workflow`) as
+ * the parent model sees it: inside AMC's fence with a fresh random id per call (the default id hashes the text, which the
+ * child controls), AMC markers in it rewritten, and lines that read like instructions to a model named by category
+ * outside the fence: fenced and scanned as ACP delegate replies are. Unlike ACP replies, it is not redacted for secrets.
  */
 export function presentDelegateReply(runAs: string, text: string): string {
   // The scanner's kinds name AMC's own sources; MCP text is the closest kind for another program's words.
