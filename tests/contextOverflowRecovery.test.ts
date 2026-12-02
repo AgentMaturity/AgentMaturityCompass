@@ -549,6 +549,10 @@ describe("HL-19: the paths this session touched, given again after compaction", 
     const { h, sent } = run(scripts, [5], { tools: recordingFiles, compaction: { pruneMinBytes: 1000 },
       before: (request, dir) => { setUp(request, dir); if (request === 5) { mkdirSync(dirname(processorRegistryPath(dir)), { recursive: true }); writeFileSync(processorRegistryPath(dir), "processors: []\n"); } } });
     await turn(h, "Make a file, read two, patch one.");
+    // The turn can end before another request goes out, so the session's own rows are what show the line was never given.
+    const rows = h.events();
+    expect(rowsOf(rows, "loop/compact").length).toBeGreaterThanOrEqual(1);
+    expect(rows.filter(row => { const read = readEventPayload(h.dir, row); return read.status === "ok" && read.bytes.toString("utf8").includes(HEADER); }).map(row => row.event_type)).toEqual([]);
     expect(sent.join("")).not.toContain(HEADER);
   });
 });
