@@ -36,6 +36,12 @@ Write-back protection: a model that copies redacted text back into a file would
 write the placeholder over the real value. `fs.write` and `fs.edit` refuse content
 (or a replacement) that contains `[AMC_REDACTED:`, and the refusal names why.
 
+Redaction of a write is display only: the diff the model sees hides secrets, and
+the file gets the bytes the agent asked for. To refuse a write whose new content
+holds a key-shaped secret, switch on the content guard (`contentGuard` in the
+signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
+and names the secret type and line, never the value.
+
 ## Limits
 
 - Pattern-based. A secret that no pattern recognises (a random password, an

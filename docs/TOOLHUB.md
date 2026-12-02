@@ -123,6 +123,29 @@ On macOS and Linux, `fs.read` opens each folder below the workspace from the fol
 
 On all platforms, `fs.read` reads up to `maxBytes` from the verified file descriptor. It accepts regular files with multiple hard links, including dependency files linked from a pnpm store. A hard link at an allowed workspace path is readable as a workspace file even when another name for the same file is outside the workspace. In `SIMULATE` mode, both tools return a description of the call.
 
+### Refusing secrets in written content
+
+Redaction hides secrets in the diff a write tool shows; on its own it does not stop the write. To refuse a write whose new content holds a key-shaped secret, add this block under `tools` in `.amc/tools.yaml` and sign the file again with `amc tools sign`:
+
+```yaml
+tools:
+  version: 3
+  contentGuard:
+    secrets: refuse
+```
+
+A file with `contentGuard` must say `version: 3`. AMC builds from before this block would drop it and run without the guard, so they refuse a version 3 file instead. `secrets: refuse` is the only setting. A fresh workspace's default file does not have the block, so the guard is off until a person adds it.
+
+With the block in place, the `write-content` guard checks three tools by name: `fs.write` (its `content`), `fs.edit` (its replacement text, `replace` or each `edits[].replace`) and `apply_patch` (the lines a patch adds). A refused write is not written. The refusal names the secret type and its line within the new content, never the matched text. It runs on a real write and in the check before a person is asked, so nobody is asked to approve a write that will be refused. A plain simulated call is not refused, because it writes nothing. The guard runs on native runs and on ToolHub's own `fs.write`.
+
+What it does not check:
+
+- Key-shaped types only: provider keys such as AWS, GitHub, Anthropic, OpenAI, Stripe, Google, xAI and Slack, Slack webhooks and private key blocks. Bearer tokens, connection strings, generic `api_key=` values and JWTs are not refused, because they match fixtures and placeholders in ordinary code. Personal data is not checked.
+- For `fs.edit` it sees the replacement text, not the resulting file, so a secret put together across the edge of an edit is not seen. A secret split across two writes is not seen either.
+- Writes through the shell (`bash`), through `run_code`, and from hook-governed tools are not checked. Claude Code's Write and Edit reach AMC's hook control with the path only, so the guard sees no content there.
+
+For key shapes of your own, or other checks on written content, see the hook examples named in `docs/NATIVE_HOOKS.md`.
+
 ## Agent Tokens and Scopes
 
 Use agent-scoped tokens for ToolHub API access:
@@ -266,7 +289,7 @@ Package launchers, including `npx`, `bunx`, `uvx`, `npm exec`, `pnpm dlx`, `yarn
 
 Each wrapper and each child command needs its own matching entry. When `xargs` can add interpreter arguments or `find` supplies an interpreter argument or an argument a wrapper consumes before starting its child, AMC cannot establish the final arguments. A signed command list refuses those calls even with approval. The existing deny rules continue to apply to known commands in the same line.
 
-Any rule in `allow.commands`, `allow.exactCommands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read. A file that uses `allow.commands`, `allow.exactCommands` or `ruleExamples` must say `version: 2`: AMC builds from before these rules accept only version 1, so they refuse such a file instead of silently dropping the rules. A version 1 file without these keys reads as before.
+Any rule in `allow.commands`, `allow.exactCommands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read. A file that uses `allow.commands`, `allow.exactCommands` or `ruleExamples` must say `version: 2` (or `version: 3`, which a file with `contentGuard` needs): AMC builds from before these rules accept only version 1, so they refuse such a file instead of silently dropping the rules. A version 1 file without these keys reads as before.
 
 If an existing example says that a prefix covers inline code, or that a deny rule misses an equivalent set of destructive options, signing and loading the policy will report the disagreement. Update the example to describe the intended rule and sign the file again.
 

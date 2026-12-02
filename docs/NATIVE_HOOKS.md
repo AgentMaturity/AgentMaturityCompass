@@ -124,6 +124,17 @@ Command hooks are composed inside `agentToolset`, so the CLI root, an in-process
 
 Evidence: every hook run leaves one signed `audit` row (`auditType: NATIVE_COMMAND_HOOK_RUN`) in the session: the event, the handler (`<event> #<n>`) and the digest of its command line, the decision (`deny`, `abstain`, `ask`, or `not-run` with the reason the file did not run), the ignored answers, the exit code, how it ended and how long it took. No argument values, prompt text or hook output are stored there. `amc session show <id>` lists them in words, and `--json` returns them as `hookRuns`. A `UserPromptSubmit` run on `amc agent-loop run` happens before the session exists, so it leaves no row; on shared sessions it does. A `PreToolUse` denial is also the pipeline's guard denial (`guardLabel: native-extensions`, reason prefixed `hooks.json sha256 <digest> PreToolUse #<n>`), recorded exactly as every other guard denial. Handler failures during a turn are the same `metric` rows with `nativeExtensionHook` metadata that executable-extension hooks produce, with `extensionId: "hooks.json"` and the file digest as `manifestDigest` (`null`, never a placeholder, when the file could not be read).
 
+## Examples
+
+The AMC repository has working examples you can copy. They are in the repository, not in the npm package.
+
+- `examples/native-hooks/secret-scan`: a `PreToolUse` hook that refuses a write holding a value in your own key shapes, such as a company key prefix, on top of the built-in write-content guard.
+- `examples/native-hooks/no-eval`: a `PreToolUse` hook that refuses a write adding `eval(`, `new Function(` or an assignment to `document.cookie`.
+- `examples/native-hooks/module-boundaries`: a `PreToolUse` hook that refuses a write to a file under one folder that adds an import from another, from a small table of forbidden pairs.
+- `examples/native-hooks/after-edits`: a `tools.yaml` after-edit check that scans the changed files for the same three things and reports file and line. It runs after the turn's edits, so it reports and does not prevent.
+
+Each hook example has its script, a `hooks.json` fragment, a cases file for `amc native-extension hooks test --cases`, and a README with the install steps and its limits. A hook sees the call's arguments (at most 32 KiB unless `acceptTruncatedInput` is set), not the resulting file, and it does not see writes made through the shell.
+
 ## Limits and intentional differences
 
 - No `allow`, `updatedInput`, `additionalContext` or HTTP hooks: D55. `ask` only on `PermissionRequest`.
