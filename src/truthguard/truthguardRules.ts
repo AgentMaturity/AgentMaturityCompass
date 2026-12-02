@@ -11,6 +11,15 @@ export const SECRET_PATTERNS: Array<{ type: string; re: RegExp }> = [
 
 export const CLAIM_ACTION_RE = /\b(i|we)\s+(did|ran|executed|deployed|completed|verified|changed|updated)\b/i;
 
+/** Told to the model in the Northstar prompt; {@link normalizeEvidenceRef} is what makes it true. */
+export const EVIDENCE_REF_FORM_HINT =
+  "Cite evidenceRefs as a ledger event id or event hash (evh:<hash> is accepted); run ids are not evidence references.";
+
+/** The prompt pack lists task evidence as `evh:<event_hash>`; the ledger knows the bare hash. */
+export function normalizeEvidenceRef(ref: string): string {
+  return ref.startsWith("evh:") ? ref.slice("evh:".length) : ref;
+}
+
 export function redactSnippet(value: string): string {
   if (value.length <= 8) {
     return "<REDACTED>";

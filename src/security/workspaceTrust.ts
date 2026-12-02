@@ -34,6 +34,7 @@ import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import type { ProjectEnvSkip } from "../credentials/credentialsSnapshot.js";
 import { keysetAnchoring, keysetIdentity } from "../keys/keyset.js";
 import { workspaceScope } from "../keys/highWater.js";
 import { getSigningPublicKeyPem } from "../keys/signingKeys.js";
@@ -396,6 +397,24 @@ export function folderAlreadyInitialised(workspace: string): boolean {
   try { return keysetAnchoring(workspace).state === "committed" && verifyAmcConfigSignature(workspace).valid; } catch { return false; }
 }
 
+/** Why a folder's own files were left out, with the command that trusts it; the tail of every such message. */
+const FOLDER_NOT_TRUSTED_REASON = "nobody has trusted this folder on this machine. To trust it, a person runs: amc trust workspace";
 /** The one sentence a person reads when a folder's files were not loaded, with the command that trusts it. */
-export const FOLDER_NOT_TRUSTED_WORDS = "AMC did not load this folder's instruction files, skills, hooks or project MCP servers: nobody has trusted "
-  + "this folder on this machine. To trust it, a person runs: amc trust workspace";
+export const FOLDER_NOT_TRUSTED_WORDS = `AMC did not load this folder's instruction files, skills, hooks, project MCP servers or .env file: ${FOLDER_NOT_TRUSTED_REASON}`;
+
+/**
+ * HL-24: the folder-trust check AMC's callers hand the credential store, so a project `.env` loads under the same rule as
+ * the folder's other files (`admitFolderContent`, so a headless host's AMC_TRUST_WORKSPACE=1 counts on the first run too).
+ * Passed in rather than imported there: the credentials module stays small (24 source files).
+ */
+export function projectEnvAdmitted(projectDir: string): boolean {
+  return admitFolderContent(projectDir).loaded;
+}
+
+/** HL-24: the words for a project `.env` the credential store found but did not read; null when it skipped none. */
+export function skippedProjectEnvWords(store: { readonly paths: { readonly projectEnvFile: string | null }; readonly projectEnvSkipped: ProjectEnvSkip | null }): string | null {
+  if (store.projectEnvSkipped === null || store.paths.projectEnvFile === null) return null;
+  const why = store.projectEnvSkipped === "not-admitted" ? FOLDER_NOT_TRUSTED_REASON
+    : "the program that opened AMC's credential store gave it no folder-trust check, so it reads no project .env";
+  return `A .env file exists in this folder (${store.paths.projectEnvFile}) but AMC did not read it: ${why}`;
+}

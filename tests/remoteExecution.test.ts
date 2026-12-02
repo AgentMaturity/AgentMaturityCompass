@@ -90,13 +90,15 @@ describe("runRemoteShell", () => {
     expect(argv).toEqual(expect.arrayContaining(["--memory=256m", "--memory-swap=256m", "--cpus=2", "--pids-limit=256", "--workdir=/workspace/src",
       `--mount=type=bind,source=${ws}/out,destination=/workspace/out`, `--mount=type=bind,source=${ws}/src,destination=/workspace/src,readonly`]));
     const allowed = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "TMP", "TEMP", "TZ", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
-      "LC_MESSAGES", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "LC_MONETARY", "USERPROFILE", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"]);
+      "LC_MESSAGES", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "LC_MONETARY", "USERPROFILE", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT",
+      "PAGER", "GIT_PAGER", "GIT_EDITOR", "GIT_TERMINAL_PROMPT"]);
     for (const call of fake.calls()) {
       expect(Object.keys(call.env).filter(name => !allowed.has(name))).toEqual([]);
       expect(call.env["LANG"]).toBe("en_US.UTF-8");
     }
     const forwarded = argv.filter(arg => arg.startsWith("--env=")).map(arg => arg.slice(6));
     expect(forwarded).toContain("LANG");
+    expect(forwarded).toEqual(expect.arrayContaining(["PAGER", "GIT_PAGER", "GIT_EDITOR", "GIT_TERMINAL_PROMPT"]));
     expect(forwarded.filter(name => ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SHELL"].includes(name))).toEqual([]);
     expect(argv.join(" ")).not.toContain("never-forwarded");
   });

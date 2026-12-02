@@ -3,7 +3,12 @@
  *
  * Three per-turn guards, each a count the driver checks after `step/end`:
  *   - repeated call: the same tool with the same arguments (keys sorted, text NFC) called again within one turn, in
- *     any order. From the `refuseAt`-th identical call the call is NOT run and the model is told why; at `stopAt` the
+ *     any order. Only a workspace-reading built-in (`fs.read`, `ls`, `glob`, `grep`: `readsWorkspace` in
+ *     nativeToolCapabilities) whose result differs from its previous run starts its count again (the workspace changed);
+ *     every other call is counted whatever it returns, since its result may carry per-call ids, times or generated text.
+ *     ponytail: a status check made through `bash`, `web_fetch` or an MCP tool is counted like any repeat (as on main);
+ *     letting those restart needs a result AMC can compare (no per-call ids, a declared pure reading).
+ *     The call is counted before it runs, so identical calls in one parallel step still count together. From the `refuseAt`-th identical call the call is NOT run and the model is told why; at `stopAt` the
  *     turn ends. A write-class call that succeeds clears the counts of every other call (the workspace may have
  *     changed), never its own; a steer clears them all. Polling tools (`polls` in nativeToolCapabilities) are not counted.
  *   - malformed responses: consecutive steps whose tool calls could not be used (arguments that are not a JSON
@@ -21,7 +26,7 @@ import type { ActionClass, EvidenceEvent } from "../types.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { RunLimitBreach, RunLimits, RunLimitTracker } from "./runLimits.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
-import { isPollingNativeTool } from "./nativeToolCapabilities.js";
+import { isPollingNativeTool, readsWorkspaceNativeTool } from "./nativeToolCapabilities.js";
 
 /** The defaults. `--stop` may only lower them (src/agent/runLimits.ts). */
 export const TURN_GUARD_DEFAULTS = Object.freeze({ repeatRefuseAt: 3, repeatedCalls: 5, malformedResponses: 3, denials: 5 });
@@ -70,8 +75,8 @@ export class TurnGuards {
   private readonly stopAt: number;
   private readonly malformedAt: number;
   private readonly denialsAt: number;
-  /** Per turn: how often each signature was called since the last reset, and the sequence of its latest call. */
-  private readonly counts = new Map<string, { count: number; seq: number }>();
+  /** Per turn: how often each signature was called since the last reset, the sequence of its latest call, and its last result's digest. */
+  private readonly counts = new Map<string, { count: number; seq: number; digest?: string }>();
   private seq = 0;
   private stepMalformed = false;
   private malformedSteps = 0;
@@ -106,13 +111,14 @@ export class TurnGuards {
     if (args === null) { this.stepMalformed = true; return { answer: null, ticket: null }; }
     if (isPollingNativeTool(call.name)) return { answer: null, ticket: null };
     const signature = sha256Hex(canonicalize([call.name, args])), seq = ++this.seq;
-    const count = (this.counts.get(signature)?.count ?? 0) + 1;
-    this.counts.set(signature, { count, seq });
+    const prior = this.counts.get(signature);
+    const count = (prior?.count ?? 0) + 1;
+    this.counts.set(signature, { ...prior, count, seq });
     const ticket = { signature, seq };
     if (count < this.refuseAt) return { answer: null, ticket };
     if (count >= this.stopAt) this.stop({ kind: "limit", condition: "repeated-call", bound: this.stopAt, tools: [call.name.slice(0, MAX_NAME)] });
     return { ticket, answer: { outcome: "DENIED", denied: true, exitCode: null, timedOut: false,
-      content: `[amc] You have made this exact call (same tool, same arguments) ${count} times in this turn, so it was not run. `
+      content: `[amc] You have made this exact call (same tool, same arguments${readsWorkspaceNativeTool(call.name) ? ", and no change in its result" : ""}) ${count} times in this turn, so it was not run. `
         + (this.tripped === null ? "Change the arguments, try a different approach, or stop and say what is blocking you."
           : "The turn is ending; say what is blocking you.") } };
   }
@@ -120,7 +126,8 @@ export class TurnGuards {
   /**
    * After a dispatched call settles. A write-class call that succeeded clears the counts of every OTHER signature counted
    * before it started (the workspace may have changed), never its own: the same successful write repeated still counts.
-   * `actionClass` null (unknown) is not a write.
+   * `actionClass` null (unknown) is not a write. Only a workspace-reading built-in (`readsWorkspace`) whose result differs
+   * from the signature's previous result resets its count to this one call; every other call is counted whatever it returns.
    */
   afterCall(name: string, outcome: ToolCallOutcome, actionClass: ActionClass | null, ticket: GuardTicket | null): void {
     if (outcome.denied) {
@@ -129,6 +136,12 @@ export class TurnGuards {
     } else if (ticket !== null && outcome.outcome === "OK" && actionClass !== null && actionClass !== "READ_ONLY") {
       // Only counts made before this write started: its own entry was counted at its start (seq === ticket.seq), so it stays.
       for (const [signature, entry] of this.counts) if (entry.seq < ticket.seq) this.counts.delete(signature);
+    }
+    const entry = ticket === null || outcome.denied ? undefined : this.counts.get(ticket.signature);
+    if (ticket !== null && entry !== undefined) {
+      const digest = sha256Hex(outcome.content);
+      const changed = readsWorkspaceNativeTool(name) && entry.digest !== undefined && entry.digest !== digest;
+      this.counts.set(ticket.signature, { ...entry, ...(changed ? { count: 1 } : {}), digest });
     }
   }
 

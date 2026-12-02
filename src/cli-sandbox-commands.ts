@@ -50,7 +50,7 @@ export function registerSandboxCommands(program: Command): void {
             : "The trust record could not be written; run amc trust workspace --repair-store if the store is unreadable.");
           process.exitCode = 1; return;
         }
-        emit({ workspace, state: "trusted", reason: "consented" }, `Trusted ${workspace} on this machine: its instruction files, skills, hooks and project MCP servers now load.`);
+        emit({ workspace, state: "trusted", reason: "consented" }, `Trusted ${workspace} on this machine: its instruction files, skills, hooks, project MCP servers and .env file now load.`);
         return;
       }
       if (opts.status || before.state === "trusted" || before.state === "refused") {

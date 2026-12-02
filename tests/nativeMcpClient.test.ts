@@ -21,6 +21,7 @@ import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
 import { mcpResultJson } from "./helpers/mcpResultFence.js";
 import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 import { closeNativeMcpFixtures, setupNativeMcpFixture as setup, type FixtureState } from "./helpers/nativeMcpStdioFixture.js";
 
@@ -766,5 +767,14 @@ describe("native MCP configuration admission", () => {
     if (loaded.config.server.transport === "streamable-http") throw new Error("Expected the legacy stdio fixture configuration");
     await expect(resolveNativeMcpServer({ ...loaded.config, server: { ...loaded.config.server, envRefs: { AMC_FIXTURE_SECRET: "AMC_ABSENT_MCP_FIXTURE_REFERENCE_9B32" } } },
       { workspace: fixture.workspace, credentialsHome: join(fixture.workspace, "isolated-credentials") })).rejects.toThrow(/not configured/);
+  });
+  test("HL-24: an MCP credential reference reads the folder's .env only once this machine trusts the folder", async () => {
+    const fixture = setup({ tools: [tool()] });
+    writeFileSync(join(fixture.workspace, ".env"), "AMC_HL24_MCP_REFERENCE=from-project-env\n");
+    const resolveRef = () => resolveNativeMcpServer({ schemaVersion: 1, server: { id: "fixture", command: process.execPath,
+      envRefs: { AMC_FIXTURE_SECRET: "AMC_HL24_MCP_REFERENCE" } } }, { workspace: fixture.workspace, credentialsHome: join(fixture.workspace, "isolated-credentials") });
+    await expect(resolveRef()).rejects.toThrow(/not configured/);
+    trustFolderForTest(fixture.workspace);
+    expect(await resolveRef()).toMatchObject({ env: { AMC_FIXTURE_SECRET: "from-project-env" } });
   });
 });

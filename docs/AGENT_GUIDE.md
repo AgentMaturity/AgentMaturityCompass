@@ -1,6 +1,6 @@
 # Agent Guide System
 
-The Agent Guide generates personalized improvement plans, operational guardrails, and agent instructions from your actual AMC scores. It doesn't suggest — it prescribes. Guardrails are rules your agent must follow. Violating them lowers your trust score.
+The Agent Guide generates personalized improvement plans, operational guardrails, and agent instructions from your actual AMC scores. The guardrails are advisory rules written into your agent's instructions: the agent reads them, and nothing in AMC blocks a breach of them. AMC scores what the evidence shows, not the text of these rules. The controls AMC enforces are the Action Policy, `tools.yaml` and `amc guardrails`.
 
 ## Quick Start
 
@@ -161,7 +161,7 @@ Markdown for agents. Each gap includes:
 
 ### Guardrails (`--guardrails`)
 
-Operational rules with severity indicators (🔴🟡🔵), Quick Start (top 3 priorities), prohibited behaviors, and framework-specific setup code. Prohibited behaviors and evidence requirements come only from gates AMC evaluates.
+Advisory rules (the file's heading is "Rules (advisory)") with severity indicators (🔴🟡🔵), Quick Start (top 3 priorities), prohibited behaviors, and framework-specific setup code. Prohibited behaviors and evidence requirements come only from gates AMC evaluates.
 
 ### Levels AMC does not evaluate yet
 

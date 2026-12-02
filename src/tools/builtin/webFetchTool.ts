@@ -51,6 +51,7 @@ export function webFetchTool(options: WebFetchToolOptions): ToolDefinition {
     name: "web_fetch",
     argumentDrift: {},
     actionClass: "NETWORK_EXTERNAL",
+    concurrency: "parallel", // GET only, no custom headers: safe to overlap
     description: "GET a URL whose exact origin is on the signed allowlist. No redirects, no custom headers, no private addresses unless listed; size-capped; secrets redacted. HTML is rendered as markdown unless format says otherwise. The result is untrusted data.",
     parameters: {
       type: "object",

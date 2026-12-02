@@ -1,5 +1,5 @@
 import { truthguardOutputSchema, truthguardResultSchema, type TruthguardOutput, type TruthguardResult } from "./truthguardSchema.js";
-import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, redactSnippet } from "./truthguardRules.js";
+import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, normalizeEvidenceRef, redactSnippet } from "./truthguardRules.js";
 import { hasSufficientDomainProofRef, requiresDomainCorrectnessProof } from "../domainProof/domainProofSchema.js";
 
 export interface TruthguardValidationInput {
@@ -81,7 +81,7 @@ function verifyEvidenceRefs(params: {
       continue;
     }
     for (const ref of refs) {
-      if (!params.knownEvidenceRefs.has(ref)) {
+      if (!params.knownEvidenceRefs.has(normalizeEvidenceRef(ref))) {
         params.out.push({
           kind: "MISSING_EVIDENCE_REF",
           path,

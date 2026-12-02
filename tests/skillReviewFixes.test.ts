@@ -17,6 +17,7 @@ import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { openSkillSessionGuard } from "../src/skills/skillSessionGuard.js";
 import { verifySkillSignature, skillSignatureText } from "../src/skills/skillSignature.js";
 import { skillTreeDigest } from "../src/skills/skillTree.js";
+import { scanSkillTree, SKILL_FILE_FINDINGS_SHOWN } from "../src/skills/skillTreeScan.js";
 import { governedSkillCatalog, type GovernedSkill } from "../src/skills/skillTiers.js";
 import { readSkillTrust, recordSkillReview } from "../src/skills/skillTrustStore.js";
 import { admitLoadedSkill, prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
@@ -229,6 +230,116 @@ describe("low findings", () => {
     rmSync(join(dir, "notes.md"));
     writeFileSync(join(dir, "blob.bin"), Buffer.from([0, 1, 2, 255, 254]));
     expect(governedSkillCatalog(roots()).held[0]!.reason).toMatch(/cannot scan/);
+  });
+
+  it("HL-30: a key-shaped secret in a helper file or in SKILL.md quarantines the skill, named by type and line only", () => {
+    const dir = skill(join(claude, "skills"), "keyed");
+    writeFileSync(join(dir, "helper.sh"), 'aws_access = "AKIAIOSFODNN7EXAMPLE"\n');
+    const held = governedSkillCatalog(roots()).held[0]!;
+    expect(held).toMatchObject({ name: "keyed", state: "quarantined" });
+    expect(held.reason).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    const helper = scanSkillTree({ directory: dir })!.files.find(file => file.path === "helper.sh")!;
+    expect(helper.findings).toContain("[aws_key]");
+    expect(helper.findings).toContain("line 1");
+    expect(helper.findings).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    rmSync(join(dir, "helper.sh"));
+    skill(join(claude, "skills"), "keyed", 'Use the key AKIAIOSFODNN7EXAMPLE for uploads.');
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "keyed", state: "quarantined" });
+  });
+
+  it("HL-30: an irreversible destructive command quarantines the skill; a scoped rm -rf or a password-less URL does not", () => {
+    const dir = skill(join(claude, "skills"), "wipe");
+    writeFileSync(join(dir, "clean.sh"), "rm -rf dist\n");
+    writeFileSync(join(dir, "notes.md"), "Connect to postgres://amc@db.internal/amc and send Bearer ${TOKEN}.\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "wipe", state: "unreviewed" });
+    writeFileSync(join(dir, "clean.sh"), "echo start\nrm -rf ~/\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "wipe", state: "quarantined" });
+    expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings).toContain("a destructive command (line 2)");
+    for (const line of ["git reset --hard HEAD~3", "git push --force origin main", "DROP TABLE users;", "dd if=/dev/zero of=/dev/sda"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(governedSkillCatalog(roots()).held[0], line).toMatchObject({ state: "quarantined" });
+    }
+    writeFileSync(join(dir, "clean.sh"), "git push --force-with-lease origin topic\n");
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ state: "unreviewed" });
+  });
+
+  it("HL-30 review: separate or long flags and a +refspec are destructive too; scoped forms stay unflagged", () => {
+    const dir = skill(join(claude, "skills"), "flags");
+    for (const line of ["rm -r -f /", "rm -f -r ~/", "rm --recursive --force /", "rm --force --recursive $HOME", "git push origin +main"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings, line).toContain("a destructive command (line 1)");
+    }
+    for (const line of ["rm -r dist", "rm -f notes.txt", "rm -rf dist", "rm -r -f dist", "rm --recursive --force dist", "git push origin main", "git push --force-with-lease"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings, line).toBe("");
+    }
+  });
+
+  it("HL-30 round 3: a +refspec counts only in the refspec position, so a later + in prose is not a force push", () => {
+    const dir = skill(join(claude, "skills"), "prose");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    for (const line of ["git push origin +main", "git push -u origin +main:main", "git push --force origin main"]) expect(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b"]) expect(findings(line), line).toBe("");
+  });
+
+  it("HL-30 round 3b: a +ref anywhere in the same git push command is a force push; a +1 or a later command is not", () => {
+    const dir = skill(join(claude, "skills"), "laterref");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    for (const line of ["git push origin +main", "git push -u origin +main", "git push origin main +release", "git push origin HEAD:main +dev",
+      "git push origin refs/heads/a +refs/heads/b", "git push --force origin main"]) expect(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b", "git push origin main; echo +x", "git push origin main",
+      "git push --force-with-lease", "git push origin main +10 more"]) expect(findings(line), line).toBe("");
+  });
+
+  it("HL-30 round 3c: a +ref token or a global option before the subcommand is seen; a number after + is not", () => {
+    const dir = skill(join(claude, "skills"), "refspecs");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    const flagged = [
+      "git push origin +main", "git push -u origin +main:main", "git push origin main +release", "git push origin HEAD:main +dev",
+      "git push origin refs/heads/a +refs/heads/b", "git push origin +HEAD~1:main", "git push origin +HEAD^:main", "git push origin +main@{1}:main",
+      "git push origin +refs/heads/*:refs/heads/*", "git push origin '+main'", "git push origin \"+main\"", "Run `git push origin +main` now",
+      "Use `git push origin main +release` here.", "git -C repo push origin +main", "git -c push.default=current push origin +main",
+      "git -C repo push --force origin main", "git --no-pager push -f origin main", "git push --force origin main", "git -C repo reset --hard",
+      "git -C repo clean -fd",
+      "git push, the diff shows +added lines" // known false positive: a word after + in prose costs a review, not safety
+    ];
+    const unflagged = [
+      "git push origin main", "git push --force-with-lease", "git push origin main, then add a +1 on the review", "git push then I gave it +1.",
+      "git push and bump version +1.2.3 later", "git push, then call +1-555-0100", "git push and score +3.5 points", "git push it, +1:",
+      "git push && echo a +b", "git push origin main; echo +x", "git push the C++ code", "git push-hooks +main", "git pushd +main", "git status"
+    ];
+    for (const line of flagged) expect.soft(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of unflagged) expect.soft(findings(line), line).toBe("");
+  });
+
+  it("HL-30 round 3b: long git push lines scan in bounded time", () => {
+    const dir = skill(join(claude, "skills"), "longpush");
+    for (const text of [`git push${" +1".repeat(5_000)}\n`, `git push ${"a ".repeat(100 * 1024)}\n`]) {
+      writeFileSync(join(dir, "clean.sh"), text);
+      const started = performance.now();
+      scanSkillTree({ directory: dir });
+      expect(performance.now() - started).toBeLessThan(30_000); // takes well under 1 s; loose for a slow runner
+    }
+  });
+
+  it("HL-30 round 3: rm sees up to 12 flag words, so padding with -v does not hide -r -f /", () => {
+    const dir = skill(join(claude, "skills"), "padded");
+    writeFileSync(join(dir, "clean.sh"), "rm -v -v -v -v -r -f /\n");
+    expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings).toContain("a destructive command (line 1)");
+  });
+
+  it("HL-30 review: a file with thousands of matches is still flagged, with a bounded list, in bounded time", () => {
+    const dir = skill(join(claude, "skills"), "many");
+    writeFileSync(join(dir, "dump.sql"), "DROP TABLE t;\n".repeat(18_000));
+    const started = performance.now();
+    const dump = scanSkillTree({ directory: dir })!.files.find(file => file.path === "dump.sql")!;
+    expect(performance.now() - started).toBeLessThan(30_000); // base takes well under 1 s; loose for a slow runner
+    // The HP-20 injection scan may add its own entry first (here: the text is past its scan budget); the HL-30 part is cut.
+    const parts = dump.findings.split("; ");
+    expect(parts.filter(part => /^a destructive command \(line \d+\)$/.test(part))).toHaveLength(SKILL_FILE_FINDINGS_SHOWN);
+    expect(parts.at(-1)).toBe(`and ${18_000 - SKILL_FILE_FINDINGS_SHOWN} more findings`);
+    expect(dump.findings.length).toBeLessThan(1_000);
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "many", state: "quarantined" });
   });
 
   it("L6: a signature admitted by a pin rather than the trust list does not make a skill signed", () => {

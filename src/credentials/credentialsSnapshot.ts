@@ -14,12 +14,22 @@
  * purpose: half-applied layers would let a reload that failed on the second
  * file leave the first one's values live.
  */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { assertOwnerOnly } from "./credentialsFilePermissions.js";
 import { parseCredentialsFile } from "./credentialsFileFormat.js";
 import type { CredentialsPaths } from "./credentialsPaths.js";
 import { readDotenvLayer } from "./dotenvLayer.js";
 import type { CredentialLayer } from "./credentialResolution.js";
+
+/**
+ * HL-24: why a project `.env` that exists was left out of a reading. `not-admitted`: the caller's folder-trust check said
+ * no, or threw. `no-check`: the caller supplied no check, so nothing vouches for the folder.
+ */
+export type ProjectEnvSkip = "not-admitted" | "no-check";
+
+/** HL-24: the caller's verdict on whether a folder's own files may load; this module never decides folder trust itself. */
+export type ProjectEnvAdmitted = (projectDir: string) => boolean;
 
 export interface CredentialsSnapshot {
   /** The AMC-owned store. */
@@ -30,6 +40,8 @@ export interface CredentialsSnapshot {
   readonly loadedAt: string;
   /** Whether the AMC-owned file existed at read time. */
   readonly filePresent: boolean;
+  /** Set when a project `.env` exists but was not read, so a refusal can say so; null otherwise. */
+  readonly projectEnvSkipped: ProjectEnvSkip | null;
 }
 
 function emptyMap(): ReadonlyMap<string, string> {
@@ -84,17 +96,38 @@ function readOwnedFile(paths: CredentialsPaths): {
  * "the last good snapshot survived" indistinguishable from "the file is now
  * empty".
  */
-export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true): CredentialsSnapshot {
+export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true,
+  projectEnvAdmitted?: ProjectEnvAdmitted): CredentialsSnapshot {
   const owned = readOwnedFile(paths);
+  const project = readProjectLayer(paths.projectEnvFile, includeDotenv, projectEnvAdmitted);
   return Object.freeze({
     file: owned.entries,
-    // A disabled project layer contributes no entries at all, so nothing the
-    // evaluated agent can write is even read.
-    projectEnv: !includeDotenv || paths.projectEnvFile === null ? new Map() : readDotenvLayer(paths.projectEnvFile),
+    projectEnv: project.entries,
     userEnv: includeDotenv ? readDotenvLayer(paths.userEnvFile) : new Map(),
     loadedAt: new Date().toISOString(),
-    filePresent: owned.present
+    filePresent: owned.present,
+    projectEnvSkipped: project.skipped
   });
+}
+
+/**
+ * HL-24: the project `.env` is a file the folder's own author wrote, so it is read only when the caller's check admits
+ * the folder that holds it. Fails closed three ways: no check, a no, or a check that throws all read nothing. The check
+ * runs on every load, never cached, so trust granted later applies on the next reload.
+ */
+function readProjectLayer(projectEnvFile: string | null, includeDotenv: boolean, admitted: ProjectEnvAdmitted | undefined): {
+  readonly entries: ReadonlyMap<string, string>;
+  readonly skipped: ProjectEnvSkip | null;
+} {
+  // A disabled project layer contributes no entries at all, so nothing the evaluated agent can write is even read.
+  if (!includeDotenv || projectEnvFile === null) return { entries: emptyMap(), skipped: null };
+  const skipped = admitted === undefined ? "no-check" : admits(admitted, dirname(projectEnvFile)) ? null : "not-admitted";
+  if (skipped === null) return { entries: readDotenvLayer(projectEnvFile), skipped: null };
+  return { entries: emptyMap(), skipped: existsSync(projectEnvFile) ? skipped : null };
+}
+
+function admits(check: ProjectEnvAdmitted, projectDir: string): boolean {
+  try { return check(projectDir) === true; } catch { return false; }
 }
 
 /**

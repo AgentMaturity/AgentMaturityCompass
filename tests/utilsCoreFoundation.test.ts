@@ -199,12 +199,26 @@ describe("utils/typeGuards", () => {
 
 // ── utils/providerKeys ───────────────────────────────────────────────────────
 import { PROVIDER_KEY_ENV_NAMES, dummyProviderKeyEnv, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { listProviderTemplates } from "../src/providers/providerTemplates.js";
+import { detectProviderKeys } from "../src/setup/quickSetup.js";
 
 describe("utils/providerKeys", () => {
   test("PROVIDER_KEY_ENV_NAMES includes major providers", () => {
     expect(PROVIDER_KEY_ENV_NAMES).toContain("OPENAI_API_KEY");
     expect(PROVIDER_KEY_ENV_NAMES).toContain("ANTHROPIC_API_KEY");
     expect(PROVIDER_KEY_ENV_NAMES).toContain("GEMINI_API_KEY");
+  });
+  test("PROVIDER_KEY_ENV_NAMES holds every provider template's default key variable", () => {
+    const names: readonly string[] = PROVIDER_KEY_ENV_NAMES;
+    const missing = listProviderTemplates().map(template => template.defaultAuthEnv).filter(name => name && !names.includes(name));
+    expect(missing).toEqual([]);
+  });
+  test("PROVIDER_KEY_ENV_NAMES holds every key variable quick setup tells a person to export, and the Other provider's default", () => {
+    const names: readonly string[] = PROVIDER_KEY_ENV_NAMES;
+    // An environment where every variable is set, so detectProviderKeys returns every row of quick setup's provider list.
+    const quickSetup = detectProviderKeys(new Proxy({}, { get: () => "set" }) as NodeJS.ProcessEnv).map(row => row.apiKeyEnv);
+    expect(quickSetup).toContain("GOOGLE_AI_KEY");
+    expect([...quickSetup, "OTHER_API_KEY"].filter(name => !names.includes(name))).toEqual([]);
   });
   test("stripProviderKeys removes all known provider keys", () => {
     const env: NodeJS.ProcessEnv = {

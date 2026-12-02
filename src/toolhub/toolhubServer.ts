@@ -32,7 +32,7 @@ import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { checkFsTarget, executeFsRead, executeFsWrite, type CheckedFile } from "./toolhubExecutors/fs.js";
 import { executeGit } from "./toolhubExecutors/git.js";
 import { executeHttpFetch } from "./toolhubExecutors/http.js";
-import { executeProcessSpawn } from "./toolhubExecutors/process.js";
+import { TOOLHUB_SPAWN_TIMEOUT_MS, executeProcessSpawn } from "./toolhubExecutors/process.js";
 import { loadWorkOrder } from "../workorders/workorderEngine.js";
 import { verifyExecTicket } from "../tickets/execTicketVerify.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -894,19 +894,19 @@ export class ToolHubService {
     }
 
     if (toolName === "git.status") {
-      const out = executeGit({ subcommand: "status", args: ["--porcelain"], cwd, simulate });
+      const out = executeGit({ subcommand: "status", args: ["--porcelain"], cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.commit") {
       const commitArgs = Array.isArray(args.args) ? args.args.map(String) : ["-m", String(args.message ?? "amc commit")];
-      const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate });
+      const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
     if (toolName === "git.push") {
       const pushArgs = Array.isArray(args.args) ? args.args.map(String) : [];
-      const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate });
+      const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
       return out;
     }
 
@@ -941,7 +941,8 @@ export class ToolHubService {
         argv,
         cwd,
         env,
-        simulate
+        simulate,
+        timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
       });
       return out;
     }

@@ -63,6 +63,9 @@ describe("apply_patch", () => {
     expect(outcome.ok).toBe(true);
     expect(outcome.output).toContain("applied patch: 4 file(s)");
     expect(outcome.output).toContain("-two\n+TWO");
+    // HL-19: an in-place update marks earlier reads stale; a move or delete already says the path is gone.
+    expect(outcome.output).toContain(`[amc: earlier fs.read output of a.txt in this conversation is stale; the file is now sha256 ${sha256Hex("one\nTWO\nthree\n")}]`);
+    expect(outcome.output.match(/is stale; the file is now/g)).toHaveLength(1);
     expect(h.text("new/dir/n.txt")).toBe("hello\n");
     expect(h.text("a.txt")).toBe("one\nTWO\nthree\n");
     expect(h.text("moved/b.txt")).toBe("keep\n");

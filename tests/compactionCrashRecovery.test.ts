@@ -2,11 +2,15 @@ import { fork } from "node:child_process";
 import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { compactionSummaryRows } from "../src/agent/compaction/summaryPrompt.js";
+import { COMPACTION_SUMMARY_STEP, compactionSummaryRows } from "../src/agent/compaction/summaryPrompt.js";
+import { silentTransport, textStep, loopHarness } from "./helpers/agentLoopHarness.js";
+import type { HttpTransport } from "../src/llm/adapter/transport.js";
+import { readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
-import { forkSession, resumeSession } from "../src/session/sessionResume.js";
+import { recoverSession } from "../src/session/sessionRecovery.js";
+import { forkSession, resumeSession, SessionResumeRefused } from "../src/session/sessionResume.js";
 import type { SessionService } from "../src/session/sessionService.js";
 import { sessionTokenCounts } from "../src/session/sessionTokenCounts.js";
 import { validateSurfaceCompactions } from "../src/session/surfaceCompaction.js";
@@ -147,4 +151,99 @@ describe("PXA-12: measured token counts stay with the session across resume and 
     expect(forked.turns).toEqual([]);
     expect(forked.inherited).toEqual({ parentSessionId: sessionId, turns: before.turns, compactions: before.compactions, inherited: null });
   }, 60_000);
+});
+
+describe("LIFE-17: compaction racing a cancel, a queued message and a fork", () => {
+  const answer = (tag: string): string => `${tag}: ${"prior agent work detail. ".repeat(200)}`;
+  /** The crash fixture's run in this process, with the summary request (request 4) held until the test lets it go. */
+  function heldAtSummary(extra: readonly ReturnType<typeof textStep>[] = []) {
+    const bodies: string[] = [];
+    let release = (): void => undefined, reached = (): void => undefined;
+    const atSummary = new Promise<void>(resolve => { reached = resolve; });
+    const transport: HttpTransport = async request => {
+      bodies.push(Buffer.from(request.body).toString("utf8"));
+      if (bodies.length === 4) {
+        await new Promise<void>(resolve => { release = resolve; request.signal?.addEventListener("abort", () => resolve(), { once: true }); reached(); });
+      }
+      return silentTransport(request);
+    };
+    const h = loopHarness({
+      scripts: [textStep(answer("first"), { inputTokens: 1000 }), textStep(answer("second"), { inputTokens: 1000 }),
+        textStep("third answer", { inputTokens: 9000 }), textStep("Synthetic summary of the first two requests.", { inputTokens: 2000 }), ...extra],
+      transport,
+      config: { compaction: { contextWindowTokens: 10_000, threshold: 0.8, keepRecentSteps: 1, pruneMinBytes: 4096, summarize: true, maxPerTurn: 3 } }
+    });
+    roots.push(h.dir);
+    const turns = async (): Promise<void> => {
+      for (const input of ["first request", "second request"]) { h.driver.followup(input); await h.driver.whenIdle(); }
+      h.driver.followup("third request");
+      await atSummary;
+    };
+    return { h, bodies, turns, release: () => release() };
+  }
+  const metaOf = (row: EvidenceEvent) => JSON.parse(row.meta_json) as Record<string, unknown>;
+  const summaryStepEnd = (rows: readonly EvidenceEvent[]) => {
+    const inStep = compactionSummaryRows(rows);
+    return rows.filter(row => row.event_type === "step/end" && inStep(row)).map(row => metaOf(row).stopReason);
+  };
+
+  it("a cancel during the summary request ends the turn cancelled, applies no summary and clears the summary prompt", async () => {
+    const { h, turns } = heldAtSummary();
+    await turns();
+    h.driver.cancel({ kind: "user" });
+    await h.driver.whenIdle();
+    const rows = h.events();
+    expect(rows.some(row => row.event_type === "audit" && metaOf(row).auditType === "COMPACTION_SUMMARY_PLAN")).toBe(true);
+    expect(rows.some(row => row.event_type === "step/start" && metaOf(row).kind === COMPACTION_SUMMARY_STEP)).toBe(true);
+    expect(summaryStepEnd(rows)).toEqual(["cancelled"]);
+    expect(summaries(rows)).toEqual([]);
+    expect(rows.filter(row => row.event_type === "turn/end").map(row => readTurnEndMeta(row.meta_json)!.reason)).toEqual(["complete", "complete", "cancelled"]);
+    const inStep = compactionSummaryRows(rows);
+    expect(foldSurfaceEntries(rows).some(entry => inStep(rows.find(row => row.id === entry.originEventId)!))).toBe(false);
+    expect(visible(h.dir, rows)).toEqual(["user:first request", "assistant:first: prior agent work ", "user:second request",
+      "assistant:second: prior agent work", "user:third request", "assistant:third answer"]);
+    validateSurfaceCompactions(h.dir, rows);
+    expect(verifyLedgerIntegrity(h.dir).errors).toEqual([]);
+  }, 60_000);
+
+  it("a message queued during the summary request is kept verbatim for the next request and is not summarized", async () => {
+    const { h, bodies, turns, release } = heldAtSummary([textStep("answer to the late steer", { inputTokens: 1000 })]);
+    await turns();
+    h.driver.steer("late steer from the person");
+    release();
+    await h.driver.whenIdle();
+    const rows = h.events();
+    expect(summaries(rows)).toHaveLength(1);
+    expect(bodies[3]).not.toContain("late steer from the person");
+    expect(bodies[4]).toContain("late steer from the person");
+    const steer = rows.find(row => row.event_type === "user/message" && text(h.dir, row.id, rows) === "late steer from the person")!;
+    expect(steer).toBeDefined();
+    const lastCompact = rows.map(row => row.event_type).lastIndexOf("loop/compact");
+    expect(rows.indexOf(steer)).toBeGreaterThan(lastCompact);
+    expect(visible(h.dir, rows)).toContain("user:late steer from the pers");
+    validateSurfaceCompactions(h.dir, rows);
+    expect(verifyLedgerIntegrity(h.dir).errors).toEqual([]);
+  }, 60_000);
+
+  for (const point of ["in-summary-step", "after-summary"] as const) {
+    it(`a fork of a session recovered (not resumed) after a crash ${point} is refused until a resume settles the compaction`, async () => {
+      const { dir, sessionId } = await runChild(point);
+      expect(recoverSession({ workspace: dir, sessionId, claimant: B, staleAfterMs: 0 }).verdict).toBe("RECOVERED");
+      // Red before the guard: the child copied the unsettled summary step (its prompt, and after-summary also the covered run).
+      let refused: unknown;
+      try { services.push(forkSession({ workspace: dir, parentSessionId: sessionId, claimant: B, ...OPEN }).service); } catch (error) { refused = error; }
+      expect(refused).toBeInstanceOf(SessionResumeRefused);
+      expect((refused as SessionResumeRefused).code).toBe("UNRECOVERED");
+      expect((refused as Error).message).toContain("has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again");
+      // Resuming once settles it; the fork then inherits neither the summary prompt nor a covered run beside a summary.
+      expect(resume(dir, sessionId).report.interruptedCompactions).toBe(1);
+      services.pop()!.releaseWithoutClosing();
+      const child = forkSession({ workspace: dir, parentSessionId: sessionId, claimant: B, ...OPEN }).service;
+      services.push(child);
+      const rows = child.readEvents(), inherited = foldSurfaceEntries(rows).map(entry => text(dir, entry.sourceEventId, rows));
+      expect(inherited.some(line => line.includes("Reply with the summary only."))).toBe(false);
+      expect(inherited.some(line => line.startsWith("first: prior agent work")) && inherited.some(line => line.includes("Synthetic summary"))).toBe(false);
+      expect(inherited.filter(line => /^(first|second|third) request$/.test(line))).toEqual(["first request", "second request", "third request"]);
+    }, 60_000);
+  }
 });

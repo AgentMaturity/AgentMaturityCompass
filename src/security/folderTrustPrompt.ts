@@ -13,7 +13,8 @@
  * read, and says that instruction files in subfolders load too when the agent works there. When nothing is recorded the
  * folder stays noted as initialised without consent, and one line names `amc trust workspace`.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
@@ -33,6 +34,8 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
   list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, undefined, { ignoreFolderTrust: true })).skills.filter(one => one.governance.scope === "amc" || one.governance.scope === "claude-project")) found.push(`${skill.kind} ${skill.name}`); });
   list(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
+  // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
+  list(() => { if (existsSync(join(workspace, ".env"))) found.push("credentials file .env"); });
   list(() => {
     try { for (const name of readdirSync(scopedMcpDirs(workspace).project)) if (name.endsWith(".json")) found.push(`MCP server .amc/mcp/${name}`); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -66,7 +69,7 @@ export async function recordPersonFolderTrust(workspace: string, io: FolderTrust
   }
   if (!trusted) {
     noteFolderInitialisedWithoutConsent(workspace);
-    io.log("This folder's own instruction files, skills, hooks and MCP servers are not trusted. To trust them later, run: amc trust workspace");
+    io.log("This folder's own instruction files, skills, hooks, project MCP servers and .env file are not trusted. To trust them later, run: amc trust workspace");
   }
   return trusted;
 }

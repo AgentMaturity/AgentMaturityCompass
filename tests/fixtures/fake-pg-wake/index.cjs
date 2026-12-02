@@ -19,6 +19,16 @@
  *                the waiting caller. After MAX_TICKS it answers anyway, so a
  *                broken client fails an assertion instead of hanging.
  *   HANG         the same notifies, and never answers
+ *   UNCLONEABLE  answers a row holding a function, which the worker cannot
+ *                post back to the caller
+ *   THROW_LATER  answers [] at once, then throws from a timer: the worker dies
+ *                with no request in flight
+ *   CRASH        never answers, and throws from a timer: the worker dies while
+ *                the caller waits
+ *   EXIT         answers [] at once, then calls process.exit from a timer: the
+ *                worker ends with no request in flight and no "error" event
+ *   EXIT_MIDCALL never answers, and calls process.exit from a timer: the worker
+ *                ends while the caller waits
  */
 const { threadId, workerData } = require("node:worker_threads");
 const { EventEmitter } = require("node:events");
@@ -64,6 +74,17 @@ class Client extends EventEmitter {
     if (op === "HANG") {
       spam();
       return new Promise(() => {});
+    }
+    if (op === "UNCLONEABLE") return { rows: [{ f: () => 1 }], rowCount: 1 };
+    if (op === "THROW_LATER" || op === "CRASH") {
+      setTimeout(() => { throw new Error("driver boom"); }, 0);
+      if (op === "CRASH") return new Promise(() => {});
+      return { rows: [], rowCount: 0 };
+    }
+    if (op === "EXIT" || op === "EXIT_MIDCALL") {
+      setTimeout(() => process.exit(0), 0);
+      if (op === "EXIT_MIDCALL") return new Promise(() => {});
+      return { rows: [], rowCount: 0 };
     }
     if (op === "SPAM") return { rows: [{ tag, ...(await spamUntilProgress()) }], rowCount: 1 };
     throw Object.assign(new Error(`fake-pg-wake does not understand: ${text}`), { code: "42601" });

@@ -5,7 +5,16 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { bwrapCommandExit, bwrapReadMasks, linuxSocketDenyFilter, unconsumedFds } from "../src/sandbox/bwrapBackend.js";
+import { bwrapCommandExit, bwrapLaunchEnv, bwrapReadMasks, linuxSocketDenyFilter, unconsumedFds } from "../src/sandbox/bwrapBackend.js";
+
+describe("bwrapLaunchEnv: the confined command's whole environment", () => {
+  test("git and pagers run non-interactively, and the egress token is set only with a proxy", () => {
+    const base = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8",
+      PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" };
+    expect(bwrapLaunchEnv()).toEqual(base);
+    expect(bwrapLaunchEnv("tok")).toEqual({ ...base, AMC_EGRESS_TOKEN: "tok" });
+  });
+});
 
 const KILL = 0x80000000, EPERM = 0x00050001, ALLOW = 0x7fff0000;
 const AUDIT_X64 = 0xc000003e, AUDIT_ARM64 = 0xc00000b7, AUDIT_I386 = 0x40000003;

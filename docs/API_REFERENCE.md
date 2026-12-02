@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-12-01
+> Auto-generated from source on 2026-12-02
 
 ## Table of Contents
 
@@ -864,7 +864,7 @@ AMC provides 1,379 public CLI command paths in the live command inventory.
 | 845 | `amc native-extension` | Inspect, explicitly sign and install declarative native context and prompt commands |
 | 846 | `amc native-extension hooks` | Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event |
 | 847 | `amc native-extension hooks inspect` | Show the workspace hooks file, its digest, trust state and resolved handlers without running anything |
-| 848 | `amc native-extension hooks test` | Run the trusted handlers for one event with a synthetic input: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest |
+| 848 | `amc native-extension hooks test` | Run the trusted handlers for one event with a synthetic input, or check a file of cases: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest |
 | 849 | `amc native-extension hooks trust` | Accept the workspace hooks file's trust value (its digest bound to every file under .amc/hooks/) on this machine; required again after any change |
 | 850 | `amc native-extension hooks untrust` | Retire this machine's acceptance of the workspace hooks file; a present file is untrusted again and a missing one no longer fails closed |
 | 851 | `amc native-extension inspect` | Read manifest/content hashes and workspace signature status without loading or writing |
@@ -2771,6 +2771,7 @@ Create signed encrypted backup bundle
 
 | Option | Description |
 |--------|-------------|
+| `--workspace <dir>` | - |
 | `--out <file>` | - |
 
 #### `amc backup restore`
@@ -2780,6 +2781,7 @@ Restore a verified backup into target directory
 
 | Option | Description |
 |--------|-------------|
+| `--workspace <dir>` | - |
 | `--to <dir>` | - |
 | `--force` | - |
 | `--accept-ledger-failure` | - |
@@ -8183,12 +8185,13 @@ Show the workspace hooks file, its digest, trust state and resolved handlers wit
 
 #### `amc native-extension hooks test`
 
-Run the trusted handlers for one event with a synthetic input: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest
+Run the trusted handlers for one event with a synthetic input, or check a file of cases: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest
 
 
 | Option | Description |
 |--------|-------------|
 | `--tool <name>` | - |
+| `--cases <file>` | - |
 | `--json` | - |
 
 #### `amc native-extension hooks trust`

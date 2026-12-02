@@ -2469,7 +2469,7 @@ program
   .option("--target <level>", "target maturity level (1-5)", "")
   .option("--export", "export markdown files to .amc/guides/", false)
   .option("--agent-instructions", "export agent-consumable instructions (for AGENTS.md / system prompts)", false)
-  .option("--guardrails", "generate operational guardrails (rules, not suggestions)", false)
+  .option("--guardrails", "generate advisory guardrail rules for your agent's instructions (not enforced by AMC)", false)
   .option("--apply [file]", "apply guardrails directly to agent config file (auto-detects or specify path)")
   .option("--interactive", "mechanic mode — choose which gaps to fix", false)
   .option("--watch", "continuous monitoring — re-generate guide on trust drift", false)

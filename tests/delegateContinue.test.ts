@@ -92,10 +92,12 @@ describe("delegate({keepOpen}) and delegate_continue", () => {
     const dir = workspace(), released: string[] = [];
     const t = tools(dir, continuable(released));
     const first = await t.delegate.body(call(dir, { runAs: "helper", goal: "count rows", keepOpen: true }));
-    expect(first).toEqual({ ok: true, output: "turn 1: helper" });
+    expect(first).toMatchObject({ ok: true, output: expect.stringContaining("\nturn 1: helper\n") });
     expect(t.session.rows.map(row => row.kind)).toEqual(["delegation-started"]);
     expect(t.open.names()).toEqual(["helper"]);
-    expect(await t.proceed.body(call(dir, { runAs: "helper", text: "and columns" }))).toEqual({ ok: true, output: "turn 2: and columns" });
+    const second = await t.proceed.body(call(dir, { runAs: "helper", text: "and columns" }));
+    expect(second).toMatchObject({ ok: true, output: expect.stringContaining("\nturn 2: and columns\n") });
+    expect(second.output, "a continuation's reply is fenced too").toMatch(/^\[amc: reply of delegate helper [0-9a-f]{12}; /);
     expect(t.session.completed()).toEqual([]);
     expect(await t.proceed.body(call(dir, { runAs: "helper", release: true }))).toEqual({ ok: true, output: "[amc] delegate \"helper\" released" });
     expect(t.session.completed()).toEqual([expect.objectContaining({ childRunAs: "helper", settledAs: "reported", reason: "the caller released the delegate" })]);
@@ -110,7 +112,7 @@ describe("delegate({keepOpen}) and delegate_continue", () => {
     expect((await t.delegate.body(call(dir, { runAs: "helper", goal: "stay", keepOpen: true }))).ok).toBe(true);
     expect(await t.delegate.body(call(dir, { runAs: "other", goal: "one shot" }))).toMatchObject({ ok: false, output: expect.stringContaining("maxActiveChildren=1") });
     await t.proceed.body(call(dir, { runAs: "helper", release: true }));
-    expect(await t.delegate.body(call(dir, { runAs: "other", goal: "one shot" }))).toEqual({ ok: true, output: "turn 1: other" });
+    expect(await t.delegate.body(call(dir, { runAs: "other", goal: "one shot" }))).toMatchObject({ ok: true, output: expect.stringContaining("\nturn 1: other\n") });
   });
 
   it("refuses keepOpen before any packet unless delegate_continue is offered and the runner can continue", async () => {
@@ -126,7 +128,7 @@ describe("delegate({keepOpen}) and delegate_continue", () => {
     expect(listHandoffPackets(dir)).toHaveLength(0);
     expect([...notOffered.session.rows, ...foreign.session.rows]).toEqual([]);
     // A plain delegate is unchanged: one shot, settled before it returns.
-    expect(await foreign.delegate.body(call(dir, { runAs: "helper", goal: "once" }))).toEqual({ ok: true, output: "turn 1: helper" });
+    expect(await foreign.delegate.body(call(dir, { runAs: "helper", goal: "once" }))).toMatchObject({ ok: true, output: expect.stringContaining("\nturn 1: helper\n") });
     expect(foreign.session.completed()).toHaveLength(1);
   });
 
@@ -144,7 +146,7 @@ describe("delegate({keepOpen}) and delegate_continue", () => {
     const dir = workspace(), released: string[] = [];
     const t = tools(dir, continuable(released), { stopConditions: ["max-turns:2"] });
     await t.delegate.body(call(dir, { runAs: "helper", goal: "count", keepOpen: true }));
-    expect(await t.proceed.body(call(dir, { runAs: "helper", text: "last" }))).toEqual({ ok: true, output: "turn 2: last" });
+    expect(await t.proceed.body(call(dir, { runAs: "helper", text: "last" }))).toMatchObject({ ok: true, output: expect.stringContaining("\nturn 2: last\n") });
     expect(t.session.completed()).toEqual([expect.objectContaining({ settledAs: "reported", reason: expect.stringContaining("max-turns:2 ceiling reached") })]);
     expect(await t.proceed.body(call(dir, { runAs: "helper", text: "more" }))).toMatchObject({ ok: false, output: expect.stringContaining("none is open") });
     expect((await t.delegate.body(call(dir, { runAs: "helper", goal: "count again", keepOpen: true }))).ok).toBe(true);
@@ -263,8 +265,8 @@ describe("a toolset granted delegation", () => {
   it("offers delegate_continue under the signed allowlist and releases open delegates at shutdown, before the seal", async () => {
     const f = rootToolset([DELEGATE, CONTINUE]);
     expect(f.names()).toEqual(expect.arrayContaining(["delegate", "delegate_continue"]));
-    expect(await f.run("delegate", { runAs: "helper", goal: "count rows", keepOpen: true })).toMatchObject({ outcome: "OK", content: "turn 1: helper" });
-    expect(await f.run("delegate_continue", { runAs: "helper", text: "and columns" })).toMatchObject({ outcome: "OK", content: "turn 2: and columns" });
+    expect(await f.run("delegate", { runAs: "helper", goal: "count rows", keepOpen: true })).toMatchObject({ outcome: "OK", content: expect.stringContaining("\nturn 1: helper\n") });
+    expect(await f.run("delegate_continue", { runAs: "helper", text: "and columns" })).toMatchObject({ outcome: "OK", content: expect.stringContaining("\nturn 2: and columns\n") });
     expect(f.toolset.hasOwnedWork()).toBe(true);
     expect(await f.toolset.seam.shutdown!()).toBe(true);
     expect(f.released).toEqual(["helper"]);
