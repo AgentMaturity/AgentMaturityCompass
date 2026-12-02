@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * HL-05: four optional notes a person writes on a control (an Action Policy rule, a tools.yaml tool entry, a hooks.json
  * handler) so that, months later, someone can tell why it exists and when to look at it again. They are notes only: no
- * decision reads them. `reviewBy` is a calendar day, as the catalog's `review.nextReview` is.
+ * allow or deny decision reads them. `reviewBy` is a calendar day, as the catalog's `review.nextReview` is.
  */
 export const controlNoteFields = {
   why: z.string().trim().min(1).max(500).optional(),
