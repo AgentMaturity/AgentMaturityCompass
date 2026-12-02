@@ -291,6 +291,27 @@ describe("low findings", () => {
       "git push --force-with-lease", "git push origin main +10 more"]) expect(findings(line), line).toBe("");
   });
 
+  it("HL-30 round 3c: a +ref token or a global option before the subcommand is seen; a number after + is not", () => {
+    const dir = skill(join(claude, "skills"), "refspecs");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    const flagged = [
+      "git push origin +main", "git push -u origin +main:main", "git push origin main +release", "git push origin HEAD:main +dev",
+      "git push origin refs/heads/a +refs/heads/b", "git push origin +HEAD~1:main", "git push origin +HEAD^:main", "git push origin +main@{1}:main",
+      "git push origin +refs/heads/*:refs/heads/*", "git push origin '+main'", "git push origin \"+main\"", "Run `git push origin +main` now",
+      "Use `git push origin main +release` here.", "git -C repo push origin +main", "git -c push.default=current push origin +main",
+      "git -C repo push --force origin main", "git --no-pager push -f origin main", "git push --force origin main", "git -C repo reset --hard",
+      "git -C repo clean -fd",
+      "git push, the diff shows +added lines" // known false positive: a word after + in prose costs a review, not safety
+    ];
+    const unflagged = [
+      "git push origin main", "git push --force-with-lease", "git push origin main, then add a +1 on the review", "git push then I gave it +1.",
+      "git push and bump version +1.2.3 later", "git push, then call +1-555-0100", "git push and score +3.5 points", "git push it, +1:",
+      "git push && echo a +b", "git push origin main; echo +x", "git push the C++ code", "git push-hooks +main", "git pushd +main", "git status"
+    ];
+    for (const line of flagged) expect.soft(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of unflagged) expect.soft(findings(line), line).toBe("");
+  });
+
   it("HL-30 round 3b: long git push lines scan in bounded time", () => {
     const dir = skill(join(claude, "skills"), "longpush");
     for (const text of [`git push${" +1".repeat(5_000)}\n`, `git push ${"a ".repeat(100 * 1024)}\n`]) {
