@@ -2,7 +2,7 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initToolsConfig, loadToolsConfig, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
@@ -18,6 +18,9 @@ import { initProcessorRegistry, processorRegistryPath, type ProcessorContractV1 
 import { initDestinationRegistry } from "../src/residency/destinationRegistry.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { executeProcessSpawn } from "../src/toolhub/toolhubExecutors/process.js";
+import { executeGit } from "../src/toolhub/toolhubExecutors/git.js";
+import { spawnSync } from "node:child_process";
 
 /**
  * Toolhub's executors on the pipeline, still governed by the signed allowlist.
@@ -161,6 +164,55 @@ describe("ported toolhub executors keep their allowlist", () => {
       expect(outcome.exitCode).toBe(3);
       expect(outcome.timedOut).toBe(false);
     });
+  });
+
+  it("gives a spawned binary the shell's allow-listed environment plus its own env, without AMC secrets or tokens (HL-27)", async () => {
+    await withWorkspace(async (workspace) => {
+      vi.stubEnv("GITHUB_TOKEN", "ghp_must_not_reach_the_child");
+      try {
+        const outcome = await pipelineFor(workspace).execute(call("process.spawn", { binary: "node",
+          argv: ["-e", "process.stdout.write(JSON.stringify(process.env))"], env: { HL27_CALLER_ENV: "kept" } }));
+        expect(outcome.exitCode).toBe(0);
+        const env = JSON.parse(outcome.output) as Record<string, string>;
+        expect(env).not.toHaveProperty("AMC_VAULT_PASSPHRASE");
+        expect(env).not.toHaveProperty("GITHUB_TOKEN");
+        expect(env).toMatchObject({ HL27_CALLER_ENV: "kept", GIT_TERMINAL_PROMPT: "0", PAGER: "cat" });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  it("kills a spawned binary that outlives its timeout (HL-27)", () => {
+    const started = Date.now();
+    const out = executeProcessSpawn({ binary: process.execPath, argv: ["-e", "setTimeout(() => {}, 60000)"], cwd: tmpdir(),
+      simulate: false, timeoutMs: 200 });
+    expect(out.signal).toBe("SIGKILL");
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("runs git, and the repository's hooks, without AMC secrets or provider keys and with no prompt (HL-27)", () => {
+    const repo = mkdtempSync(join(tmpdir(), "amc-toolhub-git-"));
+    try {
+      const git = (...args: string[]) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      git("init", "-q");
+      git("config", "user.email", "hl27@example.invalid");
+      git("config", "user.name", "hl27");
+      git("config", "core.hooksPath", join(repo, ".git", "hooks"));
+      mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+      writeFileSync(join(repo, ".git", "hooks", "pre-commit"), `#!/bin/sh\nenv > "${join(repo, "hook-env.txt")}"\n`, { mode: 0o755 });
+      vi.stubEnv("AMC_VAULT_PASSPHRASE", "vault-must-not-reach-hooks");
+      vi.stubEnv("OPENAI_API_KEY", "sk-must-not-reach-hooks");
+      vi.stubEnv("AMC_TOKEN", "bridge-token-must-not-reach-hooks");
+      const out = executeGit({ subcommand: "commit", args: ["--allow-empty", "-m", "hl27"], cwd: repo, simulate: false, timeoutMs: 30_000 });
+      expect(out.code, out.stderr).toBe(0);
+      const hookEnv = readFileSync(join(repo, "hook-env.txt"), "utf8");
+      expect(hookEnv).not.toContain("must-not-reach-hooks");
+      expect(hookEnv).toContain("GIT_TERMINAL_PROMPT=0");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("simulates without touching the filesystem", async () => {

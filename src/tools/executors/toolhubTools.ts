@@ -2,7 +2,7 @@ import { z } from "zod";
 import { detokenize } from "../../dataflow/detokenizeGate.js";
 import { executeGit } from "../../toolhub/toolhubExecutors/git.js";
 import { executeHttpFetch } from "../../toolhub/toolhubExecutors/http.js";
-import { executeProcessSpawn } from "../../toolhub/toolhubExecutors/process.js";
+import { TOOLHUB_SPAWN_TIMEOUT_MS, executeProcessSpawn } from "../../toolhub/toolhubExecutors/process.js";
 import { defineTool } from "../toolRegistry.js";
 import { fsTools } from "../builtin/fsTools.js";
 import { ReadBeforeEditLedger } from "../builtin/readBeforeEdit.js";
@@ -75,7 +75,8 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
             subcommand,
             args: args.args,
             cwd: args.cwd ?? execution.workspace,
-            simulate: simulated(execution)
+            simulate: simulated(execution),
+            timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
           }));
         }
       })
@@ -114,7 +115,8 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
           argv: args.argv,
           cwd: args.cwd ?? execution.workspace,
           ...(args.env ? { env: args.env } : {}),
-          simulate: simulated(execution)
+          simulate: simulated(execution),
+          timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
         }));
       }
     })
