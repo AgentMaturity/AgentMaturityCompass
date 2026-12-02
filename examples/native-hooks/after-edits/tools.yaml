@@ -1,0 +1,9 @@
+# Merge the afterEdits block under `tools` in .amc/tools.yaml, then sign the file again: amc tools sign
+# Copy scan-changes.cjs to tools/amc-scan-changes.cjs in your repository first (the shell cannot read .amc/).
+tools:
+  afterEdits:
+    checks:
+      - id: content-scan
+        title: Changed files hold no company key, eval or forbidden import
+        command: node tools/amc-scan-changes.cjs
+        timeoutMs: 60000
