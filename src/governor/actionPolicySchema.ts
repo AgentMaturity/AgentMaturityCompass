@@ -55,7 +55,7 @@ export const actionPolicyRuleSchema = z.object({
    * execution ticket, a work order or `allowExecute: false`.
    */
   executeOnApproval: z.boolean().optional(),
-  /** HL-05: why the rule exists, where it came from, when it can go and when to review it. Notes only; no decision reads them. */
+  /** HL-05: why the rule exists, where it came from, when it can go and when to review it. Notes only; no allow or deny decision reads them. */
   ...controlNoteFields
 }).superRefine((rule, context) => {
   if (!rule.evidenceLogic) return;

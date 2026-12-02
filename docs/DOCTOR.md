@@ -71,7 +71,7 @@ is not a governed-turn receipt, complete platform acceptance or release gate.
 9. Built-in adapter detection (`amc adapters detect`)
 10. Control notes, read only from files that verify (a signed Action Policy, a signed `tools.yaml`, a `hooks.json` this machine trusts):
    - `control-review-overdue` (WARN): controls whose `reviewBy` date has passed, the first five by name with their dates. Review each one, then change or remove its `reviewBy` and sign or trust the file again (`amc fix-signatures`, `amc tools sign`, `amc native-extension hooks trust --sha256 <value>`).
-   - `control-reasons` (INFO): how many controls record no reason (`why`). It has no fix hint, because no control AMC ships records a reason. The notes themselves change no decision.
+   - `control-reasons` (INFO): how many controls record no reason (`why`). It has no fix hint, because no control AMC ships records a reason. The notes themselves change no allow or deny decision.
 
 Doctor prints PASS/FAIL/WARN plus direct fix hints.
 
