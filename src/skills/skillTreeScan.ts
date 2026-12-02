@@ -34,16 +34,19 @@ const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "gi
   "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
 // ponytail: reads text, not a shell parse; quoting, variables and `sh -c` are not seen. A review aid for a person, not a boundary.
+/** `git` and up to four global options (`-C repo`, `-c k=v`, `--no-pager`), so an option does not hide the subcommand. */
+const GIT = String.raw`\bgit(?:\s+-[Cc]\s+\S{1,200}|\s+--?[\w-]{1,40}(?:=\S{0,200})?){0,4}`;
 const DESTRUCTIVE: readonly RegExp[] = [
   // rm with a recursive and a force flag, combined or separate, short or long (`-rf`, `-r -f`, `--recursive --force`).
   // ponytail: sees at most 12 flag words and wants the dangerous target as the first operand, so `rm` with 13 flag
   // words or `rm -rf dist /` is not flagged; parse the operands if that matters (5,000 flags still take about 1 ms).
   /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,12}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
-  /\bgit\s+reset\s+--hard\b/g,
-  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
-  // A whole `+ref` token anywhere in the same `git push` command; an all-digit `+1` or `+10` in prose is not a ref.
-  /\bgit\s+push\b[^\n;&|]{0,200}?\s\+(?!\d{1,200}(?=[\s;&|)]|$))[\w./:-]{1,200}(?=[\s;&|)]|$)/gm,
-  /\bgit\s+clean\s+-[a-z]*f/gi,
+  new RegExp(GIT + String.raw`\s+reset\s+--hard\b`, "g"),
+  new RegExp(GIT + String.raw`\s+push(?![-\w])[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))`, "g"),
+  // A `+` token (an opening quote may come first) anywhere in the same `git push` command, whatever follows it, unless
+  // the token is only digits and number punctuation (`+1`, `+1.2.3`, `+1-555-0100`), which prose uses and a ref is not.
+  new RegExp(GIT + String.raw`\s+push(?![-\w])[^\n;&|]{0,200}?\s['"]?\+(?![\d.,:\-]{0,200}(?=[\s;&|)\x60'"]|$))[^\s;&|]`, "gm"),
+  new RegExp(GIT + String.raw`\s+clean\s+-[a-z]*f`, "gi"),
   /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/gi,
   /\bmkfs(?:\.\w+)?\s/g,
   /\bdd\b[^\n]{0,200}\bof=\/dev\//g
