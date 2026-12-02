@@ -15,7 +15,13 @@ export const PROVIDER_KEY_ENV_NAMES = [
   "FIREWORKS_API_KEY",
   "PERPLEXITY_API_KEY",
   "DEEPSEEK_API_KEY",
-  "QWEN_API_KEY"
+  "QWEN_API_KEY",
+  // The remaining provider templates' default key names (providerTemplates.ts). An operator may name another variable
+  // for a provider; that name is not on this list.
+  "BEDROCK_API_KEY",
+  "VERTEX_API_KEY",
+  "LOCAL_OPENAI_API_KEY",
+  "CUSTOM_API_KEY"
 ] as const;
 
 /**

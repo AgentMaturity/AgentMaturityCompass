@@ -204,6 +204,7 @@ describe("ported toolhub executors keep their allowlist", () => {
       vi.stubEnv("AMC_VAULT_PASSPHRASE", "vault-must-not-reach-hooks");
       vi.stubEnv("OPENAI_API_KEY", "sk-must-not-reach-hooks");
       vi.stubEnv("AMC_TOKEN", "bridge-token-must-not-reach-hooks");
+      vi.stubEnv("BEDROCK_API_KEY", "bedrock-must-not-reach-hooks");
       const out = executeGit({ subcommand: "commit", args: ["--allow-empty", "-m", "hl27"], cwd: repo, simulate: false, timeoutMs: 30_000 });
       expect(out.code, out.stderr).toBe(0);
       const hookEnv = readFileSync(join(repo, "hook-env.txt"), "utf8");

@@ -199,12 +199,18 @@ describe("utils/typeGuards", () => {
 
 // ── utils/providerKeys ───────────────────────────────────────────────────────
 import { PROVIDER_KEY_ENV_NAMES, dummyProviderKeyEnv, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { listProviderTemplates } from "../src/providers/providerTemplates.js";
 
 describe("utils/providerKeys", () => {
   test("PROVIDER_KEY_ENV_NAMES includes major providers", () => {
     expect(PROVIDER_KEY_ENV_NAMES).toContain("OPENAI_API_KEY");
     expect(PROVIDER_KEY_ENV_NAMES).toContain("ANTHROPIC_API_KEY");
     expect(PROVIDER_KEY_ENV_NAMES).toContain("GEMINI_API_KEY");
+  });
+  test("PROVIDER_KEY_ENV_NAMES holds every provider template's default key variable", () => {
+    const names: readonly string[] = PROVIDER_KEY_ENV_NAMES;
+    const missing = listProviderTemplates().map(template => template.defaultAuthEnv).filter(name => name && !names.includes(name));
+    expect(missing).toEqual([]);
   });
   test("stripProviderKeys removes all known provider keys", () => {
     const env: NodeJS.ProcessEnv = {
