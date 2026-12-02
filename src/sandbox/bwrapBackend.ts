@@ -176,6 +176,14 @@ export function bwrapCommandExit(status: string): number | null {
   return child === null ? null : exit;
 }
 
+/** The confined command's whole environment; the egress token only when a proxy relays its network. */
+export function bwrapLaunchEnv(egressToken?: string): Record<string, string> {
+  // /usr/local is already mounted read-only under /usr; without it on PATH a system Node or Python installed
+  // there (official tarballs, the node Docker images, GitHub runners) is not found and the launch has no exit.
+  return { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8", ...NON_INTERACTIVE_ENV,
+    ...(egressToken !== undefined ? { AMC_EGRESS_TOKEN: egressToken } : {}) };
+}
+
 export function bwrapBackend(): SandboxBackend {
   return {
     kind: "bwrap",
@@ -266,9 +274,7 @@ export function bwrapBackend(): SandboxBackend {
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's
         // host-wide count to it. Set inside, a fresh namespace counts from zero and the cap never binds.
         const outcome = await runProcess({ argv: limit === null ? args : withProcessLimit(limit, args), cwd: workspace,
-          // /usr/local is already mounted read-only under /usr; without it on PATH a system Node or Python installed
-          // there (official tarballs, the node Docker images, GitHub runners) is not found and the launch has no exit.
-          env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8", ...NON_INTERACTIVE_ENV, ...(proxy ? { AMC_EGRESS_TOKEN: proxy.token } : {}) },
+          env: bwrapLaunchEnv(proxy?.token),
           stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
