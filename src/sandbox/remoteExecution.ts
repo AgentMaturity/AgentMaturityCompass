@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
 import type { ToolDefinition } from "../toolhub/toolsSchema.js";
-import { commandEnv } from "../utils/providerKeys.js";
+import { NON_INTERACTIVE_ENV, commandEnv } from "../utils/providerKeys.js";
 import { containerBackend } from "./containerBackend.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import type { SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
@@ -158,7 +158,7 @@ export async function runRemoteShell(remote: RemoteSettings, input: {
   const request: RemoteExecutionRequest = Object.freeze({
     script: input.script,
     workdir: relative(root, realpathSync.native(input.cwd)),
-    env: Object.freeze(commandEnv(process.env)),
+    env: Object.freeze({ ...commandEnv(process.env), ...NON_INTERACTIVE_ENV }),
     writableDirectories: Object.freeze(policy.writableRoots.map(dir => relative(root, realpathSync.native(dir)))),
     network: policy.allowHosts?.length ? { kind: "allow-hosts" as const, hosts: Object.freeze([...policy.allowHosts]) } : { kind: "deny" as const },
     timeoutMs: policy.timeoutMs,

@@ -217,6 +217,8 @@ Merge this into the reviewed `allowedTools` list, preserve existing command rest
 
 Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning and still require path arguments. They are never converted into shell mount grants or bypassed by `nativeSandbox`. Filesystem tool grants remain independent. See [Ubuntu prerequisites and qualification limits](NATIVE_SANDBOX_UBUNTU.md).
 
+The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password.
+
 ### How shell commands are checked
 
 AMC reads each `bash` command with a small, deliberately limited reader. It splits the line into commands at `;`, `&&`, `||`, `|` and new lines and removes quotes. It also reads the commands those commands run: the text an interpreter (`bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`) gets with `-c`, the words `eval` runs, and the command a wrapper starts (`env`, `command`, `builtin`, `exec`, `nohup`, `time`, `nice`, `timeout`, `sudo`, `doas`, `xargs`, and `find` with `-exec`, `-execdir`, `-ok` or `-okdir`). Commands nested deeper than three levels are not read.

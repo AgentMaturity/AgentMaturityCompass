@@ -69,6 +69,14 @@ export function commandEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return out;
 }
 
+/**
+ * Set for every model-run shell: git and pagers print instead of paging, `git commit` without -m fails at once instead
+ * of opening an editor that has no terminal (amend and rebase --continue keep their message), and git never waits on
+ * a credential prompt. Not in commandEnv: the runtime child and ACP delegates are not model shells.
+ */
+export const NON_INTERACTIVE_ENV: Readonly<Record<string, string>> =
+  Object.freeze({ PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" });
+
 export function dummyProviderKeyEnv(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of PROVIDER_KEY_ENV_NAMES) {

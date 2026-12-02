@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { z } from "zod";
 import { runProcess } from "../../exec/runProcess.js";
 import { controlCheckpointRoot } from "../../lifecycle/controlCheckpointStorage.js";
-import { commandEnv } from "../../utils/providerKeys.js";
+import { NON_INTERACTIVE_ENV, commandEnv } from "../../utils/providerKeys.js";
 import { defineTool } from "../toolRegistry.js";
 import { DefiniteFailureError, type ToolBodyResult, type ToolDefinition, type ToolExecution } from "../toolTypes.js";
 import type { SandboxOutcome } from "../../sandbox/sandboxTypes.js";
@@ -127,7 +127,7 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
     // An allow-list, as the confined shells use: a shell that can echo
     // $ANTHROPIC_API_KEY or $AMC_VAULT_PASSPHRASE into model context is a
     // credential disclosure with extra steps (WP36, DXB-14).
-    env: { ...commandEnv(process.env), AMC_CONTROL_CHECKPOINT_DIR: controlCheckpointRoot(process.env, execution.workspace) },
+    env: { ...commandEnv(process.env), ...NON_INTERACTIVE_ENV, AMC_CONTROL_CHECKPOINT_DIR: controlCheckpointRoot(process.env, execution.workspace) },
     stdin: "ignore",
     stdout: "capture",
     stderr: "capture",
