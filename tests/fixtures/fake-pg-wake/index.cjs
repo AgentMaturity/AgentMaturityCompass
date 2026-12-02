@@ -25,6 +25,10 @@
  *                with no request in flight
  *   CRASH        never answers, and throws from a timer: the worker dies while
  *                the caller waits
+ *   EXIT         answers [] at once, then calls process.exit from a timer: the
+ *                worker ends with no request in flight and no "error" event
+ *   EXIT_MIDCALL never answers, and calls process.exit from a timer: the worker
+ *                ends while the caller waits
  */
 const { threadId, workerData } = require("node:worker_threads");
 const { EventEmitter } = require("node:events");
@@ -75,6 +79,11 @@ class Client extends EventEmitter {
     if (op === "THROW_LATER" || op === "CRASH") {
       setTimeout(() => { throw new Error("driver boom"); }, 0);
       if (op === "CRASH") return new Promise(() => {});
+      return { rows: [], rowCount: 0 };
+    }
+    if (op === "EXIT" || op === "EXIT_MIDCALL") {
+      setTimeout(() => process.exit(0), 0);
+      if (op === "EXIT_MIDCALL") return new Promise(() => {});
       return { rows: [], rowCount: 0 };
     }
     if (op === "SPAM") return { rows: [{ tag, ...(await spamUntilProgress()) }], rowCount: 1 };

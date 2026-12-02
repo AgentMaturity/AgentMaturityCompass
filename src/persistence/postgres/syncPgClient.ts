@@ -9,14 +9,17 @@
  * (a timeout, a lost connection, a worker that died) says the statement's
  * outcome is unknown, since a commit may have landed before the reply was lost.
  *
- * The wake protocol: each worker gets its own one-cell wake buffer, and each
+ * The wake protocol: each worker gets its own two-cell wake buffer, and each
  * request carries a sequence number one above the last. The worker posts the
  * reply, then stores that request's number in the cell, then notifies. A wake
  * only means "look again": the caller reads the reply from the port once the
  * cell holds its own number, and otherwise waits again, so a late notify from
  * an earlier call cannot end the wait. All the waits of one call share a
  * single deadline. A replaced worker starts a new cell and numbers from zero,
- * so nothing an old worker does can reach the new one's caller.
+ * so nothing an old worker does can reach the new one's caller. Cell 1 is the
+ * death flag: the worker sets it from its `uncaughtException` and `exit`
+ * handlers and notifies, so a caller that never yields to the event loop
+ * (the store's transaction() does not) still learns of the death.
  *
  * Failure is typed and closed:
  *  - no `pg` driver installed → {@link PostgresDriverMissingError}, before any
@@ -29,9 +32,14 @@
  *    timeout → {@link PostgresUnavailableError}. On a timeout the worker is
  *    terminated, which drops the connection and aborts any open transaction;
  *    the next call starts a fresh worker, which is how appends resume after a
- *    failover promotes a new primary. A worker that dies (a driver throwing
- *    outside a query) answers the waiting caller first when it can; a death
- *    between calls fails the next call once, then a fresh worker starts.
+ *    failover promotes a new primary. A worker that dies by an uncaught throw
+ *    or rejection, or by `process.exit()`, is noticed at once: a waiting caller
+ *    gets the worker's own reply or an unknown outcome, and after a death
+ *    between calls the next call fails once without being sent, then a fresh
+ *    worker starts. A worker that ends without running those handlers (killed
+ *    by `terminate()` or out of memory) raises no flag: a call waiting on it,
+ *    or a next call made before the event loop delivers the worker's `error`
+ *    event, waits out the timeout and reports an unknown outcome.
  */
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -43,6 +51,8 @@ import { readUtf8 } from "../../utils/fs.js";
 export const POSTGRES_URL_FILE_ENV = "AMC_POSTGRES_URL_FILE";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** Longest single wait slice, so a worker death flagged on cell 1 is noticed promptly. */
+const DEATH_POLL_MS = 50;
 
 class PostgresDriverMissingError extends Error {
   readonly code = "POSTGRES_DRIVER_MISSING";
@@ -205,6 +215,14 @@ function answer(seq, reply) {
   Atomics.store(shared, 0, seq);
   Atomics.notify(shared, 0);
 }
+// Cell 1 tells a caller that never yields to the event loop, and so never sees
+// the "error" event, that this worker is dying. Set after any reply, so a
+// waiting caller still reads it.
+function dying() {
+  Atomics.store(shared, 1, 1);
+  Atomics.notify(shared, 0);
+  Atomics.notify(shared, 1);
+}
 // A blocked caller cannot run event listeners, so a dying worker answers it
 // here, then dies anyway: its driver state is unknown.
 process.on("uncaughtException", (error) => {
@@ -212,8 +230,12 @@ process.on("uncaughtException", (error) => {
     const seq = pending; pending = null;
     answer(seq, { ok: false, unavailable: true, inFlight: true, stopped: true, message: "the Postgres worker stopped: " + String(error?.message ?? error), sqlState: null });
   }
+  dying();
   throw error;
 });
+// process.exit() raises no "error" event, and this handler does not run after
+// the rethrow above, so both mark the cell.
+process.on("exit", dying);
 port.on("message", async (request) => {
   pending = request.seq;
   let reply;
@@ -287,6 +309,12 @@ export class SyncPgClient {
 
   private call(request: Record<string, unknown>): WorkerReply {
     const { port, shared } = this.ensureWorker();
+    if (Atomics.load(shared, 1) === 1) {
+      // The worker died between calls. Do not send on a fresh worker: a
+      // transaction's BEGIN would be lost and its body would run in autocommit.
+      this.stopWorker();
+      throw new PostgresUnavailableError("the Postgres worker stopped; any open transaction was aborted", "not-sent");
+    }
     const prevSeq = this.seq;
     const nextSeq = (prevSeq + 1) | 0;
     // Count the request only once it is sent: postMessage throws on params it
@@ -294,18 +322,22 @@ export class SyncPgClient {
     port.postMessage({ ...request, seq: nextSeq });
     this.seq = nextSeq;
     const deadline = performance.now() + this.timeoutMs;
-    while (Atomics.load(shared, 0) !== nextSeq) {
+    while (Atomics.load(shared, 0) !== nextSeq && Atomics.load(shared, 1) !== 1) {
       const remaining = deadline - performance.now();
       if (remaining <= 0) break;
-      const waited = Atomics.wait(shared, 0, prevSeq, remaining);
-      if (waited === "timed-out") break;
+      // Sliced, so a death flagged just before this wait began is still seen soon.
+      Atomics.wait(shared, 0, prevSeq, Math.min(remaining, DEATH_POLL_MS));
     }
-    const message = Atomics.load(shared, 0) === nextSeq ? receiveMessageOnPort(port) : undefined;
+    const answered = Atomics.load(shared, 0) === nextSeq;
+    const died = Atomics.load(shared, 1) === 1;
+    // A dying worker may still have posted its own "stopped" reply.
+    const message = answered || died ? receiveMessageOnPort(port) : undefined;
     if (message === undefined) {
       // The worker's state is unknown: drop it, which drops the connection and
       // aborts any transaction the server still holds open for it.
       this.stopWorker();
-      throw new PostgresUnavailableError(`no reply within ${this.timeoutMs} ms`, "unknown");
+      const reason = died ? "the Postgres worker stopped while the statement was in flight" : `no reply within ${this.timeoutMs} ms`;
+      throw new PostgresUnavailableError(reason, "unknown");
     }
     return message.message as WorkerReply;
   }
@@ -315,7 +347,7 @@ export class SyncPgClient {
       return { port: this.port, shared: this.shared };
     }
     const { port1, port2 } = new MessageChannel();
-    const shared = new Int32Array(new SharedArrayBuffer(4));
+    const shared = new Int32Array(new SharedArrayBuffer(8));
     this.seq = 0;
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,

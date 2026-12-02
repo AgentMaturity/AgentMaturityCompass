@@ -815,4 +815,45 @@ describe("SyncPgClient wake handling", () => {
     expect(typeof after).toBe("number");
     expect(after).not.toBe(before);
   }, TIMEOUT_MS);
+
+  /** Cell 1 of the client's wake buffer: 0 while its worker lives, 1 once it is dying. */
+  function wakeCells(pg: SyncPgClient): Int32Array {
+    const shared = (pg as unknown as { shared: Int32Array | null }).shared;
+    if (shared === null) throw new Error("the client has no wake buffer");
+    return shared;
+  }
+
+  // Synchronous on purpose: like the store's transaction(), the caller never gives
+  // the event loop a turn, so the worker's "error" event cannot reach the client.
+  it.each(["THROW_LATER", "EXIT"])("a worker that dies between calls (%s) fails a caller that never yields at once, without sending, then a fresh worker serves", (op) => {
+    const timeoutMs = 5_000;
+    const pg = openWake(timeoutMs);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const cells = wakeCells(pg);
+    expect(pg.query(op).rows).toEqual([]);
+    // Block until the dying worker has raised its flag, the way synchronous work would.
+    expect(Atomics.wait(cells, 1, 0, 30_000)).not.toBe("timed-out");
+    const started = performance.now();
+    const error = caught(() => pg.query("ECHO lost"));
+    expect(performance.now() - started).toBeLessThan(timeoutMs / 2);
+    expect(error.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(error.message).toMatch(/worker stopped.*This statement was not sent/);
+    const after = pg.query("ECHO after").rows[0]?.threadId;
+    expect(typeof after).toBe("number");
+    expect(after).not.toBe(before);
+  }, TIMEOUT_MS);
+
+  it("a worker that exits while the caller waits fails that call at once with an unknown outcome, not after the timeout", () => {
+    const timeoutMs = 5_000;
+    const pg = openWake(timeoutMs);
+    const before = pg.query("ECHO before").rows[0]?.threadId;
+    const started = performance.now();
+    const error = caught(() => pg.query("EXIT_MIDCALL"));
+    expect(performance.now() - started).toBeLessThan(timeoutMs / 2);
+    expect(error.code).toBe("POSTGRES_UNAVAILABLE");
+    expect(error.message).toMatch(/worker stopped while the statement was in flight.*outcome of the statement in flight is unknown/);
+    const after = pg.query("ECHO after").rows[0]?.threadId;
+    expect(typeof after).toBe("number");
+    expect(after).not.toBe(before);
+  }, TIMEOUT_MS);
 });
