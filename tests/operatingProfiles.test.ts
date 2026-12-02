@@ -321,6 +321,23 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     expect(() => planActivationWidenings(workspace, profile(), "default")).toThrow(/current action policy does not verify/);
   });
 
+  test("dropped notes do not block: with no widening and no --allow-widening activation goes ahead; a refusal for widenings names them too", () => {
+    const workspace = initialized();
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const activate = (allowWidening: boolean) => activateOperatingProfile({ workspacePath: workspace, profilePath: emitted.path, agentId: "default", allowWidening });
+    const plainRefusal = (() => { try { activate(false); return ""; } catch (error) { return (error as Error).message; } })();
+    expect(plainRefusal).toMatch(/pass --allow-widening after review$/);
+    addNotes(workspace);
+    expect(() => activate(false)).toThrow(`${plainRefusal}. It would also drop the notes on: ${expected.join("; ")}`);
+
+    activate(true);
+    addNotes(workspace);
+    const again = activate(false);
+    expect(again.widenings).toEqual([]);
+    expect(again.notesDropped).toEqual(expected);
+  });
+
   test("a missing tools.yaml contributes no entry; the verified Action Policy still does", () => {
     const workspace = initialized();
     addNotes(workspace);

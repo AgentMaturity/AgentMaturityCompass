@@ -398,7 +398,9 @@ export function activateOperatingProfile(input: ActivateOperatingProfileInput): 
   const plan = (): ReturnType<typeof planActivation> => {
     const result = planActivation(workspace, profile, agentId);
     if (result.widenings.length > 0 && !allowWidening) {
-      throw new Error(`activation would weaken ${result.widenings.join("; ")}; pass --allow-widening after review`);
+      // HL-05: the person reads the dropped notes before passing --allow-widening, not only after the write.
+      const notes = result.notesDropped.length === 0 ? "" : `. It would also drop the notes on: ${result.notesDropped.join("; ")}`;
+      throw new Error(`activation would weaken ${result.widenings.join("; ")}; pass --allow-widening after review${notes}`);
     }
     return result;
   };
