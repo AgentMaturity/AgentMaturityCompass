@@ -60,7 +60,8 @@ Who loads what:
   secrets (an AWS, GitHub, OpenAI, Anthropic, Stripe, Google, xAI or Slack key, a private key, a JWT) and for
   irreversible commands (`rm -rf` on `/`, `~`, `$HOME` or `*`, `git reset --hard`, `git push --force`, `git clean -f`,
   `DROP TABLE`, `TRUNCATE TABLE`, `mkfs`, `dd` onto a device). `amc skills review <name>` names each finding by type
-  and line, never by the matched text.
+  and line, never by the matched text. These findings quarantine a skill until it is reviewed, but they do not keep an
+  accepted skill from the model: only the instruction findings in SKILL.md do that.
 
 A mark means a skill needs a review even in AMC's own folders. A skill gets one when a file tool of an agent writes into
 it (the mark is written before the file is), when it changes during a session by any means, when
