@@ -50,12 +50,14 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
 function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined): void {
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
-    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts} pass${task.score.errors ? `, ${task.score.errors} error` : ""}  ${atK}`);
+    const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
+    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}`);
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }
   for (const line of describeEvaluation(results, loaded)) console.log(line);
   const cost = results.summary.cost;
+  console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
   console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
   console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
