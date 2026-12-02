@@ -174,6 +174,27 @@ describe("TurnGuards (unit)", () => {
     expect(guards.beforeCall(call).answer).toBeNull();
   });
 
+  it("a call whose result changed since its last run is progress, not a repeat (HL-28)", () => {
+    const guards = new TurnGuards();
+    const call = { name: "bash", arguments: '{"command":"git status"}' };
+    for (const result of ["a", "b"]) {
+      const { answer, ticket } = guards.beforeCall(call);
+      expect(answer).toBeNull();
+      guards.afterCall(call.name, ok(result), "READ_ONLY", ticket);
+    }
+    expect(guards.beforeCall(call).answer).toBeNull();
+  });
+
+  it("a call that keeps returning the same result still counts (HL-28)", () => {
+    const guards = new TurnGuards();
+    const call = { name: "bash", arguments: '{"command":"git status"}' };
+    for (let i = 0; i < 2; i++) {
+      const { ticket } = guards.beforeCall(call);
+      guards.afterCall(call.name, ok("a"), "READ_ONLY", ticket);
+    }
+    expect(guards.beforeCall(call).answer?.content).toMatch(/3 times in this turn/);
+  });
+
   it("counts per signature, so A,B,A,B alternation trips; an unoffered call in between shields nothing", () => {
     const guards = new TurnGuards();
     const a = { name: "read", arguments: '{"p":"a"}' }, b = { name: "read", arguments: '{"p":"b"}' };
@@ -408,6 +429,16 @@ describe("turn guards in the driver", () => {
     const poll = '{"job_id":"j1","cursor":120,"wait":true,"timeout_ms":30000}';
     const harness = harnessFor({ scripts: [...Array.from({ length: 8 }, (_, i) => toolStep(`p${i}`, "job_output", poll)), textStep("the job finished")], tools });
     harness.driver.followup("Wait for the build.");
+    await harness.driver.whenIdle();
+    expect(tools.calls).toHaveLength(8);
+    expect(lastEnd(harness.events())?.reason).toBe("complete");
+  });
+
+  it("waiting on a status whose output changes each time is not a repeat (HL-28)", async () => {
+    let n = 0;
+    const tools = new ClassedSeam({ health: async () => ok(`status ${++n}`) }, { health: "READ_ONLY" });
+    const harness = harnessFor({ scripts: [...Array.from({ length: 8 }, (_, i) => toolStep(`h${i}`, "health", '{"url":"http://localhost/health"}')), textStep("up")], tools });
+    harness.driver.followup("Wait for the service.");
     await harness.driver.whenIdle();
     expect(tools.calls).toHaveLength(8);
     expect(lastEnd(harness.events())?.reason).toBe("complete");
