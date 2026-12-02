@@ -77,7 +77,7 @@ describe("delegate({agent}) applies the operator's definition", () => {
         stopConditions: ["timeout-ms:9000"], definitions: new Map([["reviewer", reviewer]]) } });
 
     const outcome = await toolset.seam.execute(call({ runAs: "r1", goal: "review the diff", agent: "reviewer" }));
-    expect(String(outcome.content)).toBe("done");
+    expect(String(outcome.content)).toMatch(/^\[amc: reply of delegate r1 [0-9a-f]{12}; [^\n]*\ndone\n\[amc: end of reply of delegate r1 /);
     expect(spy.seen).toHaveLength(1);
     const ctx = spy.seen[0]!;
     expect(ctx.delegationScope).toEqual(["READ_ONLY"]);

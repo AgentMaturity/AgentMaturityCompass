@@ -1,6 +1,7 @@
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolBodyResult, ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 import type { DelegationSettlement, SubagentHandle } from "./subagentSpawn.js";
+import { presentDelegateReply } from "./delegateTool.js";
 
 /**
  * Kept-open delegates and `delegate_continue` (SH-ORCH-05).
@@ -166,8 +167,8 @@ export function delegateContinueTool(open: OpenDelegates): ToolDefinition {
       try {
         // A delegation that settles here (ceiling, deadline, failure) leaves the open set on its next lookup.
         const result = await handle.continue(parsed.args.text);
-        // The runtime's account alone on refusal; the child's own words alone on success.
-        return result.ok ? { ok: true, output: result.text } : refused(result.reason ?? "the delegate did not report a reason");
+        // The runtime's account alone on refusal; the child's own words, fenced, on success.
+        return result.ok ? { ok: true, output: presentDelegateReply(runAs, result.text) } : refused(result.reason ?? "the delegate did not report a reason");
       } finally { execution.signal?.removeEventListener("abort", onAbort); }
     }
   });

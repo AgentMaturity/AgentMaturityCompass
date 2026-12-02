@@ -155,7 +155,12 @@ delegate_continue({runAs: "reviewer", release: true})
 
 `delegate_continue` returns the delegate's own words, which come from its own
 session; it keeps its earlier turns there and still sees none of the caller's
-conversation. Both tools are granted twice, like `delegate` and `workflow`: the
+conversation. `delegate` and `delegate_continue` hand the reply to the caller's
+model inside AMC's fence, with a new random id on each call, as ACP delegate
+replies are. AMC markers in the reply are rewritten, and a note outside the
+fence names the kinds of line that read like instructions to a model. A
+delegate may have read injected text in files or on the web, so its reply is
+data, not instructions. Both tools are granted twice, like `delegate` and `workflow`: the
 run composes them, and the signed allowlist must list `delegate_continue`
 (action class `READ_ONLY`, the same as `delegate`) before the model sees it.
 Under an activated compiled plan, recompile and reactivate after adding it, as
