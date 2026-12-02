@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,10 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { ToolRegistry, defineTool } from "../src/tools/toolRegistry.js";
-import { ToolPipeline } from "../src/tools/toolPipeline.js";
+import { RUN_CODE_TOOL, ToolPipeline } from "../src/tools/toolPipeline.js";
+import { registerCodeTransport } from "../src/codemode/runCodeTool.js";
+import { fsTools } from "../src/tools/builtin/fsTools.js";
+import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { budgetGuard, runtimeFirewallGuard, writeContentGuard } from "../src/tools/guards/policyGuards.js";
 import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
 import type { VerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
@@ -292,5 +295,84 @@ describe("HL-06 the write-content guard", () => {
     console.log(`HL-06 write-content guard on a ${Buffer.byteLength(text)}-byte hostile patch: ${elapsed.toFixed(0)} ms`);
     expect(reason).toContain("aws_key, line 2 of the added lines");
     expect(elapsed).toBeLessThan(1_000);
+  });
+
+  // Round 2. The three tools carry new text in these shapes; each case runs on all three.
+  const asWrite = (text: string): readonly [string, Record<string, unknown>][] => [
+    ["fs.write", { path: "a.ts", content: text }],
+    ["fs.edit", { path: "a.ts", find: "x", replace: text }],
+    ["apply_patch", { patch: patch("*** Add File: a.ts", ...text.split("\n").map(line => `+${line}`)) }]];
+  const NOT_CHECKED = "The new content could not be checked for secrets, so nothing was written.";
+
+  it("text that cannot be read in its folded form is refused whole: padding plus a zero-width or fullwidth key, or padding alone", () => {
+    const pad = `// ${"ﷺ".repeat(100_000)}`; // folds to 1.8 M characters, past the fold limit for this length
+    const zeroWidth = `k = "AKIA​IOSFODNN7EXAMPLE";`;
+    const fullwidth = `k = "${[...AWS].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0xfee0)).join("")}";`;
+    for (const key of [zeroWidth, fullwidth]) {
+      for (const [name, args] of asWrite(key)) expect(on(exec(name, args)), `${name} without padding`).toContain("aws_key, line 1 of");
+      for (const [name, args] of asWrite(`${pad}\n${key}`)) expect(on(exec(name, args)), `${name} with padding`).toBe(NOT_CHECKED);
+    }
+    for (const [name, args] of asWrite(pad)) {
+      expect(on(exec(name, args)), `${name}: padding alone is the price of failing closed`).toBe(NOT_CHECKED);
+      expect(off(exec(name, args)), `${name}: guard off`).toBeUndefined();
+    }
+  });
+
+  it("fs.write checks the text ToolHub's body writes, String(content): an array, a number; a toString that throws is not checked", () => {
+    expect(on(exec("fs.write", { path: "a.ts", content: [`k = "${AWS}";`] }))).toContain("aws_key, line 1 of the content");
+    expect(on(exec("fs.write", { path: "a.ts", content: 12345 }))).toBeUndefined();
+    expect(on(exec("fs.write", { path: "a.ts", content: null }))).toBeUndefined();
+    // Only here: ToolHub and the native pipeline both take arguments through JSON, where no value carries a function.
+    const hostile = { toString: () => { throw new Error("no"); } };
+    expect(on(exec("fs.write", { path: "a.ts", content: hostile }))).toBe(NOT_CHECKED);
+    expect(off(exec("fs.write", { path: "a.ts", content: hostile })), "guard off: the value is not read").toBeUndefined();
+  });
+
+  it("fs.edit with both a top-level replace and edits[] checks both", () => {
+    expect(on(exec("fs.edit", { path: "a.ts", find: "a", replace: "b", edits: [{ find: "c", replace: AWS }] }))).toContain("(aws_key, line 1 of edit 1)");
+  });
+
+  it("a PEM header alone or a PEM put together in code is not a key; a block with a body line is, in PKCS#8, EC and OpenSSH shape", () => {
+    const pem = (kind: string, body: string) => [`-----BEGIN ${kind}PRIVATE `, `KEY-----\n${body}\n-----END ${kind}PRIVATE `, "KEY-----\n"].join("");
+    const line = (seed: string) => (seed + "A".repeat(64)).slice(0, 64);
+    const header = ["-----BEGIN ", "PRIVATE KEY-----"].join("");
+    for (const ordinary of [`if (s.startsWith('${header}')) {}`,
+      `const header = "${header}";\nconst pem = \`\${header}\\n\${body}\\n-----END PRIVATE KEY-----\`;\n`]) {
+      for (const [name, args] of asWrite(ordinary)) expect(on(exec(name, args)), `${name}: ${ordinary.slice(0, 40)}`).toBeUndefined();
+    }
+    for (const block of [pem("", `${line("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")}\n${line("BKcwggSjAgEAAoIBAQ")}`),
+      pem("EC ", line("MHcCAQEEI")), pem("OPENSSH ", `  ${line("b3BlbnNzaC1rZXktdjEAAAAA")}`),
+      // JSON-escaped line breaks, as a key pasted into a string literal
+      `const k = "${pem("", line("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC")).replace(/\n/g, "\\n")}";`]) {
+      for (const [name, args] of asWrite(block)) expect(on(exec(name, args)), `${name}: ${block.slice(0, 30)}`).toContain("private_key, line 1 of");
+    }
+    for (const placeholder of [`token: ghp_${"x".repeat(36)}`, "const k = 'AIzaSyD-placeholder-keyxxxxxxxxxxxxxx';"]) {
+      expect(on(exec("fs.write", { path: "a.ts", content: placeholder })), placeholder).toContain("line 1 of the content");
+    }
+  });
+});
+
+describe("HL-06 the write-content guard on a run_code program's sub-calls", () => {
+  it("a program's fs.write holding a key is refused by write-content and writes nothing; the guard off, it lands", async () => {
+    await withWorkspace(async (workspace) => {
+      const run = async (contentGuard: boolean, file: string) => {
+        const registry = new ToolRegistry();
+        for (const tool of fsTools({ ledger: new ReadBeforeEditLedger() })) registry.define(tool);
+        const config = toolsConfigSchema.parse({ tools: { version: 3, allowedTools: [], ...(contentGuard ? { contentGuard: { secrets: "refuse" } } : {}) } });
+        registry.guard("write-content", writeContentGuard(() => ({ signatureValid: true, signatureExists: true, reason: null, digestSha256: "0".repeat(64), config })));
+        let pipeline!: ToolPipeline;
+        // The fixture asserts the confinement precondition, as tests/nativeFilesystemTouchContext.test.ts does.
+        registerCodeTransport(registry, { pipeline: () => pipeline, confined: () => true, limits: { wallMs: 4_000, maxResultBytes: 20_000, maxToolCalls: 4 } });
+        pipeline = new ToolPipeline({ registry, workspace, mode: "code" });
+        const source = `return await tools["fs.write"]({ path: "${file}", content: "k = 'AKIA" + "IOSFODNN7EXAMPLE';\\n" });`;
+        const outcome = await pipeline.execute({ name: RUN_CODE_TOOL, agentId: AGENT, requestedMode: "EXECUTE", arguments: { source } });
+        return { outcome, landed: existsSync(join(workspace, file)) };
+      };
+      const refused = await run(true, "keyed.ts");
+      expect(refused.landed).toBe(false);
+      expect(refused.outcome.output).toContain("guard denied: The new content holds what looks like a secret (aws_key, line 1 of the content)");
+      const control = await run(false, "plain.ts");
+      expect(control.landed, control.outcome.output).toBe(true);
+    });
   });
 });

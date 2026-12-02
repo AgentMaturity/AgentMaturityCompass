@@ -258,17 +258,22 @@ export function promptInjectionGuard(): ToolGuard {
   };
 }
 
-/** The new text a write tool carries, each part with AMC's name for it; empty when the call carries none (hook control). */
+/**
+ * The new text a write tool carries, each part with AMC's name for it; empty when the call carries none (hook control).
+ * fs.write: the text ToolHub's body writes, `String(content ?? "")` (src/toolhub/toolhubServer.ts); the native body takes a
+ * string only. fs.edit: `replace` and every `edits[].replace`, both read when a call carries both (the body refuses that
+ * mix after the guards). A non-string `replace` or `patch` never reaches a guard on the native plane (the published
+ * schema refuses it), and ToolHub has no body for fs.edit or apply_patch.
+ */
 function newContent(execution: ToolExecution): { readonly label: string; readonly text: string }[] {
   const args = execution.arguments;
-  if (execution.name === "fs.write") return typeof args.content === "string" ? [{ label: "the content", text: args.content }] : [];
+  if (execution.name === "fs.write") return args.content === undefined || args.content === null ? [] : [{ label: "the content", text: String(args.content) }];
   if (execution.name === "fs.edit") {
-    if (typeof args.replace === "string") return [{ label: "the replacement", text: args.replace }];
     const edits = Array.isArray(args.edits) ? args.edits as readonly unknown[] : [];
-    return edits.flatMap((edit, index) => {
+    return [...(typeof args.replace === "string" ? [{ label: "the replacement", text: args.replace }] : []), ...edits.flatMap((edit, index) => {
       const replace = (edit as { replace?: unknown } | null)?.replace;
       return typeof replace === "string" ? [{ label: `edit ${index + 1}`, text: replace }] : [];
-    });
+    })];
   }
   if (execution.name !== "apply_patch" || typeof args.patch !== "string") return [];
   let sections: ReturnType<typeof parsePatch>;
@@ -279,6 +284,13 @@ function newContent(execution: ToolExecution): { readonly label: string; readonl
 }
 
 const FINDINGS_NAMED = 3;
+const WRITE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
+/** The key-shaped types, and the detector's mark for text it could not read in its folded form (fail closed). */
+const WRITE_CONTENT_TYPES: ReadonlySet<string> = new Set([...KEY_SHAPED_SECRET_TYPES, "fold_overflow"]);
+const NOT_CHECKED = "The new content could not be checked for secrets, so nothing was written.";
+/** A PEM body line: 60 or more base64 characters alone on a line, the line broken for real or as an escaped `\n`. */
+const PEM_BODY_LINE = /^[A-Za-z0-9+/=]{60,}$/;
+const hasPemBody = (block: string): boolean => block.split(/\r?\n|(?:\\r)?\\n/).some(line => PEM_BODY_LINE.test(line.trim()));
 
 /**
  * HL-06: with `contentGuard: { secrets: refuse }` in the signed tools.yaml, a fs.write, fs.edit or apply_patch whose new
@@ -286,29 +298,36 @@ const FINDINGS_NAMED = 3;
  * the new content, never the matched text. Like the budget guard it refuses an EXECUTE call and the early look before a
  * person is asked; a plain SIMULATE writes nothing and keeps its preview. It reads the switch from the guard pass's
  * verified snapshot; an unverified or missing file is the allowlist guard's refusal, so this one says nothing then.
+ * Content the detector cannot read in its folded form (`fold_overflow`) is refused whole, as could not be checked.
  */
-// ponytail: key-shaped types only (KEY_SHAPED_SECRET_TYPES); bearer tokens, connection strings, generic keys, JWTs and
-// fold_overflow match fixtures and placeholders in ordinary code, and personal data is not checked (HL-73). It sees the
-// arguments: for fs.edit the replacement text, not the resulting file, so a secret put together across an edit's edge is
-// not seen, nor one split across two writes. Writes through bash and from hook-governed tools (path only, HL-74) are not
-// checked. A run_code program's fs.write, fs.edit and apply_patch calls re-enter this pipeline, so they are checked.
+// ponytail: key-shaped types only (KEY_SHAPED_SECRET_TYPES); bearer tokens, connection strings, generic keys and JWTs
+// match fixtures and placeholders in ordinary code, and personal data is not checked (HL-73). Provider-shaped
+// placeholders (ghp_ and 36 x's) are refused. A private_key counts only with a body line of 60+ base64 characters, so a
+// key block cut into shorter lines is not seen, and an unterminated header followed later by such a line counts. It sees
+// the arguments: for fs.edit the replacement text, not the resulting file, so a secret put together across an edit's
+// edge is not seen, nor one split across two writes, nor a key in a file name or a patch header. Writes through bash and
+// from hook-governed tools (path only, HL-74) are not checked. A run_code program's fs.write, fs.edit and apply_patch
+// calls re-enter this pipeline, so they are checked.
 export function writeContentGuard(readTools: () => VerifiedToolsConfigSnapshot,
-  detect: (text: string) => readonly Region[] = text => secretRegions(text, KEY_SHAPED_SECRET_TYPES)): ToolGuard {
+  detect: (text: string) => readonly Region[] = text => secretRegions(text, WRITE_CONTENT_TYPES)): ToolGuard {
   return (execution) => {
     if (execution.effectiveMode !== "EXECUTE" && execution.preApproval?.mode !== "EXECUTE") return undefined;
-    const parts = newContent(execution);
-    if (parts.length === 0) return undefined;
+    if (!WRITE_TOOLS.has(execution.name)) return undefined;
     const snapshot = readTools();
     if (!snapshot.signatureValid || snapshot.config?.tools.contentGuard?.secrets !== "refuse") return undefined;
     const found = new Set<string>();
     try {
-      for (const part of parts) {
+      for (const part of newContent(execution)) {
         const lineOf = lineFinder(part.text);
         const regions = [...detect(part.text)].sort((a, b) => a.start - b.start);
-        for (const region of regions) found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
+        if (regions.some(region => region.type === "fold_overflow")) return NOT_CHECKED;
+        for (const region of regions) {
+          if (region.type === "private_key" && !hasPemBody(part.text.slice(region.start, region.end))) continue;
+          found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
+        }
       }
     } catch {
-      return "The new content could not be checked for secrets, so nothing was written.";
+      return NOT_CHECKED;
     }
     if (found.size === 0) return undefined;
     const named = [...found].slice(0, FINDINGS_NAMED);

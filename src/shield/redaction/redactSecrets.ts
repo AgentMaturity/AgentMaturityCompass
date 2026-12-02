@@ -37,8 +37,9 @@ export interface Region { readonly type: string; readonly start: number; readonl
 
 /**
  * Secret types shaped like a provider key (HL-30, HL-06): the ones a check on ordinary code or docs can refuse or flag.
- * Left out: bearer_token, connection_string, password_in_url, generic_api_key, basic_auth, jwt, amc_*, secret_field and
- * fold_overflow, which match fixtures, examples and placeholders in ordinary code.
+ * Left out: bearer_token, connection_string, password_in_url, generic_api_key, basic_auth, jwt, amc_* and secret_field,
+ * which match fixtures, examples and placeholders in ordinary code. Also left out: fold_overflow, which is no match at all
+ * but the mark for text that could not be read in its folded form; a caller fails closed on it (src/dataflow/textViews.ts).
  */
 export const KEY_SHAPED_SECRET_TYPES: ReadonlySet<string> = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth",
   "anthropic_key", "openai_key", "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key"]);

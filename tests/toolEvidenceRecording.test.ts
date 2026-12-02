@@ -224,6 +224,51 @@ describe("HL-06: the write-content guard on the native pipeline", () => {
     expect(JSON.stringify(denials[0]?.meta)).not.toContain("AKIAIOSFODNN7EXAMPLE");
     expect((await run(false, "plain.ts")).landed, "the control: the same write with the guard off").toBe(true);
   });
+
+  const guarded = () => {
+    const workspace = readyWorkspace();
+    initToolsConfig(workspace, { tools: { ...defaultToolsConfig().tools, version: 3, contentGuard: { secrets: "refuse" as const } } });
+    const toolset = agentToolset({ workspace, agentId: "default", sessionId: "toolset-test-session" });
+    open.push(toolset);
+    const file = join(workspace, "workspace", "output", "e.ts");
+    writeFileSync(file, "const a = 1;\n");
+    return { workspace, toolset, file };
+  };
+  const KEY = "AKIAIOSFODNN7EXAMPLE";
+
+  it("round 2: a zero-width key after text whose folded form cannot be read leaves no file", async () => {
+    const { workspace, toolset } = guarded();
+    const content = `// ${"ﷺ".repeat(100_000)}\nk = "AKIA​IOSFODNN7EXAMPLE";\n`;
+    await toolset.seam.execute(call("fs.write", { path: "workspace/output/padded.ts", content }));
+    expect(existsSync(join(workspace, "workspace", "output", "padded.ts"))).toBe(false);
+    const denial = rows(workspace).find((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denial?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denial?.meta["denialReason"])).toContain("could not be checked");
+  });
+
+  it("round 2: fs.edit carrying both replace and edits[] is refused by write-content on the edits, and the file is unchanged", async () => {
+    const { workspace, toolset, file } = guarded();
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    await toolset.seam.execute(call("fs.edit", { path: "workspace/output/e.ts", find: "a", replace: "b", edits: [{ find: "1", replace: `"${KEY}"` }] }));
+    expect(readFileSync(file, "utf8")).toBe("const a = 1;\n");
+    const denial = rows(workspace).find((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denial?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denial?.meta["denialReason"])).toContain("aws_key, line 1 of edit 1");
+  });
+
+  it("round 2: a non-string replace, edits[].replace or patch is refused before any guard or body, and nothing is written", async () => {
+    const { workspace, toolset, file } = guarded();
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    for (const [name, args] of [["fs.edit", { path: "workspace/output/e.ts", find: "a", replace: [KEY] }],
+      ["fs.edit", { path: "workspace/output/e.ts", edits: [{ find: "a", replace: { k: KEY } }] }],
+      ["apply_patch", { patch: [`*** Begin Patch\n*** Add File: workspace/output/p.ts\n+${KEY}\n*** End Patch`] }]] as const) {
+      const outcome = await toolset.seam.execute(call(name, args));
+      expect(String(outcome.content), name).toMatch(/invalid|schema|must be string/i);
+    }
+    expect(readFileSync(file, "utf8")).toBe("const a = 1;\n");
+    expect(existsSync(join(workspace, "workspace", "output", "p.ts"))).toBe(false);
+    expect(rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED"), "no guard ran: the schema refused first").toHaveLength(0);
+  });
 });
 
 describe("recording never breaks the call", () => {
