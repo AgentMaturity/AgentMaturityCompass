@@ -84,7 +84,7 @@ describe("per-rule run-integrity threshold", () => {
     expect(YAML.stringify(defaultActionPolicy())).not.toContain("requireRunIntegrityAtLeast");
   });
 
-  it("HL-05: a rule's notes survive amc policy action init's rewrite, and the default policy gains no key", () => {
+  it("HL-05: a rule's notes survive the schema parse, YAML write and signed load of initActionPolicy, and the default policy gains no key", () => {
     const notes = { why: "Deploys need a person.", source: "INC-12", removeWhen: "Deploys are signed in CI.", reviewBy: "2027-01-31" };
     const dir = workspace();
     const policy = defaultActionPolicy();

@@ -62,7 +62,7 @@ describe("ruleExamples", () => {
 describe("HL-05 control notes on a tool entry", () => {
   const notes = { why: "Agents run tests here.", source: "AGENTS.md:14", removeWhen: "CI runs every check.", reviewBy: "2027-01-31" };
 
-  it("survive the parse and YAML rewrite that amc tools init uses, without a version bump", () => {
+  it("survive a schema parse, YAML write and parse again, without a version bump", () => {
     const config = defaultToolsConfig();
     const tools = { tools: { ...config.tools, allowedTools: config.tools.allowedTools.map((tool, index) => index === 0 ? { ...tool, ...notes } : tool) } };
     const rewritten = toolsConfigSchema.parse(YAML.parse(YAML.stringify(toolsConfigSchema.parse(tools))));
