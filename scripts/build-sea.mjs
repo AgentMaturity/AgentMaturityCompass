@@ -43,7 +43,8 @@ export function expectedSha256(shasumsText, fileName) {
  * The archive's sha256 when it matches its SHASUMS256.txt line; throws before anything is extracted otherwise.
  * ponytail: SHASUMS256.txt comes from the same host over TLS and its .sig is not GPG-verified, so this catches a corrupt
  * or truncated download and a tampered mirror, not a compromised nodejs.org; checking the signature needs gpg and the
- * Node release keys.
+ * Node release keys. Likewise `npx --yes ${POSTJECT}` pins the top-level package only: its own dependencies resolve
+ * at run time and no integrity hash is checked; a lockfile-pinned devDependency would close that.
  */
 export function verifyNodeArchive(archive, shasumsText) {
   const fileName = path.basename(archive);
