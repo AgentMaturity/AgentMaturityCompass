@@ -373,9 +373,9 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
   // A short marker: the widening line for an uncovered entry is cut at 80 characters, so a long one would never show.
   const MARK = { why: "Q7Z", source: "Q7Z", removeWhen: "Q7Z", reviewBy: "2999-01-01" };
   test.each([
-    ["a tool named my]tool", { name: "my]tool", actionClass: "READ_ONLY" }],
-    ["an MCP tool keyed mcp:<server>/<name>, whose name holds ]", { name: "m]t", actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "s", name: "s" } } }]
-  ])("a note never reaches a widening line or its digest: %s that the profile lacks", (_label, tool) => {
+    ["a tool named my]tool", "my]tool", { name: "my]tool", actionClass: "READ_ONLY" }],
+    ["an MCP tool keyed mcp:<server>/<name>, whose name holds ]", "mcp:s/m]t", { name: "m]t", actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "s", name: "s" } } }]
+  ])("a note never reaches a widening line or its digest: %s that the profile lacks", (_label, key, tool) => {
     const plan = (noted: boolean) => {
       const workspace = initialized();
       addTools(workspace, [{ ...tool, ...(noted ? MARK : {}) }]);
@@ -383,12 +383,12 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     };
     const [plain, noted] = [plan(false), plan(true)];
     // The removed entry is still a widening (its key escapes the allowedTools[...] rule; fail closed), with or without notes.
-    expect(plain.plan.widenings.some((line) => line.includes(`${tool.name}]`))).toBe(true);
+    expect(plain.plan.widenings.some((line) => line.includes(`allowedTools[${key}]`))).toBe(true);
     expect(noted.plan.widenings).toEqual(plain.plan.widenings);
     expect(noted.a4.error).toBeNull();
     expect(noted.a4.wideningsSha256).toBe(plain.a4.wideningsSha256);
     for (const line of noted.plan.widenings) expect(line).not.toContain("Q7Z");
-    expect(noted.plan.notesDropped).toEqual([`tools ${tool.context ? `mcp:s/${tool.name}` : tool.name}: why, source, removeWhen, reviewBy`]);
+    expect(noted.plan.notesDropped).toEqual([`tools ${key}: why, source, removeWhen, reviewBy`]);
   });
 
   test("a dropped-notes entry escapes control and bidi characters in a tool name, and the CLI prints none raw", async () => {

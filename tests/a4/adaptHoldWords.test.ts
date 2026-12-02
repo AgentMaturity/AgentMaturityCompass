@@ -34,7 +34,8 @@ describe("the Adapt permissions card's dropped-notes table (HL-05)", () => {
     const { stageCards } = await import("../../src/console/assets/a4Cards.js");
     register();
     const card = stageCards("adapt").find((entry) => entry.id === "permissions")!;
-    return card.render({ stageRevision: { spec: { understanding: { facts: { permissions: { station: "wealth", widenings: [], configs: [], error: null, ...permissions } } } } },
+    // The registry is plain JavaScript; a card renderer takes the Studio context and returns HTML.
+    return (card.render as (ctx: unknown) => string)({ stageRevision: { spec: { understanding: { facts: { permissions: { station: "wealth", widenings: [], configs: [], error: null, ...permissions } } } } },
       readiness: { items: [] } });
   };
 
