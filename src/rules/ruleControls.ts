@@ -37,7 +37,7 @@ export interface ControlReading {
   readonly allBlanket: boolean;
 }
 
-export const SHELL_REFUSED_CAVEAT = "The shell is refused in this workspace unless a run opts in to an unconfined shell; such a run is not covered.";
+const SHELL_REFUSED_CAVEAT = "The shell is refused in this workspace unless a run opts in to an unconfined shell; such a run is not covered.";
 const PATTERN_NOTE = "Path patterns are not evaluated in this version.";
 /** Listed, these run commands or reach files without the bash checks, so a command or path rule is never backed by them. */
 const UNJUDGED_TOOLS = ["terminal_send", "acp_delegate"];
