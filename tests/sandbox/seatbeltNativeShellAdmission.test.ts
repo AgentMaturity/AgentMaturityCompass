@@ -122,6 +122,7 @@ describe("reading a launch", () => {
     expect(launch!.cwd).toBe(workspace);
     expect(launch!.env.HOME).toBe(launch!.env.TMPDIR);
     expect(launch!.env).not.toHaveProperty("HTTP_PROXY");
+    expect(launch!.env).toMatchObject({ PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" });
     expect(profile).toContain(`(subpath "${join(workspace, "build")}")`);
     expect(profile).toContain(`(subpath "${join(root, "secret")}")`);
     expect(profile).toContain(`(subpath "${join(root, "home", ".ssh")}")`);

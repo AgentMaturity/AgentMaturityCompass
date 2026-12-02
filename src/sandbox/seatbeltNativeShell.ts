@@ -9,6 +9,7 @@ import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIM
 import { realOrLiteral, sbplString } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, seatbeltNetworkRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
+import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 
 /**
@@ -148,7 +149,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         const privateTmp = join(launcher, "tmp");
         mkdirSync(privateTmp, { mode: 0o700 });
         const denied = [...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral);
-        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: privateTmp, TMPDIR: privateTmp, LANG: "en_US.UTF-8" };
+        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: privateTmp, TMPDIR: privateTmp, LANG: "en_US.UTF-8", ...NON_INTERACTIVE_ENV };
         try { proxy = await startPolicyEgress(policy) ?? undefined; }
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));

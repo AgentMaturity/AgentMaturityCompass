@@ -151,6 +151,25 @@ describe("the loop is offered the real tools", () => {
     expect(toolset.seam.executionMode(call("bash", { command: "ls" }))).toBe("exclusive");
   });
 
+  it("runs network and data-export tools one at a time unless their author declared them parallel (HL-29)", () => {
+    const toolset = agentToolset({ workspace: readyWorkspace(), agentId: "default", sessionId: "toolset-test-session", ...unconfinedShellHost() });
+    const tool = (name: string, actionClass: "NETWORK_EXTERNAL" | "DATA_EXPORT" | "WRITE_LOW", concurrency?: "parallel" | "exclusive") =>
+      toolset.registry.define(defineTool({ name, actionClass, description: name, parameters: { type: "object" },
+        ...(concurrency ? { concurrency } : {}), body: () => ({ ok: true, output: "" }) }));
+    tool("remote.export", "DATA_EXPORT");
+    tool("remote.post", "NETWORK_EXTERNAL");
+    tool("remote.read", "NETWORK_EXTERNAL", "parallel");
+    tool("local.write", "WRITE_LOW", "parallel");
+    expect(toolset.seam.executionMode(call("remote.export", {}))).toBe("exclusive");
+    expect(toolset.seam.executionMode(call("remote.post", {}))).toBe("exclusive");
+    expect(toolset.registry.visible("default").has("acp_delegate"), "acp_delegate is a known tool, not exclusive for being unknown").toBe(true);
+    expect(toolset.seam.executionMode(call("acp_delegate", {}))).toBe("exclusive");
+    expect(toolset.seam.executionMode(call("remote.read", {}))).toBe("parallel");
+    expect(toolset.seam.executionMode(call("web_fetch", { url: "https://x" }))).toBe("parallel");
+    expect(toolset.seam.executionMode(call("web_search", { query: "x" }))).toBe("parallel");
+    expect(toolset.seam.executionMode(call("local.write", {})), "a write cannot declare itself safe to overlap").toBe("exclusive");
+  });
+
   it("does not offer a tool that publishes no parameter schema", () => {
     // A tool with no schema cannot be invoked correctly, so offering it hands
     // the model something it has no way to call — and every failure after that

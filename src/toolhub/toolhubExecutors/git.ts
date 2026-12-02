@@ -1,27 +1,18 @@
-import { spawnSync } from "node:child_process";
+import { NON_INTERACTIVE_ENV, isAmcSecretEnv, stripProviderKeys } from "../../utils/providerKeys.js";
+import { boundedSpawn, simulatedSpawn } from "./process.js";
 
 export function executeGit(params: {
   subcommand: "status" | "commit" | "push";
   args: string[];
   cwd: string;
   simulate: boolean;
-}): { code: number; stdout: string; stderr: string; signal: string | null; errorCode: string | null } {
-  if (params.simulate) {
-    return {
-      code: 0,
-      stdout: `SIMULATE git ${params.subcommand} ${params.args.join(" ")}`.trim(),
-      stderr: "",
-      signal: null,
-      errorCode: null
-    };
-  }
-  const cmdArgs = [params.subcommand, ...params.args];
-  const out = spawnSync("git", cmdArgs, { cwd: params.cwd, encoding: "utf8" });
-  return {
-    code: out.status ?? 1,
-    stdout: out.stdout ?? "",
-    stderr: out.stderr ?? "",
-    signal: out.signal ?? null,
-    errorCode: (out.error as NodeJS.ErrnoException | undefined)?.code ?? null
-  };
+  timeoutMs: number;
+}): ReturnType<typeof boundedSpawn> {
+  if (params.simulate) return simulatedSpawn(`git ${params.subcommand} ${params.args.join(" ")}`);
+  // Not the shell's strict allow-list: a push needs SSH_AUTH_SOCK, proxies and credential helpers. Repository hooks run
+  // with this environment, so AMC's secrets (the agent bridge token included) and its provider keys are removed.
+  const inherited = Object.entries(stripProviderKeys(process.env)).filter(([name]) => !isAmcSecretEnv(name));
+  // Git runs an askpass helper (an IDE's, a GUI ssh-askpass) before it reads GIT_TERMINAL_PROMPT; empty means none.
+  const env = { ...Object.fromEntries(inherited), ...NON_INTERACTIVE_ENV, GIT_ASKPASS: "", SSH_ASKPASS: "" };
+  return boundedSpawn("git", [params.subcommand, ...params.args], params.cwd, env, params.timeoutMs);
 }

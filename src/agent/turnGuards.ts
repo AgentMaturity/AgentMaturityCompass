@@ -3,7 +3,9 @@
  *
  * Three per-turn guards, each a count the driver checks after `step/end`:
  *   - repeated call: the same tool with the same arguments (keys sorted, text NFC) called again within one turn, in
- *     any order. From the `refuseAt`-th identical call the call is NOT run and the model is told why; at `stopAt` the
+ *     any order, while it keeps returning the same result: a call whose result differs from its previous run starts its
+ *     count again (a status that changed is progress). The call is counted before it runs, so identical calls in one
+ *     parallel step still count together. From the `refuseAt`-th identical call the call is NOT run and the model is told why; at `stopAt` the
  *     turn ends. A write-class call that succeeds clears the counts of every other call (the workspace may have
  *     changed), never its own; a steer clears them all. Polling tools (`polls` in nativeToolCapabilities) are not counted.
  *   - malformed responses: consecutive steps whose tool calls could not be used (arguments that are not a JSON
@@ -70,8 +72,8 @@ export class TurnGuards {
   private readonly stopAt: number;
   private readonly malformedAt: number;
   private readonly denialsAt: number;
-  /** Per turn: how often each signature was called since the last reset, and the sequence of its latest call. */
-  private readonly counts = new Map<string, { count: number; seq: number }>();
+  /** Per turn: how often each signature was called since the last reset, the sequence of its latest call, and its last result's digest. */
+  private readonly counts = new Map<string, { count: number; seq: number; digest?: string }>();
   private seq = 0;
   private stepMalformed = false;
   private malformedSteps = 0;
@@ -106,13 +108,14 @@ export class TurnGuards {
     if (args === null) { this.stepMalformed = true; return { answer: null, ticket: null }; }
     if (isPollingNativeTool(call.name)) return { answer: null, ticket: null };
     const signature = sha256Hex(canonicalize([call.name, args])), seq = ++this.seq;
-    const count = (this.counts.get(signature)?.count ?? 0) + 1;
-    this.counts.set(signature, { count, seq });
+    const prior = this.counts.get(signature);
+    const count = (prior?.count ?? 0) + 1;
+    this.counts.set(signature, { ...prior, count, seq });
     const ticket = { signature, seq };
     if (count < this.refuseAt) return { answer: null, ticket };
     if (count >= this.stopAt) this.stop({ kind: "limit", condition: "repeated-call", bound: this.stopAt, tools: [call.name.slice(0, MAX_NAME)] });
     return { ticket, answer: { outcome: "DENIED", denied: true, exitCode: null, timedOut: false,
-      content: `[amc] You have made this exact call (same tool, same arguments) ${count} times in this turn, so it was not run. `
+      content: `[amc] You have made this exact call (same tool, same arguments, and no change in its result) ${count} times in this turn, so it was not run. `
         + (this.tripped === null ? "Change the arguments, try a different approach, or stop and say what is blocking you."
           : "The turn is ending; say what is blocking you.") } };
   }
@@ -120,7 +123,8 @@ export class TurnGuards {
   /**
    * After a dispatched call settles. A write-class call that succeeded clears the counts of every OTHER signature counted
    * before it started (the workspace may have changed), never its own: the same successful write repeated still counts.
-   * `actionClass` null (unknown) is not a write.
+   * `actionClass` null (unknown) is not a write. A result that differs from the signature's previous result resets its
+   * count to this one call.
    */
   afterCall(name: string, outcome: ToolCallOutcome, actionClass: ActionClass | null, ticket: GuardTicket | null): void {
     if (outcome.denied) {
@@ -129,6 +133,12 @@ export class TurnGuards {
     } else if (ticket !== null && outcome.outcome === "OK" && actionClass !== null && actionClass !== "READ_ONLY") {
       // Only counts made before this write started: its own entry was counted at its start (seq === ticket.seq), so it stays.
       for (const [signature, entry] of this.counts) if (entry.seq < ticket.seq) this.counts.delete(signature);
+    }
+    const entry = ticket === null || outcome.denied ? undefined : this.counts.get(ticket.signature);
+    if (ticket !== null && entry !== undefined) {
+      const digest = sha256Hex(outcome.content);
+      const changed = entry.digest !== undefined && entry.digest !== digest;
+      this.counts.set(ticket.signature, { ...entry, ...(changed ? { count: 1 } : {}), digest });
     }
   }
 

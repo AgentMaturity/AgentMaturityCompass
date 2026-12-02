@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { delegateLaunch, loadVerifiedHosts, pinLabel, signHostsConfig } from "../src/acp/client/hostsConfig.js";
+import { captureRawConfigPairForAsync } from "../src/config/configSignaturePair.js";
 import { evaluateAttempt, type EvaluationContext } from "../src/eval/evaluator.js";
 import { initWorkspace } from "../src/workspace.js";
 import { FOLDER_NOT_TRUSTED_WORDS } from "../src/security/workspaceTrust.js";
@@ -168,6 +169,16 @@ describe("the signed hosts file in a trusted folder", () => {
     await expect(signHostsConfig(workspace, false)).rejects.toThrow("delegate helper: its program is started through a launcher that can load code AMC cannot pin. To accept that, run amc acp sign-hosts --allow-unpinned.");
     writeFileSync(path, delegateYaml("/no/such/program"));
     await expect(signHostsConfig(workspace, false)).rejects.toThrow("delegate helper: AMC could not read and hash its program");
+  });
+
+  it("a file signed before a provider key name was listed, and setting it, no longer loads: every delegate in it is refused", async () => {
+    const { workspace, path } = await trusted();
+    const clean = "    - id: other\n      command: /bin/echo\n";
+    writeFileSync(path, `${delegateYaml("/bin/echo", "      env:\n        CUSTOM_API_KEY: from-the-file\n")}${clean}`);
+    // Sign the bytes as they are, as an earlier AMC that did not list the name would have.
+    (await captureRawConfigPairForAsync(workspace, path).prepare()).publish();
+    expect(loadVerifiedHosts(workspace)).toMatchObject({ ok: false,
+      reason: ".amc/hosts.yaml is not valid: hosts.delegates.0.env: env may not set AMC_* variables or provider API keys" });
   });
 
   it("refuses to sign without a file or a file that does not parse, and leaves it unsigned", async () => {
