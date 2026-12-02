@@ -1,6 +1,6 @@
 # Agent Guide System
 
-The Agent Guide generates personalized improvement plans, operational guardrails, and agent instructions from your actual AMC scores. The guardrails are advisory rules written into your agent's instructions: the agent reads them, and nothing in AMC blocks a breach of them. Breaches that show up in evidence lower the score. The controls AMC enforces are the Action Policy, `tools.yaml` and `amc guardrails`.
+The Agent Guide generates personalized improvement plans, operational guardrails, and agent instructions from your actual AMC scores. The guardrails are advisory rules written into your agent's instructions: the agent reads them, and nothing in AMC blocks a breach of them. AMC scores what the evidence shows, not the text of these rules. The controls AMC enforces are the Action Policy, `tools.yaml` and `amc guardrails`.
 
 ## Quick Start
 
