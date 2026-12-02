@@ -35,7 +35,9 @@ const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "gi
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
 const DESTRUCTIVE: readonly RegExp[] = [
   // rm with a recursive and a force flag, combined or separate, short or long (`-rf`, `-r -f`, `--recursive --force`).
-  /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,5}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
+  // ponytail: sees at most 12 flag words and wants the dangerous target as the first operand, so `rm` with 13 flag
+  // words or `rm -rf dist /` is not flagged; parse the operands if that matters (5,000 flags still take about 1 ms).
+  /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,12}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
   /\bgit\s+reset\s+--hard\b/g,
   /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
   // A `+ref` only in the refspec position (flags, one remote word, then `+`), so a later ` +1` in prose is not one.

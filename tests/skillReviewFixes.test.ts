@@ -282,6 +282,12 @@ describe("low findings", () => {
     for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b"]) expect(findings(line), line).toBe("");
   });
 
+  it("HL-30 round 3: rm sees up to 12 flag words, so padding with -v does not hide -r -f /", () => {
+    const dir = skill(join(claude, "skills"), "padded");
+    writeFileSync(join(dir, "clean.sh"), "rm -v -v -v -v -r -f /\n");
+    expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings).toContain("a destructive command (line 1)");
+  });
+
   it("HL-30 review: a file with thousands of matches is still flagged, with a bounded list, in bounded time", () => {
     const dir = skill(join(claude, "skills"), "many");
     writeFileSync(join(dir, "dump.sql"), "DROP TABLE t;\n".repeat(18_000));
