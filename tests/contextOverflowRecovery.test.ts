@@ -542,6 +542,18 @@ describe("HL-19: the paths this session touched, given again after compaction", 
     expect(sent[5]).toContain(`${HEADER}notes.txt (changed), big.txt (read), made.txt (created)`);
   });
 
+  it("MUTATION: a read whose folder now leads outside the workspace keeps the overflow retry, listed as the model named it", async () => {
+    const { h, sent } = run([toolStep("r0", "fs.read", '{"path":"sub/x"}', { inputTokens: 100 }), ...scripts], [6], { tools: recordingFiles, compaction: { pruneMinBytes: 1000 },
+      before: (request, dir) => {
+        if (request === 1) { mkdirSync(join(dir, "sub")); writeFileSync(join(dir, "sub", "x"), "x"); }
+        setUp(request, dir);
+        if (request === 6) { rmSync(join(dir, "sub"), { recursive: true }); symlinkSync(dirname(dir), join(dir, "sub")); }
+      } });
+    await turn(h, "Read one, make a file, read two, patch one.");
+    expect(turnEnds(h.events())).toEqual(["complete"]);
+    expect(sent[6]).toContain(`${HEADER}notes.txt (changed), big.txt (read), made.txt (created), sub/x (read)`);
+  });
+
   it("MUTATION: a later compaction drops the earlier list, so one copy stays live", async () => {
     const { h } = run([...scripts.slice(0, 4), textStep("done one", { inputTokens: 100 }),
       toolStep("r3", "fs.read", '{"path":"other.txt"}', { inputTokens: 100 }), textStep("done two", { inputTokens: 100 })], [5, 8],
