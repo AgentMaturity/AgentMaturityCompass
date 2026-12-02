@@ -71,10 +71,12 @@ committed here and its signed `amc.config.yaml` verifies). A folder is judged by
 symlink changes nothing.
 
 A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
-used and lookup falls through to your user `.env`. When a run then refuses with `MISSING_CREDENTIAL`, and when
+used and lookup falls through to your user `.env`. When `amc agent-loop run` then refuses with `MISSING_CREDENTIAL`,
+when the first-use guide (which `amc agent-loop chat` shows) finds the reference unset, and when
 `amc credentials describe` (text or `--json`, as a `note` field) finds the reference unset or set only in the user
 `.env`, AMC says that a `.env` exists in this folder, that it was not read because nobody has trusted the folder on
-this machine, and that a person runs `amc trust workspace` to trust it. The prompt `amc init` shows in a folder with
+this machine, and that a person runs `amc trust workspace` to trust it. The `MISSING_CREDENTIAL` refusals from
+`amc acp` (and so the SDK) and from schedules do not name the skipped file yet. The prompt `amc init` shows in a folder with
 files of its own lists the `.env` among what trust would load.
 
 The check reads the trust store in `AMC_HOME` even when `--credentials-home` points elsewhere, and an unreadable store
