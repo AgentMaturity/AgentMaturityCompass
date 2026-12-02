@@ -24,7 +24,7 @@
  * ERR_AMC_PIN_REFUSED (cannot pin in this process), ERR_AMC_PIN_RESTORE (see below).
  */
 import { randomUUID } from "node:crypto";
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 
@@ -34,9 +34,9 @@ interface WriteOptions {
   readonly createOnly: boolean;
   readonly mode?: number;
   readonly beforeCommit: () => void;
-  /** A replace only: runs right before the temp file is created. */
+  /** Runs right before the temp file is created. */
   readonly beforeStage?: () => void;
-  /** A replace only: the temp file's plain name (default `.amc-tmp-<pid>-<uuid>`), so a caller can find it again. */
+  /** The temp file's plain name (default `.amc-tmp-<pid>-<uuid>`), so a caller can find it again. */
   readonly temporary?: string;
 }
 
@@ -53,9 +53,8 @@ const failure = (code: string, message: string): Error => Object.assign(new Erro
 
 export interface PinnedDirectory {
   /**
-   * Write a file in the pinned folder: create-only (O_EXCL, never through a link) or a replace by a temp file and a
-   * rename. `mode` is set on the new inode; a replace without one keeps the replaced file's mode. beforeCommit runs
-   * right before the create or the rename.
+   * Stage the bytes in the pinned folder, then hard-link them into a new name or rename over an existing file.
+   * `mode` is set on the new inode; a replace without one keeps the replaced file's mode. beforeCommit checks publication.
    */
   write(name: string, data: Buffer, opts: WriteOptions): void;
   /** Remove a regular file in the pinned folder; beforeCommit runs right before the unlink. */
@@ -135,47 +134,38 @@ function fill(fd: number, data: Buffer, mode: number | undefined): void {
 
 function write(name: string, data: Buffer, opts: WriteOptions): void {
   const target = own(name);
-  if (opts.createOnly) {
-    opts.beforeCommit();
-    const fd = openSync(target, CREATE_NEW, 0o666);
-    try { fill(fd, data, opts.mode); }
-    catch (error) {
-      // Remove only the inode this call created, never a replacement another writer published meanwhile.
-      try {
-        const created = fstatSync(fd), now = lstatSync(target, { throwIfNoEntry: false });
-        if (now?.dev === created.dev && now.ino === created.ino) unlinkSync(target);
-      } catch { /* keep the write error when cleanup cannot be proved safe */ }
-      throw error;
-    } finally { closeSync(fd); }
-  } else {
+  let mode = opts.mode;
+  if (!opts.createOnly) {
     const existing = lstatSync(target);
     if (!existing.isFile()) throw failure("ERR_AMC_NON_REGULAR_FILE", `not a regular file: ${name}`);
     // rename checks only the folder's permissions, so a file the caller may not write is refused as a write would be.
     accessSync(target, constants.W_OK);
-    const temporary = opts.temporary === undefined ? `./.amc-tmp-${process.pid}-${randomUUID()}` : own(opts.temporary);
-    let renamed = false;
-    let held: Stats | undefined;
+    mode ??= existing.mode & 0o7777;
+  }
+  const temporary = opts.temporary === undefined ? `./.amc-tmp-${process.pid}-${randomUUID()}` : own(opts.temporary);
+  let renamed = false;
+  let held: Stats | undefined;
+  try {
+    opts.beforeStage?.();
+    const fd = openSync(temporary, CREATE_NEW, mode === undefined ? 0o666 : 0o600);
     try {
-      opts.beforeStage?.();
-      const fd = openSync(temporary, CREATE_NEW, 0o600);
-      try {
-        held = fstatSync(fd);
-        fill(fd, data, opts.mode ?? existing.mode & 0o7777);
-        opts.beforeCommit();
-        // The temp name must still be the regular file this call made (one link, same inode as the descriptor held):
-        // a name swapped for a link or another file is refused, so the rename never installs something else.
-        const named = lstatSync(temporary);
-        if (!named.isFile() || named.dev !== held.dev || named.ino !== held.ino || named.nlink !== 1) {
-          throw failure("ERR_AMC_TEMP_CHANGED", "the temporary file was replaced; nothing was changed");
-        }
+      held = fstatSync(fd);
+      fill(fd, data, mode);
+      opts.beforeCommit();
+      const named = lstatSync(temporary);
+      if (!named.isFile() || named.dev !== held.dev || named.ino !== held.ino || named.nlink !== 1) {
+        throw failure("ERR_AMC_TEMP_CHANGED", "the temporary file was replaced; nothing was changed");
+      }
+      if (opts.createOnly) linkSync(temporary, target);
+      else {
         renameSync(temporary, target);
         renamed = true;
-      } finally { closeSync(fd); }
-    } finally {
-      // Remove only the inode this call created, never whatever another process put under its name.
-      if (!renamed && held !== undefined) {
-        try { const now = lstatSync(temporary); if (now.dev === held.dev && now.ino === held.ino) unlinkSync(temporary); } catch { /* already gone */ }
       }
+    } finally { closeSync(fd); }
+  } finally {
+    // Remove only the inode this call created, never whatever another process put under its name.
+    if (!renamed && held !== undefined) {
+      try { const now = lstatSync(temporary); if (now.dev === held.dev && now.ino === held.ino) unlinkSync(temporary); } catch { /* Preserve the original failure or the successful publication. */ }
     }
   }
   syncFolder();

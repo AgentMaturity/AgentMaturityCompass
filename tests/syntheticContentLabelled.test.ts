@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -15,7 +15,15 @@ import { join } from "node:path";
 const SYNTHETIC_PAGES = [
   "mirofish-simulation/mirofish-report.md",
   "mirofish-simulation/mirofish-report-100agents.md",
-  "mirofish-simulation/index.html"
+  "mirofish-simulation/index.html",
+  "docs/internal/mirofish-simulation-council.md"
+];
+
+const SYNTHETIC_INTERNAL_NOTES = [
+  "docs/internal/mirofish-cli-audit.md",
+  "docs/internal/mirofish-docs-audit.md",
+  "docs/internal/mirofish-website-audit.md",
+  "docs/internal/mirofish-synthesis-actionable-issues.md"
 ];
 
 describe("synthetic simulation content is labelled as synthetic", () => {
@@ -39,4 +47,21 @@ describe("synthetic simulation content is labelled as synthetic", () => {
       if (firstQuote > -1) expect(disclaimer).toBeLessThan(firstQuote);
     });
   }
+
+  for (const note of SYNTHETIC_INTERNAL_NOTES) {
+    it(`${note} opens with a synthetic simulation disclaimer`, () => {
+      const opening = readFileSync(join(process.cwd(), note), "utf8").slice(0, 400);
+      expect(opening).toMatch(/Synthetic simulation note/i);
+      expect(opening).toMatch(/not feedback from real users/i);
+    });
+  }
+
+  it("REAL_PEOPLE_COUNCIL.md is archived behind the simulated-persona banner", () => {
+    expect(existsSync(join(process.cwd(), "docs/REAL_PEOPLE_COUNCIL.md"))).toBe(false);
+    const archived = readFileSync(join(process.cwd(), "docs/archive/REAL_PEOPLE_COUNCIL.md"), "utf8");
+    expect(archived.startsWith("> **Archived — historical, not current behaviour.**")).toBe(true);
+    expect(archived.slice(0, 400)).toMatch(/simulated AI personas, not real people/i);
+    const index = readFileSync(join(process.cwd(), "docs/archive/README.md"), "utf8");
+    expect(index).toContain("`REAL_PEOPLE_COUNCIL.md`");
+  });
 });

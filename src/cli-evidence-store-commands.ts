@@ -104,7 +104,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (opts: { keyProvider?: string; keyRef?: string; rotateKey?: boolean; rewrap?: boolean; json?: boolean }) => {
       const { encryptExistingLedger } = await import("./ledger/encryption/encryptMigration.js");
-      const { rewrapDataKeys, rotateDataKey } = await import("./ledger/encryption/dataKeys.js");
+      const { rewrapDataKeys } = await import("./ledger/encryption/dataKeys.js");
       const { KEY_PROVIDER_IDS } = await import("./keys/provider.js");
       const workspace = process.cwd();
       const provider = KEY_PROVIDER_IDS.find((id) => id === (opts.keyProvider ?? "file"));
@@ -115,8 +115,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
         console.log(opts.json ? JSON.stringify({ rewrapped: keys.map((key) => key.keyVersion) }) : chalk.green(`Re-wrapped ${keys.length} ledger data key version(s).`));
         return;
       }
-      if (opts.rotateKey) await rotateDataKey(workspace, { ref });
-      const result = await encryptExistingLedger(workspace, { ref });
+      const result = await encryptExistingLedger(workspace, { ref, rotateKey: opts.rotateKey });
       if (opts.json) {
         console.log(JSON.stringify(result, null, 2));
         return;

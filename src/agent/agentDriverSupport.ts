@@ -27,6 +27,7 @@ export function observedToolSeam(tools: AgentToolSeam, observe: (event: NativeEx
     ...(tools.supportsEffectGuard ? { supportsEffectGuard: true as const } : {}),
     schemas: () => tools.schemas(), executionMode: request => tools.executionMode(request),
     prepareStep: tools.prepareStep?.bind(tools), authorizationIntent: tools.authorizationIntent?.bind(tools),
+    recordUnofferedCall: tools.recordUnofferedCall?.bind(tools),
     bindApprovalGate: tools.bindApprovalGate?.bind(tools), denialBeforeApproval: tools.denialBeforeApproval?.bind(tools),
     asksBeforeRunning: tools.asksBeforeRunning?.bind(tools), coerceArguments: tools.coerceArguments?.bind(tools),
     execute: async request => {

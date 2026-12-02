@@ -6,9 +6,9 @@ const workflow = readFileSync(resolve(process.cwd(), ".github/workflows/pages.ym
 
 describe("GitHub Pages deployment runtime", () => {
   test("uses the official Node 24-compatible Pages action majors", () => {
-    expect(workflow).toContain("actions/configure-pages@v6");
-    expect(workflow).toContain("actions/upload-pages-artifact@v5");
-    expect(workflow).toContain("actions/deploy-pages@v5");
+    expect(workflow).toMatch(/actions\/configure-pages@[0-9a-f]{40} # v6\b/);
+    expect(workflow).toMatch(/actions\/upload-pages-artifact@[0-9a-f]{40} # v5\b/);
+    expect(workflow).toMatch(/actions\/deploy-pages@[0-9a-f]{40} # v5\b/);
 
     expect(workflow).not.toMatch(/actions\/configure-pages@v[1-5](?:\s|$)/);
     expect(workflow).not.toMatch(/actions\/upload-pages-artifact@v[1-4](?:\s|$)/);
@@ -42,7 +42,7 @@ describe("GitHub Pages deployment runtime", () => {
     expect(workflow).toContain("contents: read");
     expect(workflow).toContain("pages: write");
     expect(workflow).toContain("id-token: write");
-    expect(workflow).toContain("actions/setup-node@v6");
+    expect(workflow).toMatch(/actions\/setup-node@[0-9a-f]{40} # v6\b/);
     expect(workflow).toContain("node-version: 22");
     expect(workflow).toContain("pnpm install --frozen-lockfile");
     expect(workflow).toContain("npm run build:pages");

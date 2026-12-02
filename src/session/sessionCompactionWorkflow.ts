@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
 import { verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { describeMeasuredLiveEntries, prepareSurfaceCompaction } from "./surfaceCompaction.js";
 import { compactionReceipt } from "./surfaceCompactionValidation.js";
 import { resumeSession, SessionResumeRefused } from "./sessionResume.js";
@@ -100,7 +101,7 @@ export function withReleasedNativeWriter<T>(workspace: string, sessionId: string
   refusal: string, apply: (service: SessionService) => T): T {
   const opened = rows.find(row => row.event_type === "session/open");
   if (!opened) throw new Error("Session has no supported native identity");
-  const identity = JSON.parse(opened.meta_json) as Record<string, unknown>;
+  const identity = JSON.parse(evidenceWithOpenedMetadata(workspace, opened).meta_json) as Record<string, unknown>;
   const field = (name: string): string => {
     const value = identity[name];
     if (typeof value !== "string" || !value) throw new Error(`Native session identity is missing ${name}`);

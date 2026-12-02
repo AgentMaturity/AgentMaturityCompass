@@ -72,7 +72,7 @@
       "id": "G5",
       "title": "L3–L5 are unreachable on real evidence: 218 of 244 L3 gates need an audit event only the dogfood seeder emits, and levels aren't cumulative",
       "severity": "Critical",
-      "evidence": "`diagnostic/questionBank.ts:107-199`",
+      "evidence": "Original finding: `diagnostic/questionBank.ts:107-199`. Branch qualification: `qualification/2026-12-01-P1-07/README.md` and its per-question reachability tables, covering the cumulative AMC-5.29 path in both banks. Open pending merged evidence.",
       "fix": "Rebuild gates from evidence the runtime emits; make levels cumulative",
       "ownerKeys": [
         "P1-07"
@@ -93,16 +93,19 @@
         "P1-30",
         "D-04"
       ],
-      "status": "open",
-      "closedBy": null,
-      "closingEvidence": null,
-      "closedAt": null
+      "status": "closed",
+      "closedBy": "D-04",
+      "closingEvidence": {
+        "path": "qualification/2026-12-01-D-04/receipt.json",
+        "mergedSha": "e82ea8d3aed1dca6ffb319b8357c98af5863e5dd"
+      },
+      "closedAt": "2026-12-01"
     },
     {
       "id": "G7",
       "title": "Unsafe harness defaults: the shell is unconfined on macOS (argv deny-patterns only) and missing on Windows; `$` corruption in `fs.edit`; non-atomic writes",
       "severity": "Critical",
-      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205`",
+      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205` (historical); current shell, literal edit and native atomic write evidence: `qualification/2026-12-01-P0-05-g7-atomic-writes/README.md`. ToolHub Windows still writes directly; atomic publication there requires ACL preservation and journal refusal classification.",
       "fix": "Refuse the unconfined shell by default; literal edits; atomic writes; per-OS containment with a domain egress allowlist follows in Play 1",
       "ownerKeys": [
         "P0-05",

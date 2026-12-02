@@ -4,6 +4,7 @@ import { ensureDir, pathExists } from "../../utils/fs.js";
 import { getWorkspaceScope } from "../../enforce/evidenceEmitter.js";
 import { withDeletionGate, resolveDeletionWorkspace, DeletionDenied } from "../../residency/deletionGate.js";
 import { RegimeRetentionRefused, regimeFloor, regimeFloorWords } from "../retention/regimeRetention.js";
+import { retainPossibleBackup } from "../backup/backupRetention.js";
 
 export function rotateLogs(params: {
   workspace?: string;
@@ -40,7 +41,7 @@ export function rotateLogs(params: {
     const stat = statSync(full);
     const tooOld = stat.mtimeMs < cutoff;
     const tooLarge = stat.size > maxBytes && stat.mtimeMs < floorCutoff;
-    if (tooOld || tooLarge) {
+    if ((tooOld || tooLarge) && !retainPossibleBackup(full)) {
       try {
         const targetWorkspace = resolveDeletionWorkspace(workspace);
         if (workspace === undefined) {

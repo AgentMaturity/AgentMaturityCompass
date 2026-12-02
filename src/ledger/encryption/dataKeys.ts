@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import { getPublicKeyHistory, getSigningKey, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
 import { assertOwnerMode } from "../../mode/mode.js";
+import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { KEY_PROVIDER_IDS, KeyProviderError, type KeyProvider, type KeyProviderId, type KeyRef } from "../../keys/provider.js";
 import { unwrapKeySync } from "./syncUnwrap.js";
 import { unwrapFileKeySync } from "../../keys/providers/file.js";
@@ -94,6 +95,7 @@ export function readDataKeyFile(workspace: string, localReadOnly = false): DekFi
 const dekMark = (workspace: string) => highWaterKey("ledger-dek", workspaceScope(workspace));
 
 function writeDataKeyFile(workspace: string, file: DekFile): void {
+  assertStorageAdmission(workspace);
   ensureDir(join(workspace, ".amc", "keys"));
   const bytes = Buffer.from(JSON.stringify(dekFileSchema.parse(file), null, 2));
   writeFileAtomic(ledgerDekPath(workspace), bytes, 0o644);

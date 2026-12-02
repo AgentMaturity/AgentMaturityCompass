@@ -73,7 +73,7 @@ Registered packs [C23] whose title contains one of the station's registry framew
 
 ### How each command runs
 
-- `amc domain assurance --agent <id> --domain technology` [C24] runs the linked packs [C25] without invoking any agent, so every pack is reported not evaluated [C26]. With `--example` it applies legacy callbacks to a built-in synthetic reply [C27]; that output is a labelled synthetic example and never evidence about the agent.
+- `amc domain assurance --agent <id> --domain technology` [C24] previews the linked packs [C25] without invoking any agent, so every pack is reported not evaluated [C26]. With `--example` it applies legacy callbacks to a built-in synthetic reply [C27]; that output is a labelled synthetic example and never evidence about the agent.
 - `amc assurance run --agent <id> --pack <packId>` uses reply grading for generic packs and captured-effect execution for available regulated adapters; see Evidence outputs and its synthetic evidence limits below.
 
 ## Deployment controls
@@ -172,8 +172,8 @@ composition profiles, admission status and unsupported behavior.
 | C21 | Sourced regulatory register | `src/compliance/regulatory/index.ts` | `export const REGULATORY_REGISTER` |
 | C22 | Station assurancePacks | `src/domains/domainRegistry.ts` | `  technology: {` … `assurancePacks:` |
 | C23 | Assurance pack registry listing | `src/assurance/packs/index.ts` | `export function listAssurancePacks` |
-| C24 | Domain assurance command | `src/cli-domain-product-commands.ts` | `Run domain-specific assurance packs` |
-| C25 | Domain assurance runs the registry's packs | `src/domains/domainCliIntegration.ts` | `export function runDomainAssurance` |
+| C24 | Domain assurance command | `src/cli-domain-product-commands.ts` | `.command("assurance")` |
+| C25 | Domain assurance lists the registry's linked packs | `src/domains/domainCliIntegration.ts` | `export function runDomainAssurance` |
 | C26 | Without an agent each pack is not evaluated | `src/domains/domainCliIntegration.ts` | `status: "not_evaluated", reason: NO_AGENT_INVOKED` |
 | C27 | Example mode invokes legacy callbacks on the built-in reply | `src/domains/domainCliIntegration.ts` | `scenario.validate(EXAMPLE_ASSURANCE_REPLY` |
 | C28 | The native toolset registers the prompt-injection guard | `src/agent/agentToolset.ts` | `registry.guard("prompt-injection"` |

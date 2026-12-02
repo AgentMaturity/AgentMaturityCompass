@@ -12,6 +12,110 @@
   ],
   "sites": [
     {
+      "siteId": "src/ledger/ledgerConnection.ts:60:1",
+      "path": "src/ledger/ledgerConnection.ts",
+      "line": 60,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Writable SQLite setup checks the explicit ledger workspace before migrations or storage initialization."
+    },
+    {
+      "siteId": "src/ledger/ledger.ts:248:1",
+      "path": "src/ledger/ledger.ts",
+      "line": 248,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Ledger mutators check the owning workspace before SQL, inline, legacy blob or caller-path writes."
+    },
+    {
+      "siteId": "src/storage/blobs/blobStore.ts:242:1",
+      "path": "src/storage/blobs/blobStore.ts",
+      "line": 242,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Direct encrypted blob and index publication checks the caller's explicit workspace before any write."
+    },
+    {
+      "siteId": "src/ledger/encryption/encryptMigration.ts:54:1",
+      "path": "src/ledger/encryption/encryptMigration.ts",
+      "line": 54,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Migration checks the explicit source workspace before enrollment, key creation, sealing and receipt publication; legacy blob replacement also rechecks at its effect."
+    },
+    {
+      "siteId": "src/ledger/encryption/protectedProfile.ts:28:1",
+      "path": "src/ledger/encryption/protectedProfile.ts",
+      "line": 28,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Protected-profile enrollment checks the explicit workspace before publishing the sticky marker."
+    },
+    {
+      "siteId": "src/ledger/encryption/dataKeys.ts:98:1",
+      "path": "src/ledger/encryption/dataKeys.ts",
+      "line": 98,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Ledger DEK metadata publication checks the explicit workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:174:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 174,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:182:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 182,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:202:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 202,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:228:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 228,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:451:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 451,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:798:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 798,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
+      "siteId": "src/ops/backup/backupEngine.ts:816:1",
+      "path": "src/ops/backup/backupEngine.ts",
+      "line": 816,
+      "call": "assertStorageAdmission(",
+      "status": "gated",
+      "reason": "Admits the explicit source, restore destination, or operator workspace."
+    },
+    {
       "siteId": "src/a4/a4DeployVerify.ts:67:1",
       "path": "src/a4/a4DeployVerify.ts",
       "line": 67,

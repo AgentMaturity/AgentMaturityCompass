@@ -14,6 +14,7 @@ import { ReadBeforeEditLedger } from "../tools/builtin/readBeforeEdit.js";
 import { searchTools } from "../tools/builtin/searchTools.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { providerToolWireName } from "../llm/request/providerToolNames.js";
 import { toolSearchTool } from "../tools/builtin/toolSearchTool.js";
 import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
@@ -306,6 +307,16 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
+  let stepScope: { turn: number; step: number; signal: AbortSignal;
+    offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
+  const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
+    const scope = stepScope;
+    if (!recorder || !scope?.offer || scope.signal.aborted || owner.sessionId !== options.sessionId
+      || scope.turn !== owner.turn || scope.step !== owner.step
+      || (offered ? !scope.offer.canonicalNames.has(toolName) : scope.offer.wireNames.has(toolName))) return null;
+    return { auditType: offered ? "NATIVE_STEP_TOOL_ADMITTED" : "NATIVE_STEP_TOOL_REFUSED", agentId,
+      turn: owner.turn, step: owner.step, callId: owner.callId, toolName, schemaDigest: scope.offer.digest, offered };
+  };
   // HP-29: skill.load, the session's skill guard (baseline checked at use, after each step and at close) and the
   // file-tool write marks (a write under a skill root marks that skill for a person's review first).
   const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
@@ -658,6 +669,10 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
         outcome
       );
       const recorder = options.recorder;
+      const step = execution.ownerStep;
+      const meta = step && execution.parentToken === null && outcome.ok && outcome.denied === null
+        ? stepEvidence(step, execution.name, true) : null;
+      if (meta) evidence.push({ eventType: "audit", payload: JSON.stringify(meta), meta });
       // A failure here latches (writeEvidence): the pipeline keeps the call's real outcome, and every later call is refused.
       const committed = writeEvidence(() => {
         if (recorder) {
@@ -706,6 +721,19 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     });
   return {
     seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness,
+      prepareStep: async context => {
+        const dispose = await seam.prepareStep!(context);
+        const scope = { turn: context.turn, step: context.step, signal: context.signal };
+        stepScope = scope;
+        return () => {
+          if (stepScope === scope) stepScope = undefined;
+          dispose();
+        };
+      },
+      recordUnofferedCall: request => {
+        const meta = stepEvidence(request, request.toolName, false);
+        if (meta) recordAudit(meta);
+      },
       recheckShellCleanup: async turn => {
         await recheckShellCleanup("turn", turn);
         if (activeShells.size) throw new Error("Shell cleanup could not settle before the turn ended.");
@@ -730,6 +758,11 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       // P1-12: the plan pinned at start also hides what its visibleTools omit; the compiled-policy guard still denies them.
       const schemas = seam.schemas()?.filter(schema => (!compiled || compiledPolicyShows(compiled, schema.name)) && (!nativeIdentities.has(schema.name)
         || (selected.has(schema.name) && registry.visible(agentId).get(schema.name)?.actionClass === nativeIdentities.get(schema.name)?.actionClass)));
+      if (stepScope && !stepScope.offer && snapshot.signatureValid && snapshot.config) {
+        stepScope.offer = { canonicalNames: new Set(schemas?.map(schema => schema.name)),
+          wireNames: new Set(schemas?.map(schema => providerToolWireName(schema.name, schema.modelAlias))),
+          digest: sha256Hex(canonicalize(schemas ?? [])) };
+      }
       return schemas?.length ? schemas : null;
     } },
     registry,

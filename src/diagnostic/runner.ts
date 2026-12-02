@@ -44,10 +44,12 @@ import { loadQuestionApplicability, scoredQuestions } from "./questionApplicabil
 import { scoreSummaryLines } from "./scoreSummary.js";
 import { parseEvidenceEventWith, type ParsedEvidenceEvent } from "./gates.js";
 import { fromRegisteredEmitter } from "./evidenceEmitters.js";
+import { loadHigherGateEvidence } from "./higherGateEvidence.js";
 import {
   computeLayerScores,
   evaluateLevels,
   eventQuestionIds,
+  HIGHER_GATE_QUESTION,
   hintTowardLevel, reachableLevel,
   overallScore,
   trustLabelFromIntegrity,
@@ -661,12 +663,16 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const relevanceWarnings = new Set<string>();
     const eventsByQuestionId = buildQuestionEventIndex(events);
     const eventsById = new Map<string, ParsedEvidenceEvent>(events.map((event) => [event.id, event]));
+    const higherEvidence = verification.ok && !unsignedStore && !trustBoundary.violated
+      && activeQuestions.some(question => question.id === HIGHER_GATE_QUESTION)
+      ? await loadHigherGateEvidence({ workspace, subject: agentId, now, windowStart: windowStartTs, ledger: () => ledger.getAllEvents() })
+      : undefined;
 
     for (const question of activeQuestions) {
       const relevant = selectRelevantEvents(question.id, events, 0, relevanceWarnings, eventsByQuestionId);
-      // P1-07: levels are cumulative. The highest n for which gates L1..Ln all pass; L4 and L5 are not evaluated.
+      // P1-07: levels are cumulative. The highest n for which gates L1..Ln all pass.
       // Every in-scope row: L2 and L3 bind through the evidence map, not through the row's own tag.
-      const { level: supportedLevel, perLevel } = evaluateLevels(question, events, relevant);
+      const { level: supportedLevel, perLevel } = evaluateLevels(question, events, relevant, higherEvidence, agentId);
       const matchedGate = question.gates.find((gate) => gate.level === supportedLevel);
       let supportedMaxLevel: number = supportedLevel;
       const matchedGateLevel = supportedLevel;
@@ -676,7 +682,10 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       const failedGateReasons = perLevel.filter((row) => row.level > supportedLevel).reverse().map((row) => row.reason);
       let missingLlmCapApplied = false;
 
-      supportedMaxLevel = applyGlobalCherryPickDefense(supportedMaxLevel, relevant);
+      supportedMaxLevel = applyGlobalCherryPickDefense(supportedMaxLevel, supportedLevel >= 4
+        ? [...new Set([...relevant, ...(perLevel.find(row => row.level === supportedLevel)?.matchedEventIds ?? [])
+          .flatMap(id => eventsById.get(id) ?? [])])]
+        : relevant);
       const relevantAuditMap = buildAuditCountMap(relevant);
       if (
         !hasLlmEvidenceInWindow &&

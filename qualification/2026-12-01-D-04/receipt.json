@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "key": "D-04",
+  "date": "2026-12-01",
+  "commit": "e82ea8d3aed1dca6ffb319b8357c98af5863e5dd",
+  "branch": "rtd/g6-spec-licence-alignment",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "npm run check:spec",
+      "exit": 0,
+      "durationMs": 200
+    },
+    {
+      "cmd": "npm run check:schemas",
+      "exit": 0,
+      "durationMs": 900
+    },
+    {
+      "cmd": "npm run check:docs-drift",
+      "exit": 0,
+      "durationMs": 500
+    },
+    {
+      "cmd": "npm run check:counts",
+      "exit": 0,
+      "durationMs": 1000
+    },
+    {
+      "cmd": "npm run check:architecture-boundaries",
+      "exit": 0,
+      "durationMs": 1500
+    },
+    {
+      "cmd": "npm run check:clean-source",
+      "exit": 0,
+      "durationMs": 102000
+    },
+    {
+      "cmd": "npm run check:freeze",
+      "exit": 0,
+      "durationMs": 2000
+    },
+    {
+      "cmd": "npm run lint && npm run typecheck && npm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 45000
+    },
+    {
+      "cmd": "npx vitest run tests/spec/specSync.test.ts tests/spec/specWording.test.ts tests/rfcSpec.test.ts tests/standardSchemaCaveat.test.ts tests/publishedCountsAccuracy.test.ts tests/maturityTaxonomyConsistency.test.ts tests/citationMetadata.test.ts tests/gapRegisterReconciliation.test.ts",
+      "exit": 0,
+      "durationMs": 11780
+    }
+  ],
+  "tests": {
+    "total": 112,
+    "passed": 112,
+    "failed": 0,
+    "skipped": 0
+  },
+  "artifacts": [
+    {
+      "path": "README.md",
+      "sha256": "0955b5f6228c77e21203e2b84d9ffb230f0b8acbb6ecd2cf478836343a5a76c7"
+    },
+    {
+      "path": "mutation-check.log",
+      "sha256": "f5da120fbf450111bd9d46e514577dd370ef899bfc6814b905044bcec69daec2"
+    },
+    {
+      "path": "red-run.log",
+      "sha256": "25871762d1fce7857d613fb83b1e13dd540e1819da49a0b9fd6a0796b9a5949e"
+    }
+  ],
+  "notes": "Resolves gap G6 (together with prior P1-01 and P1-30 receipts). All first-party package/Python manifests, Core Spec, catalog, and superseded historical RFC/rubric docs agree on MIT. Red run before edits: 4 failed / 1 passed (red-run.log). Mutation check reverting platform/python/pyproject.toml to Proprietary failed tests/spec/specWording.test.ts (mutation-check.log) and passed when restored."
+}

@@ -1,7 +1,6 @@
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/ledger.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { extractEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
-import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceEvent } from "../types.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 
@@ -20,12 +19,9 @@ export function validateAcpCommittedTail(workspace: string, sessionId: string, e
   let previous = from > 0 ? events[from - 1]!.event_hash : SESSION_GENESIS;
   for (let index = from; index < events.length; index += 1) {
     const event = events[index]!;
-    const envelope = extractEnvelope(event.meta_json);
+    if (recomputeEventHash(workspace, event, []) !== event.event_hash || !verifyHexDigestAny(event.event_hash, event.writer_sig, keys)) throw new Error("ACP committed row authentication failed.");
+    const envelope = extractEnvelope(evidenceWithOpenedMetadata(workspace, event).meta_json);
     if (event.session_id !== sessionId || !envelope || envelope.sessionId !== sessionId || envelope.seq !== index || envelope.prevSessionEventHash !== previous) throw new Error("ACP session sequence or ownership envelope is invalid.");
-    const metadata = canonicalMetadataForHash({ id: event.id, ts: event.ts, sessionId: event.session_id,
-      runtime: event.runtime, eventType: event.event_type, payloadPath: event.canonical_payload_path ?? event.payload_path,
-      payloadInline: event.canonical_payload_inline ?? event.payload_inline, metaJson: event.meta_json });
-    if (sha256Hex(`${event.prev_event_hash}${metadata}${event.payload_sha256}`) !== event.event_hash || !verifyHexDigestAny(event.event_hash, event.writer_sig, keys)) throw new Error("ACP committed row authentication failed.");
     previous = event.event_hash;
   }
   return previous;

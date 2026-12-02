@@ -52,6 +52,18 @@ describe("withPinnedDirectory", () => {
     expect(readFileSync(join(root, "kept.txt"), "utf8")).toBe("kept\n");
   });
 
+  it("stages all create-only bytes before publishing the destination", () => {
+    withPinnedDirectory(root, [], false, (dir) => dir.write("new.txt", Buffer.from("complete"), {
+      createOnly: true, temporary: ".amc-tmp-create",
+      beforeCommit: () => {
+        expect(existsSync("new.txt")).toBe(false);
+        expect(readFileSync(".amc-tmp-create", "utf8")).toBe("complete");
+      }
+    }));
+    expect(readFileSync(join(root, "new.txt"), "utf8")).toBe("complete");
+    expect(readdirSync(root)).toEqual(["new.txt"]);
+  });
+
   it("refuses a folder on the path that is a link, makes nothing at its target, and restores the working folder", () => {
     const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "amc-pinned-outside-")));
     try {

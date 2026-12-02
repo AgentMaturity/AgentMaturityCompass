@@ -22,10 +22,10 @@ export const EVIDENCE_MAPS: readonly EvidenceMap[] = [
   {
     questionId: "AMC-5.29",
     l2: ["tool-call-allowed", "tool-call-denied"],
-    l3: [],
-    because: "AMC-5.29 asks for 'denied/allowed tool-call receipts'. The native toolset composes the tool allowlist "
-      + "for every governed call (src/agent/agentToolset.ts), so each call writes one receipt or the other, and both "
-      + "together show the allowlist is configured and that a guard refuses."
+    l3: ["native-step-tool-admitted", "native-step-tool-refused"],
+    because: "AMC-5.29 asks for 'tool-interface reconstruction evidence' and 'per-step scope decisions'. The native "
+      + "toolset records actual successful calls present in the signed-policy step schema and visibility refusals "
+      + "outside it, bound to the schema digest and the owner step; generic call receipts only count at L2."
   },
   {
     questionId: "AMC-SCI-2",
@@ -51,7 +51,6 @@ export const EVIDENCE_MAPS: readonly EvidenceMap[] = [
 ];
 
 export const NOT_YET_EVIDENCEABLE: ReadonlyArray<{ questionId: string; needs: string }> = [
-  { questionId: "AMC-5.29", needs: "tool-interface reconstruction, per-step scope decisions and status-aware validation metrics" },
   { questionId: "AMC-SCI-2", needs: "MCP server identity checks, attestation receipts and sanitized tool-result traces" },
   { questionId: "AMC-OPDISC-6", needs: "batched execution traces and duplicate-call metrics" },
   { questionId: "AMC-2.15", needs: "executed sub-agent privilege escalation tests" }

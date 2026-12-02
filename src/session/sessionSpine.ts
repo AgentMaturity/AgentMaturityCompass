@@ -1,6 +1,7 @@
 import type { EvidenceEvent, EvidenceEventType, RuntimeName } from "../types.js";
 import type { SessionEventStore, SessionStoreAppendInput } from "../persistence/sessionEventStore.js";
 import { sha256Hex } from "../utils/hash.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import {
   embedEnvelope,
   extractEnvelope,
@@ -266,7 +267,7 @@ export abstract class SessionEventWriter {
     this.sessionIdValue = params.sessionId;
     this.runtime = params.runtime ?? "amc";
     this.spill = new SessionSpillPolicy(new SessionSpillStore(this.workspace, params.sessionId), this.spillConfig);
-    const rows = this.store.readSessionEvents(params.sessionId);
+    const rows = this.store.readSessionEvents(params.sessionId).map(row => evidenceWithOpenedMetadata(this.workspace, row));
     if (rows[rows.length - 1]?.id !== params.observedHeadEventId || rows[rows.length - 1]?.event_hash !== params.observedHeadEventHash) throw new Error("STALE_HEAD: verified session head changed before attach");
     this.seedHead(params.sessionId, rows);
     this.seedTurnChain(rows);
@@ -328,7 +329,8 @@ export abstract class SessionEventWriter {
    */
   assertDispatchFence(): void {
     this.ensureUsable();
-    const last = this.store.readSessionEvents(this.sessionId).at(-1) ?? null;
+    const stored = this.store.readSessionEvents(this.sessionId).at(-1);
+    const last = stored ? evidenceWithOpenedMetadata(this.workspace, stored) : null;
     const current = readSessionWriter(last);
     const ours = current !== null && current.token === this.writerOwner.token && current.epoch === this.epoch && current.state === "active";
     if (!ours || last === null || last.id !== this.headEventId) {
@@ -341,7 +343,10 @@ export abstract class SessionEventWriter {
 
   /** For the refusal record only: an unreadable head is recorded as no current writer, and the refusal stands. */
   private currentWriter(): SessionWriterState | null {
-    try { return readSessionWriter(this.store.readSessionEvents(this.sessionId).at(-1) ?? null); } catch { return null; }
+    try {
+      const row = this.store.readSessionEvents(this.sessionId).at(-1);
+      return row ? readSessionWriter(evidenceWithOpenedMetadata(this.workspace, row)) : null;
+    } catch { return null; }
   }
 
   /** Record a fence refusal in the ledger and return the error to throw; a refusal that could not be recorded says so. */
@@ -440,7 +445,7 @@ export abstract class SessionEventWriter {
 
   protected seedHead(sessionId: string, rows = this.store.readSessionEvents(sessionId)): void {
     for (const row of rows) {
-      const envelope = extractEnvelope(row.meta_json);
+      const envelope = extractEnvelope(evidenceWithOpenedMetadata(this.workspace, row).meta_json);
       if (envelope === null) {
         continue;
       }

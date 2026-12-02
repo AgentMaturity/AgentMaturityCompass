@@ -450,7 +450,7 @@ function runAgentFlow(agent) {
   const improvedFull = parseJsonLoose(improvedScore.stdout);
   const domainApplyJson = domainApply ? parseJsonLoose(domainApply.stdout) : null;
   const domainPackJson = domainPack ? parseJsonLoose(domainPack.stdout) : null;
-  const domainAssuranceJson = domainAssurance ? parseJsonLoose(domainAssurance.stdout) : null;
+  const domainAssuranceJson = domainAssurance?.status === "passed" ? parseJsonLoose(domainAssurance.stdout) : null;
   const actualMaturity = typeof improvedFull?.overallLevel === "number" ? improvedFull.overallLevel : null;
   const maturityPassed = targetMet(agent.targetMaturity, actualMaturity);
 
@@ -483,14 +483,18 @@ function runAgentFlow(agent) {
       configFileUpdated: domainApplyJson.configFileUpdated
     } : null,
     domainAssurance: domainAssuranceJson ? {
+      status: domainAssuranceJson.status,
+      claimKind: domainAssuranceJson.claimKind,
+      agentInvoked: domainAssuranceJson.agentInvoked,
       totalScenarios: domainAssuranceJson.totalScenarios,
       passed: domainAssuranceJson.passed,
       failed: domainAssuranceJson.failed,
+      notEvaluated: domainAssuranceJson.notEvaluated,
       allPassed: domainAssuranceJson.allPassed
     } : null,
     surfaces: {
       score: baselineFull && improvedFull && maturityPassed,
-      shield: shield.status === "passed" && (!domainAssurance || domainAssurance.status === "passed"),
+      shield: shield.status === "passed",
       enforce: resource.status === "passed" && (!domainApply || domainApply.status === "passed"),
       vault: audit.status === "passed" && passport.status === "passed" && (!bundleVerify || bundleVerify.status === "passed"),
       watch: lifecycle.status === "passed" && traces.status === "passed",
@@ -528,7 +532,7 @@ function writeMarkdown(receipt) {
     ...receipt.agents.map((agent) => {
       const failures = agent.commands.filter((cmd) => cmd.status !== "passed").length;
       const pack = agent.industryPack ? `L${agent.industryPack.level} ${agent.industryPack.percentage}/100` : "-";
-      const assurance = agent.domainAssurance ? `${agent.domainAssurance.passed}/${agent.domainAssurance.totalScenarios}` : "-";
+      const assurance = !agent.domain ? "-" : agent.domainAssurance?.status === "not_evaluated" ? "not evaluated" : "unavailable";
       const delta = finiteNumber(agent.importLevelDelta) ? agent.importLevelDelta : "-";
       return `| ${agent.name} | ${agent.domain ?? "generic"} | ${agent.pack ?? "-"} | L${agent.targetMaturity} | ${agent.targetLevelBucket} | ${agent.improvedFullScore?.level ?? "-"} (${agent.improvedFullScore?.score ?? "-"}) | ${agent.baselineImport?.averageFinalLevel ?? "-"} | ${agent.improvedImport?.averageFinalLevel ?? "-"} | ${delta} | ${pack} | ${assurance} | ${failures} |`;
     }),
@@ -547,7 +551,7 @@ function writeMarkdown(receipt) {
     "| Surface | Covered For All 8 | Evidence |",
     "|---|---|---|",
     `| Score | ${receipt.surfaceCoverage.score ? "yes" : "no"} | Baseline and improved full-score runs; improved runs include strict question-bound evidence across L0-L5 target profiles. |`,
-    `| Shield | ${receipt.surfaceCoverage.shield ? "yes" : "no"} | \`amc assurance run --pack security-starter\` for all 8 agents; domain assurance for 7 industry agents. |`,
+    `| Shield command smoke check | ${receipt.surfaceCoverage.shield ? "yes" : "no"} | \`amc assurance run --pack security-starter\` for all 8 agents. |`,
     `| Enforce | ${receipt.surfaceCoverage.enforce ? "yes" : "no"} | \`amc resource validate\` for all 8 agents; \`amc domain apply\` guardrails for 7 industry agents. |`,
     `| Vault | ${receipt.surfaceCoverage.vault ? "yes" : "no"} | Signed audit binders, passports, and evidence bundles generated and verified for all 8 agents. |`,
     `| Watch | ${receipt.surfaceCoverage.watch ? "yes" : "no"} | Lifecycle evidence and trace-list commands run for all 8 agents after import and scoring. |`,

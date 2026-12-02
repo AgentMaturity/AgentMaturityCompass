@@ -4,6 +4,10 @@ Each public methodology version, newest first. The machine-readable copy is the 
 
 Entries for `2026.08.27-r225` and earlier remain in the "Methodology Changelog" section of [SCORING_METHODOLOGY.md](../SCORING_METHODOLOGY.md) for now. More than a hundred existing test assertions read that history there, so it moves here together with those tests rather than ahead of them.
 
+## 2026.12.01-r228 (2026-12-01)
+
+AMC-5.29 is the first question with evaluated L3, L4 and L5 gates. It requires native per-step evidence, verified anchored sampling and independent scoped attestation, respectively. Prior reports retain their original methodology; re-score before comparing this question.
+
 ## 2026.11.16-r227 (2026-11-16)
 
 **Summary.** Applicability, the 2025 OWASP list, a range showing how much question levels differ, and a truthful scale.

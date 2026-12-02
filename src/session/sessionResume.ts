@@ -36,6 +36,7 @@ import { randomUUID } from "node:crypto";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import { verifyLedgerIntegrity, verifyNativeSessionContinuation } from "../ledger/ledgerVerification.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
 import { settleInterruptedCompactions } from "./compactionRecovery.js";
 import { FORK_TOKEN_COUNTS_AUDIT, sessionTokenCounts } from "./sessionTokenCounts.js";
@@ -165,18 +166,23 @@ function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompl
   }
 }
 
-function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean, allowUnrelatedOrphans = true): EvidenceEvent[] {
+function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean, allowUnrelatedOrphans = true,
+  preserveStored = false): EvidenceEvent[] {
   if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed, isolateOrphans: allowUnrelatedOrphans }).rows;
   const record = params.store.readSessionRecord(params.sessionId);
   if (record === null) throw new SessionResumeRefused("MISSING", `no session ${params.sessionId} in this workspace`);
   if (!allowSealed && (record.session_seal_sig !== null || record.ended_ts !== null)) {
     throw new SessionResumeRefused("SEALED", `session ${params.sessionId} is sealed; fork it to continue from it`);
   }
-  const rows = envelopedRows(params.store.readSessionEvents(params.sessionId));
+  const stored = params.store.readSessionEvents(params.sessionId);
+  const opened = stored.map(row => evidenceWithOpenedMetadata(params.workspace, row));
+  const rows = envelopedRows(opened);
   if (rows.length === 0) throw new SessionResumeRefused("MISSING", `session ${params.sessionId} has no enveloped rows`);
   assertChainIntact(params.sessionId, rows);
   assertLedgerVerifies(params.workspace, params.sessionId, !allowSealed || allowUnrelatedOrphans, allowUnrelatedOrphans);
-  return rows;
+  if (!preserveStored) return rows;
+  const accepted = new Set(rows);
+  return stored.filter((_, index) => accepted.has(opened[index]!));
 }
 
 /** Rows after the last turn/seal: the part no seal commits to yet. */
@@ -244,7 +250,8 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
     const historyOptions = { workspace: params.workspace };
     const scoped = allowUnrelatedOrphans ? loadScopedSessionEventHistory(historyOptions, "continuation", params.sessionId) : null;
-    const history = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const rawHistory = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const history = { ...rawHistory, events: rawHistory.events.map(row => evidenceWithOpenedMetadata(params.workspace, row)) };
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
@@ -344,12 +351,14 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       return withReadOnlyStore(params, store => {
         const { workspace, parentSessionId } = params;
         const isolateOrphans = params.store === undefined;
-        const all = verifiedRows({ workspace, sessionId: parentSessionId, store }, true, isolateOrphans);
+        const stored = verifiedRows({ workspace, sessionId: parentSessionId, store }, true, isolateOrphans, true);
+        const all = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
         const history = isolateOrphans ? loadScopedSessionEventHistory({ workspace }, "continuation", parentSessionId).history
           : loadSessionEventHistory({ workspace, sessionId: parentSessionId });
         // Authenticate the actual selected rows too: a supplied store is not authority to change their roles or metadata.
-        const persisted = history.events.filter(row => row.session_id === parentSessionId && extractEnvelope(row.meta_json) !== null);
-        if (canonicalize(all) !== canonicalize(persisted)) {
+        const persisted = history.events.filter(row => row.session_id === parentSessionId
+          && extractEnvelope(evidenceWithOpenedMetadata(workspace, row).meta_json) !== null);
+        if (canonicalize(stored) !== canonicalize(persisted)) {
           throw new SessionResumeRefused("TAMPERED", "the supplied parent rows differ from authenticated persisted history");
         }
         // A fork inherits the parent's conversation and lineage: only the agent that opened the parent may fork it.
@@ -360,7 +369,9 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // Continuing the conversation keeps the controls resume enforces: a session a parent or hook stopped, a
         // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation.
         if (params.inheritConversation !== false) {
-          try { assertSessionContinuationControls(isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace }), parentSessionId); }
+          const complete = isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace });
+          const events = complete.events.map(row => evidenceWithOpenedMetadata(workspace, row));
+          try { assertSessionContinuationControls({ ...complete, events }, parentSessionId); }
           catch (error) { throw error instanceof SessionContinuationControlRefused ? new SessionResumeRefused(error.code, error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).

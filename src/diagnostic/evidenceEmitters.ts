@@ -1,6 +1,7 @@
 import type { ClaimKind } from "../claims/eligibility/types.js";
 import { producerOfMeta, type EvidenceProducer } from "../claims/evidenceProvenance.js";
 import type { EvidenceEventType, TrustTier } from "../types.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 
 /**
  * The emitters whose rows may count toward a maturity level (P1-07).
@@ -44,6 +45,8 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
   { id: "tool-call-failed", module: "src/tools/toolEvidence.ts", eventType: "audit", auditType: "TOOL_CALL_FAILED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
   { id: "tool-call-outcome", module: "src/tools/toolEvidence.ts", eventType: "metric", metricKey: "tool_call_outcome", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1", "L2"] },
   { id: "tool-output-digest", module: "src/tools/toolEvidence.ts", eventType: "stdout", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
+  { id: "native-step-tool-admitted", module: "src/agent/agentToolset.ts", eventType: "audit", auditType: "NATIVE_STEP_TOOL_ADMITTED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L3"] },
+  { id: "native-step-tool-refused", module: "src/agent/agentToolset.ts", eventType: "audit", auditType: "NATIVE_STEP_TOOL_REFUSED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L3"] },
   // A scope-declared delegation (src/diagnostic/spineEvidenceProjection.ts): only it writes `meta.delegationScope`.
   { id: "delegation-settled", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "audit", auditType: "DELEGATION_SETTLED", requiresMeta: "delegationScope", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1", "L2"] },
   { id: "delegate-report-digest", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "stdout", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
@@ -192,7 +195,17 @@ export function emitterById(id: string): EmitterEntry | undefined {
   return EMITTERS_BY_ID.get(id);
 }
 
-type AdmissionRow = { event_type: string; meta: Record<string, unknown>; trustTier: TrustTier };
+type AdmissionRow = { event_type: string; meta: Record<string, unknown>; trustTier: TrustTier; meta_json?: string; session_id?: string };
+
+function nativeStepMatches(event: AdmissionRow, offered: boolean): boolean {
+  const envelope = extractEnvelope(event.meta_json ?? "");
+  const { meta } = event;
+  return envelope !== null && !envelope.synthetic && envelope.sessionId === event.session_id
+    && envelope.turn !== null && envelope.step !== null && envelope.turn === meta.turn && envelope.step === meta.step
+    && meta.offered === offered && typeof meta.schemaDigest === "string" && /^[a-f0-9]{64}$/.test(meta.schemaDigest)
+    && typeof meta.agentId === "string" && meta.agentId.length > 0
+    && typeof meta.callId === "string" && meta.callId.length > 0 && typeof meta.toolName === "string" && meta.toolName.length > 0;
+}
 
 const TIERS_BY_CLAIM: Partial<Record<ClaimKind, ReadonlySet<TrustTier>>> = {
   observed: new Set<TrustTier>(["OBSERVED", "OBSERVED_HARDENED"]),
@@ -205,6 +218,8 @@ export function emitterAdmits(entry: EmitterEntry, event: AdmissionRow): boolean
     && (entry.auditType === undefined || event.meta.auditType === entry.auditType)
     && (entry.metricKey === undefined || event.meta.metricKey === entry.metricKey)
     && (entry.requiresMeta === undefined || Object.hasOwn(event.meta, entry.requiresMeta))
+    && (entry.id !== "native-step-tool-admitted" || nativeStepMatches(event, true))
+    && (entry.id !== "native-step-tool-refused" || nativeStepMatches(event, false))
     && producerOfMeta(event.meta) === entry.producer
     && TIERS_BY_CLAIM[entry.claimKind]?.has(event.trustTier) === true;
 }
