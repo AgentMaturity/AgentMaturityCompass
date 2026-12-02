@@ -101,8 +101,6 @@ const TRUE_WEAKER: Rule = { kind: "trueIsWeaker" };
 const FALSE_WEAKER: Rule = { kind: "falseIsWeaker" };
 const ADDED_WEAKER: Rule = { kind: "addedIsWeaker" };
 const REMOVED_WEAKER: Rule = { kind: "removedIsWeaker" };
-/** HL-05: a rule's or tool's notes (why, source, removeWhen, reviewBy) change no allow or deny decision, so they weaken and tighten nothing. */
-const CONTROL_NOTES: readonly [RegExp, Rule] = [/\]\.(why|source|removeWhen|reviewBy)$/, { kind: "ignore" }];
 const order = (...weakestFirst: string[]): Rule => ({ kind: "order", weakestFirst });
 
 const ASSURANCE_RULES: Rules = [
@@ -124,7 +122,6 @@ const BUDGET_RULES: Rules = [
   [/^consequences\.onExceed$/, REMOVED_WEAKER]
 ];
 const TOOLS_RULES: Rules = [
-  CONTROL_NOTES,
   [/^denyByDefault$/, FALSE_WEAKER],
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
@@ -133,7 +130,6 @@ const TOOLS_RULES: Rules = [
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER]
 ];
 const ACTION_RULES: Rules = [
-  CONTROL_NOTES,
   [/^defaultMode$/, order("ALLOW", "DENY")],
   [/^riskTierDefaults\.\w+\.requireSandboxForExecute$/, FALSE_WEAKER],
   [/\]\.minEffectiveQuestionLevels\.[^.]+$/, FLOOR],
@@ -227,8 +223,15 @@ export function keyed<T>(items: readonly T[], key: (item: T) => string): Record<
 }
 
 const toolKey = (tool: ToolDefinition): string => (tool.context?.kind === "mcp" ? `mcp:${tool.context.server.id}/${tool.name}` : tool.name);
-const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools, toolKey) });
-const keyedActions = (policy: ActionPolicy) => ({ ...policy, actions: keyed(policy.actions, (rule) => rule.actionClass) });
+/**
+ * HL-05: a rule's or tool's notes (why, source, removeWhen, reviewBy) change no allow or deny decision, so they are taken
+ * out of both sides before any comparison: no key shape or rule table can then print one or count it. A new object; the
+ * parsed config is left as it is (notesDropped reads it afterwards).
+ */
+const withoutNotes = <T extends object>(control: T): T =>
+  Object.fromEntries(Object.entries(control).filter(([field]) => !(field in controlNoteFields))) as T;
+const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map(withoutNotes), toolKey) });
+const keyedActions = (policy: ActionPolicy) => ({ ...policy, actions: keyed(policy.actions.map(withoutNotes), (rule) => rule.actionClass) });
 
 /** Effective rule per action class (a missing class falls back to the default rule), plus every removed rule. */
 function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): string[] {

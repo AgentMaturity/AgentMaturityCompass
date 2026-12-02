@@ -347,26 +347,67 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     expect(plan.widenings).toContain("tools: absent (the runtime fails closed without it) -> activated");
   });
 
+  /** `amc domain apply --activate-profile <signed profile> --dry-run --allow-widening` in the workspace, its printed lines joined. */
+  async function applyDryRun(workspace: string, profilePath: string, json: boolean): Promise<string> {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    const cwd = process.cwd();
+    process.chdir(workspace);
+    try {
+      const program = new Command().exitOverride();
+      registerDomainApplyCommand(program.command("domain"));
+      await program.parseAsync(["domain", "apply", "--agent", "default", "--activate-profile", profilePath, "--dry-run", "--allow-widening",
+        ...(json ? ["--json"] : [])], { from: "user" });
+    } finally {
+      process.chdir(cwd);
+      log.mockRestore();
+    }
+    return lines.join("\n");
+  }
+  function addTools(workspace: string, extra: Array<Record<string, unknown>>): void {
+    const tools = loadToolsConfig(workspace);
+    initToolsConfig(workspace, toolsConfigSchema.parse({ tools: { ...tools.tools, allowedTools: [...tools.tools.allowedTools, ...extra] } }));
+  }
+  const dryRunInput = (workspace: string) => ({ workspace, agentId: "default", station: "wealth" as const, generatedAt: "2026-10-03T00:00:00.000Z" });
+
+  // A short marker: the widening line for an uncovered entry is cut at 80 characters, so a long one would never show.
+  const MARK = { why: "Q7Z", source: "Q7Z", removeWhen: "Q7Z", reviewBy: "2999-01-01" };
+  test.each([
+    ["a tool named my]tool", { name: "my]tool", actionClass: "READ_ONLY" }],
+    ["an MCP tool keyed mcp:<server>/<name>, whose name holds ]", { name: "m]t", actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "s", name: "s" } } }]
+  ])("a note never reaches a widening line or its digest: %s that the profile lacks", (_label, tool) => {
+    const plan = (noted: boolean) => {
+      const workspace = initialized();
+      addTools(workspace, [{ ...tool, ...(noted ? MARK : {}) }]);
+      return { plan: planActivationWidenings(workspace, profile(), "default"), a4: permissionsDryRun(dryRunInput(workspace)) };
+    };
+    const [plain, noted] = [plan(false), plan(true)];
+    // The removed entry is still a widening (its key escapes the allowedTools[...] rule; fail closed), with or without notes.
+    expect(plain.plan.widenings.some((line) => line.includes(`${tool.name}]`))).toBe(true);
+    expect(noted.plan.widenings).toEqual(plain.plan.widenings);
+    expect(noted.a4.error).toBeNull();
+    expect(noted.a4.wideningsSha256).toBe(plain.a4.wideningsSha256);
+    for (const line of noted.plan.widenings) expect(line).not.toContain("Q7Z");
+    expect(noted.plan.notesDropped).toEqual([`tools ${tool.context ? `mcp:s/${tool.name}` : tool.name}: why, source, removeWhen, reviewBy`]);
+  });
+
+  test("a dropped-notes entry escapes control and bidi characters in a tool name, and the CLI prints none raw", async () => {
+    const workspace = initialized();
+    // No "]" in the name: the removed tool is then no widening, so every printed line comes from this lane's code.
+    addTools(workspace, [{ name: "evil\x1b[31m\x07‮", actionClass: "READ_ONLY", why: "x" }]);
+    expect(planActivationWidenings(workspace, profile(), "default").notesDropped).toEqual(["tools evil\\u001b[31m\\u0007\\u202e: why"]);
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const drops = (await applyDryRun(workspace, emitted.path, false)).split("\n").filter((line) => line.startsWith("  drops "));
+    expect(drops).toEqual(["  drops tools evil\\u001b[31m\\u0007\\u202e: why"]);
+    expect(await applyDryRun(workspace, emitted.path, true)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f‮]/);
+  });
+
   test("amc domain apply --activate-profile prints the dropped notes under their own heading and in --json, and nothing new without them", async () => {
     const workspace = initialized();
     const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
     signOperatingProfile(workspace, emitted.path);
-    const run = async (json: boolean): Promise<string> => {
-      const lines: string[] = [];
-      const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
-      const cwd = process.cwd();
-      process.chdir(workspace);
-      try {
-        const program = new Command().exitOverride();
-        registerDomainApplyCommand(program.command("domain"));
-        await program.parseAsync(["domain", "apply", "--agent", "default", "--activate-profile", emitted.path, "--dry-run", "--allow-widening",
-          ...(json ? ["--json"] : [])], { from: "user" });
-      } finally {
-        process.chdir(cwd);
-        log.mockRestore();
-      }
-      return lines.join("\n");
-    };
+    const run = (json: boolean): Promise<string> => applyDryRun(workspace, emitted.path, json);
     const plainText = await run(false);
     expect(plainText).not.toMatch(/note/i);
     expect(JSON.parse(await run(true)).activation).not.toHaveProperty("notesDropped");
