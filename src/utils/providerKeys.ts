@@ -21,7 +21,10 @@ export const PROVIDER_KEY_ENV_NAMES = [
   "BEDROCK_API_KEY",
   "VERTEX_API_KEY",
   "LOCAL_OPENAI_API_KEY",
-  "CUSTOM_API_KEY"
+  "CUSTOM_API_KEY",
+  // Quick setup's Gemini key name, and the default name for an "Other" upstream (the quickstart wizard, amc gateway init).
+  "GOOGLE_AI_KEY",
+  "OTHER_API_KEY"
 ] as const;
 
 /**
