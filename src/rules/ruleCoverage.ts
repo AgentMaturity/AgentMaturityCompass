@@ -8,12 +8,11 @@ import { loadNativeCommandHooks, commandHookMatches } from "../extensions/native
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { nativeShellSandboxPolicy } from "../sandbox/nativeSandboxPolicy.js";
 import { folderContentVerdict } from "../security/workspaceTrust.js";
-import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
-import { evaluateRuleTargets, type ControlReading, type RuleControl, type ShellReading } from "./ruleControls.js";
+import { redacted, ruleTargetEvaluator, shownSpan, type ControlReading, type RuleControl, type ShellReading } from "./ruleControls.js";
 import { readRuleStatements, type RuleFamily, type RuleShape, type RuleStatement } from "./ruleSegments.js";
 
 type RuleState = "backed" | "advisory" | "not_checkable";
@@ -38,6 +37,8 @@ export interface RuleCoverage {
   readonly notAssessedReason?: string;
   readonly folderTrusted: boolean;
   readonly files: readonly { readonly path: string; readonly sha256: string }[];
+  /** Files the loader left out (over its size cap, unreadable): a native run does not load them either. */
+  readonly omitted: readonly { readonly path: string; readonly reason: string }[];
   readonly rules: readonly CoverageRule[];
   readonly summary: RuleCoverageSummary;
 }
@@ -51,7 +52,9 @@ export interface RuleCoverageOptions {
 const TEXT_CAP = 240;
 const HOOK_EVENTS = new Set(["PreToolUse", "PermissionRequest"]);
 const ONLY_NOTE = "Rules with the word \"only\" are not evaluated in this version.";
-const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report.";
+const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to do what a rule forbids.";
+const LEGEND = "BACKED means the exact command, path or host written in the rule is refused by every listed tool that takes it; "
+  + "variants, subdomains and a program started by an allowed command are not checked.";
 
 /** The shell decision with no per-run opt-in, and the sandbox the signed policy grants it; null when it cannot be read. */
 function machineShell(workspace: string): ShellReading | null {
@@ -62,8 +65,9 @@ function machineShell(workspace: string): ShellReading | null {
   return { decision: "confined", writableRoots: policy.writableRoots, readDeny: policy.readDeny ?? [], allowHosts: policy.allowHosts ?? [] };
 }
 
-/** A secret in the rule text is replaced before it is stored or shown; then capped. */
-const shownText = (text: string): string => redactSecrets(text.slice(0, 4_096), type => `[redacted ${type}]`).redacted.slice(0, TEXT_CAP);
+/** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and table pipes are dropped; then capped. */
+const shownText = (text: string): string =>
+  redacted(text.replace(/<!--|-->/g, "").replace(/^[ \t]{0,64}\|{1,8}|\|{1,8}[ \t]{0,64}$/g, "").trim()).slice(0, TEXT_CAP);
 const ruleId = (rule: RuleStatement): string => `r_${sha256Hex(`${rule.file}\n${rule.text.replace(/\s+/g, " ").trim()}`).slice(0, 12)}`;
 const isSecurity = (rule: RuleStatement): boolean => rule.family !== "other" || rule.shape !== "none";
 
@@ -81,7 +85,7 @@ function assess(rule: RuleStatement, evaluate: (kind: Exclude<RuleShape, "none">
   const notes = [...(reading?.notes ?? [])];
   const backed = rule.shape !== "none" && !rule.conditional && reading !== null && reading.refusedByAll;
   if (!backed && rule.conditional && reading?.refusedByAll === true) {
-    notes.push(`This workspace refuses ${rule.targets.map(target => `\`${escapeTerminalControls(target.slice(0, 120))}\``).join(", ")} outright. The rule's condition is not checked.`);
+    notes.push(`This workspace refuses ${rule.targets.map(shownSpan).join(", ")} outright. The rule's condition is not checked.`);
   }
   if (rule.ruleWord === "only") notes.push(ONLY_NOTE);
   notes.push(...hooks((reading?.controls ?? []).map(control => control.tool)));
@@ -111,12 +115,14 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
   const statements = sources.flatMap(source => readRuleStatements(source.path.replaceAll("\\", "/"), source.content))
     .sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line);
   const security = statements.filter(isSecurity), other = statements.length - security.length;
-  const base = { schemaVersion: "amc.rule-coverage/v1" as const, folderTrusted, files: sources.map(({ path, sha256 }) => ({ path: path.replaceAll("\\", "/"), sha256 })) };
+  const base = { schemaVersion: "amc.rule-coverage/v1" as const, folderTrusted, files: sources.map(({ path, sha256 }) => ({ path: path.replaceAll("\\", "/"), sha256 })),
+    omitted: load.omitted.map(one => ({ path: one.displayPath.replaceAll("\\", "/"), reason: one.reason })) };
   const listed = (rule: RuleStatement) => ({ id: ruleId(rule), file: rule.file, line: rule.line, text: shownText(rule.text), family: rule.family });
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
   if (!snapshot.signatureValid || snapshot.config === null) {
     const rules = security.map(rule => ({ ...listed(rule), controls: [], gaps: [], notes: [] }));
-    return { ...base, status: "not_assessed", notAssessedReason: snapshot.reason ?? "the tools policy could not be verified", rules, summary: summarise([], other, 0) };
+    // The rules carry no state, so every state count is zero and the share is null; the number of security rules is true.
+    return { ...base, status: "not_assessed", notAssessedReason: snapshot.reason ?? "the tools policy could not be verified", rules, summary: summarise(rules, other, 0) };
   }
   const config: ToolsConfig = snapshot.config;
   let shell: ShellReading | null | undefined;
@@ -125,10 +131,11 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
     return shell;
   };
   const hooks = hookNotes(workspace, options.env);
+  const evaluate = ruleTargetEvaluator({ workspace, config, shell: readShell });
   let blanket = 0;
   const rules = security.map(rule => {
     let reading: ControlReading | null = null;
-    const assessed = assess(rule, (kind, targets) => (reading = evaluateRuleTargets({ workspace, config, shell: readShell, kind, targets })), hooks);
+    const assessed = assess(rule, (kind, targets) => (reading = evaluate(kind, targets)), hooks);
     if (assessed.state === "backed" && (reading as ControlReading | null)?.allBlanket === true) blanket += 1;
     return { ...listed(rule), ...assessed };
   });
@@ -158,7 +165,9 @@ export function renderRuleCoverage(coverage: RuleCoverage | { readonly error: st
   const out = ["", "Rules in instruction files"];
   if ("error" in coverage) return [...out, `  Rule coverage could not be computed: ${line(coverage.error, 200)}`];
   if (!coverage.folderTrusted) out.push("  This folder is not trusted on this machine, so a native run loads none of these files here.");
+  for (const file of coverage.omitted) out.push(`  Not read: ${line(file.path, 200)} (${line(file.reason, 40)}). A native run does not load it either.`);
   if (coverage.status === "not_assessed") out.push(`  Not assessed: ${line(coverage.notAssessedReason ?? "", 160)}. Rules are listed without a state; sign the tools policy (amc tools sign) to assess them.`);
+  else out.push(`  ${LEGEND}`);
   for (const rule of coverage.rules) {
     out.push(`  ${rule.state === undefined ? "LISTED" : STATE_LABEL[rule.state]}  ${line(`${rule.file}:${rule.line}`, 200)}  ${line(rule.text, 160)}`);
     const what = rule.state === "backed" ? rule.controls.filter(control => control.verdict !== "allows").map(control => control.detail).join("; ")

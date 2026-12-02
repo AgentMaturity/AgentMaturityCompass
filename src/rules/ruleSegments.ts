@@ -77,6 +77,8 @@ const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string
   ["host", ["fetch", "call", "connect", "send", "upload", "post", "request", "access", "download", "contact"]]
 ];
 const CONNECTORS = new Set(["or", "and", "nor"]);
+/** "Never forget to run X" asks for X: a prohibition of one of these verbs is no shape. */
+const NEGATED_VERB = /(?<![a-z0-9])(?:forget|forgets|fail|fails|hesitate|hesitates|skip|skips|neglect|neglects|omit|omits)(?![a-z0-9])/;
 
 /** The base forms a word may be (running → run, writes → write, using → use); bounded, no stemming library. */
 function verbBases(word: string): string[] {
@@ -196,7 +198,9 @@ function readRule(file: string, line: number, parts: readonly Part[]): RuleState
   const prohibition = PROHIBITIONS.has(ruleWord);
   const spans = parts.filter(part => part.code).map(part => part.text);
   const text = parts.map(part => part.raw).join("").trim();
-  const reading = targetReading(flat, spans, { start: match.index, end: match.index + match[0].length }, prohibition);
+  const end = match.index + match[0].length, firstSpan = flat.indexOf("\0", end);
+  const negated = prohibition && NEGATED_VERB.test(flat.slice(end, firstSpan < 0 ? end + 200 : firstSpan));
+  const reading = negated ? { kind: "none" as const, targets: [] } : targetReading(flat, spans, { start: match.index, end }, prohibition);
   return {
     file, line, text, ruleWord, family: familyOf(text.toLowerCase()),
     shape: prohibition ? reading.kind : "none", targetKind: reading.kind, targets: reading.targets,
