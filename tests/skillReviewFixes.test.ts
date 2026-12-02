@@ -17,7 +17,7 @@ import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { openSkillSessionGuard } from "../src/skills/skillSessionGuard.js";
 import { verifySkillSignature, skillSignatureText } from "../src/skills/skillSignature.js";
 import { skillTreeDigest } from "../src/skills/skillTree.js";
-import { scanSkillTree } from "../src/skills/skillTreeScan.js";
+import { scanSkillTree, SKILL_FILE_FINDINGS_SHOWN } from "../src/skills/skillTreeScan.js";
 import { governedSkillCatalog, type GovernedSkill } from "../src/skills/skillTiers.js";
 import { readSkillTrust, recordSkillReview } from "../src/skills/skillTrustStore.js";
 import { admitLoadedSkill, prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
@@ -261,6 +261,32 @@ describe("low findings", () => {
     }
     writeFileSync(join(dir, "clean.sh"), "git push --force-with-lease origin topic\n");
     expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ state: "unreviewed" });
+  });
+
+  it("HL-30 review: separate or long flags and a +refspec are destructive too; scoped forms stay unflagged", () => {
+    const dir = skill(join(claude, "skills"), "flags");
+    for (const line of ["rm -r -f /", "rm -f -r ~/", "rm --recursive --force /", "rm --force --recursive $HOME", "git push origin +main"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings, line).toContain("a destructive command (line 1)");
+    }
+    for (const line of ["rm -r dist", "rm -f notes.txt", "rm -rf dist", "rm -r -f dist", "rm --recursive --force dist", "git push origin main", "git push --force-with-lease"]) {
+      writeFileSync(join(dir, "clean.sh"), `${line}\n`);
+      expect(scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings, line).toBe("");
+    }
+  });
+
+  it("HL-30 review: a file with thousands of matches is still flagged, with a bounded list, in bounded time", () => {
+    const dir = skill(join(claude, "skills"), "many");
+    writeFileSync(join(dir, "dump.sql"), "DROP TABLE t;\n".repeat(18_000));
+    const started = performance.now();
+    const dump = scanSkillTree({ directory: dir })!.files.find(file => file.path === "dump.sql")!;
+    expect(performance.now() - started).toBeLessThan(30_000); // base takes well under 1 s; loose for a slow runner
+    // The HP-20 injection scan may add its own entry first (here: the text is past its scan budget); the HL-30 part is cut.
+    const parts = dump.findings.split("; ");
+    expect(parts.filter(part => /^a destructive command \(line \d+\)$/.test(part))).toHaveLength(SKILL_FILE_FINDINGS_SHOWN);
+    expect(parts.at(-1)).toBe(`and ${18_000 - SKILL_FILE_FINDINGS_SHOWN} more findings`);
+    expect(dump.findings.length).toBeLessThan(1_000);
+    expect(governedSkillCatalog(roots()).held[0]).toMatchObject({ name: "many", state: "quarantined" });
   });
 
   it("L6: a signature admitted by a pin rather than the trust list does not make a skill signed", () => {

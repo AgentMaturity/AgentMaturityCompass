@@ -34,26 +34,41 @@ const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "gi
   "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
 const DESTRUCTIVE: readonly RegExp[] = [
-  /\brm\s+(?:-[a-z]{1,9}\s+){0,4}-[a-z]{0,8}(?:r[a-z]{0,8}f|f[a-z]{0,8}r)[a-z]{0,8}\s+(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
+  // rm with a recursive and a force flag, combined or separate, short or long (`-rf`, `-r -f`, `--recursive --force`).
+  /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,4}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,5}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
   /\bgit\s+reset\s+--hard\b/g,
-  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
+  /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w])|\+[\w./:-])/g,
   /\bgit\s+clean\s+-[a-z]*f/gi,
   /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/gi,
   /\bmkfs(?:\.\w+)?\s/g,
   /\bdd\b[^\n]{0,200}\bof=\/dev\//g
 ];
 
-const lineOf = (text: string, index: number): number => text.slice(0, index).split("\n").length;
+/** One file needs one finding to be flagged; the list is for the person reviewing it, so it is cut after this many. */
+export const SKILL_FILE_FINDINGS_SHOWN = 5;
+
+/** Line numbers from one pass over the text: the untrusted text may hold thousands of matches. */
+function lineFinder(text: string): (index: number) => number {
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
+  return index => {
+    let low = 0, high = starts.length - 1;
+    while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid]! <= index) low = mid; else high = mid - 1; }
+    return low + 1;
+  };
+}
 
 function riskFindings(text: string): string[] {
+  const lineOf = lineFinder(text);
   const words = new Set<string>();
   for (const region of secretRegions(text)) {
-    if (SKILL_SECRET_TYPES.has(region.type)) words.add(`a credential-shaped value (line ${lineOf(text, region.start)}) [${region.type}]`);
+    if (SKILL_SECRET_TYPES.has(region.type)) words.add(`a credential-shaped value (line ${lineOf(region.start)}) [${region.type}]`);
   }
   for (const pattern of DESTRUCTIVE) {
-    for (const match of text.matchAll(pattern)) words.add(`a destructive command (line ${lineOf(text, match.index)})`);
+    for (const match of text.matchAll(pattern)) words.add(`a destructive command (line ${lineOf(match.index)})`);
   }
-  return [...words];
+  const all = [...words];
+  return all.length <= SKILL_FILE_FINDINGS_SHOWN ? all : [...all.slice(0, SKILL_FILE_FINDINGS_SHOWN), `and ${all.length - SKILL_FILE_FINDINGS_SHOWN} more findings`];
 }
 
 function scanFile(path: string, bytes: Buffer): SkillFileScan {

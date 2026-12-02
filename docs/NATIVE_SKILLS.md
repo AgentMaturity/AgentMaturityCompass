@@ -58,9 +58,11 @@ Who loads what:
   reviews it. After a person accepts it, the earlier rule still applies: the model is not offered it, and you load it
   with `/name` at your terminal. The scan reads every text file of the folder, SKILL.md included, for key-shaped
   secrets (an AWS, GitHub, OpenAI, Anthropic, Stripe, Google, xAI or Slack key, a private key, a JWT) and for
-  irreversible commands (`rm -rf` on `/`, `~`, `$HOME` or `*`, `git reset --hard`, `git push --force`, `git clean -f`,
-  `DROP TABLE`, `TRUNCATE TABLE`, `mkfs`, `dd` onto a device). `amc skills review <name>` names each finding by type
-  and line, never by the matched text. These findings quarantine a skill until it is reviewed, but they do not keep an
+  irreversible commands (`rm -rf` on `/`, `~`, `$HOME` or `*`, with the flags combined, separate or long as in
+  `rm -r -f /` and `rm --recursive --force /`, `git reset --hard`, `git push --force` or a `+` refspec such as
+  `git push origin +main`, `git clean -f`, `DROP TABLE`, `TRUNCATE TABLE`, `mkfs`, `dd` onto a device).
+  `amc skills review <name>` names each finding by type and line, never by the matched text, and lists the first five
+  findings of a file followed by how many more were found. These findings quarantine a skill until it is reviewed, but they do not keep an
   accepted skill from the model: only the instruction findings in SKILL.md do that.
 
 A mark means a skill needs a review even in AMC's own folders. A skill gets one when a file tool of an agent writes into
