@@ -71,11 +71,15 @@ committed here and its signed `amc.config.yaml` verifies). A folder is judged by
 symlink changes nothing.
 
 A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
-used and lookup falls through to your user `.env`. When `amc agent-loop run` then refuses with `MISSING_CREDENTIAL`,
-when the first-use guide (which `amc agent-loop chat` shows) finds the reference unset, and when
-`amc credentials describe` (text or `--json`, as a `note` field) finds the reference unset or set only in the user
-`.env`, AMC says that a `.env` exists in this folder, that it was not read because nobody has trusted the folder on
-this machine, and that a person runs `amc trust workspace` to trust it. The `MISSING_CREDENTIAL` refusals from
+used and lookup falls through to your user `.env`. In a folder that has an AMC workspace (`amc init`, by a person or
+headless), when `amc agent-loop run` then refuses with `MISSING_CREDENTIAL` and when the first-use guide (which
+`amc agent-loop chat` shows) finds the reference unset, and in any folder when `amc credentials describe` (text or
+`--json`, as a `note` field) finds the reference unset or set only in the user `.env`, AMC says that a `.env` exists in
+this folder, that it was not read because nobody has trusted the folder on this machine, and that a person runs
+`amc trust workspace` to trust it. In a folder that was never initialised, `amc agent-loop run` prints the generic
+missing-credential message and the line saying which of the folder's files were not loaded, the `.env` file among
+them; it does not say that a `.env` exists there. A folder must be initialised (`amc init`) before a run can complete
+in it, with or without a `.env`. The `MISSING_CREDENTIAL` refusals from
 `amc acp` (and so the SDK) and from schedules do not name the skipped file yet. The prompt `amc init` shows in a folder with
 files of its own lists the `.env` among what trust would load.
 
@@ -86,8 +90,8 @@ explicit reload, and in `amc acp` at the start of every session, so in a folder 
 this check records the consent when the host set `AMC_TRUST_WORKSPACE=1` and the folder has its signing keys, so
 `amc credentials describe` and every other command that reads the `.env` can record it too (an agent's process never
 does). A folder with no signing key cannot be
-trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missing-credential message still names
-`amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
+trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missing-credential message (in a folder never
+initialised, the folder line beside it) still names `amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
 picks up trust granted later only at its next reload, not when the trust record changes. The same holds for trust
 that is revoked: such a process keeps the values it read from the `.env` until its next reload.
 
