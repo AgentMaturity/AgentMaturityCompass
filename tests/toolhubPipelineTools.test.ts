@@ -205,11 +205,16 @@ describe("ported toolhub executors keep their allowlist", () => {
       vi.stubEnv("OPENAI_API_KEY", "sk-must-not-reach-hooks");
       vi.stubEnv("AMC_TOKEN", "bridge-token-must-not-reach-hooks");
       vi.stubEnv("BEDROCK_API_KEY", "bedrock-must-not-reach-hooks");
+      vi.stubEnv("GIT_ASKPASS", "/inherited/askpass-helper");
+      vi.stubEnv("SSH_ASKPASS", "/inherited/ssh-askpass-helper");
       const out = executeGit({ subcommand: "commit", args: ["--allow-empty", "-m", "hl27"], cwd: repo, simulate: false, timeoutMs: 30_000 });
       expect(out.code, out.stderr).toBe(0);
       const hookEnv = readFileSync(join(repo, "hook-env.txt"), "utf8");
       expect(hookEnv).not.toContain("must-not-reach-hooks");
       expect(hookEnv).toContain("GIT_TERMINAL_PROMPT=0");
+      // Git runs an askpass helper before it reads GIT_TERMINAL_PROMPT; an empty value means none is run.
+      expect(hookEnv).toMatch(/^GIT_ASKPASS=$/m);
+      expect(hookEnv).toMatch(/^SSH_ASKPASS=$/m);
     } finally {
       vi.unstubAllEnvs();
       rmSync(repo, { recursive: true, force: true });
