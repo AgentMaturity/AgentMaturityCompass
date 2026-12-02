@@ -15,7 +15,7 @@
  *   `fenceToolContext` (a user-role message for the provider, labelled as file content from a tool, never the person's
  *   words, never a `tool/call` the model did not make).
  * - It does not accumulate (review H3): each compaction first drops earlier restored text from context (the signed rows
- *   stay). The total is capped below half the bytes the compaction freed, and per session.
+ *   stay). The total, with the touched-paths line below, is capped below half the bytes the compaction freed, and per session.
  *
  * TOUCHED PATHS (HL-19). Under the same gates, one line lists the paths this session's file tools touched, newest first,
  * with what was done to each: created, changed or deleted (from the fileChanges on the tool audit rows, so apply_patch
@@ -172,7 +172,8 @@ export async function restoreFilesAfterCompaction(init: StepRunnerInit, turn: nu
   if (tools.asksBeforeRunning?.("fs.read") === true || !tools.schemas()?.some(schema => schema.name === "fs.read")) return null;
   const used = events.filter(row => row.event_type === "audit" && metaOf(row).auditType === FILES_RESTORED_AUDIT)
     .reduce((sum, row) => sum + (Number(metaOf(row).bytes) || 0), 0);
-  const budget = Math.max(0, Math.min(RESTORE_MAX_BYTES, Math.floor(saved / 2), RESTORE_SESSION_MAX_BYTES - used));
+  // The touched-paths line shares the half of what was freed (AMC's fence and each restore's header line are not counted).
+  const budget = Math.max(0, Math.min(RESTORE_MAX_BYTES, Math.floor(saved / 2) - Buffer.byteLength(touched ?? "", "utf8"), RESTORE_SESSION_MAX_BYTES - used));
   let left = budget;
   const restored: RestoredFile[] = [];
   const candidates = recentFiles(session.workspace, events).filter(touch => touch.lastRead?.whole === true && !touch.lastRead.live).slice(0, RESTORE_MAX_FILES);

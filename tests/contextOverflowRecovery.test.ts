@@ -555,4 +555,55 @@ describe("HL-19: the paths this session touched, given again after compaction", 
     expect(rows.filter(row => { const read = readEventPayload(h.dir, row); return read.status === "ok" && read.bytes.toString("utf8").includes(HEADER); }).map(row => row.event_type)).toEqual([]);
     expect(sent.join("")).not.toContain(HEADER);
   });
+
+  /** The touched-paths line as recorded, half of what the compaction freed, and the bytes read again after it. */
+  const budgetOf = (h: LoopHarness, rows: readonly EvidenceEvent[]) => {
+    const body = rowsOf(rows, "user/message").map(row => text(h, row)).find(entry => entry.includes(HEADER));
+    return { line: body === undefined ? null : body.slice(body.indexOf(HEADER)).split("\n")[0]!,
+      half: Math.floor(rowsOf(rows, "loop/compact").reduce((sum, row) => sum + compactionReceipt(row).savedBytes, 0) / 2),
+      restored: audits(rows, FILES_RESTORED_AUDIT).reduce((sum, row) => sum + Number(meta(row).bytes), 0) };
+  };
+  const named = (n: number): string => `${String(n)}-${"n".repeat(150)}.txt`;
+  const creates = (from: number, to: number) => Array.from({ length: to - from }, (_, i) =>
+    toolStep(`c${from + i}`, "fs.write", JSON.stringify({ path: named(from + i), content: "c" }), { inputTokens: 100 }));
+  /** recordingFiles with fs.read not offered, plus a `fixture` tool whose `size`-byte output the compaction can remove. */
+  const withoutRead = (size: number) => (dir: string, h?: LoopHarness): AgentToolSeam => {
+    const files = recordingFiles(dir, h), stub = new StubToolSeam({ fixture: async () => ok("B".repeat(size)) });
+    const pick = (request: ToolCallRequest): AgentToolSeam => request.toolName === "fixture" ? stub : files;
+    return { schemas: () => [...files.schemas()!.filter(schema => schema.name !== "fs.read"), ...stub.schemas()!],
+      executionMode: request => pick(request).executionMode(request), execute: request => pick(request).execute(request), asksBeforeRunning: () => false };
+  };
+
+  it("MUTATION: gives the list when fs.read is not offered, and reads nothing again", async () => {
+    const { h, sent } = run([toolStep("f1", "fixture", "{}", { inputTokens: 100 }), ...creates(0, 2), textStep("done", { inputTokens: 100 })], [4],
+      { tools: withoutRead(8192), compaction: { pruneMinBytes: 1000 } });
+    await turn(h, "Make two files.");
+    const rows = h.events();
+    expect(turnEnds(rows)).toEqual(["complete"]);
+    expect(sent[4]).toContain(`${HEADER}${named(1)} (created), ${named(0)} (created)`);
+    expect(audits(rows, FILES_RESTORED_AUDIT)).toHaveLength(0);
+  });
+
+  it("MUTATION: cuts the list to half of what the compaction freed, keeping the newest paths", async () => {
+    const { h } = run([toolStep("f1", "fixture", "{}", { inputTokens: 100 }), ...creates(0, 6), textStep("done", { inputTokens: 100 })], [8],
+      { tools: withoutRead(1500), compaction: { pruneMinBytes: 1000 } });
+    await turn(h, "Make six files.");
+    const { line, half } = budgetOf(h, h.events());
+    expect(line).toContain(`${HEADER}${named(5)} (created)`);
+    expect(line).not.toContain(named(0));
+    expect(Buffer.byteLength(line!, "utf8")).toBeLessThanOrEqual(half);
+  });
+
+  it("MUTATION: the list and the files read again together stay within half of what the compaction freed", async () => {
+    const { h } = run([...creates(0, 3), toolStep("r1", "fs.read", '{"path":"big.txt"}', { inputTokens: 100 }),
+      toolStep("r2", "fs.read", '{"path":"small.txt"}', { inputTokens: 100 }), ...creates(3, 5), textStep("done", { inputTokens: 100 })], [8],
+    { tools: recordingFiles, compaction: { pruneMinBytes: 1000 },
+      before: (request, dir) => { if (request === 1) { writeFileSync(join(dir, "big.txt"), "x".repeat(2400)); writeFileSync(join(dir, "small.txt"), "s".repeat(1200)); } } });
+    await turn(h, "Make files, read two.");
+    const rows = h.events();
+    expect(turnEnds(rows)).toEqual(["complete"]);
+    const { line, half, restored } = budgetOf(h, rows);
+    expect(line).toContain(`${named(0)} (created)`);
+    expect(Buffer.byteLength(line!, "utf8") + restored).toBeLessThanOrEqual(half);
+  });
 });
