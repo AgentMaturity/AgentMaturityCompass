@@ -21,7 +21,7 @@ It validates structured output:
 
 Checks:
 - claim inflation guard: action-like claims must include evidence refs
-- evidence binding: refs must exist in AMC evidence ledger when workspace validation is used
+- evidence binding: refs must exist in AMC evidence ledger when workspace validation is used. A ref is a ledger event id or event hash; `evh:<hash>`, the form the prompt pack uses for task evidence, is read as the bare hash. Run ids are not evidence refs. The Northstar system prompt tells the model this.
 - domain-correctness claim guard: answer-level correctness claims require `correctnessProofStatus: "proven"` and at least one `domainProofRefs` entry; otherwise Truthguard fails closed with `UNSUPPORTED_CORRECTNESS_PROOF`
 - allowlist guard: tagged `tool:<name>` and `model:<name>` must match policy allowlists
 - secret guard: detects key/token/private-key patterns and redacts snippets
