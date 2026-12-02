@@ -1,4 +1,4 @@
-import { afterEach, describe, test, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, expect, vi } from "vitest";
 import { runDoctorRules } from "../src/doctor/doctorRules.js";
 import { firstRunFixCommands } from "../src/doctor/firstRunPlan.js";
 import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
@@ -69,7 +69,11 @@ describe("doctor rules", () => {
 describe("doctor control notes (HL-05)", () => {
   const dirs: string[] = [];
   afterEach(() => { vi.useRealTimers(); while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true }); });
-  const TODAY = "2026-12-03";
+  // The real time, taken once per test: "today" and the doctor run share it, so a midnight between them cannot split them.
+  // Past and future dates are far from any real date.
+  let now = new Date();
+  let today = "";
+  beforeEach(() => { now = new Date(); today = now.toISOString().slice(0, 10); });
 
   function initialized(): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-doctor-notes-")));
@@ -79,7 +83,7 @@ describe("doctor control notes (HL-05)", () => {
   }
   async function doctorAt(dir: string) {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+    vi.setSystemTime(now);
     try { return await runDoctorRules(dir); } finally { vi.useRealTimers(); }
   }
   const row = (report: Awaited<ReturnType<typeof runDoctorRules>>, id: string) => report.checks.find((check) => check.id === id);
@@ -110,15 +114,15 @@ describe("doctor control notes (HL-05)", () => {
 
   test("names only the control whose reviewBy is past, not the one due today or later", async () => {
     const dir = initialized();
-    noteRules(dir, { DEPLOY: { reviewBy: "2026-12-02", why: "Deploys need a person." } });
+    noteRules(dir, { DEPLOY: { reviewBy: "2000-01-01", why: "Deploys need a person." } });
     noteTool(dir, 0, { reviewBy: "2999-12-31" });
-    writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "/usr/bin/true", reviewBy: TODAY }] }] } }));
+    writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "/usr/bin/true", reviewBy: today }] }] } }));
     const load = loadNativeCommandHooks(dir);
     if (load.status !== "untrusted") throw new Error("fixture");
     trustNativeCommandHooks(dir, load.mark);
     const report = await doctorAt(dir);
     const overdue = row(report, "control-review-overdue");
-    expect(overdue).toMatchObject({ status: "WARN", message: "1 control is past its review date: action-policy: DEPLOY (2026-12-02)." });
+    expect(overdue).toMatchObject({ status: "WARN", message: "1 control is past its review date: action-policy: DEPLOY (2000-01-01)." });
     for (const command of ["amc fix-signatures", "amc tools sign", "amc native-extension hooks trust --sha256"]) expect(overdue?.fixHint).toContain(command);
     const total = defaultActionPolicy().actions.length + defaultToolsConfig().tools.allowedTools.length + 1;
     expect(row(report, "control-reasons")?.message).toContain(`${total - 1} of ${total} controls record no reason (why).`);
@@ -126,23 +130,23 @@ describe("doctor control notes (HL-05)", () => {
 
   test("names the first five overdue controls and says how many more, with hook handlers by event and position", async () => {
     const dir = initialized();
-    const past = { reviewBy: "2020-01-01" };
+    const past = { reviewBy: "2000-01-01" };
     noteRules(dir, { READ_ONLY: past, WRITE_LOW: past, WRITE_HIGH: past, DEPLOY: past, SECURITY: past, FINANCIAL: past });
     writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true", ...past }] }] } }));
     const load = loadNativeCommandHooks(dir);
     if (load.status !== "untrusted") throw new Error("fixture");
     trustNativeCommandHooks(dir, load.mark);
     const message = row(await doctorAt(dir), "control-review-overdue")?.message ?? "";
-    expect(message).toMatch(/^7 controls are past their review date: action-policy: READ_ONLY \(2020-01-01\), /);
-    expect(message.match(/\(2020-01-01\)/g)).toHaveLength(5);
+    expect(message).toMatch(/^7 controls are past their review date: action-policy: READ_ONLY \(2000-01-01\), /);
+    expect(message.match(/\(2000-01-01\)/g)).toHaveLength(5);
     expect(message).toMatch(/, and 2 more\.$/);
     expect(message).not.toContain("hooks: Stop #1");
   });
 
   test("a tools.yaml that does not verify adds nothing, even with a past reviewBy", async () => {
     const dir = initialized();
-    const name = noteTool(dir, 0, { reviewBy: "2020-01-01", why: "x" });
-    expect(row(await doctorAt(dir), "control-review-overdue")?.message).toContain(`tools: ${name} (2020-01-01)`);
+    const name = noteTool(dir, 0, { reviewBy: "2000-01-01", why: "x" });
+    expect(row(await doctorAt(dir), "control-review-overdue")?.message).toContain(`tools: ${name} (2000-01-01)`);
     writeFileSync(join(dir, ".amc", "tools.yaml"), `${readFileSync(join(dir, ".amc", "tools.yaml"), "utf8")}\n# edited\n`);
     const report = await doctorAt(dir);
     expect(row(report, "control-review-overdue")).toBeUndefined();
@@ -152,9 +156,9 @@ describe("doctor control notes (HL-05)", () => {
 
   test("an Action Policy that does not verify and a hooks.json this machine does not trust add nothing", async () => {
     const dir = initialized();
-    noteRules(dir, { DEPLOY: { reviewBy: "2020-01-01" } });
+    noteRules(dir, { DEPLOY: { reviewBy: "2000-01-01" } });
     writeFileSync(join(dir, ".amc", "action-policy.yaml"), `${readFileSync(join(dir, ".amc", "action-policy.yaml"), "utf8")}\n# edited\n`);
-    writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true", reviewBy: "2020-01-01" }] }] } }));
+    writeFileSync(join(dir, ".amc", "hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true", reviewBy: "2000-01-01" }] }] } }));
     expect(loadNativeCommandHooks(dir).status).toBe("untrusted");
     const report = await doctorAt(dir);
     expect(row(report, "control-review-overdue")).toBeUndefined();
