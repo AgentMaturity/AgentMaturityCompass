@@ -33,6 +33,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 const SKILL_SECRET_TYPES = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth", "anthropic_key", "openai_key",
   "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key", "jwt"]);
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
+// ponytail: reads text, not a shell parse; quoting, variables and `sh -c` are not seen. A review aid for a person, not a boundary.
 const DESTRUCTIVE: readonly RegExp[] = [
   // rm with a recursive and a force flag, combined or separate, short or long (`-rf`, `-r -f`, `--recursive --force`).
   // ponytail: sees at most 12 flag words and wants the dangerous target as the first operand, so `rm` with 13 flag
@@ -40,8 +41,8 @@ const DESTRUCTIVE: readonly RegExp[] = [
   /\brm\s+(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}r|--recursive\s))(?=(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){0,11}(?:-[a-z]{0,8}f|--force\s))(?:(?:-[a-z]{1,9}|--[a-z-]{1,20})\s+){1,12}(?:--\s+)?["']?(?:\/\*?|~\/?\*?|\$\{?HOME\}?\/?\*?|\*)["']?(?=[\s;&|)]|$)/gim,
   /\bgit\s+reset\s+--hard\b/g,
   /\bgit\s+push\b[^\n;&|]{0,200}\s(?:-f\b|--force(?![-\w]))/g,
-  // A `+ref` only in the refspec position (flags, one remote word, then `+`), so a later ` +1` in prose is not one.
-  /\bgit\s+push(?:\s+-[^\s;&|]{1,40}){0,5}\s+[^\s+;&|-][^\s;&|]{0,199}\s+\+[\w./:-]/g,
+  // A whole `+ref` token anywhere in the same `git push` command; an all-digit `+1` or `+10` in prose is not a ref.
+  /\bgit\s+push\b[^\n;&|]{0,200}?\s\+(?!\d{1,200}(?=[\s;&|)]|$))[\w./:-]{1,200}(?=[\s;&|)]|$)/gm,
   /\bgit\s+clean\s+-[a-z]*f/gi,
   /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/gi,
   /\bmkfs(?:\.\w+)?\s/g,

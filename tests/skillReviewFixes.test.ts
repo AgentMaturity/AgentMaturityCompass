@@ -282,6 +282,25 @@ describe("low findings", () => {
     for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b"]) expect(findings(line), line).toBe("");
   });
 
+  it("HL-30 round 3b: a +ref anywhere in the same git push command is a force push; a +1 or a later command is not", () => {
+    const dir = skill(join(claude, "skills"), "laterref");
+    const findings = (line: string) => { writeFileSync(join(dir, "clean.sh"), `${line}\n`); return scanSkillTree({ directory: dir })!.files.find(file => file.path === "clean.sh")!.findings; };
+    for (const line of ["git push origin +main", "git push -u origin +main", "git push origin main +release", "git push origin HEAD:main +dev",
+      "git push origin refs/heads/a +refs/heads/b", "git push --force origin main"]) expect(findings(line), line).toContain("a destructive command (line 1)");
+    for (const line of ["git push origin main, then add a +1 on the review", "git push && echo a +b", "git push origin main; echo +x", "git push origin main",
+      "git push --force-with-lease", "git push origin main +10 more"]) expect(findings(line), line).toBe("");
+  });
+
+  it("HL-30 round 3b: long git push lines scan in bounded time", () => {
+    const dir = skill(join(claude, "skills"), "longpush");
+    for (const text of [`git push${" +1".repeat(5_000)}\n`, `git push ${"a ".repeat(100 * 1024)}\n`]) {
+      writeFileSync(join(dir, "clean.sh"), text);
+      const started = performance.now();
+      scanSkillTree({ directory: dir });
+      expect(performance.now() - started).toBeLessThan(30_000); // takes well under 1 s; loose for a slow runner
+    }
+  });
+
   it("HL-30 round 3: rm sees up to 12 flag words, so padding with -v does not hide -r -f /", () => {
     const dir = skill(join(claude, "skills"), "padded");
     writeFileSync(join(dir, "clean.sh"), "rm -v -v -v -v -r -f /\n");
