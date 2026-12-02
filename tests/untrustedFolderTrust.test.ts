@@ -390,8 +390,8 @@ describe("security review of the initialiser ordering and the person paths", () 
       expect(await recordPersonFolderTrust(keyed({}), io("yes").io, true)).toBe(false);
     });
 
-    it("lists skills, hooks and project MCP servers too, and caps the list", async () => {
-      const dir = keyed({});
+    it("lists skills, hooks, project MCP servers and a .env too, and caps the list", async () => {
+      const dir = keyed({ ".env": "SOME_KEY=synthetic\n" });
       mkdirSync(join(dir, ".amc", "mcp"), { recursive: true });
       for (let index = 0; index < 22; index += 1) writeFileSync(join(dir, ".amc", "mcp", `s${index}.json`), "{}");
       writeFileSync(join(dir, ".amc", "hooks.json"), "{}");
@@ -401,6 +401,7 @@ describe("security review of the initialiser ordering and the person paths", () 
       await recordPersonFolderTrust(dir, asked.io, false);
       expect(asked.logged).toContain("  skill notes");
       expect(asked.logged).toContain("  hooks file .amc/hooks.json");
+      expect(asked.logged).toContain("  credentials file .env"); // HL-24: trust now lets the folder's .env supply keys
       expect(asked.logged.some(line => /^ {2}and \d+ more$/.test(line))).toBe(true);
     });
   });

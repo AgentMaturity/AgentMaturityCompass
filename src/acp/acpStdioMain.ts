@@ -3,6 +3,7 @@ import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import { DEFAULT_MAX_DELAY_MS } from "../llm/retryPolicy.js";
@@ -250,7 +251,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const registry = new AdapterRegistry();
   registry.register(route);
   const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false,
-    includeDotenv: init.credentialsMode !== "operator-only",
+    includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
 
@@ -275,12 +276,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       sessionId: params.sessionId,
       agentId: params.agentId,
       ...(steering.steeringOwner === undefined ? {} : { steeringOwner: steering.steeringOwner }),
-      makeLlm: (session) => new LlmRuntime({
-        session,
-        credentials,
-        registry,
-        ...(transport === undefined ? {} : { transport })
-      }),
+      makeLlm: (session) => {
+        // HL-24: the store was built before this session's folder-trust check, which can record consent
+        // (--trust-workspace), so read the file layers again; a failed reload keeps the last good snapshot.
+        try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
+        return new LlmRuntime({ session, credentials, registry, ...(transport === undefined ? {} : { transport }) });
+      },
       route: {
         providerId: route.providerId,
         model: route.models?.[0] ?? "",

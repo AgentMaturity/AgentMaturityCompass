@@ -30,7 +30,9 @@ import type { CredentialsService } from "./credentialsService.js";
 import {
   type CredentialsSnapshot,
   credentialLayersFor,
-  loadCredentialsSnapshot
+  loadCredentialsSnapshot,
+  type ProjectEnvAdmitted,
+  type ProjectEnvSkip
 } from "./credentialsSnapshot.js";
 import {
   type CredentialsWatcher,
@@ -73,6 +75,11 @@ export interface LocalCredentialsOptions extends CredentialsPathsInput {
   /** Operator services may exclude both repository and user dotenv layers. Defaults true. */
   readonly includeDotenv?: boolean;
   /**
+   * HL-24: whether the project directory is a folder this machine trusts (AMC callers pass the folder-trust module's
+   * `projectEnvAdmitted`). Asked on every load; without it, or when it says no or throws, the project `.env` is not read.
+   */
+  readonly projectEnvAdmitted?: ProjectEnvAdmitted;
+  /**
    * The environment forming the top layer. Defaults to `process.env`, and is
    * held by reference rather than copied so later mutations are seen — that is
    * what makes the shadow re-check after queuing able to reach a different
@@ -114,10 +121,12 @@ export class LocalCredentialsService implements CredentialsService {
 
   private snapshot: CredentialsSnapshot;
   private readonly includeDotenv: boolean;
+  private readonly projectEnvAdmitted: ProjectEnvAdmitted | undefined;
   private reloadError: unknown = null;
 
   constructor(options: LocalCredentialsOptions = {}) {
     this.includeDotenv = options.includeDotenv !== false;
+    this.projectEnvAdmitted = options.projectEnvAdmitted;
     this.paths = resolveCredentialsPaths(options);
     // SH-SANDBOX-08: a store chosen by option (`--credentials-home`, `--credentials-file`, the SDK's and ACP's) is as
     // secret as one chosen by environment, and nothing in process.env names it: every confined shell denies it from now on.
@@ -127,7 +136,7 @@ export class LocalCredentialsService implements CredentialsService {
     this.onUpdate = options.onUpdate ?? null;
     this.onReloadError = options.onReloadError ?? null;
 
-    this.snapshot = loadCredentialsSnapshot(this.paths, this.includeDotenv);
+    this.snapshot = this.load();
     this.publish("boot");
 
     if (options.watch === false || !this.prepareWatchDir()) {
@@ -236,18 +245,18 @@ export class LocalCredentialsService implements CredentialsService {
       name: CREDENTIALS_LOCK_NAME,
       timeoutMs: options.lockTimeoutMs ?? this.lockTimeoutMs,
       operation: async () => {
-        this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "reload");
+        this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
         const { value, result } = await compute(this.resolve(ref));
         if (value === undefined) return result;
         const normalized = assertSettableCredentialValue(ref, value);
         // Re-judged after the awaited work, as in writeUnderLock.
-        this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "reload");
+        this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
         const patched = patchCredentialsFile({ path: this.paths.file, raw: this.readRaw(), name, value: normalized });
         if (patched.changed) {
           writeCredentialsFileAtomic(this.paths.file, patched.text);
-          this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "write");
+          this.applySnapshot(this.load(), "write");
         }
         return result;
       }
@@ -263,8 +272,18 @@ export class LocalCredentialsService implements CredentialsService {
    * every provider, which is a far larger failure than the edit that caused it.
    */
   reload(): void {
-    this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "reload");
+    this.applySnapshot(this.load(), "reload");
     this.reloadError = null;
+  }
+
+  /** Set when a project `.env` exists but the last load did not read it (HL-24); null otherwise. Never a value. */
+  get projectEnvSkipped(): ProjectEnvSkip | null {
+    return this.snapshot.projectEnvSkipped;
+  }
+
+  /** Every load goes through here, so none can leave out the folder-trust check. */
+  private load(): CredentialsSnapshot {
+    return loadCredentialsSnapshot(this.paths, this.includeDotenv, this.projectEnvAdmitted);
   }
 
   /** Stops watching and waits for queued writes to settle. */
@@ -296,7 +315,7 @@ export class LocalCredentialsService implements CredentialsService {
 
   private reloadFromWatch(): void {
     try {
-      this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "watch");
+      this.applySnapshot(this.load(), "watch");
       this.reloadError = null;
     } catch (error) {
       // Keep the last good snapshot. The failure is recorded and reported, but
@@ -335,7 +354,7 @@ export class LocalCredentialsService implements CredentialsService {
       operation: () => {
         // Re-read disk first: this also re-asserts permissions, so a file that
         // went world-readable since boot is refused before it is written to.
-        this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "reload");
+        this.applySnapshot(this.load(), "reload");
 
         // Re-judged after queuing, against the environment as it stands now.
         // A key exported into the process while this write waited its turn now
@@ -352,7 +371,7 @@ export class LocalCredentialsService implements CredentialsService {
         if (!patched.changed) return false;
 
         writeCredentialsFileAtomic(this.paths.file, patched.text);
-        this.applySnapshot(loadCredentialsSnapshot(this.paths, this.includeDotenv), "write");
+        this.applySnapshot(this.load(), "write");
         return true;
       }
     }));

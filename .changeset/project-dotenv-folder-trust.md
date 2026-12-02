@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": patch
+---
+
+A `.env` in a folder this machine has not trusted is no longer read for provider keys or MCP credential references, so a cloned repository can no longer supply the key AMC uses. Lookup falls through to your user `.env`. When a key kept in a skipped `.env` is needed, the missing-credential refusal and `amc credentials describe` (text, and a `note` field in `--json`) say that the file exists, that it was not read because nobody has trusted the folder on this machine, and that a person runs `amc trust workspace`. `--trust-workspace` and `AMC_TRUST_WORKSPACE=1` count from the run or ACP session that gives them, and the folder-trust prompt lists the `.env`.

@@ -63,6 +63,26 @@ real path, and holds the key-set generation and digest, the signed `tools.yaml`
 digest, the signed presets digest, the time and the source of consent.
 `AMC_HOME` moves it with the rest of the AMC home.
 
+## A folder's own files
+
+A trust record on this machine is also what lets a folder's own files load: its instruction files, skills, hooks,
+project MCP servers and its project `.env`. A folder `amc init` set up here before HP-19 counts too (its key set was
+committed here and its signed `amc.config.yaml` verifies). A folder is judged by its real path, so naming it through a
+symlink changes nothing.
+
+A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
+used and lookup falls through to your user `.env`. When a run then refuses with `MISSING_CREDENTIAL`, and when
+`amc credentials describe` (text or `--json`, as a `note` field) finds the reference unset or set only in the user
+`.env`, AMC says that a `.env` exists in this folder, that it was not read because nobody has trusted the folder on
+this machine, and that a person runs `amc trust workspace` to trust it. The prompt `amc init` shows in a folder with
+files of its own lists the `.env` among what trust would load.
+
+The check reads the trust store in `AMC_HOME` even when `--credentials-home` points elsewhere, and an unreadable store
+means the `.env` is not read. It runs each time the credential store reads its files: at start, on a write, on an
+explicit reload, and in `amc acp` at the start of every session, so `--trust-workspace` on the first session already
+reads the `.env`. The trust record itself is not watched: a long-running process that watches the credentials file
+picks up trust granted later only at its next reload, not when the trust record changes.
+
 ## A floor above the workspace
 
 Consent decides whether this machine applies a workspace's own signed settings. It cannot stop someone who makes a

@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import * as credentialWatcher from "../src/credentials/credentialsWatcher.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { admitWorkspaceTrust } from "../src/cli-agent-options.js";
+import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { inspectNativeFirstUse, missingCredentialGuidance, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseOptions } from "../src/setup/nativeFirstUseGuide.js";
 
 const SECRET = "synthetic-guide-value-never-render";
@@ -30,7 +34,7 @@ describe("native first-use local inspection", () => {
     userEnvPath = join(root, "user.env");
     fs.mkdirSync(workspace);
   });
-  afterEach(() => { vi.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
   const input = (extra: Partial<NativeFirstUseOptions> = {}): NativeFirstUseOptions => ({
     workspace, credentialsHome: home, userEnvPath, env: {}, provider: "openai", model: "operator-model", ...extra
   });
@@ -202,10 +206,34 @@ describe("native first-use local inspection", () => {
     expect(await missingCredentialGuidance(input({ provider: "anthropic", env: { ANTHROPIC_API_KEY: SECRET } }))).toBeNull();
     expect(await missingCredentialGuidance(input({ provider: "stub", model: undefined }))).toBeNull();
   });
+  it("says when a .env in this folder was skipped because nobody trusted the folder, and names the command", async () => {
+    workspaceMarker();
+    fs.writeFileSync(join(workspace, ".env"), `OPENAI_API_KEY=${SECRET}\n`);
+    const words = `A .env file exists in this folder (${join(workspace, ".env")}) but AMC did not read it: nobody has trusted this folder on this machine. To trust it, a person runs: amc trust workspace`;
+    const message = await missingCredentialGuidance(input());
+    expect(message).toContain("MISSING_CREDENTIAL: credential reference OPENAI_API_KEY for provider openai is not configured");
+    expect(message).toContain(words);
+    expect(message).not.toContain(SECRET);
+    const guide = await inspect();
+    expect(guide.status).toBe("needs-credential");
+    expect(guide.message).toContain(words);
+  });
+  it.each([["--trust-workspace", true, ""], ["AMC_TRUST_WORKSPACE=1", false, "1"]] as const)(
+    "a run given consent with %s reads the folder's .env before its missing-credential check (the CLI's order)", async (_label, flag, envConsent) => {
+      workspaceMarker();
+      ensureSigningKeys(workspace); // a run makes the folder's keys before it composes
+      fs.writeFileSync(join(workspace, ".env"), `OPENAI_API_KEY=${SECRET}\n`);
+      clearAgentMarkersForTest();
+      vi.stubEnv("AMC_TRUST_WORKSPACE", envConsent);
+      expect(await missingCredentialGuidance(input())).toContain("did not read it");
+      const io = { log: () => {}, error: () => {}, fail: () => { throw new Error("trust admission failed"); } };
+      expect(admitWorkspaceTrust(io, { trustWorkspace: flag }, workspace)).toBeDefined();
+      expect(await missingCredentialGuidance(input())).toBeNull();
+    });
   it.each(["file", "env", "project-env", "user-env"] as const)("honors the native %s credential layer without revealing its value", async layer => {
     workspaceMarker();
     if (layer === "file") ownedStore();
-    if (layer === "project-env") fs.writeFileSync(join(workspace, ".env"), `OPENAI_API_KEY=${SECRET}\n`);
+    if (layer === "project-env") { fs.writeFileSync(join(workspace, ".env"), `OPENAI_API_KEY=${SECRET}\n`); trustFolderForTest(workspace); }
     if (layer === "user-env") fs.writeFileSync(userEnvPath, `OPENAI_API_KEY=${SECRET}\n`);
     const result = await inspect({ env: layer === "env" ? { OPENAI_API_KEY: SECRET } : {} });
     expect(result.status).toBe("ready");
