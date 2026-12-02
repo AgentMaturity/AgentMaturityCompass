@@ -118,6 +118,26 @@ describe("HL-15: amc native-extension hooks test --cases", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("maps a PermissionRequest ask and an observe-only Stop, and refuses --cases mixed with an event or no event at all", async () => {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "ask.js"), "console.log(JSON.stringify({decision:'ask'}))");
+    writeFileSync(join(root, ".amc", "hooks", "seen.js"), "process.exit(0)");
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: {
+      PermissionRequest: [{ matcher: "fs.write", hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/ask.js"] }] }],
+      Stop: [{ hooks: [{ type: "command", command: [process.execPath, ".amc/hooks/seen.js"] }] }] } }));
+    const load = loadNativeCommandHooks(root);
+    if (load.status !== "untrusted") throw new Error("fixture");
+    trustNativeCommandHooks(root, load.mark);
+    const file = cases(root, [{ id: "ask", event: "PermissionRequest", tool: "fs.write", expect: { decision: "ask" } }, { id: "stop", event: "Stop", expect: { decision: "observed" } }]);
+    expect(await run(root, file)).toMatchObject({ status: "passed", cases: [{ id: "ask", actual: { decision: "ask" } }, { id: "stop", actual: { decision: "observed" } }] });
+    expect(process.exitCode).toBe(0);
+    process.exitCode = undefined;
+    expect(JSON.parse((await hooksCli(root, ["test", "Stop", "--cases", file, "--json"])).join("\n"))).toMatchObject({ ok: false, code: "HOOK_CASES_FLAGS" });
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    expect(JSON.parse((await hooksCli(root, ["test", "--json"])).join("\n"))).toMatchObject({ ok: false, code: "EVENT_UNKNOWN", message: expect.stringMatching(/--cases/) });
+  });
+
   it("refuses an invalid cases file with exit 2 and runs nothing", async () => {
     const root = guarded();
     expect((await run(root, cases(root, [block, block]))).status).toBe("invalid");
