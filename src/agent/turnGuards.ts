@@ -115,7 +115,7 @@ export class TurnGuards {
     if (count < this.refuseAt) return { answer: null, ticket };
     if (count >= this.stopAt) this.stop({ kind: "limit", condition: "repeated-call", bound: this.stopAt, tools: [call.name.slice(0, MAX_NAME)] });
     return { ticket, answer: { outcome: "DENIED", denied: true, exitCode: null, timedOut: false,
-      content: `[amc] You have made this exact call (same tool, same arguments, same result each time) ${count} times in this turn, so it was not run. `
+      content: `[amc] You have made this exact call (same tool, same arguments, and no change in its result) ${count} times in this turn, so it was not run. `
         + (this.tripped === null ? "Change the arguments, try a different approach, or stop and say what is blocking you."
           : "The turn is ending; say what is blocking you.") } };
   }
