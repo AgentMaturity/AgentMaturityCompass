@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import type { Command } from "commander";
 import { LEGEND, NOT_TRUSTED_LINE, notReadLine } from "./rules/ruleCoverage.js";
 import { cut, shownSpan } from "./rules/ruleControls.js";
-import { proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
+import { PROPOSE_CAP, proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 /** Every printed line: sentence text, paths and notes come from workspace files, so controls are shown as escapes. */
@@ -30,13 +30,9 @@ function renderProposal(proposal: RulesProposal): string[] {
     for (const reason of sentence.reasons) out.push(`    ${reason}`);
   }
   if (proposal.sentences.length === 0) out.push("No sentence here gets a proposal.");
-  const n = proposal.notHandled, c = n.notChecked;
-  out.push("", `Not proposed here: ${plural(n.refused, "sentence whose commands and hosts are", "sentences whose commands and hosts are")} all refused already, `
-    + `${n.setAsideWord} with one of the set-aside words (production, staging, live, once, approved by and others), `
-    + `${c.no_target + c.not_prohibition + c.path + c.condition} not checked (${c.no_target} with no command or host read, `
-    + `${c.not_prohibition} whose first rule word is not never, do not, don't, must not or mustn't, ${c.path} with a path, ${c.condition} with one of the condition words; `
-    + `the legend above says which code spans are read).`);
-  if (n.overCap > 0) out.push(`${plural(n.overCap, "more sentence", "more sentences")} can get a proposal after you sign this entry; run amc rules propose again.`);
+  // Counts only: the JSON (notHandled) and each sentence's own line in amc shield scan-config carry the reasons.
+  const n = proposal.notHandled, c = n.notChecked, notPrinted = n.refused + n.setAsideWord + c.no_target + c.not_prohibition + c.path + c.condition + n.overCap;
+  out.push("", `Not printed here: ${plural(notPrinted, "listed sentence", "listed sentences")}${n.overCap > 0 ? `, ${n.overCap} of them over the limit of ${PROPOSE_CAP} proposals in one run` : ""}.`);
   if (proposal.entry !== null) {
     out.push("", PATTERN_LINE, `Replace the first \`bash\` entry under tools.allowedTools in ${proposal.toolsFile.path} with this one. It keeps the fields of your entry and adds ${plural(proposal.entry.addedPatterns.length, "deny pattern", "deny patterns")}:`, "");
     for (const line of proposal.entry.yaml.trimEnd().split("\n")) out.push(`    ${line}`);

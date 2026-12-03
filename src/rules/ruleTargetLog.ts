@@ -153,7 +153,7 @@ export function describeRuleTargetRows(workspace: string, events: readonly Evide
   const lines: string[] = [];
   const json = [...byId].map(([id, calls]) => {
     const sentence = known.get(id);
-    const from = sentence === undefined ? `a sentence no longer in the instruction files (${id})` : `${shown(`${sentence.file}:${sentence.line}`, 200)} ("${shown(sentence.text, 160)}")`;
+    const from = sentence === undefined ? id : `${shown(`${sentence.file}:${sentence.line}`, 200)} ("${shown(sentence.text, 160)}")`;
     for (const call of calls) {
       lines.push(`A ${shown(call.targetKind, 10)} AMC read from ${from} matched the call ${shown(call.tool, 20)} ${shown(call.callId, 80)} `
         + `(${shown(call.outcome, 20)}${call.denialGuard === null ? "" : ` by ${shown(call.denialGuard, 64)}`}, ${shown(call.effectiveMode, 20)}): ${MATCHED[call.targetKind]}`);
@@ -173,6 +173,6 @@ export function ruleTargetSummaryLines(events: readonly EvidenceEvent[], session
   const rows = rowsOf(events, sessionId);
   if (rows.length === 0) return [];
   const ids = [...new Set(rows.flatMap(row => row.sentenceIds))];
-  return [`Commands and hosts AMC read from instruction files matched ${rows.length} call(s) in this session (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", ..." : ""}). `
+  return [`Commands and hosts AMC read from instruction files matched call(s) in this session (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", ..." : ""}). `
     + `Details: amc session show ${shown(sessionId, 80)}`, COMPARED];
 }

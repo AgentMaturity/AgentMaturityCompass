@@ -44,14 +44,14 @@ export interface RulesProposal {
   readonly entry: null | { readonly tool: "bash"; readonly action: "replace"; readonly yaml: string; readonly addedPatterns: readonly string[]; readonly noteKept: boolean };
   /** Files the loader left out, as HL-01 lists them. */
   readonly omitted: RuleCoverage["omitted"];
-  /** Where every listed sentence without a proposal is counted; the counts and the sentences above do not overlap. */
+  /** The counts and the sentences above do not overlap. */
   readonly notHandled: { readonly refused: number; readonly setAsideWord: number;
     readonly notChecked: { readonly no_target: number; readonly not_prohibition: number; readonly path: number; readonly condition: number }; readonly overCap: number };
   readonly nothingWritten: true;
 }
 
-// ponytail: 12 sentences per run keeps the deny list short and the note under its 500 characters; run again for the rest.
-const PROPOSE_CAP = 12;
+// ponytail: 12 sentences per run keeps the deny list short and the note under its 500 characters.
+export const PROPOSE_CAP = 12;
 const NOTE_FILE = /^[A-Za-z0-9._/-]{1,120}$/;
 const NULL_PATTERN = "A command read from this sentence looks like it holds a secret, holds characters AMC does not copy into a file, or is longer than 256 characters, so no pattern is proposed.";
 const BASH_ONLY = "AMC proposes deny patterns on the native bash entry only. It never proposes removing a tool or changing denyByDefault or an allowlist.";
@@ -70,7 +70,7 @@ export function proposedDenyPattern(span: string): string | null {
 }
 
 /**
- * The one selector: a sentence HL-01 checked, with no set-aside word, and with at least one target that is not refused.
+ * The one selector: a sentence HL-01 checked, without `setAsideWord`, and with at least one target that is not refused.
  * A sentence HL-01 did not check has no targets, so the last test leaves it out. Statements are joined to the coverage
  * by id; a listed sentence with no statement is left out.
  */

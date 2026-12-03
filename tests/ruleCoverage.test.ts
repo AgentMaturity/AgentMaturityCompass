@@ -908,13 +908,14 @@ describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
     const target = firstTarget(coverage(["Never connect to `https://evil.example.com`."]), 1);
     expect([target?.kind, target?.refused, target?.gaps]).toEqual(["host", false, ["web_search can still reach this host"]]);
   });
-  it("the printed legend says which code spans are read", () => {
+  it("the printed legend is these words, and says nothing about which forms are read", () => {
     signed(fixtureF());
-    expect(renderRuleCoverage(coverage(["Never run `sudo`."])).join("\n")).toContain(READ_SENTENCE);
+    // "Run `rm -rf` only after approval." is read with the span before the rule word, so the legend names no form.
+    expect(renderRuleCoverage(coverage(["Never run `sudo`."]))).toContain(`  ${LEGEND_TEXT}`);
   });
 });
-const READ_SENTENCE = "It reads a command or a host only from a code span in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", "
-  + "with nothing but the verb between the rule word and the span (emphasis marks may close the rule word, and \"to\" or \"from\" may stand before a host)";
+const LEGEND_TEXT = "AMC does not understand these sentences. It reads a command or a host from a code span, and checks that exact command or host against the signed tools policy. "
+  + "REFUSED means every listed tool that takes it refuses it; variants, subdomains and a program started by an allowed command are not checked. A line says nothing about what its sentence means.";
 
 describe("the machine's own shell reading (round 2, item 2)", () => {
   it("when confined with no egress list, the shell counts as refusing a host and the real sandbox policy has no network; with a list, never", () => {
@@ -953,8 +954,7 @@ const NOT_CHECKED_TEXT = {
   path: "AMC read a path from this sentence; paths are not checked in this version",
   not_prohibition: "the first rule word AMC found in this sentence is not never, do not, don't, must not or mustn't; AMC prints no REFUSED or NOT REFUSED line for such a sentence",
   no_target: "AMC read no command or host from this sentence",
-  condition: "the sentence holds one of the words unless, except, until, before, after, without, when, if, while, also as part of a longer token (such as WHEN-42); "
-    + "AMC prints no REFUSED or NOT REFUSED line for such a sentence"
+  condition: "the sentence holds one of the words unless, except, until, before, after, without, when, if, while, also as part of a longer token (such as WHEN-42)"
 } as const;
 const BINARIES_GAP = "bash has a binaries allowlist, which AMC does not count: a call passes it by naming an allowed program";
 
@@ -1194,7 +1194,10 @@ describe("the reasons for NOT CHECKED and the set-aside note (FLOOR2 2a, 2b)", (
     // "Only run `sudo`." is not a prohibition, and the reader did read `sudo` from it: the reason says nothing about what was read.
     expect(readRuleStatements("AGENTS.md", "Only run `sudo`.")[0]?.targets).toEqual(["sudo"]);
     for (const line of [6, 7]) expect([ruleAt(result, line)?.setAsideWord, ruleAt(result, line)?.notes], lines[line - 1]).toEqual([true, [SET_ASIDE_NOTE]]);
-    expect(printed.join("\n")).toContain("(1 with no command or host read, 2 whose first rule word is not never, do not, don't, must not or mustn't, 1 with one of the condition words, 1 with a path)");
+    // The summary gives the total only: a count labelled with a reason would describe sentences that hold the same words and got another reason.
+    expect(printed.at(-2)).toBe("  AMC checked 2 commands and hosts read from 2 of 7 listed sentences: 1 are refused by every listed tool that takes them (0 only by a blanket control), 1 are not. "
+      + "5 sentences were not checked. 0 other sentences with a rule word are not listed. Sentences without one of the rule words (must, must not, mustn't, never, only, do not, don't, ask before, always) are not seen.");
+    expect(result.summary.notChecked).toEqual({ no_target: 1, not_prohibition: 2, path: 1, condition: 1 });
   });
   it("the JSON: no family, the sentences under `sentences`, the set-aside field named setAsideWord", () => {
     signed(fixtureF());

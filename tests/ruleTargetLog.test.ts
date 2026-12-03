@@ -282,10 +282,13 @@ describe("where a row is shown", () => {
       expect(line).not.toContain("\u001b");
     }
     expect(ruleTargetSummaryLines(events(dir), SESSION)).toEqual([
-      `Commands and hosts AMC read from instruction files matched 1 call(s) in this session (${id}). Details: amc session show ${SESSION}`, COMPARED]);
+      `Commands and hosts AMC read from instruction files matched call(s) in this session (${id}). Details: amc session show ${SESSION}`, COMPARED]);
     writeFileSync(join(dir, "AGENTS.md"), "Be kind.\n");
-    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toBe(`A command AMC read from a sentence no longer in the instruction files (${id}) matched the call `
+    // The id alone: the file may be gone, oversize or unreadable, and the line does not say which.
+    const gone = describeRuleTargetRows(dir, events(dir), SESSION);
+    expect(gone.lines[0]).toBe(`A command AMC read from ${id} matched the call `
       + "bash hl04-0 (completed, SIMULATE): a deny pattern made from that command, the way amc rules propose makes one, matched the call.");
+    expect(gone.json.sentences).toEqual([expect.objectContaining({ id, found: false })]);
     const capped = [...events(dir)].map(event => event.meta_json.includes("RULE_TARGET_MATCHED")
       ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
     expect(describeRuleTargetRows(dir, capped, SESSION).lines).toEqual(expect.arrayContaining([
@@ -316,7 +319,14 @@ const COMPARED = "Only native bash and web_fetch calls are compared, and only wi
 
 const BANNED_WORDS = /backed|advisory|not checkable|enforce|covered|no control|needs judgment|would apply/i;
 /** FLOOR2 test 3: the claim and the statements about a sentence are gone from every printed string. */
-const BANNED_PRINTED = new RegExp(`${BANNED_WORDS.source}|would be refused|still not refused|has a condition word|word for an environment or a state`, "i");
+const BANNED_FLOOR2 = "would be refused|still not refused|has a condition word|word for an environment or a state";
+/** The sentences the last re-check (2026-12-03) found false and that were deleted: none may come back, in a printed line, a document or a changeset. */
+const BANNED_CUT = ["can get a proposal", "after you sign this entry", "no longer in the instruction files", "sentence is no longer there", "with nothing but the verb",
+  "with no command or host read", "with one of the (?:condition|set-aside) words", "without one of the set-aside words", "sentences that hold one of the condition words",
+  "holds none of the condition words", "matched \\d+ call", "number of matching calls", "after `&&`", "inside `bash -c`", "prints 12", "past the 12",
+  "run (?:the command )?again for (?:them|the rest)", "names those tools", "with the deciding tools", "can still run it or reach it", "each tool that can still reach",
+  "two counters", "another name for the machine, a port", "the same counts", "after the span are not read", "does not read the words before", "proposes nothing for it"].join("|");
+const BANNED_PRINTED = new RegExp(`${BANNED_WORDS.source}|${BANNED_FLOOR2}|${BANNED_CUT}`, "i");
 const BANNED_KEYS = /backed|advisory|share/i;
 /** Every key of a JSON value, at any depth, and every string value of an `auditType` key. */
 function keysOf(value: unknown, out: string[] = []): string[] {
@@ -385,7 +395,7 @@ describe("the wording guard", () => {
     texts.push(...describeRuleTargetRows(dir, capped, SESSION).lines);
     const printed = texts.join("\n");
     for (const kind of ["REFUSED ", "NOT REFUSED ", "NOT CHECKED ", "only by a blanket control", "  deny pattern ^", "    Today: ", "no pattern is proposed",
-      "outright", "AMC does not read what it means", "whose first rule word is not never", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "no longer", "50 rows", "could not be written"]) {
+      "outright", "AMC does not read what it means", "the first rule word AMC found in this sentence is not never", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "AMC read from r_", "50 rows", "could not be written", "Not printed here: "]) {
       expect(printed, kind).toContain(kind);
     }
     expect(printed.split("\n").filter(text => BANNED_PRINTED.test(text))).toEqual([]);

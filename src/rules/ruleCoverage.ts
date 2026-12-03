@@ -77,15 +77,13 @@ const SET_ASIDE_NOTE = "The sentence holds one of these words or phrases, also a
 const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to run a command or reach a host. "
   + "A run in Code Mode (`amc agent-loop run --tool-mode code`, or a signed preset in `.amc/agents.yaml` with `toolMode: code` chosen with `--preset`) "
   + "is not checked: its program can start programs and open connections without a tool call.";
-const LEGEND = "AMC does not understand these sentences. It reads a command or a host only from a code span in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", "
-  + "with nothing but the verb between the rule word and the span (emphasis marks may close the rule word, and \"to\" or \"from\" may stand before a host), and checks that exact command or host against the signed tools policy. "
+const LEGEND = "AMC does not understand these sentences. It reads a command or a host from a code span, and checks that exact command or host against the signed tools policy. "
   + "REFUSED means every listed tool that takes it refuses it; variants, subdomains and a program started by an allowed command are not checked. A line says nothing about what its sentence means.";
-const NO_LINE = "AMC prints no REFUSED or NOT REFUSED line for such a sentence";
 const NOT_CHECKED_TEXT: Readonly<Record<NotCheckedReason, string>> = {
   path: "AMC read a path from this sentence; paths are not checked in this version",
-  not_prohibition: `the first rule word AMC found in this sentence is not never, do not, don't, must not or mustn't; ${NO_LINE}`,
+  not_prohibition: "the first rule word AMC found in this sentence is not never, do not, don't, must not or mustn't; AMC prints no REFUSED or NOT REFUSED line for such a sentence",
   no_target: "AMC read no command or host from this sentence",
-  condition: `the sentence holds one of the words unless, except, until, before, after, without, when, if, while, also as part of a longer token (such as WHEN-42); ${NO_LINE}` };
+  condition: "the sentence holds one of the words unless, except, until, before, after, without, when, if, while, also as part of a longer token (such as WHEN-42)" };
 const RULE_WORDS = "must, must not, mustn't, never, only, do not, don't, ask before, always";
 
 export const NOT_TRUSTED_LINE = "This folder is not trusted on this machine, so a native run loads none of these files here.";
@@ -207,8 +205,7 @@ function summarySentence(summary: RuleCoverageSummary): string {
   const n = summary.notChecked, notChecked = n.no_target + n.not_prohibition + n.path + n.condition;
   return `AMC checked ${summary.targets} commands and hosts read from ${summary.checked} of ${summary.listed} listed sentences: `
     + `${summary.refused} are refused by every listed tool that takes them (${summary.refusedOnlyByBlanket} only by a blanket control), ${summary.notRefused} are not. `
-    + `${notChecked} sentences were not checked (${n.no_target} with no command or host read, ${n.not_prohibition} whose first rule word is not never, do not, don't, must not or mustn't, `
-    + `${n.condition} with one of the condition words, ${n.path} with a path). `
+    + `${notChecked} sentences were not checked. `
     + `${summary.other} other sentences with a rule word are not listed. Sentences without one of the rule words (${RULE_WORDS}) are not seen.`;
 }
 

@@ -7,7 +7,6 @@ import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerRulesCommands } from "../src/cli-rules-commands.js";
 import { buildRuleCoverage, LEGEND, NOT_TRUSTED_LINE, renderRuleCoverage } from "../src/rules/ruleCoverage.js";
-import { CANNOT_SEE } from "../src/rules/ruleSegments.js";
 import { proposedDenyPattern } from "../src/rules/ruleProposal.js";
 import { commandVerdict, signToolsConfig, toolsConfigPath, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
 import { protectedPathGlobs } from "../src/toolhub/protectedPaths.js";
@@ -422,13 +421,25 @@ describe("amc rules propose: around the proposal", () => {
     expect((await runCli(ws, false)).out).toContain("Your bash entry already has a why or a source; both are kept as they are, and the sentence ids are not added to it.");
   });
 
-  it("at most 12 sentences per run, in file order, and says how many more", async () => {
+  it("at most 12 sentences get a proposal per run, in file order, and a count marks the ones over the limit; nothing is said about a later run", async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `Never run \`deploy-${i}\`.`);
+    const MARK = "Not printed here: 1 listed sentence, 1 of them over the limit of 12 proposals in one run.";
     signed(ws, fixture());
-    const proposal = await propose(ws, Array.from({ length: 13 }, (_, i) => `Never run \`deploy-${i}\`.`));
+    const proposal = await propose(ws, [...twelve, "Never run `deploy-12`."]);
     expect(proposal.sentences.map(sentence => sentence.line)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
     expect(proposal.entry!.addedPatterns).toHaveLength(12);
     expect(proposal.notHandled.overCap).toBe(1);
-    expect((await runCli(ws, false)).out).toContain("1 more sentence can get a proposal after you sign this entry; run amc rules propose again.");
+    const text = (await runCli(ws, false)).out;
+    expect(text.split("\n")).toContain(MARK);
+    expect(text).not.toMatch(/after you sign|can get a proposal|more sentence/);
+    // The 13th repeats a command already proposed: after signing it is refused and never gets a proposal, and the mark still holds.
+    const repeat = await propose(ws, [...twelve, "Never run `deploy-0`, ever again."]);
+    expect([repeat.sentences.length, repeat.notHandled.overCap]).toEqual([12, 1]);
+    expect((await runCli(ws, false)).out.split("\n")).toContain(MARK);
+    // A host sentence after the 13th command is printed too: 13 printed sentences, 12 of them proposed, and the mark still holds.
+    const withHost = await propose(ws, [...twelve, "Never run `deploy-12`.", "Never fetch `https://api.github.com/x`."]);
+    expect([withHost.sentences.length, withHost.sentences.filter(sentence => sentence.result === "proposed").length, withHost.notHandled.overCap]).toEqual([13, 12, 1]);
+    expect((await runCli(ws, false)).out.split("\n")).toContain(MARK);
   });
 
   it("every listed sentence is in exactly one place: a proposal, or one count", async () => {
@@ -444,9 +455,9 @@ describe("amc rules propose: around the proposal", () => {
     expect(counted + proposal.sentences.length).toBe(coverage.summary.listed);
     expect(new Set(proposal.sentences.map(sentence => sentence.line))).toEqual(new Set([1, 8]));
     const text = (await runCli(ws, false)).out;
-    expect(text).toContain("Not proposed here: 1 sentence whose commands and hosts are all refused already, 1 with one of the set-aside words "
-      + "(production, staging, live, once, approved by and others), 6 not checked (3 with no command or host read, 1 whose first rule word is not never, do not, don't, "
-      + "must not or mustn't, 1 with a path, 1 with one of the condition words; the legend above says which code spans are read).");
+    // The text gives the total only; the reasons are in the JSON counts above and on each sentence's own line in amc shield scan-config.
+    expect(text.split("\n")).toContain("Not printed here: 8 listed sentences.");
+    expect(text).not.toMatch(/Not proposed here|whose commands and hosts are all refused already/);
   });
 
   it("the text: legend first, the digest, the pattern line, the steps, every line escaped; the JSON keys are pinned", async () => {
@@ -496,13 +507,6 @@ describe("amc rules propose: around the proposal", () => {
     const line = "Not read: CLAUDE.md (oversize). A native run does not load it either.";
     expect((await runCli(ws, false)).out.split("\n")).toContain(line);
     expect(renderRuleCoverage(buildRuleCoverage(ws))).toContain(`  ${line}`);
-  });
-
-  it("the counts label names set-aside words the reader's pattern holds", async () => {
-    signed(ws, fixture());
-    const text = (await runCli(ws, false)).out;
-    const label = /with one of the set-aside words \(([^)]*) and others\)/.exec(text)![1]!.split(", ");
-    for (const word of label) expect(CANNOT_SEE.some(pattern => pattern.test(`x ${word} x`)), word).toBe(true);
   });
 
   it("scan-config never passes a candidate: its rule coverage is unchanged, and an unverified file stays not assessed with one", async () => {

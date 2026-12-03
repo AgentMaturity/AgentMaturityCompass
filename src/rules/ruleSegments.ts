@@ -5,10 +5,9 @@
  * A segment is one line outside a fence indented at most three spaces (a fence indented further, as inside a list
  * item, is not seen, and the lines inside it are read), split at sentence ends outside code spans. A full stop, `!` or
  * `?` followed by white space ends a sentence even after an abbreviation such as "etc.", so a condition after it is in
- * another segment. A statement is a segment with a rule word outside its code spans; the rule word is found wherever
- * the character before it is not a-z or 0-9, so also inside a longer token ("now-or-never", "RETRY=never",
- * "docs/never"), and the first rule word in the segment decides ("You must never run `rm -rf /`" is read with "must",
- * not a prohibition). Its family comes from one keyword table, its targets only from inline code spans, and a shape only
+ * another segment. A statement is a segment with a rule word outside its code spans; the first rule word in the
+ * segment decides ("You must never run `rm -rf /`" is read with "must", not a prohibition). Its family comes from one
+ * keyword table, its targets only from inline code spans, and a shape only
  * when it is a prohibition whose every span reads as the same kind of target. The verb comes directly after the rule
  * word and the first code span directly after the verb: the whole text between the rule word and the span is one verb,
  * runs of at most eight spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or
