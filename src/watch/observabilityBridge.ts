@@ -29,7 +29,7 @@ export interface NormalizedSpan {
   traceId: string;
   parentSpanId?: string;
   name: string;
-  kind: "llm_call" | "tool_call" | "agent_step" | "chain" | "retrieval" | "embedding" | "rerank" | "guard" | "unknown";
+  kind: "llm_call" | "tool_call" | "agent_step" | "chain" | "retrieval" | "embedding" | "rerank" | "guard" | "evaluation" | "prompt" | "decision" | "unknown";
   startTimeMs: number;
   endTimeMs: number;
   durationMs: number;
@@ -153,8 +153,11 @@ export class OTLPAdapter implements ProviderAdapter {
       };
       const body = await httpFetch(endpoint, "GET", headers);
       const data = JSON.parse(body);
-      const traces = this.normalizeOTLP(data.resourceSpans ?? [data]);
-      return traces[0] ?? null;
+      if (Array.isArray(data.data)) {
+        const match = (data.data as JaegerTrace[]).find(trace => trace.traceID === traceId);
+        return match ? this.normalizeJaegerTrace(match) : null;
+      }
+      return this.normalizeOTLP(data.resourceSpans ?? [data]).find(trace => trace.traceId === traceId) ?? null;
     } catch {
       return null;
     }
@@ -211,9 +214,6 @@ export class OTLPAdapter implements ProviderAdapter {
     const startNano = Number(span.startTimeUnixNano ?? 0);
     const endNano = Number(span.endTimeUnixNano ?? 0);
     const startMs = startNano / 1_000_000, endMs = endNano / 1_000_000;
-    const model = attrs["gen_ai.request.model"] ?? attrs["llm.model"] ?? attrs["ai.model"];
-    const usage = attributeUsage(model, attrs);
-    const kind = classifySpanKind(span.name, attrs);
 
     const status: TraceStatus = span.status?.code === 2 ? "error"
       : span.status?.code === 1 ? "ok"
@@ -224,16 +224,12 @@ export class OTLPAdapter implements ProviderAdapter {
       traceId: span.traceId,
       parentSpanId: span.parentSpanId || undefined,
       name: span.name,
-      kind,
+      ...traceQueryFields(span.name, attrs),
       startTimeMs: startMs,
       endTimeMs: endMs,
       durationMs: endMs - startMs,
       status,
-      model,
-      provider: attrs["gen_ai.provider.name"] ?? attrs["gen_ai.system"] ?? attrs["llm.provider"],
-      ...usage,
       error: status === "error" ? { type: span.status?.message ?? "error", message: attrs["exception.message"] ?? span.status?.message ?? "unknown" } : undefined,
-      toolName: attrs["tool.name"] ?? attrs["gen_ai.tool.name"],
       toolSuccess: attrs["tool.success"] !== undefined ? attrs["tool.success"] === "true" : undefined,
       metadata: Object.keys(attrs).length > 0 ? attrs : undefined,
     };
@@ -244,21 +240,17 @@ export class OTLPAdapter implements ProviderAdapter {
       const tags = tagMap(s.tags ?? []);
       const startMs = s.startTime / 1000;
       const endMs = (s.startTime + s.duration) / 1000;
-      const model = tags["gen_ai.request.model"] ?? tags["llm.model"];
-      const usage = attributeUsage(model, tags);
 
       return {
         spanId: s.spanID,
         traceId: s.traceID,
         parentSpanId: s.references?.[0]?.spanID,
         name: s.operationName,
-        kind: classifySpanKind(s.operationName, tags),
+        ...traceQueryFields(s.operationName, tags),
         startTimeMs: startMs,
         endTimeMs: endMs,
         durationMs: endMs - startMs,
         status: tags["otel.status_code"] === "ERROR" ? "error" as TraceStatus : "ok" as TraceStatus,
-        model,
-        ...usage,
       };
     });
     return buildTrace(jaeger.traceID, spans);
@@ -880,11 +872,34 @@ export function createObservabilityBridge(config: ObservabilityBridgeConfig): Ob
 
 /* ── Helpers ─────────────────────────────────────────────────────── */
 
+const openInferenceKinds = new Map<string, NormalizedSpan["kind"]>([
+  ["LLM", "llm_call"], ["CHAIN", "chain"], ["TOOL", "tool_call"], ["RETRIEVER", "retrieval"],
+  ["RERANKER", "rerank"], ["EMBEDDING", "embedding"], ["AGENT", "agent_step"], ["GUARDRAIL", "guard"],
+  ["EVALUATOR", "evaluation"], ["PROMPT", "prompt"], ["DECISION", "decision"], ["UNKNOWN", "unknown"],
+]);
+
+const modelKeys = ["gen_ai.request.model", "llm.model_name", "llm.model", "ai.model"];
+const providerKeys = ["gen_ai.provider.name", "gen_ai.system", "llm.provider"];
+const toolKeys = ["tool.name", "gen_ai.tool.name"];
+const textKeys = new Set([...modelKeys, ...providerKeys, ...toolKeys, "openinference.span.kind", "gen_ai.operation.name"]);
+
+function traceQueryFields(name: string, attrs: Record<string, string | undefined>) {
+  const firstText = (keys: string[]) => keys.map(key => attrs[key]).find(Boolean);
+  const model = firstText(modelKeys);
+  return {
+    kind: openInferenceKinds.get(attrs["openinference.span.kind"] ?? "") ?? classifySpanKind(name, attrs),
+    model,
+    provider: firstText(providerKeys),
+    toolName: firstText(toolKeys),
+    ...attributeUsage(model, attrs),
+  };
+}
+
 function classifySpanKind(name: string, attrs: Record<string, string | undefined>): NormalizedSpan["kind"] {
   const n = name.toLowerCase();
   if (attrs["gen_ai.operation.name"] === "chat" || n.includes("chat.completion") || n.includes("messages.create") || n.includes("generate_content")) return "llm_call";
   if (n.includes("embed") || attrs["gen_ai.operation.name"] === "embeddings") return "embedding";
-  if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"]) return "tool_call";
+  if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"] || attrs["gen_ai.tool.name"]) return "tool_call";
   if (n.includes("retriev") || n.includes("search") || n.includes("rag")) return "retrieval";
   if (n.includes("rerank")) return "rerank";
   if (n.includes("guard") || n.includes("shield") || n.includes("safety")) return "guard";
@@ -894,18 +909,28 @@ function classifySpanKind(name: string, attrs: Record<string, string | undefined
   return "unknown";
 }
 
+function queryAttribute(key: string, value: unknown, isText: boolean): string | undefined {
+  if (textKeys.has(key)) return isText && typeof value === "string" ? value.trim() || undefined : undefined;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  return undefined;
+}
+
 function attrMap(attrs: Array<{ key: string; value: { stringValue?: string; intValue?: number; doubleValue?: number; boolValue?: boolean } }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = {};
-  for (const attr of attrs) {
-    map[attr.key] = attr.value.stringValue ?? String(attr.value.intValue ?? attr.value.doubleValue ?? attr.value.boolValue ?? "");
+  const map: Record<string, string | undefined> = Object.create(null);
+  for (const { key, value } of attrs) {
+    if (!value) continue;
+    const raw = value.stringValue ?? value.intValue ?? value.doubleValue ?? value.boolValue;
+    const parsed = queryAttribute(key, raw, typeof value.stringValue === "string");
+    if (parsed !== undefined) map[key] = parsed;
   }
   return map;
 }
 
 function tagMap(tags: Array<{ key: string; value: unknown; type?: string }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = {};
-  for (const tag of tags) {
-    map[tag.key] = String(tag.value);
+  const map: Record<string, string | undefined> = Object.create(null);
+  for (const { key, value, type } of tags) {
+    const parsed = queryAttribute(key, value, type === undefined || type === "string");
+    if (parsed !== undefined) map[key] = parsed;
   }
   return map;
 }

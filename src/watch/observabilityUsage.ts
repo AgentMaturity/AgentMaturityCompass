@@ -26,11 +26,15 @@ const MODEL_COSTS_PER_1K: Record<string, { input: number; output: number }> = {
   "mixtral-8x7b": { input: 0.0006, output: 0.0006 },
 };
 
+// Dated and provider-prefixed model identifiers can match both a family and a more specific model.
+const modelPriceKeys = Object.keys(MODEL_COSTS_PER_1K).sort((left, right) => right.length - left.length);
+
 export function estimateCost(model: string | undefined, tokens: { prompt: number; completion: number }): number {
   if (!model) return 0;
   const normalizedModel = model.toLowerCase().replace(/[-_]/g, "-");
-  for (const [key, costs] of Object.entries(MODEL_COSTS_PER_1K)) {
+  for (const key of modelPriceKeys) {
     if (normalizedModel.includes(key)) {
+      const costs = MODEL_COSTS_PER_1K[key]!;
       return (tokens.prompt / 1000) * costs.input + (tokens.completion / 1000) * costs.output;
     }
   }
@@ -57,20 +61,25 @@ export function normalizeSpanUsage(model: string | undefined, input: number | un
  * reported, never added to input or output, because whether a provider's input count already includes them differs.
  */
 export function attributeUsage(model: string | undefined, attrs: Record<string, string | undefined>): Pick<NormalizedSpan, "tokenUsage" | "tokenDetails" | "reportedTotalTokens" | "costUsd" | "costSource"> {
-  const numeric = (...keys: string[]): number | undefined => {
-    const value = keys.map(key => attrs[key]).find(value => value !== undefined);
-    return value === undefined || value.trim() === "" ? undefined : Number(value);
-  };
-  const count = (...keys: string[]): number | undefined => { const value = numeric(...keys); return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined; };
+  function firstNumber(validate: (value: number) => boolean, keys: string[]): number | undefined {
+    for (const key of keys) {
+      const raw = attrs[key]?.trim();
+      if (!raw) continue;
+      const value = Number(raw);
+      if (value >= 0 && validate(value)) return value;
+    }
+    return undefined;
+  }
+  const count = (...keys: string[]) => firstNumber(Number.isSafeInteger, keys);
   const details = Object.entries({
     cacheRead: count("gen_ai.usage.cache_read.input_tokens", "llm.token_count.prompt_details.cache_read"),
     cacheWrite: count("gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.cache_write.input_tokens", "llm.token_count.prompt_details.cache_write"),
     reasoning: count("gen_ai.usage.reasoning.output_tokens", "llm.token_count.completion_details.reasoning"),
   }).filter((entry): entry is [string, number] => entry[1] !== undefined);
   return { ...(details.length > 0 ? { tokenDetails: Object.fromEntries(details) } : {}), ...normalizeSpanUsage(model,
-    numeric("gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "llm.token_count.prompt"),
-    numeric("gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens", "llm.token_count.completion"),
-    numeric("gen_ai.usage.total_tokens", "llm.token_count.total"), numeric("gen_ai.usage.cost", "llm.cost")) };
+    count("gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "llm.token_count.prompt"),
+    count("gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens", "llm.token_count.completion"),
+    count("gen_ai.usage.total_tokens", "llm.token_count.total"), firstNumber(Number.isFinite, ["gen_ai.usage.cost", "llm.cost.total", "llm.cost"])) };
 }
 
 export function buildTrace(traceId: string, spans: NormalizedSpan[], sessionId?: string, name?: string): NormalizedTrace {
@@ -105,7 +114,7 @@ export function buildTrace(traceId: string, spans: NormalizedSpan[], sessionId?:
 
   const startTimeMs = Math.min(...spans.map((s) => s.startTimeMs));
   const endTimeMs = Math.max(...spans.map((s) => s.endTimeMs));
-  const modelBreakdown: Record<string, { tokens: number; costUsd: number; calls: number }> = {};
+  const modelBreakdown: Record<string, { tokens: number; costUsd: number; calls: number }> = Object.create(null);
   let totalTokens = 0;
   let totalCost = 0;
   let errorCount = 0;

@@ -20,11 +20,24 @@ import {
 import { attributeUsage } from "../../src/watch/observabilityUsage.js";
 
 describe("ObservabilityBridge", () => {
+  it.each(["", "bad", "-2", "Infinity"])("uses the next measured cost when an alias is invalid (%j)", invalid => {
+    const tags = {
+      "gen_ai.usage.input_tokens": "8", "gen_ai.usage.output_tokens": "3",
+      "gen_ai.usage.cost": invalid, "llm.cost.total": invalid, "llm.cost": "0.025",
+    };
+    expect(attributeUsage("gpt-4o", tags)).toMatchObject({ costSource: "reported", costUsd: 0.025 });
+    expect(attributeUsage("gpt-4o", { ...tags, "gen_ai.usage.cost": "0" })).toMatchObject({ costSource: "reported", costUsd: 0 });
+  });
+
   describe("estimateCost", () => {
     it("estimates OpenAI GPT-4o cost correctly", () => {
       const cost = estimateCost("gpt-4o", { prompt: 1000, completion: 500 });
       expect(cost).toBeGreaterThan(0);
       expect(cost).toBeLessThan(0.1);
+    });
+
+    it("prices a dated model using the most specific matching rate", () => {
+      expect(estimateCost("openai/gpt-4o-mini-2024-07-18", { prompt: 1000, completion: 1000 })).toBeCloseTo(0.00075, 8);
     });
 
     it("estimates Claude Opus cost correctly", () => {
