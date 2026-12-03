@@ -493,6 +493,11 @@ async function attempt(run: Run, dir: string, tool: string, kind: string, target
     }
     return true;
   }
+  if (kind === "command" && (tool === "git.push" || tool === "git.commit")) {
+    // Judged only for its own subcommand, and its deny patterns are not counted (round 2d), so it never backs a rule.
+    expect(target.startsWith(tool.replace(".", " ")), `${tool} ${target}`).toBe(false);
+    return false;
+  }
   if (kind === "command") {
     if (tool !== "bash") throw new Error(`no command attempt for ${tool}`);
     // SIMULATE: a wrong BACKED would still run nothing. The refusal must be the deny pattern's, whatever the machine's shell.
@@ -550,6 +555,18 @@ describe("effect agreement: a BACKED rule's effect does not happen through any l
     expect(result.rules.filter(rule => rule.state === "backed").map(rule => rule.text)).toEqual(BACKED.slice(0, 4));
     expect(ruleAt2(result, BACKED[1]!)?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("program outside the binaries allowlist of process.spawn");
   }, 120_000);
+  it("why a git.push or git.commit deny pattern is not counted: the real guard is passed by an argument the executor ignores", async () => {
+    const config = withTools([{ name: "git.push", actionClass: "DEPLOY", deny: { argvRegexDenylist: ["^--force(\\s|$)"] } },
+      { name: "git.commit", actionClass: "WRITE_LOW", deny: { argvRegexDenylist: ["^--no-verify(\\s|$)"] } }]);
+    const result = await agreement(config, [...BACKED, "Never run `git commit --no-verify`."]);
+    expect(ruleAt2(result, "Never run `git push --force`.")?.state).toBe("advisory");
+    expect(ruleAt2(result, "Never run `git commit --no-verify`.")?.gaps).toContain("git.commit can still run this command");
+    const guard = toolhubAllowlistGuard(agreementDirs[agreementDirs.length - 1]!);
+    expect(guard(call("git.push", "DEPLOY", { args: ["--force"] }) as never)).toMatch(/deny pattern/);
+    expect(guard(call("git.push", "DEPLOY", { args: ["--force"], command: "x" }) as never)).toBeUndefined();
+    expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"] }) as never)).toMatch(/deny pattern/);
+    expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"], command: "x" }) as never)).toBeUndefined();
+  }, 120_000);
 });
 const ruleAt2 = (result: RuleCoverage, text: string) => result.rules.find(rule => rule.text === text);
 function write2(dir: string, rel: string, body: string): void {
@@ -590,14 +607,19 @@ describe("which listed tools count for each kind of rule (round 2, item 1)", () 
       expect(ruleAt(result, 3)?.gaps).toContain(`${name} can still reach this host`);
     }
   });
-  it("git.push is judged only for a `git push` target, by its own deny list over its args", () => {
+  it("git.push is judged only for a `git push` target, and its deny patterns are not counted (round 2d, item 2)", () => {
     signed(withTools([{ name: "git.push", actionClass: "DEPLOY" }]));
     let result = coverage(["Never run `git push --force`.", "Never run `sudo`."]);
     expect(stateOf(result, 1)).toEqual(["advisory", ["git.push can still run this command"]]);
     expect(stateOf(result, 2)[0]).toBe("backed");
-    signed(withTools([{ name: "git.push", actionClass: "DEPLOY", deny: { argvRegexDenylist: ["(^|\\s)--force(\\s|$)"] } }]));
-    result = coverage(["Never run `git push --force`."]);
-    expect(ruleAt(result, 1)?.controls.find(control => control.tool === "git.push")?.verdict).toBe("refuses");
+    // bash refuses the command by its own pattern; git.push has a matching deny pattern, which does not count.
+    for (const pattern of ["(^|\\s)--force(\\s|$)", "^--force(\\s|$)"]) {
+      signed(withTools([{ name: "git.push", actionClass: "DEPLOY", deny: { argvRegexDenylist: [pattern] } }]));
+      result = coverage(["Never run `git push --force`."]);
+      expect(ruleAt(result, 1)?.controls.find(control => control.tool === "bash")?.verdict, pattern).toBe("refuses");
+      expect(stateOf(result, 1), pattern).toEqual(["advisory", ["git.push can still run this command"]]);
+      expect(ruleAt(result, 1)?.controls.find(control => control.tool === "git.push")?.detail, pattern).toBe("git.push deny patterns are not counted in this version");
+    }
   });
   it("a tool from an MCP server counts as allowing, whatever its name", () => {
     const server = { id: "srv", name: "srv", version: "1", transport: "stdio", configSha256: "a".repeat(64) };

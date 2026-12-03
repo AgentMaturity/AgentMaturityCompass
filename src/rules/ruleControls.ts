@@ -1,14 +1,15 @@
 /**
  * HL-01: whether the signed tools policy refuses the command or host a rule forbids, tool by tool, with AMC's own
  * evaluators (`hostAllowedForTool`, `commandVerdict`). A listed tool counts as refusing only through a check the real
- * guard runs on the argument that carries the rule's target. Every listed tool is in one of three groups for each kind
+ * guard runs on the argument that carries the rule's target; a deny pattern counts only on the native `bash` entry.
+ * Every listed tool is in one of three groups for each kind
  * of rule: judged by such a check, unable to carry out that kind of action at all (`CANNOT`), or allowing. A call
  * refused because it names no url or no command, or because a sandbox permit is missing, is not backing. Rules about a
  * path are not evaluated in this version. Hooks are never consulted here.
  */
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { commandVerdict, findToolDefinition, hostAllowedForTool } from "../toolhub/toolhubValidators.js";
-import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
+import { nativeBash, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import type { RuleShape } from "./ruleSegments.js";
 
@@ -42,8 +43,13 @@ const BOTH: readonly Judged[] = ["command", "host"];
 /**
  * Tools with no way to carry out a kind of action: none of their arguments carries a command line or a host. Each
  * entry is pinned by a test that reads the native tool's published input schema, or, for a ToolHub-only tool, what its
- * executor takes (tests/ruleCoverage.test.ts). Every other listed name, a name AMC does not know and any tool from an
- * MCP server included, counts as allowing. `run_code` (Code Mode) is not listed in tools.yaml and has no entry: only
+ * executor takes (tests/ruleCoverage.test.ts). `toolVerdict` judges these listed tools: for a command, `bash` (by its
+ * deny patterns and its allowed commands; with a binaries allowlist a `bash` call names no binary, the guard answers
+ * "binary is required", and that counts as allowing), `process.spawn` (by its binaries allowlist), and
+ * `git.push` and `git.commit` (only for their own subcommand; their deny patterns, like every deny pattern outside the
+ * native `bash` entry, count as allowing); for a host, `bash` (by its sandbox) and `http.fetch` and `web_fetch` (by their
+ * host allowlist). Every other listed name, a name AMC does not know, and any tool from an MCP server whatever its
+ * name, counts as allowing. `run_code` (Code Mode) is not listed in tools.yaml and has no entry: only
  * the calls its program makes through the `tools` binding re-enter the guard; Node's own file, process and socket
  * functions do not (src/codemode/codeModeRunner.ts), so the printed report says a Code Mode run is not covered.
  */
@@ -86,9 +92,11 @@ function commandToolVerdict(tool: ToolDefinition, command: string): Verdict | nu
   const args = git !== undefined ? { args: words.slice(2) } : tool.name === "process.spawn" ? { binary: words[0], argv: words.slice(1) } : { command };
   const verdict = commandVerdict(tool, args);
   if (verdict.ok || verdict.kind === "required") return allows(`${tool.name} allows this command`);
-  // A process.spawn deny pattern is matched on command, argv, args and binary joined, and its executor runs only binary
-  // and argv: an anchored pattern is passed by a call that adds an ignored argument (HL-77). Its binaries allowlist holds.
-  if (verdict.kind === "deny" && tool.name === "process.spawn") return allows("process.spawn deny patterns are not counted in this version");
+  // ToolHub matches a deny pattern on command, argv, args and binary joined, and the process.spawn, git.push and git.commit
+  // executors each ignore some of them: an anchored pattern is passed by a call that adds an ignored argument (HL-77).
+  // Only the native bash entry, whose shell reader also judges the command line itself, counts by its deny patterns.
+  // The binaries allowlist of process.spawn holds.
+  if (verdict.kind === "deny" && !nativeBash(tool)) return allows(`${tool.name} deny patterns are not counted in this version`);
   if (verdict.kind === "deny") return refuses(`${tool.name} deny pattern ${shownSpan(verdict.pattern ?? "")}`, false);
   if (verdict.kind === "binary") return refuses(`program outside the binaries allowlist of ${tool.name}`, true);
   if (verdict.kind === "allowed") return refuses(`command outside the allowed commands of ${tool.name}`, true);
