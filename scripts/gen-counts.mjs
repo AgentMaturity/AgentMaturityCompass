@@ -311,7 +311,7 @@ for (const rel of PUBLIC_SURFACES) {
     .replace(/(?<=<b>)[\d,]+(?=<\/b><span>Test source<br>files)/g, fileCount);
 
   if (rel === "website/index.html") {
-    updated = updated.replace(/(?<=stat-value">)[\d,]+(?=<\/span><span class="stat-label">test files<\/span>)/g, fileCount);
+    updated = updated.replace(/(?<=<span class="stat-value">)[\d,]+(?=<\/span><span class="stat-label">test files<\/span>)/g, fileCount);
   }
 
   if (CLI_COUNT_SURFACES.has(rel)) {
@@ -324,7 +324,7 @@ for (const rel of PUBLIC_SURFACES) {
       /(?<=\| CLI command paths \| )[\d,]+(?= \|)/g,
       /(?<=<div class="num">)[\d,]+(?=<\/div><div class="label">CLI Paths<)/g
     ];
-    if (rel === "website/index.html") templates.push(/(?<=stat-value">)[\d,]+(?=<\/span><span class="stat-label">commands<\/span>)/g);
+    if (rel === "website/index.html") templates.push(/(?<=<span class="stat-value">)[\d,]+(?=<\/span><span class="stat-label">commands<\/span>)/g);
     for (const template of templates) {
       updated = updated.replace(template, (current) => {
         if (counts.cliCommandPaths === null) {

@@ -40,7 +40,9 @@ describe("current CLI and adapter inventories", () => {
   test("updates both short homepage stat labels without touching similar prose or other pages", () => {
     write("docs/CLI_COMMAND_INVENTORY.md", inventory);
     const stat = (value: number, label: string) => `<span class="stat-value">${value}</span><span class="stat-label">${label}</span>`;
-    const other = stat(99, "commands today") + stat(99, "test files reviewed") + "99 commands and 99 test files";
+    const other = stat(99, "commands today") + stat(99, "test files reviewed") + "99 commands and 99 test files"
+      + stat(99, "commands").replace('class="stat-value"', 'class="other-stat-value"')
+      + stat(99, "test files").replace('class="stat-value"', 'id="stat-value"');
     const original = stat(99, "commands") + stat(99, "test files") + other;
     write("website/index.html", original);
     write("website/lite.html", original);
