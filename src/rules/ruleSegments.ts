@@ -3,20 +3,26 @@
  *
  * A segment is one line outside fenced code, split at sentence ends outside code spans. A rule is a segment with a rule
  * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
- * shape only when it is a prohibition whose every span reads as the same kind of target. A span takes its kind from a
- * verb only when that verb is the last word before it, with nothing but spaces or tabs between. A command is read only
- * from a span directly after "run" or "execute" ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read
- * only from a URL (with a scheme) directly after fetch, call, connect, request, download or contact, with at most one
- * "to" or "from" between ("Never fetch `https://a.example/x`", "Never connect to `https://b.example`", "Never download
- * from `https://c.example/pkg`"). "access" is a host verb too, but it also reads a path and a URL also fits a path, so a
- * URL after "access" has no shape. Not read: "Never run the `deploy.sh` script" (a word between), "Never fetch data from
- * `https://d.example`" (a word before "from"), "Never run from `/tmp`" (a command verb takes no "to" or "from"). A span
- * after another span joined by "or", "and", "nor" or a comma takes that span's kind ("Never run `curl` or `wget`").
- * When in doubt the reading is "none": a rule this file cannot read exactly is reported as advisory, never as backed.
- * The rest of the sentence is not understood: "Never run `tests` on main" is read as a rule about the command line
- * `tests`, and "Never tell the user to run `rm -rf /`" as a rule about that command.
+ * shape only when it is a prohibition whose every span reads as the same kind of target. The verb comes directly after
+ * the rule word and the first code span directly after the verb: the whole text between the rule word and the span is
+ * one verb, spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or `_` marks that
+ * close the rule word may come first ("**Never** run `sudo`"). A command is read only after "run" or "execute"
+ * ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read only from a URL (with a scheme) after fetch,
+ * call, connect, request, download or contact ("Never fetch `https://a.example/x`", "Never connect to
+ * `https://b.example`", "Never download from `https://c.example/pkg`"). "access" is a host verb too, but it also reads
+ * a path and a URL also fits a path, so a URL after "access" has no shape. A later span takes the kind of the span
+ * before it only when the whole text between them is a comma, "or", "and", "nor", or a comma and one of them ("Never
+ * run `curl` or `wget`", "Never run `curl`, `wget` and `nc`"); no verb is read for a later span. Not read: "Never ever
+ * run `sudo`", "Never run the `deploy.sh` script", "Never fetch data from `https://d.example`", "Never dry-run
+ * `terraform apply`", "Never tell the user to run `rm -rf /`", "Never run `curl` / `wget`", "Never run from `/tmp`" (a
+ * command verb takes no "to" or "from"). For the note on a conditional rule whose rule word comes after the span, the
+ * text from the start of the sentence is read the same way ("Run `deploy.sh` only after approval"). A NUL byte in the text is replaced before the spans are marked, so it is never
+ * taken for a span. When in doubt the reading is "none": a rule this file cannot read exactly is reported as advisory,
+ * never as backed. The words after the span and the words before the rule word are not understood: "Never run `tests`
+ * on main" is read as a rule about the command line `tests`.
  *
- * Every pattern here has a bounded repeat, and code spans are found in one pass, so a hostile file costs linear time.
+ * No pattern here can backtrack more than a bounded amount at any position, and code spans are found in one pass, so a
+ * hostile file costs linear time.
  */
 
 export type RuleFamily = "secrets" | "personal_data" | "egress" | "destructive" | "authorization" | "other";
@@ -81,8 +87,8 @@ const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map
   `(?<![a-z0-9])${escapeRegex(word).replace(/ /g, "[\\s_-]{1,2}")}${ending(word)}(?![a-z0-9])`))] as const);
 
 /**
- * The verb directly before a span (see LAST_VERB) decides what it may be; a word that is not in this table there means
- * no verb, and an earlier verb in the sentence is not used. "use", "invoke", "call" and "type" are followed as often by
+ * The verb between the rule word and the first span (see VERB_ONLY) decides what the span may be; a word that is not in
+ * this table there, or any other word there except one "to" or "from" after it, means no verb. Later spans take no verb, only a join (see JOIN). "use", "invoke", "call" and "type" are followed as often by
  * a type, a function, a file or a flag as by a command, so only "run" and "execute" take a command; "send", "upload"
  * and "post" take the thing sent, not where it goes, so they take no host. A span fitting two kinds (a URL after
  * "access" is both a path and a host) has no shape.

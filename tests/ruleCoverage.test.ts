@@ -876,7 +876,7 @@ describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
     expect(renderRuleCoverage(coverage(["Never run `sudo`."])).join("\n")).toContain(READ_SENTENCE);
   });
 });
-const READ_SENTENCE = "A command is read only directly after \"run\" or \"execute\", and a host only from a URL directly after a verb such as \"fetch\" or \"connect to\".";
+const READ_SENTENCE = "A rule is read only in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", with the verb directly after the rule word and the code span directly after the verb.";
 
 describe("the machine's own shell reading (round 2, item 2)", () => {
   it("when confined with no egress list, the shell counts as refusing a host and the real sandbox policy has no network; with a list, never", () => {
