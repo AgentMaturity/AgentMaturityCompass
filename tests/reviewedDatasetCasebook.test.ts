@@ -187,6 +187,8 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   } finally { remote.closeAllConnections(); await new Promise<void>(done => remote.close(() => done())); }
   writeFileSync(policyPath, JSON.stringify({...policy, minUpliftValuePoints: 101}));
   const refused = await createDecisionPacket(packetInput);
+  writeFileSync(policyPath, JSON.stringify({...policy, minPairedCases: 4}));
+  const inconclusive = await createDecisionPacket(packetInput);
   expect(verifyDecisionPacket(passed, trustedKey).decision).toBe("promote-candidate");
   expect(verifyDecisionPacket(refused, trustedKey).decision).toBe("keep-baseline");
   editDataset(workspace, name, "existing", "remove", ds => { ds.cases = []; });
@@ -197,10 +199,10 @@ test("a signed local review freezes, survives a dataset edit and judges only the
     writeFileSync(key, trustedKey);
     const cli = fileURLToPath(new URL("../src/amc.ts", import.meta.url));
     const loader = createRequire(import.meta.url).resolve("tsx/esm");
-    const verify = (packet: unknown) => {
+    const verify = (packet: unknown, ci = false) => {
       const file = join(isolated, "decision.json");
       writeFileSync(file, canonicalize(packet));
-      return spawnSync(process.execPath, ["--import", loader, cli, "experiment", "packet", "verify", file, "--key", key], {
+      return spawnSync(process.execPath, ["--import", loader, cli, "experiment", "packet", "verify", file, "--key", key, ...(ci ? ["--ci"] : [])], {
         cwd: isolated, encoding: "utf8", timeout: 30000, env: { PATH: process.env.PATH, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" }
       });
     };
@@ -210,6 +212,12 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       expect(JSON.parse(checked.stdout)).toMatchObject({verified: true, decision});
     }
     expect(verify({...passed, payload: {...passed.payload, decision: "keep-baseline"}}).status).toBe(1);
+    for (const [packet, status, code] of [[passed,"pass",0],[refused,"fail",1],[inconclusive,"inconclusive",2],
+      [{...passed, payload:{...passed.payload, decision:"abstain"}},"verification-error",3]] as const) {
+      const result = verify(packet, true);
+      expect(result.status, result.stderr).toBe(code);
+      expect(JSON.parse(result.stdout)).toMatchObject({status, verified:code !== 3});
+    }
     const destination=process.env.AMC_SYNTHETIC_PACKET_DIR;
     if (destination) {
       mkdirSync(destination,{mode:0o700});

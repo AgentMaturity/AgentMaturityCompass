@@ -43,6 +43,10 @@ amc experiment packet verify ./decision.json --key ./trusted-artifact-seal.pub
 
 Give the verifier the canonical packet and an independently trusted public key. For a report that predates rotation, also pass `--report-key` with the earlier trusted public key. Verification checks both signatures, recomputes the historical decision and reasons, and reports pass, fail or inconclusive. A verified refusal is a successful verification of a failed gate. Verification does not run inference, evaluate current eligibility or promote a candidate. The packet includes the signed experiment report, including its case titles, outcomes and reasons. Keep it under the report’s access and retention rules.
 
+### Use a verified decision in CI
+
+Run `amc experiment packet verify decision.json --key trusted.pem --ci`. A verified pass exits 0, a verified failure exits 1 and an inconclusive verdict exits 2. An unreadable file, untrusted signature or inconsistent recorded decision exits 3 with `verified: false`. Read the JSON verdict for the signed policy outcome and reasons. Without `--ci`, a successful historical verification exits 0 for any authentic verdict.
+
 ## Freeze the reviewed dataset
 
 `amc casebook freeze-reviewed --help` describes the arguments for freezing a retained dataset revision. The casebook records the verified review and answer digests on the judge side. Only the authored test question goes to the answer executor. The ordinary held-out experiment can now use this book and its signed candidate. Stable case IDs join the run, the dataset revision and the source receipt. [Freeze and execute the reviewed casebook](REVIEWED_CASEBOOKS.md)
