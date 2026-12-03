@@ -13,6 +13,7 @@ import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:pa
 import YAML from "yaml";
 import { ZodError } from "zod";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
+import { controlNoteFields } from "../governor/controlNote.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
@@ -290,12 +291,20 @@ function refuseInvalidDenyPatterns(config: ToolsConfig): void {
 /**
  * HP-21: what a person wrote that disagrees with itself (a rule example its rule does not match, an allowed command that
  * is not one command, new rules without `version: 2` or 3, contentGuard without `version: 3`, a deny pattern that is not a
- * regular expression), or null.
+ * regular expression, a note on a tool entry that does not parse), or null.
  */
 export function toolsSchemaIssue(error: unknown): string | null {
   if (error instanceof ToolsPolicyIssue) return error.message;
   const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version", "contentGuard"].some(key => path.includes(key));
-  return (error instanceof ZodError ? error.issues.find(row => own(row.path))?.message : undefined) ?? null;
+  if (!(error instanceof ZodError)) return null;
+  const row = error.issues.find(issue => own(issue.path));
+  if (row !== undefined) return row.message;
+  // HL-05: a note that does not parse (reviewBy is not a calendar day, an empty why) is named by its field.
+  for (const issue of error.issues) {
+    const note = issue.path.find(key => typeof key === "string" && Object.hasOwn(controlNoteFields, key));
+    if (note !== undefined) return `${String(note)} on a tool entry: ${issue.message}`;
+  }
+  return null;
 }
 
 export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string,

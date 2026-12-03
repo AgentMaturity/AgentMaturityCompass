@@ -75,6 +75,15 @@ describe("HL-05 control notes on a tool entry", () => {
   it("leave the default tools config byte-for-byte as it was", () => {
     expect(YAML.stringify(toolsConfigSchema.parse(defaultToolsConfig()))).toBe(YAML.stringify(defaultToolsConfig()));
   });
+
+  it("tools sign names a mistake in a note with its field, as the person's own", () => {
+    const config = defaultToolsConfig();
+    const withNote = (note: Record<string, unknown>) => toolsConfigSchema.safeParse(
+      { tools: { ...config.tools, allowedTools: config.tools.allowedTools.map((tool, index) => index === 0 ? { ...tool, ...note } : tool) } });
+    expect(toolsSchemaIssue(withNote({ reviewBy: "next spring" }).error)).toMatch(/^reviewBy on a tool entry: /);
+    expect(toolsSchemaIssue(withNote({ why: "" }).error)).toMatch(/^why on a tool entry: /);
+    expect(withNote({ why: "Agents run tests here.", reviewBy: "2027-01-31" }).success).toBe(true);
+  });
 });
 
 describe("HL-06 contentGuard", () => {
