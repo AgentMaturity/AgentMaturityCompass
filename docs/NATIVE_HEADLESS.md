@@ -110,14 +110,29 @@ The ending is this invocation's: a `--session` turn is judged by the ending it r
 The side-effect phase is the whole session's receipts (the same `execution` object the summary prints), so a
 `--session` turn after a turn whose side effect was refused exits 6 even when it made no tool call; the `execution`
 field says which receipt. Under `--goal-rounds` the stop reason decides (`src/cli/agentLoopOutputOptions.ts`
-`GOAL_STOP_EXIT_CODES`; a stop reason this version does not know exits 1). A goal run records no root turn, so its
-side effects are read from the receipts of the root session and of every session its rounds ran in: each round is a
+`GOAL_STOP_EXIT_CODES`; a stop reason this version does not know exits 1). A goal run records no model turn in the
+root session, so its side effects are read from the receipts of the root session and of every session its rounds ran in: each round is a
 delegated child session named by a signed `agent_delegation_started` row, and a round's own delegates are read too.
 `done` exits 0 only when all of those receipts settled `completed` (else 6), an integrity failure in any of them exits
 1 whatever the stop reason, and a delegation row that names no child reads as an integrity failure. The `json` summary
-carries those receipts as `goalReceiptStates`; its `execution` object stays the root session's own phases. `agent-loop
-run` configures no completion check, done claim or human checkpoint for its goal rounds, so today they stop by
-`max-rounds`, `blocked`, `failed`, `refused` or `cancelled`; the table maps every stop the driver defines.
+carries those receipts as `goalReceiptStates`; its `execution` object stays the root session's own phases.
+
+After each goal round the parent runs the run's checks: the `--validate` selection, or else the signed
+`tools.afterEdits.checks` in `.amc/tools.yaml`. With neither, `--goal-rounds` is refused before any session row, unless
+`--no-verify-on-stop` is given; then the run prints that no check decides it, and it stops by `max-rounds`, `blocked`,
+`failed`, `refused` or `cancelled`. The parent runs the checks in a turn it opens in the root session, through the
+run's own tool seam, so the approval gate is asked about them as it is about a model's calls. Their rows have the kind
+`native-goal-check`. When every check passed, the run stops `done`. When a check failed, the next round is given its
+output as untrusted check data. The run stops `check-failed` when the failing output is the same three rounds running
+(runs of three or more digits, ISO timestamps and runs of spaces are ignored when comparing), and `check-unavailable` when a check
+could not run, for example when its approval was denied. A check that exited non-zero in an earlier round leaves a
+`completed` receipt, so a later round whose checks pass exits 0. Under an Action Policy that runs the shell as
+`SIMULATE`, a check has no exit code and the run stops `check-unavailable`.
+
+`--goal-hands-off <path>` (repeatable, with `--goal-rounds` only) names a workspace file the rounds must leave alone. The
+path is a plain relative path: no globs, no `..`, not absolute. Before round 1 the parent records the file's sha256
+(or that it is missing; a symlink is not followed). After each round a difference stops the run `check-failed`, naming
+the path. This detects a change; it does not prevent one.
 
 `2` is `amc agent-loop verify`'s integrity-only exit and is never produced by `run`. The `json` summary and the
 `result` event carry the same `exitCode` and include `runLimit` when an operator limit stopped the run; the process exit code is authoritative (a cleanup failure after the result
