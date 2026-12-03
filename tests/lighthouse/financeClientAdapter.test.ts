@@ -92,8 +92,9 @@ function boundaryClient(plan: { byKey?: PaymentList | Error; byReference?: Payme
 
 type PeerMode = "malformed-json" | "invalid-schema" | "redirect" | "oversized" | "unrecognized-4xx" | "server-5xx";
 interface PeerRequest { method: string; path: string; authorized: boolean }
+const PEER_CLOSE_TIMEOUT_MS = 5_000;
 async function withHttpPeer(mode: PeerMode, body: (peer: { url: string; token: string; requests: PeerRequest[] }) => Promise<void>): Promise<void> {
-  const token = randomBytes(24).toString("base64url"), requests: PeerRequest[] = [], sockets = new Set<Socket>();
+  const token = randomBytes(24).toString("base64url"), requests: PeerRequest[] = [], sockets = new Map<Socket, Promise<void>>();
   const peerErrors: Error[] = [];
   let url = "", failed = false, failure: unknown;
   const recordError = (error: Error): void => {
@@ -118,7 +119,13 @@ async function withHttpPeer(mode: PeerMode, body: (peer: { url: string; token: s
     req.resume(); reply(res);
   });
   server.on("error", recordError);
-  server.on("connection", socket => { sockets.add(socket); socket.on("error", recordError); socket.once("close", () => sockets.delete(socket)); });
+  server.on("connection", socket => {
+    socket.on("error", recordError);
+    sockets.set(socket, new Promise<void>(resolve => socket.once("close", () => {
+      sockets.delete(socket);
+      resolve();
+    })));
+  });
   try {
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error): void => reject(error);
@@ -131,14 +138,26 @@ async function withHttpPeer(mode: PeerMode, body: (peer: { url: string; token: s
     await body({ url, token, requests });
   } catch (error) { failed = true; failure = error; }
   const cleanupErrors: unknown[] = [];
+  // The listener can report closed before individual socket close notifications run.
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Owned HTTP peer closure exceeded its deadline")), PEER_CLOSE_TIMEOUT_MS);
+  });
   try {
-    if (server.listening) {
-      const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      server.closeAllConnections();
-      for (const socket of sockets) socket.destroy();
-      await closed;
-    } else for (const socket of sockets) socket.destroy();
-  } catch (error) { cleanupErrors.push(error); }
+    const close = async () => {
+      if (server.listening) await new Promise<void>((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+      });
+      await Promise.all(sockets.values());
+    };
+    await Promise.race([close(), deadline]);
+  } catch (error) {
+    cleanupErrors.push(error);
+    // Release test resources after recording failure; forced closure cannot satisfy this assertion.
+    for (const socket of sockets.keys()) socket.destroy();
+  } finally {
+    clearTimeout(timer);
+  }
   if (server.listening) cleanupErrors.push(new Error("Owned HTTP peer listener remained open after cleanup"));
   if (sockets.size !== 0) cleanupErrors.push(new Error("Owned HTTP peer connections remained open after cleanup"));
   cleanupErrors.push(...peerErrors);
