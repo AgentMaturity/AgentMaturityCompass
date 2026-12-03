@@ -3,11 +3,11 @@ import type { SessionService } from "../session/sessionService.js";
 import type { AgentToolSeam, ToolCallOutcome } from "./toolSeam.js";
 
 /** HL-11: check layers in run order. A check with no layer counts as `runtime`. */
-export const CHECK_LAYERS = ["static", "runtime", "system"] as const;
-export type CheckLayer = typeof CHECK_LAYERS[number];
-export const layerRank = (check: { readonly layer?: CheckLayer }): number => CHECK_LAYERS.indexOf(check.layer ?? "runtime");
+const CHECK_LAYERS = ["static", "runtime", "system"] as const;
+type CheckLayer = typeof CHECK_LAYERS[number];
+const layerRank = (check: { readonly layer?: CheckLayer }): number => CHECK_LAYERS.indexOf(check.layer ?? "runtime");
 /** HL-11: the reason a check carries when it was not run because a check in a lower layer failed. */
-export const EARLIER_LAYER_FAILED = "earlier-layer-failed";
+const EARLIER_LAYER_FAILED = "earlier-layer-failed";
 export const skippedForLayer = (check: Pick<NativeValidationCheckResult, "status" | "reason">): boolean =>
   check.status === "unavailable" && check.reason === EARLIER_LAYER_FAILED;
 

@@ -16,7 +16,7 @@ import { CHECKABLE_REASONS, computeTurnVerification, recordTurnVerification, typ
 export type VerifyOnStopInit = false | NativeValidationPlan | { readonly parent: VerifyOnStopSetting };
 const VERIFY_ON_STOP_KIND = "native-verify-on-stop";
 /** HL-08: the kind of the check rows a turn's baseline run writes. */
-export const VERIFY_BASELINE_KIND = "native-verify-baseline";
+const VERIFY_BASELINE_KIND = "native-verify-baseline";
 interface WorkspaceChecks { readonly plan: NativeValidationPlan | null; readonly unverified: boolean; readonly baseline?: boolean; readonly watch?: WatchConfig }
 
 /** The signed `tools.afterEdits` in `.amc/tools.yaml`. Never read from repo files or from the model. */

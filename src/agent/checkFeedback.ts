@@ -9,7 +9,7 @@ import type { SessionService } from "../session/sessionService.js";
 import { skippedForLayer, type NativeValidationCheckResult, type NativeValidationPlan } from "./nativeValidation.js";
 
 /** Per failed check, at most this many bytes of output: the end, where test runners print their summary. */
-export const FEEDBACK_OUTPUT_BYTES = 4096;
+const FEEDBACK_OUTPUT_BYTES = 4096;
 
 /** The last `max` bytes, starting on a UTF-8 character boundary (continuation bytes at the cut are dropped). */
 export function outputTail(bytes: Buffer, max = FEEDBACK_OUTPUT_BYTES): string {

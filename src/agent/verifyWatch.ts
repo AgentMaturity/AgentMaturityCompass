@@ -13,7 +13,7 @@ import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 export interface WatchConfig { readonly paths?: readonly string[]; readonly tests?: readonly string[] }
-export const VERIFICATION_CHANGED_KIND = "native-verification-changed";
+const VERIFICATION_CHANGED_KIND = "native-verification-changed";
 /** Matching files per snapshot, bytes per file, and paths listed in a row. */
 const LIMITS = Object.freeze({ files: 5_000, fileBytes: 1024 * 1024, listed: 50 });
 /** Directories never walked. ponytail: a glob into these matches nothing; walk them only if a check list needs it. */
