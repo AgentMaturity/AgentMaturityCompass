@@ -275,6 +275,7 @@ describe("strict, opt-in project trace projections", () => {
     expect(listProjectedSpans(workspace, {...bound, fromMs: 0, untilMs: 123}).spans).toEqual([]);
     expect(() => listProjectedSpans(workspace, {...bound, limit: 1, projectId: "bravo", cursor: page.nextCursor!})).toThrow(/cursor/);
     const selected = resolveProjectedSpan(workspace, {...bound, eventId: owner.eventId})!;
+    expect(() => resolveProjectedSpan(workspace, {...bound, eventId: owner.eventId}, 1)).toThrow("bounded Studio pilot");
     expect(selected.eventHash).toMatch(/^[0-9a-f]{64}$/);
     expect(selected.payloadSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(resolveProjectedSpan(workspace, {...bound, projectId: "bravo", eventId: owner.eventId})).toBeNull();
@@ -428,6 +429,32 @@ describe("strict, opt-in project trace projections", () => {
     expect(collectRetrievalRanks(Array.from({length:35}, (_,i) => attr("retrieval.documents."+i+".document.metadata",{stringValue:sentinel})))).toMatchObject({truncated:true,documents:expect.any(Array)});
     const conflict = collectRetrievalRanks([...retriever.attributes, attr("retrieval.documents.0.document.score",{intValue:"-2"})]);
     expect(conflict.documents[0]).toEqual({rank:1,score:null});
+  });
+
+  test("rejects raw duplicate object members across a structured batch and preserves legacy acceptance", async () => {
+    const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const scope = { agentId, projectId: "ambiguous-wire" };
+    const grant = (mode: true | "structured") => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, mode));
+    const structured = grant("structured");
+    const old = grant(true);
+    const marker = attr("gen_ai.operation.name", { stringValue: "retrieval" });
+    const documents = attr("gen_ai.retrieval.documents", {arrayValue:{values:[
+      {kvlistValue:{values:[attr("score", { doubleValue: 0 })]}}
+    ]}});
+    const wire = (attributes: ReturnType<typeof attr>[]) => JSON.stringify({resourceSpans:[{scopeSpans:[{spans:[
+      span(parent), { ...span(child), attributes }
+    ]}]}]});
+    const submit = (body: string, token: string) => post("/v1/traces", body, {"x-amc-lease": token, "content-type": "application/json"});
+    const score = wire([marker,documents]).replace('"doubleValue":0', '"doubleValue":1,"doubleValue":0');
+    const kind = wire([marker]).replace('"stringValue":"retrieval"', '"stringValue":"chat","stringValue":"retrieval"');
+    for (const raw of [score,kind]) {
+      const response = await submit(raw, structured);
+      expect(response.status).toBe(400);
+      expect(JSON.parse(response.text)).toEqual({code:400,message:"Structured trace JSON must use unique object member names."});
+    }
+    expect(listProjectedSpans(workspace,scope).spans).toHaveLength(0);
+    expect((await submit(kind,old)).status).toBe(200);
+    expect(listProjectedSpans(workspace,scope).spans).toHaveLength(2);
   });
 
   test("qualifies explicit retrieval documents through new signed enrollment, source lookup and table rendering", async () => {

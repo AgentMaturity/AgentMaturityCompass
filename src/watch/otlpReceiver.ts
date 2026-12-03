@@ -32,7 +32,7 @@ import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrieval
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
+import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 
 type OtlpSignal = "traces" | "logs" | "metrics";
 const SIGNALS: Readonly<Record<string, OtlpSignal>> = { "/v1/traces": "traces", "/v1/logs": "logs", "/v1/metrics": "metrics" };
@@ -305,9 +305,15 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     try { raw = await readBody(req, OTLP_LIMITS.bodyBytes, encoding === "gzip"); } catch { return refuse(400, "The OTLP request body is not valid gzip."); }
     if (raw === null) return refuse(413, "The OTLP request is larger than 1 MiB; lower the exporter's batch size.");
     let parsed: unknown;
-    try { parsed = JSON.parse(raw.toString("utf8")); } catch { return refuse(400, "The OTLP request body is not JSON."); }
+    const rawText = raw.toString("utf8");
+    try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
-    const breach = otlpLimitBreach(signal, parsed, enrollment?.retrievalRanks === "structured");
+    const structuredRanks = enrollment?.retrievalRanks === "structured";
+    if (structuredRanks) {
+      try { assertNoDuplicateJsonKeys(rawText); }
+      catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
+    }
+    const breach = otlpLimitBreach(signal, parsed, structuredRanks);
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
     if (enrollment) {
       const {projectId, region} = enrollment;
