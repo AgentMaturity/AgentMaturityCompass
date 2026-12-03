@@ -155,7 +155,7 @@ describe("detection", () => {
 
   it("does not open a FIFO named like a root file", async () => {
     signed(policy());
-    if (spawnSync("mkfifo", [join(workspace, "package.json")]).status !== 0) throw new Error("mkfifo failed");
+    if (spawnSync("/usr/bin/mkfifo", [join(workspace, "package.json")]).status !== 0) throw new Error("mkfifo failed");
     // A writer opens the other end, so a read that opens the FIFO ends instead of waiting forever.
     const writer = spawn("sh", ["-c", "exec sleep 3 > package.json"], { cwd: workspace, stdio: "ignore" });
     try {
