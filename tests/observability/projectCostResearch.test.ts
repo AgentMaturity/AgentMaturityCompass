@@ -63,9 +63,10 @@ function setup() {
     writeFileSync(
       join(directory, "cost_coverage.json"),
       JSON.stringify({
-        schema: "amc.watch.cost-coverage/v1",
+        schema: "amc.watch.cost-coverage/v2",
         agentId: AGENT,
         recordsSha256: sha256Hex(text),
+        evictedFamilies: Buffer.alloc(8192).toString("base64"),
         retainedFromMs: 0,
       })
     );
@@ -172,7 +173,7 @@ it("preserves missing, estimated, unattributed, credit, zero and failed amounts 
     f.record("estimate", t, 2, { costSource: "estimated" }),
     f.record("unknown", t, null),
     f.record("old", t, 7, { costSource: undefined }),
-    f.record("unscoped", t, 777, { projectId: undefined }),
+    f.record("unassigned-secret-attempt", t, 777, { projectId: undefined }),
   ]);
   const report = await f.read();
   expect(report).toMatchObject({
@@ -195,7 +196,7 @@ it("preserves missing, estimated, unattributed, credit, zero and failed amounts 
       unscoped: 1,
     },
   });
-  expect(JSON.stringify(report)).not.toContain("777");
+  expect(JSON.stringify(report)).not.toContain("unassigned-secret-attempt");
   f.save([f.record("free", t - 1, 0), f.record("charge", t, 1)]);
   expect(await f.read()).toMatchObject({ state: "nonpositive_baseline", reportedDeltaUsd: "1", findings: [] });
   f.save([f.record("current", t, 1)]);
@@ -337,4 +338,65 @@ it("makes legacy or interrupted coverage unknown and establishes a conservative 
   const report = await f.read();
   expect(report).toMatchObject({ state: "insufficient_evidence", findings: [] });
   expect("retainedFromMs" in report && report.retainedFromMs! >= t).toBe(true);
+});
+
+it("withholds the duplicated parent when an earlier itemized child is evicted, including parents that arrive after eviction", async () => {
+  const f = setup(),
+    base = f.fromMs,
+    childMs = base - 8000;
+  const seed = (
+    source: string,
+    id: string,
+    ts: number,
+    dollars: number,
+    parent?: string,
+    project = "support"
+  ) => ({
+    ...buildTrace(source, [
+      {
+        traceId: source,
+        spanId: id,
+        name: "call",
+        kind: "llm_call" as const,
+        startTimeMs: ts - 1,
+        endTimeMs: ts,
+        status: "ok" as const,
+        durationMs: 1,
+        costUsd: dollars,
+        model: "chat",
+        ...(parent ? { parentSpanId: parent } : {}),
+      },
+    ]),
+    projectId: project,
+  });
+  const tracker = new CostTracker({ workspace: f.workspace, agentId: AGENT });
+  tracker.recordTrace(seed("family", "child", childMs, 50, "parent"));
+  tracker.recordTrace(seed("late", "child", childMs, 90, "parent"));
+  tracker.recordTrace(seed("family", "parent", base + 1, 50));
+  tracker.recordTrace(seed("independent-base", "a", base - 1, 1));
+  tracker.recordTrace(seed("independent-current", "b", base + 2, 1));
+  tracker.recordTrace(seed("other-base", "c", base - 1, 1, undefined, "other"));
+  tracker.recordTrace(seed("other-current", "d", base + 2, 3, undefined, "other"));
+  tracker.flush();
+  expect(await f.read()).toMatchObject({ state: "within_threshold", reportedDeltaUsd: "0" });
+  const pruning = new CostTracker({
+    workspace: f.workspace,
+    agentId: AGENT,
+    retentionDays: (Date.now() - base + 6000) / 86400000,
+  });
+  pruning.recordTrace(seed("new", "s", base + 5001, 1));
+  pruning.flush();
+  const reopened = new CostTracker({ workspace: f.workspace, agentId: AGENT });
+  reopened.recordTrace(seed("late", "parent", base + 3, 90));
+  reopened.flush();
+  expect(await f.read()).toMatchObject({
+    state: "insufficient_evidence",
+    retainedFromMs: childMs + 1,
+    current: { retained: true, incompleteFamilyRows: 2, reportedNetUsd: "141" },
+    reportedDeltaUsd: null,
+    findings: [],
+  });
+  expect(
+    await researchProjectCosts(f.workspace, { ...f.options, projectId: "other" }, f.tokenFile)
+  ).toMatchObject({ state: "increase", reportedDeltaUsd: "2" });
 });

@@ -38,7 +38,13 @@ function dollars(value: bigint): string {
   return (value < 0n ? "-" : "") + digits.slice(0, -decimalPlaces) + (fraction ? "." + fraction : "");
 }
 
-function windowSummary(rows: CostRecord[], unresolved: number, unscoped: number, retained: boolean) {
+function windowSummary(
+  rows: CostRecord[],
+  unresolved: number,
+  unscoped: number,
+  retained: boolean,
+  incompleteFamilyRows: number
+) {
   let reported = 0n,
     estimated = 0n,
     unclassified = 0n,
@@ -81,6 +87,7 @@ function windowSummary(rows: CostRecord[], unresolved: number, unscoped: number,
   const calls = rows.filter((r) => !r.aggregateParent).length;
   const comparable =
     retained &&
+    !incompleteFamilyRows &&
     calls > 0 &&
     reportedRows > 0 &&
     !estimatedRows &&
@@ -96,6 +103,7 @@ function windowSummary(rows: CostRecord[], unresolved: number, unscoped: number,
     comparable,
     report: {
       retained,
+      incompleteFamilyRows,
       calls,
       failedCalls: rows.filter((r) => !r.aggregateParent && r.status === "error").length,
       reportedRows,
@@ -162,7 +170,8 @@ export async function researchProjectCosts(
       rows.filter((r) => r.ts >= from && r.ts < until),
       data.unresolved.filter((r) => r.ts >= from && r.ts < until).length,
       data.unscopedTimes.filter((ts) => ts >= from && ts < until).length,
-      data.retainedFromMs !== null && data.retainedFromMs <= from
+      data.retainedFromMs !== null && data.retainedFromMs <= from,
+      data.incompleteFamilyTimes.filter((ts) => ts >= from && ts < until).length
     );
   const previous = split(data.accepted, baselineStartMs, q.fromMs),
     current = split(data.accepted, q.fromMs, q.untilMs);

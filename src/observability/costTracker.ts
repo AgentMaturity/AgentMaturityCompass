@@ -267,13 +267,29 @@ function parseStoredCosts(text: string, agentId: string): CostRecord[] {
   return rows as CostRecord[];
 }
 
-type CostCoverage = { schema: "amc.watch.cost-coverage/v1"; agentId: string; recordsSha256: string; retainedFromMs: number };
+// The filter only withholds comparisons. Collisions can suppress an otherwise
+// comparable family; they cannot admit a family whose missing row was recorded.
+const familyFilterBytes = 8192;
+type CostCoverage = {
+  schema: "amc.watch.cost-coverage/v2";
+  agentId: string;
+  recordsSha256: string;
+  retainedFromMs: number;
+  evictedFamilies: string | null;
+};
+function familyBits(row: CostRecord) {
+  const key = row.sourceTraceKey ?? billingTraceKey(row.agentId, row);
+  const hash = Buffer.from(sha256Hex(key), "hex");
+  return [0, 2, 4, 6].map(offset => hash.readUInt16BE(offset));
+}
 function readCostCoverage(workspace: string, agentId: string): CostCoverage | null {
-  const raw = readContainedOrNull(workspace, `.amc/agents/${agentId}/costs/cost_coverage.json`, 2048);
+  const raw = readContainedOrNull(workspace, `.amc/agents/${agentId}/costs/cost_coverage.json`, 16 * 1024);
   if (!raw) return null;
   try {
     const v = JSON.parse(raw.toString("utf8"));
-    return v?.schema === "amc.watch.cost-coverage/v1" && v.agentId === agentId &&
+    const bits = typeof v?.evictedFamilies === "string" ? Buffer.from(v.evictedFamilies, "base64") : null;
+    const validFilter = v?.evictedFamilies === null || (bits?.length === familyFilterBytes && bits.toString("base64") === v.evictedFamilies);
+    return v?.schema === "amc.watch.cost-coverage/v2" && v.agentId === agentId && validFilter &&
       typeof v.recordsSha256 === "string" && /^[a-f0-9]{64}$/.test(v.recordsSha256) &&
       Number.isSafeInteger(v.retainedFromMs) && v.retainedFromMs >= 0 ? v as CostCoverage : null;
   } catch { return null; }
@@ -287,6 +303,7 @@ export function readProjectCostWindow(workspace: string, scope: { agentId: strin
   const raw = readContainedOrNull(workspace, `.amc/agents/${agent}/costs/cost_records.json`, 32 * 1024 * 1024);
   const coverage = readCostCoverage(workspace, agent);
   const retainedFromMs = raw && coverage && coverage.recordsSha256 === sha256Hex(raw) ? coverage.retainedFromMs : null;
+  const familyFilter = retainedFromMs !== null && coverage?.evictedFamilies ? Buffer.from(coverage.evictedFamilies, "base64") : null;
   const rows = raw ? parseStoredCosts(raw.toString("utf8"), agent) : [];
   if (rows.length > 50_000) return null;
   const inWindow = (r: CostRecord) => r.ts >= start && r.ts < end;
@@ -297,8 +314,11 @@ export function readProjectCostWindow(workspace: string, scope: { agentId: strin
   if (scoped.length + unscopedTimes.length > limit) return null;
   const ids = new Set(scoped.map(r => r.id));
   if (ids.size !== scoped.length) throw new Error("Duplicate record identifiers in project charge history.");
+  const incompleteFamilyTimes = scoped.filter(row => inWindow(row) && (!familyFilter ||
+    familyBits(row).every(bit => (familyFilter[bit >>> 3]! & (1 << (bit & 7))) !== 0))).map(row => row.ts);
   const { accepted, unresolved } = reconcileHistorical(scoped);
   return {
+    incompleteFamilyTimes,
     retainedFromMs, examined: scoped.length + unscopedTimes.length, accepted: accepted.filter(inWindow), unresolved: unresolved.filter(inWindow), unscopedTimes,
   };
 }
@@ -594,20 +614,27 @@ export class CostTracker {
         const combined = prior.records;
         const now = Date.now();
         const previousCoverage = readCostCoverage(this.config.workspace, this.config.agentId);
-        // An unmarked or mismatched older store can establish coverage prospectively.
-        let retainedFromMs = !prior.digest && !previousCoverage ? 0 :
-          prior.digest && previousCoverage?.recordsSha256 === prior.digest ? previousCoverage.retainedFromMs :
-          Math.max(now, previousCoverage?.retainedFromMs ?? 0);
+        const fresh = !prior.digest && !previousCoverage;
+        const matched = previousCoverage !== null && previousCoverage.recordsSha256 === prior.digest;
+        // Unknown old family membership cannot be reconstructed from a truncated store.
+        const familyFilter = fresh ? Buffer.alloc(familyFilterBytes) :
+          matched && previousCoverage.evictedFamilies ? Buffer.from(previousCoverage.evictedFamilies, "base64") : null;
+        let retainedFromMs = fresh ? 0 : matched ? previousCoverage.retainedFromMs : Math.max(now, previousCoverage?.retainedFromMs ?? 0);
         for (const [id, row] of this.pending) combined.set(id, mergeCharge(combined.get(id), row));
         const cutoff = now - this.config.retentionDays * 86400_000;
         const retained = [...combined.values()].filter((r) => r.ts >= cutoff).slice(-this.maxRecords);
         const retainedIds = new Set(retained.map(row => row.id));
         for (const row of combined.values()) {
-          if (!retainedIds.has(row.id)) retainedFromMs = Math.max(retainedFromMs, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(row.ts) + 1));
+          if (retainedIds.has(row.id)) continue;
+          retainedFromMs = Math.max(retainedFromMs, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(row.ts) + 1));
+          if (familyFilter) for (const bit of familyBits(row)) {
+            const index = bit >>> 3;
+            familyFilter[index] = familyFilter[index]! | (1 << (bit & 7));
+          }
         }
         const text = JSON.stringify(retained, null, 2);
-        const coverage: CostCoverage = { schema: "amc.watch.cost-coverage/v1", agentId: this.config.agentId,
-          recordsSha256: sha256Hex(text), retainedFromMs };
+        const coverage: CostCoverage = { schema: "amc.watch.cost-coverage/v2", agentId: this.config.agentId,
+          recordsSha256: sha256Hex(text), retainedFromMs, evictedFamilies: familyFilter?.toString("base64") ?? null };
         // A reader can accept the coverage only alongside the exact corresponding record bytes.
         writeFileAtomic(join(dir, "cost_coverage.json"), JSON.stringify(coverage), 0o600);
         writeFileAtomic(join(dir, "cost_records.json"), text, 0o600);
