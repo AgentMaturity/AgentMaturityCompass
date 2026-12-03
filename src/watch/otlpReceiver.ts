@@ -25,7 +25,7 @@ import { consumeObservedHookRateLimit } from "../bridge/hookIngress.js";
 import { OBSERVATION_LIMITS } from "../bridge/hookIntake.js";
 import { HookControlError } from "../bridge/hookProviders.js";
 import { recordLeasedObservation } from "../bridge/leasedObservation.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedger, type AppendEvidenceInput } from "../ledger/ledger.js";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
@@ -180,56 +180,54 @@ function otlpRows(signal: OtlpSignal, request: unknown): OtlpRow[] {
   });
 }
 
-/** Write the rows as SELF_REPORTED evidence in one sealed ledger session; a row already recorded (an exporter retry) is skipped. */
-function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
-  const ledger = openLedger(input.workspace, process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {});
+type ReceiverRecord = Pick<AppendEvidenceInput, "ts" | "meta"> & { id: string; payload: string };
+
+function writeSealedExport(workspace: string, records: ReceiverRecord[], strictProjection: boolean): number {
+  const ledger = openLedger(workspace, process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {});
   try {
-    const sessionId = `otlp-receiver-${randomUUID()}`;
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
-    const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ? LIMIT 1");
-    let recorded = 0;
-    for (const item of input.rows) {
-      const id = `otlp_${sha256Hex(canonicalize([input.agentId, item.body])).slice(0, 44)}`;
-      if (exists.get(id)) continue;
-      ledger.appendEvidence({ id, ts: input.now, sessionId, runtime: "unknown", eventType: "metric", payload: JSON.stringify(item.body), payloadExt: "json", inline: true,
-        meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
-          leaseId: input.leaseId, ...(input.claimKind ? { claimKind: input.claimKind } : {}), signal: item.signal, name: item.name, reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId,
-          toolUseId: item.toolUseId, rawPayloadStored: false } });
-      recorded += 1;
-    }
-    ledger.sealSession(sessionId);
-    return { recorded, duplicates: input.rows.length - recorded };
-  } finally {
-    ledger.close();
-  }
+    let publish = () => {};
+    const recorded = ledger.db.transaction(() => {
+      const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ?");
+      const byId = new Map(records.map(record => [record.id, record]));
+      const fresh = [...byId.values()].filter(record => !exists.get(record.id));
+      if (!fresh.length) return 0;
+      if (strictProjection) provisionProjectionCursorKey(workspace);
+      const sessionId = `otlp-receiver-${randomUUID()}`;
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
+      ledger.appendEvidenceBatch(fresh.map(record => ({
+        ...record, sessionId, runtime: "unknown", eventType: "metric", inline: true, payloadExt: "json",
+      })), { autoLink: !strictProjection, deferSpanExport: effect => { publish = effect; } });
+      ledger.sealSession(sessionId);
+      return fresh.length;
+    }).immediate();
+    publish();
+    return recorded;
+  } finally { ledger.close(); }
+}
+
+/** A retry uses the original receiver IDs. Keep the batch and its seal together under capacity pressure. */
+function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
+  const recorded = writeSealedExport(input.workspace, input.rows.map(item => ({
+    id: `otlp_${sha256Hex(canonicalize([input.agentId, item.body])).slice(0, 44)}`, ts: input.now, payload: JSON.stringify(item.body),
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
+      leaseId: input.leaseId, ...(input.claimKind ? { claimKind: input.claimKind } : {}), signal: item.signal, name: item.name,
+      reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId, toolUseId: item.toolUseId, rawPayloadStored: false },
+  })), false);
+  return { recorded, duplicates: input.rows.length - recorded };
 }
 
 /** Strict enrollment uses a sealed, scoped source row as its own rebuildable projection. */
 function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[], routingRegion?: string): number {
   assertStorageAdmission(workspace);
-  // Review references require a signer. Never move an unsigned demo to the signed store.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed projection storage unavailable.");
-  const ledger = openLedger(workspace);
-  try {
-    return ledger.db.transaction(() => {
-      const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ?");
-      const fresh = [...new Map(spans.map(span => [projectionEventId(span), span])).entries()].filter(([id]) => !exists.get(id));
-      if (!fresh.length) return 0;
-      provisionProjectionCursorKey(workspace);
-      const sessionId = `otlp-receiver-${randomUUID()}`;
-      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
-      ledger.appendEvidenceBatch(fresh.map(([id, body]) => ({
-        id, sessionId, runtime: "unknown", eventType: "metric", payload: canonicalize(body), inline: true, payloadExt: "json",
-        meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
-          rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
-          projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
-          ...(body.retrieval ? {retrievalRankPolicy: body.retrieval.policySha256} : {}),
-          ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
-      })), { autoLink: false });
-      ledger.sealSession(sessionId);
-      return fresh.length;
-    }).immediate();
-  } finally { ledger.close(); }
+  return writeSealedExport(workspace, spans.map(body => ({
+    id: projectionEventId(body), payload: canonicalize(body),
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
+      rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
+      projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
+      ...(body.retrieval ? { retrievalRankPolicy: body.retrieval.policySha256 } : {}),
+      ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
+  })), true);
 }
 
 function answer(res: ServerResponse, status: number, body: Json): true {

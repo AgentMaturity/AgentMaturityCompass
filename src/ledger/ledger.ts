@@ -616,6 +616,8 @@ export class Ledger {
     inputs: AppendEvidenceInput[],
     options: {
       autoLink?: boolean;
+      /** A caller owning an outer transaction publishes its spans only after that transaction commits. */
+      deferSpanExport?: (publish: () => void) => void;
     } = {}
   ): AppendEvidenceResult[] {
     this.assertTrustedWriter();
@@ -662,8 +664,12 @@ export class Ledger {
     });
     for (const row of spanRows) {
       if (!this.unsignedSignatures) this.sealOrigins.appended(row, this.db);
-      queueEvidenceEventSpan(row, this.workspace);
     }
+    const publishSpans = () => {
+      for (const row of spanRows) queueEvidenceEventSpan(row, this.workspace);
+    };
+    if (options.deferSpanExport) options.deferSpanExport(publishSpans);
+    else publishSpans();
     if (autoLink) {
       for (const row of autoLinkRows) {
         this.autoLinkEvidenceToOpenIncidents(row);

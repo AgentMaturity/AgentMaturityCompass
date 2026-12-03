@@ -1,3 +1,9 @@
+import { projectedSpanAvailability, resolveProjectedSpan, type ProjectionSource } from "../src/watch/traceProjection.js";
+import { initLegalHoldRegistry, issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
+import { registerTenant } from "../src/compliance/dataResidency.js";
+import { runRetentionAsync } from "../src/ops/retention/retentionEngine.js";
+import { listRetentionSegments } from "../src/ops/retention/retentionArchive.js";
+import { initOpsPolicy } from "../src/ops/policy.js";
 import { registerRemoteCaseEndpoint, previewRemoteCase, remoteCaseStatus, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
 import { reserveRemoteCase } from "../src/eval/remoteCaseAdmission.js";
 import { signedControlCheckpointPath, signedControlPendingPath } from "../src/lifecycle/signedControlJournalRecords.js";
@@ -36,10 +42,11 @@ import { ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.
 
 afterEach(cleanupGovernanceFixtures);
 test("a signed local review freezes, survives a dataset edit and judges only the held-out native answer", async () => {
-  const { workspace } = governanceFixture();
+  const { workspace, ledger } = governanceFixture();
   pinWorkspaceMonitor(workspace);
   writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   const agent = "default", project = "support", name = "support";
+  const sources: ProjectionSource[] = [];
   const author = loginAs(workspace, "curator", ["OPERATOR"]);
   const scopeOwner = loginAs(workspace, "trace-scope-owner", ["OWNER"]);
   await changeProjectTraceGrant(workspace, {action:"issue", projectId:project, agentId:agent, subjectUserId:author.userId,
@@ -58,9 +65,10 @@ test("a signed local review freezes, survives a dataset edit and judges only the
     vi.stubEnv("AMC_STUDIO_PORT", String((server.address() as { port: number }).port));
     for (let i = 0; i < 6; i++) {
       const probe = await runFirstTraceProbe({ workspace, project, agent }, {});
+      sources.push({ projectId: project, agentId: agent, eventId: probe.receipt.receiptId, leaseId: probe.receipt.leaseId });
       const { id, rubricSha256 } = await createTraceCase(workspace, author.tokenFile, { dataset: name, expectedHead: revision,
         prompt: "What is the policy window for service " + i + "?", reviewers: [left.userId, right.userId],
-        source: { projectId: project, agentId: agent, eventId: probe.receipt.receiptId, leaseId: probe.receipt.leaseId } });
+        source: sources[i]! });
       for (const [n, human] of [left, right].entries()) {
         await changeTraceCase(workspace, human.tokenFile, id, n, rubricSha256, { action: "label", label: { kind: "reference", value: reference } });
       }
@@ -193,6 +201,52 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   expect(verifyDecisionPacket(refused, trustedKey).decision).toBe("keep-baseline");
   editDataset(workspace, name, "existing", "remove", ds => { ds.cases = []; });
   writeFileSync(candidate, "A changed live configuration."); writeFileSync(policyPath, "{}");
+  // The decision above came from these six signed sources; age the same workspace through real retention.
+  const heldSource = sources[0]!, released = sources[1]!;
+  const original = resolveProjectedSpan(workspace, heldSource)!;
+  expect(projectedSpanAvailability(workspace, heldSource)).toMatchObject({ state: "available", eventHash: original.eventHash });
+  registerTenant({ tenantId: "retention-tenant", workspaceId: "review-fixture", region: "eu-west-1" }, workspace);
+  initLegalHoldRegistry(workspace);
+  const hold = issueScopedLegalHold({ workspace, scope: { tenantId: "retention-tenant", workspaceIds: ["review-fixture"],
+    sessionIds: [original.sessionId], dataKinds: ["evidence-payloads"] }, issuedBy: "fixture-owner", reason: "Preserve one reviewed observation" });
+  initOpsPolicy(workspace);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 21 * 86400000);
+  try {
+    const archived = await runRetentionAsync({ workspace, dryRun: false });
+    expect(archived.prunedEventCount).toBeGreaterThan(0);
+    const archiveRecord = projectedSpanAvailability(workspace, heldSource);
+    expect(archiveRecord).toMatchObject({ state: "archived", eventHash: original.eventHash, payloadSha256: original.payloadSha256,
+      archiveManifestSha256: archived.manifestSha256 });
+    expect(resolveProjectedSpan(workspace, heldSource)).toBeNull();
+    expect(projectedSpanAvailability(workspace, released)).toMatchObject({ state: "live-payload-pruned" });
+    for (const wrong of [{ ...heldSource, projectId: "other" }, { ...heldSource, leaseId: released.leaseId }]) {
+      expect(projectedSpanAvailability(workspace, wrong)).toBeNull();
+    }
+    expect(releaseScopedLegalHold(workspace, hold.holdId)).toBe(true);
+    await runRetentionAsync({ workspace, dryRun: false });
+    expect(projectedSpanAvailability(workspace, heldSource)).toEqual({ ...archiveRecord, state: "live-payload-pruned" });
+    expect(verifyDecisionPacket(passed, trustedKey).decision).toBe("promote-candidate");
+    expect(verifyDecisionPacket(refused, trustedKey).decision).toBe("keep-baseline");
+    const cliAvailability = spawnSync(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx/esm"),
+      fileURLToPath(new URL("../src/amc.ts", import.meta.url)), "trace", "span", "--availability", "--agent", agent,
+      "--project", project, "--lease", heldSource.leaseId, "--event", heldSource.eventId],
+    { cwd: workspace, encoding: "utf8", timeout: 30000 });
+    expect(cliAvailability.status, cliAvailability.stderr).toBe(0);
+    expect(JSON.parse(cliAvailability.stdout)).toEqual({ ...archiveRecord, state: "live-payload-pruned" });
+    const sig = listRetentionSegments(workspace).find(item => item.manifest.segmentId === archived.segmentId)!.sigPath;
+    const signature = readFileSync(sig);
+    try {
+      writeFileSync(sig, "{}");
+      expect(projectedSpanAvailability(workspace, heldSource)).toBeNull();
+    } finally { writeFileSync(sig, signature); }
+    // Model a damaged restore with an invalid later chain row in the disposable fixture.
+    const last = ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as Record<string, unknown>;
+    const columns = Object.keys(last);
+    ledger.db.prepare(`INSERT INTO evidence_events (${columns.join(",")}) VALUES (${columns.map(k => "@" + k).join(",")})`)
+      .run({ ...last, id: "damaged-restore-fixture", prev_event_hash: last.event_hash, writer_sig: "invalid-fixture" });
+    expect(projectedSpanAvailability(workspace, heldSource)).toBeNull();
+    expect(verifyDecisionPacket(passed, trustedKey).verified).toBe(true);
+  } finally { clock.mockRestore(); }
   const isolated = mkdtempSync(join(tmpdir(), "amc-offline-review-"));
   try {
     const key = join(isolated, "admitted.pem");

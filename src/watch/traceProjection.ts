@@ -171,9 +171,9 @@ function admittedScan(ledger: Ledger): boolean {
   return ok;
 }
 
-export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row: Row, select?: (body: Readonly<ProjectionBody>) => boolean): ProjectedSpan | null {
-  if (!row.payload_inline || row.payload_pruned || row.archived || row.writer_sig === "unsigned") return null;
-  const plain = inlinePlaintextOrNull(ledger.workspace, row.id, row.payload_inline, true);
+function verifiedProjectionFields(ledger: Ledger, scope: ProjectionScope, row: Row, stored: string | null): ProjectionBody | null {
+  if (!stored || row.writer_sig === "unsigned") return null;
+  const plain = inlinePlaintextOrNull(ledger.workspace, row.id, stored, true);
   if (!plain || sha256Hex(plain) !== row.payload_sha256) return null;
   let decoded: unknown;
   try { decoded = JSON.parse(plain); } catch { return null; }
@@ -187,6 +187,13 @@ export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row
       || meta.projectionPolicySha256 !== body.policySha256 || meta.leaseId !== body.leaseId || meta.agentId !== body.agentId
       || meta.workspaceId !== body.workspaceId || meta.projectId !== body.projectId || meta.auditType !== "OTLP_RECEIVED"
       || meta.receiver !== "otlp-http-json" || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;
+  return body;
+}
+
+export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row: Row, select?: (body: Readonly<ProjectionBody>) => boolean): ProjectedSpan | null {
+  if (row.payload_pruned || row.archived) return null;
+  const body = verifiedProjectionFields(ledger, scope, row, row.payload_inline);
+  if (!body) return null;
   if (select && !select(body)) return null;
   if (!admittedScan(ledger)) return null;
   const keys = legacyLedgerRowKeys(ledger.workspace);
@@ -213,6 +220,35 @@ export function resolveProjectedSpan(workspace: string, source: ProjectionSource
       const verified = verifyEvidenceEventIntegrity({ledger, eventId: row!.id, requireSealedSession: true});
       return verified.ok && !verified.payloadsNotEvaluated?.length ? span : null;
     })();
+  } finally { ledger.close(); }
+}
+
+/** Inspect the exact local receipt, including its signed archive, without exporting span fields. */
+export function projectedSpanAvailability(workspace: string, source: ProjectionSource) {
+  const scope = scopeSchema.parse(source);
+  if (!source.leaseId || !source.eventId.startsWith(projectPrefix(workspaceIdFromDirectory(workspace), scope))) return null;
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    return withProjectionRead(ledger, () => {
+      const row = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id = ?").get(source.eventId) as Row | undefined;
+      if (!row) return null;
+      const retained = row.archived === 1;
+      const body = retained
+        ? verifiedProjectionFields(ledger, scope, row, row.canonical_payload_inline)
+        : readProjectedSpanRow(ledger, scope, row);
+      if (!body || body.leaseId !== source.leaseId) return null;
+      if (retained && (!admittedScan(ledger) || !row.archive_manifest_sha256 || !row.archive_segment_id
+          || (row.payload_pruned === 1) !== (row.payload_inline === null))) return null;
+      if (ledger.getSessionById(row.session_id)?.binary_path !== "amc-otlp-receiver") return null;
+      const verified = verifyEvidenceEventIntegrity({ ledger, eventId: row.id, requireSealedSession: true });
+      if (!verified.ok || verified.payloadsNotEvaluated?.length) return null;
+      return {
+        schema: "amc.trace-source-availability/v1",
+        state: retained ? (row.payload_pruned ? "live-payload-pruned" : "archived") : "available",
+        eventId: row.id, eventHash: row.event_hash, payloadSha256: row.payload_sha256,
+        archiveManifestSha256: retained ? row.archive_manifest_sha256 : null,
+      };
+    });
   } finally { ledger.close(); }
 }
 

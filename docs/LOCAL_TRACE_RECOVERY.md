@@ -29,3 +29,17 @@ AMC_REPORT_LOCAL_QUALIFICATION=1 AMC_NO_AUTO_REBUILD=1 \
   --silent=false --disableConsoleIntercept --reporter=verbose \
   tests/qualification/otlpLocalRecovery.test.ts
 ```
+
+## Capacity failure, legal holds and source expiry
+
+The local receiver now commits the evidence rows and their session seal in one SQLite transaction. A client that receives a retryable error can resend the original batch. A duplicate already present keeps its original ID. The exporter sees the newly recorded spans after commit. To reproduce the capacity check on a disposable database, run `tests/otlpReceiver.test.ts`. It uses SQLite’s actual page limit, receives HTTP 503, raises the limit and sends the same 24 records twice. A separate case forces a late seal failure and checks that the exporter received zero rows from the rejected request.
+
+A local operator with an exact receipt can check it even after the ordinary span view expires:
+
+```sh
+amc trace span --availability --project "$PROJECT" --agent "$AGENT" --lease "$LEASE" --event "$RECEIPT"
+```
+
+The result includes the event and payload digests. `available` means the live projection can be read. `archived` means the signed archive has been verified and the live payload column still exists. `live-payload-pruned` means that column has been removed and AMC verified the retained proof. The latter two responses contain the archive manifest digest. They expose no original span fields. A wrong project or lease, an invalid archive proof or a damaged ledger makes the exact source unavailable. The signed archive and its verifier material have their own retention lifecycle.
+
+The reviewed-decision test advances a synthetic workspace clock 21 days, issues a legal hold on one source session and runs the real retention writer. The held source is archived while a different session in the same workspace is pruned. Releasing the hold permits the next run to prune the held source. The same portable pass and keep-baseline packets still verify offline. This exercise covers a mapped tenant and a session-scoped hold on local SQLite. A production recovery target needs a deployment topology, retention schedule and authorized failure budget.

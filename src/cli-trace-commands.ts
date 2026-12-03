@@ -58,9 +58,11 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     });
   trace.command("span").description("Resolve an exact sealed project span from this workspace")
     .requiredOption("--agent <id>").requiredOption("--project <id>").requiredOption("--lease <id>").requiredOption("--event <id>")
+    .option("--availability", "Verify whether the exact source is live, archived or pruned from the live store")
     .action(async opts => {
-      const { resolveProjectedSpan } = await import("./watch/traceProjection.js");
-      const result = resolveProjectedSpan(process.cwd(), { agentId: opts.agent, projectId: opts.project, leaseId: opts.lease, eventId: opts.event });
+      const { projectedSpanAvailability, resolveProjectedSpan } = await import("./watch/traceProjection.js");
+      const source = { agentId: opts.agent, projectId: opts.project, leaseId: opts.lease, eventId: opts.event };
+      const result = opts.availability ? projectedSpanAvailability(process.cwd(), source) : resolveProjectedSpan(process.cwd(), source);
       if (!result) throw new Error("Projection unavailable.");
       console.log(JSON.stringify(result, null, 2));
     });

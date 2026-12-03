@@ -10,6 +10,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { claudeSessionSha256 } from "../src/adapters/hookProviders/claudeCode.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
+import * as otelExporter from "../src/observability/otelExporter.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
@@ -133,6 +134,65 @@ describe("OTLP receiver", () => {
     expect(log.find((row) => row.attributes.model !== undefined)?.attributes).toMatchObject({ model: { length: leak.length }, tool_name: "Bash" });
     expect(log.find((row) => row.signal === "traces")?.name).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(log.find((row) => row.signal === "metrics")).toMatchObject({ name: "gen_ai.client.token.usage", unit: "{token}" });
+  });
+
+  test("a full SQLite ledger rejects the whole export and replay commits one sealed batch", async () => {
+    const token = lease("hook:observe", "/hooks/otlp");
+    const headers = { "x-amc-lease": token, "content-type": "application/json" };
+    const body = JSON.stringify(claudeLogs(24, [attr("model", { stringValue: "capacity-fixture" })]));
+    const inspect = () => {
+      const ledger = openLedger(workspace, { readonly: true });
+      try {
+        return ledger.db.prepare(`SELECT COUNT(*) AS records,
+          COUNT(DISTINCT e.session_id) AS sessions,
+          COUNT(CASE WHEN s.session_seal_sig IS NOT NULL THEN 1 END) AS sealed
+          FROM evidence_events e JOIN sessions s ON e.session_id = s.session_id
+          WHERE json_extract(e.payload_inline, '$.attributes.model') = 'capacity-fixture'`).get();
+      } finally { ledger.close(); }
+    };
+    const configure = (maxPages?: number) => {
+      const ledger = openLedger(workspace);
+      try {
+        const old = Number(ledger.db.pragma("max_page_count", { simple: true }));
+        const pages = maxPages ?? Number(ledger.db.pragma("page_count", { simple: true })) + 3;
+        expect(ledger.db.pragma(`max_page_count = ${pages}`, { simple: true })).toBe(pages);
+        return old;
+      } finally { ledger.close(); }
+    };
+    const previous = configure();
+    try {
+      const unavailable = await post("/v1/logs", body, headers);
+      expect(unavailable.status).toBe(503);
+      expect(unavailable.text).not.toContain(SECRET_PROMPT);
+      expect(inspect()).toEqual({ records: 0, sessions: 0, sealed: 0 });
+    } finally { configure(previous); }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await post("/v1/logs", body, headers)).status).toBe(200);
+      expect(inspect()).toEqual({ records: 24, sessions: 1, sealed: 24 });
+    }
+  });
+
+  test("publishes exporter spans only after the receipt and session seal commit", async () => {
+    const headers = { "x-amc-lease": lease("hook:observe", "/hooks/otlp"), "content-type": "application/json" };
+    const body = JSON.stringify(claudeLogs(2, [attr("model", { stringValue: "seal-fixture" })]));
+    const exportSpan = vi.spyOn(otelExporter, "queueEvidenceEventSpan");
+    const written = () => exportSpan.mock.calls.filter(([row]) => row.id.startsWith("otlp_")).length;
+    const ledger = openLedger(workspace);
+    try {
+      ledger.db.exec(`CREATE TRIGGER fixture_block_otlp_seal BEFORE UPDATE OF session_seal_sig ON sessions
+        WHEN NEW.binary_path = 'amc-otlp-receiver' BEGIN SELECT RAISE(ABORT, 'fixture seal failure'); END`);
+      expect((await post("/v1/logs", body, headers)).status).toBe(503);
+      expect(written()).toBe(0);
+      ledger.db.exec("DROP TRIGGER fixture_block_otlp_seal");
+      expect((await post("/v1/logs", body, headers)).status).toBe(200);
+      expect(written()).toBe(2);
+      expect((await post("/v1/logs", body, headers)).status).toBe(200);
+      expect(written()).toBe(2);
+    } finally {
+      exportSpan.mockRestore();
+      ledger.db.exec("DROP TRIGGER IF EXISTS fixture_block_otlp_seal");
+      ledger.close();
+    }
   });
 
   test("a lease over its requests per minute is answered 429 with Retry-After", async () => {
