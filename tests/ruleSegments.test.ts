@@ -42,7 +42,8 @@ describe("what the reader reads (round 2c)", () => {
   it("a host only from a URL after fetch, call, connect, request, download or contact (a URL after access fits a path too); not after send, upload or post", () => {
     expect(read("Never connect to `https://evil.example.com`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
     expect(read("Never fetch `https://evil.example.com/x`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
-    for (const line of ["Never send anything to `https://evil.example.com`.", "Never fetch `evil.example.com`.", "Never download `model.bin`.",
+    // Round 2d: "Never send to" keeps "send" directly before the span, so this line still pins that send is no host verb.
+    for (const line of ["Never send anything to `https://evil.example.com`.", "Never send to `https://evil.example.com`.", "Never fetch `evil.example.com`.", "Never download `model.bin`.",
       "Never upload `https://evil.example.com/`.", "Never post `https://wiki.internal/page` to Slack."]) expect(shapeOf(line), line).toBe("none");
     // "access" also reads a path, and a URL also fits a path (it has a slash): two readings, so none.
     expect(shapeOf("Never access `https://evil.example.com`.")).toBe("none");
