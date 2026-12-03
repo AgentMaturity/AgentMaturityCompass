@@ -20674,7 +20674,7 @@ paths:
           schema:
             type: string
             pattern: ^[a-f0-9]{64}$
-          description: Exact immutable metric revision.
+          description: Digest of the saved metric revision to sample.
         - name: end
           in: query
           required: true

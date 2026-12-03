@@ -269,7 +269,7 @@ AMC provides 1,479 public CLI command paths in the live command inventory.
 | 250 | `amc canon verify` | Verify canonical compass content signature |
 | 251 | `amc casebook` | Signed casebook operations |
 | 252 | `amc casebook add` | Add signed case from existing workorder |
-| 253 | `amc casebook freeze-reviewed` | Freeze locally verified human references into a signed immutable casebook |
+| 253 | `amc casebook freeze-reviewed` | Freeze locally verified human references from a pinned dataset revision into a signed casebook |
 | 254 | `amc casebook init` | Create a signed casebook |
 | 255 | `amc casebook list` | List casebooks |
 | 256 | `amc casebook verify` | Verify signed casebook and case files |
@@ -376,7 +376,7 @@ AMC provides 1,479 public CLI command paths in the live command inventory.
 | 357 | `amc dataset history` | List published revisions in newest-first order |
 | 358 | `amc dataset import` | - |
 | 359 | `amc dataset list` | List all evaluation datasets |
-| 360 | `amc dataset pin` | Print an immutable reference for a run or handoff |
+| 360 | `amc dataset pin` | Print the dataset ID, selected revision and content digest for a run or handoff |
 | 361 | `amc dataset remote` | Run one explicitly confirmed reviewed case on a registered endpoint |
 | 362 | `amc dataset remote preview` | - |
 | 363 | `amc dataset remote register` | - |
@@ -1085,7 +1085,7 @@ AMC provides 1,479 public CLI command paths in the live command inventory.
 | 1066 | `amc prompt pack build` | Build and sign .amcprompt for an agent |
 | 1067 | `amc prompt pack diff` | Diff latest prompt pack against previous snapshot |
 | 1068 | `amc prompt pack show` | Show provider-specific enforced system prompt |
-| 1069 | `amc prompt pack stage` | Approve and pin an immutable prompt pack for a release stage |
+| 1069 | `amc prompt pack stage` | Manage prompt pack approvals and pin a pack digest to a release stage |
 | 1070 | `amc prompt pack stage apply` | - |
 | 1071 | `amc prompt pack stage file-review` | - |
 | 1072 | `amc prompt pack stage history` | - |
@@ -1349,12 +1349,12 @@ AMC provides 1,479 public CLI command paths in the live command inventory.
 | 1330 | `amc trace metric list` | List metric revisions for an agent and project |
 | 1331 | `amc trace metric preview` | Evaluate a definition without saving it |
 | 1332 | `amc trace metric sample` | Read a pinned metric in a half-open receipt-time window |
-| 1333 | `amc trace metric save` | Store an immutable metric revision |
+| 1333 | `amc trace metric save` | Save a project metric definition and print its revision digest |
 | 1334 | `amc trace monitor` | Evaluate a pinned trace metric and retain signed local transitions |
 | 1335 | `amc trace monitor check` | Evaluate one completed window and reconcile its monitor state |
 | 1336 | `amc trace monitor history` | Verify and read the signed local monitor record |
 | 1337 | `amc trace monitor list` | - |
-| 1338 | `amc trace monitor save` | Store an immutable threshold definition |
+| 1338 | `amc trace monitor save` | Save a monitor threshold definition and print its revision digest |
 | 1339 | `amc trace research` | Read cited triage, span-kind coverage or evaluator-health findings |
 | 1340 | `amc trace span` | Resolve an exact sealed project span from this workspace |
 | 1341 | `amc trace spans` | Query locally authorized, signed project span projections |
@@ -3460,7 +3460,7 @@ Add signed case from existing workorder
 
 #### `amc casebook freeze-reviewed`
 
-Freeze locally verified human references into a signed immutable casebook
+Freeze locally verified human references from a pinned dataset revision into a signed casebook
 
 
 | Option | Description |
@@ -4454,7 +4454,7 @@ List all evaluation datasets
 
 #### `amc dataset pin`
 
-Print an immutable reference for a run or handoff
+Print the dataset ID, selected revision and content digest for a run or handoff
 
 
 | Option | Description |
@@ -8179,6 +8179,10 @@ Start the AMC MCP server (stdio transport for IDE integration)
 | Option | Description |
 |--------|-------------|
 | `--workspace <path>` | - |
+| `--research` | - |
+| `--research-agent <id>` | - |
+| `--research-project <id>` | - |
+| `--session-token-file <path>` | - |
 
 #### `amc mcp sign`
 

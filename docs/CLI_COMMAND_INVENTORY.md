@@ -256,7 +256,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc canon verify` | Verify canonical compass content signature | - | - |
 | `amc casebook` | Signed casebook operations | - | - |
 | `amc casebook add` | Add signed case from existing workorder | `--casebook <id>`<br>`--from-workorder <id>`<br>`--agent <agentId>` | - |
-| `amc casebook freeze-reviewed` | Freeze locally verified human references into a signed immutable casebook | `--dataset <name>`<br>`--revision <sha256>`<br>`--agent <id>`<br>`--session-token-file <path>`<br>`--case <ids...>` | - |
+| `amc casebook freeze-reviewed` | Freeze locally verified human references from a pinned dataset revision into a signed casebook | `--dataset <name>`<br>`--revision <sha256>`<br>`--agent <id>`<br>`--session-token-file <path>`<br>`--case <ids...>` | - |
 | `amc casebook init` | Create a signed casebook | `--agent <agentId>`<br>`--casebook <id>` | - |
 | `amc casebook list` | List casebooks | `--agent <agentId>` | - |
 | `amc casebook verify` | Verify signed casebook and case files | `--casebook <id>`<br>`--agent <agentId>` | - |
@@ -363,7 +363,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc dataset history` | List published revisions in newest-first order | - | - |
 | `amc dataset import` | - | `--file <path>`<br>`--format <format>`<br>`--input-key <field>`<br>`--expected-key <field>`<br>`--source-id <id>`<br>`--create-only`<br>`--if-revision <digest>`<br>`--dry-run`<br>`--json` | - |
 | `amc dataset list` | List all evaluation datasets | `--json` | - |
-| `amc dataset pin` | Print an immutable reference for a run or handoff | `--revision <digest>` | - |
+| `amc dataset pin` | Print the dataset ID, selected revision and content digest for a run or handoff | `--revision <digest>` | - |
 | `amc dataset remote` | Run one explicitly confirmed reviewed case on a registered endpoint | - | - |
 | `amc dataset remote preview` | - | `--session-token-file <path>` | - |
 | `amc dataset remote register` | - | `--session-token-file <path>` | - |
@@ -820,7 +820,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mcp list` | List scoped MCP server configs: scope, path, digest, transport, review and signature state; never secrets | `--credentials-home <dir>`<br>`--json` | - |
 | `amc mcp list-tools` | List all tools exposed by the AMC MCP server | `--json` | - |
 | `amc mcp remove` | Delete a scoped MCP server config and its signature | `--scope <scope>`<br>`--credentials-home <dir>`<br>`--json` | - |
-| `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) | `--workspace <path>` | - |
+| `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) | `--workspace <path>`<br>`--research`<br>`--research-agent <id>`<br>`--research-project <id>`<br>`--session-token-file <path>` | - |
 | `amc mcp sign` | Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed | `--scope <scope>`<br>`--expect-digest <sha256>`<br>`--json` | - |
 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) | - | - |
 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes | `--gap-file <path>`<br>`--format <format>`<br>`--out <path>`<br>`--json` | - |
@@ -1072,7 +1072,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc prompt pack build` | Build and sign .amcprompt for an agent | `--agent <agentId>`<br>`--out <file>`<br>`--lessons <file>` | - |
 | `amc prompt pack diff` | Diff latest prompt pack against previous snapshot | `--agent <agentId>` | - |
 | `amc prompt pack show` | Show provider-specific enforced system prompt | `--agent <agentId>`<br>`--provider <provider>`<br>`--format <format>` | - |
-| `amc prompt pack stage` | Approve and pin an immutable prompt pack for a release stage | - | - |
+| `amc prompt pack stage` | Manage prompt pack approvals and pin a pack digest to a release stage | - | - |
 | `amc prompt pack stage apply` | - | `--agent <id>`<br>`--stage <name>`<br>`--session <token-file>`<br>`--expect <event-or-empty>`<br>`--snapshot <file>`<br>`--rollback-to <event>` | - |
 | `amc prompt pack stage file-review` | - | `--session <reviewer-token-file>`<br>`--record <file>` | - |
 | `amc prompt pack stage history` | - | `--agent <id>`<br>`--stage <name>`<br>`--session <token-file>` | - |
@@ -1336,12 +1336,12 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trace metric list` | List metric revisions for an agent and project | `--agent <agent>`<br>`--project <project>` | - |
 | `amc trace metric preview` | Evaluate a definition without saving it | `--end <ms>` | - |
 | `amc trace metric sample` | Read a pinned metric in a half-open receipt-time window | `--agent <agent>`<br>`--project <project>`<br>`--end <ms>`<br>`--table` | - |
-| `amc trace metric save` | Store an immutable metric revision | - | - |
+| `amc trace metric save` | Save a project metric definition and print its revision digest | - | - |
 | `amc trace monitor` | Evaluate a pinned trace metric and retain signed local transitions | - | - |
 | `amc trace monitor check` | Evaluate one completed window and reconcile its monitor state | `--agent <agent>`<br>`--project <project>`<br>`--end <ms>` | - |
 | `amc trace monitor history` | Verify and read the signed local monitor record | `--agent <agent>`<br>`--project <project>` | - |
 | `amc trace monitor list` | - | `--agent <agent>`<br>`--project <project>` | - |
-| `amc trace monitor save` | Store an immutable threshold definition | - | - |
+| `amc trace monitor save` | Save a monitor threshold definition and print its revision digest | - | - |
 | `amc trace research` | Read cited triage, span-kind coverage or evaluator-health findings | `--agent <agent>`<br>`--project <project>`<br>`--from <ms>`<br>`--until <ms>`<br>`--max-receipts <count>`<br>`--traffic <kind>`<br>`--expected-kinds <list>`<br>`--online-job <id>`<br>`--session-token-file <path>` | - |
 | `amc trace span` | Resolve an exact sealed project span from this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--event <id>` | - |
 | `amc trace spans` | Query locally authorized, signed project span projections | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--cursor <cursor>` | - |
