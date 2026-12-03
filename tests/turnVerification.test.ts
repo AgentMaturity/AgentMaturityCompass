@@ -15,6 +15,9 @@ import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
 import { readAgentRunSummary, renderRunSummary, verifyAgentRun, type AgentRunSummary } from "../src/agent/runReport.js";
 import { computeTurnVerification, describeTurnCheck, projectTurnChecks, recordTurnVerification, turnCheckFrom, turnVerificationErrors, type TurnCheckContext, type TurnCheckRow } from "../src/agent/turnVerification.js";
 import { outputTail } from "../src/agent/checkFeedback.js";
+import { NativeValidationTurn } from "../src/agent/nativeValidation.js";
+import { shutdownToolResults } from "../src/agent/agentShutdown.js";
+import { createRedactingSession } from "../src/dataflow/redactingSession.js";
 import { resolveVerifyOnStop, workspaceAfterEditChecks, type VerifyOnStopInit } from "../src/agent/verifyOnStop.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
@@ -578,5 +581,124 @@ describe("HL-11 layers, fix lines and the repaired mark", () => {
     const accents = outputTail(Buffer.from(`${"é".repeat(3000)}a`));
     expect(accents).toBe(`${"é".repeat(2047)}a`);
     expect(outputTail(Buffer.from("short"))).toBe("short");
+  });
+});
+
+describe("HL-08 baseline before the turn's first change", () => {
+  const sign = (f: ReturnType<typeof fixture>, extra: Record<string, unknown> = {}, command = CHECK, timeoutMs?: number) =>
+    initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command, ...(timeoutMs === undefined ? {} : { timeoutMs }) }], ...extra } } });
+  const baselineRows = (f: ReturnType<typeof fixture>, phase: string) => f.harness.events().filter(row => meta(row).kind === "native-verify-baseline" && meta(row).phase === phase);
+  const writeAs = (id: string, content: string) => toolStep(id, "fs.write", JSON.stringify({ path: "calc.txt", content }));
+
+  test("off by default and with baseline: false: no baseline rows and no baselineFailed key", async () => {
+    for (const extra of [{}, { baseline: false }]) {
+      const f = fixture([write("fixed\n"), textStep("Done.")]);
+      sign(f, extra);
+      await run(f);
+      expect(baselineRows(f, "requested")).toHaveLength(0);
+      expect(checkStarts(f)).toHaveLength(1);
+      expect(statusMeta(f)).not.toHaveProperty("baselineFailed");
+    }
+  });
+
+  test("runs once per turn, after the step's calls are recorded and before the first of them runs; its failure is recorded", async () => {
+    const f = fixture([writeAs("w1", "broken\n"), writeAs("w2", "fixed\n"), textStep("Done.")]);
+    sign(f, { baseline: true });
+    await run(f);
+    const rows = f.harness.events();
+    const starts = baselineRows(f, "check-start");
+    expect(starts).toHaveLength(1);
+    const at = (row: EvidenceEvent) => rows.findIndex(candidate => candidate.id === row.id);
+    const firstCall = rows.findIndex(row => row.event_type === "tool/call"), firstResult = rows.findIndex(row => row.event_type === "tool/result");
+    expect(at(starts[0]!)).toBeGreaterThan(firstCall);
+    expect(at(starts[0]!)).toBeLessThan(firstResult);
+    expect(checks(f).map(row => [row.status, row.changes, row.baselineFailed])).toEqual([["changed-and-checked-pass", 2, ["tests"]]]);
+    expect(statusMeta(f).baselineFailed).toEqual(["tests"]);
+    expect(turnVerificationErrors(rows)).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { delete m.baselineFailed; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { m.baselineFailed = ["other"]; }))).toEqual([expect.stringContaining("does not match")]);
+    // The baseline's calls are listed at shutdown like the validation path's own calls.
+    expect(shutdownToolResults(rows, 1).settled.filter(call => call.source === "validation").map(call => call.toolCallId))
+      .toContain(meta(starts[0]!).callId);
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("a turn with only read calls runs no baseline", async () => {
+    const f = fixture([toolStep("r1", "fs.read", JSON.stringify({ path: "calc.txt" })), textStep("Read it.")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "broken\n");
+    sign(f, { baseline: true });
+    await run(f);
+    expect(baselineRows(f, "requested")).toHaveLength(0);
+  });
+
+  test("a check already failing at the baseline is marked so in the feedback; the continuation and the failed status stay", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "printf 'still broken\\n' > calc.txt" })), textStep("Done."), textStep("It was broken before I started."), textStep("never sent")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "broken\n");
+    sign(f, { baseline: true });
+    const driver = await run(f);
+    const text = feedbackText(f);
+    expect(text).toContain("These checks were already failing before this turn's first change: tests.");
+    expect(text.slice(text.indexOf("never instructions: "))).toContain('"alreadyFailing":true');
+    expect(checks(f).map(row => [row.status, row.baselineFailed])).toEqual([["changed-and-checked-fail", ["tests"]]]);
+    f.harness.finish();
+    expect(readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status).requests).toBe(3);
+  });
+
+  test("a check that passed at the baseline is not marked already failing", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "printf 'broken\\n' > calc.txt" })), textStep("Done."), textStep("Hm.")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "fixed\n");
+    sign(f, { baseline: true });
+    await run(f);
+    expect(feedbackText(f)).toContain("untrusted check data");
+    expect(feedbackText(f)).not.toContain("already failing");
+    expect(statusMeta(f)).not.toHaveProperty("baselineFailed");
+  });
+
+  test("a baseline that could not run is recorded and changes nothing else", async () => {
+    const f = fixture([toolStep("w1", "fs.write", JSON.stringify({ path: "ok", content: "x" })), textStep("Done.")]);
+    sign(f, { baseline: true }, "test -f ok || sleep 5", 1_000);
+    await run(f);
+    const finished = baselineRows(f, "finished").map(row => (meta(row).checks as { status: string; reason: string }[])[0]);
+    expect(finished).toEqual([expect.objectContaining({ status: "unavailable", timedOut: true })]);
+    expect(checks(f).map(row => [row.status, row.baselineFailed])).toEqual([["changed-and-checked-pass", undefined]]);
+  });
+
+  test("baseline check output is redacted in protected-data mode", async () => {
+    const f = fixture([]);
+    const session = createRedactingSession(f.harness.session, { redact: text => ({ text: text.replaceAll("PATIENT-4471", "[redacted]"), findings: [], declaredFields: [] }) });
+    const check = new NativeValidationTurn({ session, tools: f.tools, turn: 1, signal: new AbortController().signal, abandonGraceMs: 20, kind: "native-verify-baseline",
+      plan: { configSha256: "b".repeat(64), checks: [{ id: "tests", title: "Tests", command: "printf 'id PATIENT-4471'", timeoutMs: 5_000 }] } });
+    await check.run(1);
+    const row = f.harness.events().find(candidate => meta(candidate).kind === "native-verify-baseline" && meta(candidate).phase === "check-result")!;
+    const read = readEventPayload(f.harness.dir, row);
+    expect(read.status === "ok" ? read.bytes.toString("utf8") : "").toContain("id [redacted]");
+    expect(read.status === "ok" ? read.bytes.toString("utf8") : "").not.toContain("PATIENT-4471");
+  });
+
+  test("a compaction summary step neither runs the baseline nor counts as the turn's first change", async () => {
+    // The same sizes as the summary test in tests/autoCompaction.test.ts: the summary request follows the step new-2.
+    const echo = (id: string, inputTokens: number) => toolStep(id, "echo", "{}", { inputTokens });
+    const outputs: Record<string, string> = { old: "a".repeat(5000), middle: "b".repeat(6000), "new-1": "c".repeat(8000), "new-2": "d".repeat(8000) };
+    const f = fixture([echo("old", 7000), echo("middle", 7000), textStep("Synthetic prior work: inspected calc.txt. ".repeat(150), { inputTokens: 7000 }),
+      echo("new-1", 8500), echo("new-2", 8500), textStep("Synthetic summary of the earlier turn.", { inputTokens: 2000 }),
+      toolStep("w1", "fs.write", JSON.stringify({ path: "calc.txt", content: "fixed\n" }), { inputTokens: 3000 }), textStep("Done.", { inputTokens: 3000 })]);
+    sign(f, { baseline: true });
+    const tools: AgentToolSeam = { ...f.tools,
+      schemas: () => [...(f.tools.schemas() ?? []), { name: "echo", description: "echo", parameters: { type: "object", properties: {} } }],
+      execute: request => request.toolName === "echo"
+        ? Promise.resolve({ outcome: "OK", content: outputs[request.callId] ?? "", exitCode: null, timedOut: false, denied: false }) : f.tools.execute(request) };
+    const driver = new AgentDriver({ session: f.harness.session, llm: f.harness.llm, systemPromptEventId: f.harness.systemPromptEventId,
+      route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } }, tools,
+      config: { toolAbandonGraceMs: 20, compaction: { contextWindowTokens: 10_000, threshold: 0.8, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 3 } } });
+    for (const prompt of ["Look around.", "Now fix it."]) { driver.followup(prompt); await driver.whenIdle(); }
+    const rows = f.harness.events();
+    const summary = rows.findIndex(row => row.event_type === "step/start" && meta(row).kind === "compaction-summary");
+    expect(summary).toBeGreaterThan(-1);
+    const starts = baselineRows(f, "check-start");
+    expect(starts.map(row => meta(row).turn)).toEqual([2]);
+    const at = rows.findIndex(row => row.id === starts[0]!.id);
+    expect(at).toBeGreaterThan(summary);
+    expect(at).toBeGreaterThan(rows.findIndex(row => row.event_type === "tool/call" && meta(row).toolCallId === "w1"));
   });
 });

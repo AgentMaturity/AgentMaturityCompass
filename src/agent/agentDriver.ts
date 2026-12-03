@@ -162,7 +162,8 @@ export class AgentDriver {
         this.hooks.notify(notification);
       },
       guards: this.guards = new TurnGuards(init.runLimits?.limits),
-      beforeMove: () => { const breach = this.limits?.recordCost() ?? null; if (breach !== null) this.limitReached(breach); return breach === null; }
+      beforeMove: () => { const breach = this.limits?.recordCost() ?? null; if (breach !== null) this.limitReached(breach); return breach === null; },
+      beforeChanges: (turn, step, signal) => this.turnChecks.beforeChanges(turn, step, this.stepInit.tools, signal) // HL-08 baseline
     };
     const window = compaction.contextWindowTokens;
     const onSummaryUsage = (usage: TokenUsage | null): void => {
@@ -546,6 +547,7 @@ export class AgentDriver {
       repairContextIds.add(this.inbox.insert("next-step", text, "tool", { wake: false, demotedFrom: null }).messageId);
     };
     try {
+      this.turnChecks.begin(turnRef.turn);
       if (this.validation?.repair && this.validation.repair.maxRounds > 0)
         repair = new NativeValidationRepair(this.session, this.validation, this.validation.repair, signal, turnRef.turn);
       if (this.validation) validation = new NativeValidationTurn({ session: this.session, tools: this.stepInit.tools,

@@ -147,4 +147,9 @@ describe("afterEdits (HP-04, HL-11)", () => {
     // A check with no layer counts as runtime: static after it is out of order too.
     expect(after({ checks: [check, { ...check, id: "types", layer: "static" }] }).success).toBe(false);
   });
+
+  it("accepts baseline as a boolean only (HL-08)", () => {
+    expect(after({ checks: [check], baseline: true }).success).toBe(true);
+    expect(after({ checks: [check], baseline: "yes" }).success).toBe(false);
+  });
 });

@@ -222,7 +222,9 @@ export const toolsConfigSchema = z.object({
     // HL-11: `layer` (absent reads as runtime) orders the checks; a run stops after the first layer with a failure.
     // `fix` is a line the model gets with a failure. A build before HL-11 refuses a file with either key.
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
-      timeoutMs: z.number().int().optional(), layer: z.enum(CHECK_LAYERS).optional(), fix: z.string().optional() }).strict()).min(1).max(8) }).strict()
+      timeoutMs: z.number().int().optional(), layer: z.enum(CHECK_LAYERS).optional(), fix: z.string().optional() }).strict()).min(1).max(8),
+      // HL-08: run the checks once per turn before its first change, so a failure there is known to predate the turn.
+      baseline: z.boolean().optional() }).strict()
       .superRefine((afterEdits, ctx) => {
         const rank = (layer: string | undefined): number => CHECK_LAYERS.indexOf((layer ?? "runtime") as typeof CHECK_LAYERS[number]);
         afterEdits.checks.forEach((check, index) => {

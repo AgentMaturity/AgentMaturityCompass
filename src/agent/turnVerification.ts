@@ -40,9 +40,11 @@ export interface TurnVerification {
   readonly reason: string | null;
   /** HL-11: present only when true: the deciding check run passed and an earlier check run in this turn failed. */
   readonly repaired?: true;
+  /** HL-08: present only when non-empty: the ids of checks that failed at this turn's baseline, before its first change. */
+  readonly baselineFailed?: readonly string[];
 }
 /** Optional status keys, written only when they apply; this build recomputes and compares each. */
-const OPTIONAL_KEYS = ["repaired"] as const;
+const OPTIONAL_KEYS = ["repaired", "baselineFailed"] as const;
 export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
@@ -102,7 +104,16 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
   const { verification, runs } = decide(rows, turn, context);
   const deciding = runs.findIndex(run => run.eventId === verification.checkEventId);
   const repaired = verification.status === "changed-and-checked-pass" && runs.slice(0, deciding).some(run => run.status === "failed");
-  return { ...verification, ...(repaired ? { repaired: true } : {}) };
+  const baselineFailed = baselineFailures(rows, turn);
+  return { ...verification, ...(repaired ? { repaired: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}) };
+}
+
+/** HL-08: the failed check ids in the turn's first finished baseline run (`native-verify-baseline` rows). */
+function baselineFailures(rows: readonly EvidenceEvent[], turn: number): string[] {
+  const finished = rows.map(metaOf).find(meta => meta.kind === "native-verify-baseline" && meta.phase === "finished" && meta.turn === turn);
+  const checks: unknown[] = Array.isArray(finished?.checks) ? finished.checks : [];
+  return checks.flatMap(check => check !== null && typeof check === "object" && (check as Record<string, unknown>).status === "failed"
+    && typeof (check as Record<string, unknown>).id === "string" ? [(check as Record<string, string>).id!] : []);
 }
 
 function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheckContext): { verification: TurnVerification; runs: readonly CheckRun[] } {
@@ -188,7 +199,8 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
   return { turn: meta.turn as number, status: meta.status as TurnVerificationStatus, changes: meta.changes as number, verifyOnStop: meta.verifyOnStop as VerifyOnStopSetting,
     lastChangeEventId: text(meta.lastChangeEventId), checkEventId: text(meta.checkEventId),
     reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
-    ...(meta.repaired === true ? { repaired: true } : {}) };
+    ...(meta.repaired === true ? { repaired: true } : {}),
+    ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}) };
 }
 
 const isStatusRow = (row: EvidenceEvent): boolean => row.event_type === "audit" && metaOf(row).kind === TURN_VERIFICATION_KIND;
