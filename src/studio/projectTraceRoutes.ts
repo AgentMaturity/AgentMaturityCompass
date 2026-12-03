@@ -1,4 +1,5 @@
-import { readTraceInvestigation } from "../watch/traceInvestigation.js";
+import { retrievalRankTable } from "../watch/retrievalRanks.js";
+import { readTraceInvestigation, investigationCells, investigationHeaders } from "../watch/traceInvestigation.js";
 import { metricDashboard, metricIndex } from "./projectMetricPage.js";
 import { metricScope, listProjectMetricRevisions, loadProjectMetric, sampleProjectMetric } from "../observability/projectTraceMetrics.js";
 import { traceCaseDraftCommand } from "./traceCaseHandoff.js";
@@ -19,7 +20,7 @@ const DETAIL = "/api/v1/trace-projections/span";
 const EXPORT = "/api/v1/trace-projections/export";
 const GRANTS = "/api/v1/trace-projections/grants";
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const shell = (content: string) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title></head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
+const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + '</head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
 const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
 const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
 function query(url: URL, accepted = allowed) {
@@ -56,19 +57,17 @@ function selectionContext(q: Record<string, string>): Record<string, string> {
   delete context.originEvent;
   return context;
 }
-function renderPage(q: Record<string, string>, filters: Record<string, string>, page: ProjectionPage, name?: string) {
+function renderPage(q: Record<string, string>, filters: Record<string, string>, page: ProjectionPage, name?: string, columns: NonNullable<ReturnType<typeof readTraceInvestigation>["columns"]> = ["trace","kind","status","start","parent"]) {
   const rows = page.spans.map(s => {
     const detail = pageLink(q,{sourceLease:s.leaseId,event:s.eventId});
     const parent = s.displayParentEventId ? '<a href="' + pageLink(q,{sourceLease:s.leaseId,event:s.displayParentEventId,originEvent:s.eventId})
       + '">' + esc(s.displayParentSpanId) + '</a>' : esc(s.parentState);
-    return '<tr><th scope="row"><a id="span-' + esc(s.eventId) + '" href="' + detail + '">' + esc(s.spanId) + '</a></th><td>' + esc(s.traceId)
-      + '</td><td>' + esc(s.kind) + '</td><td>' + esc(s.status) + '</td><td>' + (s.observedMs === null ? "Unavailable" : esc(new Date(s.observedMs).toISOString()))
-      + '</td><td>' + parent + '</td></tr>';
+    return '<tr><th scope="row"><a id="span-' + esc(s.eventId) + '" href="' + detail + '">' + esc(s.spanId) + '</a></th>' + investigationCells(columns, s, parent) + '</tr>';
   }).join("");
   const link = (cursor: string | null, text: string) => cursor ? '<a href="' + pageLink(q, {cursor}) + '">' + text + '</a>' : "";
   const download = 'api/v1/trace-projections/export' + pageLink(filters, {});
   const saved = name === undefined ? "" : '<p>Saved investigation <strong>' + esc(name) + '</strong> · <a href="' + pageLink(q,{cursor:null}) + '">Open saved view from start</a></p>';
-  return shell(saved + form(filters) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th><th scope="col">Trace</th><th scope="col">Kind</th><th scope="col">Execution status</th><th scope="col">Reported start (UTC)</th><th scope="col">Parent</th></tr></thead><tbody>'
+  return shell(saved + form(filters) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th>' + investigationHeaders(columns) + '</tr></thead><tbody>'
     + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<nav aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</nav>');
 }
 function trackedHuman(req: IncomingMessage, workspace: string, adminToken: string) {
@@ -175,15 +174,22 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       if (!span) return problem(404, "Trace evidence unavailable.");
       const offerDraft = html && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
       const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'
+        + '<form id="trace-draft" method="post" action="trace-reviews/drafts" data-csrf="' + esc(actor.nativeCsrfToken)
+        + '" data-agent="' + esc(span.agentId) + '" data-project="' + esc(span.projectId) + '" data-lease="' + esc(span.leaseId) + '" data-event="' + esc(span.eventId) + '">'
+        + '<p><label>Dataset name <input required name="datasetName" maxlength="256"></label> <label>Dataset revision <input required name="head" pattern="[a-f0-9]{64}" maxlength="64"></label></p>'
+        + '<label>Redacted test question <textarea required name="prompt" rows="3" maxlength="8192"></textarea></label>'
+        + '<p><label>First reviewer ID <input required name="first" maxlength="256"></label> <label>Second reviewer ID <input required name="second" maxlength="256"></label></p>'
+        + '<button type="submit">Create draft and assign reviewers</button></form><p role="status" id="draft-status" tabindex="-1"></p>'
         + '<p>In this AMC workspace, set <code>DATASET</code> and its current <code>REVISION</code>, '
         + '<code>PROMPT_FILE</code> to a private file containing your redacted test question, '
         + '<code>FIRST_REVIEWER</code> and <code>SECOND_REVIEWER</code> to distinct user IDs, and <code>OPERATOR_SESSION</code> to your session file.</p>'
         + '<label for="draft-command">Draft command for this span</label><textarea id="draft-command" rows="10" cols="80" readonly spellcheck="false">'
         + esc(traceCaseDraftCommand(span)) + '</textarea><p>Run the command locally to create a draft for independent review.</p>'
         + '<a href="#source-evidence">Return to selected evidence</a></details>' : "";
+      if (offerDraft) res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
       const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
       data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
-        + Object.entries(span).map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>') : span;
+        + Object.entries(span).filter(([key]) => key !== "retrieval").map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (span.retrieval ? retrievalRankTable(span.retrieval) : ''), offerDraft) : span;
     } else {
       if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");
       // A native GET form submits empty strings for unfilled optional inputs.
@@ -203,7 +209,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
         };
         const effective = Object.fromEntries(Object.entries(fields).filter(([,value]) => value !== undefined)
           .map(([key,value]) => [key, String(value)]));
-        data = renderPage(saved ? q : effective, effective, page, saved?.name);
+        data = renderPage(saved ? q : effective, effective, page, saved?.name, saved?.columns);
       } else data = page;
     }
     readAllowed();

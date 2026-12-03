@@ -344,4 +344,30 @@ describe("strict, opt-in project trace projections", () => {
     expect(openTraceInvestigation(workspace,scope,viewId).page.spans).toEqual([]);
   });
 
+  test("retains numeric retrieval ranks only under explicit issuer enrollment and binds updates to the receipt", async () => {
+    const { listProjectedSpans, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const { collectRetrievalRanks } = await import("../src/watch/retrievalRanks.js");
+    const scope = { agentId, projectId: "ranks" };
+    const issue = (ranks: boolean) => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, ranks));
+    const base = issue(false), ranked = issue(true);
+    const retriever = { ...span(child), attributes: [
+      attr("openinference.span.kind", {stringValue: "RETRIEVER"}),
+      attr("retrieval.documents.4.document.id", {stringValue: sentinel}),
+      attr("retrieval.documents.0.document.content", {stringValue: sentinel}),
+      attr("retrieval.documents.0.document.score", {doubleValue: 0}),
+    ] };
+    expect((await send(base, [retriever])).status).toBe(200);
+    expect(listProjectedSpans(workspace, scope).spans[0]).not.toHaveProperty("retrieval");
+    expect((await send(ranked, [retriever, retriever])).headers.get("x-amc-otlp-recorded")).toBe("1");
+    const original = listProjectedSpans(workspace, scope).spans.find(row => row.retrieval)!;
+    expect(original.retrieval).toMatchObject({truncated: false, documents:[{rank:1,score:0},{rank:5,score:null}]});
+    retriever.attributes.push(attr("retrieval.documents.4.document.score", {doubleValue:-0.25}));
+    expect((await send(ranked, [retriever])).headers.get("x-amc-otlp-recorded")).toBe("1");
+    expect(listProjectedSpans(workspace, scope).spans.some(row => row.eventId !== original.eventId && row.retrieval?.documents[1]?.score === -0.25)).toBe(true);
+    expect(JSON.stringify(received().filter(row => row.meta.projectId === scope.projectId))).not.toContain(sentinel);
+    expect(collectRetrievalRanks(Array.from({length:35}, (_,i) => attr("retrieval.documents."+i+".document.metadata",{stringValue:sentinel})))).toMatchObject({truncated:true,documents:expect.any(Array)});
+    const conflict = collectRetrievalRanks([...retriever.attributes, attr("retrieval.documents.0.document.score",{intValue:"-2"})]);
+    expect(conflict.documents[0]).toEqual({rank:1,score:null});
+  });
+
 });

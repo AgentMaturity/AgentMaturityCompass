@@ -20,6 +20,7 @@ import {
   traceInvestigationPath,
 } from "../../src/watch/traceInvestigation.js";
 import { projectionLeaseRoute } from "../../src/watch/traceProjection.js";
+import { openTraceInvestigation, investigationHtml } from "../../src/watch/traceInvestigation.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 const root = mkdtempSync(join(tmpdir(), "amc-saved-trace-"));
@@ -62,7 +63,9 @@ try {
     agentId: scope.agentId,
     ttl: "10m",
     scopes: "hook:observe",
-    routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(scope.projectId),
+    routes:
+      "/hooks/otlp/v1/traces," +
+      projectionLeaseRoute(scope.projectId, undefined, true),
     models: "*",
     rpm: 100,
     tpm: 1,
@@ -80,6 +83,17 @@ try {
     spanId,
     parentSpanId: index ? ids[0] : undefined,
     status: { code: 2 },
+    attributes: [
+      { key: "openinference.span.kind", value: { stringValue: "RETRIEVER" } },
+      {
+        key: "retrieval.documents.0.document.content",
+        value: { stringValue: "PRIVATE_DOCUMENT_FIXTURE" },
+      },
+      {
+        key: "retrieval.documents.3.document.score",
+        value: { doubleValue: 0 },
+      },
+    ],
   }));
   const ingest = await fetch(server.url + "/v1/traces", {
     method: "POST",
@@ -93,7 +107,11 @@ try {
     ...scope,
     status: "error",
     limit: 1,
-  });
+  }, ["parent","tokens","duration"]);
+  const reopened = openTraceInvestigation(workspace, scope, id);
+  const offline = investigationHtml(reopened.view, reopened.page);
+  assert.ok(offline.includes("Reported total tokens") && !offline.includes("PRIVATE_DOCUMENT_FIXTURE"));
+  assert.throws(() => saveTraceInvestigation(workspace, "invalid", scope, ["tokens","tokens"]));
   const url = new URL(traceInvestigationPath(scope, id), server.url + "/");
   browser = await chromium.launch();
   const context = await browser.newContext();
@@ -102,11 +120,20 @@ try {
   ]);
   const page = await context.newPage();
   assert.equal((await page.goto(url.href))?.status(), 200);
+  assert.deepEqual(await page.getByRole("columnheader").allTextContents(), ["Span evidence","Parent","Reported total tokens","Duration (ms)"]);
   await page.getByRole("link", { name: "Next page" }).press("Enter");
   const originalPage = page.url();
   assert.ok(new URL(originalPage).searchParams.has("cursor"));
   for (const spanId of [...ids].reverse()) {
     await page.getByRole("link", { name: spanId, exact: true }).press("Enter");
+    const ranks = page.getByRole("table", {
+      name: "Retrieved documents in source order",
+    });
+    assert.deepEqual(await ranks.getByRole("cell").allTextContents(), [
+      "Unavailable",
+      "0",
+    ]);
+    assert.ok(!(await page.content()).includes("PRIVATE_DOCUMENT_FIXTURE"));
     await page
       .getByRole("link", { name: "Return to investigation results" })
       .press("Enter");

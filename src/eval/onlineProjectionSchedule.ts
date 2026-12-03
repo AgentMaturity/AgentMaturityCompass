@@ -298,8 +298,8 @@ export async function changeOnlineSchedule(
       s.owner,
       windowSpec(s)
     );
-    if (s.activeJob)
-      await advanceOnlineJob(
+    if (s.activeJob) {
+      const child = await advanceOnlineJob(
         workspace,
         session,
         s.activeJob,
@@ -307,6 +307,11 @@ export async function changeOnlineSchedule(
         s.spec.batch,
         s.id
       );
+      if (child.state === "complete" && finishWindow(s, child)) {
+        await save(workspace, session, s);
+        return report(s);
+      }
+    }
     s.state =
       action === "pause"
         ? "paused"
@@ -367,7 +372,7 @@ function finishWindow(s: State, job: JobReport) {
   s.activeJob = null;
   if (s.receipts.length >= s.spec.maxWindows) {
     s.state = "complete";
-    return;
+    return true;
   }
   const next = s.spec.calendar
     ? nextCalendarOccurrence(s.spec.calendar, s.untilMs)
@@ -375,10 +380,11 @@ function finishWindow(s: State, job: JobReport) {
       (s.spec.firstWindow.query.untilMs - s.spec.firstWindow.query.fromMs);
   if (next === null) {
     s.state = "complete";
-    return;
+    return true;
   }
   s.fromMs = s.untilMs;
   s.untilMs = next;
+  return false;
 }
 /** One locked tick performs at most one bounded child batch. A crash before the cursor save reopens that same child. */
 export async function tickOnlineSchedule(

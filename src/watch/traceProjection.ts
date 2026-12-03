@@ -1,4 +1,5 @@
 /** The signed observe lease may explicitly select one strict project profile. Reads are for the local workspace operator. */
+import { collectRetrievalRanks, retrievalRankSchema } from "./retrievalRanks.js";
 import { z } from "zod";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readContained, readContainedOrNull, writeContained } from "../utils/containedFs.js";
@@ -44,7 +45,8 @@ export const TRACE_PROJECTION_POLICY_SHA256 = sha256Hex(canonicalize({
   admission: "direct-signed-lease-route-marker", trustTier: "SELF_REPORTED",
 }));
 
-export type ProjectionBody = z.infer<typeof bodySchema>;
+const storedBody = bodySchema.extend({ retrieval: retrievalRankSchema.optional() });
+export type ProjectionBody = z.infer<typeof storedBody>;
 export type ProjectionScope = z.infer<typeof scopeSchema>;
 export type ProjectedSpan = ProjectionBody & {
   eventId: string; eventHash: string; payloadSha256: string; sessionId: string; receivedMs: number;
@@ -56,24 +58,25 @@ export type ProjectionListItem = ProjectedSpan & {
 };
 
 /** Keep the region inside the strict marker: an older receiver refuses the unknown suffix. */
-export function projectionLeaseRoute(projectId: string, region?: string): string {
+export function projectionLeaseRoute(projectId: string, region?: string, retrievalRanks = false): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");
   if (region !== undefined && !validProjectionRegion(region)) throw new Error("Invalid OTLP routing region.");
-  return MARKER + projectId + "/projection-v1" + (region === undefined ? "" : "/regions/" + region);
+  return MARKER + projectId + (retrievalRanks ? "/projection-v1-with-retrieval-ranks" : "/projection-v1") + (region === undefined ? "" : "/regions/" + region);
 }
 export function validProjectionRegion(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
 }
-export function projectionEnrollment(lease: LeasePayload): { projectId: string; region?: string } | null {
+export function projectionEnrollment(lease: LeasePayload): { projectId: string; region?: string; retrievalRanks?: true } | null {
   const markers = lease.routeAllowlist.filter(route => route.startsWith(MARKER));
   if (!markers.length) return null;
   const pieces = markers[0]!.slice(MARKER.length).split("/");
   const projectId = pieces[0]!;
+  const retrievalRanks = pieces[1] === "projection-v1-with-retrieval-ranks";
   const region = pieces.length === 4 ? pieces[3] : undefined;
-  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== projectionLeaseRoute(projectId, region)) {
+  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== projectionLeaseRoute(projectId, region, retrievalRanks)) {
     throw new Error("Invalid projection lease binding.");
   }
-  return {projectId, region};
+  return { projectId, region, ...(retrievalRanks ? { retrievalRanks: true as const } : {}) };
 }
 export function projectionProject(lease: LeasePayload): string | null {
   return projectionEnrollment(lease)?.projectId ?? null;
@@ -91,7 +94,7 @@ function millis(value: unknown): number | null {
   return n <= 18_446_744_073_709_551_615n ? Number(n / 1_000_000n) : null;
 }
 
-export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, projectId: string): ProjectionBody | null {
+export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePayload, projectId: string, retrievalRanks = false): ProjectionBody | null {
   const traceId = wireId(span.traceId, TRACE_ID);
   const spanId = wireId(span.spanId, SPAN_ID);
   const parentSpanId = wireId(span.parentSpanId, SPAN_ID);
@@ -111,6 +114,7 @@ export function minimizeTraceSpan(span: Record<string, unknown>, lease: LeasePay
   const code = (span.status as {code?: unknown} | null)?.code;
   return { schema: SCHEMA, policySha256: TRACE_PROJECTION_POLICY_SHA256, workspaceId: lease.workspaceId,
     projectId, agentId: lease.agentId, leaseId: lease.leaseId, traceId, spanId, parentSpanId,
+    ...(retrievalRanks && semantic.success && semantic.data === "RETRIEVER" ? {retrieval: collectRetrievalRanks(attributes)} : {}),
     kind: semantic.success ? semantic.data : "UNKNOWN", status: code === 1 ? "ok" : code === 2 ? "error" : "unset",
     inputTokens: count("gen_ai.usage.input_tokens", "llm.token_count.prompt"),
     outputTokens: count("gen_ai.usage.output_tokens", "llm.token_count.completion"),
@@ -160,12 +164,13 @@ export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row
   if (!plain || sha256Hex(plain) !== row.payload_sha256) return null;
   let decoded: unknown;
   try { decoded = JSON.parse(plain); } catch { return null; }
-  const parsed = bodySchema.safeParse(decoded);
+  const parsed = storedBody.safeParse(decoded);
   if (!parsed.success) return null;
   const body = parsed.data;
   const meta = JSON.parse(evidenceWithOpenedMetadata(ledger.workspace, row, true).meta_json);
   if (body.workspaceId !== workspaceIdFromDirectory(ledger.workspace) || body.policySha256 !== TRACE_PROJECTION_POLICY_SHA256
       || body.agentId !== scope.agentId || body.projectId !== scope.projectId || projectionEventId(body) !== row.id
+      || (meta.retrievalRankPolicy !== body.retrieval?.policySha256)
       || meta.projectionPolicySha256 !== body.policySha256 || meta.leaseId !== body.leaseId || meta.agentId !== body.agentId
       || meta.workspaceId !== body.workspaceId || meta.projectId !== body.projectId || meta.auditType !== "OTLP_RECEIVED"
       || meta.receiver !== "otlp-http-json" || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;

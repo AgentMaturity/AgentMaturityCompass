@@ -201,8 +201,85 @@ try {
       ],
       { cwd: workspace, env, encoding: "utf8", timeout: 60_000 }
     );
-  const draft = JSON.parse(invoke());
+  await page.getByLabel("Dataset name").fill("support");
+  const datasetHead = page.getByLabel("Dataset revision");
+  await datasetHead.fill("0".repeat(64));
+  await page
+    .getByLabel("Redacted test question")
+    .fill("How many days does the approved policy allow?\n");
+  await page.getByLabel("First reviewer ID").fill(first.id);
+  await page.getByLabel("Second reviewer ID").fill(second.id);
+  const create = page.getByRole("button", {
+    name: "Create draft and assign reviewers",
+  });
+  const submitDraft = () =>
+    Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/trace-reviews/drafts") &&
+          r.request().method() === "POST"
+      ),
+      create.press("Enter"),
+    ]);
+  const [stale] = await submitDraft();
+  assert.equal(stale.status(), 409, await stale.text());
+  await datasetHead.fill(revision);
+  const [created] = await submitDraft();
+  assert.equal(created.status(), 201, await created.text());
+  const draft = await created.json();
   assert.equal(draft.created, true);
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Assigned draft " + draft.id })
+    .waitFor();
+  const sent = created.request();
+  const draftHeaders = {
+    "content-type": "application/json",
+    cookie: "amc_session=" + operator.token,
+    origin: server.url,
+    "x-amc-native-intent": "task-workspace-v1",
+    "x-amc-native-csrf": (await sent.allHeaders())["x-amc-native-csrf"]!,
+  };
+  const repeatDraft = (overrides: Record<string, string> = {}) =>
+    fetch(sent.url(), {
+      method: "POST",
+      headers: { ...draftHeaders, ...overrides },
+      body: sent.postData(),
+    });
+  for (const [data, code] of [
+    [{ dataset: "../absent" }, 422],
+    [{ dataset: "absent-dataset" }, 404],
+    [
+      {
+        source: {
+          ...sent.postDataJSON().source,
+          eventId: sent
+            .postDataJSON()
+            .source.eventId.replace(/.$/, (c: string) =>
+              c === "0" ? "1" : "0"
+            ),
+        },
+      },
+      404,
+    ],
+  ] as const) {
+    const reply = await fetch(sent.url(), {
+      method: "POST",
+      headers: draftHeaders,
+      body: JSON.stringify({ ...sent.postDataJSON(), ...data }),
+    });
+    assert.equal(reply.status, code, await reply.text());
+  }
+  assert.equal((await repeatDraft({ "x-amc-native-csrf": "" })).status, 403);
+  assert.equal(
+    (await repeatDraft({ origin: "https://other.invalid" })).status,
+    403
+  );
+  assert.deepEqual(await (await repeatDraft()).json(), {
+    ...draft,
+    created: false,
+  });
+
   assert.deepEqual(
     traceCaseInbox(workspace, first.path).items.map((r) => r.id),
     [draft.id]
@@ -380,6 +457,7 @@ try {
     { action: "revoke", subjectUserId: operator.id, projectId, agentId },
     () => owner.id
   );
+  assert.equal((await repeatDraft()).status, 403);
   assert.equal((await page.reload())?.status(), 403);
   console.log(
     "PASS Chromium keyboard span selection, scoped draft handoff, duplicate retry, reviewer inbox, restored focus, independent blind answers, numeric zero, categorical answer, stale form, origin, CSRF, recusal and revocation."

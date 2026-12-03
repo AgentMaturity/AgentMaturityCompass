@@ -32,9 +32,13 @@ These commands run with the local workspace operator's filesystem authority. The
 
 The current implementation supports the local SQLite ledger and direct leases. Pagination authenticates its cursor with a dedicated 32-byte local key provisioned during the first strict write. Include that private workspace file in a restore to continue existing cursors. Readers can paginate with signing disabled. A clean-machine proof packet, managed project grants, cross-lease parent reconciliation and capacity qualification remain additional work.
 
+## Inspect retrieval results
+
+An issuer can add `--retrieval-ranks` to `amc observe otel-setup lease-file` for an application that emits indexed retrieval document attributes. This signed lease enables a separate allowlist on spans explicitly identified as `RETRIEVER`. Studio, the scoped JSON export and the offline investigation table show each reported position (one-based) and its numerical score. A missing, malformed or conflicting score appears as unavailable. Measured zero is shown as zero. Gaps in positions are preserved, and the first 32 reported positions are displayed with a truncation notice when needed. Document identifiers, bodies and metadata values are discarded. Each score or position change produces a distinct signed observation. Unbound applications keep their original projection contract.
+
 ## Saved investigations and offline reading
 
-Save a named filter set, then use the returned content-derived ID to reopen it. Saving identical settings twice yields the same ID. Changed settings produce another ID. The saved record contains filter parameters. Opening the view queries and verifies current scoped receipts.
+Add `--columns parent,tokens,duration` to choose the order and contents of the result columns in Studio and the offline report. Span selection remains available in the first column. A view saved by an earlier build opens with the original columns. Save a named filter set, then use the returned content-derived ID to reopen it. Saving identical settings twice yields the same ID. Changed settings produce another ID. The saved record contains filter parameters. Opening the view queries and verifies current scoped receipts.
 
 ```sh
 amc trace view save "Failed tools" --agent support-bot --project support --kind TOOL --status error

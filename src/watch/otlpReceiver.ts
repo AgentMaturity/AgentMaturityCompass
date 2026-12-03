@@ -223,6 +223,7 @@ function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId:
         meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
           rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
           projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
+          ...(body.retrieval ? {retrievalRankPolicy: body.retrieval.policySha256} : {}),
           ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
       })), { autoLink: false });
       ledger.sealSession(sessionId);
@@ -294,7 +295,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
     if (enrollment) {
       const {projectId, region} = enrollment;
-      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId));
+      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId, enrollment.retrievalRanks));
       if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
       const admitted = spans.filter((span): span is ProjectionBody => span !== null);
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },

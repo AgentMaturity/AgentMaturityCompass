@@ -4,6 +4,8 @@ import { sessionFromRequest } from "../auth/authApi.js";
 import { BrowserReviewSession } from "../casebooks/traceReviewIdentity.js";
 import {
   changeTraceCase,
+  createTraceCase,
+  traceCaseDraftInput,
   showTraceCase,
   traceCaseInbox,
 } from "../casebooks/traceCaseReview.js";
@@ -152,7 +154,8 @@ export async function handleTraceReviewRoute(
   workspace: string,
   admission: { origins(): readonly string[]; readOnly(): boolean }
 ): Promise<boolean> {
-  if (url.pathname !== "/trace-reviews") return false;
+  const draftRoute = url.pathname === "/trace-reviews/drafts";
+  if (url.pathname !== "/trace-reviews" && !draftRoute) return false;
   const post = req.method === "POST";
   const reply = (code: number, value: string) => {
     res.statusCode = code;
@@ -228,6 +231,10 @@ export async function handleTraceReviewRoute(
         );
     };
     const credential = new BrowserReviewSession(req, recheck);
+    if (draftRoute && !post) {
+      res.setHeader("Allow", "POST");
+      return fail(405, "Use POST to create a draft.");
+    }
     if (post) {
       if (url.search)
         return fail(400, "Submit the case and rubric in the request body.");
@@ -247,6 +254,16 @@ export async function handleTraceReviewRoute(
         raw = JSON.parse(bytes.toString("utf8"));
       } catch {
         return fail(400, "Invalid JSON.");
+      }
+      if (draftRoute) {
+        const draft = await createTraceCase(
+          workspace,
+          credential,
+          traceCaseDraftInput.parse(raw)
+        );
+        res.statusCode = draft.created ? 201 : 200;
+        res.end(JSON.stringify(draft));
+        return true;
       }
       const data = submission.parse(raw);
       await changeTraceCase(
@@ -298,6 +315,31 @@ export async function handleTraceReviewRoute(
     if (error instanceof z.ZodError)
       return fail(422, "Invalid case, revision or review fields.");
     const m = error instanceof Error ? error.message : "";
+    if (draftRoute) {
+      if (/operator session|authority changed|trace grant is required/.test(m))
+        return fail(
+          403,
+          "Current project access and an operator session are required."
+        );
+      if (/revision changed|already exists with different inputs/.test(m))
+        return fail(
+          409,
+          "The dataset or draft changed. Check the revision and assignments."
+        );
+      if (/distinct active human reviewer/.test(m))
+        return fail(
+          422,
+          "Assign two distinct active reviewers other than yourself."
+        );
+      if (m === "Use a single filename for the dataset name.")
+        return fail(422, "Enter a single dataset name.");
+      if (
+        /dataset.*not found|Verified trace projection unavailable in the selected scope/.test(
+          m
+        )
+      )
+        return fail(404, "The selected source or dataset is unavailable.");
+    }
     if (
       /Review unavailable|Review assignment inactive|A tracked local human session/.test(
         m

@@ -222,6 +222,16 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
       },
     ]);
     expect(reloaded.watermarkMs).toBe(start + 1000);
+    // The child also may have finished before the process published the parent cursor.
+    writeFileSync(path, original);
+    const stopped = await changeOnlineSchedule(workspace, token, id, "cancel");
+    expect(stopped).toMatchObject({
+      state: "cancelled",
+      activeJob: null,
+      watermarkMs: reloaded.watermarkMs,
+      receipts: reloaded.receipts,
+    });
+    writeFileSync(path, original);
     await changeOnlineSchedule(workspace, token, id, "pause");
     clock.mockReturnValue(start + 4000);
     expect(

@@ -1,6 +1,5 @@
 import {
   typedRubric,
-  type TypedTraceRubric,
   traceLabels as label,
   validateTraceLabel,
 } from "./traceCaseRubrics.js";
@@ -44,6 +43,14 @@ const sourceKey = z.strictObject({
   projectId: key,
   leaseId: key,
   eventId: key,
+});
+export const traceCaseDraftInput = z.strictObject({
+  source: sourceKey,
+  dataset: key,
+  expectedHead: digest,
+  prompt: text,
+  reviewers: z.tuple([key, key]),
+  rubricDefinition: typedRubric.optional(),
 });
 const sourceRecord = sourceKey.extend({
   workspaceId: key,
@@ -305,15 +312,8 @@ export async function enrollTraceCaseHistory(workspace: string, token: string, i
 
 export async function createTraceCase(
   workspace: string,
-  token: string,
-  input: {
-    source: SourceKey;
-    dataset: string;
-    expectedHead: string;
-    prompt: string;
-    reviewers: [string, string];
-    rubricDefinition?: TypedTraceRubric;
-  }
+  token: TraceReviewCredential,
+  input: z.infer<typeof traceCaseDraftInput>
 ) {
   const actor = human(workspace, token);
   if (!operator(actor)) throw new Error("An operator session is required.");
