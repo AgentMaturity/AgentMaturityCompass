@@ -86,7 +86,8 @@ function project(object: unknown, key: string | undefined, row: number) {
 
 type Format = "amc" | "examples" | "phoenix" | "portable";
 export interface ImportOptions { format?: Format; inputKey?: string; expectedKey?: string; sourceId?: string }
-type ParsedDataset = { cases: DatasetCase[]; source: { format: Format; sha256: string; datasetId?: string; versionId?: string; filteredSplits?: string[] };
+export type ParsedDataset = { cases: DatasetCase[]; source: { format: Format | "examples-pages"; sha256: string; datasetId?: string; versionId?: string; filteredSplits?: string[];
+  pages?: { sha256: string; examples: number }[] };
   unsupportedFields: string[] };
 const caseFields = new Set(["id", "prompt", "input", "question", "expected", "output", "answer", "notExpected", "assertion", "tags", "weight", "splits"]);
 const envelopeFields = new Set(["id", "input", "output", "splits", "source"]);
@@ -95,6 +96,11 @@ export function parseDatasetImport(path: string, opts: ImportOptions = {}): Pars
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let bytes: Buffer;
   try { bytes = boundedRead(fd, MAX_EXPORT_BYTES); } finally { closeSync(fd); }
+  return parseDatasetImportBytes(path, bytes, opts);
+}
+
+export function parseDatasetImportBytes(path: string, bytes: Buffer, opts: ImportOptions, limits?: { maxRows: number; allowEmpty: boolean }): ParsedDataset {
+  if (bytes.length > MAX_EXPORT_BYTES) throw new Error("Dataset export exceeds 16 MiB.");
   const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const sha256 = sha256Hex(bytes);
   const format = opts.format === "phoenix" ? "examples" : (opts.format ?? "amc");
@@ -127,7 +133,8 @@ export function parseDatasetImport(path: string, opts: ImportOptions = {}): Pars
   } else if (lower.endsWith(".json")) {
     const parsed = parseDatasetJson(raw); rows = Array.isArray(parsed) ? parsed : [parsed];
   } else rows = csvCases(raw).map(([prompt, expected]) => ({ prompt, expected }));
-  if (!rows.length && format !== "portable") throw new Error("The import contains no examples.");
+  if (limits && rows.length > limits.maxRows) throw new Error("Dataset page capture exceeds 10,000 examples.");
+  if (!rows.length && format !== "portable" && !limits?.allowEmpty) throw new Error("The import contains no examples.");
   const ids = new Set<string>(), unsupported = new Set<string>();
   const cases = rows.map((row, idx): DatasetCase => {
     if (!record(row)) throw new Error(`Invalid example at row ${idx + 1}.`);
@@ -177,12 +184,18 @@ function importedContent(row: DatasetCase): string {
   return canonicalize({ ...row, source: row.source ? { ...row.source, versionId: undefined } : undefined });
 }
 
-export function importDataset(workspace: string, name: string, file: string, opts: ImportOptions & { dryRun?: boolean; expectedHead?: string; createOnly?: boolean } = {}) {
-  const parsed = parseDatasetImport(file, opts);
+export type DatasetImportOptions = ImportOptions & { dryRun?: boolean; expectedHead?: string; createOnly?: boolean };
+export function importDataset(workspace: string, name: string, file: string, opts: DatasetImportOptions = {}) {
+  return publishDatasetImport(workspace, name, parseDatasetImport(file, opts), opts);
+}
+
+export function publishDatasetImport(workspace: string, name: string, parsed: ParsedDataset, opts: DatasetImportOptions) {
   const path = datasetFile(workspace, name);
   const existed = existsSync(path);
   let added = 0;
   const key = sha256Hex(canonicalize([parsed.source, opts.inputKey ?? null, opts.expectedKey ?? null]));
+  const isPages = parsed.source.format === "examples-pages";
+  const hasReceipt = (dataset: { imports?: unknown }) => Array.isArray(dataset.imports) && dataset.imports.some(r => r?.key === key);
   const result = editDataset(workspace, name, opts.createOnly ? "new" : "append", "import", dataset => {
     const known = new Map(dataset.cases.map(row => [row.id, row]));
     for (const row of parsed.cases) {
@@ -192,12 +205,16 @@ export function importDataset(workspace: string, name: string, file: string, opt
     }
     const receipts = dataset.imports ?? [];
     if (!Array.isArray(receipts)) throw new Error("Invalid dataset import history.");
-    if (!receipts.some(r => r?.key === key)) {
+    if (!receipts.some(r => r?.key === key) || (isPages && added > 0 && receipts.at(-1)?.key !== key)) {
       dataset.imports = [...receipts, { key, ...parsed.source, inputKey: opts.inputKey ?? null, expectedKey: opts.expectedKey ?? null,
         examples: parsed.cases.length, exampleIds: parsed.cases.map(row => row.id), unsupportedFields: parsed.unsupportedFields }];
     }
   }, { expectedHead: opts.expectedHead, dryRun: opts.dryRun, sourceDigest: parsed.source.sha256,
-    replay: dataset => Array.isArray(dataset.imports) && dataset.imports.some(r => r?.key === key) });
+    // An exact published page retry is safe even if the original response was lost.
+    // Other concurrent destination moves must take the ordinary CAS path under the dataset lock.
+    committedReplay: isPages ? previous => previous.origin === "import" && previous.sourceDigest === parsed.source.sha256
+      && Array.isArray(previous.dataset.imports) && previous.dataset.imports.at(-1)?.key === key ? previous : null : undefined,
+    replay: isPages ? undefined : hasReceipt });
   return { dryRun: !!opts.dryRun, added, unchanged: parsed.cases.length - added, total: result.dataset.cases.length,
     revision: opts.dryRun ? null : result.revision, source: parsed.source, unsupportedFields: parsed.unsupportedFields,
     destinationExisted: existed, mappedIds: parsed.cases.map(row => ({ sourceId: row.source?.id ?? row.id, exampleId: row.id })) };

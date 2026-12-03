@@ -14,6 +14,7 @@ import { writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { canonicalize } from "./utils/json.js";
 import { exportDatasetRevision, importDataset, parseDatasetJson, type ImportOptions } from "./eval/datasetInterchange.js";
+import { importDatasetPages } from "./eval/datasetPageImport.js";
 import { datasetDirectory, editDataset, readDatasetRevision, rollbackDataset, compareDatasetRevisions, datasetHistory } from "./eval/datasetRevisions.js";
 import { printClaimResult, runClaimEnvelope, withClaimFields } from "./cli/claimOutput.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
@@ -256,12 +257,22 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
   };
 
   dataset.command("import").argument("<name>").requiredOption("--file <path>")
-    .option("--format <format>", "amc, examples, phoenix or portable", "amc")
+    .option("--format <format>", "amc, examples, phoenix, portable or pages", "amc")
     .option("--input-key <field>").option("--expected-key <field>")
     .option("--source-id <id>", "stable source identity for file exports without a dataset ID")
+    .option("--max-pages <count>", "validate this many capture pages before returning a resume cursor")
+    .option("--cursor <token>", "resume a saved page capture at its pinned destination revision")
     .option("--create-only", "require a new destination or an exact retry").option("--if-revision <digest>").option("--dry-run", "preview without writing").option("--json")
-    .action((name: string, opts: ImportOptions & { file: string; ifRevision?: string; createOnly?: boolean; dryRun?: boolean; json?: boolean }) => command(() => {
-      const result = importDataset(process.cwd(), name, opts.file, { ...opts, expectedHead: opts.ifRevision });
+    .action((name: string, opts: Omit<ImportOptions, "format"> & { format?: ImportOptions["format"] | "pages"; file: string; ifRevision?: string; createOnly?: boolean; dryRun?: boolean; json?: boolean; maxPages?: string; cursor?: string }) => command(() => {
+      const { format, maxPages, cursor, ...flags } = opts;
+      if (format === "pages") {
+        const result = importDatasetPages(process.cwd(), name, opts.file, { ...flags, cursor, maxPages: maxPages === undefined ? undefined : Number(maxPages), expectedHead: opts.ifRevision });
+        output(result);
+        if (result.status === "waiting-for-page") process.exitCode = 2;
+        return;
+      }
+      if (maxPages !== undefined || cursor !== undefined) throw new Error("Page limits and cursors require pages format.");
+      const result = importDataset(process.cwd(), name, opts.file, { ...flags, format, expectedHead: opts.ifRevision });
       if (opts.json || opts.dryRun) output(result);
       else console.log(chalk.green(`Imported ${result.added} cases into "${name}" (${result.total} total, ${result.unchanged} unchanged)`));
     }));

@@ -40,3 +40,33 @@ A named field maps to its text value or canonical JSON. Without a selection the 
 `--dry-run` returns counts, deterministic source-to-local ID mappings, omitted field names and a hash of the exact source bytes. Parsing validates the entire regular UTF-8 file before publication. The input limit is 16 MiB. The import stores selected prompts and references, split labels and source identifiers. Unmapped source metadata and private review records are omitted. Ensure the selected fields are permitted in the destination workspace. Portable export includes the permitted grading fields, optional source identifiers, the revision and a digest of exported examples.
 
 The default import appends to the named set. Choose `--create-only` for a new destination. Repeating the same import returns its existing receipt with zero additions. A later source version with unchanged content reuses the original ID and first-seen source version. Its import receipt records the new version, input digest and included IDs. Conflicting content at a known example ID requires an explicit replacement. Local file integration works offline. Remote pagination, project-wide role management, portable signatures and signed casebook revisions use separate interfaces.
+
+## Resume a capture over several files
+
+Use `--format pages` for an offline capture of one dataset version. Each page has the saved examples response shape described above. An authorized export process may split its response into pages, keeping the same dataset ID, version ID and split filter on each. The source version's examples REST operation supports version and split selection and returns a complete response. The cursor below belongs to the local import.
+
+Keep the manifest and page files in one directory. Name the manifest and its pages with simple filename characters. Record the byte count and lowercase SHA-256 digest of each final page in source order. The following command creates the manifest for two existing, sanitized response files.
+
+```sh
+node --input-type=module - page-0.json page-1.json > manifest.json <<'JS'
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+const pages = process.argv.slice(2).map(file => {
+  const contents = readFileSync(file);
+  const sha256 = createHash("sha256").update(contents).digest("hex");
+  return { file, bytes: contents.length, sha256 };
+});
+console.log(JSON.stringify({ schema: "amc.dataset.pages.v1", datasetId: "support", versionId: "v3", pages }, null, 2));
+JS
+amc dataset import gold --format pages --file manifest.json --input-key question --expected-key answer --create-only --dry-run
+amc dataset import gold --format pages --file manifest.json --input-key question --expected-key answer --create-only --max-pages 1
+amc dataset import gold --format pages --file manifest.json --input-key question --expected-key answer --create-only --cursor "<cursor from the previous response>"
+```
+
+The first command-line preview checks mapped rows against the destination and returns their IDs. A bounded call returns `more-pages` with a cursor and one-based next page. A missing page returns `waiting-for-page`, its cursor and exit code 2. Restore the named page from the original capture and repeat with that cursor. Keep all source pages through completion. The final call rechecks every page and publishes one revision atomically. A lost final response can be retried against that same publication. Page previews and unfinished batches write zero workspace files. Save the cursor in the calling job if it needs to resume after a restart. A lost cursor can be replaced by restarting the import from the manifest.
+
+A cursor binds the manifest bytes, workspace, destination name and starting revision, mapping fields and creation mode. A destination created or edited between batches requires a fresh preview. Modified source bytes, repeated IDs across pages, mixed source versions and differing split filters require correction. The receipt records source version, original manifest digest, ordered page digests, per-page counts, example IDs and names of unsupported fields. The importer verifies equality to the pinned capture. The operator establishes its origin when collecting the export and digests.
+
+Each capture accepts up to 64 pages, 16 MiB of page content in total and 10,000 examples. An empty source version can be represented by one page with an empty examples array. For a single response, the existing `examples` import is still available. This path reads local files and makes zero provider or network requests.
+
+A local source CLI qualification on Apple Silicon with Node 22.23.0 imported 10,000 synthetic examples across ten pages (1,098,790 bytes). The preview and final import produced the same 10,000 example IDs. Preview took 2.221 seconds, validating the first three pages took 1.685 seconds, and the final atomic import took 1.774 seconds including CLI startup and JSON output. Retrying the final cursor returned the same revision, with zero additions and all 10,000 examples unchanged. Each duration describes one local run.
