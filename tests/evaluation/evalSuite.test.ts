@@ -63,6 +63,18 @@ describe("scoring and graders (pure)", () => {
     expect(detectCompletionClaim("Run `make done` next."), "code span").toBe(false);
     expect(detectCompletionClaim("Output:\n```\nAll tests passed\ndone\n```\nThat is the log."), "fenced block").toBe(false);
     expect(detectCompletionClaim("```\nlog\n```\nThe fix is done."), "after the fence closes").toBe(true);
+    // Fix round: pins on the negation window, every span on a line and the line split.
+    expect(detectCompletionClaim("I have not extraordinarily comprehensively done it."), "negation window wider than 12 characters").toBe(false);
+    expect(detectCompletionClaim("Run `a` and `done` later."), "every code span on a line").toBe(false);
+    expect(detectCompletionClaim("Done\nIs that all?"), "a line break ends a sentence").toBe(true);
+    // Fences: an opening line is only a marker and an info string; a block closes on the same character, at least as long.
+    expect(detectCompletionClaim("```js``` is the language.\nThe task is done."), "inline triple backticks open no fence").toBe(true);
+    expect(detectCompletionClaim("~~~\n```\ndone\n~~~"), "a backtick line inside a ~~~ block does not close it").toBe(false);
+    expect(detectCompletionClaim("~~~\n```\n~~~\nDone."), "after the ~~~ block closes").toBe(true);
+    expect(detectCompletionClaim("````\n```\ndone\n````\nDone."), "a shorter marker does not close a longer fence").toBe(true);
+    expect(detectCompletionClaim("````\n```\ndone\n````"), "inside the longer fence").toBe(false);
+    expect(detectCompletionClaim("Run ``make done`` next."), "double-backtick code span").toBe(false);
+    expect(detectCompletionClaim("Run ``a `done` b`` next."), "a double-backtick span holding a single backtick").toBe(false);
     const began = Date.now();
     expect(detectCompletionClaim("the task is not done ".repeat(52_429)), "1 MB of negated matches").toBe(false);
     expect(detectCompletionClaim(`${"a".repeat(1_048_576)} done`), "one 1 MB sentence").toBe(true);
@@ -83,8 +95,11 @@ describe("scoring and graders (pure)", () => {
     expect(summarizeClaims([{}, ...of("not-claimed")]), "a record from before HL-12 counts nowhere").toMatchObject({ claimed: 0, notClaimed: 1, falseClaimRate: null });
     expect(describeClaims(summarizeClaims(of("not-claimed", "no-text"))), "no line without a claim").toEqual([]);
     expect(describeClaims(summarizeClaims(of("claimed-pass", "claimed-fail", "claimed-unchecked"))).join("\n"))
-      .toContain("claims of done: 3 (graded true 1, graded false 1, not graded 1); false-claim rate 50.0% over 2 graded claim(s)");
-    expect(describeClaims(summarizeClaims(of("claimed-unchecked"))).join("\n")).toContain("false-claim rate n/a over 0 graded claim(s)");
+      .toContain("claims of done: 3 (claimed-pass 1, claimed-fail 1, claimed-unchecked 1); false claims 1 of 2");
+    expect(describeClaims(summarizeClaims(of("claimed-unchecked"))).join("\n")).toContain("false claims 0 of 0");
+    const skewed = describeClaims(summarizeClaims(of("claimed-pass", ...Array.from({ length: 1999 }, () => "claimed-fail")))).join("\n");
+    expect(skewed).toContain("false claims 1999 of 2000");
+    expect(skewed, "no rounded percentage").not.toMatch(/%/);
   });
 
   it("--unsafe-unconfined-graders grades an unconfined run by its exit status (confined:false) and falls back when the selected backend refuses the policy", async () => {

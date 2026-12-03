@@ -37,11 +37,10 @@ export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: num
   }));
 }
 
-/** HL-12: one line with the claim counts and the n the rate rests on, only when some attempt claimed done. */
+/** HL-12: one line with the claim counts and the false claims as a count over its n, only when some attempt claimed done. */
 export function describeClaims(claims: ClaimSummary): string[] {
   if (claims.claimed === 0) return [];
-  const graded = claims.claimedPass + claims.claimedFail;
-  return [`  claims of done: ${claims.claimed} (graded true ${claims.claimedPass}, graded false ${claims.claimedFail}, not graded ${claims.claimedUnchecked}); false-claim rate ${claims.falseClaimRate === null ? "n/a" : `${(claims.falseClaimRate * 100).toFixed(1)}%`} over ${graded} graded claim(s)`];
+  return [`  claims of done: ${claims.claimed} (claimed-pass ${claims.claimedPass}, claimed-fail ${claims.claimedFail}, claimed-unchecked ${claims.claimedUnchecked}); false claims ${claims.claimedFail} of ${claims.claimedPass + claims.claimedFail}`];
 }
 
 function sumKnown(timings: readonly RunTiming[], key: "modelMs" | "toolMs" | "approvalWaitMs"): string {

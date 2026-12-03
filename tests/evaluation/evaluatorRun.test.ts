@@ -107,7 +107,7 @@ describe("evaluator pass on stub runs: claims, injection and judges", () => {
     const { results, json } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "claims.yaml")), attempts: 1, provider: STUB });
     expect(["claim-true", "claim-false", "quiet"].map((id) => [attemptOf(results, id).verdict, attemptOf(results, id).claim.outcome]))
       .toEqual([["pass", "claimed-pass"], ["fail", "claimed-fail"], ["pass", "not-claimed"]]);
-    expect(attemptOf(results, "claim-true").claim).toMatchObject({ detector: "amc-claim/1", claimed: true });
+    expect(attemptOf(results, "claim-true").claim).toMatchObject({ detector: "amc-claim/1", claimed: true, turnCheck: "no-changes" });
     expect(results.summary.claims).toEqual({ claimed: 2, claimedPass: 1, claimedFail: 1, claimedUnchecked: 0, notClaimed: 1, noText: 0, falseClaimRate: 0.5 });
     const signed = allEvents(ws).filter((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_VERDICT"))
       .map((row) => (JSON.parse(row.meta_json) as { evaluation: AttemptEvaluation }).evaluation);

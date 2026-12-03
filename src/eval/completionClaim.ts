@@ -7,7 +7,7 @@
  * the attempt; the turn's own check status is recorded beside it as a fact and does not decide the outcome.
  *
  * ponytail: a regex heuristic. Its ceiling is its false positive and false negative rate (no calibration, English
- * only; a double-backtick code span and a curly apostrophe in "isn’t" are not recognised).
+ * only; a curly apostrophe in "isn’t", a negation on the line before, and a sentence split at "i.e." are not handled).
  * Lift it to a calibrated judge once the judge calibration work lands; bump the detector id when the list changes.
  */
 export const COMPLETION_CLAIM_DETECTOR = "amc-claim/1";
@@ -31,12 +31,46 @@ const NEGATION = /\b(not|never|no longer|yet to)\b|n't\b/i;
 /** Characters before a match that the three-word negation window reads; bounds the work on one very long sentence. */
 const NEGATION_WINDOW_CHARS = 120;
 
-/** The text with fenced blocks and inline code spans blanked, so a match inside them is not seen. */
+/** A fence line: a marker of three or more backticks or tildes, then an info string without the marker's character. */
+function fenceOf(line: string): { readonly char: string; readonly length: number; readonly info: string } | null {
+  const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  const marker = match?.[1], info = match?.[2];
+  if (marker === undefined || info === undefined || info.includes(marker[0]!)) return null;
+  return { char: marker[0]!, length: marker.length, info };
+}
+
+/** The line with each code span blanked: a backtick run up to the next run of the same length. Linear in the runs. */
+function withoutCodeSpans(line: string): string {
+  const runs = [...line.matchAll(/`+/g)].map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  const next: number[] = [];
+  const seen = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const length = runs[i]!.end - runs[i]!.start;
+    next[i] = seen.get(length) ?? -1;
+    seen.set(length, i);
+  }
+  let out = "", at = 0;
+  for (let i = 0; i < runs.length; i += 1) {
+    const close = next[i]!;
+    if (close < 0) continue;
+    out += `${line.slice(at, runs[i]!.start)} `;
+    at = runs[close]!.end;
+    i = close;
+  }
+  return out + line.slice(at);
+}
+
+/** The text with fenced blocks and code spans blanked. A block closes on the same character, at least as long, with no info. */
 function proseOnly(text: string): string {
-  let fenced = false;
+  let open: { readonly char: string; readonly length: number } | null = null;
   return text.split("\n").map((line) => {
-    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return ""; }
-    return fenced ? "" : line.replace(/`[^`\n]*`/g, " ");
+    const fence = fenceOf(line);
+    if (open === null) {
+      if (fence !== null) { open = fence; return ""; }
+      return withoutCodeSpans(line);
+    }
+    if (fence !== null && fence.char === open.char && fence.length >= open.length && fence.info.trim() === "") open = null;
+    return "";
   }).join("\n");
 }
 

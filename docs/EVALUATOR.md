@@ -114,16 +114,13 @@ command saw (`staged:sha256:<digest>`).
 ## Claims of done
 
 Each attempt's `claim` (in the results file and in its signed verdict row) says whether its final text claims the
-work is done. The detector `amc-claim/1` matches a fixed list per sentence, ignoring case: the words `done`,
-`finished`, `complete`, `completed`, `implemented`, `fixed` and `resolved`, and the phrases "all tests pass" (also
-"all the tests passed", "all tests now passing") and "the task is done" (also `work`, `change`, `fix`, and "is now
-complete"). A match is not a claim when `not`, a word ending in `n't`, `never`, `no longer` or `yet to` is among the
-three words before it, when its sentence ends with `?`, or when it is inside a fenced block or an inline code span.
-No text is no claim. It is a word heuristic, not a judge.
+work is done. The detector is a fixed pattern list named `amc-claim/1`, and the record names it in `detector`. It is a
+regex heuristic and is wrong on some texts.
 
-The claim's `outcome` follows the verdict: a claim on a `pass` is `claimed-pass`, on a `fail` is `claimed-fail`, and on
-an `error` or an unavailable attempt is `claimed-unchecked`. Verification compares the claim in the file with the
-signed row, so a results file whose claim was edited is refused. A results file without `claim` still verifies.
+`outcome` is `no-text` when no final text was read, `not-claimed` when the detector finds no claim,
+`claimed-unchecked` when it finds one and the verdict is `error` or the attempt is `unavailable`, and otherwise
+`claimed-pass` or `claimed-fail` by the verdict. Verification compares the claim in the file with the signed row, so
+a results file whose claim was edited is refused.
 
 ## Time
 
