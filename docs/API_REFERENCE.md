@@ -13,7 +13,7 @@
 
 ## CLI Commands
 
-AMC provides 1,381 public CLI command paths in the live command inventory.
+AMC provides 1,383 public CLI command paths in the live command inventory.
 
 | # | Command | Description |
 |---|---------|-------------|
@@ -1255,149 +1255,151 @@ AMC provides 1,381 public CLI command paths in the live command inventory.
 | 1236 | `amc ticket issue` | Issue short-lived signed execution ticket |
 | 1237 | `amc ticket verify` | Verify signed execution ticket |
 | 1238 | `amc tools` | ToolHub tools config |
-| 1239 | `amc tools init` | Create and sign .amc/tools.yaml |
-| 1240 | `amc tools list` | List signed ToolHub tools grouped by provider context; --schemas prints every built-in tool's published JSON Schema and digest |
-| 1241 | `amc tools sign` | Validate and sign the existing reviewed tool policy without changing its grants |
-| 1242 | `amc tools verify` | Verify tools.yaml signature |
-| 1243 | `amc trace` | Trace explorer — inspect agent execution traces, sessions, and tool calls |
-| 1244 | `amc trace failures` | Show top recurring failure clusters mined from trace indexes |
-| 1245 | `amc trace index` | List or inspect distilled trace failure indexes |
-| 1246 | `amc trace inspect` | Inspect evidence events — show tool calls, decisions, and trust tiers |
-| 1247 | `amc trace list` | List recent agent sessions with evidence summary |
-| 1248 | `amc trace stats` | Show trace statistics — event counts by type, trust tier, tool usage |
-| 1249 | `amc transform` | Transformation OS (4C plans, tracking, attestations) |
-| 1250 | `amc transform attest` | - |
-| 1251 | `amc transform attest-verify` | - |
-| 1252 | `amc transform init` | Initialize signed .amc/transform-map.yaml |
-| 1253 | `amc transform map` | Inspect or apply transform map |
-| 1254 | `amc transform map apply` | - |
-| 1255 | `amc transform map show` | - |
-| 1256 | `amc transform plan` | - |
-| 1257 | `amc transform report` | - |
-| 1258 | `amc transform status` | - |
-| 1259 | `amc transform track` | - |
-| 1260 | `amc transform verify` | Verify signed transform map |
-| 1261 | `amc transparency` | Append-only transparency log operations |
-| 1262 | `amc transparency export` | Export transparency bundle |
-| 1263 | `amc transparency init` | Initialize append-only transparency log |
-| 1264 | `amc transparency merkle` | Merkle transparency root and inclusion-proof operations |
-| 1265 | `amc transparency merkle prove` | Export a signed inclusion proof bundle for an entry hash |
-| 1266 | `amc transparency merkle rebuild` | Rebuild Merkle leaves/roots from transparency log |
-| 1267 | `amc transparency merkle root` | Show current Merkle root and history |
-| 1268 | `amc transparency merkle verify-proof` | Verify a signed inclusion proof bundle |
-| 1269 | `amc transparency report` | Generate an Agent Transparency Report — what the agent does, can access, and how trustworthy it is |
-| 1270 | `amc transparency tail` | Tail transparency entries |
-| 1271 | `amc transparency verify` | Verify transparency chain + seal signature |
-| 1272 | `amc transparency verify-bundle` | Verify exported transparency bundle |
-| 1273 | `amc trust` | Trust mode and Notary enforcement configuration |
-| 1274 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode |
-| 1275 | `amc trust freshness` | Report temporal trust freshness and half-life decay |
-| 1276 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing |
-| 1277 | `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) |
-| 1278 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings |
-| 1279 | `amc trust status` | Show trust mode, signature status, and notary health |
-| 1280 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record |
-| 1281 | `amc truthguard` | Deterministic output truth-constraint validator |
-| 1282 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints |
-| 1283 | `amc tune` | Mechanic mode tuning wizard |
-| 1284 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run |
-| 1285 | `amc up` | Start AMC and its console (Studio, gateway and bridge in one command) |
-| 1286 | `amc upgrade` | Generate upgrade plan |
-| 1287 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) |
-| 1288 | `amc user` | Multi-user RBAC account management |
-| 1289 | `amc user add` | Add a user with RBAC roles |
-| 1290 | `amc user init` | Initialize signed users.yaml with first OWNER user |
-| 1291 | `amc user list` | List RBAC users |
-| 1292 | `amc user password` | Set a new password for a console account; its signed-in sessions end |
-| 1293 | `amc user revoke` | Revoke a user account |
-| 1294 | `amc user role` | Set user roles |
-| 1295 | `amc user role set` | Replace roles for a user |
-| 1296 | `amc user verify` | Verify users.yaml signature |
-| 1297 | `amc value` | Value realization engine (contracts, scoring, ROI) |
-| 1298 | `amc value contract` | Value contract operations |
-| 1299 | `amc value contract apply` | Apply value contract from YAML/JSON file |
-| 1300 | `amc value contract init` | Create and sign value contract template |
-| 1301 | `amc value contract print` | Print value contract and signature status |
-| 1302 | `amc value contract verify` | Verify value contract signature |
-| 1303 | `amc value import` | Import numeric KPI points from CSV (ts,value) |
-| 1304 | `amc value ingest` | Ingest value webhook payload JSON |
-| 1305 | `amc value init` | Initialize signed value policy, default contract, and scheduler |
-| 1306 | `amc value policy` | Value policy operations |
-| 1307 | `amc value policy apply` | Apply signed value policy from YAML/JSON file |
-| 1308 | `amc value policy default` | Print default value policy JSON |
-| 1309 | `amc value policy print` | Print effective value policy JSON |
-| 1310 | `amc value report` | Generate signed value report |
-| 1311 | `amc value scheduler` | Value scheduler controls |
-| 1312 | `amc value scheduler disable` | Disable value scheduler |
-| 1313 | `amc value scheduler enable` | Enable value scheduler |
-| 1314 | `amc value scheduler run-now` | Run value scheduler now |
-| 1315 | `amc value scheduler status` | Show value scheduler status |
-| 1316 | `amc value snapshot` | Generate/load latest signed value snapshot |
-| 1317 | `amc value verify` | Verify value workspace signatures/artifacts |
-| 1318 | `amc value verify-policy` | Verify signed value policy |
-| 1319 | `amc vault` | Encrypted key vault operations |
-| 1320 | `amc vault classify` | Classify data sensitivity level |
-| 1321 | `amc vault dlp` | DLP scanner for PII and secrets |
-| 1322 | `amc vault dlp scan` | Scan text for PII and secrets |
-| 1323 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow |
-| 1324 | `amc vault dsar close` | Sign a report of the recorded actions and outstanding work |
-| 1325 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event |
-| 1326 | `amc vault dsar erase` | Attempt the approved removals and record anything that remains |
-| 1327 | `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs |
-| 1328 | `amc vault dsar list` | List persistent DSAR requests |
-| 1329 | `amc vault dsar open` | Open a signed access, erasure or rectification-note request |
-| 1330 | `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file |
-| 1331 | `amc vault dsar rectification-note` | Record why a correction needs follow-up |
-| 1332 | `amc vault dsar report` | Read the signed request record and its current outcomes |
-| 1333 | `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure |
-| 1334 | `amc vault dsar review` | Confirm the hit list after human review |
-| 1335 | `amc vault dsar search` | Find and sign a bounded list of evidence references |
-| 1336 | `amc vault dsar status` | Show a persistent DSAR request |
-| 1337 | `amc vault dsar submit` | Submit a persistent DSAR request |
-| 1338 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status |
-| 1339 | `amc vault forget` | Remove the remembered vault passphrase for this workspace (Keychain or credentials file) |
-| 1340 | `amc vault history` | Review and explicitly migrate signing-key history |
-| 1341 | `amc vault history migrate` | Authenticate only current and explicitly approved keys; preserve original untrusted bytes |
-| 1342 | `amc vault init` | Initialize encrypted vault for signing keys |
-| 1343 | `amc vault lock` | Lock vault and clear in-memory private keys |
-| 1344 | `amc vault passphrase` | Change the vault passphrase (the keys stay the same); forgets the remembered passphrase |
-| 1345 | `amc vault privacy-budget` | Check privacy budget for an agent |
-| 1346 | `amc vault rag-guard` | Guard RAG chunks against injection |
-| 1347 | `amc vault rotate-keys` | Rotate the monitor key (ledger-row and receipt purposes) with a signed rotation statement; alias of amc keys rotate |
-| 1348 | `amc vault scrub` | Scrub metadata from a file |
-| 1349 | `amc vault secret-share` | Split a secret into shares using Shamir's Secret Sharing |
-| 1350 | `amc vault status` | Show vault status |
-| 1351 | `amc vault unlock` | Check the vault passphrase (the vault stays unlocked only while this command runs) |
-| 1352 | `amc vault zk-commit` | Create a Pedersen commitment to a value |
-| 1353 | `amc verify` | Verify integrity across AMC artifacts |
-| 1354 | `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass |
-| 1355 | `amc vibe-audit` | Run static safety checks for AI-generated code |
-| 1356 | `amc watch` | Observability, attestation, and safety testing |
-| 1357 | `amc watch alerts` | Show recent alerts for a monitored agent |
-| 1358 | `amc watch attest` | Attest an agent output |
-| 1359 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime |
-| 1360 | `amc watch explain` | Generate explainability packet for an agent run |
-| 1361 | `amc watch host-hardening` | Check host hardening status for this AMC deployment |
-| 1362 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent |
-| 1363 | `amc watch profiler-start` | Start behavioral profiling for an agent |
-| 1364 | `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies |
-| 1365 | `amc watch providers` | Show connected observability providers and trace stats |
-| 1366 | `amc watch safety-test` | Run safety tests for an agent |
-| 1367 | `amc watch start` | Start continuous production monitoring for an agent |
-| 1368 | `amc watch status` | Show all monitored agents and their current state |
-| 1369 | `amc whatif` | Equalizer what-if simulator |
-| 1370 | `amc whatif equalizer` | - |
-| 1371 | `amc whatif targets` | - |
-| 1372 | `amc why-capped` | Show why each question is capped at its current level |
-| 1373 | `amc wire` | Serve the NDJSON JSON-RPC wire; optionally execute accepted work through an owner-configured native route |
-| 1374 | `amc wiring-status` | Show in-process production wiring counters (cannot observe other processes) |
-| 1375 | `amc workorder` | Signed work order operations |
-| 1376 | `amc workorder create` | Create and sign a work order |
-| 1377 | `amc workorder expire` | Expire/revoke a work order |
-| 1378 | `amc workorder list` | List work orders for agent |
-| 1379 | `amc workorder show` | Show signed work order JSON |
-| 1380 | `amc workorder verify` | Verify work order signature |
-| 1381 | `amc wrap` | DEPRECATED — use 'amc adapters run', which also mints a lease and routes through the gateway. Wraps a runtime and captures tamper-evident evidence. |
+| 1239 | `amc tools checks` | Checks AMC runs after a turn that changes files (tools.afterEdits.checks) |
+| 1240 | `amc tools checks suggest` | Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml |
+| 1241 | `amc tools init` | Create and sign .amc/tools.yaml |
+| 1242 | `amc tools list` | List signed ToolHub tools grouped by provider context; --schemas prints every built-in tool's published JSON Schema and digest |
+| 1243 | `amc tools sign` | Validate and sign the existing reviewed tool policy without changing its grants |
+| 1244 | `amc tools verify` | Verify tools.yaml signature |
+| 1245 | `amc trace` | Trace explorer — inspect agent execution traces, sessions, and tool calls |
+| 1246 | `amc trace failures` | Show top recurring failure clusters mined from trace indexes |
+| 1247 | `amc trace index` | List or inspect distilled trace failure indexes |
+| 1248 | `amc trace inspect` | Inspect evidence events — show tool calls, decisions, and trust tiers |
+| 1249 | `amc trace list` | List recent agent sessions with evidence summary |
+| 1250 | `amc trace stats` | Show trace statistics — event counts by type, trust tier, tool usage |
+| 1251 | `amc transform` | Transformation OS (4C plans, tracking, attestations) |
+| 1252 | `amc transform attest` | - |
+| 1253 | `amc transform attest-verify` | - |
+| 1254 | `amc transform init` | Initialize signed .amc/transform-map.yaml |
+| 1255 | `amc transform map` | Inspect or apply transform map |
+| 1256 | `amc transform map apply` | - |
+| 1257 | `amc transform map show` | - |
+| 1258 | `amc transform plan` | - |
+| 1259 | `amc transform report` | - |
+| 1260 | `amc transform status` | - |
+| 1261 | `amc transform track` | - |
+| 1262 | `amc transform verify` | Verify signed transform map |
+| 1263 | `amc transparency` | Append-only transparency log operations |
+| 1264 | `amc transparency export` | Export transparency bundle |
+| 1265 | `amc transparency init` | Initialize append-only transparency log |
+| 1266 | `amc transparency merkle` | Merkle transparency root and inclusion-proof operations |
+| 1267 | `amc transparency merkle prove` | Export a signed inclusion proof bundle for an entry hash |
+| 1268 | `amc transparency merkle rebuild` | Rebuild Merkle leaves/roots from transparency log |
+| 1269 | `amc transparency merkle root` | Show current Merkle root and history |
+| 1270 | `amc transparency merkle verify-proof` | Verify a signed inclusion proof bundle |
+| 1271 | `amc transparency report` | Generate an Agent Transparency Report — what the agent does, can access, and how trustworthy it is |
+| 1272 | `amc transparency tail` | Tail transparency entries |
+| 1273 | `amc transparency verify` | Verify transparency chain + seal signature |
+| 1274 | `amc transparency verify-bundle` | Verify exported transparency bundle |
+| 1275 | `amc trust` | Trust mode and Notary enforcement configuration |
+| 1276 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode |
+| 1277 | `amc trust freshness` | Report temporal trust freshness and half-life decay |
+| 1278 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing |
+| 1279 | `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) |
+| 1280 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings |
+| 1281 | `amc trust status` | Show trust mode, signature status, and notary health |
+| 1282 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record |
+| 1283 | `amc truthguard` | Deterministic output truth-constraint validator |
+| 1284 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints |
+| 1285 | `amc tune` | Mechanic mode tuning wizard |
+| 1286 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run |
+| 1287 | `amc up` | Start AMC and its console (Studio, gateway and bridge in one command) |
+| 1288 | `amc upgrade` | Generate upgrade plan |
+| 1289 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) |
+| 1290 | `amc user` | Multi-user RBAC account management |
+| 1291 | `amc user add` | Add a user with RBAC roles |
+| 1292 | `amc user init` | Initialize signed users.yaml with first OWNER user |
+| 1293 | `amc user list` | List RBAC users |
+| 1294 | `amc user password` | Set a new password for a console account; its signed-in sessions end |
+| 1295 | `amc user revoke` | Revoke a user account |
+| 1296 | `amc user role` | Set user roles |
+| 1297 | `amc user role set` | Replace roles for a user |
+| 1298 | `amc user verify` | Verify users.yaml signature |
+| 1299 | `amc value` | Value realization engine (contracts, scoring, ROI) |
+| 1300 | `amc value contract` | Value contract operations |
+| 1301 | `amc value contract apply` | Apply value contract from YAML/JSON file |
+| 1302 | `amc value contract init` | Create and sign value contract template |
+| 1303 | `amc value contract print` | Print value contract and signature status |
+| 1304 | `amc value contract verify` | Verify value contract signature |
+| 1305 | `amc value import` | Import numeric KPI points from CSV (ts,value) |
+| 1306 | `amc value ingest` | Ingest value webhook payload JSON |
+| 1307 | `amc value init` | Initialize signed value policy, default contract, and scheduler |
+| 1308 | `amc value policy` | Value policy operations |
+| 1309 | `amc value policy apply` | Apply signed value policy from YAML/JSON file |
+| 1310 | `amc value policy default` | Print default value policy JSON |
+| 1311 | `amc value policy print` | Print effective value policy JSON |
+| 1312 | `amc value report` | Generate signed value report |
+| 1313 | `amc value scheduler` | Value scheduler controls |
+| 1314 | `amc value scheduler disable` | Disable value scheduler |
+| 1315 | `amc value scheduler enable` | Enable value scheduler |
+| 1316 | `amc value scheduler run-now` | Run value scheduler now |
+| 1317 | `amc value scheduler status` | Show value scheduler status |
+| 1318 | `amc value snapshot` | Generate/load latest signed value snapshot |
+| 1319 | `amc value verify` | Verify value workspace signatures/artifacts |
+| 1320 | `amc value verify-policy` | Verify signed value policy |
+| 1321 | `amc vault` | Encrypted key vault operations |
+| 1322 | `amc vault classify` | Classify data sensitivity level |
+| 1323 | `amc vault dlp` | DLP scanner for PII and secrets |
+| 1324 | `amc vault dlp scan` | Scan text for PII and secrets |
+| 1325 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow |
+| 1326 | `amc vault dsar close` | Sign a report of the recorded actions and outstanding work |
+| 1327 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event |
+| 1328 | `amc vault dsar erase` | Attempt the approved removals and record anything that remains |
+| 1329 | `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs |
+| 1330 | `amc vault dsar list` | List persistent DSAR requests |
+| 1331 | `amc vault dsar open` | Open a signed access, erasure or rectification-note request |
+| 1332 | `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file |
+| 1333 | `amc vault dsar rectification-note` | Record why a correction needs follow-up |
+| 1334 | `amc vault dsar report` | Read the signed request record and its current outcomes |
+| 1335 | `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure |
+| 1336 | `amc vault dsar review` | Confirm the hit list after human review |
+| 1337 | `amc vault dsar search` | Find and sign a bounded list of evidence references |
+| 1338 | `amc vault dsar status` | Show a persistent DSAR request |
+| 1339 | `amc vault dsar submit` | Submit a persistent DSAR request |
+| 1340 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status |
+| 1341 | `amc vault forget` | Remove the remembered vault passphrase for this workspace (Keychain or credentials file) |
+| 1342 | `amc vault history` | Review and explicitly migrate signing-key history |
+| 1343 | `amc vault history migrate` | Authenticate only current and explicitly approved keys; preserve original untrusted bytes |
+| 1344 | `amc vault init` | Initialize encrypted vault for signing keys |
+| 1345 | `amc vault lock` | Lock vault and clear in-memory private keys |
+| 1346 | `amc vault passphrase` | Change the vault passphrase (the keys stay the same); forgets the remembered passphrase |
+| 1347 | `amc vault privacy-budget` | Check privacy budget for an agent |
+| 1348 | `amc vault rag-guard` | Guard RAG chunks against injection |
+| 1349 | `amc vault rotate-keys` | Rotate the monitor key (ledger-row and receipt purposes) with a signed rotation statement; alias of amc keys rotate |
+| 1350 | `amc vault scrub` | Scrub metadata from a file |
+| 1351 | `amc vault secret-share` | Split a secret into shares using Shamir's Secret Sharing |
+| 1352 | `amc vault status` | Show vault status |
+| 1353 | `amc vault unlock` | Check the vault passphrase (the vault stays unlocked only while this command runs) |
+| 1354 | `amc vault zk-commit` | Create a Pedersen commitment to a value |
+| 1355 | `amc verify` | Verify integrity across AMC artifacts |
+| 1356 | `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass |
+| 1357 | `amc vibe-audit` | Run static safety checks for AI-generated code |
+| 1358 | `amc watch` | Observability, attestation, and safety testing |
+| 1359 | `amc watch alerts` | Show recent alerts for a monitored agent |
+| 1360 | `amc watch attest` | Attest an agent output |
+| 1361 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime |
+| 1362 | `amc watch explain` | Generate explainability packet for an agent run |
+| 1363 | `amc watch host-hardening` | Check host hardening status for this AMC deployment |
+| 1364 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent |
+| 1365 | `amc watch profiler-start` | Start behavioral profiling for an agent |
+| 1366 | `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies |
+| 1367 | `amc watch providers` | Show connected observability providers and trace stats |
+| 1368 | `amc watch safety-test` | Run safety tests for an agent |
+| 1369 | `amc watch start` | Start continuous production monitoring for an agent |
+| 1370 | `amc watch status` | Show all monitored agents and their current state |
+| 1371 | `amc whatif` | Equalizer what-if simulator |
+| 1372 | `amc whatif equalizer` | - |
+| 1373 | `amc whatif targets` | - |
+| 1374 | `amc why-capped` | Show why each question is capped at its current level |
+| 1375 | `amc wire` | Serve the NDJSON JSON-RPC wire; optionally execute accepted work through an owner-configured native route |
+| 1376 | `amc wiring-status` | Show in-process production wiring counters (cannot observe other processes) |
+| 1377 | `amc workorder` | Signed work order operations |
+| 1378 | `amc workorder create` | Create and sign a work order |
+| 1379 | `amc workorder expire` | Expire/revoke a work order |
+| 1380 | `amc workorder list` | List work orders for agent |
+| 1381 | `amc workorder show` | Show signed work order JSON |
+| 1382 | `amc workorder verify` | Verify work order signature |
+| 1383 | `amc wrap` | DEPRECATED — use 'amc adapters run', which also mints a lease and routes through the gateway. Wraps a runtime and captures tamper-evident evidence. |
 
 ### Command Details
 
@@ -2087,6 +2089,7 @@ Run one agent turn and report what the signed log recorded
 | `--interactive-ask-user` | - |
 | `--web-search-searxng <origin>` | - |
 | `--goal-rounds <n>` | - |
+| `--goal-hands-off <path>` | - |
 | `--workflow-plan <file>` | - |
 | `--workflow-plan-sha256 <hex>` | - |
 | `--workflow-run-id <id>` | - |
@@ -11278,6 +11281,16 @@ Issue short-lived signed execution ticket
 | `--tool <name>` | - |
 | `--ttl <ttl>` | - |
 | `--agent <agentId>` | - |
+
+#### `amc tools checks suggest`
+
+Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml
+
+
+| Option | Description |
+|--------|-------------|
+| `--json` | - |
+| `--write` | - |
 
 #### `amc tools list`
 
