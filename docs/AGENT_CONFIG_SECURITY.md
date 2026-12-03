@@ -69,3 +69,34 @@ What "backed" does not cover, in this version:
 - Hooks (an entry notes when a trusted hook may also apply; test it with `amc native-extension hooks test --cases`), approval mode and per-run flags, the shell's egress list, and the machine-level policy.
 
 The summary reads, for example: "3 of 9 security rules are backed by a control (1 by a blanket control), 6 are advisory, 2 are not checkable and are not counted. 14 other rule statements were not assessed." Rules without a rule word are not seen, and the share is not comparable to published studies. The printed section ends with one line on what is not part of the report, Code Mode included; that line is in the text only, not in the JSON. With `--json` and `--out` the result gains one key, `ruleCoverage`. Rule coverage is not a finding, is not scored and is not inside `receiptHash`. `amc harness show` prints the same counts on one line.
+
+## Proposing an entry for a rule
+
+`amc rules propose [dir]` (add `--json` for JSON) reads the same rules and the same signed tools policy as the section above. For the advisory rules it can help with, it prints one `bash` entry to review, paste and sign. It writes, signs and applies nothing.
+
+It looks at a rule that the section above lists as advisory with the reason that a check could be written, that is read as a rule about a command or a host, and that has no condition. Every other security rule is counted on one line: already backed, not checkable, needs judgment, has a condition, is about a path, or has no command or host reading.
+
+For a command rule, when the native `bash` entry runs the command today, it proposes one deny pattern per command: `^`, the command's words with every special character escaped and joined by `\s+`, then `(\s|$)`. For ``Never run `terraform destroy`.`` that is `^terraform\s+destroy(\s|$)`. With that pattern, `bash` refuses the command, also with more arguments after it and when a longer command line runs it (for example `cd infra && terraform destroy`, `bash -c 'terraform destroy'` or `sudo terraform destroy`). It does not refuse `echo terraform destroy`, and it does not refuse the same command with its arguments in another order (`git push origin main --force` for a rule about `git push --force`). No pattern is proposed for a command that looks like it holds a secret, holds a character outside printable ASCII, or is longer than 256 characters.
+
+Each rule gets one of three answers:
+
+- **WOULD BE BACKED**: the printed entry, read back from the printed text and put in place of the first `bash` entry of the signed policy, passes the tools schema; the rule coverage above, run on that policy, says backed; and AMC's command check on that entry refuses every command of the rule by one of its deny patterns. Nothing else makes this claim.
+- **STILL ADVISORY**: an entry is proposed, and the coverage of the proposed policy still names a gap, for example `process.spawn can still run this command`, `git.push can still run this command`, or that the tools policy does not deny by default.
+- **NOT PROPOSED**: no pattern is added for the rule. This is the answer when `bash` already refuses the command (the rule is advisory because of another tool), when `bash` is not listed, when `bash` is a tool from an MCP server, when `bash` has a binaries allowlist (the guard then refuses every `bash` call before it reads a deny pattern), when no pattern can be made, and for every host rule. The lines under it are the coverage's own gaps and details.
+
+A host rule never gets an entry. A host is refused by an allowlist, and changing one changes every other host it admits. The command prints each tool that can still reach the host, in the coverage's own words, and, for `http.fetch` or `web_fetch`, the allowlist entry that admits the host (found by asking the guard's own host check about each entry alone, with and without a trailing dot).
+
+AMC never proposes removing a tool, changing `denyByDefault`, changing an allowlist, an entry for `git.push`, `git.commit` or `process.spawn`, or `ruleExamples`.
+
+The entry is the whole first `bash` entry as AMC reads it, so a field the schema fills in (such as `allow: {}`) appears in it, with the existing deny patterns first and the new ones after them. When the entry has neither a `why` nor a `source`, the proposal sets `why` to the rule ids with their file and line (a file name only when it is plain letters, digits, `.`, `_`, `/` or `-`; the ids alone when the note would pass 500 characters) and `source` to `amc rules propose`. When the entry has either, both are kept as they are and the output says so. Rule text never goes into the file.
+
+At most 12 rules are proposed in one run, in file order. The output says how many more there are; sign the entry and run the command again for them.
+
+Then replace the first `bash` entry under `tools.allowedTools` in `.amc/tools.yaml` with the printed one, run `amc tools sign`, and run `amc shield scan-config`, which judges the signed file. The output prints the digest of the signed file the proposal was built from; if that file changed since, run `amc rules propose` again. When this machine does not trust the folder, the output says so, as the section above does, and still proposes. When `.amc/tools.yaml` is missing, unsigned or does not verify, the command prints the reason and the hint to sign it, and nothing else. The exit code is 0 when the rules were assessed and 1 otherwise.
+
+Ceilings, in this version:
+
+- Every ceiling of the section above applies to WOULD BE BACKED: only the exact command, the same program started by another program, a run in Code Mode, a run that opts in to an unconfined shell, a tool from an MCP server, instruction files in subfolders, and the words around the code span.
+- The answer is about the printed entry on the policy whose digest is printed. Pasting it into another entry, adding it as a second `bash` entry (AMC uses the first one), or pasting it into a file that changed since makes it untrue; `amc shield scan-config` after signing is the check.
+- The shell's reach is read on this machine, so a host rule's lines can differ on another machine.
+- The `why` note names rule ids. After the instruction file is edited, an id may no longer match a rule, and the note is then untrue of the file.
