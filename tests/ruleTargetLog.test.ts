@@ -408,7 +408,7 @@ describe("the wording guard over the documents", () => {
     const record = full.slice(full.indexOf("It also prints"), full.indexOf("so no digest includes it."));
     expect(record).toContain("rule targets");
     const changesets = ["hl01-rule-targets.md", "hl03-rules-propose.md", "hl04-rule-target-log.md"].map(name => readFileSync(join(process.cwd(), ".changeset", name), "utf8"));
-    for (const text of [sections, record, ...changesets]) expect(text.split("\n").filter(line => BANNED_WORDS.test(line))).toEqual([]);
-    expect(`${sections}${changesets.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind/);
+    for (const text of [sections, record, ...changesets]) expect(text.split("\n").filter(line => BANNED_PRINTED.test(line))).toEqual([]);
+    expect(`${sections}${changesets.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind|ruleIds|stateWord/);
   });
 });
