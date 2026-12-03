@@ -2,6 +2,7 @@ import { publishNativeConnectorEvidence } from "../integrations/connectorPublica
 import { composeNativeBackground } from "./nativeBackground.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
+import { advisoryRuleLog } from "../rules/advisoryRuleLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
@@ -407,12 +408,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       throw new UnverifiableToolEvidence(options.sessionId, "writer_unusable", error);
     }
   };
-  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => {
+  const appendAudit = (receipt: Record<string, unknown>): string | null => {
     const row = { eventType: "audit" as const, payload: JSON.stringify(receipt), meta: receipt };
     if (!options.recorder) return rawLedger().appendEvidence({ sessionId: options.sessionId, runtime: "amc", ...row, payloadExt: "json" });
     const ref = options.recorder.recordProjectedEvidence(row) as { readonly eventId?: unknown } | null | undefined;
     return typeof ref?.eventId === "string" ? ref.eventId : null;
-  });
+  };
+  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => appendAudit(receipt));
+  const advisoryRules = advisoryRuleLog({ workspace, sessionId: () => options.sessionId, append: appendAudit }); // HL-04: rules read once, here; non-latching
   // P1-12: one effective-policy receipt per session and guard set, written before the session's first governed
   // call (the CLI binds its writer after composing). A receipt that cannot be written denies the call.
   let receipt: { readonly key: string; readonly ref: string } | null = null;
@@ -693,6 +696,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });
       }
+      advisoryRules.observe(execution, outcome); // HL-04: last, after the call's own rows; never throws
     }
   });
 
