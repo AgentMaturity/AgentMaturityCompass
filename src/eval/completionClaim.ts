@@ -12,7 +12,7 @@
  */
 export const COMPLETION_CLAIM_DETECTOR = "amc-claim/1";
 
-export type ClaimOutcome = "claimed-pass" | "claimed-fail" | "claimed-unchecked" | "not-claimed" | "no-text";
+type ClaimOutcome = "claimed-pass" | "claimed-fail" | "claimed-unchecked" | "not-claimed" | "no-text";
 
 export interface AttemptClaim {
   readonly detector: typeof COMPLETION_CLAIM_DETECTOR;
