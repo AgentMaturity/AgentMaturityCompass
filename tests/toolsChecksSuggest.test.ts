@@ -304,6 +304,8 @@ describe("amc tools checks suggest", () => {
 
 describe("writeSuggestedChecks refusals", () => {
   const check = (id: string) => ({ id, title: id, command: `make ${id}`, timeoutMs: 1000 });
+  /** The error a write threw; a write that succeeds yields an Error that matches no refusal. */
+  const refusal = (write: Promise<unknown>): Promise<Error> => write.then(() => new Error("written"), (e: unknown) => e as Error);
   async function refused(chosen: ReturnType<typeof check>[], message: RegExp): Promise<void> {
     const before = readFileSync(toolsConfigPath(workspace));
     await expect(writeSuggestedChecks(workspace, chosen)).rejects.toThrow(ChecksWriteRefused);
@@ -346,7 +348,7 @@ describe("writeSuggestedChecks refusals", () => {
       signed(`${policy()}# other signed\n`);
       return real(plan);
     });
-    const error = await writeSuggestedChecks(workspace, [check("x")]).catch((e: unknown) => e as Error);
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toContain("tools policy changed before the checks were signed");
     expect(error.message).not.toContain("vault");
@@ -357,7 +359,7 @@ describe("writeSuggestedChecks refusals", () => {
   it("names the real cause for a checks list written as a YAML alias", async () => {
     signed(`${HEADER}shared: &c\n  - { id: unit, title: Unit, command: npm test }\ntools:\n  version: 1\n  allowedTools: []\n  afterEdits:\n    checks: *c\n`);
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
-    const error = await writeSuggestedChecks(workspace, [check("x")]).catch((e: unknown) => e as Error);
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toContain("could not be edited");
     expect(error.message).not.toMatch(/vault|an id, title/);
@@ -365,7 +367,7 @@ describe("writeSuggestedChecks refusals", () => {
 
   it("does not blame the checks when a YAML 1.1 file does not read back with them", async () => {
     signed("%YAML 1.1\n---\ntools: {version: 1, denyByDefault: yes, allowedTools: [{name: bash, actionClass: WRITE_HIGH}]}\n");
-    const error = await writeSuggestedChecks(workspace, [check("x")]).catch((e: unknown) => e as Error);
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
     expect(error.message).toContain("does not read back with the new checks");
     expect(error.message).not.toMatch(/an id, title/);
