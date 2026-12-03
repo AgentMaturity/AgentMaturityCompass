@@ -65,6 +65,27 @@ describe("eval suite evaluator commands", () => {
 
 });
 
+describe("eval suite run with a judge route (HL-45)", () => {
+  it("records the judge route, says when a judge may share the subject's family, and names the judge route in the calibrate hint", async () => {
+    const { run } = cli();
+    const out = join(ws, "judged.json");
+    const lines = (await run("run", DEMO, "--tasks", "say-answer", "--judge-provider", "stub", "--out", out)).join("\n");
+    expect(process.exitCode, lines).toBeUndefined();
+    const results = JSON.parse(readFileSync(out, "utf8")) as EvalResults;
+    expect(results.grading.judges[0]).toMatchObject({ judge: { providerId: "stub", family: null }, sameFamily: true });
+    expect(results.tasks[0]!.attempts[0]!.criteria!.flatMap((c) => c.checks).find((check) => check.type === "llm_judge")).toMatchObject({ sameFamily: true });
+    expect(lines).toContain("1 judge check(s) ran on the same vendor family as the subject, or on a family AMC does not know.");
+    expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)?" first\./);
+  });
+
+  it("refuses a judge model, base URL or credential without --judge-provider", async () => {
+    const { run } = cli();
+    const lines = await run("run", DEMO, "--judge-model", "m");
+    expect(process.exitCode).toBe(1);
+    expect(lines.join("\n")).toContain("--judge-model, --judge-base-url and --judge-credential need --judge-provider");
+  });
+});
+
 describe("eval suite evaluator commands: calibration and refusals", () => {
   it("calibrates only accepted labels, states the interval, then shows the judge as advisory; runs under other conditions do not rank", async () => {
     const { run } = cli();

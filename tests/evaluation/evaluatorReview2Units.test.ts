@@ -55,7 +55,7 @@ describe("staging keeps the platform's spelling (finding 9)", () => {
   });
 });
 
-const GRADING: GradingManifest = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null };
+const GRADING: GradingManifest = { schema: "amc.eval-grading/v3", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null };
 const results = (criteria: Array<{ id: string; required: boolean; status: string; checks?: unknown[] }>, verdict = "pass", grading: GradingManifest | undefined = GRADING): RankableResults => ({
   suiteSha256: "s", fixtures: {}, taskSelection: null, attemptsPerTask: 1, ...(grading === undefined ? {} : { grading }),
   tasks: [{ taskId: "t", attempts: [{ verdict, criteria: criteria as never, timing: { wallMs: 1, modelMs: 1, toolMs: 1, approvalWaitMs: 0, unknown: [] } }] }] });

@@ -15,6 +15,7 @@ import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+  judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
 
 /** A whole number within bounds, or a thrown error naming the flag: a typo must never run (and sign) a suite of crashed attempts. */
@@ -39,8 +40,19 @@ export function compareClaimProvider(baselineProvider: unknown, resultsProvider:
   return typeof baselineProvider === "string" && typeof resultsProvider === "string" ? resultsProvider : undefined;
 }
 
+/** HL-45: the judge's route from `--judge-*`, or undefined (judges run on the subject's route). The other judge flags need `--judge-provider`. */
+function judgeSelection(opts: RunOptions): { providerId: string; model?: string; baseUrl?: string; credential?: string } | undefined {
+  if (opts.judgeProvider === undefined) {
+    if (opts.judgeModel !== undefined || opts.judgeBaseUrl !== undefined || opts.judgeCredential !== undefined) throw new Error("--judge-model, --judge-base-url and --judge-credential need --judge-provider");
+    return undefined;
+  }
+  return { providerId: opts.judgeProvider, ...(opts.judgeModel === undefined ? {} : { model: opts.judgeModel }), ...(opts.judgeBaseUrl === undefined ? {} : { baseUrl: opts.judgeBaseUrl }),
+    ...(opts.judgeCredential === undefined ? {} : { credential: opts.judgeCredential }) };
+}
+
 function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined) {
-  return { workspace: process.cwd(), loaded, attempts,
+  const judge = judgeSelection(opts);
+  return { workspace: process.cwd(), loaded, attempts, ...(judge === undefined ? {} : { judgeProvider: judge }),
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
@@ -87,6 +99,10 @@ function registerRun(suite: Command): void {
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
     .option("--credential <ref>", "credential reference for the provider")
+    .option("--judge-provider <id>", "provider route model-judged checks run on (default: the run's provider)")
+    .option("--judge-model <model>", "model for the judge route")
+    .option("--judge-base-url <url>", "base URL for the judge route")
+    .option("--judge-credential <ref>", "credential reference for the judge route")
     .option("--attempts <n>", "attempts per task (1-10); pass@1..n are reported", "1")
     .option("--out <path>", "write the results JSON here (amc.eval-results/v1)")
     .option("--tasks <ids>", "comma-separated task ids to run")

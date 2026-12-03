@@ -201,7 +201,10 @@ kept beside it.
 An `llm_judge` check asks a model whether the reply meets a rubric. It is used only under these rules:
 
 - It runs as a signed, budgeted session of its own (agent `eval-judge`, no tools, one step) through the same governed
-  model path as the attempts, on the run's provider. Judge sessions count against the workspace budgets: the default
+  model path as the attempts, on the run's provider unless `amc eval suite run` is given a judge route
+  (`--judge-provider`, with `--judge-model`, `--judge-base-url` and `--judge-credential`). The judge route is used for
+  the calibration lookup, the judge session and the grading manifest; calibrate the judge on that route
+  (`amc eval suite calibrate --provider ...`). Judge sessions count against the workspace budgets: the default
   limit of 60 model requests a minute can stop judge sessions during or right after a calibration, and such an item
   counts as a disagreement.
 - The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge's last
@@ -273,6 +276,14 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   ranking, and the suite refuses `required: true` on it. A calibrated judge next to a deterministic check in one
   criterion can fail that criterion; it can never pass it alone.
 - Each judge verdict records the digest of the calibration it relied on.
+- Each model-judged check, run or not, records `sameFamily`: true when the judge route's vendor family is the subject's,
+  or when either family is unknown (the stub, a local server or an aggregator has none). It is read from the two
+  routes as selected, not proven from the judge's session. The grading manifest (`amc.eval-grading/v3`) names each
+  judge's provider, model and family and `sameFamily`; a results file with a `v2` manifest reads as unknown grading
+  conditions, so it does not rank against a new one. `run` prints a line when any judge check has `sameFamily` true,
+  and its calibrate hint names the judge route.
+- The hosts file's cross-vendor rule for `suite-judge` still compares the subject's route with itself, so with that
+  step named the judge is not run (`judge-not-cross-vendor`) even when a judge route from another vendor is given.
 
 On the stub provider the judge is a fixed rule (the rubric's first quoted phrase must appear in the reply); it answers
 through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form: a PASS quotes the phrase, a FAIL

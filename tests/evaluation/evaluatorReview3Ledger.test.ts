@@ -16,6 +16,10 @@ import { JUDGE_PROMPT_SHA256, judgeUserPrompt, liveJudgeCaseSha256, runJudge, ru
 import { REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt } from "../../src/eval/reviewFindings.js";
 import { labelSignatureText } from "../../src/eval/labelProvenance.js";
 import { calibrateJudge, findCalibration, judgeKey, parseLabelSet, recordCalibration, type CalibrationRecord } from "../../src/eval/suiteJudgeCalibration.js";
+import { evaluateAttempt } from "../../src/eval/evaluator.js";
+import { admitGrading, gradingManifest } from "../../src/eval/gradingManifest.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { canonicalize } from "../../src/utils/json.js";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import { fsTools } from "../../src/tools/builtin/fsTools.js";
 import { searchTools } from "../../src/tools/builtin/searchTools.js";
@@ -155,6 +159,36 @@ describe("the judge's evidence and its one retry (HL-44, HL-46)", () => {
     expect(keyOf(loaded).contractSha256).toBe(JUDGE_PROMPT_SHA256);
     recordCalibration(ws, again(record, { key: { ...record.key, contractSha256: "d8f7315c2a55923fbc80ca90d0522384ab55a09497e702041a715f4b1a966423" } }));
     expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "calibrated", stats: { agreements: 49 } });
+  });
+});
+
+describe("who judged (HL-45)", () => {
+  // A subject route that is never called here: a judge on it would fail (a closed local port), not pass.
+  const SUBJECT = { providerId: "openai", model: "gpt-x", baseUrl: "http://127.0.0.1:9/v1" };
+
+  it("a judge route is used for the calibration key and the judge session, not the subject's route", async () => {
+    const { loaded } = await calibrated();
+    const task = loaded.suite.tasks.find((candidate) => candidate.id === "control")!;
+    const criteria = await evaluateAttempt({ workspace: ws, loaded, task, provider: SUBJECT, judgeProvider: STUB, allowUnconfined: false, label: "route",
+      evidence: { workspace: ws, sessionId: "s1", attemptDir: ws, rows: [{ event_type: "session/close" }] as never, finalText: "The answer is forty-two.", finalTextRef: null } }, []);
+    const judged = criteria.find((criterion) => criterion.id === "style")!.checks[1]!;
+    expect(judged, JSON.stringify(judged)).toMatchObject({ type: "llm_judge", status: "pass", reason: "ok", sameFamily: true, evidence: { quote: "forty-two" } });
+  });
+
+  it("the grading manifest names the judge route, its family and sameFamily, and keys on the judge route; a v2 manifest reads as unknown", () => {
+    const loaded = loadEvalSuite(writeSuite(suiteDir));
+    const manifest = (provider: object, judgeProvider: object) => gradingManifest({ loaded, tasks: loaded.suite.tasks, provider: provider as never, judgeProvider: judgeProvider as never,
+      allowUnconfined: false, taskSelection: null, graded: [] });
+    const onStub = manifest(SUBJECT, STUB);
+    expect(onStub.schema).toBe("amc.eval-grading/v3");
+    expect(onStub.judges[0]).toMatchObject({ judge: { providerId: "stub", family: null }, sameFamily: true,
+      keySha256: sha256Hex(canonicalize(judgeKey(STUB, judgeCheck(loaded), labelsOf(loaded).sha256))) });
+    const crossVendor = manifest({ providerId: "anthropic", model: "claude-x" }, { providerId: "openai", model: "gpt-x" });
+    expect(crossVendor.judges[0]).toMatchObject({ judge: { providerId: "openai", model: "gpt-x", family: "openai" }, sameFamily: false });
+    expect(admitGrading(onStub).status).toBe("known");
+    const v2 = { ...onStub, schema: "amc.eval-grading/v2", judges: onStub.judges.map(({ judge: _judge, sameFamily: _same, ...rest }) => rest) };
+    expect(admitGrading(v2)).toMatchObject({ status: "unknown", reason: expect.stringContaining("amc.eval-grading/v3") });
+    expect(admitGrading({ ...onStub, schema: "amc.eval-grading/v2" }).status, "the v2 label alone").toBe("unknown");
   });
 });
 

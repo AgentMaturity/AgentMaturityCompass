@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signHostsConfig } from "../src/acp/client/hostsConfig.js";
-import { crossVendorDecision, crossVendorRequired, providerFamily, runCrossVendorReview, type ReviewRoute } from "../src/eval/crossVendorReview.js";
+import { crossVendorDecision, crossVendorRequired, providerFamily, runCrossVendorReview, sameFamily, type ReviewRoute } from "../src/eval/crossVendorReview.js";
 import { parseReviewReply, REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt, reviewVerdict } from "../src/eval/reviewFindings.js";
 import { combineChecks, evaluateAttempt, verdictFromCriteria, type EvaluationContext } from "../src/eval/evaluator.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -94,6 +94,13 @@ describe("the cross-vendor rule", () => {
     expect(providerFamily("azure-openai")).toBeNull();
     expect(providerFamily("__proto__")).toBeNull();
     expect(providerFamily("constructor")).toBeNull();
+  });
+
+  it("says a judge may share the subject's vendor family when the families match or either is unknown (HL-45)", () => {
+    expect(sameFamily("anthropic", "openai")).toBe(false);
+    expect(sameFamily("openai", "openai-responses")).toBe(true);
+    expect(sameFamily("ollama", "openai"), "unknown subject family").toBe(true);
+    expect(sameFamily("anthropic", "stub"), "unknown judge family").toBe(true);
   });
 
   it("is asked for only where the signed rule names the step or the action class", () => {
@@ -300,6 +307,21 @@ describe("the suite judge under the cross-vendor rule", () => {
     expect(verdictFromCriteria([mixed])).toBe("error");
     const uncalibrated = { ...criteria[0]!.checks[0]!, reason: "judge-uncalibrated" };
     expect(combineChecks("mixed", true, [deterministic, uncalibrated])).toMatchObject({ status: "pass" });
+  });
+
+  it("is still not run with a judge route from another vendor: the rule compares the subject's route with itself (HL-45)", async () => {
+    await hosts({ steps: ["suite-judge"] });
+    const check = { type: "llm_judge", labels: "set", rubric: "is it right" };
+    const ctx = {
+      workspace, label: "trial", allowUnconfined: false,
+      loaded: { labelSets: new Map([["set", { bytes: Buffer.from("[]"), path: "labels.json" }]]) },
+      task: { criteria: [{ id: "judged", required: true, checks: [check] }] },
+      evidence: { rows: [{ event_type: "session/close" }], sessionId: "s1", finalText: "answer", finalTextRef: null },
+      provider: { providerId: "anthropic", model: "claude-test" }, judgeProvider: { providerId: "openai", model: "gpt-test" }
+    } as unknown as EvaluationContext;
+    const criteria = await evaluateAttempt(ctx, []);
+    expect(criteria[0]!.checks[0]).toMatchObject({ status: "not-run", reason: "judge-not-cross-vendor", sameFamily: false });
+    expect(state.judged).toEqual([]);
   });
 });
 

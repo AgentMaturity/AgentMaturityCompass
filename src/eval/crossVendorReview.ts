@@ -41,6 +41,12 @@ export function providerFamily(providerId: string): string | null {
   return Object.hasOwn(FAMILIES, providerId) ? FAMILIES[providerId]! : null;
 }
 
+/** HL-45: whether a judge may share the subject's vendor family. An unknown family on either side counts as the same: it proves nothing. */
+export function sameFamily(subjectProviderId: string, judgeProviderId: string): boolean {
+  const subject = providerFamily(subjectProviderId), judge = providerFamily(judgeProviderId);
+  return subject === null || judge === null || subject === judge;
+}
+
 export interface ReviewRoute {
   readonly providerId: string;
   readonly model: string | null;

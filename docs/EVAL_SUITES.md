@@ -3,7 +3,7 @@
 `amc eval suite` runs a suite of tasks through AMC's own governed agent, grades every attempt, and gates a run against a baseline. Every attempt is one signed native session; everything graded or counted is read back from verified rows, never from the runner's word. The shipped example is `examples/eval-suites/stub-smoke/suite.yaml`.
 
 ```
-amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
+amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--judge-provider <id>] [--judge-model <m>] [--judge-base-url <url>] [--judge-credential <ref>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
 amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
 amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]

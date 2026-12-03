@@ -25,7 +25,7 @@ const resultsJson = (grading: Record<string, unknown> | undefined): string => JS
 
 describe("the baseline gate", () => {
   it("is inconclusive, naming the fields, when the grading conditions differ; old files are marked unknown", () => {
-    const grading = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], applied: {}, taskSelection: null };
+    const grading = { schema: "amc.eval-grading/v3", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], applied: {}, taskSelection: null };
     const baselineSource = resultsJson(grading);
     const baseline = JSON.stringify(baselineFromResults(baselineSource));
     const changed = resultsJson({ ...grading, graderFixtures: { t: { "check.mjs": "b:644" } } });
@@ -66,7 +66,7 @@ describe("command graders and terminal output", () => {
     const lines = describeCriteria([{ attempt: 1, criteria: [combineChecks("style", undefined, [judged])] }]);
     expect(lines).toContain("    #1 style judge evidence at 7: \"forty-two\\n\\u001b[2J\"");
     const results = (checks: unknown[]) => ({ tasks: [{ attempts: [{ attempt: 1, timing: { modelMs: 1, toolMs: 1, approvalWaitMs: 1 }, criteria: [{ checks }] }] }],
-      evaluator: { sessionId: "e", version: "v", digest: "d".repeat(64), harnessDigests: [] }, provider: { providerId: "openai" } }) as never;
+      evaluator: { sessionId: "e", version: "v", digest: "d".repeat(64), harnessDigests: [] }, provider: { providerId: "openai" }, grading: { judges: [] } }) as never;
     const loaded = { path: "suite.yaml", suite: { tasks: [] }, fixtures: new Map(), graderFixtures: new Map() } as never;
     const errors = [checkResult("llm_judge", "error", "judge-evidence-not-found", "x"), checkResult("llm_judge", "error", "judge-evidence-missing", "x"), checkResult("llm_judge", "error", "judge-unavailable", "x")];
     expect(describeEvaluation(results(errors), loaded).filter((line) => line.includes("judge check(s) are errors"))).toEqual([expect.stringContaining("2 judge check(s) are errors")]);

@@ -168,8 +168,8 @@ that did. `unsure` exits with 0.
 
 The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`, `suite-judge`) and
 action classes for which a review must be cross-vendor; each review record says whether the rule asked for it.
-`amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: its judge runs
-on the attempt's own route, which is never another vendor, so with that step named the judge check is not run (reason
-`judge-not-cross-vendor`). Unlike an uncalibrated judge it still counts as not run: a criterion that includes it is
+`amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: it compares
+the attempt's own route with itself, which is never another vendor, so with that step named the judge check is not run
+(reason `judge-not-cross-vendor`), also when `amc eval suite run` is given a judge route from another vendor. Unlike an uncalibrated judge it still counts as not run: a criterion that includes it is
 not run too, never passed, so naming the step can stop a pass and never add one. Nothing reviews tool calls of the named
 action classes as they happen.
