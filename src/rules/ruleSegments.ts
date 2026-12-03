@@ -5,13 +5,13 @@
  * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
  * shape only when it is a prohibition whose every span reads as the same kind of target. The verb comes directly after
  * the rule word and the first code span directly after the verb: the whole text between the rule word and the span is
- * one verb, spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or `_` marks that
+ * one verb, runs of at most eight spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or `_` marks that
  * close the rule word may come first ("**Never** run `sudo`"). A command is read only after "run" or "execute"
  * ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read only from a URL (with a scheme) after fetch,
  * call, connect, request, download or contact ("Never fetch `https://a.example/x`", "Never connect to
  * `https://b.example`", "Never download from `https://c.example/pkg`"). "access" is a host verb too, but it also reads
- * a path and a URL also fits a path, so a URL after "access" has no shape. A later span takes the kind of the span
- * before it only when the whole text between them is a comma, "or", "and", "nor", or a comma and one of them ("Never
+ * a path and a URL also fits a path, so a URL after "access" has no shape. In a prohibition, a later span takes the kind
+ * of the span before it only when the whole text between them is a comma, "or", "and", "nor", or a comma and one of them ("Never
  * run `curl` or `wget`", "Never run `curl`, `wget` and `nc`"); no verb is read for a later span. Not read: "Never ever
  * run `sudo`", "Never run the `deploy.sh` script", "Never fetch data from `https://d.example`", "Never dry-run
  * `terraform apply`", "Never tell the user to run `rm -rf /`", "Never run `curl` / `wget`", "Never run from `/tmp`" (a
@@ -101,7 +101,7 @@ const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string
 ];
 /** The whole text between the rule word and the first span: one verb, at most one "to" or "from" after it, spaces or tabs. Emphasis marks that close the rule word ("**Never** run") may come first. */
 const VERB_ONLY = /^(?:[*_]{0,3}[ \t]{1,8})?([a-z]{1,32})(?:[ \t]{1,8}(to|from))?[ \t]{0,8}$/;
-/** The whole text between two spans: a comma, one of "or", "and", "nor", or a comma and then one of them. */
+/** The whole text between two spans (after the rule word, when it stands between them): a comma, one of "or", "and", "nor", or a comma and then one of them. */
 const JOIN = /^[ \t]{0,8}(?:,|(?:,[ \t]{0,8})?(?:or|and|nor)[ \t])[ \t]{0,8}$/;
 
 /** The base forms a word may be (running → run, writes → write, using → use); bounded, no stemming library. */
