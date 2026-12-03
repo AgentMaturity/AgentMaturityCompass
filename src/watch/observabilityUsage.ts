@@ -85,33 +85,134 @@ export function attributeUsage(model: string | undefined, attrs: Record<string, 
     count("gen_ai.usage.total_tokens", "llm.token_count.total"), firstNumber(Number.isFinite, ["gen_ai.usage.cost", "llm.cost.total", "llm.cost"])) };
 }
 
-export function buildTrace(traceId: string, spans: NormalizedSpan[], sessionId?: string, name?: string): NormalizedTrace {
-  const identity = (span: NormalizedSpan, spanId = span.spanId): string => JSON.stringify([span.traceId, spanId]);
-  spans = [...new Map(spans.map(span => [identity(span), span])).values()];
-  const byId = new Map(spans.map(span => [identity(span), span]));
-  const usage = new Map(spans.map(span => [identity(span), measuredUsage({
-    total_tokens: span.tokenUsage?.total ?? span.reportedTotalTokens, input_tokens: span.tokenUsage?.prompt,
-    output_tokens: span.tokenUsage?.completion, costUsd: span.costUsd,
-  }, false)]));
-  const aggregateParents = new Set<string>();
-  for (const span of spans) {
-    const measured = usage.get(identity(span))!;
-    if (!measured.tokensKnown && !measured.costKnown) continue;
-    const seen = new Set([identity(span)]);
-    let parent = span.parentSpanId ? byId.get(identity(span, span.parentSpanId)) : undefined;
-    while (parent && !seen.has(identity(parent)) && !aggregateParents.has(identity(parent))) {
-      aggregateParents.add(identity(parent));
-      seen.add(identity(parent));
-      parent = parent.parentSpanId ? byId.get(identity(parent, parent.parentSpanId)) : undefined;
+interface EconomicNode {
+  id: string;
+  parentId?: string;
+  cost: boolean;
+  tokens: boolean;
+  call: boolean;
+  costComplete?: boolean;
+  tokensComplete?: boolean;
+}
+
+/** Allocate each reported signal at its deepest measured nodes. A complementary ancestor amount covers the subtree once. */
+export function attributeEconomicNodes(nodes: EconomicNode[]) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  function ancestors(matches: (node: EconomicNode) => boolean) {
+    const marked = new Set<string>();
+    for (const node of nodes) {
+      if (!matches(node)) continue;
+      const visited = new Set([node.id]);
+      let id = node.parentId;
+      while (id && byId.has(id) && !visited.has(id) && !marked.has(id)) {
+        marked.add(id);
+        visited.add(id);
+        id = byId.get(id)?.parentId;
+      }
     }
+    return marked;
   }
-  spans = spans.map(span => ({ ...span, costUsd: usage.get(identity(span))!.costKnown ? span.costUsd : undefined,
-    costSource: usage.get(identity(span))!.costKnown ? span.costSource ?? "reported" : "unknown" }));
+  const costParents = ancestors((node) => node.cost),
+    tokenParents = ancestors((node) => node.tokens);
+  const callParents = ancestors((node) => node.call || node.tokens || node.cost);
+  function coverage(signal: "cost" | "tokens", parents: Set<string>) {
+    const covered = new Map<string, boolean>();
+    for (const node of nodes) {
+      const visited = new Set<string>();
+      let id: string | undefined = node.id,
+        known = false;
+      while (id && !visited.has(id)) {
+        if (covered.has(id)) {
+          known = covered.get(id)!;
+          break;
+        }
+        const candidate = byId.get(id);
+        if (!candidate) break;
+        visited.add(id);
+        const complete = signal === "cost" ? candidate.costComplete : candidate.tokensComplete;
+        if (candidate[signal] && complete !== false && !parents.has(id)) {
+          known = true;
+          break;
+        }
+        id = candidate.parentId;
+      }
+      for (const part of visited) covered.set(part, known);
+    }
+    return covered;
+  }
+  const costs = coverage("cost", costParents),
+    tokens = coverage("tokens", tokenParents);
+  return new Map(
+    nodes.map((node) => [
+      node.id,
+      {
+        call: (node.call || node.cost || node.tokens) && !callParents.has(node.id),
+        cost: node.cost && !costParents.has(node.id),
+        tokens: node.tokens && !tokenParents.has(node.id),
+        costCovered: costs.get(node.id) === true,
+        tokensCovered: tokens.get(node.id) === true,
+      },
+    ])
+  );
+}
+
+export function buildTrace(
+  traceId: string,
+  spans: NormalizedSpan[],
+  sessionId?: string,
+  name?: string
+): NormalizedTrace {
+  const identity = (span: NormalizedSpan, spanId = span.spanId): string => JSON.stringify([span.traceId, spanId]);
+  spans = [...new Map(spans.map((span) => [identity(span), span])).values()];
+  const usage = new Map(
+    spans.map((span) => [
+      identity(span),
+      measuredUsage(
+        {
+          total_tokens: span.tokenUsage?.total ?? span.reportedTotalTokens,
+          input_tokens: span.tokenUsage?.prompt,
+          output_tokens: span.tokenUsage?.completion,
+          costUsd: span.costUsd,
+        },
+        false
+      ),
+    ])
+  );
+  const allocations = attributeEconomicNodes(
+    spans.map((span) => {
+      const measured = usage.get(identity(span))!;
+      return {
+        id: identity(span),
+        parentId: span.parentSpanId ? identity(span, span.parentSpanId) : undefined,
+        cost: measured.costKnown,
+        tokens: measured.tokensKnown,
+        call: span.kind === "llm_call",
+      };
+    })
+  );
+  spans = spans.map((span) => ({
+    ...span,
+    costUsd: usage.get(identity(span))!.costKnown ? span.costUsd : undefined,
+    costSource: usage.get(identity(span))!.costKnown ? span.costSource ?? "reported" : "unknown",
+  }));
   if (spans.length === 0) {
     return {
-      traceId, sessionId, name, startTimeMs: 0, endTimeMs: 0, durationMs: 0,
-      status: "unknown", spans: [], totalTokens: 0, totalCostUsd: 0,
-      modelBreakdown: {}, tokenUsageComplete: false, costUsageComplete: false, errorCount: 0, toolCallCount: 0, llmCallCount: 0,
+      traceId,
+      sessionId,
+      name,
+      startTimeMs: 0,
+      endTimeMs: 0,
+      durationMs: 0,
+      status: "unknown",
+      spans: [],
+      totalTokens: 0,
+      totalCostUsd: 0,
+      modelBreakdown: {},
+      tokenUsageComplete: false,
+      costUsageComplete: false,
+      errorCount: 0,
+      toolCallCount: 0,
+      llmCallCount: 0,
     };
   }
 
@@ -132,20 +233,24 @@ export function buildTrace(traceId: string, spans: NormalizedSpan[], sessionId?:
     if (span.kind === "tool_call") toolCallCount++;
     if (span.kind === "llm_call") llmCallCount++;
 
-    if (aggregateParents.has(identity(span))) continue;
+    const allocation = allocations.get(identity(span))!;
+    if (!allocation.call && !allocation.tokens && !allocation.cost) continue;
     const measured = usage.get(identity(span))!;
-    if (span.kind !== "llm_call" && !measured.tokensKnown && !measured.costKnown) continue;
-    usageSpanCount++;
-    totalTokens += measured.tokens;
-    totalCost += measured.cost;
-    tokenUsageComplete &&= measured.tokensKnown;
-    costUsageComplete &&= measured.costKnown;
+    const tokens = allocation.tokens ? measured.tokens : 0;
+    const cost = allocation.cost ? measured.cost : 0;
+    usageSpanCount += Number(allocation.call);
+    totalTokens += tokens;
+    totalCost += cost;
+    if (allocation.call) {
+      tokenUsageComplete &&= allocation.tokensCovered;
+      costUsageComplete &&= allocation.costCovered;
+    }
     if (span.model) {
       const key = span.model;
       if (!modelBreakdown[key]) modelBreakdown[key] = { tokens: 0, costUsd: 0, calls: 0 };
-      modelBreakdown[key]!.tokens += measured.tokens;
-      modelBreakdown[key]!.costUsd += measured.cost;
-      modelBreakdown[key]!.calls += 1;
+      modelBreakdown[key]!.tokens += tokens;
+      modelBreakdown[key]!.costUsd += cost;
+      modelBreakdown[key]!.calls += Number(allocation.call);
     }
   }
 
