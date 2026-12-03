@@ -82,6 +82,19 @@ amc bench harness-table --directory "$RUN_DIR" --report-sha256 "$TRUSTED_REPORT_
 
 The second command operates on an existing local harness comparison output directory. Supply the SHA-256 of its exact `report.json` obtained through an independent trusted handoff. It verifies the retained manifest, checks declared target/task/repetition slots and artifact hashes and reconciles executable trial receipts with their oracle verdicts. The local table includes lane kind, unknown model usage, unavailable slots, inconclusive trials and observed pass/fail counts. JSON output includes the report, manifest and canonical table digests for another operator to compare. Table generation executes zero adapters and submits zero model requests. Source commits remain declarations supplied in the manifest. Publication, representative performance qualification and a paid head-to-head comparison require separate evidence.
 
+### Dedicated project reader over MCP stdio
+
+Give a dedicated local account only the `VIEWER` role and issue its time-limited [project and agent grant](PROJECT_TRACE_ACCESS.md). From that workspace, use `amc approvals login --username trace-reader --token-file "$PRIVATE_SESSION_FILE" --ttl-minutes 15` to create the private viewer login. Configure the MCP host to launch:
+
+```sh
+amc mcp serve --research --workspace "$WORKSPACE" --research-agent support-bot \
+  --research-project support --session-token-file "$PRIVATE_SESSION_FILE"
+```
+
+The profile exposes one tool, `amc_project_trace_research`. Supply `job` (`triage` or `coverage`), `fromMs`, `untilMs`, `traffic`, `maxReceipts` and the `expectedKinds` for coverage. The host fixes the workspace, project and agent. The profile admits one call at a time and checks the same tracked login and exact signed grant before reading and before releasing findings. Revoking either stops reads. Restart with a fresh login after expiry. The login file is a normal viewer credential. Keep it under the trusted launcher's control, outside the assistant's readable files, and give the assistant access through stdio.
+
+A request can examine up to 256 candidate receipts over seven days. The dedicated reader supports an inline local SQLite history up to 64 MiB and 5,000 rows each in the evidence and outcome tables. A larger history, provider-bound ledger or receipt signing, encrypted evidence, a blob-backed or retained chain head, or a selected legacy V1 session seal returns `budget_exhausted` with `limit: workspace_chain`. Use the local operator research command for those histories.
+
 For acknowledgment, finite silence, workspace-local delivery and linking signed reviewed cases to a monitor breach, see the [incident workflow](PROJECT_TRACE_INCIDENTS.md).
 
 ## Read the same metric in Studio and CI

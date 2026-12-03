@@ -146,6 +146,19 @@ export function withProjectionRead<T>(ledger: Ledger, operation: () => T): T {
   })();
 }
 
+/** Keep one read-only SQLite snapshot and its verification cache across asynchronous read batches. */
+export async function withAsyncProjectionRead<T>(workspace: string, operation: (ledger: Ledger) => Promise<T>): Promise<T> {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    ledger.db.exec("BEGIN");
+    checkedHeads.set(ledger, null);
+    return await operation(ledger);
+  } finally {
+    checkedHeads.delete(ledger);
+    ledger.close();
+  }
+}
+
 // Authenticate ledger signing/operational authority and the global prefix once per unchanged read snapshot.
 // Retained source bytes, the selected row and its own session seal are checked separately below.
 function admittedScan(ledger: Ledger): boolean {

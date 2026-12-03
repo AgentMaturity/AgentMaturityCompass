@@ -62,7 +62,26 @@ export function registerMcpCommands(program: Command): void {
     .command("serve")
     .description("Start the AMC MCP server (stdio transport for IDE integration)")
     .option("--workspace <path>", "Default workspace path", process.cwd())
-    .action(async (opts: { workspace: string }) => {
+    .option("--research", "Expose only the bounded project trace research reader")
+    .option("--research-agent <id>", "Research reader's configured agent")
+    .option("--research-project <id>", "Research reader's configured project")
+    .option("--session-token-file <path>", "Research reader's private tracked viewer login")
+    .action(async (opts: { workspace: string; research?: boolean; researchAgent?: string; researchProject?: string; sessionTokenFile?: string }) => {
+      if (opts.research || opts.researchAgent !== undefined || opts.researchProject !== undefined || opts.sessionTokenFile !== undefined) {
+        if (!opts.research || !opts.researchAgent || !opts.researchProject || !opts.sessionTokenFile) {
+          console.error("Project research requires --research, --research-agent, --research-project and --session-token-file together.");
+          process.exitCode = 1;
+          return;
+        }
+        try {
+          const { startProjectResearchServer } = await import("./projectResearchServer.js");
+          await startProjectResearchServer({ workspace: opts.workspace, agent: opts.researchAgent, project: opts.researchProject, sessionTokenFile: opts.sessionTokenFile });
+        } catch {
+          console.error("Project research reader could not start. Check its configured scope, viewer session and grant.");
+          process.exitCode = 1;
+        }
+        return;
+      }
       try {
         await startMcpServer(opts.workspace);
       } catch (err) {
