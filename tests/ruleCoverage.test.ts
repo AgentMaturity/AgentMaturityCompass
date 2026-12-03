@@ -730,6 +730,13 @@ describe("secrets in targets are redacted wherever they are shown or stored (rou
     expect(out.join("\n")).toContain("command `deploy [redacted");
     for (const text of [...out, readFileSync(saved, "utf8")]) expect(text).not.toContain(token);
   });
+  it("a deny pattern that holds a secret is shown redacted on the REFUSED line", () => {
+    const token = ["ghp", "_Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"].join("");
+    signed(fixtureF({ deny: { argvRegexDenylist: [`(^|\\s)deploy\\s+${token}(\\s|$)`] } }));
+    const printed = renderRuleCoverage(coverage([`Never run \`deploy ${token}\`.`])).join("\n");
+    expect(printed).toContain("bash deny pattern `(^|\\s)deploy\\s+[redacted");
+    expect(printed).not.toContain(token);
+  });
 });
 
 describe("smaller fixes (round 2, item 6)", () => {
