@@ -2736,7 +2736,9 @@ async function renderExperiments() {
       </div>
       <div class="scroll"><table><thead><tr><th>Run</th><th>Selected for probing (estimated metrics, not executed)</th><th>Structural status</th><th>Candidates</th><th>Top Reason</th><th>Actions</th></tr></thead><tbody id="optimizerRows"></tbody></table></div>
     `)}
-    ${card("Experiment registry", listed ? recordRows(listed.experiments || listed) : "<p>Experiment registry could not be loaded.</p>")}
+    ${listed
+      ? card("Experiment registry", recordRows(listed.experiments || listed))
+      : card("Experiment registry", "<p>Experiment registry could not be loaded.</p>")}
   `;
   const tbody = document.getElementById("expRows");
   const optimizerBody = document.getElementById("optimizerRows");
