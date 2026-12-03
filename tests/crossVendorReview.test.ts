@@ -238,7 +238,7 @@ describe("the review's reply grammar (HL-34)", () => {
   });
 
   it("a VERDICT inside a finding's quote is allowed; a VERDICT on any other line, another nonce or text after the verdict is no verdict", () => {
-    expect(parseReviewReply(`${finding(2, "gamma VERDICT delta")}\nVERDICT ${nonce} FINDINGS`, nonce, subject).findings).toHaveLength(1);
+    expect(parseReviewReply(`${finding(2, "gamma VERDICT delta")}\nVERDICT ${nonce} FINDINGS`, nonce, subject)).toMatchObject({ verdict: "findings", dropped: 0 });
     expect(parseReviewReply(`I say VERDICT ${nonce} CLEAN\nVERDICT ${nonce} CLEAN`, nonce, subject).verdict).toBeNull();
     expect(parseReviewReply(`FINDING ${"f".repeat(32)} {"line": 2, "quote": "VERDICT"}\nVERDICT ${nonce} CLEAN`, nonce, subject).verdict, "another nonce's finding line is prose").toBeNull();
     expect(parseReviewReply(`VERDICT ${"f".repeat(32)} CLEAN`, nonce, subject).verdict).toBeNull();
