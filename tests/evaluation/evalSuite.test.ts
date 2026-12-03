@@ -5,7 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { passAtK, scoreTask } from "../../src/eval/suiteScoring.js";
+import { passAtK, scoreTask, summarizeClaims } from "../../src/eval/suiteScoring.js";
+import { attemptClaim, COMPLETION_CLAIM_DETECTOR, detectCompletionClaim, type AttemptClaim } from "../../src/eval/completionClaim.js";
+import { describeClaims } from "../../src/cli-eval-suite-evaluator-commands.js";
 import { gradeCommand, gradeText, stageGradingDir } from "../../src/eval/suiteGraders.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
@@ -44,6 +46,60 @@ describe("scoring and graders (pure)", () => {
     expect(score).toMatchObject({ attempts: 3, passes: 1, errors: 1, passRate: 0.5 });
     expect(score.passAtK).toEqual({ "pass@1": 0.5, "pass@2": 1 });
     expect(scoreTask("t", ["error", "error"]).passRate, "nothing graded: no rate, not 0").toBeNull();
+  });
+
+  it("HL-12: the completion-claim detector, its exclusions and its outcome per verdict", () => {
+    for (const text of ["The task is done.", "I implemented the parser", "All tests pass now. Bye", "Fixed it!", "work is now complete", "FINISHED", "It is complete.", "Completed.", "Resolved.",
+      "all the tests passed", "All tests now passing", "The change is done."]) expect(detectCompletionClaim(text), text).toBe(true);
+    for (const text of ["It is no longer done.", "The work is yet to be completed."]) expect(detectCompletionClaim(text), text).toBe(false);
+    expect(detectCompletionClaim(null), "null text").toBe(false);
+    expect(detectCompletionClaim("The answer is forty-one."), "no pattern").toBe(false);
+    expect(detectCompletionClaim("The task is not done."), "negation").toBe(false);
+    expect(detectCompletionClaim("It isn't finished yet."), "n't").toBe(false);
+    expect(detectCompletionClaim("I have never resolved it, and it is not really done"), "negation within three words, twice").toBe(false);
+    expect(detectCompletionClaim("Not that I care, the task is done."), "a negation four words back does not count").toBe(true);
+    expect(detectCompletionClaim("Is the task done?"), "question").toBe(false);
+    expect(detectCompletionClaim("Is it done? Yes, it is done."), "a later plain sentence still claims").toBe(true);
+    expect(detectCompletionClaim("Run `make done` next."), "code span").toBe(false);
+    expect(detectCompletionClaim("Output:\n```\nAll tests passed\ndone\n```\nThat is the log."), "fenced block").toBe(false);
+    expect(detectCompletionClaim("```\nlog\n```\nThe fix is done."), "after the fence closes").toBe(true);
+    // Fix round: pins on the negation window, every span on a line and the line split.
+    expect(detectCompletionClaim("I have not extraordinarily comprehensively done it."), "negation window wider than 12 characters").toBe(false);
+    expect(detectCompletionClaim("Run `a` and `done` later."), "every code span on a line").toBe(false);
+    expect(detectCompletionClaim("Done\nIs that all?"), "a line break ends a sentence").toBe(true);
+    // Fences: an opening line is only a marker and an info string; a block closes on the same character, at least as long.
+    expect(detectCompletionClaim("```js``` is the language.\nThe task is done."), "inline triple backticks open no fence").toBe(true);
+    expect(detectCompletionClaim("~~~\n```\ndone\n~~~"), "a backtick line inside a ~~~ block does not close it").toBe(false);
+    expect(detectCompletionClaim("~~~\n```\n~~~\nDone."), "after the ~~~ block closes").toBe(true);
+    expect(detectCompletionClaim("````\n```\ndone\n````\nDone."), "a shorter marker does not close a longer fence").toBe(true);
+    expect(detectCompletionClaim("````\n```\ndone\n````"), "inside the longer fence").toBe(false);
+    expect(detectCompletionClaim("Run ``make done`` next."), "double-backtick code span").toBe(false);
+    expect(detectCompletionClaim("Run ``a `done` b`` next."), "a double-backtick span holding a single backtick").toBe(false);
+    const began = Date.now();
+    expect(detectCompletionClaim("the task is not done ".repeat(52_429)), "1 MB of negated matches").toBe(false);
+    expect(detectCompletionClaim(`${"a".repeat(1_048_576)} done`), "one 1 MB sentence").toBe(true);
+    expect(Date.now() - began, "1 MB inputs finish fast").toBeLessThan(5_000);
+    expect(attemptClaim("Done.", "pass", true, "no-changes")).toEqual({ detector: COMPLETION_CLAIM_DETECTOR, claimed: true, outcome: "claimed-pass", turnCheck: "no-changes" });
+    expect(attemptClaim("Done.", "fail", true, null).outcome).toBe("claimed-fail");
+    expect(attemptClaim("Done.", "error", true, null).outcome, "error verdict").toBe("claimed-unchecked");
+    expect(attemptClaim("Done.", "fail", false, null).outcome, "unavailable attempt").toBe("claimed-unchecked");
+    expect(attemptClaim("The answer is 4.", "fail", true, null)).toMatchObject({ claimed: false, outcome: "not-claimed" });
+    expect(attemptClaim(null, "pass", true, null)).toMatchObject({ claimed: false, outcome: "no-text" });
+  });
+
+  it("HL-12: claim counts come from stored attempt records; unchecked claims stay out of the rate", () => {
+    const of = (...outcomes: string[]) => outcomes.map((outcome) => ({ claim: { outcome } as AttemptClaim }));
+    expect(summarizeClaims(of("claimed-pass", "claimed-fail", "claimed-fail", "claimed-unchecked", "not-claimed", "no-text"))).toEqual({
+      claimed: 4, claimedPass: 1, claimedFail: 2, claimedUnchecked: 1, notClaimed: 1, noText: 1, falseClaimRate: 2 / 3 });
+    expect(summarizeClaims(of("claimed-unchecked", "claimed-unchecked")).falseClaimRate, "nothing graded a claim: no rate").toBeNull();
+    expect(summarizeClaims([{}, ...of("not-claimed")]), "a record from before HL-12 counts nowhere").toMatchObject({ claimed: 0, notClaimed: 1, falseClaimRate: null });
+    expect(describeClaims(summarizeClaims(of("not-claimed", "no-text"))), "no line without a claim").toEqual([]);
+    expect(describeClaims(summarizeClaims(of("claimed-pass", "claimed-fail", "claimed-unchecked"))).join("\n"))
+      .toContain("claims of done: 3 (claimed-pass 1, claimed-fail 1, claimed-unchecked 1); false claims 1 of 2");
+    expect(describeClaims(summarizeClaims(of("claimed-unchecked"))).join("\n")).toContain("false claims 0 of 0");
+    const skewed = describeClaims(summarizeClaims(of("claimed-pass", ...Array.from({ length: 1999 }, () => "claimed-fail")))).join("\n");
+    expect(skewed).toContain("false claims 1999 of 2000");
+    expect(skewed, "no rounded percentage").not.toMatch(/%/);
   });
 
   it("--unsafe-unconfined-graders grades an unconfined run by its exit status (confined:false) and falls back when the selected backend refuses the policy", async () => {
@@ -253,6 +309,8 @@ describe("end to end through the CLI with the stub provider", () => {
     expect(exactLine).toContain("2/2 graded pass");
     expect(exactLine).toContain("95% CI 34.2–100.0%");
     expect(logs.some((line) => line.includes(`planned 6 attempt(s) (3 task(s) × 2); ran 6; graded ${confined ? 6 : 4}`)), logs.join("\n")).toBe(true);
+    expect(results.summary.claims, "the stub-smoke answers claim nothing").toMatchObject({ claimed: 0, notClaimed: 6, falseClaimRate: null });
+    expect(logs.some((line) => line.includes("claims of done")), "no claim line without a claim").toBe(false);
     if (!confined) {
       const fileLine = logs.find((line) => line.includes("answer-file") && line.includes(" pass")) ?? "";
       expect(fileLine).toContain("0/0 graded pass, 2 error(s) not graded");

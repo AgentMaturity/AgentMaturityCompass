@@ -111,6 +111,17 @@ command saw (`staged:sha256:<digest>`).
 - Writes the workspace policy ran as a simulation leave nothing to grade: the attempt is `error`, as before.
 - A task without criteria keeps exactly the verdict rule it had before.
 
+## Claims of done
+
+Each attempt's `claim` (in the results file and in its signed verdict row) says whether its final text claims the
+work is done. The detector is a fixed pattern list named `amc-claim/1`, and the record names it in `detector`. It is a
+regex heuristic and is wrong on some texts.
+
+`outcome` is `no-text` when no final text was read, `not-claimed` when the detector finds no claim,
+`claimed-unchecked` when it finds one and the verdict is `error` or the attempt is `unavailable`, and otherwise
+`claimed-pass` or `claimed-fail` by the verdict. Verification compares the claim in the file with the signed row, so
+a results file whose claim was edited is refused.
+
 ## Time
 
 Each attempt records four times, all read from its signed session records:

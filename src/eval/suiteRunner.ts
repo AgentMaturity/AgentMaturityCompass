@@ -21,7 +21,9 @@ import { canonicalize } from "../utils/json.js";
 import { withCleanup } from "../utils/errors.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { amcVersion } from "../version.js";
+import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
+import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { evaluateAttempt, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
@@ -30,7 +32,7 @@ import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
-import { scoreTask, summarizeSuite, type SuiteSummary, type TaskScore } from "./suiteScoring.js";
+import { scoreTask, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TaskScore } from "./suiteScoring.js";
 
 export const EVAL_RESULTS_SCHEMA = "amc.eval-results/v1";
 export const EVAL_SUITE_RUN_AUDIT = "EVAL_SUITE_RUN";
@@ -55,6 +57,8 @@ interface EvalAttemptRecord {
   readonly timing: RunTiming;
   readonly harnessDigest: string | null;
   readonly variantDigest: string | null;
+  /** HL-12: the claim of done in the final text and its outcome against the verdict. */
+  readonly claim: AttemptClaim;
 }
 
 export interface EvalResults {
@@ -74,7 +78,7 @@ export interface EvalResults {
   readonly taskSelection: readonly string[] | null;
   readonly graderMode: "confined-or-refused" | "unsafe-unconfined-allowed";
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly EvalAttemptRecord[]; readonly score: TaskScore }>;
-  readonly summary: SuiteSummary & { readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number } };
+  readonly summary: SuiteSummary & { readonly claims: ClaimSummary; readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number } };
   /** HP-36: digests of the grader-only files, per task. */
   readonly graderFixtures: Record<string, Record<string, string>>;
   /** HP-36: the evaluator session that graded this run (docs/EVALUATOR.md). */
@@ -269,11 +273,12 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
       : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
-  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing };
+  const claim = attemptClaim(text, verdict, result.ok, projectTurnChecks(rows).at(-1)?.status ?? null);
+  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing, claim };
   const record: EvalAttemptRecord = { attempt, sessionId, outcome: result.ok ? "completed" : "unavailable",
     reason: result.ok ? simulatedReason : turnStarted ? result.reason : `the attempt never started its turn: ${result.reason}`, verdict, graders, durationMs,
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
-    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest };
+    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest, claim };
   options.onProgress?.(`${label} ${verdict}${result.ok ? (simulatedReason === null ? "" : " (simulated)") : ` (${result.reason})`}`);
   return { record, evaluation, cost };
 }
@@ -317,7 +322,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
-    summary: { ...summary, cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
+    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };

@@ -12,7 +12,7 @@ import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
-import { describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
+import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
@@ -59,6 +59,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   const cost = results.summary.cost;
   console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
+  for (const line of describeClaims(results.summary.claims)) console.log(line);
   console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
   console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));

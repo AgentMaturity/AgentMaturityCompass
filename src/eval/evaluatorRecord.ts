@@ -18,6 +18,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
+import type { AttemptClaim } from "./completionClaim.js";
 import type { CriterionVerdict } from "./evaluator.js";
 import { EVALUATOR_VERSION, evaluatorDigest } from "./evaluatorIdentity.js";
 import type { RunTiming } from "./runTiming.js";
@@ -37,6 +38,8 @@ export interface AttemptEvaluation {
   readonly verdict: "pass" | "fail" | "error";
   readonly criteria: readonly CriterionVerdict[];
   readonly timing: RunTiming;
+  /** HL-12: whether the final text claims done, joined with the verdict (src/eval/completionClaim.ts). */
+  readonly claim: AttemptClaim;
 }
 
 export interface EvaluatorSection {
@@ -104,7 +107,7 @@ function verdictProblems(results: ResultsView, own: readonly Audit[]): string[] 
   for (const task of results.tasks ?? []) for (const attempt of task.attempts) {
     const row = byAttempt.get(`${task.taskId}#${String(attempt.attempt)}`);
     const pick = (value: Record<string, unknown> | AttemptEvaluation | undefined) => value === undefined ? null
-      : canonicalize({ verdict: value.verdict, criteria: value.criteria, timing: value.timing, harnessDigest: value.harnessDigest });
+      : canonicalize({ verdict: value.verdict, criteria: value.criteria, timing: value.timing, harnessDigest: value.harnessDigest, claim: value.claim });
     if (row === undefined || pick(row) !== pick(attempt)) problems.push(`verdict-mismatch:${task.taskId}#${String(attempt.attempt)}`);
   }
   return problems;
