@@ -117,21 +117,21 @@ delegated child session named by a signed `agent_delegation_started` row, and a 
 1 whatever the stop reason, and a delegation row that names no child reads as an integrity failure. The `json` summary
 carries those receipts as `goalReceiptStates`; its `execution` object stays the root session's own phases.
 
-After each goal round the parent runs the run's checks: the `--validate` selection, or else the signed
+The parent runs the run's checks: the `--validate` selection, or else the signed
 `tools.afterEdits.checks` in `.amc/tools.yaml`. With neither, `--goal-rounds` is refused before any session row, unless
-`--no-verify-on-stop` is given; then the run prints that no check decides it, and it stops by `max-rounds`, `blocked`,
-`failed`, `refused` or `cancelled`. The parent runs the checks in a turn it opens in the root session, through the
-run's own tool seam, so the approval gate is asked about them as it is about a model's calls. Their rows have the kind
-`native-goal-check`. When every check passed, the run stops `done`. When a check failed, the next round is given its
-output as untrusted check data. The run stops `check-failed` when the failing output is the same three rounds running
-(runs of three or more digits, ISO timestamps and runs of spaces are ignored when comparing), and `check-unavailable` when a check
+`--no-verify-on-stop` is given; then the run prints that no check decides it. The parent runs the checks in a turn it opens in the root session, through the
+run's own tool seam, so the approval gate is asked about them as it is about a model's calls. When every check passed, the run stops `done`. When a check failed, the next round is given its
+output as untrusted check data. The run stops `check-failed` when, three rounds running, the failing checks, their exit
+codes, timed-out flags and the last 4096 bytes of each one's output are equal after ISO timestamps, durations (a number
+followed by `ms`, `s`, `sec`, `secs`, `seconds`, `m` or `min`) and whitespace runs are normalised; a changed failure
+count such as `120 failed` and `115 failed` is not equal. The run stops `check-unavailable` when a check
 could not run, for example when its approval was denied. A check that exited non-zero in an earlier round leaves a
 `completed` receipt, so a later round whose checks pass exits 0. Under an Action Policy that runs the shell as
 `SIMULATE`, a check has no exit code and the run stops `check-unavailable`.
 
 `--goal-hands-off <path>` (repeatable, with `--goal-rounds` only) names a workspace file the rounds must leave alone. The
-path is a plain relative path: no globs, no `..`, not absolute. Before round 1 the parent records the file's sha256
-(or that it is missing; a symlink is not followed). After each round a difference stops the run `check-failed`, naming
+path is a plain relative path: no globs, no `..`, not absolute. A symlink, a directory or a path under a symlinked
+directory is refused at start. A difference stops the run `check-failed`, naming
 the path. This detects a change; it does not prevent one.
 
 `2` is `amc agent-loop verify`'s integrity-only exit and is never produced by `run`. The `json` summary and the
