@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { defaultToolsConfig, toolDefinitionSchema, toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
+import { toolsSchemaIssue } from "../src/toolhub/toolhubValidators.js";
 
 /**
  * The signed tools file's refinements (P1-02, P1-04, P2-02, HP-21): each refusal names what is wrong, so a file that
@@ -73,5 +74,47 @@ describe("HL-05 control notes on a tool entry", () => {
 
   it("leave the default tools config byte-for-byte as it was", () => {
     expect(YAML.stringify(toolsConfigSchema.parse(defaultToolsConfig()))).toBe(YAML.stringify(defaultToolsConfig()));
+  });
+});
+
+describe("HL-06 contentGuard", () => {
+  const parse = (tools: Record<string, unknown>) => toolsConfigSchema.safeParse({ tools: { allowedTools: [], ...tools } });
+  const issues = (tools: Record<string, unknown>): string[] => {
+    const parsed = parse(tools);
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
+  };
+
+  it("needs version 3, and says so, so an older build refuses the file instead of dropping the guard", () => {
+    for (const version of [1, 2]) {
+      const found = issues({ version, contentGuard: { secrets: "refuse" } });
+      expect(found, `version ${version}`).toHaveLength(1);
+      expect(found[0]).toContain("version: 3");
+    }
+    expect(parse({ version: 3, contentGuard: { secrets: "refuse" } }).data?.tools.contentGuard).toEqual({ secrets: "refuse" });
+  });
+
+  it("is strict: an unknown key or a value other than refuse is refused", () => {
+    expect(parse({ version: 3, contentGuard: { secrets: "refuse", pii: "refuse" } }).success).toBe(false);
+    expect(parse({ version: 3, contentGuard: { secrets: "warn" } }).success).toBe(false);
+    expect(parse({ version: 3, contentGuard: {} }).success).toBe(false);
+  });
+
+  it("version 3 also carries command lists and rule examples; version 1 still refuses them", () => {
+    const bash = { name: "bash", actionClass: "WRITE_LOW", allow: { commands: ["git status"] } };
+    expect(issues({ version: 3, allowedTools: [bash], contentGuard: { secrets: "refuse" } })).toEqual([]);
+    expect(issues({ version: 3, allowedTools: [bash] })).toEqual([]);
+    expect(issues({ version: 1, allowedTools: [bash] })[0]).toContain("version: 2");
+  });
+
+  it("the default file is unchanged: version 1, no contentGuard", () => {
+    const tools = defaultToolsConfig().tools;
+    expect(tools.version).toBe(1);
+    expect("contentGuard" in tools).toBe(false);
+  });
+
+  it("tools sign names a contentGuard mistake as the person's own", () => {
+    const parsed = parse({ version: 3, contentGuard: { secrets: "warn" } });
+    expect(toolsSchemaIssue(parsed.error)).not.toBeNull();
+    expect(toolsSchemaIssue(parse({ version: 1, contentGuard: { secrets: "refuse" } }).error)).toContain("version: 3");
   });
 });

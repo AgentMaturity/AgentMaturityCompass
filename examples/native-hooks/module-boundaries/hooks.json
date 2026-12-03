@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "fs.write|fs.edit|apply_patch", "hooks": [{ "type": "command", "command": ["node", ".amc/hooks/module-boundaries.cjs"], "timeout": 5 }] }
+    ]
+  }
+}

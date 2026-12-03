@@ -38,7 +38,7 @@ import {
   networkEgressGuard,
   promptInjectionGuard,
   runtimeFirewallGuard,
-  toolhubAllowlistGuard
+  toolhubAllowlistGuard, writeContentGuard
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
@@ -613,6 +613,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));
+  registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot
   registry.guard("native-tool-identity", execution => {
     const identity = nativeIdentities.get(execution.name);
     if (!identity) return undefined; // Late reviewed extensions retain their own mount and policy guards.

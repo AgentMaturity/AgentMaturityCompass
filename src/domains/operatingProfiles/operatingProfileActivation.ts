@@ -127,7 +127,8 @@ const TOOLS_RULES: Rules = [
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
-  [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER]
+  [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
+  [/^contentGuard$/, REMOVED_WEAKER] // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
 ];
 const ACTION_RULES: Rules = [
   [/^defaultMode$/, order("ALLOW", "DENY")],

@@ -10,6 +10,7 @@ import { actionPolicySchema, runIntegrityAtLeast } from "../src/governor/actionP
 import { loadOpsPolicy } from "../src/ops/policy.js";
 import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
 import { getDomainMetadata, listDomainIds, type Domain } from "../src/domains/domainRegistry.js";
+import { fragmentWeakenings } from "../src/domains/operatingProfiles/operatingProfileActivation.js";
 import {
   REQUIRED_PROFILE_SECTIONS,
   assertOutsideSignedConfigTree,
@@ -432,5 +433,21 @@ describe("profile activation lists the control notes it drops (HL-05)", () => {
     for (const entry of expected) expect(notedText).toContain(`  drops ${entry}`);
     expect(notedText).not.toContain(NOTE_TEXT);
     expect(JSON.parse(await run(true)).activation.notesDropped).toEqual(expected);
+  });
+});
+
+describe("HL-06: the tools contentGuard block in profile comparisons", () => {
+  test("removing contentGuard is a weakening; adding it is not", () => {
+    const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+    const withGuard = (on: boolean) => {
+      const configs = structuredClone(base);
+      const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+      tools.version = 3;
+      if (on) tools.contentGuard = { secrets: "refuse" };
+      return configs;
+    };
+    const guardLines = (from: boolean, to: boolean) => fragmentWeakenings(withGuard(from), withGuard(to)).filter((line) => line.includes("contentGuard"));
+    expect(guardLines(true, false)).toEqual(['tools: contentGuard {"secrets":"refuse"} -> absent']);
+    expect(guardLines(false, true)).toEqual([]);
   });
 });

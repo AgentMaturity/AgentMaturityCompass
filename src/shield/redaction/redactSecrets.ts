@@ -36,6 +36,26 @@ const globalise = (pattern: RegExp): RegExp => new RegExp(pattern.source, `${pat
 export interface Region { readonly type: string; readonly start: number; readonly end: number }
 
 /**
+ * Secret types shaped like a provider key (HL-30, HL-06): the ones a check on ordinary code or docs can refuse or flag.
+ * Left out: bearer_token, connection_string, password_in_url, generic_api_key, basic_auth, jwt, amc_* and secret_field,
+ * which match fixtures, examples and placeholders in ordinary code. Also left out: fold_overflow, which is no match at all
+ * but the mark for text that could not be read in its folded form; a caller fails closed on it (src/dataflow/textViews.ts).
+ */
+export const KEY_SHAPED_SECRET_TYPES: ReadonlySet<string> = new Set(["aws_key", "aws_secret", "github_token", "github_pat", "github_oauth",
+  "anthropic_key", "openai_key", "openai_project_key", "stripe_key", "google_api_key", "xai_key", "slack_token", "slack_webhook", "private_key"]);
+
+/** Line numbers (from 1) for offsets into `text`, from one pass over it: untrusted text may hold thousands of matches. */
+export function lineFinder(text: string): (index: number) => number {
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
+  return index => {
+    let low = 0, high = starts.length - 1;
+    while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid]! <= index) low = mid; else high = mid - 1; }
+    return low + 1;
+  };
+}
+
+/**
  * What the table alone does not read, as regions of the original text: the value of a secret-named XML element or HTML
  * input and a free-text Basic token that decodes to a user:password pair (the protected-data walk's rules,
  * src/dataflow/detectors.ts), and a table match in the text read as the
@@ -44,7 +64,7 @@ export interface Region { readonly type: string; readonly start: number; readonl
  * would pass its length limit (`foldLimit`: megabytes of U+FDFA) cannot be read that way and is replaced whole. No table
  * entry matches the empty string (tests/secretRedaction.test.ts), so every folded match has a last character.
  */
-function foldedRegions(text: string): Region[] {
+function foldedRegions(text: string, patterns: readonly SecretPattern[] = SECRET_PATTERNS): Region[] {
   const regions: Region[] = [...markupSecretSpans(text).map(span => ({ type: "secret_field", start: span.start, end: span.end })),
     ...basicTokenSpans(text).map(span => ({ type: "basic_auth", ...span }))];
   let folded: ReturnType<typeof foldedView>;
@@ -53,7 +73,7 @@ function foldedRegions(text: string): Region[] {
     throw error;
   }
   if (folded === undefined) return regions;
-  for (const entry of SECRET_PATTERNS) {
+  for (const entry of patterns) {
     for (const match of folded.view.matchAll(globalise(entry.pattern))) {
       const start = folded.from[match.index]!, last = folded.from[match.index + match[0].length - 1]!;
       const end = last + (text.codePointAt(last)! > 0xffff ? 2 : 1);
@@ -63,13 +83,18 @@ function foldedRegions(text: string): Region[] {
   return regions;
 }
 
-/** Every secret region of `text` (start, end, type), from the table and the folded readings; overlapping regions kept. */
-export function secretRegions(text: string): Region[] {
-  const regions = foldedRegions(text);
-  for (const entry of SECRET_PATTERNS as readonly SecretPattern[]) {
+/**
+ * Every secret region of `text` (start, end, type), from the table and the folded readings; overlapping regions kept.
+ * With `types`, only regions of those types, and only their table entries run: a caller that wants a few types does not
+ * pay for the others (HL-06: the jwt entry is quadratic on a long dot-less `eyJ` run).
+ */
+export function secretRegions(text: string, types?: ReadonlySet<string>): Region[] {
+  const patterns = types === undefined ? SECRET_PATTERNS : SECRET_PATTERNS.filter(entry => types.has(entry.type));
+  const regions = foldedRegions(text, patterns);
+  for (const entry of patterns) {
     for (const match of text.matchAll(globalise(entry.pattern))) regions.push({ type: entry.type, start: match.index, end: match.index + match[0].length });
   }
-  return regions;
+  return types === undefined ? regions : regions.filter(region => types.has(region.type));
 }
 
 /**
