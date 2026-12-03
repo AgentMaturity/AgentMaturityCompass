@@ -95,7 +95,7 @@ function machineShell(workspace: string): ShellReading | null {
   return { decision: "confined", allowHosts: nativeShellSandboxPolicy(workspace, 1_000).allowHosts ?? [] };
 }
 
-/** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and the pipes at the start and end of a table row are dropped; then capped. */
+/** A secret in the sentence text is replaced before it is stored or shown; HTML comment marks and the pipes at the start and end of a table row are dropped; then capped. */
 const shownText = (text: string): string =>
   redacted(text.replace(/<!--|-->/g, "").replace(/^[ \t]{0,64}\|{1,8}|\|{1,8}[ \t]{0,64}$/g, "").trim()).slice(0, TEXT_CAP);
 export const ruleId = (rule: RuleStatement): string => `r_${sha256Hex(`${rule.file}\n${rule.text.replace(/\s+/g, " ").trim()}`).slice(0, 12)}`;
@@ -145,7 +145,7 @@ function summarise(rules: readonly CoverageRule[], other: number): RuleCoverageS
     notChecked: { no_target: reason("no_target"), path: reason("path"), condition: reason("condition") }, other };
 }
 
-/** The instruction files at the workspace root, with their imports, and every rule statement in them in file and line order. */
+/** The instruction files at the workspace root, with their imports, and every sentence with a rule word in them, in file and line order. */
 export function workspaceRuleStatements(workspace: string) {
   const load = loadInstructionFiles({ workspace, workspaceOnly: true });
   const sources = load.included.flatMap(file => [{ path: file.candidate.displayPath, sha256: file.sha256, content: file.content },
@@ -180,7 +180,7 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
   return { ...base, status: "assessed", rules, summary: summarise(rules, other) };
 }
 
-/** Rule coverage, or why it could not be computed; never throws, so a command's own result and exit code stand. */
+/** The checked commands and hosts, or why they could not be computed; never throws, so a command's own result and exit code stand. */
 export function safeRuleCoverage(workspace: string): RuleCoverage | { readonly error: string } {
   try { return buildRuleCoverage(workspace); }
   catch (error) { return { error: escapeTerminalControls((error instanceof Error ? error.message : String(error)).slice(0, 200)) }; }

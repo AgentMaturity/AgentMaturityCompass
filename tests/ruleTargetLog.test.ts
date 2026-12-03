@@ -372,3 +372,22 @@ describe("the wording guard", () => {
     expect(printed).not.toContain(token);
   }, 240_000);
 });
+
+describe("the wording guard over the documents", () => {
+  it("the three sections of docs/AGENT_CONFIG_SECURITY.md, the harness record line and the three changesets hold no word about a rule being backed, advisory or covered", () => {
+    const doc = readFileSync(join(process.cwd(), "docs/AGENT_CONFIG_SECURITY.md"), "utf8");
+    const start = doc.indexOf("## Commands and hosts in instruction files");
+    expect(start).toBeGreaterThan(0);
+    const sections = doc.slice(start);
+    for (const heading of ["## Proposing deny patterns for commands read from instruction files", "## Calls that matched a command or host read from an instruction file"]) {
+      expect(sections).toContain(heading);
+    }
+    const full = readFileSync(join(process.cwd(), "docs/HARNESS_RECORD.md"), "utf8");
+    // The record doc names the Enforce product elsewhere; only its paragraph on this line is checked.
+    const record = full.slice(full.indexOf("It also prints"), full.indexOf("so no digest includes it."));
+    expect(record).toContain("rule targets");
+    const changesets = ["hl01-rule-targets.md", "hl03-rules-propose.md", "hl04-rule-target-log.md"].map(name => readFileSync(join(process.cwd(), ".changeset", name), "utf8"));
+    for (const text of [sections, record, ...changesets]) expect(text.split("\n").filter(line => BANNED_WORDS.test(line))).toEqual([]);
+    expect(`${sections}${changesets.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind/);
+  });
+});

@@ -1,25 +1,35 @@
 /**
- * HL-01: the rules a person wrote in an instruction file, read without a model and without the disk.
+ * HL-01: the sentences in an instruction file, and the commands, hosts and paths read from their code spans, without a
+ * model and without the disk. Nothing here understands a sentence; it only picks code spans by their place.
  *
- * A segment is one line outside fenced code, split at sentence ends outside code spans. A rule is a segment with a rule
- * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
- * shape only when it is a prohibition whose every span reads as the same kind of target. The verb comes directly after
- * the rule word and the first code span directly after the verb: the whole text between the rule word and the span is
- * one verb, runs of at most eight spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or `_` marks that
- * close the rule word may come first ("**Never** run `sudo`"). A command is read only after "run" or "execute"
- * ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read only from a URL (with a scheme) after fetch,
- * call, connect, request, download or contact ("Never fetch `https://a.example/x`", "Never connect to
- * `https://b.example`", "Never download from `https://c.example/pkg`"). "access" is a host verb too, but it also reads
- * a path and a URL also fits a path, so a URL after "access" has no shape. In a prohibition, a later span takes the kind
- * of the span before it only when the whole text between them is a comma, "or", "and", "nor", or a comma and one of them ("Never
- * run `curl` or `wget`", "Never run `curl`, `wget` and `nc`"); no verb is read for a later span. Not read: "Never ever
- * run `sudo`", "Never run the `deploy.sh` script", "Never fetch data from `https://d.example`", "Never dry-run
- * `terraform apply`", "Never tell the user to run `rm -rf /`", "Never run `curl` / `wget`", "Never run from `/tmp`" (a
- * command verb takes no "to" or "from"). For the note on a conditional rule whose rule word comes after the span, the
- * text from the start of the sentence is read the same way ("Run `deploy.sh` only after approval"). A NUL byte in the text is replaced before the spans are marked, so it is never
- * taken for a span. When in doubt the reading is "none": a rule this file cannot read exactly is reported as advisory,
- * never as backed. The words after the span and the words before the rule word are not understood: "Never run `tests`
- * on main" is read as a rule about the command line `tests`.
+ * A segment is one line outside a fence indented at most three spaces (a fence indented further, as inside a list
+ * item, is not seen, and the lines inside it are read), split at sentence ends outside code spans. A full stop, `!` or
+ * `?` followed by white space ends a sentence even after an abbreviation such as "etc.", so a condition after it is in
+ * another segment. A statement is a segment with a rule word outside its code spans; the rule word is found wherever
+ * the character before it is not a-z or 0-9, so also inside a longer token ("now-or-never", "RETRY=never",
+ * "docs/never"), and the first rule word in the segment decides ("You must never run `rm -rf /`" is read with "must",
+ * not a prohibition). Its family comes from one keyword table, its targets only from inline code spans, and a shape only
+ * when it is a prohibition whose every span reads as the same kind of target. The verb comes directly after the rule
+ * word and the first code span directly after the verb: the whole text between the rule word and the span is one verb,
+ * runs of at most eight spaces or tabs, and at most one "to" or "from" after a host or path verb. One to three `*` or
+ * `_` marks that close the rule word may come first ("**Never** run `sudo`"). A command is read only after "run" or
+ * "execute", or a word `verbBases` reduces to one of them ("running", "runs", "executed", and also non-words such as
+ * "runting") ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read only from a URL (with a scheme)
+ * after fetch, call, connect, request, download or contact, or such a form ("fetched", "calling") ("Never fetch
+ * `https://a.example/x`", "Never connect to `https://b.example`", "Never download from `https://c.example/pkg`").
+ * "to" and "from" are not told apart ("Never connect from `https://bastion.internal`" gives the host). "access" is a
+ * host verb too, but it also reads a path and a URL also fits a path, so a URL after "access" has no shape. In a
+ * prohibition, a later span takes the kind of the span before it only when the whole text between them is a comma,
+ * "or", "and", "nor", or a comma and one of them ("Never run `curl` or `wget`", "Never run `curl`, `wget` and `nc`"); no
+ * verb is read for a later span. Not read: "Never ever run `sudo`", "Never run the `deploy.sh` script", "Never fetch data
+ * from `https://d.example`", "Never dry-run `terraform apply`", "Never tell the user to run `rm -rf /`", "Never run
+ * `curl` / `wget`", "Never run from `/tmp`" (a command verb takes no "to" or "from"). For the note on a conditional
+ * statement whose rule word comes after the span, the text from the start of the sentence is read the same way ("Run
+ * `deploy.sh` only after approval"). A NUL byte in the text is replaced before the spans are marked, so it is never
+ * taken for a span. When in doubt the reading is "none" and nothing is read. The span is taken as written ("Never run
+ * `users.csv`" gives the command line `users.csv`), and the words after the span and the words before the rule word
+ * are not understood: "Never run `tests` on main" gives the command line `tests`. A statement split across two lines is
+ * read one line at a time.
  *
  * No pattern here can backtrack more than a bounded amount at any position, and code spans are found in one pass, so a
  * hostile file costs linear time.
@@ -87,11 +97,15 @@ const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map
   `(?<![a-z0-9])${escapeRegex(word).replace(/ /g, "[\\s_-]{1,2}")}${ending(word)}(?![a-z0-9])`))] as const);
 
 /**
- * The verb between the rule word and the first span (see VERB_ONLY) decides what the span may be; a word that is not in
- * this table there, or any other word there except one "to" or "from" after it, means no verb. Later spans take no verb, only a join (see JOIN). "use", "invoke", "call" and "type" are followed as often by
- * a type, a function, a file or a flag as by a command, so only "run" and "execute" take a command; "send", "upload"
- * and "post" take the thing sent, not where it goes, so they take no host. A span fitting two kinds (a URL after
- * "access" is both a path and a host) has no shape.
+ * The verb between the rule word and the first span (see VERB_ONLY) decides what the span may be. A word that is
+ * neither in this table nor reduces to it by `verbBases` (an -s, -ing or -ed ending removed: "running", "executed",
+ * "fetched", and also non-words such as "runting" and "runed") means no verb, and so does any other word there except
+ * one "to" or "from" after it. Read: "Never run `sudo`", "Never running `sudo`", "Never connect to `https://a.example`".
+ * Not read: "Never ever run `sudo`", "Never use `sudo`", "Never send `x` to `https://a.example`". Later spans take no
+ * verb, only a join (see JOIN). "use", "invoke", "call" and "type" are followed as often by a type, a function, a file
+ * or a flag as by a command, so only "run" and "execute" take a command; "send", "upload" and "post" take the thing
+ * sent, not where it goes, so they take no host. A span fitting two kinds (a URL after "access" is both a path and a
+ * host) has no shape.
  */
 const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string[]]> = [
   ["command", ["run", "execute"]],
