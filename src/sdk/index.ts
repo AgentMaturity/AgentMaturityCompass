@@ -73,3 +73,6 @@ export type {
   FrameworkType, AdapterConfig, AdapterEvent, AdapterSession,
   AdapterCallbacks,
 } from "./frameworkAdapters.js";
+
+export { createDecisionReader } from "./decisionReadClient.js";
+export type { DecisionRead } from "./decisionReadSchemas.js";

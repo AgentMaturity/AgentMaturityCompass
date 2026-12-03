@@ -326,6 +326,7 @@ import { schedulerTickAsync } from "../forecast/forecastPublication.js";
 import { verifyForecastPolicySignature } from "../forecast/forecastStore.js";
 import { renderForecastMarkdown } from "../forecast/forecastReports.js";
 import { handleBridgeRequest } from "../bridge/bridgeServer.js";
+import { handleDecisionReadRoute } from "./decisionReadRoutes.js";
 import { handleTraceReviewRoute } from "./traceReviewRoutes.js";
 import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
@@ -1324,6 +1325,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]),
         readOnly: () => requiresReadOnlyMode(options.workspace),
       };
+      if (await handleDecisionReadRoute(req, res, url, options.workspace, traceAdmission.origins)) return;
       if (await handleTraceReviewRoute(req, res, url, options.workspace, traceAdmission)) return;
       if (await handleProjectTraceRoute(req, res, url, options.workspace, options.token, traceAdmission)) return;
 

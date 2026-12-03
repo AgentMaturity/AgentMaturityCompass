@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { readContained } from "../utils/containedFs.js";
 import { canonicalize } from "../utils/json.js";
 
 export interface DatasetCase {
@@ -58,27 +59,28 @@ function validateCases(cases: DatasetCase[]): void {
   }
 }
 
-function readObject(path: string, digest: string): DatasetRevision {
-  const saved = JSON.parse(readFileSync(objectPath(path, digest), "utf8")) as DatasetRevision;
+type ReadDatasetBytes = (path: string) => Buffer;
+function readObject(path: string, digest: string, read: ReadDatasetBytes = readFileSync): DatasetRevision {
+  const saved = JSON.parse(read(objectPath(path, digest)).toString("utf8")) as DatasetRevision;
   const { dataset, revision, ...manifest } = saved;
   if (revision !== digest || manifest.schema !== "amc.dataset.revision.v1" || hash(manifest) !== digest || hash(dataset) !== manifest.contentDigest || hash(dataset.cases) !== manifest.examplesDigest) {
     throw new Error("Dataset revision digest mismatch.");
   }
   validateCases(dataset.cases);
   if (manifest.origin === "legacy") {
-    const bytes = readFileSync(checkedPath(objectPath(path, digest) + ".legacy"));
+    const bytes = read(checkedPath(objectPath(path, digest) + ".legacy"));
     if (sha256Hex(bytes) !== manifest.sourceDigest) throw new Error("Legacy dataset source digest mismatch.");
   }
   return saved;
 }
 
-function current(path: string, name: string): DatasetRevision {
+function current(path: string, name: string, read: ReadDatasetBytes = readFileSync): DatasetRevision {
   if (!existsSync(path)) throw new Error(`Dataset "${name}" not found.`);
-  const bytes = readFileSync(path);
+  const bytes = read(path);
   const { datasetRevision, ...data } = JSON.parse(bytes.toString("utf8"));
   if (data.name !== name || !Array.isArray(data.cases)) throw new Error("Invalid dataset identity or cases.");
   if (datasetRevision !== undefined) {
-    const saved = readObject(path, datasetRevision);
+    const saved = readObject(path, datasetRevision, read);
     if (hash(data) !== saved.contentDigest) throw new Error("Current dataset differs from its revision.");
     return saved;
   }
@@ -96,11 +98,19 @@ function current(path: string, name: string): DatasetRevision {
   return makeRevision(data as Dataset, null, "legacy", sourceDigest);
 }
 
-export function readDatasetRevision(workspace: string, name: string, revision?: string): DatasetRevision {
+export function readDatasetRevision(workspace: string, name: string, revision?: string,
+  limits?: { maxFiles: number; maxBytes: number }): DatasetRevision {
   const path = datasetFile(workspace, name);
-  let selected = current(path, name);
+  let files = 0, bytes = 0;
+  const read: ReadDatasetBytes = limits ? (file) => {
+    if (++files > limits.maxFiles || bytes >= limits.maxBytes) throw new Error("Dataset revision exceeds the bounded read.");
+    const data = readContained(workspace, relative(workspace, file), limits.maxBytes - bytes);
+    bytes += data.length;
+    return data;
+  } : readFileSync;
+  let selected = current(path, name, read);
   if (!revision) return selected;
-  while (selected.revision !== revision && selected.parent) selected = readObject(path, selected.parent);
+  while (selected.revision !== revision && selected.parent) selected = readObject(path, selected.parent, read);
   if (selected.revision !== revision) throw new Error("Dataset revision was not published in this dataset.");
   return selected;
 }

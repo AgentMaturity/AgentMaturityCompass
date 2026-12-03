@@ -1,3 +1,5 @@
+import { decisionReadComponents, decisionReadEndpoints } from "./decisionReadOpenapi.js";
+import { retrievalRankPolicy } from "../watch/retrievalRanks.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const string = { type: "string", minLength: 1 };
@@ -77,6 +79,19 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
     receivedMs: integer,
     trustTier: { type: "string", const: "SELF_REPORTED" },
   };
+  const spanObject = (required: Record<string, unknown>) => ({
+    ...object(required),
+    properties: {
+      ...required,
+      retrieval: object({
+        policySha256: {type: "string", const: retrievalRankPolicy},
+        truncated: {type: "boolean"},
+        documents: {type: "array", maxItems: 32, items: object({
+          rank: {type: "integer", minimum: 1, maximum: 1000000}, score: nullable({type: "number"}),
+        })},
+      }),
+    },
+  });
   return {
     ProjectTraceMetricDefinition: {
       ...object({
@@ -130,8 +145,9 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
       evidenceSha256: digest,
       issues: { type: "array", items: ref("MetricIssue") },
     }),
-    ProjectTraceSpan: object(span),
-    ProjectTraceListItem: object({
+    ...decisionReadComponents(),
+    ProjectTraceSpan: spanObject(span),
+    ProjectTraceListItem: spanObject({
       ...span,
       displayParentSpanId: nullable(spanId),
       displayParentEventId: nullable(string),
@@ -236,6 +252,7 @@ function read(name: "spans" | "span" | "export"): OpenApiOperation {
 export function projectTraceEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const base = "/api/v1/trace-projections/";
   return {
+    ...decisionReadEndpoints(),
     [base + "spans"]: { get: read("spans") },
     [base + "span"]: { get: read("span") },
     [base + "export"]: { get: read("export") },
