@@ -12,6 +12,8 @@ import { changeProjectTraceGrant, hasProjectTraceGrant, TraceAccessDenied, Trace
 import { authenticate } from "./toolhubIntentAuthority.js";
 import { projectionFilters, listProjectedSpans, resolveProjectedSpan, type ProjectionQuery, type ProjectionPage } from "../watch/traceProjection.js";
 
+import { TRACE_PLAYGROUND, playgroundFields, serveTracePromptPlayground } from "./tracePromptPlayground.js";
+
 const PAGE = "/trace-investigation";
 const METRICS = "/trace-metrics";
 const MEASUREMENT = "/api/v1/trace-projections/metric";
@@ -80,7 +82,8 @@ function trackedHuman(req: IncomingMessage, workspace: string, adminToken: strin
 /** Resolve the tracked session and exact scope again immediately before returning protected data. */
 export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, adminToken: string,
   admission: { origins(): readonly string[]; readOnly(): boolean }): Promise<boolean> {
-  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT].includes(url.pathname)) return false;
+  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT, TRACE_PLAYGROUND].includes(url.pathname)) return false;
+  const playground = url.pathname === TRACE_PLAYGROUND;
   const metricRoute = url.pathname === METRICS || url.pathname === MEASUREMENT;
   const html = url.pathname === PAGE || url.pathname === METRICS;
   res.setHeader("Cache-Control", "private, no-store");
@@ -119,12 +122,13 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const result = await changeProjectTraceGrant(workspace, change, currentOwner);
       return send(200, result);
     }
-    if (req.method !== "GET") { res.setHeader("Allow", "GET"); return problem(405, "This route accepts GET."); }
-    const q = query(url,metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
+    if (req.method !== "GET" && !(playground && req.method === "POST")) { res.setHeader("Allow", playground ? "GET, POST" : "GET"); return problem(405, "Unsupported request method."); }
+    const q = query(url, playground ? playgroundFields : metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
     const readAllowed = () => {
       const current = principal();
       if (current.userId !== actor.userId) throw new TraceAccessDenied();
       if (current.roles.has("OWNER")) return;
+      if (playground && !current.roles.has("OPERATOR")) throw new TraceAccessDenied();
       if (!traceMemberRoles(current.roles) || !q.project || !q.agent ||
           !hasProjectTraceGrant(workspace, {subjectUserId: current.userId, projectId: q.project, agentId: q.agent})) throw new TraceAccessDenied();
     };
@@ -138,6 +142,11 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
     try {
       if (ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET 5000").get()) return problem(503, "Workspace exceeds the bounded Studio pilot. Use the local trace command.");
     } finally { ledger.close(); }
+    if (playground) {
+      if (!q.agent || !q.project || !q.lease || !q.event) return problem(400, "Select a span from its scoped investigation.");
+      return await serveTracePromptPlayground(req, res, workspace, actor.nativeCsrfToken ?? "",
+        () => resolveProjectedSpan(workspace, { agentId: q.agent!, projectId: q.project!, leaseId: q.lease!, eventId: q.event! }), readAllowed);
+    }
     let saved: ReturnType<typeof readTraceInvestigation> | undefined;
     if (q.view !== undefined) {
       if (!/^[0-9a-f]{64}$/.test(q.view) || Object.keys(q).some(k => !["agent","project","view","cursor","event","sourceLease","originEvent"].includes(k)))
@@ -192,8 +201,10 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
         + esc(traceCaseDraftCommand(span)) + '</textarea><p>Run the command locally to create a draft for independent review.</p>'
         + '<a href="#source-evidence">Return to selected evidence</a></details>' : "";
       if (offerDraft) res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+      const editor = html && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"))
+        ? '<p><a href="trace-playground' + pageLink({ agent:span.agentId, project:span.projectId, lease:span.leaseId, event:span.eventId }, {}) + '">Open prompt playground</a></p>' : "";
       const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
-      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
+      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
         + Object.entries(span).filter(([key]) => key !== "retrieval").map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (span.retrieval ? retrievalRankTable(span.retrieval) : ''), offerDraft) : span;
     } else {
       if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");

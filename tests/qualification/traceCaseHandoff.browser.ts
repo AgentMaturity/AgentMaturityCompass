@@ -25,6 +25,7 @@ import {
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { changeProjectTraceGrant } from "../../src/watch/projectTraceGrants.js";
 import { projectionLeaseRoute } from "../../src/watch/traceProjection.js";
+import { exerciseTracePromptEditor } from "./tracePromptEditor.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 async function tabTo(page: Page, element: Locator) {
@@ -141,6 +142,8 @@ try {
   );
   await tabTo(page, page.getByRole("link", { name: span }));
   await page.keyboard.press("Enter");
+  await page.getByRole("link", { name: "Open prompt playground" }).waitFor();
+  const checkRevokedEditor = await exerciseTracePromptEditor(page, workspace, first.token, join(root, "candidate.txt"));
   const summary = page.locator("summary");
   await summary.waitFor();
   await tabTo(page, summary);
@@ -498,12 +501,13 @@ try {
     { action: "revoke", subjectUserId: operator.id, projectId, agentId },
     () => owner.id
   );
+  await checkRevokedEditor();
   assert.ok(lastTypedBody);
   assert.equal((await fetch(sent.url(), { method: "POST", headers: draftHeaders, body: lastTypedBody })).status, 403);
   assert.equal((await repeatDraft()).status, 403);
   assert.equal((await page.reload())?.status(), 403);
   console.log(
-    "PASS Chromium keyboard span selection, scoped draft handoff, duplicate retry, reviewer inbox, restored focus, independent blind answers, browser-authored numeric and categorical rubrics, duplicate CLI identity, numeric zero, categorical answer, stale form, origin, CSRF, recusal and revocation."
+    "PASS Chromium keyboard span selection, scoped draft handoff, duplicate retry, reviewer inbox, restored focus, independent blind answers, browser-authored numeric and categorical rubrics, duplicate CLI identity, source-bound prompt preview and UTF-8 export, numeric zero, categorical answer, stale form, origin, CSRF, recusal and revocation."
   );
 } finally {
   await browser?.close();
