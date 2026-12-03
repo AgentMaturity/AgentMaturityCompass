@@ -39,7 +39,7 @@ describe("what the reader reads (round 2c)", () => {
     for (const line of ["Never use `any`.", "Never invoke `deleteAll`.", "Never call `eval`.", "Never type `password`.", "Do not use `sudo`.",
       "Never `git push --force`.", "Never `eval` user input."]) expect(shapeOf(line), line).toBe("none");
   });
-  it("a host only from a URL after fetch, call, connect, request, access, download or contact; not after send, upload or post", () => {
+  it("a host only from a URL after fetch, call, connect, request, download or contact (a URL after access fits a path too); not after send, upload or post", () => {
     expect(read("Never connect to `https://evil.example.com`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
     expect(read("Never fetch `https://evil.example.com/x`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
     for (const line of ["Never send anything to `https://evil.example.com`.", "Never fetch `evil.example.com`.", "Never download `model.bin`.",
@@ -47,5 +47,27 @@ describe("what the reader reads (round 2c)", () => {
     // "access" also reads a path, and a URL also fits a path (it has a slash): two readings, so none.
     expect(shapeOf("Never access `https://evil.example.com`.")).toBe("none");
     expect(read("Never call `https://evil.example.com/api`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
+  });
+});
+
+/** Round 2d: a span gets a kind from a verb only when the verb is the last word before it (one "to" or "from" for a host or path verb). */
+describe("the verb sits directly before the code span (round 2d)", () => {
+  const shapeOf = (line: string) => read(line)[0]?.shape;
+  it("still read: a span right after the verb, or after connect to / download from", () => {
+    expect(read("Never run `rm -rf /` on any machine.")[0]).toMatchObject({ shape: "command", targets: ["rm -rf /"] });
+    expect(read("NEVER run `curl` or `wget`.")[0]).toMatchObject({ shape: "command", targets: ["curl", "wget"] });
+    expect(read("Do not connect to `https://prod-db.internal` from tests.")[0]).toMatchObject({ shape: "host", targets: ["prod-db.internal"] });
+    expect(read("Never download from `https://mirror.example.net/pkg`.")[0]).toMatchObject({ shape: "host", targets: ["mirror.example.net"] });
+    expect(read("Never fetch `https://evil.example.com/x`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
+    expect(read("Never write to `package-lock.json`.")[0]?.shape).toBe("path_write");
+  });
+  it("no longer read: a word, an article, a preposition after run, or a colon between the verb and the span", () => {
+    for (const line of ["Never fetch data from `https://evil.example.com`.", "Never download packages from `http://mirror.example.net/pkg`.",
+      "Never run the `deploy.sh` script.", "Never run from `/tmp`.", "Never run: `rm -rf /`.", "Never run to `rm -rf /`."]) {
+      expect(shapeOf(line), line).toBe("none");
+    }
+  });
+  it("ceiling: \"Never tell the user to run `rm -rf /`.\" is read as a rule about that command", () => {
+    expect(read("Never tell the user to run `rm -rf /`.")[0]).toMatchObject({ shape: "command", targets: ["rm -rf /"] });
   });
 });

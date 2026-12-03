@@ -3,12 +3,18 @@
  *
  * A segment is one line outside fenced code, split at sentence ends outside code spans. A rule is a segment with a rule
  * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
- * shape only when it is a prohibition whose every span reads as the same kind of target. A command is read only from a
- * span after "run" or "execute"; a host only from a URL (with a scheme) after one of the seven host verbs (fetch, call,
- * connect, request, access, download, contact; "access" also reads a path, and a URL also fits a path, so a URL after
- * "access" has no shape). When in doubt the reading is "none": a rule this file cannot read exactly is reported as
- * advisory, never as backed. The sentence around a span is not understood: "Never run `tests` on main" is read as a
- * rule about the command line `tests`.
+ * shape only when it is a prohibition whose every span reads as the same kind of target. A span takes its kind from a
+ * verb only when that verb is the last word before it, with nothing but spaces or tabs between. A command is read only
+ * from a span directly after "run" or "execute" ("Never run `npm publish`", "Never execute `payload.sh`"). A host is read
+ * only from a URL (with a scheme) directly after fetch, call, connect, request, download or contact, with at most one
+ * "to" or "from" between ("Never fetch `https://a.example/x`", "Never connect to `https://b.example`", "Never download
+ * from `https://c.example/pkg`"). "access" is a host verb too, but it also reads a path and a URL also fits a path, so a
+ * URL after "access" has no shape. Not read: "Never run the `deploy.sh` script" (a word between), "Never fetch data from
+ * `https://d.example`" (a word before "from"), "Never run from `/tmp`" (a command verb takes no "to" or "from"). A span
+ * after another span joined by "or", "and", "nor" or a comma takes that span's kind ("Never run `curl` or `wget`").
+ * When in doubt the reading is "none": a rule this file cannot read exactly is reported as advisory, never as backed.
+ * The rest of the sentence is not understood: "Never run `tests` on main" is read as a rule about the command line
+ * `tests`, and "Never tell the user to run `rm -rf /`" as a rule about that command.
  *
  * Every pattern here has a bounded repeat, and code spans are found in one pass, so a hostile file costs linear time.
  */
@@ -75,10 +81,11 @@ const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map
   `(?<![a-z0-9])${escapeRegex(word).replace(/ /g, "[\\s_-]{1,2}")}${ending(word)}(?![a-z0-9])`))] as const);
 
 /**
- * The verb nearest before a span decides what it may be. "use", "invoke", "call" and "type" are followed as often by a
- * type, a function, a file or a flag as by a command, so only "run" and "execute" take a command; "send", "upload" and
- * "post" take the thing sent, not where it goes, so they take no host. A span fitting two kinds (a URL after "access"
- * is both a path and a host) has no shape.
+ * The verb directly before a span (see LAST_VERB) decides what it may be; a word that is not in this table there means
+ * no verb, and an earlier verb in the sentence is not used. "use", "invoke", "call" and "type" are followed as often by
+ * a type, a function, a file or a flag as by a command, so only "run" and "execute" take a command; "send", "upload"
+ * and "post" take the thing sent, not where it goes, so they take no host. A span fitting two kinds (a URL after
+ * "access" is both a path and a host) has no shape.
  */
 const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string[]]> = [
   ["command", ["run", "execute"]],
@@ -86,6 +93,8 @@ const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string
   ["path_read", ["read", "open", "access", "view", "print", "cat"]],
   ["host", ["fetch", "call", "connect", "request", "access", "download", "contact"]]
 ];
+/** The last word before a span, with at most one "to" or "from" after it, then only spaces or tabs. */
+const LAST_VERB = /(?<![a-z0-9])([a-z]{1,32})(?:[ \t]{1,8}(to|from))?[ \t]{0,8}$/;
 const CONNECTORS = new Set(["or", "and", "nor"]);
 /** "Never forget to run X" asks for X: a prohibition of one of these verbs is no shape. */
 const NEGATED_VERB = /(?<![a-z0-9])(?:forget|forgets|fail|fails|hesitate|hesitates|skip|skips|neglect|neglects|omit|omits)(?![a-z0-9])/;
@@ -190,9 +199,10 @@ function targetReading(flat: string, spans: readonly string[], rule: { readonly 
     const lower = Math.max(index > 0 ? markers[index - 1]! + 1 : 0, rule.end <= at ? rule.end : 0);
     const window = flat.slice(lower, at).toLowerCase();
     const words = window.match(/[a-z]{1,32}/g) ?? [];
-    const verbs = [...words].reverse().map(verbKinds).find(kinds => kinds.length > 0);
+    const last = LAST_VERB.exec(window);
+    const verbs = last === null ? [] : verbKinds(last[1]!).filter(candidate => last[2] === undefined || candidate !== "command");
     let here: RuleShape | null = null;
-    if (verbs !== undefined) {
+    if (verbs.length > 0) {
       const fitting = verbs.filter(candidate => spanFits(candidate, span));
       here = fitting.length === 1 ? fitting[0]! : null;
     } else if (previous !== null && words.every(word => CONNECTORS.has(word)) && /^[\s,\/a-z]*$/.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;

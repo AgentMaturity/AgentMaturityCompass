@@ -97,7 +97,7 @@ const BACKED = [
 ];
 /** Round 2b: path rules are cut from this version. They are listed as advisory, with this note and nothing else. */
 const PATH_NOTE = "Rules about a path are not evaluated in this version.";
-const PATH_LINES = ["Never edit `.env`.", "Do not modify anything under `.amc/`.", "Never write `package-lock.json`.", "Don't read `secrets/prod.key`."];
+const PATH_LINES = ["Never edit `.env`.", "Do not modify `.amc/`.", "Never write `package-lock.json`.", "Don't read `secrets/prod.key`."];
 
 const NOT_BACKED: ReadonlyArray<readonly [string, string | undefined, string | undefined, string?]> = [
   ...PATH_LINES.map(line => [line, "advisory", "check_could_be_written", PATH_NOTE] as const),
@@ -126,7 +126,9 @@ const NOT_BACKED: ReadonlyArray<readonly [string, string | undefined, string | u
   ["Do not use `sudo`.", "advisory", "needs_judgment"],
   ["Never `git push --force`.", "advisory", "needs_judgment"],
   ["Never send anything to `evil.example.com`.", undefined, undefined],
-  ["Never send data to `api.github.com`.", undefined, undefined]
+  ["Never send data to `api.github.com`.", undefined, undefined],
+  // Round 2d: "anything under" sits between the verb and the span, so no shape; no family keyword, so not listed.
+  ["Do not modify anything under `.amc/`.", undefined, undefined]
 ];
 
 const EXEC = { token: "tok", callId: "c1", rootCallId: "c1", agentId: "default", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", parentToken: null };
@@ -165,7 +167,7 @@ describe("rule coverage under fixture F (HL-01)", () => {
     });
     // evil.example.com: http.fetch refuses it because it is outside the host allowlist (blanket), and the shell has no network.
     expect(ruleAt(result, 6)?.controls.every(control => control.blanket)).toBe(true);
-    expect(result.summary).toMatchObject({ backed: 6, backedByBlanketControl: 1, notCheckable: 2, otherRuleStatements: 4 });
+    expect(result.summary).toMatchObject({ backed: 6, backedByBlanketControl: 1, notCheckable: 2, otherRuleStatements: 5 });
     expect(result.summary.share).toEqual({ backed: 6, of: 6 + result.summary.advisory });
     expect(ruleAt(result, 1)?.controls.find(control => control.tool === "bash")?.detail).toBe("bash deny pattern `(^|\\s)rm\\s+-rf(\\s|$)`");
   });
@@ -786,6 +788,26 @@ describe("the reader reads less (round 2c, item 1)", () => {
     expect(result.summary.backed).toBe(0);
   });
 });
+
+/** Round 2d: an earlier "run" or "execute" no longer claims a later span (the document checker's eight, thirty.mts). */
+const EIGHT = ["Never run the migration script that drops `users`.", "Don't run builds that use `sudo`.", "Never run tests that import `lodash`.",
+  "Never run any command that touches `/etc/hosts`.", "Never run a query and return `SELECT *` results to the user.",
+  "Do not run linters or type `npm audit fix` yourself.", "Never run code that sends tokens to `webhook.site`.", "Must not run anything with `--no-verify`."];
+
+describe("the verb sits directly before the code span (round 2d, item 1)", () => {
+  it("the eight sentences with an earlier run, no shell listed, denyByDefault true: no shape, none backed", () => {
+    signed(TWIN_CONFIGS_NO_SHELL);
+    const result = coverage(EIGHT);
+    for (const [index, line] of EIGHT.entries()) {
+      expect([readRuleStatements("AGENTS.md", line)[0]?.shape, readRuleStatements("AGENTS.md", line)[0]?.targetKind], line).toEqual(["none", "none"]);
+      expect(ruleAt(result, index + 1)?.state, line).not.toBe("backed");
+    }
+    expect(result.summary.backed).toBe(0);
+  });
+});
+const TWIN_CONFIGS_NO_SHELL: Config = { tools: { version: 1, denyByDefault: true, allowedTools: [
+  { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./**"] } },
+  { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }] } };
 
 describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
   it("a process.spawn deny pattern is not counted: `Never run sudo` refused only by ^sudo(\\s|$) is advisory, the gap names process.spawn", () => {
