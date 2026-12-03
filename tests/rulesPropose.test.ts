@@ -215,6 +215,7 @@ describe("amc rules propose: the claim", () => {
     const sentence = resultOf(proposal, 1)!.reasons.join(" ");
     expect(sentence).toBe(CLAIM);
     expect(sentence).not.toContain("inside a longer command line");
+    expect((await runCli(dir, false)).out).toContain(`    ${CLAIM}\n`);
     paste(dir, proposal.entry!.yaml);
     const denied = denialOf(dir);
     const [destroy, tests, force] = proposal.sentences.map(one => one.patterns[0]!);

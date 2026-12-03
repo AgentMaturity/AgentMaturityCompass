@@ -29,7 +29,8 @@ function renderProposal(proposal: RulesProposal): string[] {
       const pattern = sentence.patterns[index] ?? null;
       out.push(`    ${sentence.kind} ${shownSpan(target)}${pattern === null ? "" : `  deny pattern ${pattern}`}`);
     });
-    for (const reason of sentence.reasons) out.push(`    ${reason.slice(0, 400)}`);
+    // ponytail: 900 characters holds the claim sentence for two long commands; a longer reason is cut.
+    for (const reason of sentence.reasons) out.push(`    ${reason.slice(0, 900)}`);
   }
   if (proposal.sentences.length === 0) out.push("No sentence here gets a proposal.");
   const n = proposal.notHandled, c = n.notChecked;
