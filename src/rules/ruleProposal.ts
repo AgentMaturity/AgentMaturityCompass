@@ -24,7 +24,7 @@ export interface AdvisoryRuleReading {
   readonly patterns: readonly (string | null)[];
 }
 
-export interface ProposedRule {
+interface ProposedRule {
   readonly id: string; readonly file: string; readonly line: number; readonly text: string; readonly kind: "command" | "host";
   readonly targets: readonly string[]; readonly result: Result; readonly patterns: readonly string[]; readonly reasons: readonly string[];
 }
