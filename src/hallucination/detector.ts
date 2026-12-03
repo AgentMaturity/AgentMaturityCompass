@@ -82,8 +82,8 @@ export async function detectHallucinations(
   if (judgeRan && cfg.llmJudgeFn) {
     detectorsUsed.push("llm_judge");
     const llmFindings = await runLlmJudge(input, cfg.llmJudgeFn);
-    // HL-44: a judge finding whose span is not in the response points at nothing; it is dropped and counted.
-    const located = llmFindings.filter(f => f.offset !== -1);
+    // HL-44: a judge finding whose span is blank or not in the response points at nothing; it is dropped and counted.
+    const located = llmFindings.filter(f => f.offset !== -1 && f.span.trim().length > 0);
     llmFindingsDropped = llmFindings.length - located.length;
     allFindings.push(...located);
   }

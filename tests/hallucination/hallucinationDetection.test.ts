@@ -405,6 +405,9 @@ describe("detectHallucinations", () => {
     const result = await detectHallucinations({ response: 'Einstein said "insanity is repetition."' }, { enableLlmJudge: true, llmJudgeFn: mockJudge, enableDeterministic: false });
     expect(result.llmFindingsDropped).toBe(1);
     expect(result.findings.map(f => f.span)).toEqual(["Einstein said"]);
+    const blank = async () => JSON.stringify({ findings: [{ type: "false_attribution", severity: "high", span: "   ", reason: "blank", confidence: 0.99 }], overallAssessment: "x" });
+    const spaced = await detectHallucinations({ response: "a   b" }, { enableLlmJudge: true, llmJudgeFn: blank, enableDeterministic: false });
+    expect(spaced, "a whitespace-only span points at nothing").toMatchObject({ llmFindingsDropped: 1, findings: [] });
     const none = await detectHallucinations({ response: "plain" }, { enableDeterministic: true });
     expect(none.llmFindingsDropped).toBe(0);
   });

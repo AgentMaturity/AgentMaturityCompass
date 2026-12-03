@@ -443,22 +443,22 @@ async function callLLMForVerification(
   const content = await judgeCompletion(config, 'You are a faithfulness judge. Output only valid JSON.', prompt) ?? '';
 
   try {
-    const parsed = JSON.parse(content) as {
-      supported?: boolean;
-      confidence?: number;
-      reasoning?: string;
-      evidenceSpan?: string | null;
-    };
-    // HL-44: a claim judged supported must quote the context. A span that is missing, or not in the context
-    // (whitespace runs collapsed), leaves the claim not evaluated rather than counted as supported.
-    const unbacked = parsed.supported === true && (typeof parsed.evidenceSpan !== 'string' || findQuote(context, parsed.evidenceSpan) < 0);
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    // HL-44: only a boolean `supported` is a verdict, and a claim judged supported must quote the context. A non-boolean
+    // verdict, or a supported claim whose span is missing, blank or not in the context (whitespace runs collapsed), is
+    // not evaluated rather than counted.
+    const verdictKnown = typeof parsed.supported === 'boolean';
+    const supported = parsed.supported === true;
+    const span = typeof parsed.evidenceSpan === 'string' ? parsed.evidenceSpan : undefined;
+    const unbacked = supported && (span === undefined || findQuote(context, span) < 0);
+    const confidence = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence) && parsed.confidence >= 0 && parsed.confidence <= 1 ? parsed.confidence : 0.5;
     return {
       claim,
-      supported: parsed.supported ?? false,
-      confidence: parsed.confidence ?? 0.5,
-      outcome: unbacked ? "not_evaluated" : "measured",
-      reasoning: parsed.reasoning ?? 'No reasoning provided',
-      evidenceSpan: parsed.evidenceSpan ?? undefined,
+      supported,
+      confidence,
+      outcome: verdictKnown && !unbacked ? "measured" : "not_evaluated",
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : 'No reasoning provided',
+      evidenceSpan: span,
     };
   } catch {
     // Fallback: use simulated verification
