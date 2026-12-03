@@ -240,7 +240,7 @@ export function projectedSpanAvailability(workspace: string, source: ProjectionS
       if (!row) return null;
       const retained = row.archived === 1;
       const body = retained
-        ? verifiedProjectionFields(ledger, scope, row, row.canonical_payload_inline)
+        ? verifiedProjectionFields(ledger, scope, row, row.canonical_payload_inline ?? null)
         : readProjectedSpanRow(ledger, scope, row);
       if (!body || body.leaseId !== source.leaseId) return null;
       if (retained && (!admittedScan(ledger) || !row.archive_manifest_sha256 || !row.archive_segment_id

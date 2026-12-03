@@ -214,11 +214,13 @@ export function predictionCohortReport(raw: unknown, project: string) {
       baseline: measure(g.baseline),
       current: measure(g.current),
     }));
+  const ownValue = <T>(map: Record<string, T | null> | undefined, key: string): T | null =>
+    map && Object.hasOwn(map, key) ? map[key] ?? null : null;
   const drift = data.features.map((feature) => ({
     feature,
     ...compareFeature(
-      baseline.map((p) => p.categories[feature] ?? null),
-      current.map((p) => p.categories[feature] ?? null),
+      baseline.map((p) => ownValue(p.categories, feature)),
+      current.map((p) => ownValue(p.categories, feature)),
       data.minCohort
     ),
   }));
@@ -237,8 +239,8 @@ export function predictionCohortReport(raw: unknown, project: string) {
   const numericDrift = (data.numericFeatures ?? []).map((feature) => ({
     feature,
     ...compareNumbers(
-      baseline.map((p) => p.numbers?.[feature] ?? null),
-      current.map((p) => p.numbers?.[feature] ?? null),
+      baseline.map((p) => ownValue(p.numbers, feature)),
+      current.map((p) => ownValue(p.numbers, feature)),
       data.minCohort
     ),
   }));

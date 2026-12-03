@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { datasetFile, editDataset, type DatasetCase, type DatasetRevision } from "./datasetRevisions.js";
+import { datasetFile, editDataset, type Dataset, type DatasetCase, type DatasetRevision } from "./datasetRevisions.js";
 import { closeSync, constants, openSync } from "node:fs";
 import { boundedRead } from "../utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
@@ -195,7 +195,7 @@ export function publishDatasetImport(workspace: string, name: string, parsed: Pa
   let added = 0;
   const key = sha256Hex(canonicalize([parsed.source, opts.inputKey ?? null, opts.expectedKey ?? null]));
   const isPages = parsed.source.format === "examples-pages";
-  const hasReceipt = (dataset: { imports?: unknown }) => Array.isArray(dataset.imports) && dataset.imports.some(r => r?.key === key);
+  const hasReceipt = (dataset: Dataset) => Array.isArray(dataset.imports) && dataset.imports.some(r => r?.key === key);
   const result = editDataset(workspace, name, opts.createOnly ? "new" : "append", "import", dataset => {
     const known = new Map(dataset.cases.map(row => [row.id, row]));
     for (const row of parsed.cases) {

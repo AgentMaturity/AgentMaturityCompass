@@ -128,6 +128,12 @@ describe("delayed model outcomes", () => {
     expect(snapshot([])).not.toBe(predictionCohortReport(study, "support").snapshotDigest);
     expect(snapshot(["cost"])).toBe(snapshot(["cost"]));
   });
+  it("counts a missing own feature when its name is inherited from the object prototype", () => {
+    const rows = [1, 2, 11, 12].map(at => ({ ...p(String(at), at, "ok", null), numbers: {} }));
+    const result = predictionCohortReport({ ...spec, features: ["constructor"], numericFeatures: ["toString"], predictions: rows, actuals: [] }, "support");
+    expect(result.drift[0]).toMatchObject({ baselineKnown: 0, currentKnown: 0, totalVariation: null });
+    expect(result.numericDrift?.[0]).toMatchObject({ baselineKnown: 0, currentKnown: 0, distance: null });
+  });
   it("reports regression MAE and rejects mixed task types and overlapping windows", () => {
     const rows = [p("a", 10, 0, "in"), p("b", 11, 4, "in")],
       actuals = [a("b", 12, 6), a("a", 11, 0)];
