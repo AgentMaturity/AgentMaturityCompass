@@ -74,6 +74,10 @@ From this source checkout, run `node --import tsx/esm tests/qualification/traceC
 
 ## Apply a typed review rubric
 
+In Studio, choose **Answer type** while drafting the case. **Reference text** uses the built-in independent answer instructions. **Numeric score** accepts a reviewer instruction, inclusive minimum and maximum (including zero), and the direction of the score. **Category** accepts an instruction and two to 64 distinct choices in display order. Use **Add category** or **Remove last category** to edit the list. Each choice can contain more than one line.
+
+Submit the draft to pin the rubric and send the assignments. An identical CLI request with the same normalized rubric, current dataset revision, prompt and reviewers returns the same case ID. A different rubric creates another case, and existing reviewers keep their original instructions.
+
 A draft uses the independent text-reference rubric by default. Pass `--rubric-file` to pin a version 1 span rubric. A numeric rubric defines an instruction, inclusive minimum and maximum, and direction. A categorical rubric declares a distinct list of allowed categories with nominal direction. Reviewers choose `--decision numeric` or `--decision category` and supply their own value in `--reference-file`. The original rubric and its digest appear in each assigned review. Changing the rubric creates a distinct draft. The frozen regression row compares the agreed answer's exact text representation. Numeric tolerances require a separately defined evaluator.
 
 ## Verify on a machine without an AMC workspace

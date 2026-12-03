@@ -243,7 +243,8 @@ export async function handleTraceReviewRoute(
         "application/json"
       )
         return fail(415, "JSON is required.");
-      const bytes = await readBoundedBody(req, 49152);
+      // A draft can carry 64 Unicode categories, a rubric instruction and the redacted question.
+      const bytes = await readBoundedBody(req, draftRoute ? 192 * 1024 : 49152);
       if (bytes === null) {
         res.setHeader("Connection", "close");
         res.once("finish", () => req.destroy());

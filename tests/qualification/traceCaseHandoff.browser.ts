@@ -14,7 +14,6 @@ import {
   revokeSessionByToken,
 } from "../../src/auth/authApi.js";
 import {
-  createTraceCase,
   showTraceCase,
   traceCaseInbox,
 } from "../../src/casebooks/traceCaseReview.js";
@@ -25,10 +24,7 @@ import {
 } from "../../src/leases/leaseCli.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { changeProjectTraceGrant } from "../../src/watch/projectTraceGrants.js";
-import {
-  listProjectedSpans,
-  projectionLeaseRoute,
-} from "../../src/watch/traceProjection.js";
+import { projectionLeaseRoute } from "../../src/watch/traceProjection.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 async function tabTo(page: Page, element: Locator) {
@@ -191,15 +187,16 @@ try {
     NODE_EXE: process.execPath,
     TS_LOADER: loader,
   };
-  const invoke = () =>
+  const rubricFile = join(root, "rubric file.json");
+  const invoke = (typed = false) =>
     execFileSync(
       "/bin/sh",
       [
         "-c",
         'amc() { "$NODE_EXE" --import "$TS_LOADER" "$CLI_FILE" "$@"; }\n' +
-          command,
+          command + (typed ? ' --rubric-file "$RUBRIC_FILE"' : ""),
       ],
-      { cwd: workspace, env, encoding: "utf8", timeout: 60_000 }
+      { cwd: workspace, env: { ...env, RUBRIC_FILE: rubricFile }, encoding: "utf8", timeout: 60_000 }
     );
   await page.getByLabel("Dataset name").fill("support");
   const datasetHead = page.getByLabel("Dataset revision");
@@ -248,6 +245,8 @@ try {
     });
   for (const [data, code] of [
     [{ dataset: "../absent" }, 422],
+    [{ rubricDefinition: { version: 1, subject: "span", type: "numeric", instruction: "Rate it", direction: "higher-is-better", minimum: 3, maximum: 1 } }, 422],
+    [{ rubricDefinition: { version: 1, subject: "span", type: "categorical", instruction: "Classify it", direction: "nominal", categories: ["yes", " yes "] } }, 422],
     [{ dataset: "absent-dataset" }, 404],
     [
       {
@@ -363,8 +362,8 @@ try {
   );
   assert.equal(traceCaseInbox(workspace, first.path).items.length, 0);
 
-  const [source] = listProjectedSpans(workspace, { projectId, agentId }).spans;
-  assert.ok(source);
+  const caseIds = new Set([draft.id]);
+  let lastTypedBody: string | null = null;
   const rubric = {
     version: 1 as const,
     subject: "span" as const,
@@ -376,28 +375,55 @@ try {
       type: "numeric" as const,
       minimum: 0,
       maximum: 5,
-      direction: "higher-is-better" as const,
+      direction: "lower-is-better" as const,
     },
     {
       ...rubric,
       type: "categorical" as const,
-      categories: ["suitable", "review"],
+      categories: ["suitable", "review", "needs\ncontext"],
       direction: "nominal" as const,
     },
   ]) {
-    const typed = await createTraceCase(workspace, operator.path, {
-      source: {
-        projectId,
-        agentId,
-        leaseId: source.leaseId,
-        eventId: source.eventId,
-      },
-      dataset: "support",
-      expectedHead: revision,
-      prompt: "Separate typed review",
-      reviewers: [first.id, second.id],
-      rubricDefinition,
-    });
+    await page.reload();
+    await page.locator("summary").press("Enter");
+    await page.getByLabel("Dataset name").fill("support");
+    await datasetHead.fill(revision);
+    await page.getByLabel("Redacted test question").fill("How many days does the approved policy allow?\n");
+    await page.getByLabel("First reviewer ID").fill(first.id);
+    await page.getByLabel("Second reviewer ID").fill(second.id);
+    const answerType = page.getByLabel("Answer type");
+    await tabTo(page, answerType);
+    await answerType.selectOption(rubricDefinition.type);
+    await page.getByLabel("Rubric instruction").fill(rubricDefinition.instruction);
+    if (rubricDefinition.type === "numeric") {
+      await page.getByLabel("Minimum score").fill("6");
+      await page.getByLabel("Maximum score").fill("5");
+      await create.press("Enter");
+      await page.getByRole("status").filter({ hasText: "minimum at or below" }).waitFor();
+      await page.getByLabel("Minimum score").fill("0");
+      await page.getByLabel("Score direction").selectOption(rubricDefinition.direction);
+    } else {
+      assert.ok(await page.getByLabel("Minimum score").isDisabled());
+      await page.getByLabel("Category 1", { exact: true }).fill("suitable");
+      await page.getByLabel("Category 2", { exact: true }).fill(" suitable ");
+      await create.press("Enter");
+      await page.getByRole("status").filter({ hasText: "distinct, nonblank" }).waitFor();
+      await page.getByLabel("Category 2", { exact: true }).fill("review");
+      await page.getByRole("button", { name: "Add category" }).press("Enter");
+      await page.getByLabel("Category 3", { exact: true }).fill("needs\ncontext");
+      await page.getByRole("button", { name: "Add category" }).press("Enter");
+      await page.getByRole("button", { name: "Remove last category" }).press("Enter");
+    }
+    const [authored] = await submitDraft();
+    assert.equal(authored.status(), 201, await authored.text());
+    const typed = await authored.json();
+    assert.ok(!caseIds.has(typed.id));
+    caseIds.add(typed.id);
+    lastTypedBody = authored.request().postData();
+    assert.deepEqual(authored.request().postDataJSON().rubricDefinition, rubricDefinition);
+    assert.deepEqual(showTraceCase(workspace, first.path, typed.id).rubric, rubricDefinition);
+    writeFileSync(rubricFile, JSON.stringify(rubricDefinition), { mode: 0o600 });
+    assert.deepEqual(JSON.parse(invoke(true)), { ...typed, created: false });
     const p = await openReviewer(first, typed.id);
     if (rubricDefinition.type === "numeric") {
       const number = p.getByRole("spinbutton");
@@ -451,16 +477,33 @@ try {
     .filter({ hasText: "tracked local human session is required" })
     .waitFor();
   assert.equal((await revoked.reload())?.status(), 403);
+  // A valid 64-choice rubric can exceed the smaller single-review input limit in UTF-8.
+  const wideRubric = {
+    ...rubric, type: "categorical", direction: "nominal",
+    categories: Array.from({ length: 64 }, (_, i) => "界".repeat(252) + i),
+  };
+  const wideBody = JSON.stringify({
+    ...sent.postDataJSON(), prompt: "質問".repeat(512), rubricDefinition: wideRubric,
+  });
+  assert.ok(Buffer.byteLength(wideBody) > 49152);
+  const wide = await fetch(sent.url(), { method: "POST", headers: draftHeaders, body: wideBody });
+  assert.equal(wide.status, 201, await wide.text());
+  const tooLarge = await fetch(sent.url(), {
+    method: "POST", headers: draftHeaders, body: " ".repeat(192 * 1024 + 1),
+  });
+  assert.equal(tooLarge.status, 413);
   for (const tab of [left, right, recuse, revoked]) await tab.context().close();
   await changeProjectTraceGrant(
     workspace,
     { action: "revoke", subjectUserId: operator.id, projectId, agentId },
     () => owner.id
   );
+  assert.ok(lastTypedBody);
+  assert.equal((await fetch(sent.url(), { method: "POST", headers: draftHeaders, body: lastTypedBody })).status, 403);
   assert.equal((await repeatDraft()).status, 403);
   assert.equal((await page.reload())?.status(), 403);
   console.log(
-    "PASS Chromium keyboard span selection, scoped draft handoff, duplicate retry, reviewer inbox, restored focus, independent blind answers, numeric zero, categorical answer, stale form, origin, CSRF, recusal and revocation."
+    "PASS Chromium keyboard span selection, scoped draft handoff, duplicate retry, reviewer inbox, restored focus, independent blind answers, browser-authored numeric and categorical rubrics, duplicate CLI identity, numeric zero, categorical answer, stale form, origin, CSRF, recusal and revocation."
   );
 } finally {
   await browser?.close();
