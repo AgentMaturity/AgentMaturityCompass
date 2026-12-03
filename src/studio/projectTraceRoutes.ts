@@ -145,7 +145,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
     if (playground) {
       if (!q.agent || !q.project || !q.lease || !q.event) return problem(400, "Select a span from its scoped investigation.");
       return await serveTracePromptPlayground(req, res, workspace, actor.nativeCsrfToken ?? "",
-        () => resolveProjectedSpan(workspace, { agentId: q.agent!, projectId: q.project!, leaseId: q.lease!, eventId: q.event! }), readAllowed);
+        () => resolveProjectedSpan(workspace, { agentId: q.agent!, projectId: q.project!, leaseId: q.lease!, eventId: q.event! }, 5000), readAllowed);
     }
     let saved: ReturnType<typeof readTraceInvestigation> | undefined;
     if (q.view !== undefined) {
@@ -179,7 +179,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       if (!q.agent || !q.project || !sourceLease || !q.event || (!html && Object.keys(q).some(k => !["agent","project","lease","event"].includes(k))))
         return problem(400, "Provide agent, project, lease and event.");
       if (q.originEvent !== undefined && (!q.sourceLease || !/^otlp_proj_[0-9a-f]{64}_[0-9a-f]{64}_[0-9a-f]{64}$/.test(q.originEvent))) return problem(400, "Invalid selection.");
-      const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: sourceLease, eventId: q.event});
+      const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: sourceLease, eventId: q.event}, 5000);
       if (!span) return problem(404, "Trace evidence unavailable.");
       const offerDraft = html && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
       const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'

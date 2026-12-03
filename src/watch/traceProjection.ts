@@ -211,12 +211,15 @@ export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row
     payloadSha256: row.payload_sha256, trustTier: "SELF_REPORTED" };
 }
 
-export function resolveProjectedSpan(workspace: string, source: ProjectionSource): ProjectedSpan | null {
+export function resolveProjectedSpan(workspace: string, source: ProjectionSource, maxLedgerRows?: number): ProjectedSpan | null {
   const scope = scopeSchema.parse(source);
   if (!source.leaseId || !source.eventId.startsWith(projectPrefix(workspaceIdFromDirectory(workspace), scope))) return null;
   const ledger = openLedger(workspace, { readonly: true });
   try {
     return ledger.db.transaction(() => {
+      if (maxLedgerRows !== undefined && ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET ?").get(maxLedgerRows)) {
+        throw new Error("Workspace exceeds the bounded Studio pilot.");
+      }
       const row = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id = ?").get(source.eventId) as Row | undefined;
       const span = row ? readProjectedSpanRow(ledger, scope, row) : null;
       if (!span || span.leaseId !== source.leaseId) return null;

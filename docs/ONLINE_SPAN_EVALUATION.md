@@ -69,7 +69,7 @@ For civil-time recurrences, add a `calendar` using the native daily or weekly sc
 
 ## Supervise one schedule on an operator-managed host
 
-Use the [foreground Supervisor configuration](../examples/online-evaluation-worker/supervisord.conf) from the source checkout matching your installed AMC build. It runs one fixed schedule with the existing worker. Give a dedicated unprivileged OS account access to the selected workspace and its existing signing and protected checkpoint state. Issue a tracked local `OPERATOR` login with a current grant for exactly the schedule’s project and agent. That operator creates the schedule. Keep its mode-0600 session file and signing configuration under the service account’s control. The supervised command refuses to run as root on POSIX.
+Use the [foreground Supervisor configuration](../examples/online-evaluation-worker/supervisord.conf) from the installed AMC package or its matching source checkout. It runs one fixed schedule with the existing worker. Give a dedicated unprivileged OS account access to the selected workspace and its existing signing and protected checkpoint state. Issue a tracked local `OPERATOR` login with a current grant for exactly the schedule’s project and agent. That operator creates the schedule. Keep its mode-0600 session file and signing configuration under the service account’s control. The supervised command refuses to run as root on POSIX.
 
 Set the following variables in that account’s private launch environment. This example starts Supervisor in the foreground and uses the existing AMC installation, workspace and schedule. It opens no service port. The worker uses local metadata and costs zero provider dollars.
 
