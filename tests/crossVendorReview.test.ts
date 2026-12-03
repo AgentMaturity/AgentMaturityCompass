@@ -323,6 +323,21 @@ describe("the suite judge under the cross-vendor rule", () => {
     expect(criteria[0]!.checks[0]).toMatchObject({ status: "not-run", reason: "judge-not-cross-vendor", sameFamily: false });
     expect(state.judged).toEqual([]);
   });
+
+  it("records sameFamily on a judge check that threw and on one in an unsealed session (HL-45)", async () => {
+    const check = { type: "llm_judge", labels: "set", rubric: "is it right" };
+    const base = {
+      workspace, label: "trial", allowUnconfined: false,
+      loaded: { labelSets: { get: () => { throw new Error("label store broke"); } } },
+      task: { criteria: [{ id: "judged", required: true, checks: [check] }] },
+      evidence: { rows: [{ event_type: "session/close" }], sessionId: "s1", finalText: "answer", finalTextRef: null },
+      provider: { providerId: "anthropic", model: "claude-test" }, judgeProvider: { providerId: "openai", model: "gpt-test" }
+    };
+    const threw = await evaluateAttempt(base as unknown as EvaluationContext, []);
+    expect(threw[0]!.checks[0]).toMatchObject({ type: "llm_judge", status: "error", reason: "check-error", sameFamily: false });
+    const unsealed = await evaluateAttempt({ ...base, evidence: { ...base.evidence, rows: [] } } as unknown as EvaluationContext, []);
+    expect(unsealed[0]!.checks[0]).toMatchObject({ type: "llm_judge", status: "error", reason: "session-not-sealed", sameFamily: false });
+  });
 });
 
 describe("amc eval cross-review", () => {

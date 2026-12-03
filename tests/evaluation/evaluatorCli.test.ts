@@ -74,7 +74,7 @@ describe("eval suite run with a judge route (HL-45)", () => {
     const results = JSON.parse(readFileSync(out, "utf8")) as EvalResults;
     expect(results.grading.judges[0]).toMatchObject({ judge: { providerId: "stub", family: null }, sameFamily: true });
     expect(results.tasks[0]!.attempts[0]!.criteria!.flatMap((c) => c.checks).find((check) => check.type === "llm_judge")).toMatchObject({ sameFamily: true });
-    expect(lines).toContain("1 judge check(s) ran on the same vendor family as the subject, or on a family AMC does not know.");
+    expect(lines).toContain("1 judge check(s) have a judge route of the subject's vendor family, or of a family AMC does not know (counted whether or not the check ran).");
     expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)?" first\./);
   });
 

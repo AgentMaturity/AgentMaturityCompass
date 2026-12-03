@@ -61,7 +61,7 @@ export function describeEvaluation(results: EvalResults, loaded: LoadedSuite): s
   // HL-45: the judge route, as the manifest records it (the subject's when no judge route was given).
   const judgeRoute = results.grading.judges[0]?.judge ?? { providerId: results.provider.providerId, model: results.provider.model ?? "" };
   const same = judges.filter((check) => check.sameFamily === true).length;
-  if (same > 0) lines.push(chalk.yellow(`  ${same} judge check(s) ran on the same vendor family as the subject, or on a family AMC does not know.`));
+  if (same > 0) lines.push(chalk.yellow(`  ${same} judge check(s) have a judge route of the subject's vendor family, or of a family AMC does not know (counted whether or not the check ran).`));
   const evidenceErrors = judges.filter((check) => check.reason.startsWith("judge-evidence-")).length;
   if (evidenceErrors > 0) lines.push(chalk.yellow(`  ${evidenceErrors} judge check(s) are errors: the judge's evidence was missing, NONE for a pass, or not in the answer it was shown.`));
   if (uncalibrated > 0) {

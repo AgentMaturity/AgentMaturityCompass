@@ -61,10 +61,12 @@ function fromGrader(grader: GraderResult, evidence: AttemptEvidence): CheckResul
 const TEXT_GRADERS = new Set(["exact", "contains", "not_contains", "regex"]);
 const sessionRef = (evidence: AttemptEvidence): string | null => evidence.sessionId === null ? null : `session:${evidence.sessionId}`;
 
-/** HL-45: every model-judged check (not-run included) says whether its judge may share the subject's vendor family. */
+/** HL-45: whether the judge route may share the subject's vendor family; set on every model-judged check result. */
+const judgeFamily = (ctx: EvaluationContext): boolean => sameFamily(ctx.provider.providerId, (ctx.judgeProvider ?? ctx.provider).providerId);
+const withFamily = (result: CheckResult, ctx: EvaluationContext): CheckResult => result.type === "llm_judge" ? { ...result, sameFamily: judgeFamily(ctx) } : result;
+
 async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promise<CheckResult> {
-  const judge = ctx.judgeProvider ?? ctx.provider;
-  return { ...await judgeCheckOn(check, ctx, judge), sameFamily: sameFamily(ctx.provider.providerId, judge.providerId) };
+  return withFamily(await judgeCheckOn(check, ctx, ctx.judgeProvider ?? ctx.provider), ctx);
 }
 
 async function judgeCheckOn(check: EvalJudgeCheck, ctx: EvaluationContext, judge: TrialProviderSelection): Promise<CheckResult> {
@@ -119,7 +121,7 @@ async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<Check
     // A working folder that could not be restored aborts the whole evaluation (HP-36 third review): never one check's error.
     if ((error as NodeJS.ErrnoException).code === "ERR_AMC_PIN_RESTORE") throw error;
     // Fail closed: a check that threw graded nothing.
-    return checkResult(check.type, "error", "check-error", `the check failed to run: ${error instanceof Error ? error.message : String(error)}`, sessionRef(ctx.evidence));
+    return withFamily(checkResult(check.type, "error", "check-error", `the check failed to run: ${error instanceof Error ? error.message : String(error)}`, sessionRef(ctx.evidence)), ctx);
   }
 }
 
@@ -151,7 +153,7 @@ export async function evaluateAttempt(ctx: EvaluationContext, graded: readonly G
   if (!ctx.evidence.rows.some((row) => row.event_type === "session/close")) {
     const unsealed = checkResult("file", "error", "session-not-sealed", "the attempt session has no close row, so its evidence is incomplete and nothing is graded", sessionRef(ctx.evidence));
     return [...graded.map((grader, index) => combineChecks(`grader-${index + 1}`, true, [{ ...unsealed, type: grader.type }])),
-      ...ctx.task.criteria.map((criterion) => combineChecks(criterion.id, criterion.required, criterion.checks.map((check) => ({ ...unsealed, type: check.type }))))];
+      ...ctx.task.criteria.map((criterion) => combineChecks(criterion.id, criterion.required, criterion.checks.map((check) => withFamily({ ...unsealed, type: check.type }, ctx))))];
   }
   const legacy = graded.map((grader, index) => combineChecks(`grader-${index + 1}`, true, [fromGrader(grader, ctx.evidence)]));
   const named: CriterionVerdict[] = [];
