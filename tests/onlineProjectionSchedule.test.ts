@@ -17,11 +17,17 @@ import {
   startOnlineSchedule,
   tickOnlineSchedule,
 } from "../src/eval/onlineProjectionSchedule.js";
-import { onlineJobStatus } from "../src/eval/onlineProjectionEval.js";
+import {
+  advanceOnlineJob,
+  onlineJobStatus,
+} from "../src/eval/onlineProjectionEval.js";
 import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { handleOtlpHttp } from "../src/watch/otlpReceiver.js";
 import { projectionLeaseRoute } from "../src/watch/traceProjection.js";
-import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
+import {
+  ensureLeaseRevocationStore,
+  issueLeaseForCli,
+} from "../src/leases/leaseCli.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 
 const cwd = process.cwd();
@@ -42,7 +48,12 @@ function spec(start: number) {
       schema: "amc.online-evaluation/v1",
       runKey: "support",
       mode: "window",
-      query: { agentId: AGENT, projectId: "support", fromMs: start, untilMs: start + 1000 },
+      query: {
+        agentId: AGENT,
+        projectId: "support",
+        fromMs: start,
+        untilMs: start + 1000,
+      },
       evaluator: { metric: "span-success" },
       seed: "fixed",
       samplePermille: 1000,
@@ -88,11 +99,15 @@ async function withReceiver(
         status: { code: 1 },
       };
       const resp = await fetch(
-        "http://127.0.0.1:" + (server.address() as { port: number }).port + "/v1/traces",
+        "http://127.0.0.1:" +
+          (server.address() as { port: number }).port +
+          "/v1/traces",
         {
           method: "POST",
           headers: { "x-amc-lease": token, "content-type": "application/json" },
-          body: JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [span] }] }] }),
+          body: JSON.stringify({
+            resourceSpans: [{ scopeSpans: [{ spans: [span] }] }],
+          }),
         }
       );
       expect(resp.status).toBe(200);
@@ -108,7 +123,11 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
   process.chdir(workspace);
   const owner = loginAs(workspace, "own", ["OWNER"]),
     op = loginAs(workspace, "eval-op", ["OPERATOR"]);
-  const grant = { subjectUserId: op.userId, agentId: AGENT, projectId: "support" };
+  const grant = {
+    subjectUserId: op.userId,
+    agentId: AGENT,
+    projectId: "support",
+  };
   await changeProjectTraceGrant(
     workspace,
     { action: "issue", ...grant, expiresMs: Date.now() + 300000 },
@@ -120,7 +139,9 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
   const raw = spec(start);
   await withReceiver(workspace, async (post) => {
     const preview = await prepareOnlineSchedule(workspace, token, raw, true);
-    expect(existsSync(join(workspace, ".amc/eval/online-schedules"))).toBe(false);
+    expect(existsSync(join(workspace, ".amc/eval/online-schedules"))).toBe(
+      false
+    );
     const { id } = await prepareOnlineSchedule(workspace, token, raw);
     expect(id).toBe(preview.id);
     expect(await prepareOnlineSchedule(workspace, token, raw)).toMatchObject({
@@ -134,17 +155,45 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
     clock.mockReturnValue(start + 1500);
     await post(2, start + 999);
     await post(3, start + 1000);
-    expect(await tickOnlineSchedule(workspace, token, id)).toMatchObject({ activeJob: null, receipts: [] });
+    expect(await tickOnlineSchedule(workspace, token, id)).toMatchObject({
+      activeJob: null,
+      receipts: [],
+    });
     clock.mockReturnValue(start + 2000);
     await post(4, start + 50);
     const partial = await tickOnlineSchedule(workspace, token, id);
-    expect(onlineJobStatus(workspace, token, partial.activeJob!)).toMatchObject({
-      eligible: 2,
-      sampled: 2,
-      processed: 1,
-    });
-    const childPath = join(workspace, ".amc/eval/online", partial.activeJob + ".json");
+    expect(onlineJobStatus(workspace, token, partial.activeJob!)).toMatchObject(
+      {
+        eligible: 2,
+        sampled: 2,
+        processed: 1,
+      }
+    );
+    // Simulate a process exit after the child commit and before the parent checkpoint.
+    writeFileSync(path, original);
+    await changeOnlineSchedule(workspace, token, id, "pause");
+    expect(onlineJobStatus(workspace, token, partial.activeJob!)).toMatchObject(
+      { state: "paused", processed: 1 }
+    );
+    await expect(
+      advanceOnlineJob(workspace, token, partial.activeJob!, "resume")
+    ).rejects.toThrow("owning schedule");
+    await changeOnlineSchedule(workspace, token, id, "resume");
+    const childPath = join(
+      workspace,
+      ".amc/eval/online",
+      partial.activeJob + ".json"
+    );
     const childBytes = readFileSync(childPath);
+    writeFileSync(path, original);
+    expect(
+      await changeOnlineSchedule(workspace, token, id, "cancel")
+    ).toMatchObject({ state: "cancelled", activeJob: partial.activeJob });
+    expect(onlineJobStatus(workspace, token, partial.activeJob!)).toMatchObject(
+      { state: "cancelled", processed: 1 }
+    );
+    // Return to the crash checkpoint to exercise ordinary retry and continuation separately.
+    writeFileSync(path, original);
     writeFileSync(childPath, "damaged");
     const failed = await tickOnlineSchedule(workspace, token, id);
     expect(failed).toMatchObject({
@@ -164,12 +213,23 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
     writeFileSync(path, original); // child committed, schedule cursor did not
     const reloaded = await tickOnlineSchedule(workspace, token, id);
     expect(reloaded.receipts).toMatchObject([
-      { id: partial.activeJob, eligible: 2, scored: 2, passed: 2, receiptBeforeMs: start + 2000 },
+      {
+        id: partial.activeJob,
+        eligible: 2,
+        scored: 2,
+        passed: 2,
+        receiptBeforeMs: start + 2000,
+      },
     ]);
     expect(reloaded.watermarkMs).toBe(start + 1000);
     await changeOnlineSchedule(workspace, token, id, "pause");
     clock.mockReturnValue(start + 4000);
-    expect(await startOnlineSchedule(workspace, token, id, { maxTicks: 3, pollMs: 100 })).toMatchObject({
+    expect(
+      await startOnlineSchedule(workspace, token, id, {
+        maxTicks: 3,
+        pollMs: 100,
+      })
+    ).toMatchObject({
       ticks: 0,
       stopped: "paused",
     });
@@ -194,11 +254,23 @@ it("runs bounded recurring windows, honors grace by actual receipt, and restores
       "100",
     ]);
     const finished = JSON.parse(String(out.mock.calls.at(-1)![0])).schedule;
-    expect(finished).toMatchObject({ state: "complete", watermarkMs: start + 3000, providerCostUsd: 0 });
-    expect(finished.receipts.map((r: { eligible: number }) => r.eligible)).toEqual([2, 1, 0]);
-    expect(new Set(finished.receipts.map((r: { id: string }) => r.id)).size).toBe(3);
+    expect(finished).toMatchObject({
+      state: "complete",
+      watermarkMs: start + 3000,
+      providerCostUsd: 0,
+    });
+    expect(
+      finished.receipts.map((r: { eligible: number }) => r.eligible)
+    ).toEqual([2, 1, 0]);
+    expect(
+      new Set(finished.receipts.map((r: { id: string }) => r.id)).size
+    ).toBe(3);
     expect(await tickOnlineSchedule(workspace, token, id)).toEqual(finished);
-    await changeProjectTraceGrant(workspace, { action: "revoke", ...grant }, () => owner.userId);
+    await changeProjectTraceGrant(
+      workspace,
+      { action: "revoke", ...grant },
+      () => owner.userId
+    );
     expect(() => onlineScheduleStatus(workspace, token, id)).toThrow("grant");
   });
 }, 60000);
@@ -227,15 +299,26 @@ it("restricts the creator, retains cancelled schedules, and supports the pinned 
       missed: "skip",
     },
   };
-  await expect(prepareOnlineSchedule(workspace, op.tokenFile, civil)).rejects.toThrow("grant");
+  await expect(
+    prepareOnlineSchedule(workspace, op.tokenFile, civil)
+  ).rejects.toThrow("grant");
   const { id } = await prepareOnlineSchedule(workspace, a.tokenFile, civil);
-  await expect(tickOnlineSchedule(workspace, b.tokenFile, id)).rejects.toThrow("unavailable");
+  await expect(tickOnlineSchedule(workspace, b.tokenFile, id)).rejects.toThrow(
+    "unavailable"
+  );
   vi.spyOn(Date, "now").mockReturnValue(Math.max(Date.now(), end + 10000));
   const advanced = await tickOnlineSchedule(workspace, a.tokenFile, id);
   expect(advanced.fromMs).toBe(end);
   expect(advanced.untilMs).toBe(Date.UTC(2026, 2, 9, 7));
-  const cancel = await changeOnlineSchedule(workspace, b.tokenFile, id, "cancel");
-  expect(await changeOnlineSchedule(workspace, a.tokenFile, id, "resume")).toEqual(cancel);
+  const cancel = await changeOnlineSchedule(
+    workspace,
+    b.tokenFile,
+    id,
+    "cancel"
+  );
+  expect(
+    await changeOnlineSchedule(workspace, a.tokenFile, id, "resume")
+  ).toEqual(cancel);
   expect(await tickOnlineSchedule(workspace, a.tokenFile, id)).toMatchObject({
     state: "cancelled",
     receipts: advanced.receipts,

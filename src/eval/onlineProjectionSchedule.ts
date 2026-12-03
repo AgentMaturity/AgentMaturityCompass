@@ -1,13 +1,20 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { calendarScheduleSchema, nextCalendarOccurrence } from "../autonomy/scheduleCalendar.js";
+import {
+  calendarScheduleSchema,
+  nextCalendarOccurrence,
+} from "../autonomy/scheduleCalendar.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
 import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
-import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import {
+  ensureContainedDir,
+  readContainedOrNull,
+  writeContained,
+} from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -16,6 +23,7 @@ import { evaluatorDefinition } from "./projectionEvaluator.js";
 import {
   advanceOnlineJob,
   authorizePopulation,
+  findOnlineScheduleChild,
   onlineTaskSpec,
   prepareOnlineJob,
 } from "./onlineProjectionEval.js";
@@ -39,7 +47,12 @@ const scheduleSpec = z
   .superRefine((spec, ctx) => {
     const first = spec.firstWindow;
     const width = first.query.untilMs - first.query.fromMs;
-    if (width < 1000 || width > 31 * day || first.mode !== "window" || first.receiptBeforeMs !== undefined)
+    if (
+      width < 1000 ||
+      width > 31 * day ||
+      first.mode !== "window" ||
+      first.receiptBeforeMs !== undefined
+    )
       ctx.addIssue({
         code: "custom",
         message:
@@ -48,14 +61,24 @@ const scheduleSpec = z
     if (
       spec.calendar &&
       (spec.calendar.kind === "at" ||
-        nextCalendarOccurrence(spec.calendar, first.query.fromMs - 1) !== first.query.untilMs)
+        nextCalendarOccurrence(spec.calendar, first.query.fromMs - 1) !==
+          first.query.untilMs)
     )
       ctx.addIssue({
         code: "custom",
-        message: "First end must be the next daily or weekly calendar occurrence.",
+        message:
+          "First end must be the next daily or weekly calendar occurrence.",
       });
-    if (first.query.untilMs + Math.max(width, 8 * day) * spec.maxWindows + spec.graceMs > 8.64e15)
-      ctx.addIssue({ code: "custom", message: "Schedule exceeds the supported clock range." });
+    if (
+      first.query.untilMs +
+        Math.max(width, 8 * day) * spec.maxWindows +
+        spec.graceMs >
+      8.64e15
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Schedule exceeds the supported clock range.",
+      });
   });
 type Spec = z.infer<typeof scheduleSpec>;
 type JobReport = Awaited<ReturnType<typeof advanceOnlineJob>>;
@@ -94,7 +117,11 @@ type State = {
   receipts: Receipt[];
   consecutiveErrors: number;
   lastErrorAt: number | null;
-  lastErrorCode: "selection-limit" | "window-unavailable" | "child-id-mismatch" | null;
+  lastErrorCode:
+    | "selection-limit"
+    | "window-unavailable"
+    | "child-id-mismatch"
+    | null;
   retryAt: number | null;
 };
 const base = ".amc/eval/online-schedules";
@@ -102,7 +129,12 @@ const kind = "observability-lane";
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const hash = (v: unknown) => sha256Hex(canonicalize(v));
 const location = (id: string) => base + "/" + hex.parse(id) + ".json";
-const idOf = (s: Pick<State, "workspaceId" | "owner" | "spec" | "evaluatorDigest" | "policyDigest">) =>
+const idOf = (
+  s: Pick<
+    State,
+    "workspaceId" | "owner" | "spec" | "evaluatorDigest" | "policyDigest"
+  >
+) =>
   hash([
     "amc.online-evaluation.schedule/v1",
     s.workspaceId,
@@ -114,7 +146,10 @@ const idOf = (s: Pick<State, "workspaceId" | "owner" | "spec" | "evaluatorDigest
 function load(workspace: string, id: string) {
   const bytes = readContainedOrNull(workspace, location(id), 1024 * 1024);
   if (!bytes) return null;
-  const { state, signature } = parseCanonicalJson(bytes) as { state: State; signature: ArtifactSignature };
+  const { state, signature } = parseCanonicalJson(bytes) as {
+    state: State;
+    signature: ArtifactSignature;
+  };
   if (
     state.schema !== "amc.online-evaluation.schedule-state/v1" ||
     state.workspaceId !== workspaceIdFromDirectory(workspace) ||
@@ -135,7 +170,12 @@ function access(workspace: string, session: string, s: State, creator = false) {
   if (actor.userId !== s.owner && (creator || !actor.roles.includes("OWNER")))
     throw Error("Schedule unavailable to this operator.");
 }
-function existing(workspace: string, session: string, id: string, creator = false) {
+function existing(
+  workspace: string,
+  session: string,
+  id: string,
+  creator = false
+) {
   const s = load(workspace, id);
   if (!s) throw Error("Schedule unavailable to this operator.");
   access(workspace, session, s, creator);
@@ -143,9 +183,18 @@ function existing(workspace: string, session: string, id: string, creator = fals
 }
 async function save(workspace: string, session: string, s: State) {
   const bytes = Buffer.from(canonicalize(s));
-  const signature = await signArtifactBytesAsync({ workspace, artifactKind: kind, bytes });
+  const signature = await signArtifactBytesAsync({
+    workspace,
+    artifactKind: kind,
+    bytes,
+  });
   access(workspace, session, s);
-  writeContained(workspace, location(s.id), canonicalize({ state: s, signature }), 0o600);
+  writeContained(
+    workspace,
+    location(s.id),
+    canonicalize({ state: s, signature }),
+    0o600
+  );
 }
 function locked<T>(workspace: string, id: string, op: () => Promise<T>) {
   return withControlFileLockAsync({
@@ -158,11 +207,18 @@ function report(s: State) {
   return {
     ...s,
     watermarkMs: s.receipts.at(-1)?.untilMs ?? null,
-    nextDueMs: s.state === "running" ? Math.max(s.untilMs + s.spec.graceMs, s.retryAt ?? 0) : null,
+    nextDueMs:
+      s.state === "running"
+        ? Math.max(s.untilMs + s.spec.graceMs, s.retryAt ?? 0)
+        : null,
     providerCostUsd: 0,
   };
 }
-export function onlineScheduleStatus(workspace: string, session: string, id: string) {
+export function onlineScheduleStatus(
+  workspace: string,
+  session: string,
+  id: string
+) {
   return report(existing(workspace, session, id));
 }
 export async function prepareOnlineSchedule(
@@ -172,7 +228,11 @@ export async function prepareOnlineSchedule(
   preview = false
 ) {
   const spec = scheduleSpec.parse(raw);
-  const owner = authorizePopulation(workspace, session, spec.firstWindow).userId;
+  const owner = authorizePopulation(
+    workspace,
+    session,
+    spec.firstWindow
+  ).userId;
   const pins = {
     workspaceId: workspaceIdFromDirectory(workspace),
     owner,
@@ -231,8 +291,28 @@ export async function changeOnlineSchedule(
     if (s.state === "complete" || s.state === "cancelled") return report(s);
     if (action === "resume" && s.state === "running") return report(s);
     if (action === "pause" && s.state === "paused") return report(s);
-    if (s.activeJob) await advanceOnlineJob(workspace, session, s.activeJob, action, s.spec.batch);
-    s.state = action === "pause" ? "paused" : action === "resume" ? "running" : "cancelled";
+    // A worker can publish its child and exit before recording the id in this schedule.
+    s.activeJob ??= findOnlineScheduleChild(
+      workspace,
+      session,
+      s.owner,
+      windowSpec(s)
+    );
+    if (s.activeJob)
+      await advanceOnlineJob(
+        workspace,
+        session,
+        s.activeJob,
+        action,
+        s.spec.batch,
+        s.id
+      );
+    s.state =
+      action === "pause"
+        ? "paused"
+        : action === "resume"
+        ? "running"
+        : "cancelled";
     if (action === "resume") {
       s.consecutiveErrors = 0;
       s.retryAt = null;
@@ -291,7 +371,8 @@ function finishWindow(s: State, job: JobReport) {
   }
   const next = s.spec.calendar
     ? nextCalendarOccurrence(s.spec.calendar, s.untilMs)
-    : s.untilMs + (s.spec.firstWindow.query.untilMs - s.spec.firstWindow.query.fromMs);
+    : s.untilMs +
+      (s.spec.firstWindow.query.untilMs - s.spec.firstWindow.query.fromMs);
   if (next === null) {
     s.state = "complete";
     return;
@@ -300,24 +381,46 @@ function finishWindow(s: State, job: JobReport) {
   s.untilMs = next;
 }
 /** One locked tick performs at most one bounded child batch. A crash before the cursor save reopens that same child. */
-export async function tickOnlineSchedule(workspace: string, session: string, id: string) {
+export async function tickOnlineSchedule(
+  workspace: string,
+  session: string,
+  id: string
+) {
   existing(workspace, session, id, true);
   return locked(workspace, id, async () => {
     const s = existing(workspace, session, id, true);
-    if (s.state !== "running" || Date.now() < Math.max(s.untilMs + s.spec.graceMs, s.retryAt ?? 0))
+    if (
+      s.state !== "running" ||
+      Date.now() < Math.max(s.untilMs + s.spec.graceMs, s.retryAt ?? 0)
+    )
       return report(s);
     if (
-      s.evaluatorDigest !== evaluatorDefinition(s.spec.firstWindow.evaluator).digest ||
+      s.evaluatorDigest !==
+        evaluatorDefinition(s.spec.firstWindow.evaluator).digest ||
       s.policyDigest !== TRACE_PROJECTION_POLICY_SHA256
     )
       throw Error("Pinned schedule evaluator or projection policy changed.");
     let job: JobReport;
     try {
-      job = await prepareOnlineJob(workspace, session, windowSpec(s));
-      if (s.activeJob && s.activeJob !== job.id) throw Error("Schedule child identity changed.");
+      job = await prepareOnlineJob(
+        workspace,
+        session,
+        windowSpec(s),
+        false,
+        s.id
+      );
+      if (s.activeJob && s.activeJob !== job.id)
+        throw Error("Schedule child identity changed.");
       s.activeJob = job.id;
       if (job.state === "ready")
-        job = await advanceOnlineJob(workspace, session, job.id, "run", s.spec.batch);
+        job = await advanceOnlineJob(
+          workspace,
+          session,
+          job.id,
+          "run",
+          s.spec.batch,
+          s.id
+        );
     } catch (error) {
       access(workspace, session, s, true);
       s.consecutiveErrors++;
@@ -330,14 +433,16 @@ export async function tickOnlineSchedule(workspace: string, session: string, id:
           : "window-unavailable";
       s.lastErrorAt = Date.now();
       s.retryAt = s.lastErrorAt + s.spec.retryDelayMs;
-      if (s.consecutiveErrors >= s.spec.maxAttempts) s.state = "retry-exhausted";
+      if (s.consecutiveErrors >= s.spec.maxAttempts)
+        s.state = "retry-exhausted";
       await save(workspace, session, s);
       return report(s);
     }
     s.consecutiveErrors = 0;
     s.retryAt = null;
     if (job.state === "complete") finishWindow(s, job);
-    else if (job.state === "paused" || job.state === "cancelled") s.state = job.state;
+    else if (job.state === "paused" || job.state === "cancelled")
+      s.state = job.state;
     await save(workspace, session, s);
     return report(s);
   });
@@ -363,10 +468,19 @@ export async function startOnlineSchedule(
     .parse(options.pollMs ?? 1000);
   let last = report(existing(workspace, session, id, true)),
     ticks = 0;
-  while (ticks < maxTicks && !options.signal?.aborted && last.state === "running") {
+  while (
+    ticks < maxTicks &&
+    !options.signal?.aborted &&
+    last.state === "running"
+  ) {
     last = await tickOnlineSchedule(workspace, session, id);
     ticks++;
-    if (ticks >= maxTicks || last.state !== "running" || options.signal?.aborted) break;
+    if (
+      ticks >= maxTicks ||
+      last.state !== "running" ||
+      options.signal?.aborted
+    )
+      break;
     try {
       await delay(pollMs, undefined, { signal: options.signal });
     } catch (error) {
@@ -376,6 +490,10 @@ export async function startOnlineSchedule(
   return {
     schedule: last,
     ticks,
-    stopped: options.signal?.aborted ? "interrupted" : last.state === "running" ? "tick-budget" : last.state,
+    stopped: options.signal?.aborted
+      ? "interrupted"
+      : last.state === "running"
+      ? "tick-budget"
+      : last.state,
   };
 }

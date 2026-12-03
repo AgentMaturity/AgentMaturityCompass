@@ -7,7 +7,11 @@ import {
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
 import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
-import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import {
+  ensureContainedDir,
+  readContainedOrNull,
+  writeContained,
+} from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -29,7 +33,14 @@ const ms = z.number().int().nonnegative().safe();
 const folder = ".amc/eval/online";
 const hash = (value: unknown) => sha256Hex(canonicalize(value));
 const query = projectionFilters
-  .pick({ agentId: true, projectId: true, leaseId: true, traceId: true, kind: true, status: true })
+  .pick({
+    agentId: true,
+    projectId: true,
+    leaseId: true,
+    traceId: true,
+    kind: true,
+    status: true,
+  })
   .extend({ fromMs: ms, untilMs: ms })
   .strict();
 export const onlineTaskSpec = z
@@ -46,7 +57,9 @@ export const onlineTaskSpec = z
     receiptBeforeMs: ms.optional(),
   })
   .refine(
-    (spec) => spec.query.agentId.length <= 256 && spec.query.untilMs > spec.query.fromMs,
+    (spec) =>
+      spec.query.agentId.length <= 256 &&
+      spec.query.untilMs > spec.query.fromMs,
     "Invalid scope or time window."
   );
 type Spec = z.infer<typeof onlineTaskSpec>;
@@ -58,12 +71,18 @@ type Target = {
   observedMs: number;
   receivedMs: number;
 };
-type Outcome = ObservationGrade & { key: string; eventId: string; observedMs: number; evaluatedMs: number };
+type Outcome = ObservationGrade & {
+  key: string;
+  eventId: string;
+  observedMs: number;
+  evaluatedMs: number;
+};
 type Job = {
   schema: "amc.online-evaluation.state/v1";
   id: string;
   owner: string;
   workspaceId: string;
+  scheduleId?: string;
   spec: Spec;
   evaluatorDigest: string;
   policyDigest: string;
@@ -79,21 +98,39 @@ const pathFor = (id: string) => folder + "/" + digest.parse(id) + ".json";
 const signatureKind = "observability-lane";
 function principal(workspace: string, session: string) {
   const actor = localObservabilityPrincipal(workspace, session);
-  if (actor.roles.includes("AGENT") || (!actor.roles.includes("OWNER") && !actor.roles.includes("OPERATOR")))
+  if (
+    actor.roles.includes("AGENT") ||
+    (!actor.roles.includes("OWNER") && !actor.roles.includes("OPERATOR"))
+  )
     throw Error("A tracked workspace operator session is required.");
   return actor;
 }
-export function authorizePopulation(workspace:string,session:string,spec:Spec) {
-  const actor=principal(workspace,session);
-  if (!actor.roles.includes("OWNER") && !hasProjectTraceGrant(workspace, {
-    subjectUserId:actor.userId,projectId:spec.query.projectId,agentId:spec.query.agentId
-  })) throw Error("A current project and agent trace grant is required for this evaluation.");
+export function authorizePopulation(
+  workspace: string,
+  session: string,
+  spec: Spec
+) {
+  const actor = principal(workspace, session);
+  if (
+    !actor.roles.includes("OWNER") &&
+    !hasProjectTraceGrant(workspace, {
+      subjectUserId: actor.userId,
+      projectId: spec.query.projectId,
+      agentId: spec.query.agentId,
+    })
+  )
+    throw Error(
+      "A current project and agent trace grant is required for this evaluation."
+    );
   return actor;
 }
 function readJob(workspace: string, id: string): Job | null {
   const bytes = readContainedOrNull(workspace, pathFor(id), 4 * 1024 * 1024);
   if (!bytes) return null;
-  const envelope = parseCanonicalJson(bytes) as { job: Job; signature: ArtifactSignature };
+  const envelope = parseCanonicalJson(bytes) as {
+    job: Job;
+    signature: ArtifactSignature;
+  };
   const job = envelope.job;
   if (
     job?.schema !== "amc.online-evaluation.state/v1" ||
@@ -114,7 +151,7 @@ function authorizedJob(workspace: string, session: string, id: string) {
     job = readJob(workspace, id);
   if (!job || (job.owner !== actor.userId && !actor.roles.includes("OWNER")))
     throw Error("Online job unavailable to this operator.");
-  authorizePopulation(workspace,session,job.spec);
+  authorizePopulation(workspace, session, job.spec);
   return job;
 }
 async function saveJob(workspace: string, session: string, job: Job) {
@@ -123,10 +160,15 @@ async function saveJob(workspace: string, session: string, job: Job) {
     artifactKind: signatureKind,
     bytes: Buffer.from(canonicalize(job)),
   });
-  const actor = authorizePopulation(workspace,session,job.spec);
+  const actor = authorizePopulation(workspace, session, job.spec);
   if (actor.userId !== job.owner && !actor.roles.includes("OWNER"))
     throw Error("Online job unavailable to this operator.");
-  writeContained(workspace, pathFor(job.id), canonicalize({ job, signature }), 0o600);
+  writeContained(
+    workspace,
+    pathFor(job.id),
+    canonicalize({ job, signature }),
+    0o600
+  );
 }
 function locked<T>(workspace: string, id: string, operation: () => Promise<T>) {
   return withControlFileLockAsync({
@@ -140,11 +182,23 @@ function population(workspace: string, spec: Spec) {
   const eligible: Target[] = [];
   let cursor: string | undefined;
   for (let pages = 0; ; pages++) {
-    if (pages >= 32) throw Error("Selection exceeds the 32-page scan limit. Narrow the window or scope.");
-    const page = listProjectedSpans(workspace, { ...spec.query, limit: 100, cursor });
+    if (pages >= 32)
+      throw Error(
+        "Selection exceeds the 32-page scan limit. Narrow the window or scope."
+      );
+    const page = listProjectedSpans(workspace, {
+      ...spec.query,
+      limit: 100,
+      cursor,
+    });
     for (const span of page.spans) {
-      if (span.trafficClass !== spec.trafficClass || span.observedMs === null) continue;
-      if (spec.receiptBeforeMs !== undefined && span.receivedMs >= spec.receiptBeforeMs) continue;
+      if (span.trafficClass !== spec.trafficClass || span.observedMs === null)
+        continue;
+      if (
+        spec.receiptBeforeMs !== undefined &&
+        span.receivedMs >= spec.receiptBeforeMs
+      )
+        continue;
       eligible.push({
         eventId: span.eventId,
         leaseId: span.leaseId,
@@ -153,14 +207,19 @@ function population(workspace: string, spec: Spec) {
         observedMs: span.observedMs,
         receivedMs: span.receivedMs,
       });
-      if (eligible.length > 3000) throw Error("More than 3000 eligible spans. Narrow the window.");
+      if (eligible.length > 3000)
+        throw Error("More than 3000 eligible spans. Narrow the window.");
     }
     if (!page.nextCursor) break;
     cursor = page.nextCursor;
   }
   const candidates = eligible
     .map((target) => ({ target, rank: hash([spec.seed, target.eventId]) }))
-    .filter((row) => parseInt(row.rank.slice(0, 8), 16) < spec.samplePermille * (2 ** 32 / 1000))
+    .filter(
+      (row) =>
+        parseInt(row.rank.slice(0, 8), 16) <
+        spec.samplePermille * (2 ** 32 / 1000)
+    )
     .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
   return {
     eligible: eligible.length,
@@ -170,7 +229,14 @@ function population(workspace: string, spec: Spec) {
   };
 }
 export function reportOnlineJob(job: Job) {
-  const counts = { scored: 0, unavailable: 0, invalid: 0, refused: 0, passed: 0, failed: 0 };
+  const counts = {
+    scored: 0,
+    unavailable: 0,
+    invalid: 0,
+    refused: 0,
+    passed: 0,
+    failed: 0,
+  };
   for (const row of job.outcomes) {
     counts[row.disposition]++;
     if (row.score === 1) counts.passed++;
@@ -197,19 +263,57 @@ export function reportOnlineJob(job: Job) {
     outcomes: job.outcomes,
   };
 }
-export async function prepareOnlineJob(workspace: string, session: string, raw: unknown, preview = false) {
-  const spec = onlineTaskSpec.parse(raw),
-    owner = authorizePopulation(workspace,session,spec).userId;
-  const workspaceId = workspaceIdFromDirectory(workspace),
-    evaluatorDigest = evaluatorDefinition(spec.evaluator).digest;
+function jobIdentity(workspace: string, owner: string, spec: Spec) {
+  const workspaceId = workspaceIdFromDirectory(workspace);
+  const evaluatorDigest = evaluatorDefinition(spec.evaluator).digest;
   const policyDigest = TRACE_PROJECTION_POLICY_SHA256;
-  const id = hash(["amc.online-evaluation/v1", workspaceId, owner, spec, evaluatorDigest, policyDigest]);
+  const id = hash([
+    "amc.online-evaluation/v1",
+    workspaceId,
+    owner,
+    spec,
+    evaluatorDigest,
+    policyDigest,
+  ]);
+  return { id, workspaceId, evaluatorDigest, policyDigest };
+}
+
+/** Recover a published child without sampling a new population or creating a job. */
+export function findOnlineScheduleChild(
+  workspace: string,
+  session: string,
+  owner: string,
+  raw: unknown
+) {
+  const spec = onlineTaskSpec.parse(raw);
+  authorizePopulation(workspace, session, spec);
+  const { id } = jobIdentity(workspace, owner, spec);
+  return readJob(workspace, id)
+    ? authorizedJob(workspace, session, id).id
+    : null;
+}
+
+export async function prepareOnlineJob(
+  workspace: string,
+  session: string,
+  raw: unknown,
+  preview = false,
+  scheduleId?: string
+) {
+  const spec = onlineTaskSpec.parse(raw);
+  const owner = authorizePopulation(workspace, session, spec).userId;
+  const { id, workspaceId, evaluatorDigest, policyDigest } = jobIdentity(
+    workspace,
+    owner,
+    spec
+  );
   const make = (): Job => {
     const frozen = population(workspace, spec);
     return {
       schema: "amc.online-evaluation.state/v1",
       id,
       owner,
+      ...(scheduleId ? { scheduleId: digest.parse(scheduleId) } : {}),
       workspaceId,
       spec,
       evaluatorDigest,
@@ -222,7 +326,7 @@ export async function prepareOnlineJob(workspace: string, session: string, raw: 
   };
   if (preview) {
     const report = reportOnlineJob(make());
-    authorizePopulation(workspace,session,spec);
+    authorizePopulation(workspace, session, spec);
     return report;
   }
   return locked(workspace, id, async () => {
@@ -233,7 +337,11 @@ export async function prepareOnlineJob(workspace: string, session: string, raw: 
     return reportOnlineJob(job);
   });
 }
-export function onlineJobStatus(workspace: string, session: string, id: string) {
+export function onlineJobStatus(
+  workspace: string,
+  session: string,
+  id: string
+) {
   return reportOnlineJob(authorizedJob(workspace, session, id));
 }
 export async function advanceOnlineJob(
@@ -241,24 +349,33 @@ export async function advanceOnlineJob(
   session: string,
   id: string,
   operation: "run" | "pause" | "resume" | "cancel",
-  batch = 25
+  batch = 25,
+  scheduleId?: string
 ) {
   z.enum(["run", "pause", "resume", "cancel"]).parse(operation);
   principal(workspace, session);
   z.number().int().min(1).max(100).parse(batch);
   return locked(workspace, id, async () => {
     const job = authorizedJob(workspace, session, id);
-    if (job.state === "complete" || job.state === "cancelled") return reportOnlineJob(job);
+    if (job.scheduleId && job.scheduleId !== scheduleId)
+      throw Error("Control this job through its owning schedule.");
+    if (scheduleId) job.scheduleId = digest.parse(scheduleId);
+    if (job.state === "complete" || job.state === "cancelled")
+      return reportOnlineJob(job);
     if (operation === "cancel") job.state = "cancelled";
     else if (operation === "pause") job.state = "paused";
     else if (operation === "resume") job.state = "ready";
     else if (job.state === "ready") {
       if (
-        job.evaluatorDigest !== evaluatorDefinition(job.spec.evaluator).digest ||
+        job.evaluatorDigest !==
+          evaluatorDefinition(job.spec.evaluator).digest ||
         job.policyDigest !== TRACE_PROJECTION_POLICY_SHA256
       )
         throw Error("Pinned evaluator or projection policy changed.");
-      for (const target of job.targets.slice(job.outcomes.length, job.outcomes.length + batch)) {
+      for (const target of job.targets.slice(
+        job.outcomes.length,
+        job.outcomes.length + batch
+      )) {
         const span = resolveProjectedSpan(workspace, {
           agentId: job.spec.query.agentId,
           projectId: job.spec.query.projectId,
@@ -266,7 +383,9 @@ export async function advanceOnlineJob(
           eventId: target.eventId,
         });
         const observed =
-          span && span.payloadSha256 === target.payloadSha256 && span.eventHash === target.eventHash;
+          span &&
+          span.payloadSha256 === target.payloadSha256 &&
+          span.eventHash === target.eventHash;
         const result: ObservationGrade = observed
           ? gradeObservation(job.spec.evaluator, {
               status: span.status,
@@ -282,7 +401,12 @@ export async function advanceOnlineJob(
             };
         job.outcomes.push({
           ...result,
-          key: hash([id, job.evaluatorDigest, target.eventId, target.eventHash]),
+          key: hash([
+            id,
+            job.evaluatorDigest,
+            target.eventId,
+            target.eventHash,
+          ]),
           eventId: target.eventId,
           observedMs: target.observedMs,
           evaluatedMs: Date.now(),
