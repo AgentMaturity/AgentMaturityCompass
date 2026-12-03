@@ -13,7 +13,6 @@ import {
 import { BLOCK_CONFIDENCE, matchInjection } from "../../shield/injection/injectionMatcher.js";
 import { parsePatch, patchPaths } from "../builtin/applyPatchParse.js";
 import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions, type Region } from "../../shield/redaction/redactSecrets.js";
-import { FoldOverflow, foldedView } from "../../dataflow/textViews.js";
 import { RUN_CODE_TOOL } from "../toolPipeline.js";
 import type { ToolDefinition, ToolExecution, ToolGuard } from "../toolTypes.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
@@ -289,27 +288,6 @@ const WRITE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_
 /** The key-shaped types, and the detector's mark for text it could not read in its folded form (fail closed). */
 const WRITE_CONTENT_TYPES: ReadonlySet<string> = new Set([...KEY_SHAPED_SECRET_TYPES, "fold_overflow"]);
 const NOT_CHECKED = "The new content could not be checked for secrets, so nothing was written.";
-const KEY_RUN_LENGTH = 40;
-/** Whether `text` holds an unbroken run of 40+ characters from A-Z a-z 0-9 + / with a digit, an upper- and a lower-case letter. One pass. */
-function hasKeyRun(text: string): boolean {
-  let length = 0, kinds = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    const kind = code >= 48 && code <= 57 ? 1 : code >= 65 && code <= 90 ? 2 : code >= 97 && code <= 122 ? 4 : code === 43 || code === 47 ? 8 : 0;
-    if (kind === 0) { length = 0; kinds = 0; continue; }
-    length += 1; kinds |= kind;
-    if (length >= KEY_RUN_LENGTH && (kinds & 7) === 7) return true;
-  }
-  return false;
-}
-/** A private_key region is a key when its text or its folded reading holds a key run; a region with no folded reading is one. */
-function hasKeyBody(block: string): boolean {
-  if (hasKeyRun(block)) return true;
-  try { return hasKeyRun(foldedView(block)?.view ?? ""); } catch (error) {
-    if (error instanceof FoldOverflow) return true;
-    throw error;
-  }
-}
 
 /**
  * HL-06: with `contentGuard: { secrets: refuse }` in the signed tools.yaml, a fs.write, fs.edit or apply_patch whose new
@@ -321,11 +299,9 @@ function hasKeyBody(block: string): boolean {
  */
 // ponytail: key-shaped types only (KEY_SHAPED_SECRET_TYPES); bearer tokens, connection strings, generic keys and JWTs
 // match fixtures and placeholders in ordinary code, and personal data is not checked (HL-73). Provider-shaped
-// placeholders (ghp_ and 36 x's) are refused. A private_key region counts only when its text or its folded reading holds
-// one unbroken run of 40+ characters from A-Z a-z 0-9 + / with a digit, an upper- and a lower-case letter (lines are not
-// read, so quotes, prefixes and joins around the body do not hide it). Two ceilings: a body cut into pieces shorter than 40
-// characters is not seen; a header with no END line makes the rest of the content the block, so a later long run there
-// (a base64 image) is refused; keep the END marker in the same content or split the header literal. It sees
+// placeholders (ghp_ and 36 x's) are refused. Every private_key region is refused, a header literal in code too (split the
+// literal into two strings); a key with no visible header (a base64 PEM) is not seen. Upgrade: a body check that an
+// encoder's escaping (JSON \/ or +, HTML entities) cannot defeat, proven on those shapes first. It sees
 // the arguments: for fs.edit the replacement text, not the resulting file, so a secret put together across an edit's
 // edge is not seen, nor one split across two writes, nor a key in a file name or a patch header. Writes through bash and
 // from hook-governed tools (path only, HL-74) are not checked. A run_code program's fs.write, fs.edit and apply_patch
@@ -344,10 +320,7 @@ export function writeContentGuard(readTools: () => VerifiedToolsConfigSnapshot,
         const lineOf = lineFinder(part.text);
         const regions = [...detect(part.text)].sort((a, b) => a.start - b.start);
         if (regions.some(region => region.type === "fold_overflow")) return NOT_CHECKED;
-        for (const region of regions) {
-          if (region.type === "private_key" && !hasKeyBody(part.text.slice(region.start, region.end))) continue;
-          found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
-        }
+        for (const region of regions) found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
       }
     } catch {
       return NOT_CHECKED;

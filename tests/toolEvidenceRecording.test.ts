@@ -274,6 +274,8 @@ describe("HL-06: the write-content guard on the native pipeline", () => {
   const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
   const bodyLines = rsa.trim().split("\n").slice(1, -1), bodyB64 = bodyLines.join("");
   const H = ["-----BEGIN ", "PRIVATE KEY-----"].join(""), F = ["-----END ", "PRIVATE KEY-----"].join("");
+  const ed25519 = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const ec = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "sec1", format: "pem" }) as string;
   const fullwidth = (line: string) => line.replace(/[A-Za-z0-9]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
   const write = (content: string) => ["fs.write", { path: "workspace/output/k.ts", content }, "k.ts"] as const;
   const PEM_SHAPES: ReadonlyArray<readonly [string, readonly [string, Record<string, unknown>, string]]> = [
@@ -286,7 +288,12 @@ describe("HL-06: the write-content guard on the native pipeline", () => {
     ["one zero-width character in each body line", write([H, ...bodyLines.map((l) => l.slice(0, 10) + "\u200b" + l.slice(10)), F].join("\n") + "\n")],
     ["one zero-width character in the middle of each body line", write([H, ...bodyLines.map((l) => l.slice(0, 32) + "\u200b" + l.slice(32)), F].join("\n") + "\n")],
     ["a body in fullwidth letters and digits", write([H, ...bodyLines.map(fullwidth), F].join("\n") + "\n")],
-    ["apply_patch adding the quoted-array form", ["apply_patch", { patch: `*** Begin Patch\n*** Add File: workspace/output/p.ts\n+const key = [\n+  "${H}",\n${bodyLines.map((l) => `+  "${l}",`).join("\n")}\n+  "${F}",\n+].join("\\n");\n*** End Patch\n` }, "p.ts"]]
+    ["apply_patch adding the quoted-array form", ["apply_patch", { patch: `*** Begin Patch\n*** Add File: workspace/output/p.ts\n+const key = [\n+  "${H}",\n${bodyLines.map((l) => `+  "${l}",`).join("\n")}\n+  "${F}",\n+].join("\\n");\n*** End Patch\n` }, "p.ts"]],
+    // Round 2c: the round-2b reviewer's serializer shapes, which escape "/" or "+" inside the body (short keys passed the run rule).
+    ["JSON with \\/ escaping, an Ed25519 key", write(JSON.stringify({ issuer: "https://auth.example.com/", kid: "k1", private_key: ed25519 }, null, 4).replace(/\//g, "\\/") + "\n")],
+    ["JSON with \\/ escaping, an EC P-256 key", write(JSON.stringify({ alg: "ES256", private_key: ec }, null, 4).replace(/\//g, "\\/") + "\n")],
+    ["JSON with + written as \\u002B, an Ed25519 key", write(JSON.stringify({ privateKey: ed25519 }, null, 2).replace(/\+/g, "\\u002B") + "\n")],
+    ["HTML entities for + and /, an Ed25519 key", write(`<pre>${ed25519.trim().replace(/\+/g, "&#43;").replace(/\//g, "&#x2F;")}</pre>\n`)]
   ];
   for (const [shape, [name, args, file]] of PEM_SHAPES) {
     it(`round 2b: a private key as ${shape} leaves no file and a write-content denial naming private_key`, async () => {
@@ -300,6 +307,18 @@ describe("HL-06: the write-content guard on the native pipeline", () => {
       expect(JSON.stringify(denials[0]?.meta)).not.toContain(bodyLines[0]!.slice(0, 40));
     });
   }
+
+  it("round 2c: one fs.edit whose first edit holds the header and whose second holds the body and END is refused; the file is unchanged", async () => {
+    const { workspace, toolset, file } = guarded();
+    writeFileSync(file, "HEAD\nBODY\n");
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    await toolset.seam.execute(call("fs.edit", { path: "workspace/output/e.ts", edits: [{ find: "HEAD", replace: H }, { find: "BODY", replace: [...bodyLines, F].join("\n") }] }));
+    expect(readFileSync(file, "utf8")).toBe("HEAD\nBODY\n");
+    const denials = rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denials[0]?.meta["denialReason"])).toContain("private_key, line 1 of edit 1");
+  });
 });
 
 describe("recording never breaks the call", () => {

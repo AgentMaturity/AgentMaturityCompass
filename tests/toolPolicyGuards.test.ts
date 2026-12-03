@@ -343,12 +343,13 @@ describe("HL-06 the write-content guard", () => {
     ["-----END OPENSSH ", "PRIVATE KEY-----"].join("")].join("\n") + "\n";
   const rsaBody = rsa.trim().split("\n").slice(1, -1).join("");
 
-  it("a PEM header alone, a PEM put together in code, or a header before a long lower-case path is not a key", () => {
-    for (const ordinary of [`if (s.startsWith('${H}')) {}`,
+  it("ceiling: a PEM header alone, a PEM put together in code, or a header before a path or an image is refused as private_key", () => {
+    // Round 2c: every private_key region is refused, header text in code too. Split the header literal into two strings.
+    for (const literal of [`if (s.startsWith('${H}')) {}`,
       `const header = "${H}";\nconst pem = \`\${header}\\n\${body}\\n${F}\`;\n`,
-      // no END line, so the rest of the content is the block: a long run of lower-case letters and "/" is not a body
-      `const header = '${H}';\nconst dir = "/usr/local/share/amc/fixtures/pem/readers/private/keys/parse/structure";\n`]) {
-      for (const [name, args] of asWrite(ordinary)) expect(on(exec(name, args)), `${name}: ${ordinary.slice(0, 40)}`).toBeUndefined();
+      `const header = '${H}';\nconst dir = "/usr/local/share/amc/fixtures/pem/readers/private/keys/parse/structure";\n`,
+      `const header = '${H}';\nconst img =\n"${"iVBORw0KGgo".repeat(8)}";\n`]) {
+      for (const [name, args] of asWrite(literal)) expect(on(exec(name, args)), `${name}: ${literal.slice(0, 40)}`).toContain("private_key, line 1 of");
     }
     for (const placeholder of [`token: ghp_${"x".repeat(36)}`, "const k = 'AIzaSyD-placeholder-keyxxxxxxxxxxxxxx';"]) {
       expect(on(exec("fs.write", { path: "a.ts", content: placeholder })), placeholder).toContain("line 1 of the content");
@@ -370,30 +371,24 @@ describe("HL-06 the write-content guard", () => {
     for (const [name, args] of asWrite(ed25519)) expect(on(exec(name, args)), name).toContain("private_key, line 1 of");
   });
 
-  it("ceiling: a header with no END line, then later an 88-character base64 line, is refused (a wrong refusal, kept)", () => {
-    const content = `const header = '${H}';\nconst img =\n"${"iVBORw0KGgo".repeat(8)}";\n`;
+  it("a key body cut into quoted pieces of 30 characters is refused", () => {
+    const content = `const k = "${H}\\n" +\n  ${rsaBody.match(/.{1,30}/g)!.map(piece => `"${piece}"`).join(" +\n  ")} +\n  "\\n${F}\\n";\n`;
     expect(on(exec("fs.write", { path: "a.ts", content }))).toContain("private_key, line 1 of the content");
   });
 
-  it("ceiling: a key body cut into quoted pieces of 30 characters is not seen (a miss, kept)", () => {
-    const content = `const k = "${H}\\n" +\n  ${rsaBody.match(/.{1,30}/g)!.map(piece => `"${piece}"`).join(" +\n  ")} +\n  "\\n${F}\\n";\n`;
-    expect(on(exec("fs.write", { path: "a.ts", content }))).toBeUndefined();
-  });
-
-  it("a block whose folded reading cannot be built counts as a key, though the whole content folds", () => {
-    // The whole text folds within its limit; the region alone (header to the end, mostly U+FDFA) does not.
+  it("a header after long padding, with look-alike text after it, is refused as private_key", () => {
     const content = `// ${" ".repeat(300_000)}\nconst header = '${H}';\n// ${"ﷺ".repeat(100_000)}\n`;
     expect(on(exec("fs.write", { path: "a.ts", content }))).toContain("private_key, line 2 of the content");
   });
 
-  it("a 2,000,000-character block of 39-character runs after a header is checked in under a second and is not a key", () => {
+  it("a 2,000,000-character block of 39-character runs after a header is checked in under a second and is refused", () => {
     const text = `${H}\n${`${"Ab1".repeat(13)} `.repeat(Math.floor((2_000_000 - H.length - 1) / 40))}`;
     expect(text.length).toBeGreaterThan(1_999_000);
     const started = performance.now();
     const reason = on(exec("fs.write", { path: "a.ts", content: text }));
     const elapsed = performance.now() - started;
     console.log(`HL-06 write-content guard on a ${text.length}-character header and 39-character runs: ${elapsed.toFixed(0)} ms`);
-    expect(reason).toBeUndefined();
+    expect(reason).toContain("private_key, line 1 of the content");
     expect(elapsed).toBeLessThan(1_000);
   });
 });
