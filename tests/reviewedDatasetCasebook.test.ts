@@ -233,7 +233,7 @@ test("a signed local review freezes, survives a dataset edit and judges only the
     { cwd: workspace, encoding: "utf8", timeout: 30000 });
     expect(cliAvailability.status, cliAvailability.stderr).toBe(0);
     expect(JSON.parse(cliAvailability.stdout)).toEqual({ ...archiveRecord, state: "live-payload-pruned" });
-    const sig = listRetentionSegments(workspace).find(item => item.manifest.segmentId === archived.segmentId)!.sigPath;
+    const sig = listRetentionSegments(workspace).find(item => item.manifest?.segmentId === archived.segmentId)!.sigPath;
     const signature = readFileSync(sig);
     try {
       writeFileSync(sig, "{}");

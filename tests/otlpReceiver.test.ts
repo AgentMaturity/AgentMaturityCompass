@@ -477,7 +477,7 @@ describe("strict, opt-in project trace projections", () => {
     const jsonSource = attr("gen_ai.retrieval.documents",{stringValue:JSON.stringify([{id:sentinel,score:0},{id:sentinel}])});
     expect((await send(oldToken,[{...batch,attributes:[marker,jsonSource]}])).status).toBe(200);
     expect((await send(token,[{...batch,attributes:[marker,attr("other",value)]}])).status).toBe(413);
-    const deep = Array.from({length:18}).reduce<unknown>(nested => ({ deeper: nested }), sentinel);
+    const deep = { deeper: Array.from({length:17}).reduce<unknown>(nested => ({ deeper: nested }), sentinel) };
     const tooDeep = { arrayValue: { values: [{ kvlistValue: { values: [attr("metadata", deep)] } }] } };
     expect((await send(token,[{...batch,attributes:[marker,attr("gen_ai.retrieval.documents",tooDeep)]}])).status).toBe(413);
     expect(listProjectedSpans(workspace,scope).spans[0]).not.toHaveProperty("retrieval");
