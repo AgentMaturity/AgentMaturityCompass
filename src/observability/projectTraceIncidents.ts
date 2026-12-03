@@ -186,6 +186,49 @@ export function projectIncidentStatus(ctx: OperatorContext, endMs: number) {
     events,
   };
 }
+/** Follow the exact linked issue through complete, signed receipt-time windows. */
+export function projectIncidentRecurrence(ctx: OperatorContext, endMs: number, linkSequence: number, throughMs: number) {
+  const status = projectIncidentStatus(ctx, endMs);
+  instant.parse(linkSequence);
+  const anchor = status.events.find(event => event.sequence === linkSequence && event.action === "link");
+  const link = anchor?.data.link;
+  if (!anchor || !link?.decision) throw Error("Select a signed decision link for this incident.");
+  instant.parse(throughMs);
+  if (throughMs <= anchor.at || throughMs > Date.now()) throw Error("End the observation after the decision link and by the present time.");
+  const records = projectMonitorHistory(ctx.workspace, ctx.scope, ctx.monitorId)
+    .filter(record => record.window.startMs < throughMs && record.window.endMs > anchor.at);
+  let cursor = anchor.at;
+  const gaps: Array<{ startMs: number; endMs: number }> = [];
+  const windows = records.map(record => {
+    const window = record.window;
+    const startMs = Math.max(anchor.at, window.startMs);
+    const endMs = Math.min(throughMs, window.endMs);
+    if (cursor < startMs) gaps.push({ startMs: cursor, endMs: startMs });
+    cursor = endMs;
+    const issue = window.issues.find(i => i.fingerprint === link.fingerprint);
+    const canExclude = window.definition.operation === "error_rate" && window.overall.status === "measured"
+      && window.overall.unknown === 0;
+    let observedErrorSpans: number | null = null;
+    let minimumObserved = 0;
+    if (!issue || issue.lastReceivedMs < startMs || (issue.count === 1 && issue.lastReceivedMs >= endMs)) {
+      if (canExclude) observedErrorSpans = 0;
+    } else if (issue.lastReceivedMs < endMs) {
+      minimumObserved = startMs === window.startMs || issue.count === 1 ? issue.count : 1;
+      if (minimumObserved === issue.count && canExclude) observedErrorSpans = issue.count;
+    }
+    return { startMs, endMs, windowStartMs: window.startMs, windowEndMs: window.endMs, sequence: record.sequence,
+      state: minimumObserved > 0 ? "observed" as const : observedErrorSpans === 0 ? "absent" as const : "unknown" as const,
+      observedErrorSpans, minimumObserved, sampleStatus: window.overall.status,
+      recordSha256: hash(record), evidenceSha256: window.evidenceSha256 };
+  });
+  if (cursor < throughMs) gaps.push({ startMs: cursor, endMs: throughMs });
+  const state = windows.some(w => w.state === "observed") ? "observed"
+    : gaps.length || windows.some(w => w.state === "unknown") ? "unknown" : "absent";
+  actor(ctx);
+  return { schema: "amc.incident-recurrence/v1", scope: ctx.scope, monitorId: ctx.monitorId, incident: status.id,
+    fingerprint: link.fingerprint, decisionPacketSha256: link.decision.packetSha256, linkSha256: hash(anchor),
+    fromMs: anchor.at, throughMs, state, gaps, windows };
+}
 export function configureIncidentSink(ctx: OperatorContext, sink: string | null) {
   return locked(ctx, async () => {
     if (sink !== null) label.parse(sink);

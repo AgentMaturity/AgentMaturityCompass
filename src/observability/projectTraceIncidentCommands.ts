@@ -7,6 +7,7 @@ import {
   deliverProjectIncident,
   flagProjectIncident,
   linkIncidentCase,
+  projectIncidentRecurrence,
   projectIncidentStatus,
 } from "./projectTraceIncidents.js";
 
@@ -25,12 +26,14 @@ type Opts = {
   revision?: string;
   example?: string;
   decision?: string;
+  linkSequence?: string;
+  through?: string;
 };
 export function registerProjectTraceIncidentCommands(trace: Command) {
   const incident = trace
     .command("incident")
     .description("Acknowledge, silence, deliver and link a signed project monitor incident");
-  for (const verb of ["status", "ack", "silence", "configure-sink", "deliver", "link-case"] as const) {
+  for (const verb of ["status", "ack", "silence", "configure-sink", "deliver", "link-case", "recurrence"] as const) {
     const cmd = incident
       .command(verb + " <monitor>")
       .requiredOption("--agent <id>")
@@ -41,6 +44,7 @@ export function registerProjectTraceIncidentCommands(trace: Command) {
     if (verb === "silence") cmd.requiredOption("--until <ms>", "finite expiry within 30 days");
     if (verb === "configure-sink") cmd.option("--sink <name>", "workspace-local outbox name").option("--disable");
     if (verb === "deliver") cmd.requiredOption("--transition <breach-or-recovery>");
+    if (verb === "recurrence") cmd.requiredOption("--link-sequence <number>", "signed decision link sequence").requiredOption("--through <ms>", "end of the receipt-time observation");
     if (verb === "link-case")
       cmd
         .requiredOption("--issue <fingerprint>")
@@ -70,6 +74,7 @@ export function registerProjectTraceIncidentCommands(trace: Command) {
           opt.until === undefined ? undefined : Number(opt.until)
         );
       else if (verb === "deliver") value = await deliverProjectIncident(ctx, endMs, opt.transition!);
+      else if (verb === "recurrence") value = projectIncidentRecurrence(ctx, endMs, Number(opt.linkSequence), Number(opt.through));
       else if (verb === "link-case") {
         let decisionPacket: unknown;
         if (opt.decision) {

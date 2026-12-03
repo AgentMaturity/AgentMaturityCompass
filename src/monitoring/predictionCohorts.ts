@@ -273,6 +273,7 @@ export function predictionCohortReport(raw: unknown, project: string) {
           asOf: data.asOf,
           minCohort: data.minCohort,
           features: data.features,
+          ...(data.numericFeatures ? { numericFeatures: data.numericFeatures } : {}),
         },
         predictions: [...predictions.entries()].sort(),
         actuals: [...labels.entries()].sort(),

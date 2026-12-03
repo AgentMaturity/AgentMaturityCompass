@@ -38,6 +38,7 @@ import {
   deliverProjectIncident,
   flagProjectIncident,
   linkIncidentCase,
+  projectIncidentRecurrence,
   projectIncidentStatus,
 } from "../../src/observability/projectTraceIncidents.js";
 import { registerProjectTraceMetricCommands } from "../../src/observability/projectTraceMetricCommands.js";
@@ -385,5 +386,37 @@ describe("signed local incident actions", () => {
     await expect(
       linkIncidentCase(ctx, end, { ...link, revision: other.revision, exampleId: other.exampleId })
     ).rejects.toThrow("exact issue");
+
+    const from = attached.at;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(from + 60001);
+    expect(() => projectIncidentRecurrence(ctx, end, caseOnly.sequence, from + 60000)).toThrow("decision link");
+    expect(() => projectIncidentRecurrence({ ...ctx, session: f.other.tokenFile }, end, attached.sequence, from + 60000)).toThrow();
+    const recurrence = (through: number) => projectIncidentRecurrence(ctx, end, attached.sequence, through);
+    expect(recurrence(from + 60000)).toMatchObject({ state: "unknown", gaps: [{ startMs: from, endMs: from + 60000 }] });
+    // The first interval includes the independent error inserted during the negative link test above.
+    const postedAt = later.receivedMs;
+    await checkProjectMonitor(workspace, scope, f.monitorId, from + 60000);
+    if (postedAt > from) expect(recurrence(postedAt)).toMatchObject({ state: "absent", gaps: [] });
+    expect(recurrence(postedAt + 1)).toMatchObject({ state: "observed", windows: [{ minimumObserved: 1 }] });
+    expect(recurrence(from + 60000)).toMatchObject({ state: "observed", gaps: [], windows: [{ state: "observed", observedErrorSpans: 1 }] });
+    await f.post(5, 1);
+    clock.mockReturnValue(from + 120000);
+    await checkProjectMonitor(workspace, scope, f.monitorId, from + 120000);
+    clock.mockReturnValue(from + 180000);
+    await checkProjectMonitor(workspace, scope, f.monitorId, from + 180000);
+    clock.mockReturnValue(from + 180001);
+    process.chdir(workspace);
+    const program = new Command().exitOverride();
+    registerProjectTraceMetricCommands(program);
+    const printed = vi.spyOn(console, "log").mockImplementation(() => {});
+    await program.parseAsync(["node", "amc", "incident", "recurrence", f.monitorId, "--agent", AGENT,
+      "--project", scope.projectId, "--breach-end", String(end), "--link-sequence", String(attached.sequence),
+      "--through", String(from + 180001), "--session-token-file", f.ops.tokenFile]);
+    expect(JSON.parse(String(printed.mock.calls.at(-1)?.[0]))).toMatchObject({
+      state: "observed", decisionPacketSha256: decision.sha256,
+      windows: [{ state: "observed" }, { state: "absent", observedErrorSpans: 0 }, { state: "unknown", observedErrorSpans: null }],
+      gaps: [{ startMs: from + 180000, endMs: from + 180001 }],
+    });
+    clock.mockRestore();
   }, 120000);
 });

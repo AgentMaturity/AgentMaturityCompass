@@ -120,6 +120,14 @@ describe("delayed model outcomes", () => {
       ).predictionDrift
     ).toMatchObject({ distance: 0 });
   });
+  it("binds numeric drift selections and presentation order into the snapshot identity", () => {
+    const study = { ...spec, predictions: [], actuals: [] };
+    const snapshot = (numericFeatures: string[]) => predictionCohortReport({ ...study, numericFeatures }, "support").snapshotDigest;
+    expect(snapshot(["cost"])).not.toBe(snapshot(["latency"]));
+    expect(snapshot(["cost", "latency"])).not.toBe(snapshot(["latency", "cost"]));
+    expect(snapshot([])).not.toBe(predictionCohortReport(study, "support").snapshotDigest);
+    expect(snapshot(["cost"])).toBe(snapshot(["cost"]));
+  });
   it("reports regression MAE and rejects mixed task types and overlapping windows", () => {
     const rows = [p("a", 10, 0, "in"), p("b", 11, 4, "in")],
       actuals = [a("b", 12, 6), a("a", 11, 0)];
