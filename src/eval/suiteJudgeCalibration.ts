@@ -26,7 +26,7 @@ import { wilsonInterval } from "../experiments/stats.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
-import { JUDGE_PROMPT_SHA256, judgeSystemPrompt, runJudge } from "./judgeGrader.js";
+import { JUDGE_PROMPT_SHA256, judgeSystemPrompt, RETRY_REASONS, runJudge, type RetryReason } from "./judgeGrader.js";
 import { labelProvenance, type LabelProvenance } from "./labelProvenance.js";
 import { calibrationCasebook, sessionVerdicts } from "./calibrationItems.js";
 import type { EvidenceEvent } from "../types.js";
@@ -48,13 +48,15 @@ type LabelSet = z.infer<typeof labelSetSchema>;
 const judgeKeySchema = z.object({ providerId: z.string(), model: z.string(), baseUrl: z.string(), contractSha256: z.string(), rubricSha256: z.string(), systemTextSha256: z.string(),
   labelSetSha256: z.string() }).strict();
 export type JudgeKey = z.infer<typeof judgeKeySchema>;
+const nonceSchema = z.string().regex(/^[0-9a-f]{32}$/);
+const retrySchema = z.object({ sessionId: z.string().min(1), nonce: nonceSchema, reason: z.enum(Object.keys(RETRY_REASONS) as [RetryReason, ...RetryReason[]]) }).strict();
 const itemSchema = z.object({ id: z.string(), label: z.enum(["pass", "fail"]), verdict: z.enum(["pass", "fail", "error"]), sessionId: z.string().min(1),
-  nonce: z.string().regex(/^[0-9a-f]{32}$/) }).strict();
+  nonce: nonceSchema, retry: retrySchema.optional() }).strict();
 const provenanceSchema = z.union([z.object({ status: z.literal("accepted"), at: z.string(), root: z.string().min(1) }).strict(),
   z.object({ status: z.literal("signed"), keyId: z.string(), root: z.string().min(1) }).strict()]);
 const statedSchema = z.object({ items: z.number().int(), agreements: z.number().int(), agreement: z.number(), agreement95: z.object({ lower: z.number(), upper: z.number() }).strict(),
   kappa: z.number(), calibrated: z.boolean() }).strict();
-const SCHEMA = "amc.eval-judge-calibration/v5";
+const SCHEMA = "amc.eval-judge-calibration/v6";
 const pendingSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("pending"), key: judgeKeySchema, runId: z.string().min(1), at: z.number().int() }).strict();
 /** `stated` and each item's `verdict` are what the calibration found when it ran, kept for readers; at use every verdict is recounted from its session. */
 const completeSchema = z.object({ schema: z.literal(SCHEMA), status: z.literal("complete"), key: judgeKeySchema, runId: z.string().min(1), rubric: z.string(), items: z.array(itemSchema).max(2_000),
@@ -69,13 +71,22 @@ export function parseLabelSet(bytes: Buffer): LabelSet {
   return labelSetSchema.parse(YAML.parse(bytes.toString("utf8")));
 }
 
+/**
+ * HL-46: the rubric the judge is given: the author's rubric, then its anchors (what a passing and a failing answer look
+ * like) when the check has them. Used everywhere the rubric is used, so the key's digests and the record cover anchors.
+ */
+export function judgeRubric(check: EvalJudgeCheck): string {
+  return check.anchors === undefined ? check.rubric : `${check.rubric}\n\nAn answer that passes: ${check.anchors.pass}\nAn answer that fails: ${check.anchors.fail}`;
+}
+
 /** The model and endpoint the judge route resolves to, not the flags as typed. */
 export function judgeKey(provider: TrialProviderSelection, check: EvalJudgeCheck, labelSetSha256: string): JudgeKey {
   const route = resolvedTrialRoute(provider);
+  const rubric = judgeRubric(check);
   // HP-36 fourth review: the exact system text the judge sends (with a fixed placeholder for the per-call code) is part
   // of the key, so a change in how the instructions are rendered is another judge; earlier calibrations no longer match.
-  return { providerId: route.providerId, model: route.model, baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(check.rubric),
-    systemTextSha256: sha256Hex(judgeSystemPrompt(check.rubric, "0".repeat(32))), labelSetSha256 };
+  return { providerId: route.providerId, model: route.model, baseUrl: route.baseUrl, contractSha256: JUDGE_PROMPT_SHA256, rubricSha256: sha256Hex(rubric),
+    systemTextSha256: sha256Hex(judgeSystemPrompt(rubric, "0".repeat(32))), labelSetSha256 };
 }
 const keyDigest = (key: JudgeKey): string => sha256Hex(canonicalize(key));
 
@@ -109,15 +120,16 @@ export async function calibrateJudge(input: { workspace: string; provider: Trial
   recordCalibration(input.workspace, { schema: SCHEMA, status: "pending", key, runId, at: Date.now() });
   const items: CalibrationRecord["items"] = [];
   for (const item of set.items) {
-    const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: input.check.rubric, answer: item.answer, label: `${input.label}:calibration`,
+    const judged = await runJudge({ workspace: input.workspace, provider: input.provider, rubric: judgeRubric(input.check), answer: item.answer, label: `${input.label}:calibration`,
       casebookId: calibrationCasebook(runId), trialId: item.id, item: { key, id: item.id, answer: item.answer }, ...(input.stubTransport === undefined ? {} : { stubTransport: input.stubTransport }) });
-    if (judged.reason === "judge-failed" || judged.sessionId === null) {
+    if (judged.reason === "judge-failed" || judged.sessionId === null || (judged.retry !== null && judged.retry.sessionId === null)) {
       throw new Error(`the judge session for item ${item.id} did not complete (${judged.detail}); the pending record stays, so this judge is uncalibrated until a calibration completes. Calibrate again later, or raise the workspace budget for eval-judge`);
     }
-    items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId, nonce: judged.nonce });
+    items.push({ id: item.id, label: item.label, verdict: judged.verdict ?? "error", sessionId: judged.sessionId, nonce: judged.nonce,
+      ...(judged.retry === null ? {} : { retry: { sessionId: judged.retry.sessionId!, nonce: judged.retry.nonce, reason: judged.retry.reason } }) });
   }
   const { items: count, agreements, agreement, agreement95, kappa, calibrated } = calibrationStats(items);
-  return { schema: SCHEMA, status: "complete", key, runId, rubric: input.check.rubric, items, provenance: provenance as z.infer<typeof provenanceSchema>,
+  return { schema: SCHEMA, status: "complete", key, runId, rubric: judgeRubric(input.check), items, provenance: provenance as z.infer<typeof provenanceSchema>,
     stated: { items: count, agreements, agreement, agreement95, kappa, calibrated }, at: Date.now() };
 }
 

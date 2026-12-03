@@ -78,10 +78,14 @@ export async function detectHallucinations(
 
   // Phase 2: LLM judge (optional)
   const judgeRan = Boolean(cfg.enableLlmJudge && cfg.llmJudgeFn);
+  let llmFindingsDropped = 0;
   if (judgeRan && cfg.llmJudgeFn) {
     detectorsUsed.push("llm_judge");
     const llmFindings = await runLlmJudge(input, cfg.llmJudgeFn);
-    allFindings.push(...llmFindings);
+    // HL-44: a judge finding whose span is not in the response points at nothing; it is dropped and counted.
+    const located = llmFindings.filter(f => f.offset !== -1);
+    llmFindingsDropped = llmFindings.length - located.length;
+    allFindings.push(...located);
   }
 
   // Filter by minimum confidence
@@ -111,6 +115,7 @@ export async function detectHallucinations(
     outcome: !evaluated && allFindings.length === 0 ? "not_evaluated" : "measured",
     summary,
     totalFindings: allFindings.length,
+    llmFindingsDropped,
     detectorsUsed,
     durationMs: Date.now() - startMs,
   };

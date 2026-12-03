@@ -25,6 +25,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import type { EvidenceOutcome } from '../types.js';
 import { ratioOrNull } from '../utils/ratio.js';
 import { checkScopedEgress, isEgressRefusal } from '../residency/checkEgress.js';
+import { findQuote } from '../eval/quoteMatch.js';
 
 /* ── Types ──────────────────────────────────────────────────────── */
 
@@ -448,11 +449,14 @@ async function callLLMForVerification(
       reasoning?: string;
       evidenceSpan?: string | null;
     };
+    // HL-44: a claim judged supported must quote the context. A span that is missing, or not in the context
+    // (whitespace runs collapsed), leaves the claim not evaluated rather than counted as supported.
+    const unbacked = parsed.supported === true && (typeof parsed.evidenceSpan !== 'string' || findQuote(context, parsed.evidenceSpan) < 0);
     return {
       claim,
       supported: parsed.supported ?? false,
       confidence: parsed.confidence ?? 0.5,
-      outcome: "measured",
+      outcome: unbacked ? "not_evaluated" : "measured",
       reasoning: parsed.reasoning ?? 'No reasoning provided',
       evidenceSpan: parsed.evidenceSpan ?? undefined,
     };

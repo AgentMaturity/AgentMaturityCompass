@@ -206,8 +206,27 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   counts as a disagreement.
 - The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge's last
   non-empty line must be exactly `VERDICT <code> PASS` or `VERDICT <code> FAIL`, where the code is new for every call and
-  appears only in the judge's instructions, and no other line may mention VERDICT. A verdict quoted in prose, two
-  verdict lines or anything after the verdict line is an `error`, never a pass.
+  appears only in the judge's instructions. The line before it must be `EVIDENCE <code> <quote>`: 1 to 300 characters
+  copied from the reply. For FAIL only, `EVIDENCE <code> NONE` says there is nothing to quote (the reply left something
+  out). No line other than the EVIDENCE line may mention VERDICT. One leading `<think>...</think>` block is removed
+  before the reply is read; one that never closes leaves no verdict. The instructions also say that a claim or citation
+  in the reply earns nothing unless the reply itself shows it.
+- AMC looks for the quote in the reply as the judge was shown it (clipped, with AMC marker look-alikes rewritten), with
+  runs of spaces and line breaks counted as one space and everything else exact. A found quote shows the text is in the
+  reply; it does not show the text supports the verdict. A PASS with a found quote is `pass`; a FAIL with a found quote
+  or `NONE` is `fail`. A missing EVIDENCE line (`judge-evidence-missing`), `NONE` with PASS
+  (`judge-evidence-none-on-pass`) and a quote not in the reply (`judge-evidence-not-found`) are each an `error`,
+  never a pass or a fail. The check result keeps the quote (secrets replaced by their type) and where it starts; `run`
+  prints it on one escaped line, and prints how many judge checks were evidence errors when there were any.
+- A reply that cannot be read (no verdict line, several lines mentioning VERDICT, text after the verdict, no EVIDENCE
+  line, or an unclosed thinking block) is asked once more, in a second judge session with its own code. The second
+  request names the reason in a fixed sentence and never repeats the first reply. When the second reply cannot be read
+  either, the check is an `error` with reason `judge-unavailable`. A quote that is not found, or `NONE` with PASS, is not
+  asked again. Each live judge session is stamped with a commitment to the rubric and to the sha256 of the reply it
+  judged.
+- A judge check may carry `anchors: { pass: <text>, fail: <text> }`, what a passing and a failing reply look like. They
+  are added to the rubric the judge is given, so they are part of the rubric digest in the judge key, and a changed
+  anchor needs a new calibration.
 - It is used only after `amc eval suite calibrate` recorded a calibration for exactly this provider, model and endpoint
   (as the route resolves them, so a default model is named), judge contract (instructions, user framing, fence,
   clipping, reply grammar), rubric and labelled set. The labelled set is a YAML file stored with the suite
@@ -234,7 +253,10 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   is used, every item's verdict is recounted from that session. The session must be sealed and stamped with this
   calibration run, the item, a commitment to the labelled set and the item's exact answer, and the full judge key
   (provider, model, endpoint, contract, rubric, labelled set); its only user message must be the item's fenced answer,
-  and its turn must have completed with a completed model response. Its signed system text must be exactly the judge
+  and its turn must have completed with a completed model response. An item whose first reply could not be read also
+  names its second session; that session is checked the same way (its user message carries the recorded reason), the
+  first reply must really have had that reason, each session counts for one item only, and the second reply gives the
+  item's verdict. Its signed system text must be exactly the judge
   instructions with this rubric and the item's code, and its signed request header's physical route (provider, model,
   endpoint) must be the judge key's. Do not tune the rubric on the labelled set.
 - A judge session has a fixed context: the system text is exactly the judge instructions, sent literally (no AMC
@@ -242,14 +264,19 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   only user message is the fenced answer. The judge key includes the digest of that exact system text; calibrations
   made before this rule no longer match any key and must be redone.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
-  uncalibrated judge never decides a criterion and never passes anything.
+  uncalibrated judge never decides a criterion and never passes anything. A criterion that has a code check beside an
+  uncalibrated judge is decided by its code checks alone.
+- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip). Calibrations made under
+  the earlier contract no longer match any judge key, so every judge check is `judge-uncalibrated` until its judge is
+  calibrated again.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
   ranking, and the suite refuses `required: true` on it. A calibrated judge next to a deterministic check in one
   criterion can fail that criterion; it can never pass it alone.
 - Each judge verdict records the digest of the calibration it relied on.
 
 On the stub provider the judge is a fixed rule (the rubric's first quoted phrase must appear in the reply); it answers
-through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form. It shows the judge path and the
+through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form: a PASS quotes the phrase, a FAIL
+says `NONE`. It shows the judge path and the
 calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent or a real judge.
 
 ## Limits

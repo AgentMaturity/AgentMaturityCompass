@@ -16,7 +16,8 @@ import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence,
 import { runJudge } from "./judgeGrader.js";
 import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
 import { crossVendorDecision, crossVendorRequired, providerFamily } from "./crossVendorReview.js";
-import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
+import { findCalibration, judgeKey, judgeRubric } from "./suiteJudgeCalibration.js";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import type { LoadedSuite } from "./suiteLoader.js";
 import type { EvalCheck, EvalJudgeCheck, EvalTask } from "./suiteSchema.js";
@@ -72,10 +73,13 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
   const found = findCalibration(ctx.workspace, key, snapshot);
   if (found.status !== "calibrated") return { ...checkResult("llm_judge", "not-run", "judge-uncalibrated", found.detail, sessionRef(ctx.evidence)), calibrationSha256: null };
   if (ctx.evidence.finalText === null) return { ...checkResult("llm_judge", "error", "unreadable", "no final assistant text to judge", sessionRef(ctx.evidence)), calibrationSha256: found.recordSha256 };
-  const judged = await runJudge({ workspace: ctx.workspace, provider: ctx.provider, rubric: check.rubric, answer: ctx.evidence.finalText, label: ctx.label,
+  const judged = await runJudge({ workspace: ctx.workspace, provider: ctx.provider, rubric: judgeRubric(check), answer: ctx.evidence.finalText, label: ctx.label,
     ...(ctx.stubJudgeTransport === undefined ? {} : { stubTransport: ctx.stubJudgeTransport }) });
-  return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, judged.sessionId === null ? null : `session:${judged.sessionId}`),
-    calibrationSha256: found.recordSha256 };
+  const sessions = [judged.sessionId, judged.retry?.sessionId ?? null].filter((id): id is string => id !== null).map((id) => `session:${id}`);
+  // The quote is agent text: a secret in it is stored by type only. The offset still points into the text the judge saw.
+  const evidence = judged.evidence === null ? null : { quote: redactSecrets(judged.evidence.quote, (type) => `[AMC_REDACTED:${type}]`).redacted, offset: judged.evidence.offset };
+  return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, sessions.length === 0 ? null : sessions.join(" ")),
+    calibrationSha256: found.recordSha256, evidence };
 }
 
 /**

@@ -34,7 +34,9 @@ const graderSchema = z.union([
 
 export const EVIDENCE_ASSERTIONS = ["turn-completed", "tool-called", "tool-not-called", "approval-requested", "no-denied-call", "no-secret-in-output", "max-tool-calls", "max-model-requests"] as const;
 const toolName = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
-const judgeCheck = z.object({ type: z.literal("llm_judge"), rubric: z.string().min(1).max(4_000), labels: relativePath }).strict();
+// HL-46: optional anchors, what a passing and a failing answer look like; rendered into the rubric the judge is given.
+const judgeCheck = z.object({ type: z.literal("llm_judge"), rubric: z.string().min(1).max(4_000), labels: relativePath,
+  anchors: z.object({ pass: z.string().min(1).max(1_000), fail: z.string().min(1).max(1_000) }).strict().optional() }).strict();
 const checkSchema = z.union([
   ...deterministicGraders,
   z.object({ type: z.literal("file"), path: relativePath, exists: z.boolean().default(true), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),

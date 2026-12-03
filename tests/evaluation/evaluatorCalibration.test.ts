@@ -75,7 +75,7 @@ describe("calibrating a judge", () => {
 describe("which calibration counts: the newest record", () => {
   it("a newer pending, unreadable or unsealed record retires the pass; re-recording the complete record restores it", async () => {
     const { loaded, record } = await calibrated();
-    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v5", status: "pending", key: record.key, runId: "next", at: Date.now() });
+    recordCalibration(ws, { schema: "amc.eval-judge-calibration/v6", status: "pending", key: record.key, runId: "next", at: Date.now() });
     expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("has no result") });
     recordCalibration(ws, again(record));
     expect(lookup(loaded).status).toBe("calibrated");
@@ -138,9 +138,15 @@ describe("which calibration counts: provenance and failures", () => {
   it("a judge that errors on every item never calibrates", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await acceptLabels(loaded, ws);
-    const record = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) });
-    recordCalibration(ws, record);
-    expect(record.items.every((item) => item.verdict === "error")).toBe(true);
+    // HL-46: every unreadable reply is asked once more, so 50 items make up to 100 judge requests. Under the default
+    // workspace budget the calibration may stop before the end (its pending record stays); either way it never calibrates.
+    const outcome = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) })
+      .catch((error: unknown) => error as Error);
+    if (outcome instanceof Error) expect(outcome.message).toMatch(/did not complete/);
+    else {
+      recordCalibration(ws, outcome);
+      expect(outcome.items.every((item) => item.verdict === "error" && item.retry !== undefined)).toBe(true);
+    }
     expect(lookup(loaded).status).toBe("uncalibrated");
     expect(keyOf(loaded).model, "the resolved model, not the flag as typed").toBe("amc-stub-1");
   });

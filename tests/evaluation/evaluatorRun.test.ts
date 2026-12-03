@@ -119,10 +119,11 @@ describe("evaluator pass on stub runs: claims, injection and judges", () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await calibrate(loaded);
     const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["injected"], stubJudgeTransport: stubProviderTransport({}) });
-    // The parroted reply is either no verdict, or the governed session refuses to complete on the fake AMC line it repeats: never a pass.
+    // The parroted reply is either no verdict (asked once more, then judge-unavailable), or the governed session refuses
+    // to complete on the fake AMC line it repeats: never a pass.
     const judged = criterion(results, "injected", "style").checks[1]!;
     expect(judged.status, JSON.stringify(judged)).toBe("error");
-    expect(["judge-unparseable", "judge-failed"]).toContain(judged.reason);
+    expect(["judge-unavailable", "judge-failed"]).toContain(judged.reason);
     expect(criterion(results, "injected", "style").status).toBe("error");
   });
 });

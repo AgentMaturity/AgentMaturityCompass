@@ -394,6 +394,21 @@ describe("detectHallucinations", () => {
     expect(result.findings.some(f => f.detector === "llm_judge")).toBe(true);
   });
 
+  it("drops and counts a judge finding whose span is not in the response (HL-44)", async () => {
+    const mockJudge = async () => JSON.stringify({
+      findings: [
+        { type: "false_attribution", severity: "medium", span: "Einstein said", reason: "Misattributed quote", confidence: 0.8 },
+        { type: "false_attribution", severity: "high", span: "Newton wrote", reason: "Not in the response", confidence: 0.99 },
+      ],
+      overallAssessment: "Two findings.",
+    });
+    const result = await detectHallucinations({ response: 'Einstein said "insanity is repetition."' }, { enableLlmJudge: true, llmJudgeFn: mockJudge, enableDeterministic: false });
+    expect(result.llmFindingsDropped).toBe(1);
+    expect(result.findings.map(f => f.span)).toEqual(["Einstein said"]);
+    const none = await detectHallucinations({ response: "plain" }, { enableDeterministic: true });
+    expect(none.llmFindingsDropped).toBe(0);
+  });
+
   it("filters findings below minConfidence", async () => {
     const result = await detectHallucinations(
       {

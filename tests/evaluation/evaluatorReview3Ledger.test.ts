@@ -12,7 +12,7 @@ import { budgetMeta, readBudgetEvents } from "../../src/budgets/nativeBudgetUsag
 import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { sessionVerdicts } from "../../src/eval/calibrationItems.js";
 import { sealedSessionIds } from "../../src/eval/evalAudit.js";
-import { JUDGE_PROMPT_SHA256, judgeUserPrompt, runJudge, runJudgeSession } from "../../src/eval/judgeGrader.js";
+import { JUDGE_PROMPT_SHA256, judgeUserPrompt, liveJudgeCaseSha256, runJudge, runJudgeSession } from "../../src/eval/judgeGrader.js";
 import { REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt } from "../../src/eval/reviewFindings.js";
 import { labelSignatureText } from "../../src/eval/labelProvenance.js";
 import { calibrateJudge, findCalibration, judgeKey, parseLabelSet, recordCalibration, type CalibrationRecord } from "../../src/eval/suiteJudgeCalibration.js";
@@ -53,7 +53,7 @@ function capturing(seen: string[]): HttpTransport {
     const text = request.body.toString("utf8");
     seen.push(text);
     const nonce = /VERDICT ([0-9a-f]{32}) PASS/.exec(text)?.[1] ?? "none";
-    const reply = { ...(JSON.parse(text) as Record<string, unknown>), messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: `VERDICT ${nonce} PASS` }) }] }] };
+    const reply = { ...(JSON.parse(text) as Record<string, unknown>), messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: `EVIDENCE ${nonce} forty-two\nVERDICT ${nonce} PASS` }) }] }] };
     return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify(reply)]) };
   };
 }
@@ -67,6 +67,94 @@ describe("the judge's effective context (lead decision, runtime additions)", () 
     expect(judged.verdict).toBe("pass");
     expect(seen).toHaveLength(1);
     expect(userTexts(seen[0]!)).toEqual([judgeUserPrompt("It is forty-two.")]);
+  });
+});
+
+/** A judge transport that answers each request with the next scripted reply (given the request's nonce and user text), and records the bodies. */
+function scripted(seen: string[], replies: Array<(nonce: string, user: string) => string>): HttpTransport {
+  return async (request) => {
+    const text = request.body.toString("utf8");
+    seen.push(text);
+    const nonce = /VERDICT ([0-9a-f]{32}) PASS/.exec(text)?.[1] ?? "none";
+    const said = (replies[seen.length - 1] ?? replies[replies.length - 1]!)(nonce, userTexts(text).join("\n"));
+    const reply = { ...(JSON.parse(text) as Record<string, unknown>), messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: said }) }] }] };
+    return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify(reply)]) };
+  };
+}
+const RUBRIC = "Pass when it says \"forty-two\".";
+const good = (nonce: string) => `EVIDENCE ${nonce} forty-two\nVERDICT ${nonce} PASS`;
+
+describe("the judge's evidence and its one retry (HL-44, HL-46)", () => {
+  it("an unreadable reply is asked once more in a second session with its own nonce and the fixed reason, never the first reply", async () => {
+    const seen: string[] = [];
+    const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "retry",
+      stubTransport: scripted(seen, [() => "I think it passes, SECRET-FIRST-REPLY.", good]) });
+    expect(judged).toMatchObject({ verdict: "pass", reason: "ok", evidence: { quote: "forty-two", offset: 6 }, retry: { reason: "no-verdict-line" } });
+    expect(seen).toHaveLength(2);
+    expect(judged.retry!.sessionId).not.toBe(judged.sessionId);
+    expect(judged.retry!.nonce).not.toBe(judged.nonce);
+    expect(userTexts(seen[1]!)).toEqual([judgeUserPrompt("It is forty-two.", "no-verdict-line")]);
+    expect(seen[1]).not.toContain("SECRET-FIRST-REPLY");
+  });
+
+  it("two unreadable replies are judge-unavailable, after exactly one retry", async () => {
+    const seen: string[] = [];
+    const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "twice",
+      stubTransport: scripted(seen, [(n) => `VERDICT ${n} PASS\nthanks`, (n) => `VERDICT ${n} PASS`]) });
+    expect(judged).toMatchObject({ verdict: null, reason: "judge-unavailable", evidence: null, retry: { reason: "text-after-verdict" } });
+    expect(seen).toHaveLength(2);
+  });
+
+  it("evidence that is not in the answer, or NONE for a pass, is an error with its own reason and is not asked again", async () => {
+    for (const [said, reason] of [[(n: string) => `EVIDENCE ${n} forty-three\nVERDICT ${n} PASS`, "judge-evidence-not-found"],
+      [(n: string) => `EVIDENCE ${n} NONE\nVERDICT ${n} PASS`, "judge-evidence-none-on-pass"]] as const) {
+      const seen: string[] = [];
+      const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "evidence", stubTransport: scripted(seen, [said]) });
+      expect(judged, reason).toMatchObject({ verdict: null, reason, retry: null });
+      expect(seen, reason).toHaveLength(1);
+    }
+  });
+
+  it("a live judge session's stamp commits to the sha256 of the answer it judged", async () => {
+    const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "stamp", stubTransport: scripted([], [good]) });
+    const open = readBudgetEvents(ws).find((row) => row.session_id === judged.sessionId && row.event_type === "session/open")!;
+    expect((budgetMeta(open).caseExecution as { caseSha256: string }).caseSha256).toBe(liveJudgeCaseSha256(RUBRIC, "It is forty-two."));
+    expect(liveJudgeCaseSha256(RUBRIC, "It is forty-two.")).not.toBe(liveJudgeCaseSha256(RUBRIC, "It is forty-one."));
+  });
+
+  it("calibration v6 records an item's retry session, and the recount checks both sessions", async () => {
+    const loaded = loadEvalSuite(writeSuite(suiteDir));
+    await acceptLabels(loaded, ws);
+    let garbled = false;
+    // The stub's rule, except that the first request for item i0 gets an unreadable reply.
+    const transport = scripted([], [(nonce, user) => {
+      if (!garbled && user.includes("forty-two, case 0\n")) { garbled = true; return "no verdict here"; }
+      return user.includes("forty-two") ? good(nonce) : `EVIDENCE ${nonce} NONE\nVERDICT ${nonce} FAIL`;
+    }]);
+    const record = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "v6", stubTransport: transport });
+    expect(record.schema).toBe("amc.eval-judge-calibration/v6");
+    const first = record.items.find((item) => item.id === "i0")!;
+    expect(first).toMatchObject({ verdict: "pass", retry: { reason: "no-verdict-line" } });
+    expect(record.items.filter((item) => item.retry !== undefined)).toHaveLength(1);
+    recordCalibration(ws, record);
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "calibrated", stats: { agreements: 50 } });
+    const patched = (retry: unknown) => again(record, { items: record.items.map((item) => {
+      if (item.id !== "i0") return item;
+      const { retry: _old, ...rest } = item;
+      return (retry === undefined ? rest : { ...rest, retry }) as typeof item;
+    }) });
+    recordCalibration(ws, patched({ ...first.retry!, reason: "text-after-verdict" }));
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("did not have that problem") });
+    recordCalibration(ws, patched({ ...first.retry!, sessionId: first.sessionId }));
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("reuses the judge session") });
+    recordCalibration(ws, patched({ ...first.retry!, nonce: "f".repeat(32) }));
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("approved instructions") });
+    recordCalibration(ws, patched(undefined));
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded)), "without its retry the item is the judge's error").toMatchObject({ status: "calibrated", stats: { agreements: 49 } });
+    // A record keyed on the amc-judge/5 contract is never found for today's key.
+    expect(keyOf(loaded).contractSha256).toBe(JUDGE_PROMPT_SHA256);
+    recordCalibration(ws, again(record, { key: { ...record.key, contractSha256: "d8f7315c2a55923fbc80ca90d0522384ab55a09497e702041a715f4b1a966423" } }));
+    expect(findCalibration(ws, keyOf(loaded), labelsOf(loaded))).toMatchObject({ status: "calibrated", stats: { agreements: 49 } });
   });
 });
 

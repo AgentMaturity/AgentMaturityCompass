@@ -6,15 +6,20 @@
  * HP-36 third review: the session's stamp commits to the labelled set, the item and its exact answer (`caseSha256`) and
  * to the whole judge key, endpoint included (`configDigest`); its only user message is the fenced labelled answer (no
  * runtime context beside it); and its turn completed with a completed model response.
+ *
+ * HL-46: an item may name a second (retry) session. Both sessions are checked the same way and each is used once; the
+ * first reply must really have had the recorded retry reason, the retry session's user message carries that reason, and
+ * the item's verdict is the retry reply's.
  */
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
-import { judgeItemStamp, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply } from "./judgeGrader.js";
+import { isRetryReason, judgeItemStamp, judgeShownText, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, type JudgeReply, type RetryReason } from "./judgeGrader.js";
 import type { JudgeKey } from "./suiteJudgeCalibration.js";
 
-export interface CalibrationItemRef { readonly id: string; readonly sessionId: string; readonly nonce: string }
+export interface CalibrationItemRef { readonly id: string; readonly sessionId: string; readonly nonce: string;
+  readonly retry?: { readonly sessionId: string; readonly nonce: string; readonly reason: RetryReason } }
 type Verdict = "pass" | "fail" | "error";
 
 export const calibrationCasebook = (runId: string): string => `eval-judge-calibration:${runId}`;
@@ -24,7 +29,7 @@ function metaOf(row: EvidenceEvent): Record<string, unknown> {
 }
 
 /** Whether a judge session was run for this run and item under exactly this judge key. */
-function sessionMatches(rows: readonly EvidenceEvent[], runId: string, item: CalibrationItemRef, key: JudgeKey, answer: string): boolean {
+function sessionMatches(rows: readonly EvidenceEvent[], runId: string, item: Pick<CalibrationItemRef, "id">, key: JudgeKey, answer: string): boolean {
   const open = rows.find((row) => row.event_type === "session/open");
   if (open === undefined) return false;
   const meta = metaOf(open);
@@ -46,7 +51,7 @@ function endpoint(value: unknown): string | null {
 }
 
 /** HP-36 fourth review: the signed request header's physical route is the judge key's provider, model and endpoint. */
-function routeProblem(rows: readonly EvidenceEvent[], item: CalibrationItemRef, key: JudgeKey): string | null {
+function routeProblem(rows: readonly EvidenceEvent[], item: Pick<CalibrationItemRef, "id">, key: JudgeKey): string | null {
   const headers = rows.filter((row) => row.event_type === "request/header").map(metaOf);
   const route = headers.length === 1 ? headers[0]!.physicalRoute as Record<string, unknown> | undefined : undefined;
   const wanted = endpoint(key.baseUrl);
@@ -55,11 +60,11 @@ function routeProblem(rows: readonly EvidenceEvent[], item: CalibrationItemRef, 
 }
 
 /** Why a matching session is no receipt for its item, or null: the instructions and answer it judged, its route, how its turn ended. */
-function receiptProblem(rows: readonly EvidenceEvent[], item: CalibrationItemRef, answer: string, key: JudgeKey, rubric: string): string | null {
+function receiptProblem(rows: readonly EvidenceEvent[], item: { id: string; nonce: string }, answer: string, key: JudgeKey, rubric: string, retry?: RetryReason): string | null {
   const systems = rows.filter((row) => row.event_type === "system/prompt");
   if (systems.length !== 1 || partSha(systems[0]!) !== sha256Hex(judgeSystemPrompt(rubric, item.nonce))) return `the judge session of item ${item.id} did not run on the approved instructions alone`;
   const users = rows.filter((row) => row.event_type === "user/message");
-  if (users.length !== 1 || partSha(users[0]!) !== sha256Hex(judgeUserPrompt(answer))) return `the judge session of item ${item.id} did not judge the labelled answer alone`;
+  if (users.length !== 1 || partSha(users[0]!) !== sha256Hex(judgeUserPrompt(answer, retry))) return `the judge session of item ${item.id} did not judge the labelled answer alone`;
   const route = routeProblem(rows, item, key);
   if (route !== null) return route;
   const ends = rows.filter((row) => row.event_type === "turn/end").map(metaOf);
@@ -77,16 +82,34 @@ export function sessionVerdicts(input: { workspace: string; runId: string; items
   for (const row of input.rows) (bySession.get(row.session_id) ?? bySession.set(row.session_id, []).get(row.session_id)!).push(row);
   const used = new Set<string>();
   const verdicts: Verdict[] = [];
-  for (const item of input.items) {
-    if (used.has(item.sessionId)) return { problem: `item ${item.id} reuses the judge session of another item` };
-    used.add(item.sessionId);
-    const rows = bySession.get(item.sessionId), answer = input.answers.get(item.id);
-    if (rows === undefined || !input.sealed.has(item.sessionId)) return { problem: `the judge session of item ${item.id} is missing from the ledger or not sealed` };
-    if (answer === undefined || !sessionMatches(rows, input.runId, item, input.key, answer)) return { problem: `the judge session of item ${item.id} does not belong to this calibration run or used another judge key` };
-    const problem = receiptProblem(rows, item, answer, input.key, input.rubric);
+  /** One of an item's sessions checked and its reply read, or why it does not stand. */
+  const replyOf = (id: string, sessionId: string, nonce: string, answer: string, retry?: RetryReason): { problem: string } | { reply: JudgeReply | null } => {
+    if (used.has(sessionId)) return { problem: `item ${id} reuses the judge session of another item` };
+    used.add(sessionId);
+    const rows = bySession.get(sessionId);
+    if (rows === undefined || !input.sealed.has(sessionId)) return { problem: `the judge session of item ${id} is missing from the ledger or not sealed` };
+    if (!sessionMatches(rows, input.runId, { id }, input.key, answer)) return { problem: `the judge session of item ${id} does not belong to this calibration run or used another judge key` };
+    const problem = receiptProblem(rows, { id, nonce }, answer, input.key, input.rubric, retry);
     if (problem !== null) return { problem };
     const { text } = finalAssistantText(input.workspace, rows);
-    verdicts.push(text === null ? "error" : parseJudgeReply(text, item.nonce) ?? "error");
+    return { reply: text === null ? null : parseJudgeReply(text, nonce, judgeShownText(answer)) };
+  };
+  for (const item of input.items) {
+    const answer = input.answers.get(item.id);
+    if (answer === undefined) return { problem: `the judge session of item ${item.id} does not belong to this calibration run or used another judge key` };
+    const first = replyOf(item.id, item.sessionId, item.nonce, answer);
+    if ("problem" in first) return first;
+    let counted = first.reply;
+    if (item.retry !== undefined) {
+      if (first.reply?.problem !== item.retry.reason) return { problem: `item ${item.id} names a retry, but its first reply did not have that problem` };
+      const second = replyOf(item.id, item.retry.sessionId, item.retry.nonce, answer, item.retry.reason);
+      if ("problem" in second) return second;
+      counted = second.reply;
+    } else if (isRetryReason(first.reply?.problem ?? null)) {
+      // A first reply that needed a second request the record does not name: counted as the judge's error.
+      counted = null;
+    }
+    verdicts.push(counted?.verdict ?? "error");
   }
   return { verdicts };
 }

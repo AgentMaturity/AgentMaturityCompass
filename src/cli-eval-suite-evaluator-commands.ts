@@ -30,6 +30,8 @@ export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: num
     const lines = !/^grader-\d+$/.test(c.id) && (c.status !== "pass" || c.advisory)
       ? [chalk.gray(`    #${attempt.attempt} ${text(c.id)} ${c.status}: ${text(c.reason)}${c.advisory ? " (advisory, not counted)" : c.required ? "" : " (optional)"}${c.status === "pass" ? "" : ` - ${text(c.detail)}`}`)] : [];
     // HP-36 review: how every command check that ran was confined, also when it passed.
+    // HL-44: the judge's quote is agent text, shown only as one escaped line.
+    for (const check of c.checks) if (check.type === "llm_judge" && check.evidence) lines.push(chalk.gray(`    #${attempt.attempt} ${text(c.id)} judge evidence at ${check.evidence.offset}: "${oneLineText(check.evidence.quote, 300)}"`));
     for (const check of c.checks) if (check.confined !== undefined && check.status === "pass") {
       lines.push(chalk.gray(`    #${attempt.attempt} ${text(c.id)} command ran ${check.confined ? `confined (${text(check.backend ?? "?")})` : "UNCONFINED (--unsafe-unconfined-graders)"}`));
     }
@@ -56,6 +58,8 @@ export function describeEvaluation(results: EvalResults, loaded: LoadedSuite): s
   const lines = [`  time: model ${sumKnown(timings, "modelMs")}, tools ${sumKnown(timings, "toolMs")}, approval wait ${sumKnown(timings, "approvalWaitMs")} (not scored)`,
     chalk.gray(`  graded by evaluator session ${text(results.evaluator.sessionId)} (${results.evaluator.version}, ${results.evaluator.digest.slice(0, 16)}), ${results.evaluator.harnessDigests.length} harness digest(s)`)];
   const uncalibrated = judges.filter((check) => check.reason === "judge-uncalibrated").length;
+  const evidenceErrors = judges.filter((check) => check.reason.startsWith("judge-evidence-")).length;
+  if (evidenceErrors > 0) lines.push(chalk.yellow(`  ${evidenceErrors} judge check(s) are errors: the judge's evidence was missing, NONE for a pass, or not in the answer it was shown.`));
   if (uncalibrated > 0) lines.push(chalk.yellow(`  ${uncalibrated} judge check(s) not run: no valid calibration. Run "amc eval suite calibrate ${text(loaded.path)}" first.`));
   if (results.provider.providerId === "stub" && judges.some((check) => check.status === "pass" || check.status === "fail")) {
     lines.push(chalk.gray("  stub judge: a fixed rule (the rubric's quoted phrase in the answer); it shows the judge path, not judgement."));

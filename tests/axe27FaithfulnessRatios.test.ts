@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, test, vi } from 'vitest';
 import { computeOverlap, scoreFaithfulness, scoreFaithfulnessLLM } from '../src/score/faithfulness.js';
 
 describe('AXE-27 faithfulness denominators', () => {
@@ -31,6 +34,25 @@ describe('AXE-27 faithfulness denominators', () => {
     expect(computeOverlap('alpha beta', 'alpha beta')).toBe(1);
     expect(computeOverlap('alpha beta', 'gamma delta')).toBe(0);
     expect(scoreFaithfulness({ context: 'gamma delta source', output: 'Alpha beta statement.' })).toMatchObject({ score: 0, outcome: 'measured', sampleSize: 1, unsupportedClaims: 1 });
+  });
+
+  test('a claim judged supported counts only when its span is in the context (HL-44)', async () => {
+    const replies = [
+      JSON.stringify(['Alpha is beta.', 'Gamma is delta.', 'Epsilon is zeta.', 'Eta is theta.']),
+      JSON.stringify({ supported: true, confidence: 0.9, reasoning: 'r', evidenceSpan: 'alpha   is beta' }),
+      JSON.stringify({ supported: true, confidence: 0.9, reasoning: 'r', evidenceSpan: 'not in the context' }),
+      JSON.stringify({ supported: true, confidence: 0.9, reasoning: 'r', evidenceSpan: null }),
+      JSON.stringify({ supported: false, confidence: 0.9, reasoning: 'r', evidenceSpan: null }),
+    ];
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: replies.shift() } }] }), { status: 200 }));
+    try {
+      const result = await scoreFaithfulnessLLM({ context: 'Source: alpha is beta.', output: 'x' },
+        { mode: 'llm', apiEndpoint: 'http://127.0.0.1:9/v1/chat/completions', apiKey: 'k', model: 'judge', workspace: mkdtempSync(join(tmpdir(), 'amc-faith-')) });
+      expect(result.claims.map(c => c.outcome)).toEqual(['measured', 'not_evaluated', 'not_evaluated', 'measured']);
+      expect(result).toMatchObject({ supportedClaims: 1, unsupportedClaims: 1, notEvaluatedClaims: 2, sampleSize: 2 });
+    } finally {
+      sent.mockRestore();
+    }
   });
 
   test('LLM fallback preserves missing evidence outcomes', async () => {

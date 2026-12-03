@@ -38,6 +38,8 @@ export interface CheckResult {
   readonly exitCode?: number | null;
   /** Judge checks only: the calibration record the verdict relied on. */
   readonly calibrationSha256?: string | null;
+  /** Judge checks only (HL-44): the judge's quote (agent text, secrets redacted) and its offset in the text the judge was shown. */
+  readonly evidence?: { readonly quote: string; readonly offset: number } | null;
 }
 
 /** What a check may read: the attempt's sealed rows, its final text, and its directory after the session sealed. */
