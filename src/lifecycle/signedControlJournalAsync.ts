@@ -30,7 +30,7 @@ export async function retryOnControlJournalConflict<T>(attempt: () => Promise<T>
   }
 }
 
-type OwnedKind = "guardrail-control" | "runtime-firewall-policy" | "project-trace-grants";
+type OwnedKind = "guardrail-control" | "runtime-firewall-policy" | "project-trace-grants" | "remote-case-admissions";
 type Phase = "pending" | "entry" | "genesis-pin-or-checkpoint" | "checkpoint" | "pending-cleanup";
 
 class ControlJournalPublicationError extends Error {

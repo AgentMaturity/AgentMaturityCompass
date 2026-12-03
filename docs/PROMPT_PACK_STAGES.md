@@ -35,3 +35,5 @@ amc prompt pack stage apply --agent default --stage canary --expect <current-eve
 ```
 
 Applications using AMC's playground can register a staged variant with `Playground.addStagedPrompt`. At comparison start the playground resolves every staged variant before invoking the first executor. It attaches the selected event and pack digest to the result and retains the selected text even if another operator moves the stage while a request is running. A missing template variable or unsupported setting fails before dispatch. Existing model executors retain responsibility for credentials, streaming and billing. Stage operations do not train a model or change its provider configuration.
+
+Stage pins and updates verify the signed event chain against its published count and digest in the external AMC home. Back up this host checkpoint with the workspace. Restoring an older workspace onto the same host refuses the truncated alias. Restore the accepted signed events before resuming operation. After a process interruption, a matching fully signed pending event can finish the committed move.

@@ -4,7 +4,7 @@ Use a local workspace with scoped trace intake, a dataset, a tracked operator se
 
 ## Select and review a case
 
-1. Open the scoped trace query and select the received event. Copy its agent, project, lease and event IDs. Write a small, redacted test question to a private UTF-8 file. The source link preserves the event hash, policy, trace/span identity and traffic class. The test question is authored separately from the source payload. [Trace projections](TRACE_PROJECTIONS.md)
+1. Open the scoped trace query and select the received event. Open **Draft a regression case** in Studio. Its read-only command field contains the selected agent, project, lease ID and event ID. Use Tab to focus the field, then select and copy its text. **Return to selected evidence** restores focus to the source heading. An operator needs a current project and agent grant to draft, manage, freeze or publish a reviewed example. An owner has workspace-wide authority. A named reviewer can work on their assigned case. Write a small, redacted test question to a private UTF-8 file. The source link preserves the event hash, policy, trace/span identity and traffic class. The test question is authored separately from the source payload. [Trace projections](TRACE_PROJECTIONS.md)
 2. Create or select a dataset and read its current revision. Assign two active reviewers by user ID. Running the same request against the same dataset revision returns the existing draft. [Dataset revisions](DATASET_REVISIONS.md)
 
 ```sh
@@ -53,4 +53,13 @@ A tracked owner runs `amc dataset remote register profile.json --session-token-f
 
 Prepare a request file containing the returned profile digest, dataset name, immutable revision, example ID and a run key. Run `amc dataset remote preview request.json`, review the destination and input digest, then run `amc dataset remote run request.json --confirm DIGEST`. Both commands require the tracked owner session. One confirmed request contains the reviewed question. AMC scores the reference locally and records digests for the result and provider run ID. Changing the run key creates a separate authorization.
 
-A recorded in-flight intent, late reply, server error or malformed response requires operator reconciliation at the endpoint using the idempotency key. The same confirmed request never sends a second time. At present the limit is one request per confirmation. A provider-specific financial ceiling requires a spending limit enforced at the destination. Local qualification covers a synthetic endpoint and performs no external training.
+A recorded in-flight intent, late reply, server error or malformed response requires operator reconciliation at the endpoint using the idempotency key. The same confirmed request never sends a second time. Each confirmed run can send once. The profile also limits total requests across owners and run keys using `requestBudget` (default 1). A host-checkpointed reservation consumes the allowance before dispatch, including for an indeterminate outcome. A provider-specific financial ceiling requires a spending limit enforced at the destination. Local qualification covers a synthetic endpoint and performs no external training.
+
+
+## Repeat the Studio handoff check
+
+From this source checkout, run `node --import tsx/esm tests/qualification/traceCaseHandoff.browser.ts` with the project dependencies and Playwright Chromium installed. The local fixture traverses a real Studio page using keyboard events, runs the selected command with test credentials, checks the blind review inbox, repeats the draft, and reloads the original link after revocation. This check uses synthetic identities.
+
+## Apply a typed review rubric
+
+A draft uses the independent text-reference rubric by default. Pass `--rubric-file` to pin a version 1 span rubric. A numeric rubric defines an instruction, inclusive minimum and maximum, and direction. A categorical rubric declares a distinct list of allowed categories with nominal direction. Reviewers choose `--decision numeric` or `--decision category` and supply their own value in `--reference-file`. The original rubric and its digest appear in each assigned review. Changing the rubric creates a distinct draft. The frozen regression row compares the agreed answer's exact text representation. Numeric tolerances require a separately defined evaluator.

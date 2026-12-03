@@ -1,16 +1,36 @@
+import {
+  typedRubric,
+  type TypedTraceRubric,
+  traceLabels as label,
+  validateTraceLabel,
+} from "./traceCaseRubrics.js";
 import { z } from "zod";
-import { activeUserRecord } from "../auth/authApi.js";
-import { sessionPrincipal } from "../governor/boundRecords.js";
+import {
+  activeUserRecord,
+  verifyTrackedSessionToken,
+} from "../auth/authApi.js";
+import { readPrivateTokenFile } from "../setup/nativeApprovalIdentity.js";
+import type { sessionPrincipal } from "../governor/boundRecords.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
 import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
-import { ensureContainedDir, listContainedDir, readContained, writeContained } from "../utils/containedFs.js";
+import {
+  ensureContainedDir,
+  listContainedDir,
+  readContained,
+  writeContained,
+} from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
-import { appendReviewedDatasetCase, readDatasetRevision, type DatasetCase } from "../eval/datasetRevisions.js";
+import {
+  appendReviewedDatasetCase,
+  readDatasetRevision,
+  type DatasetCase,
+} from "../eval/datasetRevisions.js";
+import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
 import { resolveProjectedSpan } from "../watch/traceProjection.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -20,7 +40,12 @@ const text = z
   .max(8192)
   .refine((value) => value.trim().length > 0, "text is blank");
 const key = z.string().min(1).max(256);
-const sourceKey = z.strictObject({ agentId: key, projectId: key, leaseId: key, eventId: key });
+const sourceKey = z.strictObject({
+  agentId: key,
+  projectId: key,
+  leaseId: key,
+  eventId: key,
+});
 const sourceRecord = sourceKey.extend({
   workspaceId: key,
   traceId: key,
@@ -34,11 +59,6 @@ const sourceRecord = sourceKey.extend({
   trafficClass: key,
   sessionId: key,
 });
-const label = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("reference"), value: text }),
-  z.strictObject({ kind: z.literal("reject") }),
-  z.strictObject({ kind: z.literal("abstain") }),
-]);
 export type TraceCaseLabel = z.infer<typeof label>;
 const rubric = {
   version: 1,
@@ -50,7 +70,8 @@ const rubric = {
 export const traceCaseRubricSha256 = sha256Hex(canonicalize(rubric));
 const day = 86_400_000;
 const queue = ".amc/reviews/trace-cases";
-const assignments = (reviewer: string) => ".amc/reviews/trace-assignments/" + sha256Hex(reviewer);
+const assignments = (reviewer: string) =>
+  ".amc/reviews/trace-assignments/" + sha256Hex(reviewer);
 const slot = z.strictObject({
   reviewer: key,
   expiresAt: z.number().int(),
@@ -72,6 +93,7 @@ const recordSchema = z.strictObject({
   head: digest,
   prompt: text,
   rubric: digest,
+  rubricDefinition: typedRubric.optional(),
   slots: z.tuple([slot, slot]),
   resolution: label.nullable(),
 });
@@ -79,28 +101,65 @@ type RecordState = z.infer<typeof recordSchema>;
 type SourceKey = z.infer<typeof sourceKey>;
 type Actor = ReturnType<typeof sessionPrincipal>;
 const idHash = (value: unknown) => sha256Hex(canonicalize(value));
-const recordId = (source: RecordState["source"], dataset: string, head: string) =>
-  idHash({ source, dataset, head, rubric: traceCaseRubricSha256 });
+const recordId = (
+  source: RecordState["source"],
+  dataset: string,
+  head: string,
+  rubricDigest: string
+) => idHash({ source, dataset, head, rubric: rubricDigest });
 const folder = (id: string) => queue + "/" + digest.parse(id);
-const versionFile = (version: number) => String(version).padStart(5, "0") + ".json";
+const versionFile = (version: number) =>
+  String(version).padStart(5, "0") + ".json";
 
 function operator(actor: Actor): boolean {
   return actor.roles.includes("OWNER") || actor.roles.includes("OPERATOR");
 }
+function requireSourceScope(
+  workspace: string,
+  actor: Actor,
+  source: SourceKey
+) {
+  if (actor.roles.includes("OWNER")) return;
+  if (
+    !hasProjectTraceGrant(workspace, {
+      subjectUserId: actor.userId,
+      projectId: source.projectId,
+      agentId: source.agentId,
+    })
+  )
+    throw new Error("A current project and agent trace grant is required.");
+}
 function human(workspace: string, token: string): Actor {
-  const actor = sessionPrincipal(workspace, token);
-  if (actor.roles.includes("AGENT")) throw new Error("A human tracked session is required.");
-  return actor;
+  const session = verifyTrackedSessionToken({
+    workspace,
+    token: readPrivateTokenFile(token, "Review session"),
+  });
+  const actor = session.payload;
+  if (
+    !session.ok ||
+    session.authSource !== "LOCAL_USER" ||
+    !actor ||
+    actor.userId === "local-demo" ||
+    actor.roles.includes("AGENT")
+  )
+    throw new Error("A tracked local human session is required.");
+  return { userId: actor.userId, username: actor.username, roles: actor.roles };
 }
 function eligible(workspace: string, assignee: string, excluded: string[]) {
   const member = activeUserRecord(workspace, assignee);
   if (!member || member.roles.includes("AGENT") || excluded.includes(assignee))
     throw new Error("Select a distinct active human reviewer.");
 }
-function sourceFor(workspace: string, keyFields: SourceKey): RecordState["source"] {
+function sourceFor(
+  workspace: string,
+  keyFields: SourceKey
+): RecordState["source"] {
   const args = sourceKey.parse(keyFields);
   const span = resolveProjectedSpan(workspace, args);
-  if (!span) throw new Error("Verified trace projection unavailable in the selected scope.");
+  if (!span)
+    throw new Error(
+      "Verified trace projection unavailable in the selected scope."
+    );
   return sourceRecord.parse({
     ...args,
     workspaceId: span.workspaceId,
@@ -118,8 +177,13 @@ function sourceFor(workspace: string, keyFields: SourceKey): RecordState["source
 }
 function checkSource(workspace: string, source: RecordState["source"]) {
   const { agentId, projectId, leaseId, eventId } = source;
-  if (idHash(sourceFor(workspace, { agentId, projectId, leaseId, eventId })) !== idHash(source))
-    throw new Error("Trace evidence or field policy changed. A fresh review is required.");
+  if (
+    idHash(sourceFor(workspace, { agentId, projectId, leaseId, eventId })) !==
+    idHash(source)
+  )
+    throw new Error(
+      "Trace evidence or field policy changed. A fresh review is required."
+    );
 }
 function history(workspace: string, id: string): RecordState[] {
   const dir = folder(id);
@@ -130,8 +194,11 @@ function history(workspace: string, id: string): RecordState[] {
   const records: RecordState[] = [];
   let previous: string | null = null;
   for (const [i, name] of names.entries()) {
-    if (name !== versionFile(i)) throw new Error("Review history is incomplete.");
-    const envelope = parseCanonicalJson(readContained(workspace, dir + "/" + name, 160 * 1024)) as {
+    if (name !== versionFile(i))
+      throw new Error("Review history is incomplete.");
+    const envelope = parseCanonicalJson(
+      readContained(workspace, dir + "/" + name, 160 * 1024)
+    ) as {
       record: unknown;
       signature: ArtifactSignature;
     };
@@ -139,8 +206,9 @@ function history(workspace: string, id: string): RecordState[] {
     const bytes = Buffer.from(canonicalize(record));
     if (
       record.id !== id ||
-      recordId(record.source, record.dataset, record.head) !== id ||
-      record.rubric !== traceCaseRubricSha256 ||
+      recordId(record.source, record.dataset, record.head, record.rubric) !==
+        id ||
+      record.rubric !== idHash(record.rubricDefinition ?? rubric) ||
       record.sequence !== i ||
       record.previous !== previous ||
       !verifyArtifactBytesSignature({
@@ -157,18 +225,32 @@ function history(workspace: string, id: string): RecordState[] {
   }
   return records;
 }
-async function save(workspace: string, raw: RecordState, checkCurrent: () => void) {
+async function save(
+  workspace: string,
+  raw: RecordState,
+  checkCurrent: () => void
+) {
   const record = recordSchema.parse(raw);
   if (record.sequence >= 512) throw new Error("Review history limit reached.");
   const bytes = Buffer.from(canonicalize(record));
-  const spec = { workspace, bytes, artifactKind: "lifecycle-artifact" as const };
+  const spec = {
+    workspace,
+    bytes,
+    artifactKind: "lifecycle-artifact" as const,
+  };
   const signature = await signArtifactBytesAsync(spec);
-  if (!verifyArtifactBytesSignature({ ...spec, signature })) throw new Error("Review signature failed verification.");
+  if (!verifyArtifactBytesSignature({ ...spec, signature }))
+    throw new Error("Review signature failed verification.");
   checkCurrent();
   // Prepopulate discovery before committing the signed revision. A crash can only leave a hint that fails its read check.
   if (record.action === "draft" || record.action === "reassign") {
     for (const assigned of record.slots)
-      writeContained(workspace, assignments(assigned.reviewer) + "/" + record.id, "", 0o600);
+      writeContained(
+        workspace,
+        assignments(assigned.reviewer) + "/" + record.id,
+        "",
+        0o600
+      );
   }
   writeContained(
     workspace,
@@ -178,7 +260,11 @@ async function save(workspace: string, raw: RecordState, checkCurrent: () => voi
   );
 }
 function locked<T>(workspace: string, id: string, operation: () => Promise<T>) {
-  return withControlFileLockAsync({ root: ensureContainedDir(workspace, queue), name: digest.parse(id), operation });
+  return withControlFileLockAsync({
+    root: ensureContainedDir(workspace, queue),
+    name: digest.parse(id),
+    operation,
+  });
 }
 
 export async function createTraceCase(
@@ -190,20 +276,30 @@ export async function createTraceCase(
     expectedHead: string;
     prompt: string;
     reviewers: [string, string];
+    rubricDefinition?: TypedTraceRubric;
   }
 ) {
   const actor = human(workspace, token);
   if (!operator(actor)) throw new Error("An operator session is required.");
+  requireSourceScope(workspace, actor, input.source);
   const source = sourceFor(workspace, input.source),
     head = digest.parse(input.expectedHead);
   const dataset = key.parse(input.dataset),
     prompt = text.parse(input.prompt);
-  const id = recordId(source, dataset, head);
+  const definition =
+    input.rubricDefinition === undefined
+      ? undefined
+      : typedRubric.parse(input.rubricDefinition);
+  const rubricSha256 = idHash(definition ?? rubric);
+  const id = recordId(source, dataset, head, rubricSha256);
   const check = () => {
     const currentActor = human(workspace, token);
-    if (currentActor.userId !== actor.userId || !operator(currentActor)) throw new Error("Operator authority changed.");
+    if (currentActor.userId !== actor.userId || !operator(currentActor))
+      throw new Error("Operator authority changed.");
+    requireSourceScope(workspace, currentActor, source);
     checkSource(workspace, source);
-    if (readDatasetRevision(workspace, dataset).revision !== head) throw new Error("Dataset revision changed.");
+    if (readDatasetRevision(workspace, dataset).revision !== head)
+      throw new Error("Dataset revision changed.");
     eligible(workspace, input.reviewers[0], [actor.userId, input.reviewers[1]]);
     eligible(workspace, input.reviewers[1], [actor.userId]);
   };
@@ -211,12 +307,22 @@ export async function createTraceCase(
     check();
     const first = history(workspace, id)[0];
     if (first) {
-      if (prompt !== first.prompt || idHash(input.reviewers) !== idHash(first.slots.map((s) => s.reviewer)))
-        throw new Error("A draft for this span and target already exists with different inputs.");
+      if (
+        prompt !== first.prompt ||
+        idHash(input.reviewers) !== idHash(first.slots.map((s) => s.reviewer))
+      )
+        throw new Error(
+          "A draft for this span and target already exists with different inputs."
+        );
       return { id, created: false, rubricSha256: first.rubric };
     }
     const now = Date.now();
-    const assigned = (reviewer: string) => ({ reviewer, expiresAt: now + 7 * day, recused: false, label: null });
+    const assigned = (reviewer: string) => ({
+      reviewer,
+      expiresAt: now + 7 * day,
+      recused: false,
+      label: null,
+    });
     await save(
       workspace,
       {
@@ -233,13 +339,14 @@ export async function createTraceCase(
         dataset,
         head,
         prompt,
-        rubric: traceCaseRubricSha256,
+        rubric: rubricSha256,
+        ...(definition ? { rubricDefinition: definition } : {}),
         slots: [assigned(input.reviewers[0]), assigned(input.reviewers[1])],
         resolution: null,
       },
       check
     );
-    return { id, created: true, rubricSha256: traceCaseRubricSha256 };
+    return { id, created: true, rubricSha256 };
   });
 }
 
@@ -248,8 +355,10 @@ function decision(record: RecordState): {
   reference?: string;
 } {
   const [a, b] = record.slots.map((s) => s.label);
-  const resolved = record.resolution ?? (a && b && idHash(a) === idHash(b) ? a : null);
-  if (resolved?.kind === "reference") return { status: "accepted", reference: resolved.value };
+  const resolved =
+    record.resolution ?? (a && b && idHash(a) === idHash(b) ? a : null);
+  if (resolved && "value" in resolved)
+    return { status: "accepted", reference: String(resolved.value) };
   if (resolved?.kind === "reject") return { status: "rejected" };
   return { status: a && b ? "disputed" : "pending" };
 }
@@ -264,27 +373,43 @@ export function showTraceCase(workspace: string, token: string, id: string) {
   const actor = human(workspace, token);
   const { record, rows } = latest(workspace, id);
   const assigned = record.slots.find((s) => s.reviewer === actor.userId);
-  if (assigned && (assigned.recused || (!assigned.label && assigned.expiresAt <= Date.now())))
+  if (assigned && (assigned.recused || assigned.expiresAt <= Date.now()))
     throw new Error("Review assignment inactive.");
-  if (!assigned && !operator(actor) && !actor.roles.includes("AUDITOR")) throw new Error("Review unavailable.");
+  if (!assigned) {
+    if (!operator(actor) && !actor.roles.includes("AUDITOR"))
+      throw new Error("Review unavailable.");
+    requireSourceScope(workspace, actor, record.source);
+  }
   checkSource(workspace, record.source);
   const view = {
     id,
     sequence: record.sequence,
-    rubric,
+    rubric: record.rubricDefinition ?? rubric,
     rubricSha256: record.rubric,
     prompt: record.prompt,
     source: record.source,
     sourceTrust: "self-reported" as const,
   };
-  if (assigned) return { ...view, assignment: assigned, status: assigned.label ? "submitted" : "awaiting your review" };
+  if (assigned)
+    return {
+      ...view,
+      assignment: assigned,
+      status: assigned.label ? "submitted" : "awaiting your review",
+    };
   const opened = record.slots.every((s) => s.label !== null);
   return {
     ...view,
     dataset: record.dataset,
     head: record.head,
     slots: record.slots.map((s) =>
-      opened ? s : { reviewer: s.reviewer, expiresAt: s.expiresAt, recused: s.recused, submitted: s.label !== null }
+      opened
+        ? s
+        : {
+            reviewer: s.reviewer,
+            expiresAt: s.expiresAt,
+            recused: s.recused,
+            submitted: s.label !== null,
+          }
     ),
     ...decision(record),
     history: rows.map((r) => ({
@@ -317,14 +442,18 @@ export async function changeTraceCase(
     const updated = structuredClone(record),
       slot = updated.slots.find((s) => s.reviewer === principal.userId);
     const now = Date.now();
-    if (record.rubric !== rubricSha256 || record.sequence !== expectedSequence)
-      throw new Error("Review revision or rubric changed.");
-    if (record.resolution) throw new Error("The case is already adjudicated.");
     const assertActor = () => {
       const actor = human(workspace, token);
-      if (actor.userId !== principal.userId) throw new Error("Review principal changed.");
-      if (action.action === "reassign" && !operator(actor)) throw new Error("Reassignment requires an operator.");
-      if (action.action === "adjudicate" && !actor.roles.some((r) => r === "OWNER" || r === "AUDITOR"))
+      if (actor.userId !== principal.userId)
+        throw new Error("Review principal changed.");
+      if (action.action === "reassign" || action.action === "adjudicate")
+        requireSourceScope(workspace, actor, record.source);
+      if (action.action === "reassign" && !operator(actor))
+        throw new Error("Reassignment requires an operator.");
+      if (
+        action.action === "adjudicate" &&
+        !actor.roles.some((r) => r === "OWNER" || r === "AUDITOR")
+      )
         throw new Error("An independent adjudicator is required.");
       if (action.action === "label" || action.action === "recuse") {
         const own = record.slots.find((s) => s.reviewer === actor.userId);
@@ -340,21 +469,38 @@ export async function changeTraceCase(
       checkSource(workspace, record.source);
     };
     assertActor();
-    if (action.action === "label") slot!.label = label.parse(action.label);
+    if (record.rubric !== rubricSha256 || record.sequence !== expectedSequence)
+      throw new Error("Review revision or rubric changed.");
+    if (record.resolution) throw new Error("The case is already adjudicated.");
+    if (action.action === "label")
+      slot!.label = validateTraceLabel(action.label, record.rubricDefinition);
     else if (action.action === "recuse") slot!.recused = true;
     else if (action.action === "reassign") {
       const replaced = updated.slots.find((s) => s.reviewer === action.from);
-      if (!replaced || replaced.label) throw new Error("Only an outstanding assignment can be transferred.");
-      Object.assign(replaced, { reviewer: action.to, recused: false, expiresAt: now + 7 * day });
+      if (!replaced || replaced.label)
+        throw new Error("Only an outstanding assignment can be transferred.");
+      Object.assign(replaced, {
+        reviewer: action.to,
+        recused: false,
+        expiresAt: now + 7 * day,
+      });
     } else {
       if (
         principal.userId === record.requester ||
-        rows.some((r) => r.slots.some((s) => s.reviewer === principal.userId)) ||
+        rows.some((r) =>
+          r.slots.some((s) => s.reviewer === principal.userId)
+        ) ||
         decision(record).status !== "disputed"
       )
-        throw new Error("Only an independent person may adjudicate a completed disagreement.");
-      updated.resolution = label.parse(action.label);
-      if (updated.resolution.kind === "abstain") throw new Error("Resolve with a reference or rejection.");
+        throw new Error(
+          "Only an independent person may adjudicate a completed disagreement."
+        );
+      updated.resolution = validateTraceLabel(
+        action.label,
+        record.rubricDefinition
+      );
+      if (updated.resolution.kind === "abstain")
+        throw new Error("Resolve with a reference or rejection.");
     }
     Object.assign(updated, {
       sequence: record.sequence + 1,
@@ -395,33 +541,48 @@ export function verifyPublishedTraceExample(
   dataset: string,
   example: DatasetCase
 ): void {
-  if (!operator(human(workspace, token))) throw new Error("Casebook curation requires an operator.");
-  if (!/^trace-[a-f0-9]{64}$/.test(example.id)) throw new Error("A published trace case identity is required.");
+  const actor = human(workspace, token);
+  if (!operator(actor))
+    throw new Error("Casebook curation requires an operator.");
+  if (!/^trace-[a-f0-9]{64}$/.test(example.id))
+    throw new Error("A published trace case identity is required.");
   const { record } = latest(workspace, example.id.slice(6)),
     result = decision(record);
+  requireSourceScope(workspace, actor, record.source);
   if (
     record.dataset !== dataset ||
     result.status !== "accepted" ||
     result.reference === undefined ||
-    canonicalize(reviewedExample(record, result.reference)) !== canonicalize(example)
+    canonicalize(reviewedExample(record, result.reference)) !==
+      canonicalize(example)
   )
     throw new Error("Example differs from its signed review.");
   checkSource(workspace, record.source);
 }
 
-export async function publishTraceCase(workspace: string, token: string, id: string) {
+export async function publishTraceCase(
+  workspace: string,
+  token: string,
+  id: string
+) {
   const authorized = () => {
-    if (!operator(human(workspace, token))) throw new Error("Publishing requires an operator.");
+    const actor = human(workspace, token);
+    if (!operator(actor)) throw new Error("Publishing requires an operator.");
+    return actor;
   };
-  authorized();
+  const publisher = authorized();
   return locked(workspace, id, async () => {
     const { record } = latest(workspace, id),
       result = decision(record);
+    requireSourceScope(workspace, authorized(), record.source);
     if (result.status !== "accepted" || result.reference === undefined)
       throw new Error("An independently reviewed reference is required.");
     const reviewDigest = idHash(record);
     const check = () => {
-      authorized();
+      const current = authorized();
+      if (current.userId !== publisher.userId)
+        throw new Error("Publishing authority changed.");
+      requireSourceScope(workspace, current, record.source);
       checkSource(workspace, record.source);
     };
     check();
@@ -432,16 +593,28 @@ export async function publishTraceCase(workspace: string, token: string, id: str
       reviewedExample(record, result.reference),
       check
     );
-    return { id, exampleId: "trace-" + id, dataset: record.dataset, revision: revision.revision, reviewDigest };
+    return {
+      id,
+      exampleId: "trace-" + id,
+      dataset: record.dataset,
+      revision: revision.revision,
+      reviewDigest,
+    };
   });
 }
 
 /** Reveal only this tracked user's current assignments. A reviewer never receives another reviewer's labels. */
-export function traceCaseInbox(workspace: string, token: string, after?: string, limit = 50) {
+export function traceCaseInbox(
+  workspace: string,
+  token: string,
+  after?: string,
+  limit = 50
+) {
   const actor = human(workspace, token),
     now = Date.now();
   if (after !== undefined) digest.parse(after);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Choose a page size from 1 to 100.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("Choose a page size from 1 to 100.");
   const ids = listContainedDir(workspace, assignments(actor.userId))
     .filter((id) => digest.safeParse(id).success && (!after || id > after))
     .sort();
@@ -451,9 +624,17 @@ export function traceCaseInbox(workspace: string, token: string, after?: string,
     try {
       const record = history(workspace, id).at(-1);
       const own = record?.slots.find((s) => s.reviewer === actor.userId);
-      if (!record || !own || own.recused || own.label || own.expiresAt <= now) return [];
+      if (!record || !own || own.recused || own.label || own.expiresAt <= now)
+        return [];
       checkSource(workspace, record.source);
-      return [{ id, sequence: record.sequence, expiresAt: own.expiresAt, rubricSha256: record.rubric }];
+      return [
+        {
+          id,
+          sequence: record.sequence,
+          expiresAt: own.expiresAt,
+          rubricSha256: record.rubric,
+        },
+      ];
     } catch {
       unavailable++;
       return [];

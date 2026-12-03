@@ -14,3 +14,5 @@ a{color:var(--accent);text-underline-offset:.18em}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 nav{display:flex;gap:1.5rem;padding:1rem 0}
 dt{font-weight:700}dd{margin:0 0 .7rem;overflow-wrap:anywhere}
+
+details{margin:1.25rem 0}summary{cursor:pointer;font-weight:650}textarea{box-sizing:border-box;max-width:100%;font:0.9rem/1.45 ui-monospace,monospace}summary:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:3px}

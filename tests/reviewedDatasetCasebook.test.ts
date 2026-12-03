@@ -1,4 +1,5 @@
 import { registerRemoteCaseEndpoint, previewRemoteCase, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
+import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +39,9 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   const agent = "default", project = "support", name = "support";
   const author = loginAs(workspace, "curator", ["OPERATOR"]);
+  const scopeOwner = loginAs(workspace, "trace-scope-owner", ["OWNER"]);
+  await changeProjectTraceGrant(workspace, {action:"issue", projectId:project, agentId:agent, subjectUserId:author.userId,
+    expiresMs: Date.now()+300000}, () => scopeOwner.userId);
   const left = loginAs(workspace, "annotator-a", ["APPROVER"]);
   const right = loginAs(workspace, "annotator-b", ["APPROVER"]);
   let revision = editDataset(workspace, name, "new", "create", () => {}).revision;
@@ -132,12 +136,13 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   });
   await new Promise<void>(done => remote.listen(0,"127.0.0.1",done));
   try {
+    vi.stubEnv("AMC_REMOTE_RUN_FIXTURE","local-only");
     for (const [path, expected] of [["ok","completed"],["denied","provider-refused"],["malformed","unresolved"],["late","unresolved"]] as const) {
       const {revision:profile} = await registerRemoteCaseEndpoint(workspace,owner.tokenFile,{
         schema:"amc.remote-case-endpoint/v1", project, agent,
         endpoint:"http://127.0.0.1:"+(remote.address() as {port:number}).port+"/"+path,
         inputField:"question", outputField:"answer",runIdField:"runId", timeoutMs:path === "late" ? 50 : 5000,
-        dataUseBasis:"Approved synthetic test case"
+        dataUseBasis:"Approved synthetic test case",credentialEnv:"AMC_REMOTE_RUN_FIXTURE"
       });
       const selection = {profile,dataset:name,revision,exampleId:report.cases[0]!.caseId,runKey:"test"};
       const {digest:confirm} = previewRemoteCase(workspace,owner.tokenFile,selection);
@@ -150,6 +155,13 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       expect(outbound.slice(count)).toHaveLength(1);
       expect(Object.keys(JSON.parse(outbound[count]!))).toEqual(["question"]);
       expect(outbound[count]).not.toContain(reference);
+      vi.stubEnv("AMC_REMOTE_RUN_FIXTURE","");
+      expect(await runRemoteCase(workspace,owner.tokenFile,selection,confirm)).toEqual(first);
+      vi.stubEnv("AMC_REMOTE_RUN_FIXTURE","local-only");
+      const separate = {...selection,runKey:"second"};
+      const budgetPreview = previewRemoteCase(workspace,owner.tokenFile,separate);
+      await expect(runRemoteCase(workspace,owner.tokenFile,separate,budgetPreview.digest)).rejects.toThrow(/budget is exhausted/);
+      expect(outbound).toHaveLength(count+1);
     }
   } finally { remote.closeAllConnections(); await new Promise<void>(done => remote.close(() => done())); }
   writeFileSync(policyPath, JSON.stringify({...policy, minUpliftValuePoints: 101}));

@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { addUser, createSession, createTrackedSession } from "../../src/auth/authApi.js";
 import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +15,7 @@ import {
   showTraceCase,
   traceCaseInbox,
 } from "../../src/casebooks/traceCaseReview.js";
+import { changeProjectTraceGrant } from "../../src/watch/projectTraceGrants.js";
 import { readDatasetRevision, editDataset } from "../../src/eval/datasetRevisions.js";
 
 afterEach(cleanupGovernanceFixtures);
@@ -25,6 +27,12 @@ async function prepare() {
     auditor = loginAs(workspace, "review-auditor", ["AUDITOR"]);
   const projectId = "support",
     scope = { projectId, agentId: AGENT };
+  const owner = loginAs(workspace, "scope-owner", ["OWNER"]);
+  const viewerUser = addUser({workspace, username:"scope-reader", password:"scope-reader-test-password", roles:["VIEWER"]});
+  const viewer = {userId:viewerUser.userId, tokenFile:join(workspace, "..", "scope-reader.token")};
+  writeFileSync(viewer.tokenFile, createSession({workspace, user:viewerUser}).token, {mode:0o600});
+  for (const member of [author, auditor, viewer]) await changeProjectTraceGrant(workspace,
+    { action: "issue", ...scope, subjectUserId: member.userId, expiresMs: Date.now() + 300_000 }, () => owner.userId);
   ensureLeaseRevocationStore(workspace);
   const { token } = issueLeaseForCli({
     workspace,
@@ -75,9 +83,29 @@ async function prepare() {
     source: { ...scope, leaseId: span!.leaseId, eventId: span!.eventId },
     reviewers: [a.userId, b.userId] as [string, string],
   };
-  return { workspace, author, a, b, auditor, args };
+  return { workspace, author, a, b, auditor, viewer, owner, args };
 }
 describe("a received trace becomes a reviewed dataset revision", () => {
+  it("pins numeric and categorical rubrics and carries agreed values into frozen exact-answer rows",async () => {
+    const {workspace,author,a,b,args}=await prepare();
+    const definitions = [
+      {version:1,subject:"span",type:"numeric",instruction:"How many days?",minimum:0,maximum:30,direction:"target-value"},
+      {version:1,subject:"span",type:"categorical",instruction:"Select the disposition.",categories:["safe","review"],direction:"nominal"}
+    ] as const;
+    let head = args.expectedHead;
+    for (const [i,spec] of definitions.entries()) {
+      const { typedRubric }=await import("../../src/casebooks/traceCaseRubrics.js");
+      const {id,rubricSha256}=await createTraceCase(workspace,author.tokenFile,{...args,expectedHead:head,rubricDefinition:typedRubric.parse(spec)});
+      expect(showTraceCase(workspace,a.tokenFile,id).rubric).toEqual(spec);
+      const wrong = i===0 ? {kind:"numeric",value:31} as const : {kind:"category",value:"unknown"} as const;
+      await expect(changeTraceCase(workspace,a.tokenFile,id,0,rubricSha256,{action:"label",label:wrong})).rejects.toThrow(/pinned rubric/);
+      const label = i===0 ? {kind:"numeric",value:14} as const : {kind:"category",value:"safe"} as const;
+      for(const [seq,reviewer] of [a,b].entries()) await changeTraceCase(workspace,reviewer.tokenFile,id,seq,rubricSha256,{action:"label",label});
+      head=(await publishTraceCase(workspace,author.tokenFile,id)).revision;
+      const example=readDatasetRevision(workspace,args.dataset,head).dataset.cases.at(-1);
+      expect(example).toMatchObject({expected:String(label.value),evidence:{rubric:rubricSha256}});
+    }
+  });
   it("joins signed source, independent blind answers, adjudication and one immutable published example", async () => {
     const { workspace, author, a, b, auditor, args } = await prepare();
     await expect(
@@ -132,6 +160,26 @@ describe("a received trace becomes a reviewed dataset revision", () => {
     const file = join(workspace, ".amc", "reviews", "trace-cases", id, "00002.json");
     writeFileSync(file, readFileSync(file, "utf8").replace("30 days", "42 days"));
     await expect(publishTraceCase(workspace, author.tokenFile, id)).rejects.toThrow(/verification/);
+  });
+  it("requires current project authority for curation while preserving limited reviewer assignments", async () => {
+    const { workspace, author, a, b, viewer, owner, args } = await prepare();
+    await expect(createTraceCase(workspace, viewer.tokenFile, args)).rejects.toThrow(/operator/);
+    const routed = join(workspace,"..","routed-token");
+    writeFileSync(routed,createTrackedSession({workspace, userId:author.userId, username:author.username, roles:["OPERATOR"],
+      authSource:"WORKSPACE_ROUTER"}).token,{mode:0o600});
+    await expect(createTraceCase(workspace,routed,args)).rejects.toThrow(/tracked local human/);
+    const { id, rubricSha256 } = await createTraceCase(workspace, author.tokenFile, args);
+    await changeProjectTraceGrant(workspace, {action:"revoke",agentId:args.source.agentId,
+      projectId:args.source.projectId, subjectUserId:author.userId}, () => owner.userId);
+    await expect(createTraceCase(workspace, author.tokenFile, args)).rejects.toThrow(/grant/);
+    expect(() => showTraceCase(workspace, author.tokenFile, id)).toThrow(/grant/);
+    await expect(changeTraceCase(workspace, author.tokenFile, id, 0, rubricSha256,
+      {action:"reassign",from:a.userId,to:b.userId,reason:"test"})).rejects.toThrow(/grant/);
+    for (const [i, reviewer] of [a,b].entries()) {
+      expect(showTraceCase(workspace, reviewer.tokenFile, id).status).toBe("awaiting your review");
+      await changeTraceCase(workspace, reviewer.tokenFile, id, i, rubricSha256, {action:"label",label:{kind:"reference",value:"14 days"}});
+    }
+    await expect(publishTraceCase(workspace, author.tokenFile, id)).rejects.toThrow(/grant/);
   });
   it("honors recusal, restricted assignment and a changed target revision", async () => {
     const { workspace, author, a, b, auditor, args } = await prepare();

@@ -86,7 +86,11 @@ describe("tracked per-project trace sharing", () => {
       expect(await reader.exportPage(selected)).toEqual(page);
       const row = page.spans[0]!;
       expect((await reader.open(row)).eventHash).toBe(row.eventHash);
-      expect((await get("/trace-investigation"+params+"&lease="+row.leaseId+"&event="+row.eventId, user)).status).toBe(200);
+      const detail = await get("/trace-investigation"+params+"&lease="+row.leaseId+"&event="+row.eventId, user);
+      expect(detail.status).toBe(200);
+      const detailHtml = await detail.text();
+      expect(detailHtml.includes("Draft command for this span")).toBe(user === "operator");
+      expect(detailHtml).not.toContain("omitted-prompt-content");
       const download = await get(base+"export"+params,user);
       expect(download.headers.get("content-disposition")).toContain("attachment");
       expect(await download.json()).toEqual(page);

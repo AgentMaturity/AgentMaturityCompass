@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { Command } from "commander";
 import {
@@ -128,6 +128,18 @@ describe("reviewed immutable prompt stages", () => {
     const reverted = await applyPromptStage(workspace, operator.tokenFile, rollback);
     expect(reverted.transition.packSha256).toBe(first.sha256);
     expect(promptStageHistory(workspace, operator.tokenFile, AGENT, "canary")).toHaveLength(3);
+    const stageDir = join(workspace, ".amc", "prompt", "stages", AGENT, "canary");
+    const lastEvent = join(stageDir, "00002.json"), pendingEvent = join(stageDir, ".pending-event.json");
+    // The host accepted the signed event, but the process stopped before renaming its local copy.
+    renameSync(lastEvent, pendingEvent);
+    expect(pinPromptStage(workspace, operator.tokenFile, AGENT, "canary").event).toBe(reverted.event);
+    renameSync(pendingEvent, lastEvent);
+    const restored = readFileSync(lastEvent);
+    unlinkSync(lastEvent);
+    expect(() => pinPromptStage(workspace, operator.tokenFile, AGENT, "canary")).toThrow(/truncated/);
+    await expect(applyPromptStage(workspace, operator.tokenFile, rollback)).rejects.toThrow(/truncated/);
+    writeFileSync(lastEvent, restored, {mode: 0o600});
+    expect(pinPromptStage(workspace, operator.tokenFile, AGENT, "canary").event).toBe(reverted.event);
     const declined: StageInput = {
       ...base,
       stage: "rejected",

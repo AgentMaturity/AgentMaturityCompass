@@ -21,12 +21,15 @@ import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import {
   ensureContainedDir,
   listContainedDir,
+  renameContained,
   readContained,
   readContainedOrNull,
   writeContained,
 } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
+import { compareHighWater, highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { inspectPromptPackArtifact } from "./promptPackArtifact.js";
 import { verifyWorkspacePromptPack } from "./promptPackVerifier.js";
@@ -81,19 +84,36 @@ function operator(workspace: string, token: string) {
     throw Error("A tracked workspace operator is required.");
   return actor.userId;
 }
+const eventName = (index: number) => String(index).padStart(5, "0") + ".json";
+const pendingEvent = ".pending-event.json";
+
+function stageMark(workspace: string, agent: string, stage: string) {
+  if (isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(highWaterPath()))) {
+    throw Error("Prompt stages require a protected AMC home outside the workspace.");
+  }
+  return highWaterKey("prompt-stage", workspaceScope(workspace) + ":" + hash([agent, stage]));
+}
+
 function readHistory(workspace: string, agent: string, stage: string): StageEvent[] {
-  const path = folder(agent, stage),
-    files = listContainedDir(workspace, path)
-      .filter((f) => !f.startsWith("."))
-      .sort();
-  if (files.length > 1000) throw Error("Stage history exceeds its bound.");
+  const path = folder(agent, stage);
+  const key = stageMark(workspace, agent, stage), mark = readHighWater(key);
+  const count = mark?.sequence ?? 0;
+  const files = listContainedDir(workspace, path).filter((f) => !f.startsWith(".")).sort();
+  if (count > 1000 || files.length > count) throw Error("Prompt stage history differs from its protected checkpoint.");
+  if (files.length + 1 < count) throw Error("Prompt stage history is truncated behind its protected checkpoint.");
   let previous: string | null = null;
-  return files.map((file, i) => {
-    if (file !== String(i).padStart(5, "0") + ".json") throw Error("Incomplete prompt stage history.");
-    const record = parseCanonicalJson(readContained(workspace, path + "/" + file, 32768)) as {
-      value: StageEvent;
-      signature: ArtifactSignature;
-    };
+  const events: StageEvent[] = [];
+  for (let i = 0; i < count; i++) {
+    const file = eventName(i);
+    if (i < files.length && files[i] !== file) throw Error("Incomplete prompt stage history.");
+    const eventPath = path + "/" + file;
+    let bytes = readContainedOrNull(workspace, eventPath, 32768);
+    // A committed event may still be in staging after interruption between the protected commit and local rename.
+    if (!bytes && i === count - 1) {
+      bytes = readContainedOrNull(workspace, path + "/" + pendingEvent, 32768) ?? readContainedOrNull(workspace, eventPath, 32768);
+    }
+    if (!bytes) throw Error("Prompt stage history is truncated behind its protected checkpoint.");
+    const record = parseCanonicalJson(bytes) as { value: StageEvent; signature: ArtifactSignature };
     const value = record.value,
       transition = value.transition;
     if (
@@ -113,8 +133,10 @@ function readHistory(workspace: string, agent: string, stage: string): StageEven
     )
       throw Error("Invalid signed prompt stage history.");
     previous = value.event;
-    return value;
-  });
+    events.push(value);
+  }
+  if (mark) compareHighWater(key, mark, events.length, previous ?? "");
+  return events;
 }
 function checkedPack(workspace: string, agent: string, bytes: Buffer) {
   const temp = mkdtempSync(join(tmpdir(), "amc-prompt-stage-"));
@@ -291,12 +313,21 @@ export async function applyPromptStage(workspace: string, session: string, input
       if (!existing) writeContained(workspace, archive(transition.packSha256), bytes, 0o600);
       checkedPack(workspace, input.agent, bytes);
       check();
-      writeContained(
-        workspace,
-        location + "/" + String(sequence).padStart(5, "0") + ".json",
-        canonicalize({ value, signature }),
-        0o600
-      );
+      if (sequence >= 1000) throw Error("Stage history exceeds its bound.");
+      const committed = readHistory(workspace, input.agent, input.stage);
+      if ((committed.at(-1)?.event ?? null) !== transition.previous) throw Error("Prompt stage changed while signing.");
+      if (sequence && !readContainedOrNull(workspace, location + "/" + eventName(sequence - 1), 32768)) {
+        renameContained(workspace, location + "/" + pendingEvent, location + "/" + eventName(sequence - 1));
+      }
+      const encoded = canonicalize({ value, signature });
+      if (!verifyArtifactBytesSignature({ workspace, artifactKind: signatureKind, bytes: Buffer.from(canonicalize(value)), signature })) {
+        throw Error("Prompt stage signature could not be verified.");
+      }
+      writeContained(workspace, location + "/" + pendingEvent, encoded, 0o600);
+      if (!recordHighWater(stageMark(workspace, input.agent, input.stage), sequence + 1, event)) {
+        throw Error("The protected prompt stage checkpoint could not be committed.");
+      }
+      renameContained(workspace, location + "/" + pendingEvent, location + "/" + eventName(sequence));
       return value;
     },
   });

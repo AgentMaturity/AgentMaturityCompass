@@ -1,3 +1,4 @@
+import { traceCaseDraftCommand } from "./traceCaseHandoff.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { openLedger } from "../ledger/ledger.js";
@@ -117,7 +118,15 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       if (!q.agent || !q.project || !q.lease || !q.event || Object.keys(q).some(k => !["agent","project","lease","event"].includes(k))) return problem(400, "Provide agent, project, lease and event.");
       const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: q.lease, eventId: q.event});
       if (!span) return problem(404, "Trace evidence unavailable.");
-      data = html ? shell('<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p><h2>Source evidence</h2><dl>'
+      const offerDraft = html && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
+      const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'
+        + '<p>In this AMC workspace, set <code>DATASET</code> and its current <code>REVISION</code>, '
+        + '<code>PROMPT_FILE</code> to a private file containing your redacted test question, '
+        + '<code>FIRST_REVIEWER</code> and <code>SECOND_REVIEWER</code> to distinct user IDs, and <code>OPERATOR_SESSION</code> to your session file.</p>'
+        + '<label for="draft-command">Draft command for this span</label><textarea id="draft-command" rows="10" cols="80" readonly spellcheck="false">'
+        + esc(traceCaseDraftCommand(span)) + '</textarea><p>Run the command locally to create a draft for independent review.</p>'
+        + '<a href="#source-evidence">Return to selected evidence</a></details>' : "";
+      data = html ? shell('<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
         + Object.entries(span).map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>') : span;
     } else {
       if (q.event) return problem(400, "Use the span detail route for an event.");
