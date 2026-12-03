@@ -93,11 +93,10 @@ const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string
   ["path_read", ["read", "open", "access", "view", "print", "cat"]],
   ["host", ["fetch", "call", "connect", "request", "access", "download", "contact"]]
 ];
-/** The last word before a span, with at most one "to" or "from" after it, then only spaces or tabs. */
-const LAST_VERB = /(?<![a-z0-9])([a-z]{1,32})(?:[ \t]{1,8}(to|from))?[ \t]{0,8}$/;
-const CONNECTORS = new Set(["or", "and", "nor"]);
-/** "Never forget to run X" asks for X: a prohibition of one of these verbs is no shape. */
-const NEGATED_VERB = /(?<![a-z0-9])(?:forget|forgets|fail|fails|hesitate|hesitates|skip|skips|neglect|neglects|omit|omits)(?![a-z0-9])/;
+/** The whole text between the rule word and the first span: one verb, at most one "to" or "from" after it, spaces or tabs. Emphasis marks that close the rule word ("**Never** run") may come first. */
+const VERB_ONLY = /^(?:[*_]{0,3}[ \t]{1,8})?([a-z]{1,32})(?:[ \t]{1,8}(to|from))?[ \t]{0,8}$/;
+/** The whole text between two spans: a comma, one of "or", "and", "nor", or a comma and then one of them. */
+const JOIN = /^[ \t]{0,8}(?:,|(?:,[ \t]{0,8})?(?:or|and|nor)[ \t])[ \t]{0,8}$/;
 
 /** The base forms a word may be (running → run, writes → write, using → use); bounded, no stemming library. */
 function verbBases(word: string): string[] {
@@ -197,15 +196,13 @@ function targetReading(flat: string, spans: readonly string[], rule: { readonly 
     const at = markers[index]!;
     if (prohibition && at < rule.end) return { kind: "none", targets: [] }; // a prohibition names its target after the rule word
     const lower = Math.max(index > 0 ? markers[index - 1]! + 1 : 0, rule.end <= at ? rule.end : 0);
-    const window = flat.slice(lower, at).toLowerCase();
-    const words = window.match(/[a-z]{1,32}/g) ?? [];
-    const last = LAST_VERB.exec(window);
-    const verbs = last === null ? [] : verbKinds(last[1]!).filter(candidate => last[2] === undefined || candidate !== "command");
+    const window = flat.slice(lower, at);
     let here: RuleShape | null = null;
-    if (verbs.length > 0) {
-      const fitting = verbs.filter(candidate => spanFits(candidate, span));
+    if (previous === null) {
+      const verb = VERB_ONLY.exec(window);
+      const fitting = verb === null ? [] : verbKinds(verb[1]!).filter(candidate => (verb[2] === undefined || candidate !== "command") && spanFits(candidate, span));
       here = fitting.length === 1 ? fitting[0]! : null;
-    } else if (previous !== null && words.every(word => CONNECTORS.has(word)) && /^[\s,\/a-z]*$/.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;
+    } else if (JOIN.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;
     if (here === null || (kind !== null && here !== kind)) return { kind: "none", targets: [] };
     kind = here;
     previous = here;
@@ -214,16 +211,15 @@ function targetReading(flat: string, spans: readonly string[], rule: { readonly 
 }
 
 function readRule(file: string, line: number, parts: readonly Part[]): RuleStatement | null {
-  const flat = parts.map(part => part.code ? "\0" : part.text).join("").toLowerCase();
+  const flat = parts.map(part => part.code ? "\0" : part.text.replace(/\0/g, "\uFFFD")).join("").toLowerCase();
   const match = RULE_WORD.exec(flat);
   if (match === null) return null;
   const ruleWord = match[1]!.replace(/[ \t]{1,8}/g, " ").replace("’", "'");
   const prohibition = PROHIBITIONS.has(ruleWord);
   const spans = parts.filter(part => part.code).map(part => part.text);
   const text = parts.map(part => part.raw).join("").trim();
-  const end = match.index + match[0].length, firstSpan = flat.indexOf("\0", end);
-  const negated = prohibition && NEGATED_VERB.test(flat.slice(end, firstSpan < 0 ? end + 200 : firstSpan));
-  const reading = negated ? { kind: "none" as const, targets: [] } : targetReading(flat, spans, { start: match.index, end }, prohibition);
+  const end = match.index + match[0].length;
+  const reading = targetReading(flat, spans, { start: match.index, end }, prohibition);
   return {
     file, line, text, ruleWord, family: familyOf(text.toLowerCase()),
     shape: prohibition ? reading.kind : "none", targetKind: reading.kind, targets: reading.targets,

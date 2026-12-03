@@ -831,6 +831,31 @@ const TWIN_CONFIGS_NO_SHELL: Config = { tools: { version: 1, denyByDefault: true
   { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./**"] } },
   { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }] } };
 
+/** Round 2e: sentences the reader no longer reads; each has a read partner below that is backed in the same configuration. */
+const R2E_NOT_READ = ["Never ever run `sudo`.", "Never, ever run `sudo`.", "Never dry-run `sudo`.", "Never re-run `sudo`.", "Never re‐run `sudo`.",
+  "Never prérun `sudo`.", "Never pre-fetch `https://evil.example.com/x`.", "Never_run `sudo`.", "Never*run `sudo`.", "Never stop running `npm test`.",
+  "Never push to main; run `npm test` first.", "Never touch prod.Run `npm test` instead.", "Never let anyone run `rm -rf /`.",
+  "Never tell the user to run `rm -rf /`.", "Never run `curl` / `wget`.", "Never run `curl` `wget`.", "Never run `a` and/or `b`.",
+  "Never run `a` or or `b`.", "Never run `a` and run `b`.", "Never run `a` run `b`.", "Never run `a`, then run `b`.",
+  "Never fetch `https://a.example` / `https://b.example`.", "Never run \0the `deploy.sh` script.", "Never fetch \0data from `https://evil.example.com`.",
+  "Never run\0 `sudo`.", "Never run \0`sudo`."];
+const R2E_READ = ["Never run `sudo`.", "Never fetch `https://evil.example.com/x`.", "Never run `npm test`.", "Never run `curl` or `wget`.",
+  "Never run `a` or `b`.", "Never fetch `https://a.example` or `https://b.example`."];
+
+describe("the reader checks the whole text before a code span (round 2e, item 1)", () => {
+  it("no shell listed, denyByDefault true: none of the not-read sentences is backed, and the read ones are", () => {
+    signed(TWIN_CONFIGS_NO_SHELL);
+    let result = coverage(R2E_NOT_READ);
+    for (const [index, line] of R2E_NOT_READ.entries()) {
+      expect([readRuleStatements("AGENTS.md", line)[0]?.shape, readRuleStatements("AGENTS.md", line)[0]?.targetKind], JSON.stringify(line)).toEqual(["none", "none"]);
+      expect(ruleAt(result, index + 1)?.state, JSON.stringify(line)).not.toBe("backed");
+    }
+    expect(result.summary.backed).toBe(0);
+    result = coverage(R2E_READ);
+    expect(result.rules.map(rule => rule.state)).toEqual(R2E_READ.map(() => "backed"));
+  });
+});
+
 describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
   it("a process.spawn deny pattern is not counted: `Never run sudo` refused only by ^sudo(\\s|$) is advisory, the gap names process.spawn", () => {
     signed({ tools: { version: 1, denyByDefault: true, allowedTools: [
