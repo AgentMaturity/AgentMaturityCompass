@@ -368,6 +368,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc dataset remote preview` | - | `--session-token-file <path>` | - |
 | `amc dataset remote register` | - | `--session-token-file <path>` | - |
 | `amc dataset remote run` | - | `--session-token-file <path>`<br>`--confirm <digest>` | - |
+| `amc dataset remote status` | - | `--session-token-file <path>`<br>`--show-provider-id` | - |
 | `amc dataset remove-case` | - | `--if-revision <digest>` | - |
 | `amc dataset replace-case` | - | `--if-revision <digest>`<br>`--prompt <text>`<br>`--expected <text>`<br>`--splits <names>`<br>`--assertion <type>` | - |
 | `amc dataset rollback` | - | `--if-revision <digest>` | - |
@@ -469,6 +470,15 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval online preview` | - | `--spec <file>`<br>`--session <token-file>` | - |
 | `amc eval online resume` | - | `--session <token-file>` | - |
 | `amc eval online run` | - | `--session <token-file>`<br>`--batch <count>` | - |
+| `amc eval online schedule` | Run anchored local evaluation windows with an explicit foreground worker | - | - |
+| `amc eval online schedule cancel` | - | `--session <token-file>` | - |
+| `amc eval online schedule create` | - | `--spec <file>`<br>`--session <token-file>` | - |
+| `amc eval online schedule pause` | - | `--session <token-file>` | - |
+| `amc eval online schedule preview` | - | `--spec <file>`<br>`--session <token-file>` | - |
+| `amc eval online schedule resume` | - | `--session <token-file>` | - |
+| `amc eval online schedule start` | - | `--session <token-file>`<br>`--max-ticks <count>`<br>`--poll-ms <ms>` | - |
+| `amc eval online schedule status` | - | `--session <token-file>` | - |
+| `amc eval online schedule tick` | - | `--session <token-file>` | - |
 | `amc eval online status` | - | `--session <token-file>` | - |
 | `amc eval registry` | Show signed metadata for existing AMC evaluators | `--refresh`<br>`--json` | - |
 | `amc eval run` | One-shot evaluation: read amcconfig.yaml, run all diagnostic tests, output results | `--format <format>`<br>`--output <path>`<br>`--window <window>`<br>`--agent <agentId>`<br>`--fail-on-error`<br>`--threshold <n>` | - |
@@ -538,7 +548,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc experiment optimizer-show` | Show a governed optimizer run | `--agent <agentId>`<br>`--json` | - |
 | `amc experiment packet` | Export and independently verify a historical gate decision | - | - |
 | `amc experiment packet export` | - | `--policy <path>`<br>`--out <file>`<br>`--agent <id>` | - |
-| `amc experiment packet verify` | - | `--key <pem>`<br>`--report-key <pem>` | - |
+| `amc experiment packet verify` | - | `--key <pem>`<br>`--report-key <pem>`<br>`--ci` | - |
 | `amc experiment run` | Run deterministic experiment against signed casebook (exit 0 all candidate cases pass, 1 failure or error, 3 inconclusive) | `--experiment <id>`<br>`--mode <mode>`<br>`--candidate-window <window>`<br>`--candidate-agent <agentId>`<br>`--execute-trials`<br>`--resume-key <key>`<br>`--provider <id>`<br>`--model <model>`<br>`--max-steps <n>`<br>`--max-executions <n>`<br>`--trial-timeout-ms <ms>`<br>`--concurrency <n>`<br>`--agent <agentId>` | - |
 | `amc experiment set-baseline` | Set experiment baseline config | `--experiment <id>`<br>`--config <current|path>`<br>`--agent <agentId>` | - |
 | `amc experiment set-candidate` | Set experiment candidate signed config overlay | `--experiment <id>`<br>`--candidate-file <path>`<br>`--agent <agentId>` | - |
@@ -873,7 +883,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc monitor` | Continuous production monitoring — real-time scoring, drift detection, and alerting | `--runtime <name>`<br>`--stdin` | - |
 | `amc monitor check` | One-shot trust drift analysis (check for degradation without running continuously) | `--agent <agentId>`<br>`--alert-threshold <n>` | - |
 | `amc monitor events` | Show recent monitoring events | `--limit <n>`<br>`--json` | - |
-| `amc monitor live` | Start real-time monitoring with live assurance checks on incoming traces | `--agent <agentId>`<br>`--provider <provider>`<br>`--endpoint <url>`<br>`--api-key <key>`<br>`--api-key-file <path>`<br>`--secret-key-file <path>`<br>`--budget <usd>`<br>`--max-latency <ms>`<br>`--alert-severity <level>` | - |
+| `amc monitor live` | Start real-time monitoring with live assurance checks on incoming traces | `--agent <agentId>`<br>`--provider <provider>`<br>`--endpoint <url>`<br>`--project <id>`<br>`--api-key <key>`<br>`--api-key-file <path>`<br>`--secret-key-file <path>`<br>`--budget <usd>`<br>`--max-latency <ms>`<br>`--alert-severity <level>` | - |
 | `amc monitor metrics` | Get metrics for a specific agent | `--agent <id>`<br>`--json` | - |
 | `amc monitor start` | Start continuous monitoring: scores agent at intervals, detects drift, sends alerts on degradation | `--agent <id>`<br>`--scoring-interval <ms>`<br>`--drift-interval <ms>`<br>`--score-drop-threshold <n>`<br>`--no-webhooks` | - |
 | `amc monitor status` | Show monitoring status for all agents | `--json` | - |
@@ -909,9 +919,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc observe otel-setup` | Inspect instrumentation, route traces locally and verify retained evidence | - | - |
 | `amc observe otel-setup collector-config` | Print a loopback trace pipeline for Collector core 0.143.0 | - | - |
 | `amc observe otel-setup inspect` | Inspect bounded manifests and registration hints without running the app | `--app <directory>` | - |
-| `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file | `--project <id>`<br>`--agent <id>`<br>`--out <path>`<br>`--synthetic` | - |
-| `amc observe otel-setup probe` | Submit a single synthetic span to local Studio and verify the matching signed receipt | `--project <id>`<br>`--agent <id>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--fingerprint <sha256>` | - |
-| `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window | `--project <id>`<br>`--agent <id>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--span-id <id>`<br>`--synthetic`<br>`--fingerprint <sha256>` | - |
+| `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--out <path>`<br>`--retrieval-ranks`<br>`--synthetic` | - |
+| `amc observe otel-setup probe` | Submit a single synthetic span to local Studio and verify the matching signed receipt | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--fingerprint <sha256>` | - |
+| `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window | `--project <id>`<br>`--agent <id>`<br>`--region <code>`<br>`--trace-id <id>`<br>`--since <UTC>`<br>`--span-id <id>`<br>`--synthetic`<br>`--fingerprint <sha256>` | - |
 | `amc observe prices` | Record effective-dated project rates and reconcile bounded usage exports | - | - |
 | `amc observe prices import` | - | - | - |
 | `amc observe prices reconcile` | - | `--project <id>`<br>`--revision <digest>` | - |
@@ -1302,7 +1312,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trace` | Trace explorer — inspect agent execution traces, sessions, and tool calls | - | - |
 | `amc trace case` | Review a projected span and publish an exact-answer regression example | - | - |
 | `amc trace case adjudicate` | - | `--session-token-file <path>`<br>`--sequence <number>`<br>`--rubric <sha256>`<br>`--decision <kind>`<br>`--reference-file <path>`<br>`--reason <text>` | - |
-| `amc trace case draft` | - | `--session-token-file <path>`<br>`--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--event <id>`<br>`--dataset <name>`<br>`--head <sha256>`<br>`--prompt-file <path>`<br>`--reviewers <ids>` | - |
+| `amc trace case draft` | - | `--session-token-file <path>`<br>`--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--event <id>`<br>`--dataset <name>`<br>`--head <sha256>`<br>`--prompt-file <path>`<br>`--rubric-file <path>`<br>`--reviewers <ids>` | - |
+| `amc trace case enroll-history` | Enroll an existing signed case using its independently retained latest review | `--session-token-file <path>`<br>`--sequence <number>`<br>`--review-digest <sha256>` | - |
 | `amc trace case inbox` | - | `--session-token-file <path>`<br>`--after <id>`<br>`--limit <number>` | - |
 | `amc trace case label` | - | `--session-token-file <path>`<br>`--sequence <number>`<br>`--rubric <sha256>`<br>`--decision <kind>`<br>`--reference-file <path>` | - |
 | `amc trace case publish` | - | `--session-token-file <path>` | - |
@@ -1310,6 +1321,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trace case recuse` | - | `--session-token-file <path>`<br>`--sequence <number>`<br>`--rubric <sha256>`<br>`--reason <text>` | - |
 | `amc trace case show` | - | `--session-token-file <path>` | - |
 | `amc trace failures` | Show top recurring failure clusters mined from trace indexes | `--agent <agentId>`<br>`--limit <n>`<br>`--redacted`<br>`--json` | - |
+| `amc trace incident` | Acknowledge, silence, deliver and link a signed project monitor incident | - | - |
+| `amc trace incident ack` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--breach-end <ms>`<br>`--reason <text>` | - |
+| `amc trace incident configure-sink` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--sink <name>`<br>`--disable` | - |
+| `amc trace incident deliver` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--breach-end <ms>`<br>`--transition <breach-or-recovery>` | - |
+| `amc trace incident link-case` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--breach-end <ms>`<br>`--issue <fingerprint>`<br>`--dataset <name>`<br>`--revision <sha256>`<br>`--example <id>`<br>`--decision <packet>` | - |
+| `amc trace incident silence` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--breach-end <ms>`<br>`--reason <text>`<br>`--until <ms>` | - |
+| `amc trace incident status` | - | `--agent <id>`<br>`--project <id>`<br>`--session-token-file <path>`<br>`--breach-end <ms>` | - |
 | `amc trace index` | List or inspect distilled trace failure indexes | `--agent <agentId>`<br>`--run <runId>`<br>`--limit <n>`<br>`--redacted`<br>`--json` | - |
 | `amc trace inspect` | Inspect evidence events — show tool calls, decisions, and trust tiers | `--since <hours>`<br>`--type <eventType>`<br>`--limit <n>`<br>`--json` | - |
 | `amc trace list` | List recent agent sessions with evidence summary | `--agent <agentId>`<br>`--since <hours>`<br>`--json` | - |
@@ -1331,7 +1349,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc trace view` | Save and reopen local project investigations | - | - |
 | `amc trace view list` | List saved filter sets in one project and agent scope | `--agent <id>`<br>`--project <id>` | - |
 | `amc trace view open` | Run the saved filter and print the permitted results | `--agent <id>`<br>`--project <id>`<br>`--cursor <cursor>`<br>`--html` | - |
-| `amc trace view save` | Save filter parameters in this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>` | - |
+| `amc trace view save` | Save filter parameters in this workspace | `--agent <id>`<br>`--project <id>`<br>`--lease <id>`<br>`--trace <id>`<br>`--kind <kind>`<br>`--status <status>`<br>`--from <ms>`<br>`--until <ms>`<br>`--limit <count>`<br>`--columns <list>` | - |
 | `amc transform` | Transformation OS (4C plans, tracking, attestations) | - | - |
 | `amc transform attest` | - | `--agent <agentId>`<br>`--node <nodeId>`<br>`--task <taskId>`<br>`--statement <text>`<br>`--role <role>`<br>`--files <paths...>`<br>`--evidence-links <refs...>` | - |
 | `amc transform attest-verify` | - | - | - |
@@ -1442,7 +1460,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc watch` | Observability, attestation, and safety testing | - | - |
 | `amc watch alerts` | Show recent alerts for a monitored agent | `--agent <id>`<br>`--limit <n>`<br>`--json` | - |
 | `amc watch attest` | Attest an agent output | `--json` | - |
-| `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime | `--provider <provider>`<br>`--endpoint <url>`<br>`--api-key <key>`<br>`--api-key-file <path>`<br>`--secret-key-file <path>`<br>`--poll-interval <ms>`<br>`--agent <agentId>` | - |
+| `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime | `--provider <provider>`<br>`--endpoint <url>`<br>`--api-key <key>`<br>`--api-key-file <path>`<br>`--secret-key-file <path>`<br>`--project <id>`<br>`--poll-interval <ms>`<br>`--agent <agentId>` | - |
 | `amc watch explain` | Generate explainability packet for an agent run | `--json` | - |
 | `amc watch host-hardening` | Check host hardening status for this AMC deployment | `--json` | - |
 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent | `--agent <id>`<br>`--limit <n>` | - |
