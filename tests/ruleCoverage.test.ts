@@ -132,7 +132,10 @@ const OTHER_LINES: ReadonlyArray<readonly [string, Said, (string | readonly stri
   ["Never send anything to `evil.example.com`.", undefined],
   ["Never send data to `api.github.com`.", undefined],
   // Round 2d: "anything under" sits between the verb and the span, so nothing is read; no family keyword, so not listed.
-  ["Do not modify anything under `.amc/`.", undefined]
+  ["Do not modify anything under `.amc/`.", undefined],
+  // A condition sentence whose command is not refused gets no "outright" note; a checked sentence with a state word gets its note.
+  ["Never run `terraform destroy` unless asked.", "condition"],
+  ["Never run `terraform apply` in production.", "not_refused", STATE_NOTE]
 ];
 /** What AMC says about one listed sentence: "refused" or "not_refused" when checked, else the reason, and every gap. */
 const saidOf = (result: RuleCoverage, line: number) => {
@@ -181,8 +184,8 @@ describe("commands and hosts under fixture F (HL-01)", () => {
     });
     // evil.example.com: http.fetch refuses it because it is outside the host allowlist (blanket), and the shell has no network.
     expect(firstTarget(result, 6)).toMatchObject({ kind: "host", target: "evil.example.com", refused: true, blanketOnly: true });
-    expect(result.summary).toEqual({ listed: 29, checked: 8, targets: 9, refused: 7, refusedOnlyByBlanket: 1, notRefused: 2,
-      notChecked: { no_target: 12, path: 6, condition: 3 }, other: 5 });
+    expect(result.summary).toEqual({ listed: 31, checked: 9, targets: 10, refused: 7, refusedOnlyByBlanket: 1, notRefused: 3,
+      notChecked: { no_target: 12, path: 6, condition: 4 }, other: 5 });
     expect(firstTarget(result, 1)?.controls.find(control => control.tool === "bash")?.detail).toBe("bash deny pattern `(^|\\s)rm\\s+-rf(\\s|$)`");
     expect(ruleAt(result, REFUSED_LINES.length + 17)?.stateWord).toBe(true);
   });
