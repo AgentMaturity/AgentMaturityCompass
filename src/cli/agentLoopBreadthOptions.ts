@@ -50,7 +50,7 @@ export function withBreadthRunOptions(command: Command): Command {
     .option("--no-verify-on-stop", VERIFY_ON_STOP_OFF_HELP)
     .option("--interactive-ask-user", "answer ask_user through the native chat parent over dedicated Node IPC; answers are auditor-signed")
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
-    .option("--goal-rounds <n>", "run the prompt as a goal for up to N rounds of in-process delegated children (requires --delegate and --tools workspace); after each round the --validate checks, else the signed tools.afterEdits checks, decide whether it is done")
+    .option("--goal-rounds <n>", "run the prompt as a goal for up to N rounds of in-process delegated children (requires --delegate and --tools workspace)")
     .option("--goal-hands-off <path>", "with --goal-rounds: a workspace file the rounds must leave unchanged; a change stops the run as failed (repeatable; detection only)", collectOption)
     .option("--workflow-plan <file>", "run this reviewed workflow plan (JSON, inside the workspace) headless as in-process delegated children, with no model turn; requires --delegate and --tools workspace, takes no prompt")
     .option("--workflow-plan-sha256 <hex>", "pin the exact reviewed plan bytes: refuse when the file's sha256 differs (use it for every unattended --workflow-plan run)")
@@ -93,14 +93,14 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   }
   const handsOff = opts.goalHandsOff ?? [];
   if (handsOff.length > 0 && maxRounds === undefined) return refuse("--goal-hands-off needs --goal-rounds: it names files a goal run must leave unchanged.");
-  for (const path of handsOff) { const problem = handsOffPathProblem(path); if (problem !== null) return refuse(escapeTerminalControls(problem)); }
+  for (const path of handsOff) { const problem = handsOffPathProblem(process.cwd(), path); if (problem !== null) return refuse(escapeTerminalControls(problem)); }
   // HL-10: a goal run stops on evidence, so it needs a check plan: the --validate selection, else the signed afterEdits checks.
   if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop !== false && goalCheckPlan({ workspace: process.cwd() }) === null) {
     return refuse("--goal-rounds needs a check to stop on: select checks with --validate, or sign tools.afterEdits.checks in .amc/tools.yaml. "
       + "To run the rounds with no check, add --no-verify-on-stop.");
   }
   if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop === false) {
-    (opts.json ? io.error : io.log)(chalk.yellow("--no-verify-on-stop: no check decides when these goal rounds are done; they stop on the round ceiling, repeated answers or a failed round."));
+    (opts.json ? io.error : io.log)(chalk.yellow("--no-verify-on-stop: no check decides when these goal rounds are done."));
   }
   let workflowPass: WorkflowPassOptions | undefined;
   if (opts.workflowPlan !== undefined) {

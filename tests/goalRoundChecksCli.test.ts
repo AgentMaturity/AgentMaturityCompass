@@ -74,6 +74,7 @@ describe("the check plan of a goal run", () => {
   it("with --no-verify-on-stop runs as before and says that no check decides it", async () => {
     const result = await goal("2", "--no-verify-on-stop");
     expect(result.errors).toContain("no check decides when these goal rounds are done");
+    expect(result.errors).not.toContain("they stop on the round ceiling");
     expect(result.json?.goalRounds).toMatchObject({ rounds: 2, stoppedBy: "max-rounds" });
     expect(goalRows(result.json!.sessionId as string)).toEqual([]);
   }, 60_000);
@@ -88,6 +89,41 @@ describe("the check plan of a goal run", () => {
     expect((await verifyAgentRun(dir, sessionId)).integrityOk).toBe(true);
   }, 60_000);
 
+  it("with signed checks and --no-verify-on-stop runs no check (the kernel gets checks off)", async () => {
+    signChecks("true");
+    const result = await goal("2", "--no-verify-on-stop");
+    expect(result.json?.goalRounds).toMatchObject({ rounds: 2, stoppedBy: "max-rounds" });
+    expect(goalRows(result.json!.sessionId as string)).toEqual([]);
+  }, 60_000);
+
+  it("does not print the no-check notice when --validate selects the checks", async () => {
+    const config = join(dir, "checks.json");
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(config, JSON.stringify({ schemaVersion: 1, checks: [{ id: "selected", title: "Selected", command: "true", timeoutMs: 20_000 }] }));
+    const result = await goal("2", "--validation-config", config, "--validate", "selected", "--no-verify-on-stop");
+    expect(result.errors).not.toContain("no check decides");
+    expect(result.json?.goalRounds).toMatchObject({ stoppedBy: "done" });
+  }, 60_000);
+
+  it("leaves the root's check turns out of the validation summary", async () => {
+    signChecks("true");
+    const result = await goal("2");
+    expect(result.json?.goalRounds).toMatchObject({ stoppedBy: "done" });
+    expect(result.json?.validation).toMatchObject({ status: "not-requested", turn: null });
+  }, 60_000);
+
+  it("a cancel during a goal check stops the run cancelled, exit 3, with the root turn closed and the decision row written", async () => {
+    signChecks("sleep 20");
+    const result = await goal("3", "--cancel-after", "3000");
+    expect(result.json?.goalRounds).toMatchObject({ rounds: 1, stoppedBy: "cancelled" });
+    expect(result.json?.exitCode).toBe(3);
+    expect(result.exits).toContain(3);
+    const rows = readNativeSessionEvents(dir, result.json!.sessionId as string);
+    expect(rows.filter(row => row.event_type.startsWith("turn/")).map(row => `${row.event_type}:${String((JSON.parse(row.meta_json) as Record<string, unknown>).reason ?? "")}`))
+      .toEqual(["turn/start:", "turn/end:cancelled", "turn/seal:"]);
+    expect(goalRows(result.json!.sessionId as string).filter(meta => meta.phase === "round-decision").map(meta => meta.decision)).toEqual(["cancelled"]);
+  }, 90_000);
+
   it("uses the --validate selection when given, and exits 0 on its passing check", async () => {
     const config = join(dir, "checks.json");
     const { writeFileSync } = await import("node:fs");
@@ -101,7 +137,8 @@ describe("the check plan of a goal run", () => {
   it("goes on after a failure and stops failed on the third equal failure, not the second", async () => {
     signChecks("false");
     const result = await goal("6");
-    expect(result.json?.goalRounds).toMatchObject({ rounds: 3, stoppedBy: "check-failed", reason: "the same failing check output three rounds running" });
+    expect(result.json?.goalRounds).toMatchObject({ rounds: 3, stoppedBy: "check-failed",
+      reason: "the failing checks, their exit codes, timed-out flags and the last 4096 bytes of each one's normalised output were equal three rounds running" });
     expect(result.json?.exitCode).toBe(1);
   }, 90_000);
 
@@ -126,6 +163,19 @@ describe("--goal-hands-off", () => {
     const result = await goal("2", "--goal-hands-off", path);
     expect(result.failures).toEqual([1]);
     expect(result.errors).toContain("is not a plain relative path inside the workspace");
+    expect(result.json).toBeNull();
+  });
+
+  it.each([["link.txt", "is a symlink"], ["adir", "is a directory"], ["linkdir/f.txt", "is a symlink"]])("refuses %s at start (%s)", async (path, words) => {
+    signChecks("true");
+    const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+    writeFileSync(join(dir, "target.txt"), "one");
+    symlinkSync(join(dir, "target.txt"), join(dir, "link.txt"));
+    mkdirSync(join(dir, "adir"));
+    symlinkSync(join(dir, "adir"), join(dir, "linkdir"));
+    const result = await goal("2", "--goal-hands-off", path);
+    expect(result.failures).toEqual([1]);
+    expect(result.errors).toContain(words);
     expect(result.json).toBeNull();
   });
 

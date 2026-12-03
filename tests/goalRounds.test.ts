@@ -483,13 +483,22 @@ describe("durable round authority precedes effects and trusted checks govern com
     const result = await runGoalRounds({ ...h.base, maxRounds: 5,
       runner: h.spy(i => ({ ok: true, text: `answer ${i}` })),
       afterRound: ({ round }) => round === 1 ? { status: "continue", feedback: "CHECK FEEDBACK one" }
-        : round === 2 ? "continue" : { status: "failed", reason: "the same failing check output three rounds running" } });
+        : round === 2 ? "continue" : { status: "failed", reason: "a reason the check gave" } });
 
-    expect(result).toMatchObject({ rounds: 3, stoppedBy: "check-failed", reason: "the same failing check output three rounds running" });
+    expect(result).toMatchObject({ rounds: 3, stoppedBy: "check-failed", reason: "a reason the check gave" });
     const goals = h.seen.map(ctx => ctx.goal);
     expect(goals[1]).toContain("CHECK FEEDBACK one");
     expect(goals[1]).toContain("answer 1");
     expect(goals[2]).not.toContain("CHECK FEEDBACK one");
+  });
+
+  it("HL-10: a check that throws because the run was cancelled stops cancelled, not check-unavailable", async () => {
+    const dir = workspace();
+    const h = harness(dir);
+    const abort = new AbortController();
+    const result = await runGoalRounds({ ...h.base, maxRounds: 3, signal: abort.signal, runner: h.spy(() => ({ ok: true, text: "x" })),
+      afterRound: () => { abort.abort(); throw new Error("This operation was aborted"); } });
+    expect(result).toMatchObject({ rounds: 1, stoppedBy: "cancelled" });
   });
 
   it("HL-10: an unavailable check's reason is the round's reason", async () => {

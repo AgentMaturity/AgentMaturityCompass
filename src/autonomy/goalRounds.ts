@@ -184,6 +184,7 @@ export async function runGoalRounds(init: GoalRoundsInit): Promise<GoalRoundsRes
       try {
         answer = await init.afterRound(summary);
       } catch (error) {
+        if (isCancelled()) return stop(round, "cancelled", "parent gave up during the round's check");
         return stop(round, "check-unavailable",
           `the configured completion check was unavailable: ${error instanceof Error ? error.message : String(error)}`);
       }

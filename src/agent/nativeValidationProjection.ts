@@ -15,9 +15,11 @@ function metaOf(row: EvidenceEvent): Record<string, unknown> | null {
 /** Latest turn only. Authentication failure is never promoted into a check pass. */
 export function projectNativeValidation(workspace: string, rows: readonly EvidenceEvent[]): NativeValidationResult {
   let turn: number | null = null;
+  // HL-10: a goal run's check turns (native-goal-check rows) are not model turns, so they are left out here.
+  const goalCheckTurns = new Set(rows.filter(row => row.event_type === "audit" && metaOf(row)?.kind === "native-goal-check").map(row => metaOf(row)?.turn));
   for (const row of rows) if (row.event_type === "turn/start") {
     const value = metaOf(row)?.turn;
-    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) turn = value;
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0 && !goalCheckTurns.has(value)) turn = value;
   }
   const empty: NativeValidationResult = { status: "not-requested", turn, configSha256: null, checks: [] };
   const relevant = rows.filter(row => row.event_type === "audit" && metaOf(row)?.kind === "native-validation" && metaOf(row)?.turn === turn);
