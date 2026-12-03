@@ -13,6 +13,25 @@ ToolHub policy files:
 
 If signature verification fails, ToolHub denies execution and writes `CONFIG_SIGNATURE_INVALID` audit evidence.
 
+### Notes on a tool entry
+
+A tool entry in `tools.allowedTools` can carry four optional notes, so that later someone can tell why it is there and when to look at it again:
+
+- `why`: the reason it exists, 1 to 500 characters.
+- `source`: where it came from, such as a line in a file (`AGENTS.md:14`), an incident or a ticket, 1 to 200 characters.
+- `removeWhen`: the condition under which it can be removed, 1 to 200 characters.
+- `reviewBy`: the day by which a person should look at it again, as `YYYY-MM-DD`. A date that is not a real calendar day is refused.
+
+```yaml
+- name: bash
+  actionClass: WRITE_HIGH
+  why: Agents run the test suite here.
+  source: AGENTS.md:14
+  reviewBy: 2027-06-30
+```
+
+The notes change no allow or deny decision, and they need no `version: 2`: an older AMC build drops them and enforces the same rules. Adding or editing a note changes the file's bytes, so sign it again with `amc tools sign`. `amc doctor` warns when a `reviewBy` date has passed and counts the entries that record no `why`. Activating an operating profile replaces `tools.yaml` with the profile's own, so its notes go; the activation plan lists each tool whose notes go. The coding-setup move treats a `tools.yaml` that carries a note as changed by a person and refuses to replace it.
+
 ## Threat Model
 
 - ToolHub runs in the trusted Studio boundary.

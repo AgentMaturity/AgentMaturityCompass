@@ -60,6 +60,24 @@ describe("amc native-extension hooks test", () => {
     expect(text).toMatch(/no approval gate/);
   });
 
+  it("HL-05: hooks inspect shows a handler's notes, escaped, in text and in --json", async () => {
+    const root = folder(true);
+    writeFileSync(join(root, ".amc", "hooks", "guard.js"), "process.exit(0)");
+    const why = "Blocks \u001b[31mred\u001b[0m writes.";
+    writeFileSync(join(root, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "fs.write", hooks: [
+      { type: "command", command: [process.execPath, ".amc/hooks/guard.js"], why, source: "INC-7", reviewBy: "2027-01-31" },
+      { type: "command", command: "/usr/bin/true" }] }] } }));
+    const inspected = JSON.parse((await hooksCli(root, ["inspect", "--json"])).join("\n")) as { handlers: { controlNote?: Record<string, string> }[] };
+    expect(inspected.handlers[0]!.controlNote).toEqual({ why: "Blocks \\u001b[31mred\\u001b[0m writes.", source: "INC-7", reviewBy: "2027-01-31" });
+    expect(inspected.handlers[1]).not.toHaveProperty("controlNote");
+    const text = (await hooksCli(root, ["inspect"])).join("\n");
+    expect(text).not.toContain("\u001b");
+    expect(text).toContain("  why: Blocks \\u001b[31mred\\u001b[0m writes.");
+    expect(text).toContain("  source: INC-7");
+    expect(text).toContain("  reviewBy: 2027-01-31");
+    expect(text).not.toContain("removeWhen");
+  });
+
   it("says why an untrusted folder's hooks do not run, and runs nothing", async () => {
     const root = folder(false);
     writeFileSync(join(root, ".amc", "hooks", "mark.js"), "require('fs').writeFileSync('ran','x')");

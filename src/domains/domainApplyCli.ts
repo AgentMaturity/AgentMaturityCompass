@@ -73,6 +73,10 @@ function runOperatingProfileFlags(opts: OperatingProfileFlags): void {
       console.log(`  ${config.config}: ${config.path} sha256 ${config.sha256 ?? "(set when written)"}`);
     }
     for (const widening of activation.widenings) console.log(chalk.yellow(`  weakens ${widening}`));
+    if (activation.notesDropped) {
+      console.log(chalk.gray("Notes the activation drops (the profile's controls replace these; not a widening):"));
+      for (const dropped of activation.notesDropped) console.log(`  drops ${dropped}`);
+    }
     if (activation.recordPath) console.log(chalk.gray("Activation record:"), activation.recordPath);
   }
   console.log(chalk.gray("Self-reported configuration: a signature shows who signed the profile and that it is unchanged, not that its values are correct."));

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { loadBudgetsConfig } from "../src/budgets/budgets.js";
 import { loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -24,6 +24,14 @@ import {
   visitProfileFacts,
   type OperatingProfile
 } from "../src/domains/operatingProfiles/index.js";
+import { Command } from "commander";
+import { permissionsDryRun } from "../src/a4/adaptPermissions.js";
+import { registerDomainApplyCommand } from "../src/domains/domainApplyCli.js";
+import { activateOperatingProfile, planActivationWidenings } from "../src/domains/operatingProfiles/operatingProfileActivation.js";
+import { signOperatingProfile } from "../src/domains/operatingProfiles/operatingProfileSignature.js";
+import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initWorkspace } from "../src/workspace.js";
 
 const workspaces: string[] = [];
 
@@ -236,5 +244,193 @@ describe("station operating profiles", () => {
       expect(source.retrievedAt).toBe(source.id === "frb_sr_26_2" ? "2026-10-07" : "2026-10-03");
       if (!source.verified) expect(source.reason?.length ?? 0, source.id).toBeGreaterThan(10);
     }
+  });
+});
+
+/**
+ * HL-05 round 2: activation writes the profile's own Action Policy and tools.yaml, so every note (why, source, removeWhen,
+ * reviewBy) on the workspace's current rules and tools goes with them. The plan says so: it names each control and its
+ * note fields, never the note text. It is not a widening and blocks nothing.
+ */
+describe("profile activation lists the control notes it drops (HL-05)", () => {
+  const NOTE_TEXT = "Reads are safe here.";
+  function initialized(): string {
+    const workspace = createWorkspace();
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    return workspace;
+  }
+  function addNotes(workspace: string): void {
+    const policy = loadActionPolicy(workspace);
+    initActionPolicy(workspace, { ...policy, actions: policy.actions.map((rule) =>
+      rule.actionClass === "READ_ONLY" ? { ...rule, why: NOTE_TEXT, reviewBy: "2999-01-01" } : rule) });
+    const tools = loadToolsConfig(workspace);
+    initToolsConfig(workspace, { tools: { ...tools.tools, allowedTools: tools.tools.allowedTools.map((tool) =>
+      tool.name === "fs.read" ? { ...tool, why: NOTE_TEXT } : tool) } });
+  }
+  const profile = () => buildOperatingProfile({ station: "wealth", agentId: "default" });
+  const expected = ["actionPolicy READ_ONLY: why, reviewBy", "tools fs.read: why"];
+
+  test("the plan names each noted rule and tool, keeps the widenings, and the written files hold no note", () => {
+    const workspace = initialized();
+    const plain = planActivationWidenings(workspace, profile(), "default");
+    expect(plain.notesDropped).toEqual([]);
+    addNotes(workspace);
+    const noted = planActivationWidenings(workspace, profile(), "default");
+    expect(noted.notesDropped).toEqual(expected);
+    expect(JSON.stringify(noted.notesDropped)).not.toContain(NOTE_TEXT);
+    expect(noted.widenings).toEqual(plain.widenings);
+
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const dryRun = activateOperatingProfile({ workspacePath: workspace, profilePath: emitted.path, agentId: "default", dryRun: true, allowWidening: true });
+    expect(dryRun.notesDropped).toEqual(expected);
+    const result = activateOperatingProfile({ workspacePath: workspace, profilePath: emitted.path, agentId: "default", allowWidening: true });
+    expect(result.notesDropped).toEqual(expected);
+    expect(result.widenings).toEqual(plain.widenings);
+    for (const file of ["action-policy.yaml", "tools.yaml"]) {
+      expect(readFileSync(join(workspace, ".amc", file), "utf8")).not.toMatch(/^\s*-?\s*(why|source|removeWhen|reviewBy):/m);
+    }
+    const record = JSON.parse(readFileSync(result.recordPath!, "utf8")) as Record<string, unknown>;
+    expect(record.notesDropped).toEqual(expected);
+  });
+
+  test("A4's dry run carries the list beside the widenings, outside their digest, and no key without notes", () => {
+    const workspace = initialized();
+    const input = { workspace, agentId: "default", station: "wealth" as const, generatedAt: "2026-10-03T00:00:00.000Z" };
+    const plain = permissionsDryRun(input);
+    expect(plain.error).toBeNull();
+    expect(plain).not.toHaveProperty("notesDropped");
+    addNotes(workspace);
+    const noted = permissionsDryRun(input);
+    expect(noted.notesDropped).toEqual(expected);
+    expect(noted.widenings).toEqual(plain.widenings);
+    expect(noted.wideningsSha256).toBe(plain.wideningsSha256);
+  });
+
+  test("without notes the result and record carry no new key; an Action Policy that does not verify adds no entry", () => {
+    const workspace = initialized();
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const result = activateOperatingProfile({ workspacePath: workspace, profilePath: emitted.path, agentId: "default", allowWidening: true });
+    expect(result).not.toHaveProperty("notesDropped");
+    expect(JSON.parse(readFileSync(result.recordPath!, "utf8"))).not.toHaveProperty("notesDropped");
+
+    // An Action Policy that does not verify stops the plan, as it did before HL-05, so no note is read from it.
+    addNotes(workspace);
+    writeFileSync(join(workspace, ".amc", "action-policy.yaml"), `${readFileSync(join(workspace, ".amc", "action-policy.yaml"), "utf8")}\n# edited\n`);
+    expect(() => planActivationWidenings(workspace, profile(), "default")).toThrow(/current action policy does not verify/);
+  });
+
+  test("dropped notes do not block: with no widening and no --allow-widening activation goes ahead; a refusal for widenings names them too", () => {
+    const workspace = initialized();
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const activate = (allowWidening: boolean) => activateOperatingProfile({ workspacePath: workspace, profilePath: emitted.path, agentId: "default", allowWidening });
+    const plainRefusal = (() => { try { activate(false); return ""; } catch (error) { return (error as Error).message; } })();
+    expect(plainRefusal).toMatch(/pass --allow-widening after review$/);
+    addNotes(workspace);
+    expect(() => activate(false)).toThrow(`${plainRefusal}. It would also drop the notes on: ${expected.join("; ")}`);
+
+    activate(true);
+    addNotes(workspace);
+    const again = activate(false);
+    expect(again.widenings).toEqual([]);
+    expect(again.notesDropped).toEqual(expected);
+  });
+
+  test("a missing tools.yaml contributes no entry; the verified Action Policy still does", () => {
+    const workspace = initialized();
+    addNotes(workspace);
+    for (const file of ["tools.yaml", "tools.yaml.sig"]) rmSync(join(workspace, ".amc", file), { force: true });
+    const plan = planActivationWidenings(workspace, profile(), "default");
+    expect(plan.notesDropped).toEqual(["actionPolicy READ_ONLY: why, reviewBy"]);
+    expect(plan.widenings).toContain("tools: absent (the runtime fails closed without it) -> activated");
+  });
+
+  /** `amc domain apply --activate-profile <signed profile> --dry-run --allow-widening` in the workspace, its printed lines joined. */
+  async function applyDryRun(workspace: string, profilePath: string, json: boolean): Promise<string> {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    const cwd = process.cwd();
+    process.chdir(workspace);
+    try {
+      const program = new Command().exitOverride();
+      registerDomainApplyCommand(program.command("domain"));
+      await program.parseAsync(["domain", "apply", "--agent", "default", "--activate-profile", profilePath, "--dry-run", "--allow-widening",
+        ...(json ? ["--json"] : [])], { from: "user" });
+    } finally {
+      process.chdir(cwd);
+      log.mockRestore();
+    }
+    return lines.join("\n");
+  }
+  function addTools(workspace: string, extra: Array<Record<string, unknown>>): void {
+    const tools = loadToolsConfig(workspace);
+    initToolsConfig(workspace, toolsConfigSchema.parse({ tools: { ...tools.tools, allowedTools: [...tools.tools.allowedTools, ...extra] } }));
+  }
+  const dryRunInput = (workspace: string) => ({ workspace, agentId: "default", station: "wealth" as const, generatedAt: "2026-10-03T00:00:00.000Z" });
+
+  // A short marker: the widening line for an uncovered entry is cut at 80 characters, so a long one would never show.
+  const MARK = { why: "Q7Z", source: "Q7Z", removeWhen: "Q7Z", reviewBy: "2999-01-01" };
+  test.each([
+    ["a tool named my]tool", "my]tool", { name: "my]tool", actionClass: "READ_ONLY" }],
+    ["an MCP tool keyed mcp:<server>/<name>, whose name holds ]", "mcp:s/m]t", { name: "m]t", actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "s", name: "s" } } }]
+  ])("a note never reaches a widening line or its digest: %s that the profile lacks", (_label, key, tool) => {
+    const plan = (noted: boolean) => {
+      const workspace = initialized();
+      addTools(workspace, [{ ...tool, ...(noted ? MARK : {}) }]);
+      return { plan: planActivationWidenings(workspace, profile(), "default"), a4: permissionsDryRun(dryRunInput(workspace)) };
+    };
+    const [plain, noted] = [plan(false), plan(true)];
+    // The removed entry is still a widening (its key escapes the allowedTools[...] rule; fail closed), with or without notes.
+    expect(plain.plan.widenings.some((line) => line.includes(`allowedTools[${key}]`))).toBe(true);
+    expect(noted.plan.widenings).toEqual(plain.plan.widenings);
+    expect(noted.a4.error).toBeNull();
+    expect(noted.a4.wideningsSha256).toBe(plain.a4.wideningsSha256);
+    for (const line of noted.plan.widenings) expect(line).not.toContain("Q7Z");
+    expect(noted.plan.notesDropped).toEqual([`tools ${key}: why, source, removeWhen, reviewBy`]);
+  });
+
+  test("a dropped-notes entry escapes control and bidi characters in a tool name, and the CLI prints none raw", async () => {
+    const workspace = initialized();
+    // No "]" in the name: the removed tool is then no widening, so every printed line comes from this lane's code.
+    addTools(workspace, [{ name: "evil\x1b[31m\x07‮", actionClass: "READ_ONLY", why: "x" }]);
+    expect(planActivationWidenings(workspace, profile(), "default").notesDropped).toEqual(["tools evil\\u001b[31m\\u0007\\u202e: why"]);
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const drops = (await applyDryRun(workspace, emitted.path, false)).split("\n").filter((line) => line.startsWith("  drops "));
+    expect(drops).toEqual(["  drops tools evil\\u001b[31m\\u0007\\u202e: why"]);
+    expect(await applyDryRun(workspace, emitted.path, true)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f‮]/);
+  });
+
+  test("A4 keeps 64 dropped-notes entries and says how many there were; an uncut list carries no total", () => {
+    const noted = (count: number) => {
+      const workspace = initialized();
+      addTools(workspace, Array.from({ length: count }, (_, n) => ({ name: `noted-${n}`, actionClass: "READ_ONLY", why: "x" })));
+      return permissionsDryRun(dryRunInput(workspace));
+    };
+    const many = noted(70);
+    expect(many.notesDropped).toHaveLength(64);
+    expect(many.notesDroppedTotal).toBe(70);
+    const few = noted(3);
+    expect(few.notesDropped).toHaveLength(3);
+    expect(few).not.toHaveProperty("notesDroppedTotal");
+  });
+
+  test("amc domain apply --activate-profile prints the dropped notes under their own heading and in --json, and nothing new without them", async () => {
+    const workspace = initialized();
+    const emitted = emitOperatingProfile({ workspacePath: workspace, station: "wealth", agentId: "default" });
+    signOperatingProfile(workspace, emitted.path);
+    const run = (json: boolean): Promise<string> => applyDryRun(workspace, emitted.path, json);
+    const plainText = await run(false);
+    expect(plainText).not.toMatch(/note/i);
+    expect(JSON.parse(await run(true)).activation).not.toHaveProperty("notesDropped");
+
+    addNotes(workspace);
+    const notedText = await run(false);
+    expect(notedText).toContain("Notes the activation drops (the profile's controls replace these; not a widening):");
+    for (const entry of expected) expect(notedText).toContain(`  drops ${entry}`);
+    expect(notedText).not.toContain(NOTE_TEXT);
+    expect(JSON.parse(await run(true)).activation.notesDropped).toEqual(expected);
   });
 });

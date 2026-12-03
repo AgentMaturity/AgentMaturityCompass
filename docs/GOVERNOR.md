@@ -38,6 +38,15 @@ Each class can require:
 - sandbox evidence for execute
 - owner execution ticket
 
+A rule can also carry four optional notes, so that later someone can tell why it is there and when to look at it again:
+
+- `why`: the reason it exists, 1 to 500 characters.
+- `source`: where it came from, such as a line in a file (`AGENTS.md:14`), an incident or a ticket, 1 to 200 characters.
+- `removeWhen`: the condition under which it can be removed, 1 to 200 characters.
+- `reviewBy`: the day by which a person should look at it again, as `YYYY-MM-DD`. A date that is not a real calendar day is refused.
+
+The notes change no allow or deny decision. AMC keeps them when it reads and rewrites the policy, with two exceptions. Activating an operating profile (`amc domain apply --activate-profile`) replaces the Action Policy and `tools.yaml` with the profile's own, so every note goes; the activation plan lists each control whose notes go. Applying a scope template replaces the rules of the classes it selects, and their notes go with them. A note can also change what AMC does in two places. The coding-setup move treats a policy that carries a note as changed by a person and refuses to replace it. A scope template's preview counts a difference in notes alone as a change. Adding or editing a note changes the file's bytes, so sign it again with `amc fix-signatures`. `amc doctor` warns when a `reviewBy` date has passed and counts the rules that record no `why`.
+
 ## Commands
 
 ```bash
