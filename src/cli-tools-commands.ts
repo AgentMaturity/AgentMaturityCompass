@@ -16,7 +16,9 @@ function renderSuggestions(report: ChecksSuggestReport): string[] {
     `Files: ${report.files.map(file => `${file.name} ${file.status}`).join(", ")}`, ""];
   for (const s of report.suggestions) {
     out.push(`${s.id}: ${s.command}    (from ${s.source})`);
+    if (s.shownPre !== undefined) out.push(`    pre${s.id} script: ${s.shownPre}`);
     if (s.shownScript !== undefined) out.push(`    the script now: ${s.shownScript}`);
+    if (s.shownPost !== undefined) out.push(`    post${s.id} script: ${s.shownPost}`);
     out.push(`    preflight: ${s.preflight === null ? "not checked (no verified tools policy)" : s.preflight.ok ? s.preflight.reason : `refused: ${s.preflight.reason}`}`);
   }
   if (report.suggestions.length === 0) out.push("No check to propose.");
@@ -41,11 +43,10 @@ async function writeChosenChecks(workspace: string, report: ChecksSuggestReport)
   if (chosen === null) return refuse("Nothing was written.");
   try {
     const written = await writeSuggestedChecks(workspace, chosen);
-    print([`Signed ${written.configPath} with the checks: ${written.checks.join(", ")}.`,
-      "From now on amc agent-loop run runs these checks after a turn that changes files, and exits 1 when a check fails or needed an approval nobody gave.",
-      "The signature covers the command text only. What npm run test (or make test) runs is whatever the project file says when the check runs."]);
+    print([`Signed ${written.configPath} with the checks: ${written.checks.join(", ")}.`]);
   } catch (error) {
-    refuse(error instanceof ChecksWriteRefused ? `${error.message} Nothing was written.` : "The tools policy could not be signed (is the vault unlocked? amc vault unlock). Nothing was written.");
+    refuse(error instanceof ChecksWriteRefused ? `${error.message} Nothing was written.`
+      : `Writing the tools policy failed: ${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}.`);
   }
 }
 
