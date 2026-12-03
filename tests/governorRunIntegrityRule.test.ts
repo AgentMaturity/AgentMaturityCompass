@@ -12,7 +12,7 @@ import { inspectActionEvidenceLogic } from "../src/enforce/actionEvidenceLogic.j
 import { buildControlProjection } from "../src/enforce/controlProjection.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import {
-  actionPolicyPath, defaultActionPolicy, deriveTrustSummaryFromRun, evaluateActionPermission, loadActionPolicy, signActionPolicy, summarizeGovernorInput,
+  actionPolicyPath, defaultActionPolicy, deriveTrustSummaryFromRun, evaluateActionPermission, initActionPolicy, loadActionPolicy, signActionPolicy, summarizeGovernorInput,
 } from "../src/governor/actionPolicyEngine.js";
 import { actionPolicyRuleSchema, actionPolicySchema, runIntegrityAtLeast } from "../src/governor/actionPolicySchema.js";
 import { runGovernorCheck } from "../src/governor/governorCli.js";
@@ -82,6 +82,27 @@ describe("per-rule run-integrity threshold", () => {
     expect(runIntegrityAtLeast(actionPolicyRuleSchema.parse({ ...rule, requireRunIntegrityAtLeast: 0 }))).toBe(0);
     expect(defaultActionPolicy().actions.some((row) => "requireRunIntegrityAtLeast" in row)).toBe(false);
     expect(YAML.stringify(defaultActionPolicy())).not.toContain("requireRunIntegrityAtLeast");
+  });
+
+  it("HL-05: a rule's notes survive the schema parse, YAML write and signed load of initActionPolicy, and the default policy gains no key", () => {
+    const notes = { why: "Deploys need a person.", source: "INC-12", removeWhen: "Deploys are signed in CI.", reviewBy: "2027-01-31" };
+    const dir = workspace();
+    const policy = defaultActionPolicy();
+    initActionPolicy(dir, { ...policy, actions: policy.actions.map((rule) => rule.actionClass === "DEPLOY" ? { ...rule, ...notes } : rule) });
+    const loaded = loadActionPolicy(dir);
+    expect(loaded.actions.find((rule) => rule.actionClass === "DEPLOY")).toMatchObject(notes);
+    expect(loaded.actions.find((rule) => rule.actionClass === "READ_ONLY")).not.toHaveProperty("why");
+    expect(YAML.stringify(actionPolicySchema.parse(defaultActionPolicy()))).toBe(YAML.stringify(defaultActionPolicy()));
+  });
+
+  it("HL-05: profile activation counts a change to a rule's or tool's notes as neither a widening nor a tightening", () => {
+    const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+    const noted = structuredClone(base);
+    const rule = (noted.actionPolicy as { actions: Array<Record<string, unknown>> }).actions.find((row) => row.actionClass === "WRITE_LOW")!;
+    Object.assign(rule, { why: "Edits need review.", source: "AGENTS.md:3", removeWhen: "never", reviewBy: "2027-01-31" });
+    Object.assign((noted.tools as { tools: { allowedTools: Array<Record<string, unknown>> } }).tools.allowedTools[0]!, { why: "Reads files.", reviewBy: "2027-01-31" });
+    expect(fragmentWeakenings(base, noted)).toEqual([]);
+    expect(fragmentWeakenings(noted, base)).toEqual([]);
   });
 
   it("an owner waiver lifts EXECUTE over a sealed, anchored baseline run and names itself", async () => {

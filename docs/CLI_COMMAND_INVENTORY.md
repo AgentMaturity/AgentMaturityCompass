@@ -1081,6 +1081,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc retention verify` | Verify archive manifests/signatures and ledger continuity | - | - |
 | `amc role-presets` | List available dashboard role presets | - | - |
 | `amc rollback-create` | Create a rollback pack from the current policy file | `--agent <agentId>`<br>`--reason <reason>`<br>`--policy-file <path>` | - |
+| `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs | - | - |
+| `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) | `--json` | - |
 | `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command | `--window <window>`<br>`--fail-below <grade>`<br>`--ci`<br>`--score-only`<br>`--question-set <version>`<br>`--industry-pack-weights`<br>`--json`<br>`--fix` | - |
 | `amc run-alias` | Name diagnostic runs for report and history workflows | - | `run-name` |
 | `amc run-alias list` | List diagnostic run aliases for the active agent | - | `run-name list` |
@@ -1185,14 +1187,14 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc shield conversation-integrity` | Check conversation integrity for an agent (demo) | `--json` | - |
 | `amc shield detect-injection` | Detect prompt injection attempts in text | `--json` | - |
 | `amc shield mcp-ledger` | Signed MCP trust ledger: scan a set of MCP servers and record a clean-as-of receipt | `--json`<br>`--out <path>`<br>`--previous <path>` | - |
-| `amc shield posture` | One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, signed receipt | `--json`<br>`--out <path>` | - |
+| `amc shield posture` | One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, receipt hash | `--json`<br>`--out <path>` | - |
 | `amc shield red-team` | Run a quick red team campaign (5 attacks) against the agent under test. For the full suite with strategies, use `amc redteam run` | `--rounds <n>`<br>`--categories <list>`<br>`--target <profile>`<br>`--agent <agentId>`<br>`--model <modelId>` | - |
 | `amc shield red-team-status` | Show current red team capabilities and attack template count | - | - |
 | `amc shield reputation` | Check reputation score for a tool | `--json` | - |
 | `amc shield sandbox` | Check sandbox configuration for an agent | `--json` | - |
 | `amc shield sanitize` | Sanitize text — strip LLM prompt injection and dangerous AI patterns (not SQL/XSS) | `--json` | - |
 | `amc shield sbom` | Generate software bill of materials from package.json | `--json` | - |
-| `amc shield scan-config` | Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, signed receipt) | `--json`<br>`--out <path>` | - |
+| `amc shield scan-config` | Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, receipt hash) | `--json`<br>`--out <path>` | - |
 | `amc shield threat-intel` | Check threat intelligence for an input | `--json` | - |
 | `amc shield trust-pipeline` | Run end-to-end trust pipeline for an agent action | `--agent <id>`<br>`--action <action>`<br>`--tool <tool>`<br>`--session <id>`<br>`--workspace <id>`<br>`--json` | - |
 | `amc simulate-bridge` | Run a simulated bridge request for local testing | `--model <model>`<br>`--prompt <prompt>`<br>`--error-rate <rate>` | - |

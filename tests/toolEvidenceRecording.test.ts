@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
@@ -22,6 +22,7 @@ import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import type { ToolOutcome } from "../src/tools/toolTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -199,6 +200,124 @@ describe("a governed call leaves evidence", () => {
     );
     expect(JSON.stringify(projected), "neither meta nor payload carries the arguments")
       .not.toContain("SECRET-MARKER");
+  });
+});
+
+describe("HL-06: the write-content guard on the native pipeline", () => {
+  it("a write holding a key leaves no file and a denial naming write-content; with the guard off the same write lands", async () => {
+    const content = 'export const key = "AKIAIOSFODNN7EXAMPLE";\n';
+    const run = async (guard: boolean, file: string) => {
+      const workspace = readyWorkspace();
+      const defaults = defaultToolsConfig().tools;
+      initToolsConfig(workspace, { tools: { ...defaults, version: 3, ...(guard ? { contentGuard: { secrets: "refuse" as const } } : {}) } });
+      const toolset = agentToolset({ workspace, agentId: "default", sessionId: "toolset-test-session" });
+      open.push(toolset);
+      await toolset.seam.execute(call("fs.write", { path: `workspace/output/${file}`, content }));
+      return { workspace, landed: existsSync(join(workspace, "workspace", "output", file)) };
+    };
+    const refused = await run(true, "keyed.ts");
+    expect(refused.landed).toBe(false);
+    const denials = rows(refused.workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denials[0]?.meta["denialReason"])).toContain("aws_key, line 1 of the content");
+    expect(JSON.stringify(denials[0]?.meta)).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect((await run(false, "plain.ts")).landed, "the control: the same write with the guard off").toBe(true);
+  });
+
+  const guarded = () => {
+    const workspace = readyWorkspace();
+    initToolsConfig(workspace, { tools: { ...defaultToolsConfig().tools, version: 3, contentGuard: { secrets: "refuse" as const } } });
+    const toolset = agentToolset({ workspace, agentId: "default", sessionId: "toolset-test-session" });
+    open.push(toolset);
+    const file = join(workspace, "workspace", "output", "e.ts");
+    writeFileSync(file, "const a = 1;\n");
+    return { workspace, toolset, file };
+  };
+  const KEY = "AKIAIOSFODNN7EXAMPLE";
+
+  it("round 2: a zero-width key after text whose folded form cannot be read leaves no file", async () => {
+    const { workspace, toolset } = guarded();
+    const content = `// ${"ﷺ".repeat(100_000)}\nk = "AKIA​IOSFODNN7EXAMPLE";\n`;
+    await toolset.seam.execute(call("fs.write", { path: "workspace/output/padded.ts", content }));
+    expect(existsSync(join(workspace, "workspace", "output", "padded.ts"))).toBe(false);
+    const denial = rows(workspace).find((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denial?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denial?.meta["denialReason"])).toContain("could not be checked");
+  });
+
+  it("round 2: fs.edit carrying both replace and edits[] is refused by write-content on the edits, and the file is unchanged", async () => {
+    const { workspace, toolset, file } = guarded();
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    await toolset.seam.execute(call("fs.edit", { path: "workspace/output/e.ts", find: "a", replace: "b", edits: [{ find: "1", replace: `"${KEY}"` }] }));
+    expect(readFileSync(file, "utf8")).toBe("const a = 1;\n");
+    const denial = rows(workspace).find((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denial?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denial?.meta["denialReason"])).toContain("aws_key, line 1 of edit 1");
+  });
+
+  it("round 2: a non-string replace, edits[].replace or patch is refused before any guard or body, and nothing is written", async () => {
+    const { workspace, toolset, file } = guarded();
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    for (const [name, args] of [["fs.edit", { path: "workspace/output/e.ts", find: "a", replace: [KEY] }],
+      ["fs.edit", { path: "workspace/output/e.ts", edits: [{ find: "a", replace: { k: KEY } }] }],
+      ["apply_patch", { patch: [`*** Begin Patch\n*** Add File: workspace/output/p.ts\n+${KEY}\n*** End Patch`] }]] as const) {
+      const outcome = await toolset.seam.execute(call(name, args));
+      expect(String(outcome.content), name).toMatch(/invalid|schema|must be string/i);
+    }
+    expect(readFileSync(file, "utf8")).toBe("const a = 1;\n");
+    expect(existsSync(join(workspace, "workspace", "output", "p.ts"))).toBe(false);
+    expect(rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED"), "no guard ran: the schema refused first").toHaveLength(0);
+  });
+
+  // Round 2b: a full private key in shapes a person writes. One throwaway key, generated now; no key text in the repository.
+  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const bodyLines = rsa.trim().split("\n").slice(1, -1), bodyB64 = bodyLines.join("");
+  const H = ["-----BEGIN ", "PRIVATE KEY-----"].join(""), F = ["-----END ", "PRIVATE KEY-----"].join("");
+  const ed25519 = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const ec = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "sec1", format: "pem" }) as string;
+  const fullwidth = (line: string) => line.replace(/[A-Za-z0-9]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
+  const write = (content: string) => ["fs.write", { path: "workspace/output/k.ts", content }, "k.ts"] as const;
+  const PEM_SHAPES: ReadonlyArray<readonly [string, readonly [string, Record<string, unknown>, string]]> = [
+    ["quoted lines in a JavaScript array", write(`const key = [\n  "${H}",\n${bodyLines.map((l) => `  "${l}",`).join("\n")}\n  "${F}",\n].join("\\n");\n`)],
+    ["Python implicit string concatenation", write(`KEY = (\n    "${H}\\n"\n${bodyLines.map((l) => `    "${l}\\n"`).join("\n")}\n    "${F}\\n"\n)\n`)],
+    ["\"line\\n\" + on each line", write(`const key = "${H}\\n" +\n${bodyLines.map((l) => `  "${l}\\n" +`).join("\n")}\n  "${F}\\n";\n`)],
+    ["one line, the body separated by spaces", write(`PRIVATE_KEY="${H} ${bodyLines.join(" ")} ${F}"\n`)],
+    ["one line, no break", write(`PRIVATE_KEY="${H}${bodyB64}${F}"\n`)],
+    ["'# '-prefixed lines", write([`# ${H}`, ...bodyLines.map((l) => `# ${l}`), `# ${F}`].join("\n") + "\n")],
+    ["one zero-width character in each body line", write([H, ...bodyLines.map((l) => l.slice(0, 10) + "\u200b" + l.slice(10)), F].join("\n") + "\n")],
+    ["one zero-width character in the middle of each body line", write([H, ...bodyLines.map((l) => l.slice(0, 32) + "\u200b" + l.slice(32)), F].join("\n") + "\n")],
+    ["a body in fullwidth letters and digits", write([H, ...bodyLines.map(fullwidth), F].join("\n") + "\n")],
+    ["apply_patch adding the quoted-array form", ["apply_patch", { patch: `*** Begin Patch\n*** Add File: workspace/output/p.ts\n+const key = [\n+  "${H}",\n${bodyLines.map((l) => `+  "${l}",`).join("\n")}\n+  "${F}",\n+].join("\\n");\n*** End Patch\n` }, "p.ts"]],
+    // Round 2c: the round-2b reviewer's serializer shapes, which escape "/" or "+" inside the body (short keys passed the run rule).
+    ["JSON with \\/ escaping, an Ed25519 key", write(JSON.stringify({ issuer: "https://auth.example.com/", kid: "k1", private_key: ed25519 }, null, 4).replace(/\//g, "\\/") + "\n")],
+    ["JSON with \\/ escaping, an EC P-256 key", write(JSON.stringify({ alg: "ES256", private_key: ec }, null, 4).replace(/\//g, "\\/") + "\n")],
+    ["JSON with + written as \\u002B, an Ed25519 key", write(JSON.stringify({ privateKey: ed25519 }, null, 2).replace(/\+/g, "\\u002B") + "\n")],
+    ["HTML entities for + and /, an Ed25519 key", write(`<pre>${ed25519.trim().replace(/\+/g, "&#43;").replace(/\//g, "&#x2F;")}</pre>\n`)]
+  ];
+  for (const [shape, [name, args, file]] of PEM_SHAPES) {
+    it(`round 2b: a private key as ${shape} leaves no file and a write-content denial naming private_key`, async () => {
+      const { workspace, toolset } = guarded();
+      await toolset.seam.execute(call(name, args));
+      expect(existsSync(join(workspace, "workspace", "output", file))).toBe(false);
+      const denials = rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+      expect(denials).toHaveLength(1);
+      expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+      expect(String(denials[0]?.meta["denialReason"])).toContain("private_key, line ");
+      expect(JSON.stringify(denials[0]?.meta)).not.toContain(bodyLines[0]!.slice(0, 40));
+    });
+  }
+
+  it("round 2c: one fs.edit whose first edit holds the header and whose second holds the body and END is refused; the file is unchanged", async () => {
+    const { workspace, toolset, file } = guarded();
+    writeFileSync(file, "HEAD\nBODY\n");
+    await toolset.seam.execute(call("fs.read", { path: "workspace/output/e.ts" }));
+    await toolset.seam.execute(call("fs.edit", { path: "workspace/output/e.ts", edits: [{ find: "HEAD", replace: H }, { find: "BODY", replace: [...bodyLines, F].join("\n") }] }));
+    expect(readFileSync(file, "utf8")).toBe("HEAD\nBODY\n");
+    const denials = rows(workspace).filter((row) => row.meta["auditType"] === "TOOL_CALL_DENIED");
+    expect(denials).toHaveLength(1);
+    expect(denials[0]?.meta["denialGuard"]).toBe("write-content");
+    expect(String(denials[0]?.meta["denialReason"])).toContain("private_key, line 1 of edit 1");
   });
 });
 
