@@ -27,7 +27,7 @@ export function registerProjectTraceMetricCommands(trace: Command) {
       } finally { process.removeListener("SIGINT", stop); }
     });
   const metric = trace.command("metric").description("Define and query local scoped trace metrics");
-  metric.command("save <definition-file>").description("Store an immutable metric revision")
+  metric.command("save <definition-file>").description("Save a project metric definition and print its revision digest")
     .action(path => { send({ id: saveProjectMetric(process.cwd(), metricDefinition.parse(file(path))) }); });
   metric.command("preview <definition-file>").requiredOption("--end <ms>").description("Evaluate a definition without saving it")
     .action((path, opts) => send(sampleProjectMetric(process.cwd(), metricDefinition.parse(file(path)), Number(opts.end))));
@@ -49,7 +49,7 @@ export function registerProjectTraceMetricCommands(trace: Command) {
     });
 
   const monitor = trace.command("monitor").description("Evaluate a pinned trace metric and retain signed local transitions");
-  monitor.command("save <definition-file>").description("Store an immutable threshold definition")
+  monitor.command("save <definition-file>").description("Save a monitor threshold definition and print its revision digest")
     .action(path => { send({ id: saveProjectMonitor(process.cwd(), monitorDefinition.parse(file(path))) }); });
   scoped(monitor.command("list")).action(opts => send(listProjectMetricRevisions(process.cwd(), scope(opts), "monitors")));
   scoped(monitor.command("check <revision>")).requiredOption("--end <ms>").description("Evaluate one completed window and reconcile its monitor state")

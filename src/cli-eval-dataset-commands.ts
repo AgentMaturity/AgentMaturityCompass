@@ -270,7 +270,7 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .action((name: string) => command(() => output(datasetHistory(process.cwd(), name))));
   dataset.command("show").argument("<name>").option("--revision <digest>")
     .action((name: string, opts: { revision?: string }) => command(() => output(readDatasetRevision(process.cwd(), name, opts.revision))));
-  dataset.command("pin").argument("<name>").option("--revision <digest>").description("Print an immutable reference for a run or handoff")
+  dataset.command("pin").argument("<name>").option("--revision <digest>").description("Print the dataset ID, selected revision and content digest for a run or handoff")
     .action((name: string, opts: { revision?: string }) => command(() => {
       const selected = readDatasetRevision(process.cwd(), name, opts.revision);
       output({ name, datasetId: selected.dataset.id, revision: selected.revision, contentDigest: selected.contentDigest });

@@ -10,7 +10,7 @@ import {
   promptStageHistory,
 } from "./promptStages.js";
 export function registerPromptStageCommands(pack: Command) {
-  const stage = pack.command("stage").description("Approve and pin an immutable prompt pack for a release stage");
+  const stage = pack.command("stage").description("Manage prompt pack approvals and pin a pack digest to a release stage");
   for (const verb of ["prepare", "apply", "history", "pin"] as const) {
     const cmd = stage
       .command(verb)

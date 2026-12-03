@@ -266,7 +266,7 @@ export function projectTraceEndpoints(): Record<string, Record<string, OpenApiOp
         security: session,
         parameters: [
           ...scopeParams,
-          parameter("revision", digest, "Exact immutable metric revision.", true),
+          parameter("revision", digest, "Digest of the saved metric revision to sample.", true),
           parameter(
             "end",
             integer,

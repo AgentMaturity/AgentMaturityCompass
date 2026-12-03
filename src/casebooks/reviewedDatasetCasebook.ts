@@ -113,7 +113,7 @@ export function registerReviewedDatasetCasebookCommand(casebook: Command): void 
   casebook.command("freeze-reviewed").requiredOption("--dataset <name>", "local reviewed dataset")
     .requiredOption("--revision <sha256>", "pinned revision").requiredOption("--agent <id>", "source agent")
     .requiredOption("--session-token-file <path>", "tracked operator session").option("--case <ids...>", "reviewed examples to include; default is every example")
-    .description("Freeze locally verified human references into a signed immutable casebook")
+    .description("Freeze locally verified human references from a pinned dataset revision into a signed casebook")
     .action(async (opts: { dataset: string; revision: string; agent: string; sessionTokenFile: string; case?: string[] }) => {
       console.log(JSON.stringify(await freezeReviewedDataset({ workspace: process.cwd(), name: opts.dataset, revision: opts.revision,
         agent: opts.agent, sessionTokenFile: opts.sessionTokenFile, caseIds: opts.case }), null, 2));
