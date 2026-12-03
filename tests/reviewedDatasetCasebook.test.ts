@@ -1,7 +1,9 @@
 import { registerRemoteCaseEndpoint, previewRemoteCase, remoteCaseStatus, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
+import { reserveRemoteCase } from "../src/eval/remoteCaseAdmission.js";
+import { signedControlCheckpointPath, signedControlPendingPath } from "../src/lifecycle/signedControlJournalRecords.js";
 import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -137,7 +139,7 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   await new Promise<void>(done => remote.listen(0,"127.0.0.1",done));
   try {
     vi.stubEnv("AMC_REMOTE_RUN_FIXTURE","local-only");
-    for (const [path, expected] of [["ok","completed"],["denied","provider-refused"],["malformed","unresolved"],["late","unresolved"]] as const) {
+    for (const [path, expected] of [["interrupted","unresolved"],["ok","completed"],["denied","provider-refused"],["malformed","unresolved"],["late","unresolved"]] as const) {
       const {revision:profile} = await registerRemoteCaseEndpoint(workspace,owner.tokenFile,{
         schema:"amc.remote-case-endpoint/v1", project, agent,
         endpoint:"http://127.0.0.1:"+(remote.address() as {port:number}).port+"/"+path,
@@ -148,6 +150,23 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       const {digest:confirm} = previewRemoteCase(workspace,owner.tokenFile,selection);
       await expect(runRemoteCase(workspace,owner.tokenFile,selection,"0".repeat(64))).rejects.toThrow(/preview/);
       const count = outbound.length;
+      if (path === "interrupted") {
+        const requestId = sha256Hex(canonicalize(selection));
+        expect(await reserveRemoteCase(workspace, profile, requestId, 1, () => {})).toBe(true);
+        const kind = "remote-case-admissions";
+        const checkpoint = signedControlCheckpointPath(workspace, kind, 1);
+        const pending = signedControlPendingPath(workspace, kind);
+        // Both restart entry points must recover a signed entry left just before its final checkpoint.
+        renameSync(checkpoint, pending);
+        expect(remoteCaseStatus(workspace, owner.tokenFile, selection)).toMatchObject({state: "unresolved", requestId});
+        renameSync(checkpoint, pending);
+        expect(await runRemoteCase(workspace, owner.tokenFile, selection, confirm)).toMatchObject({state: "unresolved", requestId});
+        const second = {...selection, runKey: "another"};
+        await expect(runRemoteCase(workspace, owner.tokenFile, second, previewRemoteCase(workspace, owner.tokenFile, second).digest))
+          .rejects.toThrow(/budget is exhausted/);
+        expect(outbound).toHaveLength(count);
+        continue;
+      }
       const [first,duplicate] = await Promise.all([1,2].map(() => runRemoteCase(workspace,owner.tokenFile,selection,confirm)));
       expect(first).toMatchObject({state:expected});
       if (path === "ok") expect(first).toMatchObject({exactReferenceMatch:true,providerRunDigest:sha256Hex("local-run")});

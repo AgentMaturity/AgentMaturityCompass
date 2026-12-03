@@ -28,13 +28,27 @@ function journalConfig(workspace: string) {
   };
 }
 
+function withAdmissionLock<T>(workspace: string, operation: () => T): T {
+  return withControlFileLock({ root: join(workspace, ".amc"), name: kind, operation });
+}
+
+// Both status and dispatch can be the first caller after an interrupted publication.
+// The caller holds the admission lock while the journal authenticates and recovers its pending checkpoint.
+function recoverAdmissions(workspace: string) {
+  return readSignedControlJournal({
+    ...journalConfig(workspace),
+    recoverPendingPublication: true,
+  });
+}
+
 export function remoteCaseWasReserved(
   workspace: string,
   profile: string,
   requestId: string
 ) {
-  return (
-    readSignedControlJournal(journalConfig(workspace)).payload?.some(
+  const root = journalConfig(workspace).workspace;
+  return withAdmissionLock(root, () =>
+    recoverAdmissions(root).payload?.some(
       (row) => row.profile === profile && row.requestId === requestId
     ) ?? false
   );
@@ -56,15 +70,10 @@ export async function reserveRemoteCase(
       throw new Error("Remote admissions journal path changed.");
   };
   const config = journalConfig(workspace);
-  const lock = <T>(operation: () => T) =>
-    withControlFileLock({ root: join(root, ".amc"), name: kind, operation });
   return retryOnControlJournalConflict(async () => {
-    const captured = lock(() => {
+    const captured = withAdmissionLock(root, () => {
       ensureCurrent();
-      const head = readSignedControlJournal({
-        ...config,
-        recoverPendingPublication: true,
-      });
+      const head = recoverAdmissions(root);
       const prior = head.payload ?? [];
       if (prior.some((row) => row.requestId === requestId)) return null;
       if (
@@ -80,7 +89,7 @@ export async function reserveRemoteCase(
     });
     if (!captured) return false;
     const prepared = await captured.prepare(ensureCurrent);
-    lock(() => {
+    withAdmissionLock(root, () => {
       ensureCurrent();
       prepared.publish();
     });
