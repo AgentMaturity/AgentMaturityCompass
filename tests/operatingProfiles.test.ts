@@ -451,3 +451,51 @@ describe("HL-06: the tools contentGuard block in profile comparisons", () => {
     expect(guardLines(false, true)).toEqual([]);
   });
 });
+
+describe("HL-09: afterEdits in profile comparisons", () => {
+  const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+  const withAfterEdits = (afterEdits: Record<string, unknown> | undefined) => {
+    const configs = structuredClone(base);
+    const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+    tools.version = 3;
+    if (afterEdits !== undefined) tools.afterEdits = afterEdits;
+    return configs;
+  };
+  const lines = (from: Record<string, unknown> | undefined, to: Record<string, unknown> | undefined) =>
+    fragmentWeakenings(withAfterEdits(from), withAfterEdits(to)).filter(line => line.includes("afterEdits"));
+  const one = { id: "tests", title: "Tests", command: "npm test" }, two = { id: "types", title: "Types", command: "npm run typecheck" };
+
+  test("removing a check, a watch entry or the watch block, or baseline true to false, is a weakening", () => {
+    expect(lines({ checks: [one, two] }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.checks")]);
+    expect(lines({ checks: [one] }, undefined)).toEqual([expect.stringContaining("tools: afterEdits ")]);
+    expect(lines({ checks: [one], watch: { tests: ["a/**", "b/**"] } }, { checks: [one], watch: { tests: ["a/**"] } })).toEqual([expect.stringContaining("tools: afterEdits.watch.tests")]);
+    expect(lines({ checks: [one], watch: { paths: ["package.json"] } }, { checks: [one], watch: {} })).toEqual([expect.stringContaining("tools: afterEdits.watch.paths")]);
+    expect(lines({ checks: [one], watch: { paths: ["package.json"] } }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.watch ")]);
+    expect(lines({ checks: [one], baseline: true }, { checks: [one], baseline: false })).toEqual([expect.stringContaining("tools: afterEdits.baseline true -> false")]);
+    expect(lines({ checks: [one], baseline: true }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.baseline true -> absent")]);
+  });
+
+  test("adding checks, watch entries or baseline is not a weakening", () => {
+    expect(lines(undefined, { checks: [one] })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one, two] })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one], watch: { tests: ["a/**"] } })).toEqual([]);
+    expect(lines({ checks: [one], watch: { tests: ["a/**"] } }, { checks: [one], watch: { tests: ["a/**", "b/**"], paths: ["package.json"] } })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one], baseline: true })).toEqual([]);
+    expect(lines({ checks: [one], baseline: false }, { checks: [one], baseline: true })).toEqual([]);
+  });
+});
+
+describe("HL-09 fix round: a version rise is judged on its own", () => {
+  test("version 2 to 3 is reported as a weakening whether the new key is contentGuard or afterEdits.watch (version has no rule)", () => {
+    const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+    const at = (version: number, extra: Record<string, unknown>) => {
+      const configs = structuredClone(base);
+      const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+      Object.assign(tools, { version, ...extra });
+      return configs;
+    };
+    const check = { id: "tests", title: "Tests", command: "npm test" };
+    expect(fragmentWeakenings(at(2, {}), at(3, { contentGuard: { secrets: "refuse" } }))).toEqual(["tools: version 2 -> 3"]);
+    expect(fragmentWeakenings(at(2, { afterEdits: { checks: [check] } }), at(3, { afterEdits: { checks: [check], watch: { tests: ["t/**"] } } }))).toEqual(["tools: version 2 -> 3"]);
+  });
+});

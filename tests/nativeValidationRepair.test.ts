@@ -761,3 +761,23 @@ describe("a context-window overflow during validation repair (HP-05 review M4)",
     expect(rows.filter(row => row.event_type === "loop/compact")).toHaveLength(0);
   });
 });
+
+describe("HL-11: a check skipped for an earlier layer does not stop bounded repair", () => {
+  test("a failed static check skips the runtime check, repair runs, and the next round runs both", async () => {
+    const f = fixture();
+    const layered: RepairPlan = { ...plan(), checks: [{ id: "public", title: "Public calculation check", command: PUBLIC_COMMAND, timeoutMs: 5_000, layer: "static" },
+      { id: "later", title: "Later check", command: "printf ran >> later-ran", timeoutMs: 5_000 }] };
+    const d = await run(f, layered);
+    f.harness.finish();
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, d.status);
+    expect(summary.validation).toMatchObject({ status: "passed", checks: [{ id: "public", status: "passed" }, { id: "later", status: "passed" }] });
+    expect(readFileSync(join(f.harness.dir, "later-ran"), "utf8")).toBe("ran");
+    const finished = validationRows(f).filter(row => meta(row).phase === "finished").map(row => (meta(row).checks as { status: string; reason: string | null }[]).map(check => check.reason));
+    expect(finished).toEqual([["nonzero-exit", "earlier-layer-failed"], [null, null]]);
+    expect(repairRows(f).filter(row => meta(row).phase === "round-start")).toHaveLength(1);
+    const feedback = f.harness.events().filter(row => row.event_type === "user/message").map(row => payload(row, f.harness)).find(text => text.includes("Bounded repair round"));
+    expect(feedback).toContain("Not run, because a check in an earlier layer failed: later.");
+    expect(feedback).toContain('"id":"public","title":"Public calculation check","layer":"static"');
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).ok).toBe(true);
+  });
+});

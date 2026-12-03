@@ -145,7 +145,9 @@ describe("native immutable plan admission refuses coercion and missing selected 
     { label: "oversized UTF-8 command", field: "command", value: "é".repeat(4097) },
     { label: "zero timeout", field: "timeoutMs", value: 0 }, { label: "long timeout", field: "timeoutMs", value: 600001 },
     { label: "fractional timeout", field: "timeoutMs", value: 1.5 }, { label: "string timeout", field: "timeoutMs", value: "4000" },
-    { label: "unknown timeout", field: "timeoutMs", value: null }
+    { label: "unknown timeout", field: "timeoutMs", value: null },
+    { label: "unknown layer", field: "layer", value: "unit" }, { label: "empty fix", field: "fix", value: " " },
+    { label: "long fix", field: "fix", value: "x".repeat(501) }, { label: "control fix", field: "fix", value: "run\nthis" }
   ];
   it.each(invalidFields)("retains $label refusal without rewriting the input", ({ field, value }) => {
     const input = plan(); Reflect.set(input.checks[0]!, field, value);
@@ -168,5 +170,16 @@ describe("native immutable plan admission refuses coercion and missing selected 
     const before = structuredClone(input), frozen = admit(input);
     expect(frozen).toEqual(plan()); expect(frozen).not.toHaveProperty("additional");
     expect(frozen.checks[0]).not.toHaveProperty("additional"); expect(input).toEqual(before);
+  });
+});
+
+describe("HL-11 layer and fix survive admission", () => {
+  it("keeps layer and fix, adds neither when absent, and refuses a list whose layers decrease", () => {
+    const layered = { configSha256: "a".repeat(64), checks: [{ ...check("types"), layer: "static", fix: "Run npm run typecheck and fix the first error." },
+      check("tests"), { ...check("e2e"), layer: "system" }] };
+    expect(admit(layered)).toEqual(layered);
+    expect(Object.keys(admit(plan()).checks[0]!)).toEqual(["id", "title", "command", "timeoutMs"]);
+    expect(() => admit({ configSha256: "a".repeat(64), checks: [{ ...check("e2e"), layer: "system" }, check("tests")] })).toThrow("Invalid native validation check.");
+    expect(() => admit({ configSha256: "a".repeat(64), checks: [check("tests"), { ...check("types"), layer: "static" }] })).toThrow("Invalid native validation check.");
   });
 });

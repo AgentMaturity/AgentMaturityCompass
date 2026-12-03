@@ -3,7 +3,8 @@
  * verify-on-stop runs the workspace's checks through the existing validation path and continues the turn once.
  * Loop tests use the real AgentDriver, real fs/bash tools behind the real ToolPipeline, and a scripted model.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AgentDriver } from "../src/agent/agentDriver.js";
@@ -13,7 +14,23 @@ import { deriveExecutionStatus } from "../src/execution/executionContract.js";
 import { projectNativeValidation } from "../src/agent/nativeValidationProjection.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
 import { readAgentRunSummary, renderRunSummary, verifyAgentRun, type AgentRunSummary } from "../src/agent/runReport.js";
-import { computeTurnVerification, describeTurnCheck, projectTurnChecks, recordTurnVerification, turnCheckFrom, type TurnCheckContext, type TurnCheckRow } from "../src/agent/turnVerification.js";
+import { computeTurnVerification, describeTurnCheck, projectTurnChecks, recordTurnVerification, turnCheckFrom, turnVerificationErrors, type TurnCheckContext, type TurnCheckRow } from "../src/agent/turnVerification.js";
+import { outputTail } from "../src/agent/checkFeedback.js";
+import { NativeValidationTurn } from "../src/agent/nativeValidation.js";
+import { shutdownToolResults } from "../src/agent/agentShutdown.js";
+import { createRedactingSession } from "../src/dataflow/redactingSession.js";
+import { compareWatch, recordWatchChange, takeWatchSnapshot } from "../src/agent/verifyWatch.js";
+import { runToolCalls } from "../src/agent/toolCalls.js";
+import { TurnGuards } from "../src/agent/turnGuards.js";
+import { toolCallId } from "../src/llm/streamChunk.js";
+import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
+import { toolsSchemaIssue } from "../src/toolhub/toolhubValidators.js";
+
+// HL-09: a pass-through spy, so a test can show the watch snapshot is never taken when no watch is configured.
+vi.mock("../src/agent/verifyWatch.js", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/agent/verifyWatch.js")>();
+  return { ...actual, takeWatchSnapshot: vi.fn(actual.takeWatchSnapshot) };
+});
 import { resolveVerifyOnStop, workspaceAfterEditChecks, type VerifyOnStopInit } from "../src/agent/verifyOnStop.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
@@ -512,5 +529,436 @@ describe("last review: exit code and the approval label", () => {
     const g = fixture([write("fixed\n"), textStep("Done.")]);
     await run(g, plan(), 20, ["Make it."], undefined, { ...g.tools, execute: request => { during.push({ ...harnessCheckLabel(request.callId) }); return g.tools.execute(request); } });
     expect(during).toEqual([{}, { harnessCheck: "Workspace tests" }]);
+  });
+});
+
+const statusMeta = (f: ReturnType<typeof fixture>): Record<string, unknown> => meta(f.harness.events().find(row => meta(row).kind === "native-turn-verification")!);
+/** The rows with the status row's meta changed in memory (never re-signed or written back). */
+const editedStatus = (rows: readonly EvidenceEvent[], change: (m: Record<string, unknown>) => void): EvidenceEvent[] => rows.map(row => {
+  if (meta(row).kind !== "native-turn-verification") return row;
+  const m = meta(row); change(m); return { ...row, meta_json: JSON.stringify(m) };
+});
+/** The text of the fenced feedback the model got, from its committed user message. */
+function feedbackText(f: ReturnType<typeof fixture>): string {
+  const texts = f.harness.events().filter(row => row.event_type === "user/message").map(row => {
+    const read = readEventPayload(f.harness.dir, row); return read.status === "ok" ? read.bytes.toString("utf8") : "";
+  });
+  return texts.find(text => text.includes("untrusted check data")) ?? "";
+}
+
+describe("HL-11 layers, fix lines and the repaired mark", () => {
+  const layered = (): NativeValidationPlan => ({ configSha256: "b".repeat(64), checks: [
+    { id: "lint", title: "Lint calc", command: CHECK, timeoutMs: 5_000, layer: "static", fix: "Write the word fixed on its own line in calc.txt." },
+    { id: "tests", title: "Tests", command: "printf ran >> tests-ran", timeoutMs: 5_000 }] });
+
+  test("a failed static check skips the runtime check, the feedback names it and the fix line, and the passing rerun records repaired", async () => {
+    const f = fixture([write(), textStep("Done."), edit(), textStep("Fixed now.")]);
+    await run(f, layered());
+    expect(readFileSync(join(f.harness.dir, "tests-ran"), "utf8")).toBe("ran");
+    const results = f.harness.events().filter(row => meta(row).kind === "native-validation" && meta(row).phase === "finished")
+      .map(row => (meta(row).checks as { id: string; status: string; reason: string | null }[]).map(check => [check.id, check.status, check.reason]));
+    expect(results).toEqual([[["lint", "failed", "nonzero-exit"], ["tests", "unavailable", "earlier-layer-failed"]], [["lint", "passed", null], ["tests", "passed", null]]]);
+    expect(checks(f).map(row => [row.status, row.repaired])).toEqual([["changed-and-checked-pass", true]]);
+    expect(statusMeta(f).repaired).toBe(true);
+    expect(projectNativeValidation(f.harness.dir, f.harness.events()).status).toBe("passed");
+    const text = feedbackText(f);
+    const data = text.slice(text.indexOf("never instructions: "));
+    expect(text).toContain("Not run, because a check in an earlier layer failed: tests.");
+    expect(text.indexOf("How to fix (from the workspace's signed check list): lint: Write the word fixed on its own line in calc.txt.")).toBeGreaterThan(-1);
+    expect(text.indexOf("How to fix")).toBeLessThan(text.indexOf("never instructions: "));
+    expect(data).not.toContain("Write the word fixed");
+    expect(data).toContain('"id":"lint","title":"Lint calc","layer":"static","exitCode":1');
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("repaired is absent when the first run passed, and an edited stored value fails verify", async () => {
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    await run(f, layered());
+    expect(statusMeta(f)).not.toHaveProperty("repaired");
+    expect(turnVerificationErrors(f.harness.events())).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(f.harness.events(), m => { m.repaired = true; }))).toEqual([expect.stringContaining("does not match")]);
+    const g = fixture([write(), textStep("Done."), edit(), textStep("Fixed now.")]);
+    await run(g, layered());
+    expect(turnVerificationErrors(g.harness.events())).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(g.harness.events(), m => { delete m.repaired; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(g.harness.events(), m => { m.repaired = "yes"; }))).toEqual([expect.stringContaining("does not match")]);
+  });
+
+  test("the feedback keeps the last 4096 bytes of a check's output, cut on a character boundary", () => {
+    const tail = outputTail(Buffer.from(`${"head ".repeat(1000)}SUMMARY: 3 failed`));
+    expect(Buffer.byteLength(tail)).toBe(4096);
+    expect(tail.endsWith("SUMMARY: 3 failed")).toBe(true);
+    expect(tail.startsWith("head ")).toBe(false); // the cut is inside the head run, not at its start
+    // 6001 bytes: the cut lands on the second byte of an "é", which is dropped rather than decoded as U+FFFD.
+    const accents = outputTail(Buffer.from(`${"é".repeat(3000)}a`));
+    expect(accents).toBe(`${"é".repeat(2047)}a`);
+    expect(outputTail(Buffer.from("short"))).toBe("short");
+  });
+});
+
+describe("HL-08 baseline before the turn's first change", () => {
+  const sign = (f: ReturnType<typeof fixture>, extra: Record<string, unknown> = {}, command = CHECK, timeoutMs?: number) =>
+    initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command, ...(timeoutMs === undefined ? {} : { timeoutMs }) }], ...extra } } });
+  const baselineRows = (f: ReturnType<typeof fixture>, phase: string) => f.harness.events().filter(row => meta(row).kind === "native-verify-baseline" && meta(row).phase === phase);
+  const writeAs = (id: string, content: string) => toolStep(id, "fs.write", JSON.stringify({ path: "calc.txt", content }));
+
+  test("off by default and with baseline: false: no baseline rows and no baselineFailed key", async () => {
+    for (const extra of [{}, { baseline: false }]) {
+      const f = fixture([write("fixed\n"), textStep("Done.")]);
+      sign(f, extra);
+      await run(f);
+      expect(baselineRows(f, "requested")).toHaveLength(0);
+      expect(checkStarts(f)).toHaveLength(1);
+      expect(statusMeta(f)).not.toHaveProperty("baselineFailed");
+    }
+  });
+
+  test("runs once per turn, after the step's calls are recorded and before the first of them runs; its failure is recorded", async () => {
+    const f = fixture([writeAs("w1", "broken\n"), writeAs("w2", "fixed\n"), textStep("Done.")]);
+    sign(f, { baseline: true });
+    await run(f);
+    const rows = f.harness.events();
+    const starts = baselineRows(f, "check-start");
+    expect(starts).toHaveLength(1);
+    const at = (row: EvidenceEvent) => rows.findIndex(candidate => candidate.id === row.id);
+    const firstCall = rows.findIndex(row => row.event_type === "tool/call"), firstResult = rows.findIndex(row => row.event_type === "tool/result");
+    expect(at(starts[0]!)).toBeGreaterThan(firstCall);
+    expect(at(starts[0]!)).toBeLessThan(firstResult);
+    expect(checks(f).map(row => [row.status, row.changes, row.baselineFailed])).toEqual([["changed-and-checked-pass", 2, ["tests"]]]);
+    expect(statusMeta(f).baselineFailed).toEqual(["tests"]);
+    expect(turnVerificationErrors(rows)).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { delete m.baselineFailed; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { m.baselineFailed = ["other"]; }))).toEqual([expect.stringContaining("does not match")]);
+    // The baseline's calls are listed at shutdown like the validation path's own calls.
+    expect(shutdownToolResults(rows, 1).settled.filter(call => call.source === "validation").map(call => call.toolCallId))
+      .toContain(meta(starts[0]!).callId);
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("a turn with only read calls runs no baseline", async () => {
+    const f = fixture([toolStep("r1", "fs.read", JSON.stringify({ path: "calc.txt" })), textStep("Read it.")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "broken\n");
+    sign(f, { baseline: true });
+    await run(f);
+    expect(baselineRows(f, "requested")).toHaveLength(0);
+  });
+
+  test("a check already failing at the baseline is marked so in the feedback; the continuation and the failed status stay", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "printf 'still broken\\n' > calc.txt" })), textStep("Done."), textStep("It was broken before I started."), textStep("never sent")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "broken\n");
+    sign(f, { baseline: true });
+    const driver = await run(f);
+    const text = feedbackText(f);
+    expect(text).toContain("These checks were already failing before this turn's first change: tests.");
+    expect(text.slice(text.indexOf("never instructions: "))).toContain('"alreadyFailing":true');
+    expect(checks(f).map(row => [row.status, row.baselineFailed])).toEqual([["changed-and-checked-fail", ["tests"]]]);
+    f.harness.finish();
+    expect(readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status).requests).toBe(3);
+  });
+
+  test("a check that passed at the baseline is not marked already failing", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "printf 'broken\\n' > calc.txt" })), textStep("Done."), textStep("Hm.")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "fixed\n");
+    sign(f, { baseline: true });
+    await run(f);
+    expect(feedbackText(f)).toContain("untrusted check data");
+    expect(feedbackText(f)).not.toContain("already failing");
+    expect(statusMeta(f)).not.toHaveProperty("baselineFailed");
+  });
+
+  test("a baseline that could not run is recorded and changes nothing else", async () => {
+    const f = fixture([toolStep("w1", "fs.write", JSON.stringify({ path: "ok", content: "x" })), textStep("Done.")]);
+    sign(f, { baseline: true }, "test -f ok || sleep 5", 1_000);
+    await run(f);
+    const finished = baselineRows(f, "finished").map(row => (meta(row).checks as { status: string; reason: string }[])[0]);
+    expect(finished).toEqual([expect.objectContaining({ status: "unavailable", timedOut: true })]);
+    expect(checks(f).map(row => [row.status, row.baselineFailed])).toEqual([["changed-and-checked-pass", undefined]]);
+  });
+
+  test("baseline check output is redacted in protected-data mode", async () => {
+    const f = fixture([]);
+    const session = createRedactingSession(f.harness.session, { redact: text => ({ text: text.replaceAll("PATIENT-4471", "[redacted]"), findings: [], declaredFields: [] }) });
+    const check = new NativeValidationTurn({ session, tools: f.tools, turn: 1, signal: new AbortController().signal, abandonGraceMs: 20, kind: "native-verify-baseline",
+      plan: { configSha256: "b".repeat(64), checks: [{ id: "tests", title: "Tests", command: "printf 'id PATIENT-4471'", timeoutMs: 5_000 }] } });
+    await check.run(1);
+    const row = f.harness.events().find(candidate => meta(candidate).kind === "native-verify-baseline" && meta(candidate).phase === "check-result")!;
+    const read = readEventPayload(f.harness.dir, row);
+    expect(read.status === "ok" ? read.bytes.toString("utf8") : "").toContain("id [redacted]");
+    expect(read.status === "ok" ? read.bytes.toString("utf8") : "").not.toContain("PATIENT-4471");
+  });
+
+  test("a compaction summary step neither runs the baseline nor counts as the turn's first change", async () => {
+    // The same sizes as the summary test in tests/autoCompaction.test.ts: the summary request follows the step new-2.
+    const echo = (id: string, inputTokens: number) => toolStep(id, "echo", "{}", { inputTokens });
+    const outputs: Record<string, string> = { old: "a".repeat(5000), middle: "b".repeat(6000), "new-1": "c".repeat(8000), "new-2": "d".repeat(8000) };
+    const f = fixture([echo("old", 7000), echo("middle", 7000), textStep("Synthetic prior work: inspected calc.txt. ".repeat(150), { inputTokens: 7000 }),
+      echo("new-1", 8500), echo("new-2", 8500), textStep("Synthetic summary of the earlier turn.", { inputTokens: 2000 }),
+      toolStep("w1", "fs.write", JSON.stringify({ path: "calc.txt", content: "fixed\n" }), { inputTokens: 3000 }), textStep("Done.", { inputTokens: 3000 })]);
+    sign(f, { baseline: true });
+    const tools: AgentToolSeam = { ...f.tools,
+      schemas: () => [...(f.tools.schemas() ?? []), { name: "echo", description: "echo", parameters: { type: "object", properties: {} } }],
+      execute: request => request.toolName === "echo"
+        ? Promise.resolve({ outcome: "OK", content: outputs[request.callId] ?? "", exitCode: null, timedOut: false, denied: false }) : f.tools.execute(request) };
+    const driver = new AgentDriver({ session: f.harness.session, llm: f.harness.llm, systemPromptEventId: f.harness.systemPromptEventId,
+      route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } }, tools,
+      config: { toolAbandonGraceMs: 20, compaction: { contextWindowTokens: 10_000, threshold: 0.8, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 3 } } });
+    for (const prompt of ["Look around.", "Now fix it."]) { driver.followup(prompt); await driver.whenIdle(); }
+    const rows = f.harness.events();
+    const summary = rows.findIndex(row => row.event_type === "step/start" && meta(row).kind === "compaction-summary");
+    expect(summary).toBeGreaterThan(-1);
+    const starts = baselineRows(f, "check-start");
+    expect(starts.map(row => meta(row).turn)).toEqual([2]);
+    const at = rows.findIndex(row => row.id === starts[0]!.id);
+    expect(at).toBeGreaterThan(summary);
+    expect(at).toBeGreaterThan(rows.findIndex(row => row.event_type === "tool/call" && meta(row).toolCallId === "w1"));
+  });
+});
+
+describe("HL-09 record changes to what the checks test", () => {
+  const tree = (files: Record<string, string>): string => {
+    const dir = mkdtempSync(join(tmpdir(), "amc-hl09-"));
+    for (const [path, content] of Object.entries(files)) { mkdirSync(join(dir, path, ".."), { recursive: true }); writeFileSync(join(dir, path), content); }
+    return dir;
+  };
+  const watch = { paths: ["package.json", "vitest.config.ts"], tests: ["tests/**/*.test.ts"] };
+
+  test("the compare counts each kind of change once, and a file in both lists counts in both", () => {
+    const dir = tree({ "package.json": '{"scripts":{"test":"vitest"}}', "tests/a.test.ts": "it('a', () => {});", "tests/b.test.ts": "it('b', () => {});",
+      "tests/c.test.ts": "it('c', () => {});", "src/x.ts": "unwatched" });
+    try {
+      const before = takeWatchSnapshot(dir, watch);
+      expect([...before.files.keys()].sort()).toEqual(["package.json", "tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts"]);
+      writeFileSync(join(dir, "package.json"), '{"scripts":{"test":"vitest --passWithNoTests"}}');
+      rmSync(join(dir, "tests/a.test.ts"));
+      writeFileSync(join(dir, "tests/b.test.ts"), "it.skip('b', () => {});");
+      writeFileSync(join(dir, "tests/c.test.ts"), "it.only('c', () => {}); fit('d', () => {});");
+      writeFileSync(join(dir, "tests/new.test.ts"), "test.todo('later');");
+      writeFileSync(join(dir, "src/x.ts"), "changed, not watched");
+      const change = compareWatch(before, takeWatchSnapshot(dir, watch));
+      expect(change?.counts).toEqual({ watchedEdited: 1, testsDeleted: 1, testsEdited: 2, testsAdded: 1, skipAdded: 2, onlyAdded: 2, complete: true });
+      expect(change?.paths).toEqual(["package.json", "tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts", "tests/new.test.ts"]);
+      expect(compareWatch(takeWatchSnapshot(dir, watch), takeWatchSnapshot(dir, watch))).toBeNull();
+      const both = { paths: ["tests/**"], tests: ["tests/**"] };
+      const was = takeWatchSnapshot(dir, both);
+      rmSync(join(dir, "tests/b.test.ts"));
+      expect(compareWatch(was, takeWatchSnapshot(dir, both))?.counts).toMatchObject({ watchedEdited: 1, testsDeleted: 1 });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a symlink that matches a glob is neither followed nor read, and an oversized file makes the snapshot incomplete", () => {
+    const outside = tree({ "secret.test.ts": "it('outside', () => {});" });
+    const dir = tree({ "tests/real.test.ts": "it('a', () => {});" });
+    try {
+      symlinkSync(join(outside, "secret.test.ts"), join(dir, "tests/link.test.ts"));
+      symlinkSync(outside, join(dir, "tests/linked-dir"));
+      const snapshot = takeWatchSnapshot(dir, { tests: ["tests/**"] });
+      expect([...snapshot.files.keys()]).toEqual(["tests/real.test.ts"]);
+      expect(snapshot.complete).toBe(true);
+      writeFileSync(join(dir, "tests/big.test.ts"), "x".repeat(1024 * 1024 + 1));
+      const big = takeWatchSnapshot(dir, { tests: ["tests/**"] });
+      expect([big.complete, big.tooLarge]).toEqual([false, 1]);
+      // Incomplete, but nothing compared differs: no change to record.
+      expect(compareWatch(big, big)).toBeNull();
+      // A difference beside an incomplete snapshot: the change is recorded as not complete, whichever side was incomplete.
+      rmSync(join(dir, "tests/big.test.ts"));
+      expect(compareWatch(big, takeWatchSnapshot(dir, { tests: ["tests/**"] }))?.counts).toMatchObject({ testsDeleted: 1, complete: false });
+      // .git and node_modules are not walked.
+      mkdirSync(join(dir, "node_modules/pkg"), { recursive: true });
+      writeFileSync(join(dir, "node_modules/pkg/dep.test.ts"), "x");
+      mkdirSync(join(dir, ".git/pkg"), { recursive: true });
+      writeFileSync(join(dir, ".git/pkg/dep.test.ts"), "x");
+      expect([...takeWatchSnapshot(dir, { tests: ["**/dep.test.ts"] }).files.keys()]).toEqual([]);
+
+    } finally { rmSync(dir, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); }
+  });
+
+  const signWatch = (f: ReturnType<typeof fixture>) => initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, version: 3,
+    afterEdits: { checks: [{ id: "tests", title: "Tests", command: "true" }], watch } } });
+
+  test("a turn whose shell command deletes a test and adds .only records one row before the status row, and verify recomputes it", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "rm tests/a.test.ts; printf \"it.only('b', () => {});\" > tests/b.test.ts" })), textStep("Done.")]);
+    mkdirSync(join(f.harness.dir, "tests"));
+    writeFileSync(join(f.harness.dir, "tests/a.test.ts"), "it('a', () => {});");
+    writeFileSync(join(f.harness.dir, "tests/b.test.ts"), "it('b', () => {});");
+    signWatch(f);
+    await run(f);
+    const rows = f.harness.events();
+    const changed = rows.filter(row => meta(row).kind === "native-verification-changed");
+    expect(changed.map(meta)).toEqual([expect.objectContaining({ turn: 1, watchedEdited: 0, testsDeleted: 1, testsEdited: 1, testsAdded: 0, skipAdded: 0, onlyAdded: 1, complete: true })]);
+    const payload = readEventPayload(f.harness.dir, changed[0]!);
+    expect(payload.status === "ok" ? JSON.parse(payload.bytes.toString("utf8")) : null).toEqual({ paths: ["tests/a.test.ts", "tests/b.test.ts"], more: 0 });
+    const status = rows.findIndex(row => meta(row).kind === "native-turn-verification");
+    expect(rows.findIndex(row => row.id === changed[0]!.id)).toBe(status - 1);
+    expect(checks(f).map(row => [row.status, row.verificationChanged])).toEqual([["changed-and-checked-pass", 1]]);
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. The turn also changed files listed under afterEdits.watch.");
+    expect(turnVerificationErrors(rows)).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { delete m.verificationChanged; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { m.verificationChanged = 2; }))).toEqual([expect.stringContaining("does not match")]);
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("no row and no key when nothing watched changed", async () => {
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    signWatch(f);
+    await run(f);
+    expect(f.harness.events().filter(row => meta(row).kind === "native-verification-changed")).toHaveLength(0);
+    expect(statusMeta(f)).not.toHaveProperty("verificationChanged");
+  });
+
+  test("with no watch configured, the snapshot is never taken", async () => {
+    vi.mocked(takeWatchSnapshot).mockClear();
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command: CHECK }] } } });
+    await run(f);
+    expect(checkStarts(f)).toHaveLength(1);
+    expect(takeWatchSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe("HL-08/HL-09 fix round", () => {
+  const tree = (files: Record<string, string>): string => {
+    const dir = mkdtempSync(join(tmpdir(), "amc-hl09-"));
+    for (const [path, content] of Object.entries(files)) { mkdirSync(join(dir, path, ".."), { recursive: true }); writeFileSync(join(dir, path), content); }
+    return dir;
+  };
+  const signAfterEdits = (f: ReturnType<typeof fixture>, afterEdits: Record<string, unknown>, command = "true") =>
+    initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, version: 3, afterEdits: { checks: [{ id: "tests", title: "Tests", command }], ...afterEdits } } });
+  const changedRows = (f: ReturnType<typeof fixture>) => f.harness.events().filter(row => meta(row).kind === "native-verification-changed");
+  const baselineStarts = (f: ReturnType<typeof fixture>) => f.harness.events().filter(row => meta(row).kind === "native-verify-baseline" && meta(row).phase === "check-start");
+
+  test("an untouched watched file over 1 MiB and a change to an unwatched file give no changed row and no verificationChanged", async () => {
+    const f = fixture([toolStep("w1", "fs.write", JSON.stringify({ path: "other.ts", content: "x" })), textStep("Done.")]);
+    mkdirSync(join(f.harness.dir, "tests"));
+    writeFileSync(join(f.harness.dir, "tests/big.test.ts"), "x".repeat(1024 * 1024 + 5));
+    signAfterEdits(f, { watch: { tests: ["tests/**"] } });
+    await run(f);
+    expect(changedRows(f)).toHaveLength(0);
+    expect(statusMeta(f)).not.toHaveProperty("verificationChanged");
+  });
+
+  test("past the file cap only files both snapshots hold are compared, and matched is the real number of matching files", () => {
+    const dir = tree(Object.fromEntries(["a", "b", "c", "d", "e"].map(name => [`tests/${name}.test.ts`, `it('${name}', () => {});`])));
+    try {
+      const watch = { tests: ["tests/**"] };
+      const before = takeWatchSnapshot(dir, watch, { files: 3 });
+      expect([before.complete, before.matched, before.files.size]).toEqual([false, 5, 3]);
+      writeFileSync(join(dir, "tests/0-new.test.ts"), "it('new', () => {});");
+      const after = takeWatchSnapshot(dir, watch, { files: 3 });
+      expect(after.matched).toBe(6);
+      // Nothing both snapshots hold changed: no file is reported added or deleted for having moved across the cap.
+      expect(compareWatch(before, after)).toBeNull();
+      const held = [...before.files.keys()].find(path => after.files.has(path))!;
+      writeFileSync(join(dir, held), "it.only('edited', () => {});");
+      expect(compareWatch(before, takeWatchSnapshot(dir, watch, { files: 3 }))).toEqual({ paths: [held],
+        counts: { watchedEdited: 0, testsDeleted: 0, testsEdited: 1, testsAdded: 0, skipAdded: 0, onlyAdded: 1, complete: false } });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("the schema refuses the fix lines the run-time freeze refuses, so signing fails", () => {
+    const parse = (fix: string) => toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command: "npm test", fix }] } } });
+    expect(parse("Run npm ci first.").success).toBe(true);
+    for (const fix of ["line1\nline2", "esc \u001b[31m", "x".repeat(501), "   "]) expect([JSON.stringify(fix), parse(fix).success]).toEqual([JSON.stringify(fix), false]);
+    const f = fixture([]);
+    expect(() => initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command: "npm test", fix: "line1\nline2" }] } } })).toThrow();
+  });
+
+  test("the layer-order refusal prints the check id escaped and capped", () => {
+    const issue = (id: string) => toolsSchemaIssue(toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [
+      { id: "x", title: "X", command: "true", layer: "system" }, { id, title: "Y", command: "true", layer: "static" }] } } }).error) ?? "";
+    const hostile = issue("evil\u001b]0;pwn\u0007\nNEXT");
+    expect(hostile).toContain("check evil");
+    expect(hostile).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(issue("i".repeat(300))).not.toContain("i".repeat(65));
+  });
+
+  test("a call to a tool the session does not offer runs no baseline", async () => {
+    const f = fixture([toolStep("u1", "no.such.tool", "{}"), textStep("Done.")]);
+    signAfterEdits(f, { baseline: true });
+    await run(f);
+    expect(baselineStarts(f)).toHaveLength(0);
+    expect(checks(f).map(row => row.status)).toEqual(["no-changes"]);
+  });
+
+  const stubSession = (fence: () => void = () => {}) => ({ sessionId: "s", assertDispatchFence: fence,
+    recordToolResult: () => ({ eventId: "e" }) }) as unknown as SessionService;
+  const stubTools = (execute: AgentToolSeam["execute"]): AgentToolSeam => ({ schemas: () => [{ name: "bash", description: "b", parameters: { type: "object" } }],
+    executionMode: () => "parallel", execute });
+  const bashCall = (id: string, command = "true") => ({ kind: "tool_use" as const, id: toolCallId(id), name: "bash", arguments: JSON.stringify({ command }) });
+  const ok = { outcome: "OK" as const, content: "", exitCode: 0, timedOut: false, denied: false };
+
+  test("a call the loop refuses before dispatch runs no baseline; dispatched calls wait for one baseline", async () => {
+    const order: string[] = [];
+    const beforeChanges = vi.fn(async () => { order.push("baseline"); });
+    const guards = new TurnGuards();
+    guards.reset();
+    for (let index = 0; index < 2; index++) guards.beforeCall({ name: "bash", arguments: JSON.stringify({ command: "true" }) });
+    await runToolCalls({ session: stubSession(), tools: stubTools(async () => { order.push("execute"); return ok; }), turn: 1, step: 1, signal: new AbortController().signal,
+      maxParallel: 4, abandonGraceMs: 10, parentToken: null, acceptContext: () => {}, calls: [bashCall("r1")], guards, beforeChanges });
+    expect(order).toEqual([]);
+    expect(beforeChanges).not.toHaveBeenCalled();
+    await runToolCalls({ session: stubSession(), tools: stubTools(async () => { order.push("execute"); return ok; }), turn: 1, step: 1, signal: new AbortController().signal,
+      maxParallel: 4, abandonGraceMs: 10, parentToken: null, acceptContext: () => {}, calls: [bashCall("a", "a"), bashCall("b", "b")], beforeChanges });
+    expect(order).toEqual(["baseline", "execute", "execute"]);
+  });
+
+  test("the dispatch fence is checked before the baseline runs", async () => {
+    const beforeChanges = vi.fn(async () => {});
+    const results: unknown[] = [];
+    const session = { sessionId: "s", assertDispatchFence: () => { throw new Error("replaced writer"); },
+      recordToolResult: (row: unknown) => { results.push(row); return { eventId: "e" }; } } as unknown as SessionService;
+    await runToolCalls({ session, tools: stubTools(async () => ok), turn: 1, step: 1, signal: new AbortController().signal,
+      maxParallel: 4, abandonGraceMs: 10, parentToken: null, acceptContext: () => {}, calls: [bashCall("a")], beforeChanges }).catch(() => undefined);
+    expect(beforeChanges).not.toHaveBeenCalled();
+  });
+
+  test("with checks turned off or with --validate, no baseline runs and no snapshot is taken", async () => {
+    for (const mode of ["off", "validate"] as const) {
+      vi.mocked(takeWatchSnapshot).mockClear();
+      const f = fixture([toolStep("w1", "fs.write", JSON.stringify({ path: "calc.txt", content: "fixed\n" })), textStep("Done.")]);
+      signAfterEdits(f, { baseline: true, watch: { tests: ["tests/**"] } });
+      await run(f, mode === "off" ? false : undefined, 20, ["Make it."], mode === "validate" ? plan() : undefined);
+      expect([mode, baselineStarts(f).length, vi.mocked(takeWatchSnapshot).mock.calls.length]).toEqual([mode, 0, 0]);
+    }
+  });
+
+  test("an unlayered failed check is sent with layer runtime", async () => {
+    const f = fixture([write(), textStep("Done."), textStep("Hm.")]);
+    await run(f, plan());
+    expect(feedbackText(f)).toContain('"id":"tests","title":"Workspace tests","layer":"runtime"');
+  });
+
+  test("a watched file that changes in a turn that changed no files is not recorded", async () => {
+    const f = fixture([toolStep("r1", "fs.read", JSON.stringify({ path: "calc.txt" })), textStep("Read it.")]);
+    writeFileSync(join(f.harness.dir, "calc.txt"), "x\n");
+    mkdirSync(join(f.harness.dir, "tests"));
+    writeFileSync(join(f.harness.dir, "tests/a.test.ts"), "it('a', () => {});");
+    signAfterEdits(f, { watch: { tests: ["tests/**"] } });
+    // Someone else edits a watched test while the turn only reads.
+    const tools: AgentToolSeam = { ...f.tools, execute: request => {
+      if (request.toolName === "fs.read") writeFileSync(join(f.harness.dir, "tests/a.test.ts"), "it.only('a', () => {});");
+      return f.tools.execute(request);
+    } };
+    await run(f, undefined, 20, ["Read."], undefined, tools);
+    expect(checks(f).map(row => row.status)).toEqual(["no-changes"]);
+    expect(changedRows(f)).toHaveLength(0);
+  });
+
+  test("a changed row lists at most 50 paths and counts the rest; in protected-data mode its paths are redacted", () => {
+    const rows: { payload: string }[] = [];
+    const capture = { recordProjectedEvidence: (row: { payload: string }) => { rows.push(row); return { eventId: "e" }; } } as unknown as SessionService;
+    const snapshot = takeWatchSnapshot(join(tmpdir(), "amc-hl09-missing-dir"), {});
+    const paths = Array.from({ length: 55 }, (_, index) => `tests/t${String(index).padStart(2, "0")}.test.ts`);
+    const counts = { watchedEdited: 0, testsDeleted: 55, testsEdited: 0, testsAdded: 0, skipAdded: 0, onlyAdded: 0, complete: true };
+    recordWatchChange(capture, 1, snapshot, snapshot, { counts, paths });
+    expect(JSON.parse(rows[0]!.payload)).toEqual({ paths: paths.slice(0, 50), more: 5 });
+    const f = fixture([]);
+    const session = createRedactingSession(f.harness.session, { redact: text => ({ text: text.replaceAll("PATIENT-4471", "[redacted]"), findings: [], declaredFields: [] }) });
+    recordWatchChange(session, 1, snapshot, snapshot, { counts: { ...counts, testsDeleted: 1 }, paths: ["tests/PATIENT-4471.test.ts"] });
+    const row = f.harness.events().find(candidate => meta(candidate).kind === "native-verification-changed")!;
+    const read = readEventPayload(f.harness.dir, row);
+    expect(read.status === "ok" ? read.bytes.toString("utf8") : "").toBe('{"paths":["tests/[redacted].test.ts"],"more":0}');
   });
 });

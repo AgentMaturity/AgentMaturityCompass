@@ -127,3 +127,43 @@ describe("HL-06 contentGuard", () => {
     expect(toolsSchemaIssue(parse({ version: 1, contentGuard: { secrets: "refuse" } }).error)).toContain("version: 3");
   });
 });
+
+describe("afterEdits (HP-04, HL-11)", () => {
+  const check = { id: "tests", title: "Tests", command: "npm test" };
+  const after = (afterEdits: unknown) => toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, afterEdits } });
+
+  it("is strict at both levels: an unknown key is refused, so a build without a key refuses a file that uses it", () => {
+    expect(after({ checks: [check] }).success).toBe(true);
+    expect(after({ checks: [{ ...check, unknownKey: 1 }] }).success).toBe(false);
+    expect(after({ checks: [check], unknownKey: true }).success).toBe(false);
+  });
+
+  it("accepts layer and fix, and refuses a list whose layers decrease, naming the check", () => {
+    expect(after({ checks: [{ ...check, id: "types", layer: "static", fix: "Run npm run typecheck." }, check, { ...check, id: "e2e", layer: "system" }] }).success).toBe(true);
+    expect(after({ checks: [{ ...check, layer: "unit" }] }).success).toBe(false);
+    const decreasing = after({ checks: [{ ...check, id: "e2e", layer: "system" }, { ...check, id: "types", layer: "static" }] });
+    expect(decreasing.success).toBe(false);
+    expect(toolsSchemaIssue(decreasing.error)).toContain("check types is in layer static after a check in a later layer");
+    // A check with no layer counts as runtime: static after it is out of order too.
+    expect(after({ checks: [check, { ...check, id: "types", layer: "static" }] }).success).toBe(false);
+  });
+
+  it("watch (HL-09) needs version 3, is strict, and holds 1 to 32 globs within the skill glob limits", () => {
+    const at = (version: number, watch: unknown) => toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, version, afterEdits: { checks: [check], watch } } });
+    expect(at(3, { paths: ["package.json"], tests: ["tests/**/*.test.ts"] }).success).toBe(true);
+    const old = at(2, { tests: ["tests/**"] });
+    expect(old.success).toBe(false);
+    expect(toolsSchemaIssue(old.error)).toBe("the file has afterEdits.watch, so it must say version: 3");
+    expect(at(3, { tests: ["tests/**"], onChange: "ask" }).success).toBe(false);
+    expect(at(3, { tests: [] }).success).toBe(false);
+    expect(at(3, { tests: Array.from({ length: 33 }, (_, index) => `t${index}/**`) }).success).toBe(false);
+    expect(at(3, { tests: Array.from({ length: 32 }, (_, index) => `t${index}/**`) }).success).toBe(true);
+    const wild = at(3, { tests: ["*/*/*/*/*/*/*/*/*"] });
+    expect(toolsSchemaIssue(wild.error)).toContain("a watch glob has more than 8 wildcards");
+  });
+
+  it("accepts baseline as a boolean only (HL-08)", () => {
+    expect(after({ checks: [check], baseline: true }).success).toBe(true);
+    expect(after({ checks: [check], baseline: "yes" }).success).toBe(false);
+  });
+});

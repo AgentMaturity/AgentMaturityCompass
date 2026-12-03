@@ -128,7 +128,10 @@ const TOOLS_RULES: Rules = [
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
-  [/^contentGuard$/, REMOVED_WEAKER] // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
+  [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
+  // HL-09: dropping checks, the watch block or a watch entry weakens (an edited check reads as one dropped); adding does not.
+  [/^afterEdits(\.checks|\.watch(\.(paths|tests))?)?$/, REMOVED_WEAKER],
+  [/^afterEdits\.baseline$/, FALSE_WEAKER]
 ];
 const ACTION_RULES: Rules = [
   [/^defaultMode$/, order("ALLOW", "DENY")],
@@ -198,6 +201,8 @@ export function weakenings(config: string, rules: Rules, before: unknown, after:
     }
     case "addedIsWeaker":
     case "removedIsWeaker": {
+      // HL-09: a list or block that was absent and is now set added entries only, which this rule never calls weaker.
+      if (rule.kind === "removedIsWeaker" && before === undefined) return [];
       if (Array.isArray(before) || Array.isArray(after)) {
         if (!Array.isArray(before) || !Array.isArray(after)) return weaker;
         const [from, to] = rule.kind === "addedIsWeaker" ? [before, after] : [after, before];

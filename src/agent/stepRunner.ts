@@ -95,6 +95,8 @@ export interface StepRunnerInit {
   readonly guards?: TurnGuards;
   /** HP-09: the run's limits, checked before a move to a fallback route sends a new request. */
   readonly beforeMove?: () => boolean;
+  /** HL-08: awaited before the step's first dispatched call whose tool is not read-only (the turn's baseline). */
+  readonly beforeChanges?: (turn: number, step: number, signal: AbortSignal) => Promise<void>;
 }
 
 export interface StepResult {
@@ -217,7 +219,8 @@ export async function runStep(
       parentToken: null,
       acceptContext: init.acceptContext,
       calls,
-      ...(init.guards === undefined ? {} : { guards: init.guards })
+      ...(init.guards === undefined ? {} : { guards: init.guards }),
+      ...(init.beforeChanges === undefined ? {} : { beforeChanges: () => init.beforeChanges!(turn, step, signal) })
     });
     init.guards?.endStep();
 
