@@ -325,7 +325,9 @@ const BANNED_CUT = ["can get a proposal", "after you sign this entry", "no longe
   "with no command or host read", "with one of the (?:condition|set-aside) words", "without one of the set-aside words", "sentences that hold one of the condition words",
   "holds none of the condition words", "matched \\d+ call", "number of matching calls", "after `&&`", "inside `bash -c`", "prints 12", "past the 12",
   "run (?:the command )?again for (?:them|the rest)", "names those tools", "with the deciding tools", "can still run it or reach it", "each tool that can still reach",
-  "two counters", "another name for the machine, a port", "the same counts", "after the span are not read", "does not read the words before", "proposes nothing for it"].join("|");
+  "two counters", "another name for the machine, a port", "the same counts", "after the span are not read", "does not read the words before", "proposes nothing for it",
+  // Found by the one pass after the cut (2026-12-03): what a deleted clause left over-broad.
+  "and prints REFUSED \\(every listed tool", "names the allowlist entry that admits it", "file, line and text read from the instruction files now"].join("|");
 const BANNED_PRINTED = new RegExp(`${BANNED_WORDS.source}|${BANNED_FLOOR2}|${BANNED_CUT}`, "i");
 const BANNED_KEYS = /backed|advisory|share/i;
 /** Every key of a JSON value, at any depth, and every string value of an `auditType` key. */
