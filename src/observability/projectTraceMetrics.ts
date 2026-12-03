@@ -59,9 +59,9 @@ export function saveProjectMonitor(workspace: string, definition: MonitorDefinit
 export function loadProjectMonitor(workspace: string, scope: ProjectionScope, revision: string): MonitorDefinition {
   return load(workspace, "monitors", scope, revision, monitorDefinition);
 }
-export function listProjectMetricRevisions(workspace: string, scope: ProjectionScope, type: "metrics" | "monitors") {
+export function listProjectMetricRevisions(workspace: string, scope: ProjectionScope, type: "metrics" | "monitors", page?: {after?:string;limit:number}) {
   return listContainedDir(workspace, projectMetricDirectory(workspace, scope) + "/" + type)
-    .filter(f => /^[0-9a-f]{64}\.json$/.test(f)).sort().map(file => {
+    .filter(f => /^[0-9a-f]{64}\.json$/.test(f) && (!page?.after || f.slice(0,-5) > page.after)).sort().slice(0,page?.limit).map(file => {
       const id = file.slice(0, -5);
       const name = type === "metrics" ? loadProjectMetric(workspace, scope, id).name : loadProjectMonitor(workspace, scope, id).name;
       return { id, name };

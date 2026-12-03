@@ -114,7 +114,10 @@ describe("scoped metric windows and the signed local monitor", () => {
     const running = runProjectTraceResearch(workspace,q,{signal:ctrl.signal}); ctrl.abort();
     expect(await running).toMatchObject({state:"cancelled",findings:[]});
     initUsersConfig({workspace,username:"research-owner",password:"research-owner-password"});
-    const tokenBytes = createSession({workspace,user:addUser({workspace,username:"research-operator",password:"research-operator-password",roles:["OPERATOR"]})}).token;
+    const researchOperator=addUser({workspace,username:"research-operator",password:"research-operator-password",roles:["OPERATOR"]});
+    const tokenBytes=createSession({workspace,user:researchOperator}).token;
+    const {changeProjectTraceGrant}=await import("../../src/watch/projectTraceGrants.js");
+    await changeProjectTraceGrant(workspace,{action:"issue",subjectUserId:researchOperator.userId,...scope(project),expiresMs:Date.now()+86400000},()=>"fixture-owner");
     const session = join(workspace,"research-session.token");
     writeFileSync(session,tokenBytes,{mode:0o600});
     const job = await prepareOnlineJob(workspace,session,{schema:"amc.online-evaluation/v1",runKey:"research-health",mode:"window",

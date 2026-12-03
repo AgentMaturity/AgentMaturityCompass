@@ -4,6 +4,7 @@ import { boundedRead } from "./utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import { advanceOnlineJob, onlineJobStatus, prepareOnlineJob } from "./eval/onlineProjectionEval.js";
 import { evaluatorDefinition, gradeObservation } from "./eval/projectionEvaluator.js";
+import { registerOnlineScheduleCommands } from "./eval/onlineProjectionScheduleCommands.js";
 
 function input(path: string): unknown {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -21,6 +22,7 @@ export function registerEvalOnlineCommands(group: Command) {
   const online = group
     .command("online")
     .description("Evaluate bounded samples from verified local span projections");
+  registerOnlineScheduleCommands(online, input);
   online
     .command("grade")
     .requiredOption("--evaluator <file>")

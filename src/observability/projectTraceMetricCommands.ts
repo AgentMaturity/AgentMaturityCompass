@@ -1,3 +1,4 @@
+import { registerProjectTraceIncidentCommands } from "./projectTraceIncidentCommands.js";
 import type { Command } from "commander";
 import { readFileBounded } from "../utils/boundedRead.js";
 import { metricDefinition, monitorDefinition, listProjectMetricRevisions, loadProjectMetric, sampleProjectMetric,
@@ -10,6 +11,7 @@ const scope = (opt: { agent: string; project: string }) => ({agentId: opt.agent,
 const scoped = (command: Command) => command.requiredOption("--agent <agent>").requiredOption("--project <project>");
 
 export function registerProjectTraceMetricCommands(trace: Command) {
+  registerProjectTraceIncidentCommands(trace);
   scoped(trace.command("research <job>")).description("Read cited triage, span-kind coverage or evaluator-health findings")
     .requiredOption("--from <ms>").requiredOption("--until <ms>").requiredOption("--max-receipts <count>")
     .requiredOption("--traffic <kind>").option("--expected-kinds <list>").option("--online-job <id>").option("--session-token-file <path>")

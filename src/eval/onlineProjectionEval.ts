@@ -1,5 +1,6 @@
+import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
 import { z } from "zod";
-import { sessionPrincipal } from "../governor/boundRecords.js";
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
@@ -42,6 +43,7 @@ export const onlineTaskSpec = z
     seed: z.string().min(1).max(128),
     samplePermille: z.number().int().min(0).max(1000),
     cap: z.number().int().min(0).max(1000),
+    receiptBeforeMs: ms.optional(),
   })
   .refine(
     (spec) => spec.query.agentId.length <= 256 && spec.query.untilMs > spec.query.fromMs,
@@ -76,9 +78,16 @@ type Job = {
 const pathFor = (id: string) => folder + "/" + digest.parse(id) + ".json";
 const signatureKind = "observability-lane";
 function principal(workspace: string, session: string) {
-  const actor = sessionPrincipal(workspace, session);
+  const actor = localObservabilityPrincipal(workspace, session);
   if (actor.roles.includes("AGENT") || (!actor.roles.includes("OWNER") && !actor.roles.includes("OPERATOR")))
     throw Error("A tracked workspace operator session is required.");
+  return actor;
+}
+export function authorizePopulation(workspace:string,session:string,spec:Spec) {
+  const actor=principal(workspace,session);
+  if (!actor.roles.includes("OWNER") && !hasProjectTraceGrant(workspace, {
+    subjectUserId:actor.userId,projectId:spec.query.projectId,agentId:spec.query.agentId
+  })) throw Error("A current project and agent trace grant is required for this evaluation.");
   return actor;
 }
 function readJob(workspace: string, id: string): Job | null {
@@ -105,6 +114,7 @@ function authorizedJob(workspace: string, session: string, id: string) {
     job = readJob(workspace, id);
   if (!job || (job.owner !== actor.userId && !actor.roles.includes("OWNER")))
     throw Error("Online job unavailable to this operator.");
+  authorizePopulation(workspace,session,job.spec);
   return job;
 }
 async function saveJob(workspace: string, session: string, job: Job) {
@@ -113,7 +123,7 @@ async function saveJob(workspace: string, session: string, job: Job) {
     artifactKind: signatureKind,
     bytes: Buffer.from(canonicalize(job)),
   });
-  const actor = principal(workspace, session);
+  const actor = authorizePopulation(workspace,session,job.spec);
   if (actor.userId !== job.owner && !actor.roles.includes("OWNER"))
     throw Error("Online job unavailable to this operator.");
   writeContained(workspace, pathFor(job.id), canonicalize({ job, signature }), 0o600);
@@ -134,6 +144,7 @@ function population(workspace: string, spec: Spec) {
     const page = listProjectedSpans(workspace, { ...spec.query, limit: 100, cursor });
     for (const span of page.spans) {
       if (span.trafficClass !== spec.trafficClass || span.observedMs === null) continue;
+      if (spec.receiptBeforeMs !== undefined && span.receivedMs >= spec.receiptBeforeMs) continue;
       eligible.push({
         eventId: span.eventId,
         leaseId: span.leaseId,
@@ -187,8 +198,8 @@ export function reportOnlineJob(job: Job) {
   };
 }
 export async function prepareOnlineJob(workspace: string, session: string, raw: unknown, preview = false) {
-  const owner = principal(workspace, session).userId,
-    spec = onlineTaskSpec.parse(raw);
+  const spec = onlineTaskSpec.parse(raw),
+    owner = authorizePopulation(workspace,session,spec).userId;
   const workspaceId = workspaceIdFromDirectory(workspace),
     evaluatorDigest = evaluatorDefinition(spec.evaluator).digest;
   const policyDigest = TRACE_PROJECTION_POLICY_SHA256;
@@ -211,7 +222,7 @@ export async function prepareOnlineJob(workspace: string, session: string, raw: 
   };
   if (preview) {
     const report = reportOnlineJob(make());
-    principal(workspace, session);
+    authorizePopulation(workspace,session,spec);
     return report;
   }
   return locked(workspace, id, async () => {

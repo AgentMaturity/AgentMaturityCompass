@@ -1,3 +1,4 @@
+import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -117,6 +118,9 @@ describe("sampled online metadata evaluation", () => {
       cap: 2,
       trafficClass: "synthetic_example",
     };
+    const admin=loginAs(workspace,"scope-admin",["OWNER"]);
+    const subject={subjectUserId:owner.userId,agentId:AGENT,projectId:"support"};
+    await changeProjectTraceGrant(workspace,{...subject,action:"issue",expiresMs:Date.now()+86400000},()=>admin.userId);
     const session = ["--session", owner.tokenFile],
       specFile = join(workspace, "online-spec.json");
     writeFileSync(specFile, JSON.stringify(spec));
@@ -128,14 +132,8 @@ describe("sampled online metadata evaluation", () => {
       await expect(prepareOnlineJob(workspace, reviewer.tokenFile, spec)).rejects.toThrow("operator");
       const job = await cli(["create", "--spec", specFile, ...session]);
       expect(() => onlineJobStatus(workspace, other.tokenFile, job.id)).toThrow("unavailable");
-      expect(
-        await prepareOnlineJob(
-          workspace,
-          owner.tokenFile,
-          { ...spec, query: { ...spec.query, projectId: "other" } },
-          true
-        )
-      ).toMatchObject({ eligible: 0, coverage: null });
+      await expect(prepareOnlineJob(workspace,owner.tokenFile,{...spec,query:{...spec.query,projectId:"other"}},true)).rejects.toThrow(/grant/);
+      expect(await prepareOnlineJob(workspace,admin.tokenFile,{...spec,query:{...spec.query,projectId:"other"}},true)).toMatchObject({eligible:0,coverage:null});
       expect(await prepareOnlineJob(workspace, owner.tokenFile, { ...spec, cap: 0 }, true)).toMatchObject({
         sampled: 0,
         omittedByCap: 2,
@@ -188,6 +186,9 @@ describe("sampled online metadata evaluation", () => {
       const path = join(workspace, ".amc", "eval", "online", job.id + ".json");
       writeFileSync(path, readFileSync(path, "utf8").replace('"within maximum"', '"forged"'));
       expect(() => onlineJobStatus(workspace, owner.tokenFile, job.id)).toThrow(/verification/);
+      await changeProjectTraceGrant(workspace,{...subject,action:"revoke"},()=>admin.userId);
+      expect(()=>onlineJobStatus(workspace,owner.tokenFile,backfill.id)).toThrow(/grant/);
+      await expect(advanceOnlineJob(workspace,owner.tokenFile,backfill.id,"run")).rejects.toThrow(/grant/);
     });
   }, 60000);
 });

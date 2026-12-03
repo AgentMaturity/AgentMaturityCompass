@@ -46,3 +46,23 @@ amc eval online grade --evaluator evaluator.json --observation observation.json
 ```
 
 Offline and queued scoring on the same build record the same definition digest. The digest covers the field mapping, threshold, score bounds and evaluator implementation bytes. A pending job refuses execution when the evaluator build or projection policy changes. Preserve its old build to finish it, or create a new task and retain both job identifiers.
+
+A named operator needs a current read grant for the exact project and agent before previewing, running or opening an online job. Workspace owners can inspect all of their workspace's scopes. Revoking the grant blocks later reads and signed updates, including when the same operator originally created the job.
+
+## Run recurring windows locally
+
+Create a schedule definition from a window-mode task. The first query establishes the UTC anchor and interval. Each subsequent window begins at the previous end. A worker waits through the grace period, then samples spans whose observed start falls in the window and whose verified ledger receipt predates the end plus grace. A receipt exactly at that cutoff is excluded. A restarted worker uses the original cutoff for each overdue window. The normal backfill operation remains available for later arrivals.
+
+```sh
+node -e 'const fs=require("node:fs"); const firstWindow=JSON.parse(fs.readFileSync("task.json","utf8")); console.log(JSON.stringify({schema:"amc.online-evaluation.schedule/v1",firstWindow,graceMs:300000,maxWindows:7,batch:25,maxAttempts:3,retryDelayMs:30000}))' > schedule.json
+amc eval online schedule preview --spec schedule.json --session operator.session
+amc eval online schedule create --spec schedule.json --session operator.session
+amc eval online schedule start <schedule-id> --session operator.session --max-ticks 120 --poll-ms 1000
+amc eval online schedule status <schedule-id> --session operator.session
+```
+
+Preview reports the current eligible and sampled population for the first window and whether grace has elapsed. Creation records the signed definition. Start explicitly runs a bounded foreground worker that advances recurring windows automatically. A tick processes up to one batch of one due window. Start exits when its tick budget expires, the session loses access, the schedule reaches a stopped state or the process receives a shutdown signal. Start the same ID again to continue from its signed watermark. The worker reads the current local session at each tick. A renewed token for the same operator works. Each evaluation uses the same local metadata evaluator as a single run, with zero provider requests and zero provider spend.
+
+The schedule creator can use `tick`, `pause`, `resume` and `cancel` with the same ID and session flag. A tracked workspace owner can inspect, pause or cancel another operator’s schedule. Starting, resuming and advancing require the creating operator. Revoked project access prevents further reads or work. Cancellation is terminal. If a child job cannot run, the signed state records its error category, time and next retry time. At the attempt limit the schedule stops with `retry-exhausted`. Correct the local cause, then resume. Each completed window receipt identifies its child job and counts eligible, sampled, scored, refused and invalid observations. Use `amc eval online status <child-id>` for individual outcomes.
+
+For civil-time recurrences, add a `calendar` using the native daily or weekly schedule format, with an explicit IANA timezone, local hour and minute, UTC start, runtime timezone database version and the native gap/fold policies. The first window end must equal the first calendar occurrence after its start. Fixed windows may be one second through 31 days. Each schedule allows up to 1,000 windows, seven days of grace, ten attempts per window and 100 spans per batch. A single worker invocation allows up to 3,600 ticks.
