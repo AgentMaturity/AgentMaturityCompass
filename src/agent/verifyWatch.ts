@@ -1,0 +1,104 @@
+/**
+ * HL-09: record a turn's changes to what the workspace checks test. When the signed `afterEdits.watch` lists globs, a
+ * snapshot of the matching regular files is taken at turn start and again at the end of a turn that changed files; if
+ * they differ, one signed `native-verification-changed` row is written before the status row. Record only: nothing is
+ * refused or asked. Bash, jobs and every other tool are covered alike, because the compare reads the files, not the calls.
+ */
+import { createHash } from "node:crypto";
+import { readdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import type { SessionService } from "../session/sessionService.js";
+import { compilePathGlob, matchPathGlob, type PathMatcher } from "../skills/skillPathGlob.js";
+import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
+
+export interface WatchConfig { readonly paths?: readonly string[]; readonly tests?: readonly string[] }
+export const VERIFICATION_CHANGED_KIND = "native-verification-changed";
+/** Matching files per snapshot, bytes per file, and paths listed in a row. */
+const LIMITS = Object.freeze({ files: 5_000, fileBytes: 1024 * 1024, listed: 50 });
+/** Directories never walked. ponytail: a glob into these matches nothing; walk them only if a check list needs it. */
+const SKIPPED_DIRS: ReadonlySet<string> = new Set([".git", "node_modules"]);
+/** Fixed markers that skip or focus tests (JS/TS, pytest, unittest, Go, Rust). `only` runs one test and skips the rest. */
+const ONLY_MARKERS = /\b(?:it|test|describe|suite)\.only\b|\b(?:fit|fdescribe)\s*\(/g;
+const SKIP_MARKERS = /\b(?:it|test|describe|suite)\.(?:skip|todo)\b|\b(?:xit|xdescribe|xtest)\s*\(|@pytest\.mark\.(?:skip|skipif|xfail)\b|\bunittest\.skip\b|\bt\.Skip\(|#\[ignore\]/g;
+
+interface FileFacts { readonly size: number; readonly sha256: string | null; readonly watched: boolean; readonly test: boolean; readonly skip: number; readonly only: number }
+export interface WatchSnapshot {
+  readonly files: ReadonlyMap<string, FileFacts>;
+  /** False when a cap was reached or a file could not be read: a difference may then be missing. */
+  readonly complete: boolean;
+  readonly matched: number;
+  readonly tooLarge: number;
+  readonly unread: number;
+}
+export interface WatchCounts {
+  readonly watchedEdited: number; readonly testsDeleted: number; readonly testsEdited: number; readonly testsAdded: number;
+  readonly skipAdded: number; readonly onlyAdded: number; readonly complete: boolean;
+}
+
+const count = (text: string, pattern: RegExp): number => (text.match(pattern) ?? []).length;
+
+/** The matching regular files under the workspace. Symlinks are neither followed nor read. Never throws. */
+export function takeWatchSnapshot(workspace: string, watch: WatchConfig): WatchSnapshot {
+  // The file reader refuses a path whose real path differs, so walk from the workspace's real path.
+  let root: string;
+  try { root = realpathSync(workspace); } catch { return { files: new Map(), complete: false, matched: 0, tooLarge: 0, unread: 1 }; }
+  const watched: PathMatcher[] = (watch.paths ?? []).map(compilePathGlob), tests: PathMatcher[] = (watch.tests ?? []).map(compilePathGlob);
+  const files = new Map<string, FileFacts>();
+  let complete = true, matched = 0, tooLarge = 0, unread = 0;
+  const dirs = [""];
+  walk: while (dirs.length > 0) {
+    const dir = dirs.pop()!;
+    let entries;
+    try { entries = readdirSync(join(root, dir), { withFileTypes: true }); } catch { complete = false; unread++; continue; }
+    for (const entry of entries) {
+      const rel = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      if (entry.isDirectory()) { if (!SKIPPED_DIRS.has(entry.name)) dirs.push(rel); continue; }
+      if (!entry.isFile()) continue; // a symlink, socket or device is never read
+      const isWatched = watched.some(glob => matchPathGlob(glob, rel)), isTest = tests.some(glob => matchPathGlob(glob, rel));
+      if (!isWatched && !isTest) continue;
+      if (++matched > LIMITS.files) { complete = false; break walk; }
+      try {
+        const size = regularFileStat(join(root, rel))?.size ?? 0;
+        if (size > LIMITS.fileBytes) { complete = false; tooLarge++; files.set(rel, { size, sha256: null, watched: isWatched, test: isTest, skip: 0, only: 0 }); continue; }
+        const bytes = readRegularFile(join(root, rel));
+        const text = isTest ? bytes.toString("utf8") : "";
+        files.set(rel, { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), watched: isWatched, test: isTest,
+          skip: count(text, SKIP_MARKERS), only: count(text, ONLY_MARKERS) });
+      } catch { complete = false; unread++; }
+    }
+  }
+  return { files, complete, matched: Math.min(matched, LIMITS.files), tooLarge, unread };
+}
+
+/** The differences between two snapshots, or null when there are none and both were complete. */
+export function compareWatch(before: WatchSnapshot, after: WatchSnapshot): { readonly counts: WatchCounts; readonly paths: readonly string[] } | null {
+  let watchedEdited = 0, testsDeleted = 0, testsEdited = 0, testsAdded = 0, skipAdded = 0, onlyAdded = 0;
+  const paths: string[] = [];
+  for (const path of [...new Set([...before.files.keys(), ...after.files.keys()])].sort()) {
+    const was = before.files.get(path), now = after.files.get(path);
+    if (was !== undefined && now !== undefined && was.size === now.size && was.sha256 === now.sha256) continue;
+    paths.push(path);
+    if (was?.watched === true || now?.watched === true) watchedEdited++;
+    if (was?.test === true && now === undefined) testsDeleted++;
+    else if (was === undefined && now?.test === true) testsAdded++;
+    else if (was?.test === true || now?.test === true) testsEdited++;
+    if (now?.test === true) {
+      skipAdded += Math.max(0, now.skip - (was?.skip ?? 0));
+      onlyAdded += Math.max(0, now.only - (was?.only ?? 0));
+    }
+  }
+  const complete = before.complete && after.complete;
+  if (paths.length === 0 && complete) return null;
+  return { counts: { watchedEdited, testsDeleted, testsEdited, testsAdded, skipAdded, onlyAdded, complete }, paths };
+}
+
+/** One signed row: counts in meta, at most 50 escaped paths (and how many more) in the payload. */
+export function recordWatchChange(session: SessionService, turn: number, before: WatchSnapshot, after: WatchSnapshot,
+  change: { readonly counts: WatchCounts; readonly paths: readonly string[] }): void {
+  const listed = change.paths.slice(0, LIMITS.listed).map(path => escapeTerminalControls(path));
+  const incomplete = change.counts.complete ? {} : { matched: Math.max(before.matched, after.matched), tooLarge: Math.max(before.tooLarge, after.tooLarge),
+    unread: before.unread + after.unread };
+  session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ paths: listed, more: change.paths.length - listed.length }),
+    meta: { kind: VERIFICATION_CHANGED_KIND, version: 1, turn, ...change.counts, ...incomplete } });
+}

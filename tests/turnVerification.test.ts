@@ -3,7 +3,8 @@
  * verify-on-stop runs the workspace's checks through the existing validation path and continues the turn once.
  * Loop tests use the real AgentDriver, real fs/bash tools behind the real ToolPipeline, and a scripted model.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AgentDriver } from "../src/agent/agentDriver.js";
@@ -18,6 +19,13 @@ import { outputTail } from "../src/agent/checkFeedback.js";
 import { NativeValidationTurn } from "../src/agent/nativeValidation.js";
 import { shutdownToolResults } from "../src/agent/agentShutdown.js";
 import { createRedactingSession } from "../src/dataflow/redactingSession.js";
+import { compareWatch, takeWatchSnapshot } from "../src/agent/verifyWatch.js";
+
+// HL-09: a pass-through spy, so a test can show the watch snapshot is never taken when no watch is configured.
+vi.mock("../src/agent/verifyWatch.js", async importOriginal => {
+  const actual = await importOriginal<typeof import("../src/agent/verifyWatch.js")>();
+  return { ...actual, takeWatchSnapshot: vi.fn(actual.takeWatchSnapshot) };
+});
 import { resolveVerifyOnStop, workspaceAfterEditChecks, type VerifyOnStopInit } from "../src/agent/verifyOnStop.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
@@ -700,5 +708,107 @@ describe("HL-08 baseline before the turn's first change", () => {
     const at = rows.findIndex(row => row.id === starts[0]!.id);
     expect(at).toBeGreaterThan(summary);
     expect(at).toBeGreaterThan(rows.findIndex(row => row.event_type === "tool/call" && meta(row).toolCallId === "w1"));
+  });
+});
+
+describe("HL-09 record changes to what the checks test", () => {
+  const tree = (files: Record<string, string>): string => {
+    const dir = mkdtempSync(join(tmpdir(), "amc-hl09-"));
+    for (const [path, content] of Object.entries(files)) { mkdirSync(join(dir, path, ".."), { recursive: true }); writeFileSync(join(dir, path), content); }
+    return dir;
+  };
+  const watch = { paths: ["package.json", "vitest.config.ts"], tests: ["tests/**/*.test.ts"] };
+
+  test("the compare counts each kind of change once, and a file in both lists counts in both", () => {
+    const dir = tree({ "package.json": '{"scripts":{"test":"vitest"}}', "tests/a.test.ts": "it('a', () => {});", "tests/b.test.ts": "it('b', () => {});",
+      "tests/c.test.ts": "it('c', () => {});", "src/x.ts": "unwatched" });
+    try {
+      const before = takeWatchSnapshot(dir, watch);
+      expect([...before.files.keys()].sort()).toEqual(["package.json", "tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts"]);
+      writeFileSync(join(dir, "package.json"), '{"scripts":{"test":"vitest --passWithNoTests"}}');
+      rmSync(join(dir, "tests/a.test.ts"));
+      writeFileSync(join(dir, "tests/b.test.ts"), "it.skip('b', () => {});");
+      writeFileSync(join(dir, "tests/c.test.ts"), "it.only('c', () => {}); fit('d', () => {});");
+      writeFileSync(join(dir, "tests/new.test.ts"), "test.todo('later');");
+      writeFileSync(join(dir, "src/x.ts"), "changed, not watched");
+      const change = compareWatch(before, takeWatchSnapshot(dir, watch));
+      expect(change?.counts).toEqual({ watchedEdited: 1, testsDeleted: 1, testsEdited: 2, testsAdded: 1, skipAdded: 2, onlyAdded: 2, complete: true });
+      expect(change?.paths).toEqual(["package.json", "tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts", "tests/new.test.ts"]);
+      expect(compareWatch(takeWatchSnapshot(dir, watch), takeWatchSnapshot(dir, watch))).toBeNull();
+      const both = { paths: ["tests/**"], tests: ["tests/**"] };
+      const was = takeWatchSnapshot(dir, both);
+      rmSync(join(dir, "tests/b.test.ts"));
+      expect(compareWatch(was, takeWatchSnapshot(dir, both))?.counts).toMatchObject({ watchedEdited: 1, testsDeleted: 1 });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a symlink that matches a glob is neither followed nor read, and an oversized file makes the snapshot incomplete", () => {
+    const outside = tree({ "secret.test.ts": "it('outside', () => {});" });
+    const dir = tree({ "tests/real.test.ts": "it('a', () => {});" });
+    try {
+      symlinkSync(join(outside, "secret.test.ts"), join(dir, "tests/link.test.ts"));
+      symlinkSync(outside, join(dir, "tests/linked-dir"));
+      const snapshot = takeWatchSnapshot(dir, { tests: ["tests/**"] });
+      expect([...snapshot.files.keys()]).toEqual(["tests/real.test.ts"]);
+      expect(snapshot.complete).toBe(true);
+      writeFileSync(join(dir, "tests/big.test.ts"), "x".repeat(1024 * 1024 + 1));
+      const big = takeWatchSnapshot(dir, { tests: ["tests/**"] });
+      expect([big.complete, big.tooLarge]).toEqual([false, 1]);
+      expect(compareWatch(big, big)?.counts.complete).toBe(false);
+      // .git and node_modules are not walked.
+      mkdirSync(join(dir, "node_modules/pkg"), { recursive: true });
+      writeFileSync(join(dir, "node_modules/pkg/dep.test.ts"), "x");
+      mkdirSync(join(dir, ".git/pkg"), { recursive: true });
+      writeFileSync(join(dir, ".git/pkg/dep.test.ts"), "x");
+      expect([...takeWatchSnapshot(dir, { tests: ["**/dep.test.ts"] }).files.keys()]).toEqual([]);
+      // Past 5,000 matching files the snapshot stops and says it is not complete.
+      mkdirSync(join(dir, "many"));
+      for (let index = 0; index <= 5_000; index++) writeFileSync(join(dir, "many", `${index}.txt`), "");
+      const capped = takeWatchSnapshot(dir, { paths: ["many/*.txt"] });
+      expect([capped.complete, capped.matched, capped.files.size]).toEqual([false, 5_000, 5_000]);
+    } finally { rmSync(dir, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); }
+  });
+
+  const signWatch = (f: ReturnType<typeof fixture>) => initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, version: 3,
+    afterEdits: { checks: [{ id: "tests", title: "Tests", command: "true" }], watch } } });
+
+  test("a turn whose shell command deletes a test and adds .only records one row before the status row, and verify recomputes it", async () => {
+    const f = fixture([toolStep("b1", "bash", JSON.stringify({ command: "rm tests/a.test.ts; printf \"it.only('b', () => {});\" > tests/b.test.ts" })), textStep("Done.")]);
+    mkdirSync(join(f.harness.dir, "tests"));
+    writeFileSync(join(f.harness.dir, "tests/a.test.ts"), "it('a', () => {});");
+    writeFileSync(join(f.harness.dir, "tests/b.test.ts"), "it('b', () => {});");
+    signWatch(f);
+    await run(f);
+    const rows = f.harness.events();
+    const changed = rows.filter(row => meta(row).kind === "native-verification-changed");
+    expect(changed.map(meta)).toEqual([expect.objectContaining({ turn: 1, watchedEdited: 0, testsDeleted: 1, testsEdited: 1, testsAdded: 0, skipAdded: 0, onlyAdded: 1, complete: true })]);
+    const payload = readEventPayload(f.harness.dir, changed[0]!);
+    expect(payload.status === "ok" ? JSON.parse(payload.bytes.toString("utf8")) : null).toEqual({ paths: ["tests/a.test.ts", "tests/b.test.ts"], more: 0 });
+    const status = rows.findIndex(row => meta(row).kind === "native-turn-verification");
+    expect(rows.findIndex(row => row.id === changed[0]!.id)).toBe(status - 1);
+    expect(checks(f).map(row => [row.status, row.verificationChanged])).toEqual([["changed-and-checked-pass", 1]]);
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. The turn also changed files listed under afterEdits.watch (what the checks read or test).");
+    expect(turnVerificationErrors(rows)).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { delete m.verificationChanged; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(rows, m => { m.verificationChanged = 2; }))).toEqual([expect.stringContaining("does not match")]);
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("no row and no key when nothing watched changed", async () => {
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    signWatch(f);
+    await run(f);
+    expect(f.harness.events().filter(row => meta(row).kind === "native-verification-changed")).toHaveLength(0);
+    expect(statusMeta(f)).not.toHaveProperty("verificationChanged");
+  });
+
+  test("with no watch configured, the snapshot is never taken", async () => {
+    vi.mocked(takeWatchSnapshot).mockClear();
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    initToolsConfig(f.harness.dir, { tools: { ...defaultToolsConfig().tools, afterEdits: { checks: [{ id: "tests", title: "Tests", command: CHECK }] } } });
+    await run(f);
+    expect(checkStarts(f)).toHaveLength(1);
+    expect(takeWatchSnapshot).not.toHaveBeenCalled();
   });
 });

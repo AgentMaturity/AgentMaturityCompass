@@ -9,6 +9,7 @@ import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/too
 import { checkFeedback } from "./checkFeedback.js";
 import { freezeNativeValidationPlan, skippedForLayer, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import type { AgentToolSeam } from "./toolSeam.js";
+import { compareWatch, recordWatchChange, takeWatchSnapshot, type WatchConfig, type WatchSnapshot } from "./verifyWatch.js";
 import { CHECKABLE_REASONS, computeTurnVerification, recordTurnVerification, type VerifyOnStopSetting } from "./turnVerification.js";
 
 /** A driver's input: absent reads the workspace; false is the operator's off switch; `parent` marks a delegated child. */
@@ -16,7 +17,7 @@ export type VerifyOnStopInit = false | NativeValidationPlan | { readonly parent:
 const VERIFY_ON_STOP_KIND = "native-verify-on-stop";
 /** HL-08: the kind of the check rows a turn's baseline run writes. */
 export const VERIFY_BASELINE_KIND = "native-verify-baseline";
-interface WorkspaceChecks { readonly plan: NativeValidationPlan | null; readonly unverified: boolean; readonly baseline?: boolean }
+interface WorkspaceChecks { readonly plan: NativeValidationPlan | null; readonly unverified: boolean; readonly baseline?: boolean; readonly watch?: WatchConfig }
 
 /** The signed `tools.afterEdits` in `.amc/tools.yaml`. Never read from repo files or from the model. */
 function loadWorkspaceChecks(workspace: string): WorkspaceChecks {
@@ -27,14 +28,14 @@ function loadWorkspaceChecks(workspace: string): WorkspaceChecks {
     const afterEdits = snapshot.config.tools.afterEdits;
     if (afterEdits === undefined) return { plan: null, unverified: false };
     return { plan: freezeNativeValidationPlan({ configSha256: snapshot.digestSha256, checks: afterEdits.checks.map(check => ({ ...check, timeoutMs: check.timeoutMs ?? 120_000 })) }),
-      unverified: false, baseline: afterEdits.baseline === true };
+      unverified: false, baseline: afterEdits.baseline === true, ...(afterEdits.watch === undefined ? {} : { watch: afterEdits.watch }) };
   } catch { return { plan: null, unverified: true }; }
 }
 export const workspaceAfterEditChecks = (workspace: string): NativeValidationPlan | null => loadWorkspaceChecks(workspace).plan;
 
 /** The run's setting and, for a root with checks on, the plan. */
 export function resolveVerifyOnStop(workspace: string, hasValidation: boolean, init: VerifyOnStopInit | undefined):
-  { readonly setting: VerifyOnStopSetting; readonly plan: NativeValidationPlan | null; readonly baseline?: boolean } {
+  { readonly setting: VerifyOnStopSetting; readonly plan: NativeValidationPlan | null; readonly baseline?: boolean; readonly watch?: WatchConfig } {
   if (init !== undefined && init !== false && "parent" in init) {
     const checked = init.parent === "on" || init.parent === "validate" || init.parent === "child-parent-checks";
     return { setting: checked ? "child-parent-checks" : "child-no-parent-checks", plan: null };
@@ -43,7 +44,8 @@ export function resolveVerifyOnStop(workspace: string, hasValidation: boolean, i
   if (init === false) return { setting: "off", plan: null };
   if (init !== undefined) return { setting: "on", plan: init };
   const loaded = loadWorkspaceChecks(workspace);
-  return { setting: loaded.plan !== null ? "on" : loaded.unverified ? "config-unverified" : "no-checks", plan: loaded.plan, baseline: loaded.baseline === true };
+  return { setting: loaded.plan !== null ? "on" : loaded.unverified ? "config-unverified" : "no-checks", plan: loaded.plan, baseline: loaded.baseline === true,
+    ...(loaded.watch === undefined ? {} : { watch: loaded.watch }) };
 }
 
 /** The driver's whole share of HP-04: the `turn/start` marker, the stop hook and the status row. */
@@ -51,6 +53,8 @@ export class TurnChecks {
   readonly setting: VerifyOnStopSetting;
   private readonly plan: NativeValidationPlan | null;
   private readonly baseline: boolean;
+  private readonly watch: WatchConfig | undefined;
+  private watchBefore: WatchSnapshot | null = null;
   private turn = 0;
   private runs = 0;
   private continued = false;
@@ -61,11 +65,14 @@ export class TurnChecks {
     const resolved = resolveVerifyOnStop(session.workspace, hasValidation, init);
     ({ setting: this.setting, plan: this.plan } = resolved);
     this.baseline = resolved.baseline === true;
+    this.watch = resolved.plan === null ? undefined : resolved.watch;
   }
 
   /** Called right after `turn/start`: the per-turn state starts empty. */
   begin(turn: number): void {
     this.turn = turn; this.runs = 0; this.continued = false; this.baselineRan = false; this.baselineFailed = new Set();
+    // HL-09: only when the signed list has afterEdits.watch; otherwise no file is read here.
+    this.watchBefore = this.watch === undefined ? null : takeWatchSnapshot(this.session.workspace, this.watch);
   }
 
   /**
@@ -88,7 +95,14 @@ export class TurnChecks {
 
   /** The status row. Called in the turn's finally, after the validation bookkeeping, whether or not that threw. */
   record(turn: number, tools: AgentToolSeam, finishErrored: boolean): void {
-    recordTurnVerification(this.session, turn, { setting: this.setting, backgroundWork: tools.hasBackgroundWork?.() === true, finishErrored });
+    const context = { setting: this.setting, backgroundWork: tools.hasBackgroundWork?.() === true, finishErrored };
+    // HL-09: in a turn that changed files, a difference in the watched files is one signed row before the status row.
+    if (this.watch !== undefined && this.watchBefore !== null && this.turn === turn && computeTurnVerification(this.session.readEvents(), turn, context).changes > 0) {
+      const after = takeWatchSnapshot(this.session.workspace, this.watch);
+      const change = compareWatch(this.watchBefore, after);
+      if (change !== null) recordWatchChange(this.session, turn, this.watchBefore, after, change);
+    }
+    recordTurnVerification(this.session, turn, context);
   }
 
   /**

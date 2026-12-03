@@ -3,8 +3,16 @@ import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { controlNoteFields } from "../governor/controlNote.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
+import { collapseStars, pathGlobProblem } from "../skills/skillPathGlob.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
 
+/** HL-09: 1 to 32 globs in the grammar and per-glob limits of src/skills/skillPathGlob.ts (never a regular expression). */
+const watchGlobs = z.array(z.string().min(1)).min(1).max(32).superRefine((globs, ctx) => {
+  globs.forEach((glob, index) => {
+    const problem = pathGlobProblem(collapseStars(glob));
+    if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index], message: problem.replace("a paths glob", "a watch glob") });
+  });
+});
 /** HL-11: check layers in run order; the same list as `CHECK_LAYERS` in src/agent/nativeValidation.ts. */
 const CHECK_LAYERS = ["static", "runtime", "system"] as const;
 
@@ -224,7 +232,9 @@ export const toolsConfigSchema = z.object({
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
       timeoutMs: z.number().int().optional(), layer: z.enum(CHECK_LAYERS).optional(), fix: z.string().optional() }).strict()).min(1).max(8),
       // HL-08: run the checks once per turn before its first change, so a failure there is known to predate the turn.
-      baseline: z.boolean().optional() }).strict()
+      baseline: z.boolean().optional(),
+      // HL-09: files the checks read (`paths`) and test files (`tests`); a turn that changes a match is recorded. Needs version 3.
+      watch: z.object({ paths: watchGlobs.optional(), tests: watchGlobs.optional() }).strict().optional() }).strict()
       .superRefine((afterEdits, ctx) => {
         const rank = (layer: string | undefined): number => CHECK_LAYERS.indexOf((layer ?? "runtime") as typeof CHECK_LAYERS[number]);
         afterEdits.checks.forEach((check, index) => {
@@ -244,6 +254,10 @@ export const toolsConfigSchema = z.object({
     // HL-06: the same reason one step on; builds before contentGuard read version 2 and would run without the guard.
     if (tools.contentGuard !== undefined && tools.version !== 3) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has contentGuard, so it must say version: 3 (older AMC builds then refuse it instead of running without the guard)" });
+    }
+    // HL-09: the same rule for afterEdits.watch.
+    if (tools.afterEdits?.watch !== undefined && tools.version !== 3) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has afterEdits.watch, so it must say version: 3" });
     }
   })
 });

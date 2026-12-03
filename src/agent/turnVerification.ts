@@ -42,9 +42,11 @@ export interface TurnVerification {
   readonly repaired?: true;
   /** HL-08: present only when non-empty: the ids of checks that failed at this turn's baseline, before its first change. */
   readonly baselineFailed?: readonly string[];
+  /** HL-09: present only when above zero: the turn's `native-verification-changed` rows (watched files changed). */
+  readonly verificationChanged?: number;
 }
 /** Optional status keys, written only when they apply; this build recomputes and compares each. */
-const OPTIONAL_KEYS = ["repaired", "baselineFailed"] as const;
+const OPTIONAL_KEYS = ["repaired", "baselineFailed", "verificationChanged"] as const;
 export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
@@ -105,7 +107,9 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
   const deciding = runs.findIndex(run => run.eventId === verification.checkEventId);
   const repaired = verification.status === "changed-and-checked-pass" && runs.slice(0, deciding).some(run => run.status === "failed");
   const baselineFailed = baselineFailures(rows, turn);
-  return { ...verification, ...(repaired ? { repaired: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}) };
+  const verificationChanged = rows.filter(row => row.event_type === "audit" && metaOf(row).kind === "native-verification-changed" && metaOf(row).turn === turn).length;
+  return { ...verification, ...(repaired ? { repaired: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}),
+    ...(verificationChanged > 0 ? { verificationChanged } : {}) };
 }
 
 /** HL-08: the failed check ids in the turn's first finished baseline run (`native-verify-baseline` rows). */
@@ -200,7 +204,8 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
     lastChangeEventId: text(meta.lastChangeEventId), checkEventId: text(meta.checkEventId),
     reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
     ...(meta.repaired === true ? { repaired: true } : {}),
-    ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}) };
+    ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}),
+    ...(Number.isSafeInteger(meta.verificationChanged) ? { verificationChanged: meta.verificationChanged as number } : {}) };
 }
 
 const isStatusRow = (row: EvidenceEvent): boolean => row.event_type === "audit" && metaOf(row).kind === TURN_VERIFICATION_KIND;
@@ -273,7 +278,10 @@ const REASONS: Readonly<Record<string, string>> = {
   "unknown-reason": "the record names a reason this version does not know"
 };
 /** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change files; no check ran afterwards." Escaped for a terminal. */
-export function describeTurnCheck(row: TurnCheckRow): string { return escapeTerminalControls(turnCheckWords(row)); }
+export function describeTurnCheck(row: TurnCheckRow): string {
+  const watched = (row.verificationChanged ?? 0) > 0 ? " The turn also changed files listed under afterEdits.watch (what the checks read or test)." : "";
+  return escapeTerminalControls(turnCheckWords(row) + watched);
+}
 function turnCheckWords(row: TurnCheckRow): string {
   const actions = `Turn ${row.turn} ran ${row.changes} action${row.changes === 1 ? "" : "s"} that can change files`;
   const off = row.verifyOnStop === "off" ? " Checks after edits were turned off for this run." : "";

@@ -451,3 +451,36 @@ describe("HL-06: the tools contentGuard block in profile comparisons", () => {
     expect(guardLines(false, true)).toEqual([]);
   });
 });
+
+describe("HL-09: afterEdits in profile comparisons", () => {
+  const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+  const withAfterEdits = (afterEdits: Record<string, unknown> | undefined) => {
+    const configs = structuredClone(base);
+    const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+    tools.version = 3;
+    if (afterEdits !== undefined) tools.afterEdits = afterEdits;
+    return configs;
+  };
+  const lines = (from: Record<string, unknown> | undefined, to: Record<string, unknown> | undefined) =>
+    fragmentWeakenings(withAfterEdits(from), withAfterEdits(to)).filter(line => line.includes("afterEdits"));
+  const one = { id: "tests", title: "Tests", command: "npm test" }, two = { id: "types", title: "Types", command: "npm run typecheck" };
+
+  test("removing a check, a watch entry or the watch block, or baseline true to false, is a weakening", () => {
+    expect(lines({ checks: [one, two] }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.checks")]);
+    expect(lines({ checks: [one] }, undefined)).toEqual([expect.stringContaining("tools: afterEdits ")]);
+    expect(lines({ checks: [one], watch: { tests: ["a/**", "b/**"] } }, { checks: [one], watch: { tests: ["a/**"] } })).toEqual([expect.stringContaining("tools: afterEdits.watch.tests")]);
+    expect(lines({ checks: [one], watch: { paths: ["package.json"] } }, { checks: [one], watch: {} })).toEqual([expect.stringContaining("tools: afterEdits.watch.paths")]);
+    expect(lines({ checks: [one], watch: { paths: ["package.json"] } }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.watch ")]);
+    expect(lines({ checks: [one], baseline: true }, { checks: [one], baseline: false })).toEqual([expect.stringContaining("tools: afterEdits.baseline true -> false")]);
+    expect(lines({ checks: [one], baseline: true }, { checks: [one] })).toEqual([expect.stringContaining("tools: afterEdits.baseline true -> absent")]);
+  });
+
+  test("adding checks, watch entries or baseline is not a weakening", () => {
+    expect(lines(undefined, { checks: [one] })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one, two] })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one], watch: { tests: ["a/**"] } })).toEqual([]);
+    expect(lines({ checks: [one], watch: { tests: ["a/**"] } }, { checks: [one], watch: { tests: ["a/**", "b/**"], paths: ["package.json"] } })).toEqual([]);
+    expect(lines({ checks: [one] }, { checks: [one], baseline: true })).toEqual([]);
+    expect(lines({ checks: [one], baseline: false }, { checks: [one], baseline: true })).toEqual([]);
+  });
+});

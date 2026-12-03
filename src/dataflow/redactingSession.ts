@@ -291,6 +291,10 @@ export function createRedactingSession(session: SessionService, redactor: Redact
         const callId = typeof row.meta.callId === "string" ? row.meta.callId : "native-validation";
         return session.recordProjectedEvidence({ ...row, payload: redactOrWithhold(callId, () => redact(row.payload, "tool/result", callId)) });
       }
+      // HL-09: the paths a native-verification-changed row lists are redacted like tool output.
+      if (row.meta.kind === "native-verification-changed" && row.payload !== "") {
+        return session.recordProjectedEvidence({ ...row, payload: redactOrWithhold("native-verification-changed", () => redact(row.payload, "tool/result", "native-verification-changed")) });
+      }
       return session.recordProjectedEvidence(row);
     },
     // The inbox row is the queued message's first durable copy, so it is redacted here, before user/message is.
