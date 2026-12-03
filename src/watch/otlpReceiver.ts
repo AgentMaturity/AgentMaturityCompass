@@ -28,6 +28,7 @@ import { recordLeasedObservation } from "../bridge/leasedObservation.js";
 import { openLedger, type AppendEvidenceInput } from "../ledger/ledger.js";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
+import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrievalRanks.js";
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -144,15 +145,32 @@ function records(signal: OtlpSignal, request: unknown): Array<{ record: Json; re
 }
 
 /** Why the request is over a limit (strings and depth anywhere in it, attributes per record, record count), or null. */
-function otlpLimitBreach(signal: OtlpSignal, request: unknown): string | null {
-  const stack: Array<[unknown, number]> = [[request, 0]];
-  while (stack.length > 0) {
-    const [value, depth] = stack.pop()!;
-    if (depth > OTLP_LIMITS.depth) return `nesting deeper than ${OTLP_LIMITS.depth}`;
-    if (typeof value === "string" && Buffer.byteLength(value, "utf8") > OTLP_LIMITS.stringBytes) return `a string longer than ${OTLP_LIMITS.stringBytes} bytes`;
-    if (value !== null && typeof value === "object") for (const item of Object.values(value)) stack.push([item, depth + 1]);
+function otlpLimitBreach(signal: OtlpSignal, request: unknown, structuredRanks = false): string | null {
+  const structuredRecords = structuredRanks && signal === "traces" ? records(signal, request) : null;
+  if (structuredRecords && structuredRecords.length > OTLP_LIMITS.records) return `more than ${OTLP_LIMITS.records} records`;
+  const documentValues = new WeakSet<object>();
+  for (const { record } of structuredRecords ?? []) {
+    const attributes = list(record.attributes);
+    if (attributes.length > OTLP_LIMITS.attributesPerRecord || !isStructuredRetriever(attributes)) continue;
+    for (const field of attributes) {
+      const wire = object(field.value);
+      if (field.key === structuredRetrievalAttribute && Object.keys(wire).length === 1 && Array.isArray(object(wire.arrayValue).values)) {
+        documentValues.add(wire);
+      }
+    }
   }
-  const found = records(signal, request);
+  const stack: Array<[unknown, number, number]> = [[request, 0, OTLP_LIMITS.depth]];
+  while (stack.length > 0) {
+    const [value, depth, limit] = stack.pop()!;
+    if (depth > limit) return `nesting deeper than ${limit}`;
+    if (typeof value === "string" && Buffer.byteLength(value, "utf8") > OTLP_LIMITS.stringBytes) return `a string longer than ${OTLP_LIMITS.stringBytes} bytes`;
+    if (value !== null && typeof value === "object") {
+      // Native OTLP represents one document score inside nested array, kvlist and AnyValue containers.
+      const childLimit = documentValues.has(value) ? depth + 12 : limit;
+      for (const item of Object.values(value)) stack.push([item, depth + 1, childLimit]);
+    }
+  }
+  const found = structuredRecords ?? records(signal, request);
   if (found.length > OTLP_LIMITS.records) return `more than ${OTLP_LIMITS.records} records`;
   const tooMany = found.some(({ record, resource }) => list(record.attributes).length + list(object(resource.resource).attributes).length > OTLP_LIMITS.attributesPerRecord);
   return tooMany ? `a record with more than ${OTLP_LIMITS.attributesPerRecord} attributes` : null;
@@ -289,7 +307,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     let parsed: unknown;
     try { parsed = JSON.parse(raw.toString("utf8")); } catch { return refuse(400, "The OTLP request body is not JSON."); }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
-    const breach = otlpLimitBreach(signal, parsed);
+    const breach = otlpLimitBreach(signal, parsed, enrollment?.retrievalRanks === "structured");
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
     if (enrollment) {
       const {projectId, region} = enrollment;

@@ -1,5 +1,5 @@
 import { decisionReadComponents, decisionReadEndpoints } from "./decisionReadOpenapi.js";
-import { retrievalRankPolicy } from "../watch/retrievalRanks.js";
+import { retrievalRankPolicy, structuredRetrievalRankPolicy } from "../watch/retrievalRanks.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const string = { type: "string", minLength: 1 };
@@ -84,7 +84,7 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
     properties: {
       ...required,
       retrieval: object({
-        policySha256: {type: "string", const: retrievalRankPolicy},
+        policySha256: {type: "string", enum: [retrievalRankPolicy, structuredRetrievalRankPolicy]},
         truncated: {type: "boolean"},
         documents: {type: "array", maxItems: 32, items: object({
           rank: {type: "integer", minimum: 1, maximum: 1000000}, score: nullable({type: "number"}),

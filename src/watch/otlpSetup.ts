@@ -8,7 +8,7 @@ import { studioBase } from "./otlpConnect.js";
 import { projectionLeaseRoute } from "./traceProjection.js";
 import { firstTraceReceipt, validateTraceSelector, type TraceReceiptQuery } from "./otlpFirstReceipt.js";
 
-interface Scope { workspace: string; project: string; agent: string; region?: string; retrievalRanks?: boolean }
+interface Scope { workspace: string; project: string; agent: string; region?: string; retrievalRanks?: boolean | "structured" }
 function scopedLease(scope: Scope, synthetic: boolean) {
   return issueLeaseForCli({ workspace: scope.workspace, workspaceId: workspaceIdFromDirectory(scope.workspace),
     agentId: scope.agent, scopes: "hook:observe", routes: ["/hooks/otlp/v1/traces", projectionLeaseRoute(scope.project, scope.region, scope.retrievalRanks)].join(","),

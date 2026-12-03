@@ -2,7 +2,7 @@
  * Watch: AMC's OTLP/HTTP JSON receiver (src/watch/otlpReceiver.ts). The lease is checked first and a failure says
  * nothing; limits apply before anything is stored; what is stored is self-reported, digested and the lease's own agent.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -428,6 +428,49 @@ describe("strict, opt-in project trace projections", () => {
     expect(collectRetrievalRanks(Array.from({length:35}, (_,i) => attr("retrieval.documents."+i+".document.metadata",{stringValue:sentinel})))).toMatchObject({truncated:true,documents:expect.any(Array)});
     const conflict = collectRetrievalRanks([...retriever.attributes, attr("retrieval.documents.0.document.score",{intValue:"-2"})]);
     expect(conflict.documents[0]).toEqual({rank:1,score:null});
+  });
+
+  test("qualifies explicit retrieval documents through new signed enrollment, source lookup and table rendering", async () => {
+    const { listProjectedSpans, resolveProjectedSpan, projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const { saveTraceInvestigation, openTraceInvestigation, investigationHtml } = await import("../src/watch/traceInvestigation.js");
+    const { structuredRetrievalRankPolicy } = await import("../src/watch/retrievalRanks.js");
+    const scope = { agentId, projectId: "structured-ranks" };
+    const oldToken = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId, undefined, true));
+    const { writeTraceLease } = await import("../src/watch/otlpSetup.js");
+    const leaseFile = join(workspace, "structured-retrieval.token");
+    writeTraceLease({ workspace, agent: agentId, project: scope.projectId, retrievalRanks: "structured" }, leaseFile, false);
+    const token = readFileSync(leaseFile, "utf8").trim();
+    const marker = attr("gen_ai.operation.name", { stringValue: "retrieval" });
+    const value = { arrayValue: { values: [
+      { kvlistValue: { values: [attr("id",{stringValue:sentinel}), attr("score",{doubleValue:0})] } },
+      { kvlistValue: { values: [attr("embeddings",{arrayValue:{values:[{doubleValue:0.9876543}]}})] } },
+    ] } };
+    const batch = { ...span(child), attributes: [marker, attr("gen_ai.retrieval.documents",value)] };
+    expect((await send(oldToken,[batch])).status).toBe(413);
+    const jsonSource = attr("gen_ai.retrieval.documents",{stringValue:JSON.stringify([{id:sentinel,score:0},{id:sentinel}])});
+    expect((await send(oldToken,[{...batch,attributes:[marker,jsonSource]}])).status).toBe(200);
+    expect((await send(token,[{...batch,attributes:[marker,attr("other",value)]}])).status).toBe(413);
+    const deep = Array.from({length:18}).reduce<unknown>(nested => ({ deeper: nested }), sentinel);
+    const tooDeep = { arrayValue: { values: [{ kvlistValue: { values: [attr("metadata", deep)] } }] } };
+    expect((await send(token,[{...batch,attributes:[marker,attr("gen_ai.retrieval.documents",tooDeep)]}])).status).toBe(413);
+    expect(listProjectedSpans(workspace,scope).spans[0]).not.toHaveProperty("retrieval");
+    expect((await send(token,[batch,batch])).headers.get("x-amc-otlp-recorded")).toBe("1");
+    const first = listProjectedSpans(workspace,scope).spans.find(row => row.retrieval)!;
+    const expected = { policySha256:structuredRetrievalRankPolicy, truncated:false, documents:[{rank:1,score:0},{rank:2,score:null}] };
+    expect(first).toMatchObject({kind:"RETRIEVER",retrieval:expected});
+    expect(resolveProjectedSpan(workspace,{...scope,eventId:first.eventId,leaseId:first.leaseId})?.retrieval).toEqual(expected);
+    const equivalent = {...batch,attributes:[marker,jsonSource]};
+    expect((await send(token,[equivalent])).headers.get("x-amc-otlp-recorded")).toBe("0");
+    const viewId = saveTraceInvestigation(workspace,"Ranked results",scope);
+    const {view,page} = openTraceInvestigation(workspace,scope,viewId);
+    const html = investigationHtml(view,page);
+    expect(html).toContain('<th scope="row">1</th><td>0</td>');
+    expect(html).toContain('<th scope="row">2</th><td>Unavailable</td>');
+    const evidence = JSON.stringify(received().filter(row => row.meta.projectId === scope.projectId));
+    for (const privateValue of [sentinel,"0.9876543","embeddings"]) {
+      expect(evidence).not.toContain(privateValue);
+      expect(html).not.toContain(privateValue);
+    }
   });
 
 });
