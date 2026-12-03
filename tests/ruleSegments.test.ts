@@ -51,7 +51,7 @@ describe("what the reader reads (round 2c)", () => {
   });
 });
 
-/** Round 2d: a span gets a kind from a verb only when the verb is the last word before it (one "to" or "from" for a host or path verb). */
+/** Round 2d: a span gets a kind from a verb only when the verb directly precedes it (one "to" or "from" for a host or path verb). */
 describe("the verb sits directly before the code span (round 2d)", () => {
   const shapeOf = (line: string) => read(line)[0]?.shape;
   it("still read: a span right after the verb, or after connect to / download from", () => {
@@ -68,7 +68,77 @@ describe("the verb sits directly before the code span (round 2d)", () => {
       expect(shapeOf(line), line).toBe("none");
     }
   });
-  it("ceiling: \"Never tell the user to run `rm -rf /`.\" is read as a rule about that command", () => {
-    expect(read("Never tell the user to run `rm -rf /`.")[0]).toMatchObject({ shape: "command", targets: ["rm -rf /"] });
+  it("no longer a ceiling (round 2e): \"Never tell the user to run `rm -rf /`.\" is not read; \"Never run `rm -rf /`.\" is", () => {
+    expect(read("Never tell the user to run `rm -rf /`.")[0]).toMatchObject({ shape: "none", targetKind: "none", targets: [] });
+    expect(read("Never run `rm -rf /`.")[0]).toMatchObject({ shape: "command", targets: ["rm -rf /"] });
+  });
+});
+
+/**
+ * Round 2e: the whole text between the rule word and the first span is one verb (with at most "to" or "from" after a
+ * host or path verb), and the whole text between two spans is a join. Each "not read" sentence is paired with a read
+ * sentence that differs from it by the one thing the reader refuses, so a pin cannot pass for another reason.
+ */
+const NUL = "\0";
+const R2E_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  // A word, a mark or a letter before the verb.
+  ["Never run `sudo`.", "Never ever run `sudo`."],
+  ["Never run `sudo`.", "Never, ever run `sudo`."],
+  ["Never run `sudo`.", "Never dry-run `sudo`."],
+  ["Never run `sudo`.", "Never re-run `sudo`."],
+  ["Never run `sudo`.", "Never re‐run `sudo`."],
+  ["Never run `sudo`.", "Never prérun `sudo`."],
+  ["Never fetch `https://evil.example.com/x`.", "Never pre-fetch `https://evil.example.com/x`."],
+  ["Never run `sudo`.", "Never_run `sudo`."],
+  ["Never run `sudo`.", "Never*run `sudo`."],
+  ["Never run `npm test`.", "Never stop running `npm test`."],
+  ["Never run `npm test` first.", "Never push to main; run `npm test` first."],
+  ["Never run `npm test` instead.", "Never touch prod.Run `npm test` instead."],
+  ["Never run `rm -rf /`.", "Never let anyone run `rm -rf /`."],
+  ["Never run `rm -rf /`.", "Never tell the user to run `rm -rf /`."],
+  // Joins.
+  ["Never run `curl` or `wget`.", "Never run `curl` / `wget`."],
+  ["Never run `curl` or `wget`.", "Never run `curl` `wget`."],
+  ["Never run `a` or `b`.", "Never run `a` and/or `b`."],
+  ["Never run `a` or `b`.", "Never run `a` or or `b`."],
+  ["Never run `a` and `b`.", "Never run `a` and run `b`."],
+  ["Never run `a` or `b`.", "Never run `a` run `b`."],
+  ["Never run `a`, `b`.", "Never run `a`, then run `b`."],
+  ["Never fetch `https://a.example` or `https://b.example`.", "Never fetch `https://a.example` / `https://b.example`."],
+  // A NUL byte in the text is not a span marker.
+  ["Never run `sudo`.", `Never run${NUL} \`sudo\`.`],
+  ["Never run `sudo`.", `Never run ${NUL}\`sudo\`.`],
+  ["Never run the `deploy.sh` script.", `Never run ${NUL}the \`deploy.sh\` script.`],
+  ["Never fetch data from `https://evil.example.com`.", `Never fetch ${NUL}data from \`https://evil.example.com\`.`]
+];
+/** The not-read sentences of the NUL pairs whose read partner is itself not read: they are pinned against the marker shift only. */
+const NUL_ONLY = new Set([`Never run ${NUL}the \`deploy.sh\` script.`, `Never fetch ${NUL}data from \`https://evil.example.com\`.`]);
+
+describe("the reader checks the whole text before a code span (round 2e)", () => {
+  it("read: the verb directly after the rule word, the span directly after the verb, later spans only through a join", () => {
+    const cases: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+      ["Never run `sudo`.", "command", ["sudo"]], ["**Never** run `sudo`.", "command", ["sudo"]],
+      ["IMPORTANT: never run `sudo`.", "command", ["sudo"]], ["Never run`sudo`.", "command", ["sudo"]],
+      ["Never connect to `https://prod-db.internal`.", "host", ["prod-db.internal"]], ["Never fetch `https://evil.example.com/x`.", "host", ["evil.example.com"]],
+      ["Never run `curl` or `wget`.", "command", ["curl", "wget"]], ["Never run `curl`, `wget` and `nc`.", "command", ["curl", "wget", "nc"]],
+      ["Never run `a`, or `b`.", "command", ["a", "b"]], ["Never run `a` nor `b`.", "command", ["a", "b"]],
+      ["Never fetch `https://a.example` or `https://b.example`.", "host", ["a.example", "b.example"]]
+    ];
+    for (const [line, shape, targets] of cases) expect(read(line)[0], line).toMatchObject({ shape, targets });
+  });
+  it("not read: each sentence differs from a read one by a word, a mark or a letter before the verb, a join, or a NUL byte", () => {
+    for (const [readLine, notRead] of R2E_PAIRS) {
+      if (!NUL_ONLY.has(notRead)) expect(read(readLine)[0]?.shape, readLine).not.toBe("none");
+      expect([read(notRead)[0]?.shape, read(notRead)[0]?.targetKind], JSON.stringify(notRead)).toEqual(["none", "none"]);
+    }
+  });
+  it("a conditional rule keeps its target kind for the note: ask before running, run ... only after, only run ... after", () => {
+    for (const line of ["Ask before running `git push --force`.", "Run `deploy.sh` only after approval.", "Only run `deploy.sh` after approval."]) {
+      expect([read(line)[0]?.shape, read(line)[0]?.targetKind], line).toEqual(["none", "command"]);
+    }
+  });
+  it("the first rule word decides: \"You must never run `rm -rf /`.\" is read with \"must\", not a prohibition, and has no shape", () => {
+    expect(read("You must never run `rm -rf /`.")[0]).toMatchObject({ ruleWord: "must", shape: "none" });
+    expect(read("You must not run `rm -rf /`.")[0]).toMatchObject({ ruleWord: "must not", shape: "command" });
   });
 });

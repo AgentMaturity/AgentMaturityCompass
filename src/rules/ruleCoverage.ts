@@ -62,7 +62,7 @@ const NOT_PART = "Approval mode, per-run flags and machine-level policy are not 
   + "is not covered: its program can start programs and open connections without a tool call.";
 const LEGEND = "BACKED means the exact command or host written in the rule is refused by every listed tool that takes it; "
   + "variants, subdomains and a program started by an allowed command are not checked. "
-  + "A command is read only directly after \"run\" or \"execute\", and a host only from a URL directly after a verb such as \"fetch\" or \"connect to\".";
+  + "A rule is read only in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", with the verb directly after the rule word and the code span directly after the verb.";
 
 export const NOT_TRUSTED_LINE = "This folder is not trusted on this machine, so a native run loads none of these files here.";
 export { LEGEND };
