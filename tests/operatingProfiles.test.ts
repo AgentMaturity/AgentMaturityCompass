@@ -484,3 +484,18 @@ describe("HL-09: afterEdits in profile comparisons", () => {
     expect(lines({ checks: [one], baseline: false }, { checks: [one], baseline: true })).toEqual([]);
   });
 });
+
+describe("HL-09 fix round: a version rise is judged on its own", () => {
+  test("version 2 to 3 is reported as a weakening whether the new key is contentGuard or afterEdits.watch (version has no rule)", () => {
+    const base = buildOperatingProfile({ station: "wealth", agentId: "default" }).proposedSignedConfigs;
+    const at = (version: number, extra: Record<string, unknown>) => {
+      const configs = structuredClone(base);
+      const tools = (configs.tools as { tools: Record<string, unknown> }).tools;
+      Object.assign(tools, { version, ...extra });
+      return configs;
+    };
+    const check = { id: "tests", title: "Tests", command: "npm test" };
+    expect(fragmentWeakenings(at(2, {}), at(3, { contentGuard: { secrets: "refuse" } }))).toEqual(["tools: version 2 -> 3"]);
+    expect(fragmentWeakenings(at(2, { afterEdits: { checks: [check] } }), at(3, { afterEdits: { checks: [check], watch: { tests: ["t/**"] } } }))).toEqual(["tools: version 2 -> 3"]);
+  });
+});

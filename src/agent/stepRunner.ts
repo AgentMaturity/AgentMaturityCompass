@@ -44,7 +44,6 @@ import type { RouteFailover } from "./routeFailover.js";
 import { runToolCalls } from "./toolCalls.js";
 import type { AgentToolSeam } from "./toolSeam.js";
 import type { TurnGuards } from "./turnGuards.js";
-import { READ_ONLY_TOOLS } from "./turnVerification.js";
 
 /**
  * The one thing the loop needs from the model seam.
@@ -96,7 +95,7 @@ export interface StepRunnerInit {
   readonly guards?: TurnGuards;
   /** HP-09: the run's limits, checked before a move to a fallback route sends a new request. */
   readonly beforeMove?: () => boolean;
-  /** HL-08: awaited before a step dispatches any requested call whose tool is not read-only (the turn's baseline). */
+  /** HL-08: awaited before the step's first dispatched call whose tool is not read-only (the turn's baseline). */
   readonly beforeChanges?: (turn: number, step: number, signal: AbortSignal) => Promise<void>;
 }
 
@@ -205,10 +204,6 @@ export async function runStep(
       return { ending: { reason: "complete" }, stopReason, usage };
     }
 
-    if (init.beforeChanges !== undefined && calls.some(call => !READ_ONLY_TOOLS.has(call.name))) {
-      init.session.assertDispatchFence();
-      await init.beforeChanges(turn, step, signal);
-    }
     init.session.assertDispatchFence();
     const outcome = await runToolCalls({
       session: init.session,
@@ -224,7 +219,8 @@ export async function runStep(
       parentToken: null,
       acceptContext: init.acceptContext,
       calls,
-      ...(init.guards === undefined ? {} : { guards: init.guards })
+      ...(init.guards === undefined ? {} : { guards: init.guards }),
+      ...(init.beforeChanges === undefined ? {} : { beforeChanges: () => init.beforeChanges!(turn, step, signal) })
     });
     init.guards?.endStep();
 

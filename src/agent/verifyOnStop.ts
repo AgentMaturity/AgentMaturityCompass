@@ -58,7 +58,7 @@ export class TurnChecks {
   private turn = 0;
   private runs = 0;
   private continued = false;
-  private baselineRan = false;
+  private baselineRun: Promise<void> | null = null;
   private baselineFailed: ReadonlySet<string> = new Set();
 
   constructor(private readonly session: SessionService, hasValidation: boolean, init: VerifyOnStopInit | undefined, private readonly abandonGraceMs: number) {
@@ -70,21 +70,24 @@ export class TurnChecks {
 
   /** Called right after `turn/start`: the per-turn state starts empty. */
   begin(turn: number): void {
-    this.turn = turn; this.runs = 0; this.continued = false; this.baselineRan = false; this.baselineFailed = new Set();
+    this.turn = turn; this.runs = 0; this.continued = false; this.baselineRun = null; this.baselineFailed = new Set();
     // HL-09: only when the signed list has afterEdits.watch; otherwise no file is read here.
     this.watchBefore = this.watch === undefined ? null : takeWatchSnapshot(this.session.workspace, this.watch);
   }
 
   /**
-   * HL-08, opt-in (`afterEdits.baseline: true`): before the turn's first step that dispatches a call that can change
-   * files, run the checks once and keep which failed. The rows use their own kind, so the turn's status ignores them.
+   * HL-08, opt-in (`afterEdits.baseline: true`): before the turn's first dispatched call that can change files, run the
+   * checks once and keep which failed; calls dispatched meanwhile wait for the same run. The rows use their own kind, so the turn's status ignores them.
    * A baseline that could not run is recorded and changes nothing else.
    */
   async beforeChanges(turn: number, step: number, tools: AgentToolSeam, signal: AbortSignal): Promise<void> {
     if (this.plan === null || !this.baseline) return;
     if (turn !== this.turn) this.begin(turn);
-    if (this.baselineRan) return;
-    this.baselineRan = true;
+    return this.baselineRun ??= this.runBaseline(turn, step, tools, signal);
+  }
+
+  private async runBaseline(turn: number, step: number, tools: AgentToolSeam, signal: AbortSignal): Promise<void> {
+    if (this.plan === null) return;
     const check = new NativeValidationTurn({ session: this.session, tools, plan: this.plan, turn, signal, abandonGraceMs: this.abandonGraceMs, kind: VERIFY_BASELINE_KIND });
     try { await check.run(step); } finally { check.finish(signal.aborted ? "cancelled" : "turn-ended"); }
     this.baselineFailed = new Set(check.results.filter(result => result.status === "failed").map(result => result.id));

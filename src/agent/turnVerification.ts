@@ -279,7 +279,7 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 /** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change files; no check ran afterwards." Escaped for a terminal. */
 export function describeTurnCheck(row: TurnCheckRow): string {
-  const watched = (row.verificationChanged ?? 0) > 0 ? " The turn also changed files listed under afterEdits.watch (what the checks read or test)." : "";
+  const watched = (row.verificationChanged ?? 0) > 0 ? " The turn also changed files listed under afterEdits.watch." : "";
   return escapeTerminalControls(turnCheckWords(row) + watched);
 }
 function turnCheckWords(row: TurnCheckRow): string {

@@ -1,8 +1,9 @@
 /**
  * HL-09: record a turn's changes to what the workspace checks test. When the signed `afterEdits.watch` lists globs, a
- * snapshot of the matching regular files is taken at turn start and again at the end of a turn that changed files; if
- * they differ, one signed `native-verification-changed` row is written before the status row. Record only: nothing is
- * refused or asked. Bash, jobs and every other tool are covered alike, because the compare reads the files, not the calls.
+ * snapshot of the matching regular files is taken at turn start and again at the end of a turn that changed files; when
+ * a compared file differs, was added or was deleted, one signed `native-verification-changed` row is written before the
+ * status row. Record only: nothing is refused or asked. The compare reads the files, not the calls, so a change made
+ * through the shell is found like one made by a file tool.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, realpathSync } from "node:fs";
@@ -27,6 +28,9 @@ export interface WatchSnapshot {
   readonly files: ReadonlyMap<string, FileFacts>;
   /** False when a cap was reached or a file could not be read: a difference may then be missing. */
   readonly complete: boolean;
+  /** Past the file cap: only some matching files are held, so only files both snapshots hold are compared. */
+  readonly capped: boolean;
+  /** Every matching file found, including those past the cap. */
   readonly matched: number;
   readonly tooLarge: number;
   readonly unread: number;
@@ -39,15 +43,16 @@ export interface WatchCounts {
 const count = (text: string, pattern: RegExp): number => (text.match(pattern) ?? []).length;
 
 /** The matching regular files under the workspace. Symlinks are neither followed nor read. Never throws. */
-export function takeWatchSnapshot(workspace: string, watch: WatchConfig): WatchSnapshot {
+export function takeWatchSnapshot(workspace: string, watch: WatchConfig, limits: { readonly files?: number } = {}): WatchSnapshot {
+  const cap = limits.files ?? LIMITS.files;
   // The file reader refuses a path whose real path differs, so walk from the workspace's real path.
   let root: string;
-  try { root = realpathSync(workspace); } catch { return { files: new Map(), complete: false, matched: 0, tooLarge: 0, unread: 1 }; }
+  try { root = realpathSync(workspace); } catch { return { files: new Map(), complete: false, capped: false, matched: 0, tooLarge: 0, unread: 1 }; }
   const watched: PathMatcher[] = (watch.paths ?? []).map(compilePathGlob), tests: PathMatcher[] = (watch.tests ?? []).map(compilePathGlob);
   const files = new Map<string, FileFacts>();
-  let complete = true, matched = 0, tooLarge = 0, unread = 0;
+  let complete = true, capped = false, matched = 0, tooLarge = 0, unread = 0;
   const dirs = [""];
-  walk: while (dirs.length > 0) {
+  while (dirs.length > 0) {
     const dir = dirs.pop()!;
     let entries;
     try { entries = readdirSync(join(root, dir), { withFileTypes: true }); } catch { complete = false; unread++; continue; }
@@ -57,7 +62,8 @@ export function takeWatchSnapshot(workspace: string, watch: WatchConfig): WatchS
       if (!entry.isFile()) continue; // a symlink, socket or device is never read
       const isWatched = watched.some(glob => matchPathGlob(glob, rel)), isTest = tests.some(glob => matchPathGlob(glob, rel));
       if (!isWatched && !isTest) continue;
-      if (++matched > LIMITS.files) { complete = false; break walk; }
+      // Past the cap a match is counted, not read.
+      if (++matched > cap) { complete = false; capped = true; continue; }
       try {
         const size = regularFileStat(join(root, rel))?.size ?? 0;
         if (size > LIMITS.fileBytes) { complete = false; tooLarge++; files.set(rel, { size, sha256: null, watched: isWatched, test: isTest, skip: 0, only: 0 }); continue; }
@@ -68,14 +74,16 @@ export function takeWatchSnapshot(workspace: string, watch: WatchConfig): WatchS
       } catch { complete = false; unread++; }
     }
   }
-  return { files, complete, matched: Math.min(matched, LIMITS.files), tooLarge, unread };
+  return { files, complete, capped, matched, tooLarge, unread };
 }
 
-/** The differences between two snapshots, or null when there are none and both were complete. */
+/** The differences between two snapshots, or null when no compared file differs. Past the cap, only files both hold are compared. */
 export function compareWatch(before: WatchSnapshot, after: WatchSnapshot): { readonly counts: WatchCounts; readonly paths: readonly string[] } | null {
   let watchedEdited = 0, testsDeleted = 0, testsEdited = 0, testsAdded = 0, skipAdded = 0, onlyAdded = 0;
   const paths: string[] = [];
-  for (const path of [...new Set([...before.files.keys(), ...after.files.keys()])].sort()) {
+  const compared = before.capped || after.capped ? [...before.files.keys()].filter(path => after.files.has(path))
+    : [...new Set([...before.files.keys(), ...after.files.keys()])];
+  for (const path of compared.sort()) {
     const was = before.files.get(path), now = after.files.get(path);
     if (was !== undefined && now !== undefined && was.size === now.size && was.sha256 === now.sha256) continue;
     paths.push(path);
@@ -89,7 +97,7 @@ export function compareWatch(before: WatchSnapshot, after: WatchSnapshot): { rea
     }
   }
   const complete = before.complete && after.complete;
-  if (paths.length === 0 && complete) return null;
+  if (paths.length === 0) return null;
   return { counts: { watchedEdited, testsDeleted, testsEdited, testsAdded, skipAdded, onlyAdded, complete }, paths };
 }
 
@@ -97,7 +105,7 @@ export function compareWatch(before: WatchSnapshot, after: WatchSnapshot): { rea
 export function recordWatchChange(session: SessionService, turn: number, before: WatchSnapshot, after: WatchSnapshot,
   change: { readonly counts: WatchCounts; readonly paths: readonly string[] }): void {
   const listed = change.paths.slice(0, LIMITS.listed).map(path => escapeTerminalControls(path));
-  const incomplete = change.counts.complete ? {} : { matched: Math.max(before.matched, after.matched), tooLarge: Math.max(before.tooLarge, after.tooLarge),
+  const incomplete = change.counts.complete ? {} : { matched: after.matched, tooLarge: Math.max(before.tooLarge, after.tooLarge),
     unread: before.unread + after.unread };
   session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ paths: listed, more: change.paths.length - listed.length }),
     meta: { kind: VERIFICATION_CHANGED_KIND, version: 1, turn, ...change.counts, ...incomplete } });

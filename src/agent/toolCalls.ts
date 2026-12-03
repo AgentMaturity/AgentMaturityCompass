@@ -47,6 +47,7 @@ import type { ToolUseContentBlock } from "../llm/streamChunk.js";
 import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "./toolSeam.js";
 import { providerToolWireName } from "../llm/request/providerToolNames.js";
 import type { TurnGuards } from "./turnGuards.js";
+import { READ_ONLY_TOOLS } from "./turnVerification.js";
 
 export interface ToolCallsInput {
   readonly session: SessionService;
@@ -64,6 +65,8 @@ export interface ToolCallsInput {
   readonly calls: readonly ToolUseContentBlock[];
   /** The driver's turn guards (HP-01, HP-23): may answer a repeated call itself, and counts refusals. */
   readonly guards?: TurnGuards;
+  /** HL-08: awaited before the first dispatched call whose tool is not read-only (the loop's own refusals never wait for it). */
+  readonly beforeChanges?: () => Promise<void>;
 }
 
 /** What running a step's calls told the loop about the turn. */
@@ -342,6 +345,16 @@ class RunState {
     return nextToStart;
   }
 
+  private baseline: Promise<void> | null = null;
+  /** HL-08: one baseline per step, behind the dispatch fence, before a call that can change files is dispatched. */
+  private beforeDispatch(call: ToolUseContentBlock, request: ToolCallRequest): Promise<void> {
+    const { beforeChanges, session, tools } = this.input;
+    // A tool the session does not offer, or arguments refused before running, change nothing: no baseline for them.
+    if (beforeChanges === undefined || READ_ONLY_TOOLS.has(call.name) || request.argumentRefusal !== undefined
+      || !(tools.schemas() ?? []).some(schema => schema.name === call.name)) return Promise.resolve();
+    return this.baseline ??= Promise.resolve().then(async () => { session.assertDispatchFence(); await beforeChanges(); session.assertDispatchFence(); });
+  }
+
   private start(index: number, call: ToolUseContentBlock): void {
     this.started = Math.max(this.started, index + 1);
     // In model order: a repeated call is answered by the loop and reaches no seam, like an unoffered one.
@@ -351,7 +364,7 @@ class RunState {
     this.inFlight.set(
       index,
       (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, request)) : guard?.answer ? Promise.resolve(guard.answer)
-        : tools.execute(request).then(outcome => {
+        : this.beforeDispatch(call, request).then(() => tools.execute(request)).then(outcome => {
           guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
           return outcome;
         })).then(

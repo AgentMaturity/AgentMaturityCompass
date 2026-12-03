@@ -11,6 +11,9 @@ const EARLIER_LAYER_FAILED = "earlier-layer-failed";
 export const skippedForLayer = (check: Pick<NativeValidationCheckResult, "status" | "reason">): boolean =>
   check.status === "unavailable" && check.reason === EARLIER_LAYER_FAILED;
 
+/** HL-11: a check's `fix` line: 1 to 500 characters, not only spaces, no control characters (the rule for `title`). Shared by the schema and the freeze. */
+export const validCheckFix = (fix: unknown): boolean => typeof fix === "string" && fix.trim() !== "" && fix.length <= 500 && !/[\x00-\x1f\x7f]/.test(fix);
+
 /** Operator-selected public checks; not instructions or tools selected by a model. */
 export interface NativeValidationCheck {
   readonly id: string;
@@ -72,7 +75,7 @@ export function freezeNativeValidationPlan(plan: NativeValidationPlan): NativeVa
       || typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 8192 || command.includes("\0")
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000
       || (layer !== undefined && !CHECK_LAYERS.includes(layer)) || (index > 0 && layerRank(check) < layerRank(checks[index - 1]!))
-      || (fix !== undefined && (typeof fix !== "string" || !fix.trim() || fix.length > 500 || /[\x00-\x1f\x7f]/.test(fix)))) throw new Error("Invalid native validation check.");
+      || (fix !== undefined && !validCheckFix(fix))) throw new Error("Invalid native validation check.");
     ids.add(id);
     checks.push(Object.freeze({ id, title, command, timeoutMs, ...(layer === undefined ? {} : { layer }), ...(fix === undefined ? {} : { fix }) }));
   }
