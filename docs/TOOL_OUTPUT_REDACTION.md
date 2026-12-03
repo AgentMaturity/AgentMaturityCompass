@@ -40,7 +40,7 @@ Redaction of a write is display only: the diff the model sees hides secrets, and
 the file gets the bytes the agent asked for. To refuse a write whose new content
 holds a key-shaped secret, switch on the content guard (`contentGuard` in the
 signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
-and names the secret type and line, never the value.
+and names up to three secret types with their lines, never the value.
 
 ## Limits
 
