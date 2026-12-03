@@ -15,7 +15,7 @@ import { CHECKABLE_REASONS, computeTurnVerification, recordTurnVerification, typ
 export type VerifyOnStopInit = false | NativeValidationPlan | { readonly parent: VerifyOnStopSetting };
 const VERIFY_ON_STOP_KIND = "native-verify-on-stop";
 
-/** The signed `tools.afterEdits.checks` in `.amc/tools.yaml`. Never read from repo files or from the model. */
+/** The signed `tools.afterEdits.checks` in `.amc/tools.yaml`, and nothing else: no repo file and no model output is read here. */
 function loadWorkspaceChecks(workspace: string): { readonly plan: NativeValidationPlan | null; readonly unverified: boolean } {
   if (!existsSync(toolsConfigPath(workspace))) return { plan: null, unverified: false };
   try {

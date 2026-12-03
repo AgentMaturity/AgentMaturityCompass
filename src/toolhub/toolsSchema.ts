@@ -215,7 +215,7 @@ export const toolsConfigSchema = z.object({
     denyByDefault: z.boolean().default(true),
     allowedTools: z.array(toolDefinitionSchema),
     // HP-04: commands the native harness runs after a turn that changed files (src/agent/turnVerification.ts). Only a
-    // person sets these, by editing this file and running `amc tools sign`; nothing is read from repo files.
+    // person sets these and signs: by hand, or by picking ids `amc tools checks suggest --write` proposes (HL-07).
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
       timeoutMs: z.number().int().optional() }).strict()).min(1).max(8) }).strict().optional(),
     // HL-06: refuse a fs.write, fs.edit or apply_patch whose new content holds a key-shaped secret (write-content guard).
