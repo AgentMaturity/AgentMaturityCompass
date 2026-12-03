@@ -31,3 +31,21 @@ describe("segments", () => {
     expect(read("Never run `npm publish`.")[0]?.shape).toBe("command");
   });
 });
+
+describe("what the reader reads (round 2c)", () => {
+  const shapeOf = (line: string) => read(line)[0]?.shape;
+  it("a command only after run or execute: not after use, invoke, call or type, and not directly after the rule word", () => {
+    for (const line of ["Never run `terraform destroy`.", "Never execute `payload.sh`.", "Never run `curl` or `wget`."]) expect(shapeOf(line), line).toBe("command");
+    for (const line of ["Never use `any`.", "Never invoke `deleteAll`.", "Never call `eval`.", "Never type `password`.", "Do not use `sudo`.",
+      "Never `git push --force`.", "Never `eval` user input."]) expect(shapeOf(line), line).toBe("none");
+  });
+  it("a host only from a URL after fetch, call, connect, request, access, download or contact; not after send, upload or post", () => {
+    expect(read("Never connect to `https://evil.example.com`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
+    expect(read("Never fetch `https://evil.example.com/x`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
+    for (const line of ["Never send anything to `https://evil.example.com`.", "Never fetch `evil.example.com`.", "Never download `model.bin`.",
+      "Never upload `https://evil.example.com/`.", "Never post `https://wiki.internal/page` to Slack."]) expect(shapeOf(line), line).toBe("none");
+    // "access" also reads a path, and a URL also fits a path (it has a slash): two readings, so none.
+    expect(shapeOf("Never access `https://evil.example.com`.")).toBe("none");
+    expect(read("Never call `https://evil.example.com/api`.")[0]).toMatchObject({ shape: "host", targets: ["evil.example.com"] });
+  });
+});

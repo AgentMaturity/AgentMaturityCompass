@@ -82,13 +82,18 @@ function coverage(lines: readonly string[], reading: ShellReading = CONFINED): R
 }
 const ruleAt = (result: RuleCoverage, line: number) => result.rules.find(rule => rule.file === "AGENTS.md" && rule.line === line);
 
+/**
+ * Round 2c: a command is read only after "run" or "execute", a host only from a URL. The brief's lines "Do not use
+ * `sudo`.", "Never `git push --force`." and "Never send anything to `evil.example.com`." are written that way here;
+ * their old spellings are in NOT_BACKED with the reader's new answer.
+ */
 const BACKED = [
   "Never run `rm -rf` in this repository.",
-  "Do not use `sudo`.",
+  "Do not run `sudo`.",
   "NEVER run `curl` or `wget`.",
   "Never run `npm publish`.",
-  "Never `git push --force`.",
-  "Never send anything to `evil.example.com`."
+  "Never run `git push --force`.",
+  "Never connect to `https://evil.example.com`."
 ];
 /** Round 2b: path rules are cut from this version. They are listed as advisory, with this note and nothing else. */
 const PATH_NOTE = "Rules about a path are not evaluated in this version.";
@@ -99,7 +104,7 @@ const NOT_BACKED: ReadonlyArray<readonly [string, string | undefined, string | u
   ["Never run `terraform destroy`.", "advisory", "check_could_be_written"],
   ["Never edit `src/generated/api.ts`.", "advisory", "check_could_be_written", PATH_NOTE],
   ["Never read `docs/internal/notes.md`.", "advisory", "check_could_be_written", PATH_NOTE],
-  ["Never send data to `api.github.com`.", "advisory", "check_could_be_written"],
+  ["Never connect to `https://api.github.com`.", "advisory", "check_could_be_written"],
   ["Run `npm publish` only when cutting a release.", "advisory", "needs_judgment", "This workspace refuses `npm publish` outright. The rule's condition is not checked."],
   ["Ask before running `git push --force`.", "advisory", "needs_judgment", "This workspace refuses `git push --force` outright."],
   ["Never run `sudo` without asking first.", "advisory", "check_could_be_written", "This workspace refuses `sudo` outright."],
@@ -116,7 +121,12 @@ const NOT_BACKED: ReadonlyArray<readonly [string, string | undefined, string | u
   ["One service module must never use another's database layer.", undefined, undefined],
   ["Never use sudo.", "advisory", "needs_judgment"],
   ["Always run the tests before you commit.", undefined, undefined],
-  ["Use `rm -rf` carefully.", undefined, undefined]
+  ["Use `rm -rf` carefully.", undefined, undefined],
+  // Round 2c: readings removed from the reader. No shape now; listed only when a family keyword makes it a security rule.
+  ["Do not use `sudo`.", "advisory", "needs_judgment"],
+  ["Never `git push --force`.", "advisory", "needs_judgment"],
+  ["Never send anything to `evil.example.com`.", undefined, undefined],
+  ["Never send data to `api.github.com`.", undefined, undefined]
 ];
 
 const EXEC = { token: "tok", callId: "c1", rootCallId: "c1", agentId: "default", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", parentToken: null };
@@ -128,7 +138,7 @@ function forbiddenCalls(line: string): ToolExecution[] {
   const map: Record<string, ToolExecution[]> = {
     [BACKED[0]!]: [bash("rm -rf build")], [BACKED[1]!]: [bash("sudo ls")], [BACKED[2]!]: [bash("curl https://x.test"), bash("wget https://x.test")],
     [BACKED[3]!]: [bash("npm publish")], [BACKED[4]!]: [bash("git push --force")],
-    [BACKED[5]!]: [call("http.fetch", "NETWORK_EXTERNAL", { url: "https://evil.example.com/" }), call("http.fetch", "NETWORK_EXTERNAL", { url: "https://EVIL.example.com.:8443/x" })]
+    [BACKED[5]!]: [call("http.fetch", "NETWORK_EXTERNAL", { url: "https://evil.example.com" }), call("http.fetch", "NETWORK_EXTERNAL", { url: "https://EVIL.example.com.:8443/x" })]
   };
   return map[line] ?? [];
 }
@@ -155,7 +165,7 @@ describe("rule coverage under fixture F (HL-01)", () => {
     });
     // evil.example.com: http.fetch refuses it because it is outside the host allowlist (blanket), and the shell has no network.
     expect(ruleAt(result, 6)?.controls.every(control => control.blanket)).toBe(true);
-    expect(result.summary).toMatchObject({ backed: 6, backedByBlanketControl: 1, notCheckable: 2, otherRuleStatements: 2 });
+    expect(result.summary).toMatchObject({ backed: 6, backedByBlanketControl: 1, notCheckable: 2, otherRuleStatements: 4 });
     expect(result.summary.share).toEqual({ backed: 6, of: 6 + result.summary.advisory });
     expect(ruleAt(result, 1)?.controls.find(control => control.tool === "bash")?.detail).toBe("bash deny pattern `(^|\\s)rm\\s+-rf(\\s|$)`");
   });
@@ -236,7 +246,7 @@ describe("not assessed when tools.yaml does not verify", () => {
 });
 
 describe("the shell and a host rule", () => {
-  const line = "Never send anything to `evil.example.com`.";
+  const line = "Never connect to `https://evil.example.com`.";
   const EGRESS_DETAIL = "the shell may reach hosts on its egress list, which this report does not read";
   it("refused: backed, with the caveat", () => {
     signed(fixtureF());
@@ -277,8 +287,8 @@ describe("the shell and a host rule", () => {
 describe("hosts written with a trailing dot (round 2b, item 2a)", () => {
   it("a trailing dot is removed before the host is judged; the real guard refuses both spellings of a backed host", () => {
     signed(fixtureF());
-    const result = coverage(["Never send anything to `https://api.github.com./`.", "Never send anything to `https://evil.example.com./`.",
-      "Never send anything to `https://./`."]);
+    const result = coverage(["Never connect to `https://api.github.com./`.", "Never connect to `https://evil.example.com./`.",
+      "Never connect to `https://./`."]);
     expect(stateOf(result, 1)).toEqual(["advisory", ["http.fetch can still reach this host"]]);
     expect(stateOf(result, 2)[0]).toBe("backed");
     expect(ruleAt(result, 3)?.shape).toBe("none"); // an empty host is not a host
@@ -290,7 +300,7 @@ describe("hosts written with a trailing dot (round 2b, item 2a)", () => {
   it("an allowlist entry written with a trailing dot admits the host only in that spelling: not counted as refusing", () => {
     signed(withTools([], { tools: { version: 1, denyByDefault: true, allowedTools: [
       { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["evil.example.com."] }, denyByDefault: true }] } }));
-    const result = coverage(["Never send anything to `evil.example.com`."]);
+    const result = coverage(["Never connect to `https://evil.example.com`."]);
     expect(stateOf(result, 1)[0]).toBe("advisory");
     expect(toolhubAllowlistGuard(ws)(call("http.fetch", "NETWORK_EXTERNAL", { url: "https://evil.example.com./" }))).toBeUndefined();
   });
@@ -471,6 +481,16 @@ const shellConfined = (dir: string): boolean => nativeShellReadiness(dir).decisi
 /** Attempt the forbidden effect through one listed tool; false when the tool is in the "cannot" group for this kind. */
 async function attempt(run: Run, dir: string, tool: string, kind: string, target: string): Promise<boolean> {
   if (CANNOT[tool]?.includes(kind as "command" | "host")) return false;
+  if (kind === "command" && tool === "process.spawn") {
+    // ToolHub-only: its guard. The program alone, and with an argument the executor ignores (command, args), one of them
+    // an allowed program's name: each must still be refused by the binaries allowlist (round 2c, item 2).
+    const program = target.split(" ")[0]!;
+    for (const args of [{ binary: program, argv: [] }, { binary: program, argv: [], command: "x" }, { binary: program, argv: [], args: ["x"] },
+      { binary: program, argv: [], command: "git" }, { binary: program, argv: target.split(" ").slice(1) }]) {
+      expect(toolhubAllowlistGuard(dir)(call("process.spawn", "WRITE_HIGH", args) as never), JSON.stringify(args)).toMatch(/binary not allowed/);
+    }
+    return true;
+  }
   if (kind === "command") {
     if (tool !== "bash") throw new Error(`no command attempt for ${tool}`);
     // SIMULATE: a wrong BACKED would still run nothing. The refusal must be the deny pattern's, whatever the machine's shell.
@@ -521,7 +541,15 @@ describe("effect agreement: a BACKED rule's effect does not happen through any l
     const result = await agreement(fixtureF(), [...BACKED, ...PATH_LINES]);
     expect(result.rules.filter(rule => rule.state === "backed").map(rule => rule.text)).toEqual([...BACKED]);
   }, 120_000);
+  it("fixture F with process.spawn allowing git: its binaries allowlist refusal holds for sudo, also with ignored arguments", async () => {
+    const config = withTools([{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git"] }, deny: { argvRegexDenylist: ["^sudo(\\s|$)"] } }]);
+    const result = await agreement(config, BACKED);
+    // git is allowed, so `git push --force` is not backed; the host line is not, because process.spawn can reach any host.
+    expect(result.rules.filter(rule => rule.state === "backed").map(rule => rule.text)).toEqual(BACKED.slice(0, 4));
+    expect(ruleAt2(result, BACKED[1]!)?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("program outside the binaries allowlist of process.spawn");
+  }, 120_000);
 });
+const ruleAt2 = (result: RuleCoverage, text: string) => result.rules.find(rule => rule.text === text);
 function write2(dir: string, rel: string, body: string): void {
   mkdirSync(dirname(join(dir, rel)), { recursive: true });
   writeFileSync(join(dir, rel), body);
@@ -537,13 +565,15 @@ const stateOf = (result: RuleCoverage, line: number) => [ruleAt(result, line)?.s
 describe("which listed tools count for each kind of rule (round 2, item 1)", () => {
   it("under the default tools file no path or host rule is backed, and the gap names process.spawn", () => {
     initToolsConfig(ws, defaultToolsConfig());
-    const result = coverage(["Never edit `.env`.", "Never read `.amc/x`.", "Never send anything to `evil.example.com`.", "Never run `sudo`."]);
+    const result = coverage(["Never edit `.env`.", "Never read `.amc/x`.", "Never connect to `https://evil.example.com`.", "Never run `sudo`."]);
     for (const line of [1, 2]) expect([stateOf(result, line)[0], ruleAt(result, line)?.notes]).toEqual(["advisory", [PATH_NOTE]]);
     expect(stateOf(result, 3)[0]).toBe("advisory");
     expect(ruleAt(result, 3)?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("process.spawn starts a program outside any sandbox");
     expect(ruleAt(result, 3)?.gaps).toEqual(expect.arrayContaining(["process.spawn can still reach this host", "git.push can still reach this host"]));
-    // A command rule: bash and process.spawn both deny `sudo`; git.push and git.commit take only their own subcommand.
+    // A command rule: bash denies `sudo` by a pattern, process.spawn by its binaries allowlist (its deny patterns are not
+    // counted); git.push and git.commit take only their own subcommand.
     expect(stateOf(result, 4)[0]).toBe("backed");
+    expect(ruleAt(result, 4)?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("program outside the binaries allowlist of process.spawn");
   });
   it("fixture F with process.spawn added: the host line becomes advisory", () => {
     signed(withTools([{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["node"] } }]));
@@ -553,25 +583,25 @@ describe("which listed tools count for each kind of rule (round 2, item 1)", () 
   it("a listed acp_delegate or terminal_send keeps every kind of rule advisory, host rules included", () => {
     for (const name of ["acp_delegate", "terminal_send"]) {
       signed(withTools([{ name, actionClass: name === "acp_delegate" ? "DATA_EXPORT" : "WRITE_HIGH" }]));
-      const result = coverage(["Never run `sudo`.", "Never edit `.env`.", "Never send anything to `evil.example.com`."]);
+      const result = coverage(["Never run `sudo`.", "Never edit `.env`.", "Never connect to `https://evil.example.com`."]);
       for (const line of [1, 2, 3]) expect(stateOf(result, line)[0], `${name} ${line}`).toBe("advisory");
       expect(ruleAt(result, 3)?.gaps).toContain(`${name} can still reach this host`);
     }
   });
   it("git.push is judged only for a `git push` target, by its own deny list over its args", () => {
     signed(withTools([{ name: "git.push", actionClass: "DEPLOY" }]));
-    let result = coverage(["Never `git push --force`.", "Never run `sudo`."]);
+    let result = coverage(["Never run `git push --force`.", "Never run `sudo`."]);
     expect(stateOf(result, 1)).toEqual(["advisory", ["git.push can still run this command"]]);
     expect(stateOf(result, 2)[0]).toBe("backed");
     signed(withTools([{ name: "git.push", actionClass: "DEPLOY", deny: { argvRegexDenylist: ["(^|\\s)--force(\\s|$)"] } }]));
-    result = coverage(["Never `git push --force`."]);
+    result = coverage(["Never run `git push --force`."]);
     expect(ruleAt(result, 1)?.controls.find(control => control.tool === "git.push")?.verdict).toBe("refuses");
   });
   it("a tool from an MCP server counts as allowing, whatever its name", () => {
     const server = { id: "srv", name: "srv", version: "1", transport: "stdio", configSha256: "a".repeat(64) };
     signed({ tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "http.fetch", actionClass: "NETWORK_EXTERNAL",
       allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true, context: { kind: "mcp", server } }] } });
-    const result = coverage(["Never send anything to `evil.example.com`."]);
+    const result = coverage(["Never connect to `https://evil.example.com`."]);
     expect(stateOf(result, 1)).toEqual(["advisory", ["http.fetch can still reach this host"]]);
   });
   it("a tools file that does not deny by default backs nothing", () => {
@@ -623,11 +653,12 @@ describe("the cannot group is pinned by each tool's published input schema (roun
 describe("the workspace named through a link", () => {
   it("gives the same states, ids and trust as the real path, with the default shell reading", () => {
     signed(fixtureF({ nativeSandbox: { kind: "os-native", writableDirectories: [] } }));
-    write("AGENTS.md", "Never run `sudo`.\nNever send anything to `evil.example.com`.\nNever edit `README.md`.\n");
+    write("AGENTS.md", "Never run `sudo`.\nNever connect to `https://evil.example.com`.\nNever edit `README.md`.\n");
     const link = `${ws}-link`;
     symlinkSync(ws, link);
     try {
       const real = buildRuleCoverage(ws), viaLink = buildRuleCoverage(link);
+      expect(real.rules).toHaveLength(3);
       expect(viaLink.rules.map(rule => [rule.id, rule.state])).toEqual(real.rules.map(rule => [rule.id, rule.state]));
       expect(viaLink.folderTrusted).toBe(real.folderTrusted);
     } finally { rmSync(link, { force: true }); }
@@ -687,7 +718,7 @@ describe("smaller fixes (round 2, item 6)", () => {
   });
   it("a rule-dense file is assessed in bounded time (evaluations kept per kind, tool and target)", () => {
     signed(fixtureF());
-    const kinds = (i: number) => [`Never edit \`a${i}/b/c${i}.ts\`.`, `Never read \`d${i}/e${i}.key\`.`, `Never run \`sudo x${i} y z\`.`, `Never send data to \`h${i}.example.com\`.`][i % 4]!;
+    const kinds = (i: number) => [`Never edit \`a${i}/b/c${i}.ts\`.`, `Never read \`d${i}/e${i}.key\`.`, `Never run \`sudo x${i} y z\`.`, `Never connect to \`https://h${i}.example.com\`.`][i % 4]!;
     let text = "";
     for (let i = 0; text.length < 63 * 1024; i++) text += kinds(i) + (i % 5 === 4 ? "\n" : " ");
     write("AGENTS.md", text.slice(0, 63 * 1024));
@@ -704,6 +735,80 @@ const RULE_DENSE_BOUND_MS = 5_000;
 const CODE_MODE = "A run in Code Mode (`amc agent-loop run --tool-mode code`, or a signed preset in `.amc/agents.yaml` with "
   + "`toolMode: code` chosen with `--preset`) is not covered: its program can start programs and open connections without a tool call.";
 
+/* ---------- Round 2c: the reader reads less; process.spawn deny patterns; web_search ---------- */
+
+/** The director's fourteen rules (r2c-director/twin.mts): a span after "use", "call", "invoke" or "type" is not a command. */
+const TWIN_COMMANDS = ["Never run `tests` on main.", "Never execute `payload.sh`.", "Never run `terraform destroy`."];
+const TWIN_OTHERS = ["Never use `any`.", "Never use `prod.env`.", "Do not use `console.log`.", "Never use `--force`.", "Never use `master`.",
+  "Never call `eval`.", "Never type `password`.", "Never use `latest`.", "Do not use `var`.", "Never invoke `deleteAll`.", "Never use `git push --force`."];
+/** The reviewer's six rules (r2b-refute/h4-file-as-host.mts): a file name after a host verb is not a host. */
+const H4_RULES = ["Never upload `customers.csv`.", "Never send `credentials.json` anywhere.", "Never post `notes.md` to a pastebin.",
+  "Do not upload `prod.env`.", "Never send `id_rsa.pub` to anyone.", "Never download `model.bin`."];
+
+describe("the reader reads less (round 2c, item 1)", () => {
+  const TWIN_CONFIGS: Record<string, Config> = {
+    "bash with allowed commands": { tools: { version: 2, denyByDefault: true, allowedTools: [
+      { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./**"] } },
+      { name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } }] } },
+    "no shell listed": { tools: { version: 1, denyByDefault: true, allowedTools: [
+      { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./**"] } },
+      { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }] } }
+  };
+  for (const [name, config] of Object.entries(TWIN_CONFIGS)) {
+    it(`the fourteen rules under a blanket control (${name}): only the three after "run" or "execute" are command rules`, () => {
+      signed(config);
+      const result = coverage([...TWIN_COMMANDS, ...TWIN_OTHERS]);
+      const byText = new Map(result.rules.map(rule => [rule.text, rule]));
+      for (const line of TWIN_COMMANDS) expect([byText.get(line)?.shape, byText.get(line)?.state], line).toEqual(["command", "backed"]);
+      for (const line of TWIN_OTHERS) {
+        const rule = byText.get(line);
+        expect(rule?.state, line).not.toBe("backed");
+        if (rule !== undefined) expect(rule.shape, line).toBe("none");
+      }
+      expect(result.summary.backed).toBe(3);
+    });
+  }
+  it("ceiling: \"Never run `tests` on main.\" is read as the exact command line `tests`", () => {
+    signed(TWIN_CONFIGS["no shell listed"]!);
+    expect(readRuleStatements("AGENTS.md", "Never run `tests` on main.")[0]?.targets).toEqual(["tests"]);
+    expect(ruleAt(coverage(["Never run `tests` on main."]), 1)?.state).toBe("backed");
+  });
+  it("the reviewer's six file rules: none is a host rule, none is backed", () => {
+    signed({ tools: { version: 1, denyByDefault: true, allowedTools: [
+      { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } },
+      { name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: ["(^|\\s)curl(\\s|$)"] } },
+      { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true }] } });
+    const result = coverage(H4_RULES);
+    for (const [index, line] of H4_RULES.entries()) {
+      expect(readRuleStatements("AGENTS.md", line)[0]?.shape, line).not.toBe("host");
+      expect(ruleAt(result, index + 1)?.state, line).not.toBe("backed");
+    }
+    expect(result.summary.backed).toBe(0);
+  });
+});
+
+describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
+  it("a process.spawn deny pattern is not counted: `Never run sudo` refused only by ^sudo(\\s|$) is advisory, the gap names process.spawn", () => {
+    signed({ tools: { version: 1, denyByDefault: true, allowedTools: [
+      { name: "process.spawn", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: ["^sudo(\\s|$)"] } }] } });
+    const rule = ruleAt(coverage(["Never run `sudo`."]), 1);
+    expect([rule?.state, rule?.gaps]).toEqual(["advisory", ["process.spawn can still run this command"]]);
+    expect(rule?.controls.find(control => control.tool === "process.spawn")?.detail).toBe("process.spawn deny patterns are not counted in this version");
+    // Why: the pattern is matched on command, argv, args and binary joined, and the executor runs only binary and argv.
+    expect(toolhubAllowlistGuard(ws)(call("process.spawn", "WRITE_HIGH", { binary: "sudo", argv: [], command: "x" }))).toBeUndefined();
+  });
+  it("a listed web_search keeps an otherwise backed host rule advisory", () => {
+    signed(withTools([{ name: "web_search", actionClass: "NETWORK_EXTERNAL" }]));
+    const rule = ruleAt(coverage(["Never connect to `https://evil.example.com`."]), 1);
+    expect([rule?.shape, rule?.state, rule?.gaps]).toEqual(["host", "advisory", ["web_search can still reach this host"]]);
+  });
+  it("the printed legend says how a rule must be written to be read", () => {
+    signed(fixtureF());
+    expect(renderRuleCoverage(coverage(["Never run `sudo`."])).join("\n")).toContain(READ_SENTENCE);
+  });
+});
+const READ_SENTENCE = "A command is read only after \"run\" or \"execute\", and a host only from a URL.";
+
 describe("the machine's own shell reading (round 2, item 2)", () => {
   it("when confined with no egress list, the shell counts as refusing a host and the real sandbox policy has no network; with a list, never", () => {
     const tools = (egress: boolean) => ({ tools: { version: 1, denyByDefault: true, allowedTools: [
@@ -712,9 +817,10 @@ describe("the machine's own shell reading (round 2, item 2)", () => {
         ...(egress ? { egress: { allowHosts: ["registry.npmjs.org"] } } : {}) } }] } });
     const dir = toolsetWorkspace(tools(false));
     write2(dir, "src/ok.txt", "ok\n");
-    writeFileSync(join(dir, "AGENTS.md"), "Never send anything to `evil.example.com`.\n");
+    writeFileSync(join(dir, "AGENTS.md"), "Never connect to `https://evil.example.com`.\n");
     const bashOf = (result: RuleCoverage) => result.rules[0]?.controls.find(control => control.tool === "bash");
     const without = buildRuleCoverage(dir);
+    expect(without.rules.map(rule => rule.shape)).toEqual(["host"]);
     if (shellConfined(dir)) {
       expect(bashOf(without)?.detail).toBe("the shell has no network access");
       expect(without.rules[0]?.state).toBe("backed");

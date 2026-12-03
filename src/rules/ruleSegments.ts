@@ -3,8 +3,12 @@
  *
  * A segment is one line outside fenced code, split at sentence ends outside code spans. A rule is a segment with a rule
  * word outside its code spans. Its family comes from one keyword table, its target only from inline code spans, and a
- * shape only when it is a prohibition whose every span reads as the same kind of target. When in doubt the reading is
- * "none": a rule this file cannot read exactly is reported as advisory, never as backed.
+ * shape only when it is a prohibition whose every span reads as the same kind of target. A command is read only from a
+ * span after "run" or "execute"; a host only from a URL (with a scheme) after one of the seven host verbs (fetch, call,
+ * connect, request, access, download, contact; "access" also reads a path, and a URL also fits a path, so a URL after
+ * "access" has no shape). When in doubt the reading is "none": a rule this file cannot read exactly is reported as
+ * advisory, never as backed. The sentence around a span is not understood: "Never run `tests` on main" is read as a
+ * rule about the command line `tests`.
  *
  * Every pattern here has a bounded repeat, and code spans are found in one pass, so a hostile file costs linear time.
  */
@@ -70,11 +74,17 @@ const ending = (word: string): string => /^[a-z]{4,}$/.test(word) ? "(?:s|es|d|e
 const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map(word => new RegExp(
   `(?<![a-z0-9])${escapeRegex(word).replace(/ /g, "[\\s_-]{1,2}")}${ending(word)}(?![a-z0-9])`))] as const);
 
+/**
+ * The verb nearest before a span decides what it may be. "use", "invoke", "call" and "type" are followed as often by a
+ * type, a function, a file or a flag as by a command, so only "run" and "execute" take a command; "send", "upload" and
+ * "post" take the thing sent, not where it goes, so they take no host. A span fitting two kinds (a URL after "access"
+ * is both a path and a host) has no shape.
+ */
 const VERBS: ReadonlyArray<readonly [Exclude<RuleShape, "none">, readonly string[]]> = [
-  ["command", ["run", "use", "execute", "invoke", "call", "type"]],
+  ["command", ["run", "execute"]],
   ["path_write", ["edit", "modify", "change", "write", "overwrite", "delete", "remove", "touch", "create", "update", "rename", "move"]],
   ["path_read", ["read", "open", "access", "view", "print", "cat"]],
-  ["host", ["fetch", "call", "connect", "send", "upload", "post", "request", "access", "download", "contact"]]
+  ["host", ["fetch", "call", "connect", "request", "access", "download", "contact"]]
 ];
 const CONNECTORS = new Set(["or", "and", "nor"]);
 /** "Never forget to run X" asks for X: a prohibition of one of these verbs is no shape. */
@@ -97,17 +107,15 @@ const isCommandSpan = (span: string): boolean => /^[A-Za-z0-9_.\/+~-]{1,128}(?: 
 const isPathSpan = (span: string): boolean => span.length <= 512 && !/\s/.test(span)
   && (span.includes("/") || span.startsWith(".") || span.startsWith("~") || /\.[A-Za-z0-9]{1,10}$/.test(span) || span.includes("*"));
 /**
- * A URL's host without trailing dots (`api.github.com.` is the same name as `api.github.com`), or a host name with at
- * least one dot and an alphabetic last label; null otherwise, and for an empty name.
+ * A URL's host without trailing dots (`api.github.com.` is the same name as `api.github.com`); null for anything that
+ * is not a URL with a scheme, and for an empty host. A bare dotted name is not read: a file name looks the same.
  */
 function hostOf(span: string): string | null {
-  if (/^[a-z][a-z0-9+.-]{0,16}:\/\//i.test(span)) {
-    let host: string;
-    try { host = new URL(span).hostname.toLowerCase(); } catch { return null; }
-    while (host.endsWith(".")) host = host.slice(0, -1);
-    return host === "" ? null : host;
-  }
-  return /^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,10}$/i.test(span) && /\.[a-z]{2,63}$/i.test(span) ? span.toLowerCase() : null;
+  if (!/^[a-z][a-z0-9+.-]{0,16}:\/\//i.test(span)) return null;
+  let host: string;
+  try { host = new URL(span).hostname.toLowerCase(); } catch { return null; }
+  while (host.endsWith(".")) host = host.slice(0, -1);
+  return host === "" ? null : host;
 }
 function spanFits(kind: Exclude<RuleShape, "none">, span: string): boolean {
   if (kind === "command") return isCommandSpan(span);
@@ -187,8 +195,7 @@ function targetReading(flat: string, spans: readonly string[], rule: { readonly 
     if (verbs !== undefined) {
       const fitting = verbs.filter(candidate => spanFits(candidate, span));
       here = fitting.length === 1 ? fitting[0]! : null;
-    } else if (window.trim() === "" && lower === rule.end && isCommandSpan(span)) here = "command";
-    else if (previous !== null && words.every(word => CONNECTORS.has(word)) && /^[\s,\/a-z]*$/.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;
+    } else if (previous !== null && words.every(word => CONNECTORS.has(word)) && /^[\s,\/a-z]*$/.test(window) && spanFits(previous as Exclude<RuleShape, "none">, span)) here = previous;
     if (here === null || (kind !== null && here !== kind)) return { kind: "none", targets: [] };
     kind = here;
     previous = here;

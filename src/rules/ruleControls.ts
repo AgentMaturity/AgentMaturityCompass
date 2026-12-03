@@ -86,6 +86,9 @@ function commandToolVerdict(tool: ToolDefinition, command: string): Verdict | nu
   const args = git !== undefined ? { args: words.slice(2) } : tool.name === "process.spawn" ? { binary: words[0], argv: words.slice(1) } : { command };
   const verdict = commandVerdict(tool, args);
   if (verdict.ok || verdict.kind === "required") return allows(`${tool.name} allows this command`);
+  // A process.spawn deny pattern is matched on command, argv, args and binary joined, and its executor runs only binary
+  // and argv: an anchored pattern is passed by a call that adds an ignored argument (HL-77). Its binaries allowlist holds.
+  if (verdict.kind === "deny" && tool.name === "process.spawn") return allows("process.spawn deny patterns are not counted in this version");
   if (verdict.kind === "deny") return refuses(`${tool.name} deny pattern ${shownSpan(verdict.pattern ?? "")}`, false);
   if (verdict.kind === "binary") return refuses(`program outside the binaries allowlist of ${tool.name}`, true);
   if (verdict.kind === "allowed") return refuses(`command outside the allowed commands of ${tool.name}`, true);
@@ -93,8 +96,10 @@ function commandToolVerdict(tool: ToolDefinition, command: string): Verdict | nu
 }
 
 /**
- * The shell and a host. Its reach through the egress proxy is not read here: the shell counts as refusing a host only
- * when it is confined and neither the signed sandbox nor the reading grants an egress list, so it has no network.
+ * The shell and a host. Its reach through the egress proxy is not read here. The shell counts as refusing a host in two
+ * cases: the workspace refuses the shell (the entry then carries the caveat about a run that opts in to an unconfined
+ * shell), or the shell is confined and neither the signed sandbox nor the reading grants an egress list, so it has no
+ * network. Otherwise it counts as allowing.
  */
 function shellHostVerdict(bash: ToolDefinition, shell: ShellReading | null): Verdict {
   if (bash.nativeSandbox?.remote !== undefined) return allows("the shell runs on a remote execution backend this report does not read");

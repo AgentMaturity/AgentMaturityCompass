@@ -56,7 +56,8 @@ const NOT_PART = "Approval mode, per-run flags and machine-level policy are not 
   + "A run in Code Mode (`amc agent-loop run --tool-mode code`, or a signed preset in `.amc/agents.yaml` with `toolMode: code` chosen with `--preset`) "
   + "is not covered: its program can start programs and open connections without a tool call.";
 const LEGEND = "BACKED means the exact command or host written in the rule is refused by every listed tool that takes it; "
-  + "variants, subdomains and a program started by an allowed command are not checked.";
+  + "variants, subdomains and a program started by an allowed command are not checked. "
+  + "A command is read only after \"run\" or \"execute\", and a host only from a URL.";
 
 /** The shell decision with no per-run opt-in, and the egress list of the sandbox the signed policy grants it; null when it cannot be read. */
 function machineShell(workspace: string): ShellReading | null {
