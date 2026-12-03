@@ -5537,6 +5537,7 @@ components:
               type: string
               enum:
                 - 8ad4f6c7e14bc92c5682802eee053a85a24ab3e1996f7cb86cc10c7aa82c5620
+                - dd505bff4fd9f57d8141d947fa799329dd6070ce5cb369799ca6138c57d51f0a
             truncated:
               type: boolean
             documents:
@@ -5727,6 +5728,7 @@ components:
               type: string
               enum:
                 - 8ad4f6c7e14bc92c5682802eee053a85a24ab3e1996f7cb86cc10c7aa82c5620
+                - dd505bff4fd9f57d8141d947fa799329dd6070ce5cb369799ca6138c57d51f0a
             truncated:
               type: boolean
             documents:
