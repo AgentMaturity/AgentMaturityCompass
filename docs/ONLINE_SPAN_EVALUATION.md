@@ -66,3 +66,33 @@ Preview reports the current eligible and sampled population for the first window
 The schedule creator can use `tick`, `pause`, `resume` and `cancel` with the same ID and session flag. A tracked workspace owner can inspect, pause or cancel another operator’s schedule. Starting, resuming and advancing require the creating operator. Revoked project access prevents further reads or work. Cancellation is terminal. If a child job cannot run, the signed state records its error category, time and next retry time. At the attempt limit the schedule stops with `retry-exhausted`. Correct the local cause, then resume. Each completed window receipt identifies its child job and counts eligible, sampled, scored, refused and invalid observations. Use `amc eval online status <child-id>` for individual outcomes.
 
 For civil-time recurrences, add a `calendar` using the native daily or weekly schedule format, with an explicit IANA timezone, local hour and minute, UTC start, runtime timezone database version and the native gap/fold policies. The first window end must equal the first calendar occurrence after its start. Fixed windows may be one second through 31 days. Each schedule allows up to 1,000 windows, seven days of grace, ten attempts per window and 100 spans per batch. A single worker invocation allows up to 3,600 ticks.
+
+## Supervise one schedule on an operator-managed host
+
+Use the [foreground Supervisor configuration](../examples/online-evaluation-worker/supervisord.conf) from the source checkout matching your installed AMC build. It runs one fixed schedule with the existing worker. Give a dedicated unprivileged OS account access to the selected workspace and its existing signing and protected checkpoint state. Issue a tracked local `OPERATOR` login with a current grant for exactly the schedule’s project and agent. That operator creates the schedule. Keep its mode-0600 session file and signing configuration under the service account’s control. The supervised command refuses to run as root on POSIX.
+
+Set the following variables in that account’s private launch environment. This example starts Supervisor in the foreground and uses the existing AMC installation, workspace and schedule. It opens no service port. The worker uses local metadata and costs zero provider dollars.
+
+```sh
+export AMC_WORKER_CLI="$(command -v amc)"
+export AMC_WORKER_OS_USER="$(id -un)"
+export AMC_WORKER_WORKSPACE=/srv/amc/support
+export AMC_WORKER_SCHEDULE="replace-with-the-created-schedule-id"
+export AMC_WORKER_SESSION=/srv/amc-private/evaluation.session
+export AMC_WORKER_STATE=/srv/amc-private/worker-state
+export AMC_WORKER_TICKS=120 AMC_WORKER_POLL_MS=1000
+install -d -m 0700 "$AMC_WORKER_STATE"
+supervisord -n -c /absolute/path/to/examples/online-evaluation-worker/supervisord.conf
+```
+
+Use the workspace’s established vault and checkpoint configuration when launching the process. A private `AMC_VAULT_PASSPHRASE_FILE` can supply the existing vault credential. Each signed batch rechecks the creator’s login and current grant. Switch off unneeded provider credentials in the service environment. The example reserves a single worker process and rotates its private logs at 1 MiB.
+
+With `--supervised`, reaching the tick budget prints a compact summary and exits 75. Supervisor treats that as a request for a new batch. Unexpected child termination also starts a new child. A restart reopens the same schedule and signed watermark. A paused, cancelled, completed or retry-exhausted schedule exits normally. Ordinary command and credential errors stop the child and appear in its private error log. Supervisor remains in the foreground to expose this stopped state to the host.
+
+Send `SIGTERM` to the Supervisor process to stop its child and wait for the current tick. Start it again with the same configuration to continue a running schedule. To cancel the work itself, run `amc eval online schedule cancel "$AMC_WORKER_SCHEDULE" --session "$AMC_WORKER_SESSION"` in that workspace. To recover an expired login, issue a fresh private session for the same operator and restart the supervisor once access is restored. A paused or retry-exhausted schedule also requires the operator’s existing `resume` action. The worker does not restart a cancelled schedule. [Supervisor process and restart settings](https://supervisord.org/configuration.html)
+
+From a source checkout with Supervisor 4.x available, run the process qualification as an unprivileged user. It creates a temporary signed workspace, starts the example in the foreground, exercises tick rollover, worker termination, service shutdown and relaunch, then checks that cancellation prevents another run and preserves the window receipt.
+
+```sh
+AMC_QUALIFICATION_SUPERVISORD="$(command -v supervisord)" node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 tests/qualification/onlineScheduleWorker.test.ts
+```

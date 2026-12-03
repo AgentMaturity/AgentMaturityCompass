@@ -7,6 +7,13 @@ import {
   tickOnlineSchedule,
 } from "./onlineProjectionSchedule.js";
 
+interface WorkerOptions {
+  session: string;
+  maxTicks?: string;
+  pollMs?: string;
+  supervised?: boolean;
+}
+
 export function registerOnlineScheduleCommands(online: Command, readSpec: (path: string) => unknown) {
   const schedule = online
     .command("schedule")
@@ -31,8 +38,9 @@ export function registerOnlineScheduleCommands(online: Command, readSpec: (path:
     if (verb === "start")
       cmd
         .option("--max-ticks <count>", "maximum worker ticks (1 through 3600)", "120")
-        .option("--poll-ms <ms>", "time between ticks (100 through 60000 ms)", "1000");
-    cmd.action(async (id: string, opts: { session: string; maxTicks?: string; pollMs?: string }) => {
+        .option("--poll-ms <ms>", "time between ticks (100 through 60000 ms)", "1000")
+        .option("--supervised", "exit 75 on tick exhaustion and print a compact worker result");
+    cmd.action(async (id: string, opts: WorkerOptions) => {
       const workspace = process.cwd();
       let result: unknown;
       if (verb === "status") result = onlineScheduleStatus(workspace, opts.session, id);
@@ -43,11 +51,25 @@ export function registerOnlineScheduleCommands(online: Command, readSpec: (path:
         process.once("SIGINT", stop);
         process.once("SIGTERM", stop);
         try {
-          result = await startOnlineSchedule(workspace, opts.session, id, {
+          if (opts.supervised && (process.getuid?.() === 0 || process.geteuid?.() === 0)) {
+            throw new Error("Run the supervised worker as its dedicated unprivileged account.");
+          }
+          const worker = await startOnlineSchedule(workspace, opts.session, id, {
             maxTicks: Number(opts.maxTicks),
             pollMs: Number(opts.pollMs),
             signal: abort.signal,
           });
+          if (opts.supervised && worker.stopped === "tick-budget") process.exitCode = 75;
+          result = opts.supervised
+            ? {
+                id: worker.schedule.id,
+                state: worker.schedule.state,
+                ticks: worker.ticks,
+                stopped: worker.stopped,
+                watermarkMs: worker.schedule.watermarkMs,
+                providerCostUsd: worker.schedule.providerCostUsd,
+              }
+            : worker;
         } finally {
           process.removeListener("SIGINT", stop);
           process.removeListener("SIGTERM", stop);
