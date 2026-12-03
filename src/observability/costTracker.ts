@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { canonicalize } from "../utils/json.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import type { NormalizedTrace } from "../watch/observabilityBridge.js";
@@ -243,6 +244,63 @@ function reconcileHistorical(rows: CostRecord[]) {
     ];
   });
   return { accepted: attributed, unresolved };
+}
+
+function parseStoredCosts(text: string, agentId: string): CostRecord[] {
+  const rows: unknown = JSON.parse(text);
+  if (
+    !Array.isArray(rows) ||
+    rows.some(
+      (r) =>
+        !r ||
+        typeof r.id !== "string" ||
+        r.agentId !== agentId ||
+        typeof r.traceId !== "string" ||
+        typeof r.model !== "string" ||
+        typeof r.provider !== "string" ||
+        !Number.isFinite(r.ts) ||
+        !Number.isFinite(r.totalTokens) ||
+        (r.costUsd !== null && !Number.isFinite(r.costUsd))
+    )
+  )
+    throw new Error("Stored cost records are invalid.");
+  return rows as CostRecord[];
+}
+
+type CostCoverage = { schema: "amc.watch.cost-coverage/v1"; agentId: string; recordsSha256: string; retainedFromMs: number };
+function readCostCoverage(workspace: string, agentId: string): CostCoverage | null {
+  const raw = readContainedOrNull(workspace, `.amc/agents/${agentId}/costs/cost_coverage.json`, 2048);
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw.toString("utf8"));
+    return v?.schema === "amc.watch.cost-coverage/v1" && v.agentId === agentId &&
+      typeof v.recordsSha256 === "string" && /^[a-f0-9]{64}$/.test(v.recordsSha256) &&
+      Number.isSafeInteger(v.retainedFromMs) && v.retainedFromMs >= 0 ? v as CostCoverage : null;
+  } catch { return null; }
+}
+
+/** Read the same local billing snapshot as Watch. Include whole trace families before
+ * attribution so a parent and its itemized children can straddle a window boundary. */
+export function readProjectCostWindow(workspace: string, scope: { agentId: string; projectId: string },
+  start: number, end: number, limit: number) {
+  const agent = validateAgentId(scope.agentId);
+  const raw = readContainedOrNull(workspace, `.amc/agents/${agent}/costs/cost_records.json`, 32 * 1024 * 1024);
+  const coverage = readCostCoverage(workspace, agent);
+  const retainedFromMs = raw && coverage && coverage.recordsSha256 === sha256Hex(raw) ? coverage.retainedFromMs : null;
+  const rows = raw ? parseStoredCosts(raw.toString("utf8"), agent) : [];
+  if (rows.length > 50_000) return null;
+  const inWindow = (r: CostRecord) => r.ts >= start && r.ts < end;
+  const families = new Set(rows.filter(r => r.projectId === scope.projectId && inWindow(r) && r.sourceTraceKey)
+    .map(r => r.sourceTraceKey));
+  const scoped = rows.filter(r => r.projectId === scope.projectId && (inWindow(r) || families.has(r.sourceTraceKey)));
+  const unscopedTimes = rows.filter(r => !r.projectId && inWindow(r)).map(r => r.ts);
+  if (scoped.length + unscopedTimes.length > limit) return null;
+  const ids = new Set(scoped.map(r => r.id));
+  if (ids.size !== scoped.length) throw new Error("Duplicate record identifiers in project charge history.");
+  const { accepted, unresolved } = reconcileHistorical(scoped);
+  return {
+    retainedFromMs, examined: scoped.length + unscopedTimes.length, accepted: accepted.filter(inWindow), unresolved: unresolved.filter(inWindow), unscopedTimes,
+  };
 }
 
 export class CostTracker {
@@ -532,11 +590,27 @@ export class CostTracker {
       root: dir,
       name: "cost-records",
       operation: () => {
-        const combined = this.storedRecords();
+        const prior = this.storedSnapshot();
+        const combined = prior.records;
+        const now = Date.now();
+        const previousCoverage = readCostCoverage(this.config.workspace, this.config.agentId);
+        // An unmarked or mismatched older store can establish coverage prospectively.
+        let retainedFromMs = !prior.digest && !previousCoverage ? 0 :
+          prior.digest && previousCoverage?.recordsSha256 === prior.digest ? previousCoverage.retainedFromMs :
+          Math.max(now, previousCoverage?.retainedFromMs ?? 0);
         for (const [id, row] of this.pending) combined.set(id, mergeCharge(combined.get(id), row));
-        const cutoff = Date.now() - this.config.retentionDays * 86400_000;
+        const cutoff = now - this.config.retentionDays * 86400_000;
         const retained = [...combined.values()].filter((r) => r.ts >= cutoff).slice(-this.maxRecords);
-        writeFileAtomic(join(dir, "cost_records.json"), JSON.stringify(retained, null, 2), 0o600);
+        const retainedIds = new Set(retained.map(row => row.id));
+        for (const row of combined.values()) {
+          if (!retainedIds.has(row.id)) retainedFromMs = Math.max(retainedFromMs, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(row.ts) + 1));
+        }
+        const text = JSON.stringify(retained, null, 2);
+        const coverage: CostCoverage = { schema: "amc.watch.cost-coverage/v1", agentId: this.config.agentId,
+          recordsSha256: sha256Hex(text), retainedFromMs };
+        // A reader can accept the coverage only alongside the exact corresponding record bytes.
+        writeFileAtomic(join(dir, "cost_coverage.json"), JSON.stringify(coverage), 0o600);
+        writeFileAtomic(join(dir, "cost_records.json"), text, 0o600);
         this.recordsById = new Map(retained.map((r) => [r.id, r]));
         this.pending.clear();
       },
@@ -550,30 +624,14 @@ export class CostTracker {
     return filtered;
   }
 
-  private storedRecords(): Map<string, CostRecord> {
+  private storedSnapshot(): { records: Map<string, CostRecord>; digest: string | null } {
     const path = join(this.config.workspace, ".amc", "agents", this.config.agentId, "costs", "cost_records.json");
-    if (!pathExists(path)) return new Map();
-    const rows: unknown = JSON.parse(readUtf8(path));
-    if (
-      !Array.isArray(rows) ||
-      rows.some(
-        (r) =>
-          !r ||
-          typeof r.id !== "string" ||
-          r.agentId !== this.config.agentId ||
-          typeof r.traceId !== "string" ||
-          typeof r.model !== "string" ||
-          typeof r.provider !== "string" ||
-          !Number.isFinite(r.ts) ||
-          !Number.isFinite(r.totalTokens) ||
-          (r.costUsd !== null && !Number.isFinite(r.costUsd))
-      )
-    )
-      throw new Error("Stored cost records are invalid.");
-    return new Map((rows as CostRecord[]).map((row) => [row.id, row]));
+    if (!pathExists(path)) return { records: new Map(), digest: null };
+    const text = readUtf8(path);
+    return { records: new Map(parseStoredCosts(text, this.config.agentId).map((row) => [row.id, row])), digest: sha256Hex(text) };
   }
   private loadFromDisk(): void {
-    this.recordsById = this.storedRecords();
+    this.recordsById = this.storedSnapshot().records;
   }
 
   private detectAnomalies(records: CostRecord[], daily: CostBucket[]): CostAnomaly[] {

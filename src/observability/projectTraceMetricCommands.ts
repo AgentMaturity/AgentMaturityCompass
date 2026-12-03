@@ -12,15 +12,27 @@ const scoped = (command: Command) => command.requiredOption("--agent <agent>").r
 
 export function registerProjectTraceMetricCommands(trace: Command) {
   registerProjectTraceIncidentCommands(trace);
-  scoped(trace.command("research <job>")).description("Read cited triage, span-kind coverage or evaluator-health findings")
+  scoped(trace.command("research <job>")).description("Read cited triage, span-kind coverage, evaluator health or project cost changes")
     .requiredOption("--from <ms>").requiredOption("--until <ms>").requiredOption("--max-receipts <count>")
-    .requiredOption("--traffic <kind>").option("--expected-kinds <list>").option("--online-job <id>").option("--session-token-file <path>")
+    .requiredOption("--traffic <kind>").option("--expected-kinds <list>").option("--online-job <id>").option("--session-token-file <path>").option("--increase-percent <percent>", "minimum increase for cost research")
     .action(async (job, opts) => {
-      const { runProjectTraceResearch } = await import("./projectTraceResearch.js");
       const cancel = new AbortController();
       const stop = () => cancel.abort();
       process.once("SIGINT", stop);
       try {
+        if (job === "cost-anomaly") {
+          if (opts.expectedKinds || opts.onlineJob) throw new Error("Cost research accepts billing window options only.");
+          const { researchProjectCosts } = await import("./projectCostResearch.js");
+          const query = {
+            ...scope(opts), fromMs: Number(opts.from), untilMs: Number(opts.until),
+            maxReceipts: Number(opts.maxReceipts), traffic: opts.traffic,
+            increasePercent: opts.increasePercent === undefined ? undefined : Number(opts.increasePercent),
+          };
+          send(await researchProjectCosts(process.cwd(), query, opts.sessionTokenFile, cancel.signal));
+          return;
+        }
+        if (opts.increasePercent !== undefined) throw new Error("--increase-percent applies to cost-anomaly only.");
+        const { runProjectTraceResearch } = await import("./projectTraceResearch.js");
         send(await runProjectTraceResearch(process.cwd(), { ...scope(opts), job, fromMs:Number(opts.from), untilMs:Number(opts.until),
           maxReceipts:Number(opts.maxReceipts), traffic:opts.traffic, expectedKinds:opts.expectedKinds?.split(","),
           onlineJobId:opts.onlineJob }, {signal:cancel.signal, sessionTokenFile:opts.sessionTokenFile}));

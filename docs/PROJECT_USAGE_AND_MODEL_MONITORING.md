@@ -14,6 +14,24 @@ Use `amc observe prices import rates.json` to record a project price book and ob
 
 The sample costs USD 0.000094. Four cache-read tokens are part of the ten input tokens. Three reasoning tokens are part of the twenty output tokens. A source-reported USD amount, including zero, takes precedence. Unknown rate, currency, token count or cache rate yields an unpriced attempt. Provider and model must both match exactly. Changed rates can take effect within the day. The response shows reported and estimated subtotals separately and counts unknown attempts. Identical retries share one attempt ID. A late receipt may fill a previously unknown token count or actual charge. AMC combines compatible fields and settles the attempt once, including when the actual arrives first. A contradictory recorded value with the same ID requires explicit reconciliation.
 
+## Compare observed project spend
+
+A tracked workspace owner can compare retained Watch charges for one project and agent. Choose a completed interval of up to seven days. AMC compares it to the immediately preceding interval of equal length, using charge end time and half-open boundaries. Watch has no production/synthetic discriminator for billing rows. The charge population therefore requires `--traffic all-recorded`. The dedicated MCP trace reader has no billing permission.
+
+```sh
+amc trace research cost-anomaly --agent support-bot --project support --traffic all-recorded \
+  --from "$START_MS" --until "$END_MS" --max-receipts 128 --increase-percent 50 \
+  --session-token-file "$OWNER_SESSION_FILE"
+```
+
+The percentage is a rule for observed net USD spend. The default is a 100% increase. An increase from 1 to 1.50 meets a 50% threshold. Each window reports observed calls, failures, source-reported amounts, estimates, amounts with an unclassified basis, credits, measured zeros and unpriced calls. Percentage comparisons need a positive baseline and comparable source-reported spending in both windows. An empty window, missing price, incomplete aggregate, unresolved historical bill, unassigned project or mixed price basis withholds the finding. A zero or credit balance still permits an absolute difference when both windows are comparable. The result describes the recorded workload; traffic volume alone can explain an increase.
+
+An increase lists up to ten provider/model contributors by observed dollar change. Each window and contributor includes example cost-record IDs and content digests. The window digest covers all attributed records in that window. Reading again after Watch receives a late bill can change the result and digest. These are local operational records. Independent invoice settlement requires provider billing evidence. The comparison preserves any existing source-reported negative adjustment and reports its subtotal separately. Ordinary token usage and the versioned rate book accept nonnegative prices. Compare explicit usage exports with `observe prices reconcile` when you need the digest of a contractual rate revision.
+
+Watch binds the retained-history coverage marker to the exact records file. If age or capacity pruning removes a bill, the marker advances past the latest removed charge time. A window crossing that time withholds the comparison even when it contains reported charges. A legacy or partially written store can show retained amounts but cannot trigger an increase until both windows have known coverage. The next Watch write establishes new coverage prospectively.
+
+The research scan uses at most 256 candidate rows across both windows. It also counts out-of-window members of a selected trace family when needed to avoid double counting, and unassigned in-window rows against the same cap. An exceeded row budget returns no findings. The retained per-agent file is limited to 32 MiB and 50,000 rows. Readers need a currently valid owner login to receive results.
+
 ## Join delayed actuals
 
 A tracked workspace owner can run `amc observe model cohorts study.json --project support --session-token-file "$OPERATOR_SESSION"`. Use an authorized local export containing a single named model/version, baseline and current windows, an as-of time, a minimum group size, a list of categorical feature names, and prediction and actual rows. All times are epoch milliseconds. The schema is `amc.prediction-study/v1`. Rows identify their project, model, version, prediction ID and observation time. A prediction includes its cohort plus a string class or numeric value. An optional failed-trace ID records an explicit downstream association.
