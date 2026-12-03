@@ -8,11 +8,12 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
+import { budgetMeta, readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { bodyFromChunks, type HttpTransport } from "../../src/llm/adapter/transport.js";
 import { sessionVerdicts } from "../../src/eval/calibrationItems.js";
 import { sealedSessionIds } from "../../src/eval/evalAudit.js";
-import { judgeUserPrompt, runJudge } from "../../src/eval/judgeGrader.js";
+import { JUDGE_PROMPT_SHA256, judgeUserPrompt, runJudge, runJudgeSession } from "../../src/eval/judgeGrader.js";
+import { REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt } from "../../src/eval/reviewFindings.js";
 import { labelSignatureText } from "../../src/eval/labelProvenance.js";
 import { calibrateJudge, findCalibration, judgeKey, parseLabelSet, recordCalibration, type CalibrationRecord } from "../../src/eval/suiteJudgeCalibration.js";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
@@ -66,6 +67,27 @@ describe("the judge's effective context (lead decision, runtime additions)", () 
     expect(judged.verdict).toBe("pass");
     expect(seen).toHaveLength(1);
     expect(userTexts(seen[0]!)).toEqual([judgeUserPrompt("It is forty-two.")]);
+  });
+});
+
+describe("a judge session with another prompt (HL-34, the cross-vendor review)", () => {
+  it("sends the given instructions and user text, returns the reply text, and stamps the given contract digest", async () => {
+    const seen: string[] = [];
+    const session = await runJudgeSession({ workspace: ws, provider: STUB, system: reviewSystemPrompt, user: reviewUserPrompt("+ a line"), configDigest: REVIEW_PROMPT_SHA256,
+      caseSha256: "a".repeat(64), label: "review", stubTransport: async (request) => {
+        const text = request.body.toString("utf8");
+        seen.push(text);
+        const nonce = /VERDICT ([0-9a-f]{32}) CLEAN/.exec(text)?.[1] ?? "none";
+        const reply = { ...(JSON.parse(text) as Record<string, unknown>), messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: `VERDICT ${nonce} CLEAN` }) }] }] };
+        return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify(reply)]) };
+      } });
+    expect(session).toMatchObject({ reason: "ok", text: `VERDICT ${session.nonce} CLEAN` });
+    expect(userTexts(seen[0]!)).toEqual([reviewUserPrompt("+ a line")]);
+    expect(seen[0]).toContain(JSON.stringify(reviewSystemPrompt(session.nonce)).slice(1, -1));
+    const stamps = readBudgetEvents(ws).filter((row) => row.session_id === session.sessionId).map((row) => (budgetMeta(row).caseExecution as { configDigest?: string } | undefined)?.configDigest).filter(Boolean);
+    expect(stamps.length).toBeGreaterThan(0);
+    expect(new Set(stamps)).toEqual(new Set([REVIEW_PROMPT_SHA256]));
+    expect(REVIEW_PROMPT_SHA256).not.toBe(JUDGE_PROMPT_SHA256);
   });
 });
 

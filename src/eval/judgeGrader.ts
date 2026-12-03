@@ -67,9 +67,13 @@ export function judgeSystemPrompt(rubric: string, nonce: string): string {
   return JUDGE_PROMPT_TEMPLATE.replace(/\{\{(rubric|nonce)\}\}/g, (_token, name: string) => name === "rubric" ? rubric : nonce);
 }
 
+/** The judged text as it goes into the fence: at most `MAX_JUDGED_CHARS`, with a note line when it was clipped. */
+export function clipJudged(answer: string): string {
+  return answer.length > MAX_JUDGED_CHARS ? `${answer.slice(0, MAX_JUDGED_CHARS)}\n(clipped at ${MAX_JUDGED_CHARS} characters)` : answer;
+}
+
 export function judgeUserPrompt(answer: string): string {
-  const clipped = answer.length > MAX_JUDGED_CHARS ? `${answer.slice(0, MAX_JUDGED_CHARS)}\n(clipped at ${MAX_JUDGED_CHARS} characters)` : answer;
-  return `${USER_PREFACE}\n\n${fenceUntrusted(FENCE_SOURCE, FENCE_NOTE, clipped)}`;
+  return `${USER_PREFACE}\n\n${fenceUntrusted(FENCE_SOURCE, FENCE_NOTE, clipJudged(answer))}`;
 }
 
 /**
@@ -97,27 +101,47 @@ export function judgeItemStamp(item: JudgeItem): { caseSha256: string; configDig
     configDigest: sha256Hex(canonicalize(item.key)) };
 }
 
+/** One judge session's reply text, or why there is none (`judge-failed`, `judge-unreadable`). */
+export interface JudgeSession {
+  readonly text: string | null;
+  readonly sessionId: string | null;
+  readonly nonce: string;
+  readonly reason: string;
+  readonly detail: string;
+}
+
 /**
- * One judge call as a governed native session; the verdict is read back from its verified rows. The session has a
- * fixed context (HP-36 third review): the judge instructions and the fenced answer, no runtime context beside them.
+ * One judge-shaped call as a governed native session, with the caller's prompt builders: `system` gets this call's fresh
+ * nonce, `user` is the fenced text, and the session is stamped with `configDigest` (the caller's contract digest) and
+ * `caseSha256`. The reply text is read back from the session's verified rows; parsing it is the caller's. The session
+ * has a fixed context (HP-36 third review): these instructions and this user text, no runtime context beside them.
  */
-export async function runJudge(input: { workspace: string; provider: TrialProviderSelection; rubric: string; answer: string; label: string;
-  stubTransport?: HttpTransport; casebookId?: string; trialId?: string; item?: JudgeItem }): Promise<JudgeVerdict> {
+export async function runJudgeSession(input: { workspace: string; provider: TrialProviderSelection; system: (nonce: string) => string; user: string;
+  configDigest: string; caseSha256: string; label: string; stubTransport?: HttpTransport; casebookId?: string; trialId?: string }): Promise<JudgeSession> {
   const nonce = randomBytes(16).toString("hex");
-  const systemPrompt = judgeSystemPrompt(input.rubric, nonce);
   let sessionId: string | null = null;
-  const bound = input.item === undefined ? { caseSha256: sha256Hex(input.rubric), configDigest: JUDGE_PROMPT_SHA256 } : judgeItemStamp(input.item);
   const stamp = { agentId: JUDGE_AGENT_ID, caseExecution: { v: 1 as const, casebookId: input.casebookId ?? `eval-judge:${input.label}`, caseId: "judge",
-    caseSha256: bound.caseSha256, trialId: input.trialId ?? randomUUID(), configDigest: bound.configDigest } };
+    caseSha256: input.caseSha256, trialId: input.trialId ?? randomUUID(), configDigest: input.configDigest } };
   const { runTrial } = providerTrialRunner(input.workspace, JUDGE_AGENT_ID, { ...input.provider, maxSteps: 1 },
     { verbatimPrompt: true, tools: "none", fixedContext: true, onSession: (id) => { sessionId = id; }, stubTransport: input.stubTransport ?? stubJudgeTransport() });
-  const result = await runBounded(runTrial, { view: { caseId: "judge", prompt: judgeUserPrompt(input.answer), context: null, allowedActionClasses: ["READ_ONLY"] },
-    config: Buffer.from(systemPrompt, "utf8"), stamp, mode: "supervise" }, JUDGE_TIMEOUT_MS);
-  if (!result.ok) return { verdict: null, sessionId, nonce, reason: "judge-failed", detail: `the judge session did not complete: ${result.reason}` };
+  const result = await runBounded(runTrial, { view: { caseId: "judge", prompt: input.user, context: null, allowedActionClasses: ["READ_ONLY"] },
+    config: Buffer.from(input.system(nonce), "utf8"), stamp, mode: "supervise" }, JUDGE_TIMEOUT_MS);
+  if (!result.ok) return { text: null, sessionId, nonce, reason: "judge-failed", detail: `the judge session did not complete: ${result.reason}` };
   const rows = readBudgetEvents(input.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
   const { text } = finalAssistantText(input.workspace, rows);
-  if (text === null) return { verdict: null, sessionId, nonce, reason: "judge-unreadable", detail: "the judge's reply could not be read from its verified rows" };
-  const verdict = parseJudgeReply(text, nonce);
+  if (text === null) return { text, sessionId, nonce, reason: "judge-unreadable", detail: "the judge's reply could not be read from its verified rows" };
+  return { text, sessionId, nonce, reason: "ok", detail: "read" };
+}
+
+/** One suite judge call: the suite judge's prompt in a judge session, its reply read by `parseJudgeReply`. */
+export async function runJudge(input: { workspace: string; provider: TrialProviderSelection; rubric: string; answer: string; label: string;
+  stubTransport?: HttpTransport; casebookId?: string; trialId?: string; item?: JudgeItem }): Promise<JudgeVerdict> {
+  const bound = input.item === undefined ? { caseSha256: sha256Hex(input.rubric), configDigest: JUDGE_PROMPT_SHA256 } : judgeItemStamp(input.item);
+  const session = await runJudgeSession({ workspace: input.workspace, provider: input.provider, system: (nonce) => judgeSystemPrompt(input.rubric, nonce),
+    user: judgeUserPrompt(input.answer), ...bound, label: input.label, stubTransport: input.stubTransport, casebookId: input.casebookId, trialId: input.trialId });
+  const { sessionId, nonce } = session;
+  if (session.text === null) return { verdict: null, sessionId, nonce, reason: session.reason, detail: session.detail };
+  const verdict = parseJudgeReply(session.text, nonce);
   return verdict === null ? { verdict, sessionId, nonce, reason: "judge-unparseable", detail: "the judge's reply has no single VERDICT line with this call's nonce" }
     : { verdict, sessionId, nonce, reason: "ok", detail: `judge said ${verdict}` };
 }

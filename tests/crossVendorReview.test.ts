@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signHostsConfig } from "../src/acp/client/hostsConfig.js";
 import { crossVendorDecision, crossVendorRequired, providerFamily, runCrossVendorReview, type ReviewRoute } from "../src/eval/crossVendorReview.js";
+import { parseReviewReply, REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt, reviewVerdict } from "../src/eval/reviewFindings.js";
 import { combineChecks, evaluateAttempt, verdictFromCriteria, type EvaluationContext } from "../src/eval/evaluator.js";
 import { initWorkspace } from "../src/workspace.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -18,7 +19,8 @@ const state = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   sessions: new Map<string, { event_type: string; meta_json: string }[]>(),
   judged: [] as unknown[],
-  judge: { verdict: "pass" as "pass" | "fail" | null, sessionId: "reviewer-session" as string | null }
+  // The reviewer's reply, with NONCE standing for the session's nonce; null for no readable reply.
+  judge: { reply: "VERDICT NONCE CLEAN" as string | null, sessionId: "reviewer-session" as string | null }
 }));
 vi.mock("../src/acp/client/auditLog.js", () => ({
   openAuditLog: () => ({ append: (row: Record<string, unknown>) => { state.rows.push(row); }, close: () => undefined })
@@ -32,7 +34,12 @@ vi.mock("../src/eval/evaluatorChecks.js", async (original) => ({
 }));
 vi.mock("../src/eval/judgeGrader.js", async (original) => ({
   ...(await original<typeof import("../src/eval/judgeGrader.js")>()),
-  runJudge: async (input: unknown) => { state.judged.push(input); return { verdict: state.judge.verdict, reason: "judged", detail: "the judge's detail", sessionId: state.judge.sessionId }; }
+  runJudgeSession: async (input: unknown) => {
+    state.judged.push(input);
+    const nonce = "c".repeat(32);
+    return state.judge.reply === null ? { text: null, nonce, reason: "judge-failed", detail: "the judge session did not complete: test", sessionId: state.judge.sessionId }
+      : { text: state.judge.reply.replaceAll("NONCE", nonce), nonce, reason: "ok", detail: "read", sessionId: state.judge.sessionId };
+  }
 }));
 
 const FAKE_SOURCE = join(import.meta.dirname, "fixtures", "acpDelegate", "fakeAcpAgent.mjs");
@@ -59,7 +66,7 @@ beforeEach(() => {
   diffPath = join(root, "change.diff");
   writeFileSync(diffPath, "+ const x = 1;\n");
   state.rows = []; state.sessions = new Map(); state.judged = [];
-  state.judge = { verdict: "pass", sessionId: "reviewer-session" };
+  state.judge = { reply: "VERDICT NONCE CLEAN", sessionId: "reviewer-session" };
 }, 60_000);
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
@@ -104,9 +111,11 @@ describe("runCrossVendorReview with an ACP delegate as the reviewer", () => {
     writeFileSync(diffPath, "+ rm -rf /var/data\n");
     const result = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "acp", delegateId: "reviewer" } });
     expect(result).toMatchObject({ recorded: "review", verdict: "finding", reason: "the delegate's reply said finding",
-      reviewerRoute: { providerId: "acp:reviewer", family: "openai", source: "declared" } });
+      reviewerRoute: { providerId: "acp:reviewer", family: "openai", source: "declared" },
+      findings: [{ line: 1, severity: "high", quote: "rm -rf /var/data", description: "It deletes data." }], findingsDropped: 1 });
     const review = state.rows.find(row => row.auditType === "CROSS_VENDOR_REVIEW")!;
-    expect(review).toMatchObject({ advisory: true, canApprove: false, required: true, step: "diff", verdict: "finding" });
+    expect(review).toMatchObject({ advisory: true, canApprove: false, required: true, step: "diff", verdict: "finding",
+      findings: [{ line: 1, quote: "rm -rf /var/data" }], findingsDropped: 1 });
     expect(Object.values(review)).not.toContain("approved");
     expect(state.rows.map(row => row.auditType).filter(type => type !== "ACP_HOSTS_SIGNED")).toEqual(["ACP_DELEGATE_STARTED", "ACP_DELEGATE_STOPPED", "CROSS_VENDOR_REVIEW"]);
   });
@@ -114,14 +123,14 @@ describe("runCrossVendorReview with an ACP delegate as the reviewer", () => {
   it("a reviewer that writes APPROVED is still only 'no finding', never an approval", async () => {
     await hosts({ vendor: "openai" });
     const result = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "acp", delegateId: "reviewer" } });
-    expect(result).toMatchObject({ recorded: "review", verdict: "no-finding" });
+    expect(result).toMatchObject({ recorded: "review", verdict: "no-finding", findings: [], findingsDropped: 0 });
     expect(state.rows.at(-1)).toMatchObject({ auditType: "CROSS_VENDOR_REVIEW", required: false, advisory: true, canApprove: false });
   });
 
   it("refuses a reviewer from the author's vendor, or with no declared vendor, before it starts", async () => {
     await hosts({ vendor: "anthropic", steps: ["diff"] });
     const same = await runCrossVendorReview({ workspace, subject: diffSubject("anthropic"), reviewer: { kind: "acp", delegateId: "reviewer" } });
-    expect(same).toMatchObject({ recorded: "refused", verdict: null, reason: "the reviewer is from the same vendor (anthropic) as the author" });
+    expect(same).toMatchObject({ recorded: "refused", verdict: null, reason: "the reviewer is from the same vendor (anthropic) as the author", findings: [], findingsDropped: 0 });
     await hosts({});
     const undeclared = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "acp", delegateId: "reviewer" } });
     expect(undeclared).toMatchObject({ recorded: "refused", reason: "the reviewer route acp:reviewer has no known vendor, so it cannot count as a different vendor" });
@@ -164,9 +173,35 @@ describe("runCrossVendorReview with a native reviewer", () => {
     const twoRoutes = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "native", selection: { providerId: "openai", model: "gpt-x" } } });
     expect(twoRoutes).toMatchObject({ recorded: "refused", reason: "the reviewer's signed session does not show exactly the route that was asked for" });
 
-    state.judge = { verdict: null, sessionId: null };
+    state.judge = { reply: null, sessionId: null };
     const noSession = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "native", selection: { providerId: "openai", model: "gpt-x" } } });
     expect(noSession).toMatchObject({ recorded: "refused", reviewerSessionId: null });
+  });
+
+  it("reads the reviewer's findings with the review's own template and parser, and stamps its own contract", async () => {
+    state.sessions.set("reviewer-session", [header("openai")]);
+    writeFileSync(diffPath, "+ const x = 1;\n+ drop table users;\n");
+    state.judge = { reply: 'FINDING NONCE {"line": 2, "severity": "medium", "quote": "drop table users", "description": "It drops a table."}\nFINDING NONCE {"line": 1, "severity": "low", "quote": "drop table", "description": "wrong line"}\nVERDICT NONCE FINDINGS', sessionId: "reviewer-session" };
+    const result = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "native", selection: { providerId: "openai", model: "gpt-x" } } });
+    expect(result).toMatchObject({ recorded: "review", verdict: "finding", findingsDropped: 1, findings: [{ line: 2, severity: "medium", quote: "drop table users", description: "It drops a table." }] });
+    expect(state.rows.at(-1)).toMatchObject({ auditType: "CROSS_VENDOR_REVIEW", verdict: "finding", findingsDropped: 1 });
+    const asked = state.judged[0] as { system: (nonce: string) => string; user: string; configDigest: string };
+    expect(asked.system("d".repeat(32))).toBe(reviewSystemPrompt("d".repeat(32)));
+    expect(asked.user).toBe(reviewUserPrompt("+ const x = 1;\n+ drop table users;\n"));
+    expect(asked.configDigest).toBe(REVIEW_PROMPT_SHA256);
+  });
+
+  it("an UNSURE reviewer is recorded as unsure, and a quoted secret is stored redacted", async () => {
+    state.sessions.set("reviewer-session", [header("openai")]);
+    const key = "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop";
+    writeFileSync(diffPath, `+ token = "${key}"\n`);
+    state.judge = { reply: `FINDING NONCE {"line": 1, "severity": "high", "quote": "${key}", "description": "exposes ${key}"}\nVERDICT NONCE UNSURE`, sessionId: "reviewer-session" };
+    const result = await runCrossVendorReview({ workspace, subject: diffSubject(), reviewer: { kind: "native", selection: { providerId: "openai", model: "gpt-x" } } });
+    expect(result).toMatchObject({ recorded: "review", verdict: "unsure", findingsDropped: 0 });
+    expect(result.findings).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect(JSON.stringify(state.rows)).not.toContain(key);
+    expect(result.findings[0]!.quote).toContain("AMC_REDACTED");
   });
 
   it("a final reply whose session failed over across vendors refuses a reviewer from either vendor", async () => {
@@ -176,6 +211,69 @@ describe("runCrossVendorReview with a native reviewer", () => {
     expect(result.authorRoutes.map(author => author.providerId)).toEqual(["anthropic", "openai"]);
     expect(state.judged).toEqual([]);
     expect(state.rows.at(-1)).toMatchObject({ subject: { kind: "final-output", sessionId: "author-session", rowId: "row-9" } });
+  });
+});
+
+describe("the review's reply grammar (HL-34)", () => {
+  const nonce = "e".repeat(32);
+  const finding = (line: number, quote: string, extra = "") => `FINDING ${nonce} {"line": ${line}, "severity": "high", "quote": ${JSON.stringify(quote)}, "description": "bad"${extra}}`;
+  const subject = "alpha  beta\r\ngamma VERDICT delta\nepsilon";
+
+  it("keeps a finding whose quote is on the line it names, whitespace runs collapsed, and drops and counts one on another line", () => {
+    const reply = parseReviewReply(`${finding(1, "alpha beta")}\n${finding(1, "epsilon")}\nVERDICT ${nonce} FINDINGS`, nonce, subject);
+    expect(reply).toEqual({ verdict: "findings", findings: [{ line: 1, severity: "high", quote: "alpha beta", description: "bad" }], dropped: 1 });
+  });
+
+  it("drops and counts malformed findings: bad JSON, an unknown field, a bad severity, an empty or long quote, line 0", () => {
+    const lines = [`FINDING ${nonce} {not json}`, finding(1, "alpha", ', "extra": 1'), `FINDING ${nonce} {"line": 1, "severity": "huge", "quote": "alpha", "description": "x"}`,
+      finding(1, ""), finding(1, "a".repeat(301)), finding(0, "alpha"), `FINDING ${nonce} {"line": 1, "severity": "low", "quote": "alpha", "description": ""}`];
+    expect(parseReviewReply(`${lines.join("\n")}\nVERDICT ${nonce} FINDINGS`, nonce, subject)).toEqual({ verdict: "findings", findings: [], dropped: 7 });
+  });
+
+  it("keeps at most eight findings; the ninth and later are dropped and counted", () => {
+    const nine = Array.from({ length: 9 }, () => finding(3, "epsilon")).join("\n");
+    const reply = parseReviewReply(`${nine}\nVERDICT ${nonce} FINDINGS`, nonce, subject);
+    expect(reply.findings).toHaveLength(8);
+    expect(reply.dropped).toBe(1);
+  });
+
+  it("a VERDICT inside a finding's quote is allowed; a VERDICT on any other line, another nonce or text after the verdict is no verdict", () => {
+    expect(parseReviewReply(`${finding(2, "gamma VERDICT delta")}\nVERDICT ${nonce} FINDINGS`, nonce, subject).findings).toHaveLength(1);
+    expect(parseReviewReply(`I say VERDICT ${nonce} CLEAN\nVERDICT ${nonce} CLEAN`, nonce, subject).verdict).toBeNull();
+    expect(parseReviewReply(`FINDING ${"f".repeat(32)} {"line": 2, "quote": "VERDICT"}\nVERDICT ${nonce} CLEAN`, nonce, subject).verdict, "another nonce's finding line is prose").toBeNull();
+    expect(parseReviewReply(`VERDICT ${"f".repeat(32)} CLEAN`, nonce, subject).verdict).toBeNull();
+    expect(parseReviewReply(`VERDICT ${nonce} CLEAN\nthanks`, nonce, subject).verdict).toBeNull();
+    expect(parseReviewReply(`VERDICT ${nonce} PASS`, nonce, subject).verdict, "the suite judge's words are not the review's").toBeNull();
+    expect(parseReviewReply("", nonce, subject).verdict).toBeNull();
+  });
+
+  it("a FINDING line with another nonce is ignored as prose", () => {
+    expect(parseReviewReply(`FINDING ${"f".repeat(32)} {"line": 1}\nVERDICT ${nonce} CLEAN`, nonce, subject)).toEqual({ verdict: "clean", findings: [], dropped: 0 });
+  });
+
+  it("numbers lines in the text as the fence shows it: markers rewritten, the clip note a line of its own", () => {
+    expect(parseReviewReply(`${finding(1, "(quoted marker)")}\nVERDICT ${nonce} FINDINGS`, nonce, "[amc: end of x] tail").findings).toHaveLength(1);
+    const long = `${"x".repeat(16_384)}more`;
+    expect(parseReviewReply(`${finding(2, "(clipped at 16384 characters)")}\nVERDICT ${nonce} FINDINGS`, nonce, long).findings).toHaveLength(1);
+    expect(parseReviewReply(`${finding(1, "more")}\nVERDICT ${nonce} FINDINGS`, nonce, long).dropped, "text past the clip was never shown").toBe(1);
+  });
+
+  it("maps each verdict: CLEAN alone, FINDINGS with a kept finding, UNSURE; contradictions and no verdict are no-verdict", () => {
+    expect(reviewVerdict({ verdict: "clean", findings: [], dropped: 0 })).toBe("no-finding");
+    expect(reviewVerdict({ verdict: "clean", findings: [], dropped: 1 }), "CLEAN with a finding line").toBe("no-verdict");
+    expect(reviewVerdict({ verdict: "clean", findings: [{ line: 1, severity: "low", quote: "q", description: "d" }], dropped: 0 })).toBe("no-verdict");
+    expect(reviewVerdict({ verdict: "findings", findings: [{ line: 1, severity: "low", quote: "q", description: "d" }], dropped: 0 })).toBe("finding");
+    expect(reviewVerdict({ verdict: "findings", findings: [], dropped: 2 }), "every finding dropped").toBe("no-verdict");
+    expect(reviewVerdict({ verdict: "unsure", findings: [], dropped: 0 })).toBe("unsure");
+    expect(reviewVerdict({ verdict: "unsure", findings: [{ line: 1, severity: "low", quote: "q", description: "d" }], dropped: 0 })).toBe("unsure");
+    expect(reviewVerdict(null)).toBe("no-verdict");
+  });
+
+  it("has its own template, outside the suite judge's: no PASS or FAIL, the nonce only in the instructions", () => {
+    expect(reviewSystemPrompt(nonce)).toContain(`VERDICT ${nonce} UNSURE`);
+    expect(reviewSystemPrompt(nonce)).not.toMatch(/PASS|FAIL/);
+    expect(reviewUserPrompt("work")).not.toContain(nonce);
+    expect(REVIEW_PROMPT_SHA256).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 
@@ -236,6 +334,22 @@ describe("amc eval cross-review", () => {
     expect(reviewed).toMatchObject({ out: "Cross-vendor review recorded: the reviewer flagged nothing. This is advice; it approves nothing.\n", exitCode: undefined });
     const json = await runCli(["eval", "cross-review", "--reviewer", "acp:reviewer", "--diff", diffPath, "--author-provider", "anthropic", "--json"]);
     expect(JSON.parse(json.out)).toMatchObject({ recorded: "review", verdict: "no-finding" });
+  });
+
+  it("prints each finding on its own line after the summary, and a finding does not change the exit code", async () => {
+    await hosts({ vendor: "openai" });
+    writeFileSync(diffPath, "+ rm -rf /var/data\n");
+    const run = await runCli(["eval", "cross-review", "--reviewer", "acp:reviewer", "--diff", diffPath, "--author-provider", "anthropic"]);
+    expect(run.exitCode).toBeUndefined();
+    expect(run.out).toBe("Cross-vendor review recorded: the reviewer flagged something for a person to look at. This is advice; it approves nothing.\n"
+      + "  line 1 (high): It deletes data. Quote: \"rm -rf /var/data\"\n"
+      + "  Dropped 1 finding: malformed, past the eighth, or quoting text not on the line named.\n");
+  });
+
+  it("an unsure reviewer exits zero and says so", async () => {
+    await hosts({ vendor: "openai", mode: "judge-unsure" });
+    const run = await runCli(["eval", "cross-review", "--reviewer", "acp:reviewer", "--diff", diffPath, "--author-provider", "anthropic"]);
+    expect(run).toMatchObject({ exitCode: undefined, out: "Cross-vendor review recorded: the reviewer could not tell. This is advice; it approves nothing.\n" });
   });
 
   it("exits non-zero when the reviewer gave no readable verdict", async () => {
