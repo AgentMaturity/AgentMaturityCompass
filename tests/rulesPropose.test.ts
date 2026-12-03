@@ -240,7 +240,7 @@ describe("amc rules propose: the claim", () => {
       reasons: ["`terraform apply`: process.spawn can still run this command", expect.stringContaining("native bash entry only")] });
     let text = (await runCli(ws, false)).out.split("\n");
     let at = text.findIndex(line => line.startsWith("AGENTS.md:1  "));
-    expect(text.slice(at + 1, at + 4)).toEqual(["    STILL NOT REFUSED  not every command read from this sentence, with the entry below",
+    expect(text.slice(at + 1, at + 4)).toEqual(["    STILL NOT REFUSED  AMC cannot show that every command read from this sentence would be refused with the entry below",
       "    command `sudo`", "    command `terraform apply`  deny pattern ^terraform\\s+apply(\\s|$)"]);
     signed(ws, fixture());
     proposal = await propose(ws, ["Never run `sudo` or `terraform apply`."]);
@@ -297,6 +297,21 @@ describe("amc rules propose: the claim", () => {
     expect(proposal.entry?.yaml).toContain("(terraform");
     expect(resultOf(proposal, 1)?.result).toBe("still_not_refused");
   });
+});
+
+describe("amc rules propose: a command refused today without a deny pattern", () => {
+  it("bash allows `npm test` only: `Never run npm test or make.` would be refused, and after the paste HL-01 refuses both", async () => {
+    const dir = toolsetWorkspace({ tools: { version: 2, denyByDefault: true, allowedTools: [
+      { name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } }] } });
+    const proposal = await propose(dir, ["Never run `npm test` or `make`."]);
+    expect(resultOf(proposal, 1)).toMatchObject({ result: "would_be_refused", patterns: ["^npm\\s+test(\\s|$)", null] });
+    expect(resultOf(proposal, 1)?.reasons[0]).toMatch(/^With the entry below, bash refuses `npm test` by the deny pattern /);
+    paste(dir, proposal.entry!.yaml);
+    expect(allRefused(dir, resultOf(proposal, 1)!.id)).toBe(true);
+    const denied = denialOf(dir);
+    expect(await denied("npm test")).toContain("deny pattern: ^npm\\s+test(\\s|$)");
+    expect(await denied("make")).not.toBe("");
+  }, 120_000);
 });
 
 describe("amc rules propose: what is not proposed", () => {

@@ -113,14 +113,17 @@ function admittingEntries(config: ToolsConfig, targets: readonly string[]): stri
 
 /**
  * The claim, made in this one place (the lane's cut line removes it here): every command read from the sentence would
- * be refused when HL-01's evaluator, run on the printed entry, refuses each of them, and the real `commandVerdict` on that
- * entry refuses each by one of its deny patterns, so a refusal that comes only from an invalid pattern never counts.
+ * be refused when HL-01's evaluator, run on the printed entry, refuses each of them (what `amc shield scan-config` prints
+ * after the paste), and the real `commandVerdict` on that entry refuses each command a pattern was added for by one of its
+ * deny patterns, so a refusal that comes only from an invalid pattern never counts. A command refused today without a
+ * pattern (outside an allowed-commands list, say) needs only HL-01's answer.
  */
-function wouldBeRefused(candidate: RuleCoverage, bash: ToolDefinition | null, id: string, targets: readonly string[]): boolean {
+function wouldBeRefused(candidate: RuleCoverage, bash: ToolDefinition | null, id: string, targets: readonly string[], beside: readonly (string | null)[]): boolean {
   const sentence = candidate.rules.find(rule => rule.id === id);
   if (bash === null || sentence?.check !== "checked" || !sentence.targets.every(target => target.refused)) return false;
   const patterns = bash.deny?.argvRegexDenylist ?? [];
-  return targets.every(target => {
+  return targets.every((target, index) => {
+    if (beside[index] === null) return true;
     const verdict = commandVerdict(bash, { command: target });
     return !verdict.ok && verdict.kind === "deny" && patterns.includes(verdict.pattern ?? "");
   });
@@ -169,7 +172,7 @@ function judgeCandidate(workspace: string, options: RuleCoverageOptions, config:
     const { reading, beside } = one;
     const rule = candidate?.rules.find(one => one.id === reading.rule.id);
     const gaps = rule === undefined ? [] : rule.targets.flatMap(target => target.gaps.map(gap => about(rule.targets, target, gap)));
-    const refused = candidate !== null && wouldBeRefused(candidate, candidateBash, reading.rule.id, reading.targets);
+    const refused = candidate !== null && wouldBeRefused(candidate, candidateBash, reading.rule.id, reading.targets, beside);
     results.set(`${reading.rule.id}\0${reading.rule.line}`, refused
       ? { result: "would_be_refused", patterns: beside, reasons: [claimSentence(reading.targets.flatMap((target, index) => beside[index] === null ? [] : [[target, beside[index]!] as const]))] }
       : { result: "still_not_refused", patterns: beside, reasons: [...(gaps.length === 0 ? [NOT_CONFIRMED] : gaps), BASH_ONLY] });

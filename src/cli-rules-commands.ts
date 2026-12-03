@@ -10,7 +10,7 @@ const print = (lines: readonly string[]): void => console.log(lines.map(line => 
 /** Said of the commands read from one sentence, as a group. */
 const LABEL: Readonly<Record<string, string>> = {
   would_be_refused: "WOULD BE REFUSED   every command read from this sentence, with the entry below",
-  still_not_refused: "STILL NOT REFUSED  not every command read from this sentence, with the entry below",
+  still_not_refused: "STILL NOT REFUSED  AMC cannot show that every command read from this sentence would be refused with the entry below",
   not_proposed: "NOT PROPOSED       no deny pattern is proposed for this sentence" };
 const READ_NOT_UNDERSTOOD = "AMC read these commands from code spans. It did not understand the sentences around them. Before you use the entry, check for each pattern that its sentence forbids the command.";
 const CEILINGS = "A run in Code Mode, a run that opts in to an unconfined shell, and a tool from an MCP server are outside what these answers check.";
