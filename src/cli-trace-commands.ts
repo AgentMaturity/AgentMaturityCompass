@@ -38,8 +38,10 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
   queryOptions(view.command("save <name>")).description("Save filter parameters in this workspace")
     .action(async (name, opts) => {
       const { projectionFilters } = await import("./watch/traceProjection.js");
-      const { saveTraceInvestigation } = await import("./watch/traceInvestigation.js");
-      console.log(JSON.stringify({ id: saveTraceInvestigation(process.cwd(), name, projectionFilters.parse(readOptions(opts))) }));
+      const { saveTraceInvestigation, traceInvestigationPath } = await import("./watch/traceInvestigation.js");
+      const filters = projectionFilters.parse(readOptions(opts));
+      const id = saveTraceInvestigation(process.cwd(), name, filters);
+      console.log(JSON.stringify({ id, studioPath: traceInvestigationPath(filters, id) }));
     });
   scopeOptions(view.command("list")).description("List saved filter sets in one project and agent scope")
     .action(async opts => {

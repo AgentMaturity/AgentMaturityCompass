@@ -32,6 +32,8 @@ amc trace view open "$VIEW_ID" --agent support-bot --project support
 amc trace view open "$VIEW_ID" --agent support-bot --project support --html
 ```
 
+The save command prints `id` and `studioPath`. Open the path relative to your workspace’s Studio root, or share the resulting URL with another authorized reader. The saved link reopens the named filter definition. Editing the filters in Studio starts a new search. Follow **Return to investigation results** from span or parent details to restore the page, filters and focused row. Downloading JSON uses the same filters and page cursor. A revoked grant prevents further reads from previously shared links.
+
 HTML output is a self-contained page on standard output. If you choose to save it, keep the resulting local copy under the workspace's handling and retention rules. The table contains the same permitted data as the JSON page, with keyboard-operable details, UTC timestamps, measured duration and local links to displayed parents. Receipts show their event hash, payload digest, policy, lease, original parent and trust. An offline copy is a snapshot; reopening a saved view rechecks the evidence. Pass the report's previous or next cursor to `view open` to navigate the same snapshot. Strict HTTP responses expose per-request `x-amc-otlp-submitted`, `x-amc-otlp-recorded` and `x-amc-otlp-duplicates` counts.
 
 ## Studio and TypeScript

@@ -15,7 +15,7 @@ import { ensureContainedDir, readContainedOrNull, writeContained } from "../util
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 
-export type HighWaterKind = "trust-list" | "trust-list-version" | "trust-list-threshold" | "trust-root-set" | "revocation-list" | "key-history" | "rotation" | "keyset" | "keyset-adopted" | "delegation-use" | "ledger-dek" | "lesson-status" | "hooks-trusted" | "native-update-policy" | "native-update-grant" | "prompt-stage";
+export type HighWaterKind = "trust-list" | "trust-list-version" | "trust-list-threshold" | "trust-root-set" | "revocation-list" | "key-history" | "rotation" | "keyset" | "keyset-adopted" | "delegation-use" | "ledger-dek" | "lesson-status" | "hooks-trusted" | "native-update-policy" | "native-update-grant" | "prompt-stage" | "trace-review";
 export type AntiRollbackCode = "ROLLBACK_DETECTED" | "FORK_DETECTED";
 
 export class AntiRollbackError extends Error {
@@ -174,7 +174,9 @@ export function recordHighWater(key: string, sequence: number, sha256: string, o
       compareHighWater(key, entries[key] ?? null, sequence, sha256);
       if (entries[key] && entries[key].sequence >= sequence) return true;
       const next = { type: "amc.high-water", version: 1, entries: { ...entries, [key]: { sequence, sha256, seenAt: new Date().toISOString() } } };
-      writeContained(homeOf(opts), STATE_REL, canonicalize(fileSchema.parse(next)), 0o600);
+      const encoded = canonicalize(fileSchema.parse(next));
+      if (Buffer.byteLength(encoded) > MAX_BYTES) throw new Error("The protected high-water store has reached its size limit.");
+      writeContained(homeOf(opts), STATE_REL, encoded, 0o600);
       return true;
     } });
   } catch (error) {

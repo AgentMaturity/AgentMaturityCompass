@@ -4838,6 +4838,671 @@ components:
           description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
     # END GENERATED A4 SCHEMAS
 
+    # BEGIN GENERATED PROJECT TRACE SCHEMAS
+    ProjectTraceMetricDefinition:
+      type: object
+      required:
+        - agentId
+        - projectId
+        - schema
+        - name
+        - operation
+        - groupBy
+        - traffic
+        - windowMs
+        - minimum
+      additionalProperties: false
+      properties:
+        agentId:
+          type: string
+          minLength: 1
+        projectId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        schema:
+          type: string
+          enum:
+            - amc.project-trace-metric/v1
+        name:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$
+        operation:
+          type: string
+          enum:
+            - count
+            - error_rate
+            - mean_duration_ms
+        groupBy:
+          type: string
+          enum:
+            - none
+            - kind
+            - status
+        traffic:
+          type: string
+          enum:
+            - synthetic_example
+            - unclassified
+            - all
+        kind:
+          type: string
+          enum:
+            - LLM
+            - CHAIN
+            - TOOL
+            - RETRIEVER
+            - RERANKER
+            - EMBEDDING
+            - AGENT
+            - GUARDRAIL
+            - EVALUATOR
+            - PROMPT
+            - DECISION
+            - UNKNOWN
+        windowMs:
+          type: integer
+          minimum: 1
+          maximum: 604800000
+        minimum:
+          type: integer
+          minimum: 1
+          maximum: 256
+    ProjectTraceMetricCell:
+      type: object
+      required:
+        - group
+        - status
+        - value
+        - spanCount
+        - measured
+        - unknown
+      additionalProperties: false
+      properties:
+        group:
+          type: string
+          minLength: 1
+        status:
+          type: string
+          enum:
+            - measured
+            - empty
+            - insufficient
+            - incomplete
+        value:
+          type: number
+          nullable: true
+        spanCount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        measured:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        unknown:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    ProjectTraceMetricIssue:
+      type: object
+      required:
+        - fingerprint
+        - kind
+        - status
+        - count
+        - traceCount
+        - lastReceivedMs
+        - examples
+      additionalProperties: false
+      properties:
+        fingerprint:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        kind:
+          type: string
+          enum:
+            - LLM
+            - CHAIN
+            - TOOL
+            - RETRIEVER
+            - RERANKER
+            - EMBEDDING
+            - AGENT
+            - GUARDRAIL
+            - EVALUATOR
+            - PROMPT
+            - DECISION
+            - UNKNOWN
+        status:
+          type: string
+          enum:
+            - error
+        count:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        traceCount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        lastReceivedMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        examples:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required:
+              - eventId
+              - leaseId
+              - traceId
+              - spanId
+            additionalProperties: false
+            properties:
+              eventId:
+                type: string
+                minLength: 1
+              leaseId:
+                type: string
+                minLength: 1
+              traceId:
+                type: string
+                pattern: ^(?!0{32}$)[a-f0-9]{32}$
+              spanId:
+                type: string
+                pattern: ^(?!0{16}$)[a-f0-9]{16}$
+    ProjectTraceMetricSample:
+      type: object
+      required:
+        - startMs
+        - endMs
+        - clock
+        - definition
+        - unit
+        - candidates
+        - unavailable
+        - conflicts
+        - excluded
+        - overall
+        - groups
+        - evidence
+        - evidenceSha256
+        - issues
+      additionalProperties: false
+      properties:
+        startMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        endMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        clock:
+          type: string
+          enum:
+            - receipt
+        definition:
+          $ref: "#/components/schemas/ProjectTraceMetricDefinition"
+        unit:
+          type: string
+          enum:
+            - spans
+            - fraction
+            - milliseconds
+        candidates:
+          type: integer
+          minimum: 0
+          maximum: 256
+        unavailable:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        conflicts:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        excluded:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        overall:
+          $ref: "#/components/schemas/ProjectTraceMetricCell"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectTraceMetricCell"
+        evidence:
+          type: array
+          maxItems: 256
+          items:
+            type: object
+            required:
+              - eventId
+              - eventHash
+              - payloadSha256
+            additionalProperties: false
+            properties:
+              eventId:
+                type: string
+                minLength: 1
+              eventHash:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+              payloadSha256:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+        evidenceSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectTraceMetricIssue"
+    ProjectTraceSpan:
+      type: object
+      required:
+        - schema
+        - workspaceId
+        - projectId
+        - agentId
+        - leaseId
+        - policySha256
+        - traceId
+        - spanId
+        - parentSpanId
+        - kind
+        - status
+        - transportKind
+        - inputTokens
+        - outputTokens
+        - reportedTotalTokens
+        - observedMs
+        - endMs
+        - trafficClass
+        - eventId
+        - eventHash
+        - payloadSha256
+        - sessionId
+        - receivedMs
+        - trustTier
+      additionalProperties: false
+      properties:
+        schema:
+          type: string
+          enum:
+            - amc.trace-projection/v1
+        workspaceId:
+          type: string
+          minLength: 1
+        projectId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        agentId:
+          type: string
+          minLength: 1
+        leaseId:
+          type: string
+          minLength: 1
+        policySha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        traceId:
+          type: string
+          pattern: ^(?!0{32}$)[a-f0-9]{32}$
+        spanId:
+          type: string
+          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+        parentSpanId:
+          type: string
+          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+          nullable: true
+        kind:
+          type: string
+          enum:
+            - LLM
+            - CHAIN
+            - TOOL
+            - RETRIEVER
+            - RERANKER
+            - EMBEDDING
+            - AGENT
+            - GUARDRAIL
+            - EVALUATOR
+            - PROMPT
+            - DECISION
+            - UNKNOWN
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+            - unset
+        transportKind:
+          type: string
+          enum:
+            - unspecified
+            - internal
+            - server
+            - client
+            - producer
+            - consumer
+            - null
+          nullable: true
+        inputTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        outputTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        reportedTotalTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        observedMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        endMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        trafficClass:
+          type: string
+          enum:
+            - synthetic_example
+            - unclassified
+        eventId:
+          type: string
+          minLength: 1
+        eventHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        payloadSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        sessionId:
+          type: string
+          minLength: 1
+        receivedMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        trustTier:
+          type: string
+          enum:
+            - SELF_REPORTED
+    ProjectTraceListItem:
+      type: object
+      required:
+        - schema
+        - workspaceId
+        - projectId
+        - agentId
+        - leaseId
+        - policySha256
+        - traceId
+        - spanId
+        - parentSpanId
+        - kind
+        - status
+        - transportKind
+        - inputTokens
+        - outputTokens
+        - reportedTotalTokens
+        - observedMs
+        - endMs
+        - trafficClass
+        - eventId
+        - eventHash
+        - payloadSha256
+        - sessionId
+        - receivedMs
+        - trustTier
+        - displayParentSpanId
+        - displayParentEventId
+        - parentState
+      additionalProperties: false
+      properties:
+        schema:
+          type: string
+          enum:
+            - amc.trace-projection/v1
+        workspaceId:
+          type: string
+          minLength: 1
+        projectId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        agentId:
+          type: string
+          minLength: 1
+        leaseId:
+          type: string
+          minLength: 1
+        policySha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        traceId:
+          type: string
+          pattern: ^(?!0{32}$)[a-f0-9]{32}$
+        spanId:
+          type: string
+          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+        parentSpanId:
+          type: string
+          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+          nullable: true
+        kind:
+          type: string
+          enum:
+            - LLM
+            - CHAIN
+            - TOOL
+            - RETRIEVER
+            - RERANKER
+            - EMBEDDING
+            - AGENT
+            - GUARDRAIL
+            - EVALUATOR
+            - PROMPT
+            - DECISION
+            - UNKNOWN
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+            - unset
+        transportKind:
+          type: string
+          enum:
+            - unspecified
+            - internal
+            - server
+            - client
+            - producer
+            - consumer
+            - null
+          nullable: true
+        inputTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        outputTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        reportedTotalTokens:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        observedMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        endMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          nullable: true
+        trafficClass:
+          type: string
+          enum:
+            - synthetic_example
+            - unclassified
+        eventId:
+          type: string
+          minLength: 1
+        eventHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        payloadSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        sessionId:
+          type: string
+          minLength: 1
+        receivedMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        trustTier:
+          type: string
+          enum:
+            - SELF_REPORTED
+        displayParentSpanId:
+          type: string
+          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+          nullable: true
+        displayParentEventId:
+          type: string
+          minLength: 1
+          nullable: true
+        parentState:
+          type: string
+          enum:
+            - root
+            - present
+            - unavailable
+            - ambiguous
+            - cycle
+    ProjectTracePage:
+      type: object
+      required:
+        - spans
+        - nextCursor
+        - previousCursor
+      additionalProperties: false
+      properties:
+        spans:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ProjectTraceListItem"
+        nextCursor:
+          type: string
+          maxLength: 8192
+          nullable: true
+        previousCursor:
+          type: string
+          maxLength: 8192
+          nullable: true
+    ProjectTraceGrantChange:
+      oneOf:
+        - type: object
+          required:
+            - subjectUserId
+            - projectId
+            - agentId
+            - action
+            - expiresMs
+          additionalProperties: false
+          properties:
+            subjectUserId:
+              type: string
+              minLength: 1
+              maxLength: 255
+            projectId:
+              type: string
+              pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+            agentId:
+              type: string
+              pattern: ^[a-zA-Z0-9_-]{1,255}$
+            action:
+              type: string
+              enum:
+                - issue
+            expiresMs:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+              description: UTC epoch milliseconds, after the request time and at most seven days ahead.
+        - type: object
+          required:
+            - subjectUserId
+            - projectId
+            - agentId
+            - action
+          additionalProperties: false
+          properties:
+            subjectUserId:
+              type: string
+              minLength: 1
+              maxLength: 255
+            projectId:
+              type: string
+              pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+            agentId:
+              type: string
+              pattern: ^[a-zA-Z0-9_-]{1,255}$
+            action:
+              type: string
+              enum:
+                - revoke
+    ProjectTraceGrantResult:
+      type: object
+      required:
+        - action
+        - revision
+        - changed
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum:
+            - issue
+            - revoke
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        changed:
+          type: boolean
+    ProjectTraceError:
+      type: object
+      required:
+        - error
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          minLength: 1
+    # END GENERATED PROJECT TRACE SCHEMAS
+
 tags:
   - name: health
     description: Health and readiness checks
@@ -19013,3 +19678,533 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClaimResult"
   # END GENERATED RESULT ROUTE PATHS
+  # BEGIN GENERATED PROJECT TRACE PATHS
+  /v1/trace-projections/spans:
+    get:
+      summary: List scoped trace projections
+      description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
+        signed grant for this exact project and agent. Access is rechecked before returning data. The
+        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
+        rejected.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: &a1 []
+      parameters:
+        - name: agent
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact admitted agent ID.
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          description: Exact admitted project ID.
+        - name: lease
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          description: Restrict the result to this lease.
+        - name: trace
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^(?!0{32}$)[a-f0-9]{32}$
+          description: Nonzero lowercase hexadecimal trace ID.
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LLM
+              - CHAIN
+              - TOOL
+              - RETRIEVER
+              - RERANKER
+              - EMBEDDING
+              - AGENT
+              - GUARDRAIL
+              - EVALUATOR
+              - PROMPT
+              - DECISION
+              - UNKNOWN
+          description: Semantic span kind.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ok
+              - error
+              - unset
+          description: Reported execution status.
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Inclusive reported start in UTC epoch milliseconds.
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive reported start, greater than from.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: Maximum returned spans.
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 8192
+          description: Opaque cursor for the same scope, filters, limit and snapshot. Start a new query after cursor
+            rejection.
+      responses:
+        "200":
+          description: A bounded page in ledger arrival order. Absent measurements are null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTracePage"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+        "400":
+          description: Invalid scope, filters, time range or cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current tracked human identity, role, origin or exact project grant check failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Workspace exceeds 5,000 evidence rows or verified evidence is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+  /v1/trace-projections/span:
+    get:
+      summary: Open a verified trace source
+      description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
+        signed grant for this exact project and agent. Access is rechecked before returning data. The
+        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
+        rejected.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: agent
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact admitted agent ID.
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          description: Exact admitted project ID.
+        - name: lease
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact source lease.
+        - name: event
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact evidence event ID.
+      responses:
+        "200":
+          description: Reverified source span and receipt metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceSpan"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+        "400":
+          description: Invalid scope, filters, time range or cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current tracked human identity, role, origin or exact project grant check failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "404":
+          description: The exact verified source is unavailable in this scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Workspace exceeds 5,000 evidence rows or verified evidence is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+  /v1/trace-projections/export:
+    get:
+      summary: Download the current trace page
+      description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
+        signed grant for this exact project and agent. Access is rechecked before returning data. The
+        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
+        rejected.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: agent
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact admitted agent ID.
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          description: Exact admitted project ID.
+        - name: lease
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          description: Restrict the result to this lease.
+        - name: trace
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^(?!0{32}$)[a-f0-9]{32}$
+          description: Nonzero lowercase hexadecimal trace ID.
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LLM
+              - CHAIN
+              - TOOL
+              - RETRIEVER
+              - RERANKER
+              - EMBEDDING
+              - AGENT
+              - GUARDRAIL
+              - EVALUATOR
+              - PROMPT
+              - DECISION
+              - UNKNOWN
+          description: Semantic span kind.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ok
+              - error
+              - unset
+          description: Reported execution status.
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Inclusive reported start in UTC epoch milliseconds.
+        - name: until
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive reported start, greater than from.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: Maximum returned spans.
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 8192
+          description: Opaque cursor for the same scope, filters, limit and snapshot. Start a new query after cursor
+            rejection.
+      responses:
+        "200":
+          description: A bounded page in ledger arrival order. Absent measurements are null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTracePage"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+            Content-Disposition:
+              schema:
+                type: string
+                enum:
+                  - attachment; filename="trace-page.json"
+        "400":
+          description: Invalid scope, filters, time range or cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current tracked human identity, role, origin or exact project grant check failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Workspace exceeds 5,000 evidence rows or verified evidence is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+  /v1/trace-projections/metric:
+    get:
+      summary: Sample a scoped trace metric revision
+      description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
+        signed grant for this exact project and agent. Access is rechecked before returning data. Uses the
+        receipt-time window [end minus windowMs, end). The workspace pilot supports up to 5,000 evidence rows
+        and the window may include at most 256 candidate receipts. Empty, insufficient and incomplete results
+        have a null value.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: agent
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact admitted agent ID.
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          description: Exact admitted project ID.
+        - name: revision
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+          description: Exact immutable metric revision.
+        - name: end
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive UTC epoch millisecond end. Must be at least the configured window duration.
+      responses:
+        "200":
+          description: Bounded sample with measurements, unknown counts and source evidence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceMetricSample"
+        "400":
+          description: Invalid scope, metric revision selector or time window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current local human role or exact project grant check failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "404":
+          description: Metric revision unavailable in this scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Verified source unavailable or read bound exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+  /v1/trace-projections/grants:
+    post:
+      summary: Issue or revoke a project trace read grant
+      description: A tracked local human OWNER may change grants in a writable workspace. Issuance requires an
+        active local viewer, auditor or operator and an expiry within seven days. Up to 1,024 live grants are
+        supported. An unchanged grant returns its current revision.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Configured same origin that matches Host.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit workspace mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+          description: Current session proof from /api/v1/native-tasks/options.
+      requestBody:
+        required: true
+        description: Strict JSON object, at most 4,096 bytes. No query parameters.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectTraceGrantChange"
+      responses:
+        "200":
+          description: Signed grant journal result. Repeating the same change returns changed=false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceGrantResult"
+        "400":
+          description: Invalid grant payload, query, subject, capacity or expiry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current owner, writable workspace or same-origin session proof required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use POST.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "413":
+          description: Body exceeds 4,096 bytes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "415":
+          description: Content-Type must be application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: The verified grant journal is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+  # END GENERATED PROJECT TRACE PATHS

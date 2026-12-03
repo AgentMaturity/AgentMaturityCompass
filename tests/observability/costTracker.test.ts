@@ -1,3 +1,6 @@
+import { mkdtempSync,rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
 import { CostTracker } from "../../src/observability/costTracker.js";
 import type { NormalizedTrace } from "../../src/watch/observabilityBridge.js";
@@ -25,6 +28,22 @@ function makeTrace(overrides?: Partial<NormalizedTrace>): NormalizedTrace {
 }
 
 describe("CostTracker", () => {
+  it("deduplicates replays, merges independent writers, settles a late price and keeps projects separate",()=>{
+    const workspace=mkdtempSync(join(tmpdir(),"amc-charge-replay-"));
+    try {
+      const open=()=>new CostTracker({workspace,agentId:"support"});
+      const first=open(), second=open(),trace=makeTrace({projectId:"p"}),other=makeTrace({projectId:"q",traceId:trace.traceId});
+      trace.spans[0]!.costUsd=undefined;trace.spans[0]!.costSource="unknown";
+      first.recordTrace(trace);expect(first.recordTrace(trace)).toEqual([]);
+      second.recordTrace(other);second.flush();first.flush();
+      const reloaded=open();expect(reloaded.generateReport().totalCalls).toBe(2);
+      trace.spans[0]!.costUsd=0.005;trace.spans[0]!.costSource="reported";
+      expect(reloaded.recordTrace(trace)).toHaveLength(1);reloaded.flush();
+      expect(open().generateReport()).toMatchObject({totalCalls:2,unpricedCalls:0});
+      expect(open().recordTrace(trace)).toEqual([]);
+      trace.spans[0]!.costUsd=2;expect(()=>open().recordTrace(trace)).toThrow(/conflicting/i);
+    } finally {rmSync(workspace,{recursive:true,force:true});}
+  });
   it("records trace costs", () => {
     const tracker = new CostTracker({ workspace: "/tmp/test-amc-cost", agentId: "test" });
     const records = tracker.recordTrace(makeTrace());

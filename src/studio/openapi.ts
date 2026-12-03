@@ -7,6 +7,7 @@
  *   CLI:   amc openapi-generate --out openapi.yaml
  *   HTTP:  GET /openapi.yaml from Studio server
  */
+import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { generateBridgeOpenApiSpec, type OpenApiSpec } from "../setup/integrationScaffold.js";
@@ -2123,12 +2124,14 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...studioEndpoints(),
     ...gatewayEndpoints(),
     ...nativeTaskEndpoints(),
+    ...projectTraceEndpoints(),
     ...a4Endpoints(), ...operatorEndpoints(),
   };
   const allSchemas = {
     ...bridgeSpec.components.schemas,
     ...studioSchemas(),
     ...nativeTaskSchemas(),
+    ...projectTraceSchemas(),
     ...a4Schemas(), ...operatorSchemas(),
     ...claimOpenApiSchemas(),
   };

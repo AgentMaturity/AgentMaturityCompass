@@ -8,6 +8,8 @@
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import type { NormalizedTrace } from "../watch/observabilityBridge.js";
@@ -18,6 +20,9 @@ import { knownSpanCost } from "../watch/observabilityUsage.js";
 export interface CostRecord {
   id: string;
   traceId: string;
+  projectId?: string;
+  sourceTraceKey?: string;
+  spanId?: string;
   agentId: string;
   ts: number;
   model: string;
@@ -89,11 +94,25 @@ export interface CostTrackerConfig {
 
 /* ── Cost Tracker ────────────────────────────────────────────────── */
 
+function mergeCharge(old:CostRecord|undefined, row:CostRecord):CostRecord {
+  if (!old) return row;
+  const known=(r:CostRecord) => r.costUsd === null ? 0 : r.costSource === "estimated" ? 1 : 2;
+  if (known(old)===2 && known(row)===2 && old.costUsd !== row.costUsd)
+    throw new Error("Conflicting reported charges for the same trace attempt.");
+  if (old.tokensKnown && row.tokensKnown && old.totalTokens!==row.totalTokens)
+    throw new Error("Conflicting reported tokens for the same trace attempt.");
+  const price=known(row)>known(old) ? row : old;
+  const tokens=row.tokensKnown && !old.tokensKnown ? row : old;
+  return {...old,costUsd:price.costUsd,costSource:price.costSource,promptTokens:tokens.promptTokens,
+    completionTokens:tokens.completionTokens,totalTokens:tokens.totalTokens,tokensKnown:tokens.tokensKnown};
+}
 export class CostTracker {
   private config: Required<CostTrackerConfig>;
-  private records: CostRecord[] = [];
+  private recordsById = new Map<string,CostRecord>();
+  private pending = new Map<string,CostRecord>();
+  private get records():CostRecord[] {return [...this.recordsById.values()];}
   private maxRecords = 50000;
-  private dirty = false;
+
 
   constructor(config: CostTrackerConfig) {
     this.config = {
@@ -109,15 +128,20 @@ export class CostTracker {
   /** Record cost from a normalized trace */
   recordTrace(trace: NormalizedTrace): CostRecord[] {
     const newRecords: CostRecord[] = [];
+    const scopeKey=sha256Hex(canonicalize([this.config.agentId,trace.projectId ?? null,trace.traceId,trace.sessionId ?? null]));
+    const aggregateId=sha256Hex(canonicalize([scopeKey,"aggregate"]));
+    let observedSpan = false;
 
     for (const span of trace.spans) {
       if (span.kind !== "llm_call") continue;
+      observedSpan=true;
       const estimated = span.costSource === "unknown" || !span.tokenUsage ? undefined : knownSpanCost(span.model,span.tokenUsage);
       const amount = span.costUsd ?? estimated;
       const basis = amount === undefined ? "unknown" : span.costSource ?? (span.costUsd === undefined ? "estimated" : "reported");
 
       const record: CostRecord = {
-        id: randomUUID(),
+        id: sha256Hex(canonicalize([scopeKey,"span",span.spanId])),
+        projectId:trace.projectId,sourceTraceKey:scopeKey,spanId:span.spanId,
         traceId: trace.traceId,
         agentId: this.config.agentId,
         ts: span.endTimeMs,
@@ -134,14 +158,13 @@ export class CostTracker {
         sessionId: trace.sessionId,
       };
 
-      this.records.push(record);
       newRecords.push(record);
     }
 
     // If trace-level cost but no span-level breakdown
-    if (newRecords.length === 0 && trace.totalCostUsd > 0) {
+    if (!observedSpan && trace.totalCostUsd > 0 && !this.records.some(r=>r.sourceTraceKey===scopeKey && r.spanId!==undefined)) {
       const record: CostRecord = {
-        id: randomUUID(),
+        id:aggregateId, projectId:trace.projectId,sourceTraceKey:scopeKey,
         traceId: trace.traceId,
         agentId: this.config.agentId,
         ts: trace.endTimeMs,
@@ -155,17 +178,19 @@ export class CostTracker {
         status: trace.status === "error" ? "error" : "ok",
         sessionId: trace.sessionId,
       };
-      this.records.push(record);
       newRecords.push(record);
     }
 
-    // Trim old records
-    if (this.records.length > this.maxRecords) {
-      this.records = this.records.slice(-this.maxRecords);
+    const changes=new Map<string,CostRecord>();
+    for (const row of newRecords) {
+      const old=changes.get(row.id) ?? this.recordsById.get(row.id);
+      const merged=mergeCharge(old,row);
+      if (!old || canonicalize(old)!==canonicalize(merged)) changes.set(row.id,merged);
     }
-
-    this.dirty = true;
-    return newRecords;
+    if (observedSpan) {this.recordsById.delete(aggregateId);this.pending.delete(aggregateId);}
+    for(const [id,row] of changes) {this.recordsById.set(id,row);this.pending.set(id,row);}
+    while(this.recordsById.size>this.maxRecords) this.recordsById.delete(this.recordsById.keys().next().value!);
+    return [...changes.values()];
   }
 
   /** Generate a cost report for a time window */
@@ -277,16 +302,19 @@ export class CostTracker {
 
   /** Persist to disk */
   flush(): void {
-    if (!this.dirty) return;
-    const dir = join(this.config.workspace, ".amc", "agents", this.config.agentId, "costs");
+    if (!this.pending.size) return;
+    const dir=join(this.config.workspace,".amc","agents",this.config.agentId,"costs");
     ensureDir(dir);
-
-    // Prune old records
-    const retentionCutoff = Date.now() - this.config.retentionDays * 86400_000;
-    this.records = this.records.filter((r) => r.ts >= retentionCutoff);
-
-    writeFileAtomic(join(dir, "cost_records.json"), JSON.stringify(this.records, null, 2));
-    this.dirty = false;
+    withControlFileLock({root:dir,name:"cost-records",operation:()=>{
+      const combined=this.storedRecords();
+      for(const [id,row] of this.pending) combined.set(id,mergeCharge(combined.get(id),row));
+      const covered=new Set([...combined.values()].filter(r=>r.spanId!==undefined).map(r=>r.sourceTraceKey));
+      const cutoff=Date.now()-this.config.retentionDays*86400_000;
+      const retained=[...combined.values()].filter(r=>r.ts>=cutoff && !(r.sourceTraceKey && !r.spanId && covered.has(r.sourceTraceKey))).slice(-this.maxRecords);
+      writeFileAtomic(join(dir,"cost_records.json"),JSON.stringify(retained,null,2));
+      this.recordsById=new Map(retained.map(r=>[r.id,r]));
+      this.pending.clear();
+    }});
   }
 
   getRecords(since?: number, limit?: number): CostRecord[] {
@@ -296,16 +324,15 @@ export class CostTracker {
     return filtered;
   }
 
-  private loadFromDisk(): void {
-    const filePath = join(this.config.workspace, ".amc", "agents", this.config.agentId, "costs", "cost_records.json");
-    if (pathExists(filePath)) {
-      try {
-        this.records = JSON.parse(readUtf8(filePath)) as CostRecord[];
-      } catch {
-        this.records = [];
-      }
-    }
+  private storedRecords(): Map<string,CostRecord> {
+    const path=join(this.config.workspace,".amc","agents",this.config.agentId,"costs","cost_records.json");
+    if (!pathExists(path)) return new Map();
+    const rows:unknown=JSON.parse(readUtf8(path));
+    if (!Array.isArray(rows) || rows.some(r=>!r || typeof r.id!=="string"))
+      throw new Error("Stored cost records are invalid.");
+    return new Map((rows as CostRecord[]).map(row=>[row.id,row]));
   }
+  private loadFromDisk():void {this.recordsById=this.storedRecords();}
 
   private detectAnomalies(records: CostRecord[], daily: CostBucket[]): CostAnomaly[] {
     const anomalies: CostAnomaly[] = [];

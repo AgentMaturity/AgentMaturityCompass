@@ -3,7 +3,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {afterAll,beforeAll,describe,expect,it,vi} from "vitest";
 import {initWorkspace} from "../src/workspace.js";
-import {initUsersConfig, addUser, createSession, createTrackedSession, revokeSessionByToken} from "../src/auth/authApi.js";
+import {initUsersConfig, addUser, createSession, createTrackedSession, revokeSessionByToken, verifyTrackedSessionToken} from "../src/auth/authApi.js";
 import {issueLeaseForCli, ensureLeaseRevocationStore} from "../src/leases/leaseCli.js";
 import {startStudioApiServer} from "../src/studio/studioServer.js";
 import {createProjectTraceReader} from "../src/sdk/projectTraceReader.js";
@@ -59,6 +59,103 @@ describe("owner-bound trace HTTP and SDK reads", () => {
     expect(details).toContain(source.eventHash);
     expect(details).not.toContain("SecretInFreeText");
     expect((await fetch(api.url+"/trace-investigation?agent=agent-test&project=primary&cursor=expired",{headers:h})).status).toBe(400);
+  });
+
+  it("uses the same pinned metric and evidence for the dashboard, JSON, CLI and denied links",async () => {
+    const {saveProjectMetric,sampleProjectMetric}=await import("../src/observability/projectTraceMetrics.js");
+    const scope={agentId,projectId:"primary"};
+    const definition = {...scope,schema:"amc.project-trace-metric/v1",name:"Error share",operation:"error_rate",groupBy:"kind",traffic:"all",windowMs:60000,minimum:1} as const;
+    const revision=saveProjectMetric(workspace,definition),end=Date.now()+1;
+    const request=(path:string,token=owner)=>fetch(api.url+path,{headers:{cookie:cookie(token)}});
+    const q="?agent="+agentId+"&project=primary&revision="+revision+"&end="+end;
+    const expected=sampleProjectMetric(workspace,definition,end);
+    const json=await request("/api/v1/trace-projections/metric"+q);
+    expect(json.status).toBe(200);
+    expect(await json.json()).toEqual(expected);
+    const html=await (await request("/trace-metrics"+q)).text();
+    expect(html).toContain("Metric measurements");
+    expect(html).toContain(expected.evidenceSha256);
+    expect(html).toContain('value="1"');
+    expect(await (await request("/trace-metrics?agent="+agentId+"&project=primary")).text()).toContain(revision);
+    expect((await request("/trace-metrics"+q,viewer)).status).toBe(403);
+    expect((await request("/api/v1/trace-projections/metric"+q.replace("primary","secondary"))).status).toBe(404);
+  });
+  it("reopens saved views with scoped authority and returns to the original filtered page and span", async () => {
+    const {saveTraceInvestigation,traceInvestigationPath} = await import("../src/watch/traceInvestigation.js");
+    const {changeProjectTraceGrant} = await import("../src/watch/projectTraceGrants.js");
+    const scope = {agentId,projectId:"savedview"};
+    const lease = issueLeaseForCli({workspace,agentId,ttl:"10m",scopes:"hook:observe",
+      routes:"/hooks/otlp/v1/traces,"+projectionLeaseRoute(scope.projectId),models:"*",rpm:100,tpm:1});
+    const spanIds = ["1","2","3"].map(n => n.repeat(16));
+    const spans = spanIds.map((id,i) => ({traceId,spanId:id,parentSpanId:i ? spanIds[0] : undefined,
+      name:"PRIVATE_NAME",status:{code:2},startTimeUnixNano:"1750000000000000000",
+      attributes:[{key:"openinference.span.kind",value:{stringValue:"TOOL"}}]}));
+    const ingest = await fetch(api.url+"/v1/traces",{method:"POST",headers:{"content-type":"application/json","x-amc-lease":lease.token},
+      body:JSON.stringify({resourceSpans:[{scopeSpans:[{spans}]}]})});
+    expect(ingest.status).toBe(200);
+    const id = saveTraceInvestigation(workspace,"Support failures",{...scope,traceId,kind:"TOOL",status:"error",limit:1});
+    const entry = new URL(traceInvestigationPath(scope,id),api.url+"/");
+    const request = (url:URL, token=viewer) => fetch(url,{headers:{cookie:cookie(token)}});
+    const read = async (url:URL) => {
+      const response = await request(url);
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+    const link = (html:string,label:string,base:URL) => {
+      const found = [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([^<]+)<\/a>/g)].find(a => a[2]===label);
+      expect(found,`Expected link to ${label}`).toBeDefined();
+      return new URL(found![1]!.replaceAll("&amp;","&"),base);
+    };
+    const ownerId = verifyTrackedSessionToken({workspace,token:owner}).payload!.userId;
+    const subjectUserId = verifyTrackedSessionToken({workspace,token:viewer}).payload!.userId;
+    const subject = {...scope,subjectUserId};
+    expect((await request(entry)).status).toBe(403);
+    await changeProjectTraceGrant(workspace,{action:"issue",...subject,expiresMs:Date.now()+120000},()=>ownerId);
+    const first = await read(entry);
+    expect(first).toContain("Support failures");
+    const next = link(first,"Next page",entry);
+    expect(next.searchParams.get("view")).toBe(id);
+    expect(next.searchParams.get("cursor")).toBeTruthy();
+    const second = await read(next);
+    const select = link(second,spanIds[1]!,next);
+    const sourceId = select.searchParams.get("event")!;
+    const detail = await read(select);
+    expect(detail).toContain(sourceId);
+    expect(detail).not.toContain("PRIVATE_NAME");
+    const back = link(detail,"Return to investigation results",select);
+    expect(back.search).toBe(next.search);
+    expect(back.hash).toBe("#span-"+sourceId);
+    expect(await read(back)).toContain('id="span-'+sourceId+'"');
+    const parent = link(second,spanIds[0]!,next);
+    const parentBack = link(await read(parent),"Return to investigation results",parent);
+    expect(parentBack.href).toBe(back.href);
+    const exportUrl = link(second,"Download this page as JSON",next);
+    expect(exportUrl.searchParams.get("kind")).toBe("TOOL");
+    expect(exportUrl.searchParams.get("cursor")).toBe(next.searchParams.get("cursor"));
+    const exported = await request(exportUrl);
+    expect(exported.status).toBe(200);
+    expect((await exported.json()).spans.map((s:{eventId:string}) => s.eventId)).toEqual([sourceId]);
+    const direct = new URL(entry);
+    direct.search = new URLSearchParams({agent:agentId,project:scope.projectId,lease:select.searchParams.get("sourceLease")!,
+      trace:traceId,kind:"TOOL",status:"error",from:"1",until:"1750000000001",limit:"1"}).toString();
+    const directNext = link(await read(direct),"Next page",direct);
+    const directSelected = link(await read(directNext),spanIds[1]!,directNext);
+    const directBack = link(await read(directSelected),"Return to investigation results",directSelected);
+    expect(Object.fromEntries(directBack.searchParams)).toEqual(Object.fromEntries(directNext.searchParams));
+    expect(directBack.hash).toBe(back.hash);
+    const expired = new URL(next);
+    expired.searchParams.set("cursor","expired");
+    const expiredResponse = await request(expired);
+    expect(expiredResponse.status).toBe(400);
+    expect(link(await expiredResponse.text(),"Restart this investigation",expired).href).toBe(entry.href);
+    const modified = new URL(entry);
+    modified.searchParams.set("status","ok");
+    expect((await request(modified)).status).toBe(400);
+    const foreign = new URL(entry);
+    foreign.searchParams.set("project","secondary");
+    expect((await request(foreign,owner)).status).toBe(404);
+    await changeProjectTraceGrant(workspace,{action:"revoke",...subject},()=>ownerId);
+    for (const url of [entry,select,back,exportUrl]) expect((await request(url)).status).toBe(403);
   });
 
   it("rejects anonymous, demo, agent, admin and viewer credentials, including a link replayed after revocation", async () => {

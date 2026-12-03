@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
-import { addUser, createSession, createTrackedSession } from "../../src/auth/authApi.js";
+import { activeUserRecord, addUser, createSession, createTrackedSession } from "../../src/auth/authApi.js";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { governanceFixture, cleanupGovernanceFixtures, loginAs, AGENT } from "../governor/governanceFixture.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../../src/leases/leaseCli.js";
 import { workspaceIdFromDirectory } from "../../src/workspaces/workspaceId.js";
@@ -11,10 +11,13 @@ import { listProjectedSpans, projectionLeaseRoute } from "../../src/watch/traceP
 import {
   createTraceCase,
   changeTraceCase,
+  enrollTraceCaseHistory,
   publishTraceCase,
   showTraceCase,
   traceCaseInbox,
 } from "../../src/casebooks/traceCaseReview.js";
+import { highWaterKey, highWaterPath, workspaceScope } from "../../src/keys/highWater.js";
+import { canonicalize } from "../../src/utils/json.js";
 import { changeProjectTraceGrant } from "../../src/watch/projectTraceGrants.js";
 import { readDatasetRevision, editDataset } from "../../src/eval/datasetRevisions.js";
 
@@ -180,6 +183,34 @@ describe("a received trace becomes a reviewed dataset revision", () => {
       await changeTraceCase(workspace, reviewer.tokenFile, id, i, rubricSha256, {action:"label",label:{kind:"reference",value:"14 days"}});
     }
     await expect(publishTraceCase(workspace, author.tokenFile, id)).rejects.toThrow(/grant/);
+    const submitted = showTraceCase(workspace, a.tokenFile, id);
+    expect(submitted.status).toBe("submitted");
+    if (!("assignment" in submitted)) throw new Error("Expected a reviewer assignment.");
+    vi.spyOn(Date, "now").mockReturnValue(submitted.assignment.expiresAt + 1);
+    const renewed = createSession({workspace, user: activeUserRecord(workspace, a.userId)!});
+    writeFileSync(a.tokenFile, renewed.token, {mode:0o600});
+    expect(() => showTraceCase(workspace, a.tokenFile, id)).toThrow(/assignment inactive/);
+  });
+  it("enrolls an earlier signed history only for a local owner with the independently retained latest tip", async () => {
+    const { workspace, author, a, owner, args } = await prepare();
+    const { id, rubricSha256 } = await createTraceCase(workspace, author.tokenFile, args);
+    const tip = await changeTraceCase(workspace, a.tokenFile, id, 0, rubricSha256, {action:"recuse", reason:"Independent check required."});
+    const statePath = highWaterPath();
+    expect(statePath).toBe(join(workspace, "..", "home", "state", "high-water.json"));
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    delete state.entries[highWaterKey("trace-review", workspaceScope(workspace) + ":" + id)];
+    writeFileSync(statePath, canonicalize(state));
+    expect(() => showTraceCase(workspace, author.tokenFile, id)).toThrow(/enroll/);
+    await expect(enrollTraceCaseHistory(workspace, author.tokenFile, id, tip.sequence, tip.reviewDigest)).rejects.toThrow(/owner/);
+    await expect(enrollTraceCaseHistory(workspace, owner.tokenFile, id, tip.sequence, "0".repeat(64))).rejects.toThrow(/trusted tip/);
+    const latest = join(workspace, ".amc", "reviews", "trace-cases", id, "00001.json");
+    const bytes = readFileSync(latest);
+    unlinkSync(latest);
+    await expect(enrollTraceCaseHistory(workspace, owner.tokenFile, id, tip.sequence, tip.reviewDigest)).rejects.toThrow(/truncated/);
+    writeFileSync(latest, bytes, {mode:0o600});
+    expect(await enrollTraceCaseHistory(workspace, owner.tokenFile, id, tip.sequence, tip.reviewDigest)).toEqual(tip);
+    expect(await enrollTraceCaseHistory(workspace, owner.tokenFile, id, tip.sequence, tip.reviewDigest)).toEqual(tip);
+    expect(() => showTraceCase(workspace, a.tokenFile, id)).toThrow(/assignment inactive/);
   });
   it("honors recusal, restricted assignment and a changed target revision", async () => {
     const { workspace, author, a, b, auditor, args } = await prepare();
@@ -190,13 +221,28 @@ describe("a received trace becomes a reviewed dataset revision", () => {
       action: "recuse",
       reason: "Previously wrote this reference.",
     });
+    const directory = join(workspace, ".amc", "reviews", "trace-cases", id);
+    const recusal = join(directory, "00001.json"), reassignment = join(directory, "00002.json");
+    // Resume a checkpointed recusal interrupted just before the rename.
+    renameSync(recusal, join(directory, ".pending-review.json"));
     expect(traceCaseInbox(workspace, a.tokenFile).items).toEqual([]);
+    expect(() => showTraceCase(workspace, a.tokenFile, id)).toThrow(/assignment inactive/);
     await changeTraceCase(workspace, author.tokenFile, id, 1, rubricSha256, {
       action: "reassign",
       from: a.userId,
       to: auditor.userId,
       reason: "New assignment.",
     });
+    const recusalBytes = readFileSync(recusal), reassignmentBytes = readFileSync(reassignment);
+    unlinkSync(reassignment);
+    expect(() => showTraceCase(workspace, author.tokenFile, id)).toThrow(/truncated/);
+    unlinkSync(recusal);
+    expect(traceCaseInbox(workspace, a.tokenFile)).toMatchObject({items:[],unavailable:1});
+    await expect(changeTraceCase(workspace, a.tokenFile, id, 0, rubricSha256, {action:"label",label:{kind:"reject"}}))
+      .rejects.toThrow(/checkpoint/);
+    writeFileSync(recusal, recusalBytes, {mode:0o600});
+    writeFileSync(reassignment, reassignmentBytes, {mode:0o600});
+    expect(() => showTraceCase(workspace, a.tokenFile, id)).toThrow(/unavailable/);
     await changeTraceCase(workspace, auditor.tokenFile, id, 2, rubricSha256, {
       action: "label",
       label: { kind: "reference", value: "14 days" },

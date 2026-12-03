@@ -2,7 +2,7 @@ import { embeddingSelectionHtml } from "./embeddingSelectionHtml.js";
 import { registerGroupOutcomeCli } from "./groupOutcomeCli.js";
 import type { Command } from "commander";
 import { readFileBounded } from "../utils/boundedRead.js";
-import { sessionPrincipal } from "../governor/boundRecords.js";
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { embeddingCohort } from "./embeddingCohorts.js";
 import { predictionCohortReport } from "./predictionCohorts.js";
 
@@ -12,7 +12,7 @@ export function registerPredictionCohortCommands(observe: Command) {
     .description("Analyze a local export of scoped model predictions and delayed outcomes");
   registerGroupOutcomeCli(model);
   function ownerInput(file: string, token: string): unknown {
-    const actor = sessionPrincipal(process.cwd(), token);
+    const actor = localObservabilityPrincipal(process.cwd(), token);
     if (!actor.roles.includes("OWNER") || actor.roles.includes("AGENT"))
       throw new Error("A tracked human workspace owner is required.");
     return JSON.parse(readFileBounded(file, 16 * 1024 * 1024).toString("utf8"));

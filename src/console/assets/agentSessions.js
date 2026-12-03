@@ -90,6 +90,15 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
   section.innerHTML = `<h3>Agent sessions</h3><p class="muted">Loading the agent's chats and runs…</p>`;
   if (quietWhenEmpty) section.hidden = true;
   ((after && root.querySelector(after)) || root.firstElementChild || root).after(section);
+  root.querySelector(".trace-review-entry")?.remove();
+  const signedIn = getCurrentUser();
+  if (signedIn?.userId && signedIn.userId !== "local-demo" && !signedIn.roles?.includes("AGENT")) {
+    const reviews = document.createElement("a");
+    reviews.className = "trace-review-entry";
+    reviews.href = withBase("/trace-reviews");
+    reviews.textContent = "My review assignments";
+    section.before(reviews);
+  }
   root.querySelector(".project-trace-entry")?.remove();
   if (getCurrentUser()?.roles?.includes("OWNER")) {
     const link = document.createElement("a");

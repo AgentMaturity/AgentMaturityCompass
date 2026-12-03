@@ -2,7 +2,7 @@ import { z } from "zod";
 import { readFileBounded } from "../utils/boundedRead.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
-import { sessionPrincipal } from "../governor/boundRecords.js";
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { signArtifactBytesAsync, verifyArtifactBytesSignature } from "../lifecycle/artifactSignature.js";
 import { readExperimentDecision } from "../experiments/experimentRunner.js";
 import { buildHoldoutPartition } from "../experiments/holdoutPartition.js";
@@ -34,7 +34,7 @@ interface Options {
   project: string;
 }
 function owner(input: Options) {
-  const who = sessionPrincipal(input.workspace, input.token);
+  const who = localObservabilityPrincipal(input.workspace, input.token);
   if (!who.roles.includes("OWNER") || who.roles.includes("AGENT"))
     throw new Error("Local training preparation requires a tracked human workspace owner.");
   return who.userId;

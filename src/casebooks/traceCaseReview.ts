@@ -5,12 +5,8 @@ import {
   validateTraceLabel,
 } from "./traceCaseRubrics.js";
 import { z } from "zod";
-import {
-  activeUserRecord,
-  verifyTrackedSessionToken,
-} from "../auth/authApi.js";
-import { readPrivateTokenFile } from "../setup/nativeApprovalIdentity.js";
-import type { sessionPrincipal } from "../governor/boundRecords.js";
+import { activeUserRecord } from "../auth/authApi.js";
+import { currentReviewPrincipal as human, type TraceReviewCredential } from "./traceReviewIdentity.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
@@ -20,9 +16,12 @@ import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import {
   ensureContainedDir,
   listContainedDir,
-  readContained,
+  readContainedOrNull,
+  renameContained,
   writeContained,
 } from "../utils/containedFs.js";
+import { compareHighWater, highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope } from "../keys/highWater.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import {
@@ -99,7 +98,7 @@ const recordSchema = z.strictObject({
 });
 type RecordState = z.infer<typeof recordSchema>;
 type SourceKey = z.infer<typeof sourceKey>;
-type Actor = ReturnType<typeof sessionPrincipal>;
+type Actor = ReturnType<typeof human>;
 const idHash = (value: unknown) => sha256Hex(canonicalize(value));
 const recordId = (
   source: RecordState["source"],
@@ -128,22 +127,6 @@ function requireSourceScope(
     })
   )
     throw new Error("A current project and agent trace grant is required.");
-}
-function human(workspace: string, token: string): Actor {
-  const session = verifyTrackedSessionToken({
-    workspace,
-    token: readPrivateTokenFile(token, "Review session"),
-  });
-  const actor = session.payload;
-  if (
-    !session.ok ||
-    session.authSource !== "LOCAL_USER" ||
-    !actor ||
-    actor.userId === "local-demo" ||
-    actor.roles.includes("AGENT")
-  )
-    throw new Error("A tracked local human session is required.");
-  return { userId: actor.userId, username: actor.username, roles: actor.roles };
 }
 function eligible(workspace: string, assignee: string, excluded: string[]) {
   const member = activeUserRecord(workspace, assignee);
@@ -185,20 +168,42 @@ function checkSource(workspace: string, source: RecordState["source"]) {
       "Trace evidence or field policy changed. A fresh review is required."
     );
 }
-function history(workspace: string, id: string): RecordState[] {
+const stagedReview = ".pending-review.json";
+const maxReviewBytes = 160 * 1024;
+type ReviewCheckpoint = { sequence: number; sha256: string };
+
+function checkpointKey(workspace: string, id: string) {
+  if (isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(highWaterPath())))
+    throw new Error("Trace reviews require a protected AMC home outside the workspace.");
+  return highWaterKey("trace-review", workspaceScope(workspace) + ":" + digest.parse(id));
+}
+
+function history(workspace: string, id: string, enrollment?: ReviewCheckpoint): RecordState[] {
   const dir = folder(id);
+  const markKey = checkpointKey(workspace, id), mark = readHighWater(markKey);
   const names = listContainedDir(workspace, dir)
     .filter((name) => !name.startsWith("."))
     .sort();
-  if (names.length > 512) throw new Error("Review history exceeds its bound.");
+  if (!mark && !enrollment && names.length)
+    throw new Error("A workspace owner must enroll the previous signed review using an independently trusted tip.");
+  const count = mark?.sequence ?? (enrollment ? enrollment.sequence + 1 : 0);
+  if (count > 512 || names.length > count || names.length + 1 < count)
+    throw new Error("Review history length differs from its protected checkpoint or trusted tip.");
   const records: RecordState[] = [];
   let previous: string | null = null;
-  for (const [i, name] of names.entries()) {
-    if (name !== versionFile(i))
+  for (let i = 0; i < count; i++) {
+    const name = versionFile(i);
+    if (i < names.length && names[i] !== name)
       throw new Error("Review history is incomplete.");
-    const envelope = parseCanonicalJson(
-      readContained(workspace, dir + "/" + name, 160 * 1024)
-    ) as {
+    const path = dir + "/" + name;
+    let body = readContainedOrNull(workspace, path, maxReviewBytes);
+    if (!body && mark && i === count - 1) {
+      // The checkpoint may have committed just before an interrupted atomic rename.
+      body = readContainedOrNull(workspace, dir + "/" + stagedReview, maxReviewBytes)
+        ?? readContainedOrNull(workspace, path, maxReviewBytes);
+    }
+    if (!body) throw new Error("Review history is truncated behind the protected checkpoint or trusted tip.");
+    const envelope = parseCanonicalJson(body) as {
       record: unknown;
       signature: ArtifactSignature;
     };
@@ -223,6 +228,9 @@ function history(workspace: string, id: string): RecordState[] {
     previous = sha256Hex(bytes);
     records.push(record);
   }
+  if (mark) compareHighWater(markKey, mark, count, previous ?? "");
+  if (enrollment && (count !== enrollment.sequence + 1 || previous !== enrollment.sha256))
+    throw new Error("The signed review differs from the independently trusted tip.");
   return records;
 }
 async function save(
@@ -241,6 +249,12 @@ async function save(
   const signature = await signArtifactBytesAsync(spec);
   if (!verifyArtifactBytesSignature({ ...spec, signature }))
     throw new Error("Review signature failed verification.");
+  const dir = folder(record.id);
+  const prior = history(workspace, record.id);
+  if (prior.length !== record.sequence || (prior.length ? idHash(prior.at(-1)) : null) !== record.previous)
+    throw new Error("The signed review changed during this action.");
+  if (prior.length && !readContainedOrNull(workspace, dir + "/" + versionFile(prior.length - 1), maxReviewBytes))
+    renameContained(workspace, dir + "/" + stagedReview, dir + "/" + versionFile(prior.length - 1));
   checkCurrent();
   // Prepopulate discovery before committing the signed revision. A crash can only leave a hint that fails its read check.
   if (record.action === "draft" || record.action === "reassign") {
@@ -254,16 +268,38 @@ async function save(
   }
   writeContained(
     workspace,
-    folder(record.id) + "/" + versionFile(record.sequence),
+    dir + "/" + stagedReview,
     canonicalize({ record, signature }),
     0o600
   );
+  if (!recordHighWater(checkpointKey(workspace, record.id), record.sequence + 1, sha256Hex(bytes)))
+    throw new Error("The protected trace review checkpoint could not be committed.");
+  renameContained(workspace, dir + "/" + stagedReview, dir + "/" + versionFile(record.sequence));
 }
 function locked<T>(workspace: string, id: string, operation: () => Promise<T>) {
   return withControlFileLockAsync({
     root: ensureContainedDir(workspace, queue),
     name: digest.parse(id),
     operation,
+  });
+}
+
+/** Existing histories require an independently retained tip. Never infer one from an uncheckpointed workspace. */
+export async function enrollTraceCaseHistory(workspace: string, token: string, id: string, sequence: number, sha256: string) {
+  const admit = () => {
+    const actor = human(workspace, token);
+    if (!actor.roles.includes("OWNER")) throw new Error("A tracked local workspace owner must enroll previous reviews.");
+    return actor.userId;
+  };
+  const owner = admit();
+  const expected = { sequence: z.number().int().min(0).max(511).parse(sequence), sha256: digest.parse(sha256) };
+  return locked(workspace, id, async () => {
+    const records = history(workspace, id, expected);
+    checkSource(workspace, records[expected.sequence]!.source);
+    if (admit() !== owner) throw new Error("Owner authority changed.");
+    if (!recordHighWater(checkpointKey(workspace, id), expected.sequence + 1, expected.sha256))
+      throw new Error("The protected trace review checkpoint could not be committed.");
+    return { id, sequence: expected.sequence, reviewDigest: expected.sha256 };
   });
 }
 
@@ -369,13 +405,14 @@ function latest(workspace: string, id: string) {
   return { rows, record };
 }
 
-export function showTraceCase(workspace: string, token: string, id: string) {
+export function showTraceCase(workspace: string, token: TraceReviewCredential, id: string) {
   const actor = human(workspace, token);
   const { record, rows } = latest(workspace, id);
   const assigned = record.slots.find((s) => s.reviewer === actor.userId);
   if (assigned && (assigned.recused || assigned.expiresAt <= Date.now()))
     throw new Error("Review assignment inactive.");
   if (!assigned) {
+    if (typeof token !== "string") throw new Error("Review unavailable.");
     if (!operator(actor) && !actor.roles.includes("AUDITOR"))
       throw new Error("Review unavailable.");
     requireSourceScope(workspace, actor, record.source);
@@ -430,12 +467,13 @@ export type ReviewAction =
 
 export async function changeTraceCase(
   workspace: string,
-  token: string,
+  token: TraceReviewCredential,
   id: string,
   expectedSequence: number,
   rubricSha256: string,
   action: ReviewAction
 ) {
+  if (typeof token !== "string" && action.action !== "label" && action.action !== "recuse") throw new Error("Review unavailable.");
   const principal = human(workspace, token);
   return locked(workspace, id, async () => {
     const { rows, record } = latest(workspace, id);
@@ -511,7 +549,7 @@ export async function changeTraceCase(
       reason: action.action === "label" ? "" : text.parse(action.reason),
     });
     await save(workspace, updated, assertActor);
-    return { id, sequence: updated.sequence };
+    return { id, sequence: updated.sequence, reviewDigest: idHash(updated) };
   });
 }
 
@@ -606,7 +644,7 @@ export async function publishTraceCase(
 /** Reveal only this tracked user's current assignments. A reviewer never receives another reviewer's labels. */
 export function traceCaseInbox(
   workspace: string,
-  token: string,
+  token: TraceReviewCredential,
   after?: string,
   limit = 50
 ) {

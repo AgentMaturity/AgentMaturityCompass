@@ -3,7 +3,7 @@ import {
   reserveRemoteCase,
 } from "./remoteCaseAdmission.js";
 import { z } from "zod";
-import { sessionPrincipal } from "../governor/boundRecords.js";
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
@@ -48,7 +48,7 @@ const file = (type: string, id: string) =>
 type Env = TEnvelope<unknown>;
 type TEnvelope<T> = { data: T; signature: ArtifactSignature };
 function principal(w: string, token: string) {
-  const a = sessionPrincipal(w, token);
+  const a = localObservabilityPrincipal(w, token);
   if (!a.roles.includes("OWNER") || a.roles.includes("AGENT"))
     throw new Error("A tracked human workspace owner is required.");
   return a.userId;
@@ -157,6 +157,52 @@ function prepare(w: string, token: string, raw: Intent) {
 export function previewRemoteCase(w: string, token: string, args: Intent) {
   const { summary, digest } = prepare(w, token, args);
   return { summary, digest };
+}
+/** Recover an endpoint-issued opaque run ID without contacting the provider or exposing credentials. */
+export function remoteCaseStatus(
+  w: string,
+  token: string,
+  args: Intent,
+  showProviderId = false
+) {
+  const { summary } = prepare(w, token, args);
+  const requestId = hash(intent.parse(args));
+  if (!remoteCaseWasReserved(w, args.profile, requestId))
+    return { state: "not-dispatched", requestId };
+  const receipt = read(w, file("attempts", requestId)) as {
+    schema?: string;
+    requestId?: string;
+    state?: string;
+    providerRunDigest?: string;
+  } | null;
+  if (!receipt)
+    return {
+      state: "unresolved",
+      requestId,
+      reason: "Protected reservation without a completed local receipt.",
+    };
+  if (
+    receipt.schema !== "amc.remote-case-receipt/v1" ||
+    receipt.requestId !== requestId
+  )
+    throw new Error("Remote attempt identity mismatch.");
+  if (!showProviderId || !receipt.providerRunDigest) return receipt;
+  const retained = read(w, file("provider-runs", requestId));
+  if (!retained) return { ...receipt, providerRunId: null };
+  const binding = z
+    .strictObject({
+      requestId: hex,
+      profile: hex,
+      providerRunId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/),
+    })
+    .parse(retained);
+  if (
+    binding.requestId !== requestId ||
+    binding.profile !== summary.args.profile ||
+    sha256Hex(binding.providerRunId) !== receipt.providerRunDigest
+  )
+    throw new Error("Provider run reference differs from the signed receipt.");
+  return { ...receipt, providerRunId: binding.providerRunId };
 }
 async function responseText(
   response: Response,
@@ -296,6 +342,14 @@ export async function runRemoteCase(
             providerRun.length > 256
           )
             throw new Error("Invalid endpoint mapping.");
+          if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(providerRun)) {
+            await save(
+              w,
+              file("provider-runs", requestId),
+              { requestId, profile: args.profile, providerRunId: providerRun },
+              check
+            );
+          }
           result = {
             state: "completed",
             providerRunDigest: sha256Hex(providerRun),

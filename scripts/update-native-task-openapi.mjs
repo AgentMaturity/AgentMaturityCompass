@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTaskOpenapi.js";
+import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
 import { API_RESULT_ROUTES, claimResultOperation, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
 
@@ -51,6 +52,7 @@ const publicPaths = (endpoints) => Object.fromEntries(Object.entries(endpoints).
   }]))
 ]));
 const paths = publicPaths(nativeTaskEndpoints());
+const projectTracePaths = publicPaths(projectTraceEndpoints());
 // A4 result routes reference ClaimResult exactly as the generated spec does (one claim per result).
 const a4Paths = publicPaths(withClaimResponses(a4Endpoints(), API_RESULT_ROUTES, true));
 
@@ -85,6 +87,8 @@ let output = publishBlock(original, "SCHEMAS", schema30(nativeTaskSchemas()), 4,
 output = publishBlock(output, "PATHS", paths, 2, appendPaths);
 output = publishBlock(output, "SCHEMAS", schema30(a4Schemas()), 4, insertSchemas, "A4");
 output = publishBlock(output, "PATHS", a4Paths, 2, appendPaths, "A4");
+output = publishBlock(output, "SCHEMAS", schema30(projectTraceSchemas()), 4, insertSchemas, "PROJECT TRACE");
+output = publishBlock(output, "PATHS", projectTracePaths, 2, appendPaths, "PROJECT TRACE");
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
 // published as claim-labelled stubs (claimResultOperation); this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;

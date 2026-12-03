@@ -36,14 +36,34 @@ const selection = z.strictObject({
 });
 export type CohortSelection = z.infer<typeof selection>;
 
+/** Identity of the exact scoped feature vector to which a supplied attribution applies. */
+export function embeddingInputDigest(
+  project: string,
+  model: string,
+  version: string,
+  id: string,
+  features: string[],
+  vector: number[]
+) {
+  return sha256Hex(
+    canonicalize({ project, model, version, id, features, vector })
+  );
+}
+
 /** A seeded two-axis random projection is a display coordinate. Neighbor membership uses original Euclidean distances. */
 export function embeddingCohort(raw: unknown, input: CohortSelection) {
   const source = schema.parse(raw),
     query = selection.parse(input);
-  if (source.project !== query.project || new Set(source.features).size !== source.features.length)
+  if (
+    source.project !== query.project ||
+    new Set(source.features).size !== source.features.length
+  )
     throw new Error("Project or feature mapping mismatch.");
   const rows = source.rows.filter(
-    (r) => r.project === source.project && r.model === source.model && r.version === source.version
+    (r) =>
+      r.project === source.project &&
+      r.model === source.model &&
+      r.version === source.version
   );
   const byId = new Map<string, (typeof rows)[number]>();
   for (const r of rows) {
@@ -52,7 +72,8 @@ export function embeddingCohort(raw: unknown, input: CohortSelection) {
     byId.set(r.id, r);
   }
   const anchor = byId.get(query.anchor);
-  if (!anchor) throw new Error("Anchor unavailable in the selected model and project.");
+  if (!anchor)
+    throw new Error("Anchor unavailable in the selected model and project.");
   const order = (s: string) => sha256Hex(canonicalize([query.seed, s]));
   const sample = rows
     .filter((r) => r.id !== anchor.id)
@@ -61,29 +82,62 @@ export function embeddingCohort(raw: unknown, input: CohortSelection) {
     .slice(0, query.maxRows - 1)
     .map(({ r }) => r);
   const coeff = (axis: number, name: string) =>
-    parseInt(sha256Hex(canonicalize([query.seed, axis, name])).slice(0, 2), 16) % 2 === 0 ? 1 : -1;
-  const axes = [0, 1].map((axis) => source.features.map((f) => coeff(axis, f) / Math.sqrt(2)));
-  const coords = (vec: number[]) => axes.map((a) => a.reduce((s, c, i) => s + c * vec[i]!, 0));
+    parseInt(
+      sha256Hex(canonicalize([query.seed, axis, name])).slice(0, 2),
+      16
+    ) %
+      2 ===
+    0
+      ? 1
+      : -1;
+  const axes = [0, 1].map((axis) =>
+    source.features.map((f) => coeff(axis, f) / Math.sqrt(2))
+  );
+  const coords = (vec: number[]) =>
+    axes.map((a) => a.reduce((s, c, i) => s + c * vec[i]!, 0));
   const project = (r: typeof anchor) => {
     const explanation = r.explanation;
+    const inputDigest = embeddingInputDigest(
+      r.project,
+      r.model,
+      r.version,
+      r.id,
+      source.features,
+      r.vector
+    );
     const admitted =
       explanation &&
+      explanation.sourceDigest === inputDigest &&
       explanation.model === r.model &&
       explanation.version === r.version &&
-      Object.keys(explanation.weights).every((f) => source.features.includes(f));
+      Object.keys(explanation.weights).every((f) =>
+        source.features.includes(f)
+      );
     return {
       id: r.id,
+      inputDigest,
       coordinates: coords(r.vector),
-      originalDistance: Math.sqrt(r.vector.reduce((sum, v, i) => sum + (v - anchor.vector[i]!) ** 2, 0)),
+      originalDistance: Math.sqrt(
+        r.vector.reduce((sum, v, i) => sum + (v - anchor.vector[i]!) ** 2, 0)
+      ),
       explanation: admitted ? explanation : null,
-      explanationStatus: !explanation ? "absent" : admitted ? "provided" : "stale or incompatible",
+      explanationStatus: !explanation
+        ? "absent"
+        : admitted
+        ? "provided"
+        : "stale or incompatible",
     };
   };
   const selected = sample
     .map(project)
-    .sort((a, b) => a.originalDistance - b.originalDistance || a.id.localeCompare(b.id))
+    .sort(
+      (a, b) =>
+        a.originalDistance - b.originalDistance || a.id.localeCompare(b.id)
+    )
     .slice(0, query.neighbors);
-  const rowsDigest = sha256Hex(canonicalize([...byId.keys()].sort().map((k) => byId.get(k))));
+  const rowsDigest = sha256Hex(
+    canonicalize([...byId.keys()].sort().map((k) => byId.get(k)))
+  );
   return {
     schema: "amc.embedding-selection/v1",
     project: source.project,
@@ -98,6 +152,13 @@ export function embeddingCohort(raw: unknown, input: CohortSelection) {
     sampled: sample.length + 1,
     anchor: project(anchor),
     neighbors: selected,
-    membershipDigest: sha256Hex(canonicalize([source.project, rowsDigest, query, selected.map((r) => r.id)])),
+    membershipDigest: sha256Hex(
+      canonicalize([
+        source.project,
+        rowsDigest,
+        query,
+        selected.map((r) => r.id),
+      ])
+    ),
   };
 }

@@ -1,7 +1,7 @@
-import { registerRemoteCaseEndpoint, previewRemoteCase, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
+import { registerRemoteCaseEndpoint, previewRemoteCase, remoteCaseStatus, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
 import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -152,6 +152,8 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       expect(first).toMatchObject({state:expected});
       if (path === "ok") expect(first).toMatchObject({exactReferenceMatch:true,providerRunDigest:sha256Hex("local-run")});
       expect(duplicate).toEqual(first);
+      expect(remoteCaseStatus(workspace,owner.tokenFile,selection)).not.toHaveProperty("providerRunId");
+      if(path==="ok") expect(remoteCaseStatus(workspace,owner.tokenFile,selection,true)).toMatchObject({providerRunId:"local-run",state:"completed"});
       expect(outbound.slice(count)).toHaveLength(1);
       expect(Object.keys(JSON.parse(outbound[count]!))).toEqual(["question"]);
       expect(outbound[count]).not.toContain(reference);
@@ -189,5 +191,12 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       expect(JSON.parse(checked.stdout)).toMatchObject({verified: true, decision});
     }
     expect(verify({...passed, payload: {...passed.payload, decision: "keep-baseline"}}).status).toBe(1);
+    const destination=process.env.AMC_SYNTHETIC_PACKET_DIR;
+    if (destination) {
+      mkdirSync(destination,{mode:0o700});
+      for (const [name,bytes] of [["pass.json",canonicalize(passed)],["refused.json",canonicalize(refused)],["fixture-public.pem",trustedKey]]) {
+        writeFileSync(join(destination,name!),bytes!,{mode:0o600,flag:"wx"});
+      }
+    }
   } finally { rmSync(isolated, {recursive: true, force: true}); }
 }, 150_000);

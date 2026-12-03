@@ -1,3 +1,4 @@
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import {
   signArtifactBytesAsync,
   verifyArtifactBytesSignature,
@@ -13,7 +14,7 @@ import {
   fileReviewRecord,
   type ReviewRecordDraft,
 } from "../approvals/reviewRecords.js";
-import { sessionPrincipal, type BoundApproval } from "../governor/boundRecords.js";
+import {  type BoundApproval } from "../governor/boundRecords.js";
 import { activeUserRecord } from "../auth/authApi.js";
 const id = z.string().min(1).max(160);
 const count = z.number().int().nonnegative().max(100000000);
@@ -54,7 +55,7 @@ function authorization(data: z.infer<typeof schema>) {
   return { kind: "attestation-draft" as const, id: "group-audit-" + sha, currentSha256: sha };
 }
 function actor(workspace: string, token: string) {
-  const who = sessionPrincipal(workspace, token);
+  const who = localObservabilityPrincipal(workspace, token);
   if (who.roles.includes("AGENT") || !who.roles.some((r) => r === "OWNER" || r === "AUDITOR"))
     throw new Error("A tracked owner or auditor is required.");
   return who;

@@ -1,3 +1,6 @@
+import { readTraceInvestigation } from "../watch/traceInvestigation.js";
+import { metricDashboard, metricIndex } from "./projectMetricPage.js";
+import { metricScope, listProjectMetricRevisions, loadProjectMetric, sampleProjectMetric } from "../observability/projectTraceMetrics.js";
 import { traceCaseDraftCommand } from "./traceCaseHandoff.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -9,6 +12,8 @@ import { authenticate } from "./toolhubIntentAuthority.js";
 import { projectionFilters, listProjectedSpans, resolveProjectedSpan, type ProjectionQuery, type ProjectionPage } from "../watch/traceProjection.js";
 
 const PAGE = "/trace-investigation";
+const METRICS = "/trace-metrics";
+const MEASUREMENT = "/api/v1/trace-projections/metric";
 const LIST = "/api/v1/trace-projections/spans";
 const DETAIL = "/api/v1/trace-projections/span";
 const EXPORT = "/api/v1/trace-projections/export";
@@ -16,10 +21,11 @@ const GRANTS = "/api/v1/trace-projections/grants";
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const shell = (content: string) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title></head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
 const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
-function query(url: URL) {
+const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
+function query(url: URL, accepted = allowed) {
   const value: Record<string, string> = {};
   for (const [key, entry] of url.searchParams) {
-    if (!allowed.has(key) || Object.hasOwn(value, key)) throw new Error("Invalid query.");
+    if (!accepted.has(key) || Object.hasOwn(value, key)) throw new Error("Invalid query.");
     value[key] = entry;
   }
   return value;
@@ -36,21 +42,33 @@ function form(q: Record<string,string>) {
     + '</select></label> <label>Trace ID <input name="trace" maxlength="32" value="' + esc(q.trace ?? "") + '"></label> '
     + '<label>Semantic kind <select name="kind">' + ["", "AGENT","CHAIN","LLM","TOOL","RETRIEVER","RERANKER","EMBEDDING","GUARDRAIL","EVALUATOR","PROMPT","DECISION","UNKNOWN"]
       .map(v => '<option value="' + v + '"' + (q.kind === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("") + '</select></label> '
+    + '</p><p><label>Lease ID <input name="lease" value="' + esc(q.lease ?? "") + '"></label> '
+    + '<label>From (Unix ms) <input type="number" min="0" name="from" value="' + esc(q.from ?? "") + '"></label> '
+    + '<label>Until (Unix ms) <input type="number" min="0" name="until" value="' + esc(q.until ?? "") + '"></label> '
+    + '<label>Page size <input type="number" min="1" max="100" name="limit" value="' + esc(q.limit ?? 25) + '"></label> '
     + '<button type="submit">Find spans</button></p></form>';
 }
 
-function renderPage(q: Record<string,string>, page: ProjectionPage) {
+function selectionContext(q: Record<string, string>): Record<string, string> {
+  const context = {...q};
+  delete context.event;
+  delete context.sourceLease;
+  delete context.originEvent;
+  return context;
+}
+function renderPage(q: Record<string, string>, filters: Record<string, string>, page: ProjectionPage, name?: string) {
   const rows = page.spans.map(s => {
-    const detail = pageLink({agent: s.agentId, project: s.projectId}, {lease: s.leaseId, event: s.eventId});
-    const parent = s.displayParentEventId ? '<a href="' + pageLink({agent: s.agentId, project: s.projectId}, {lease: s.leaseId, event: s.displayParentEventId})
+    const detail = pageLink(q,{sourceLease:s.leaseId,event:s.eventId});
+    const parent = s.displayParentEventId ? '<a href="' + pageLink(q,{sourceLease:s.leaseId,event:s.displayParentEventId,originEvent:s.eventId})
       + '">' + esc(s.displayParentSpanId) + '</a>' : esc(s.parentState);
-    return '<tr><th scope="row"><a href="' + detail + '">' + esc(s.spanId) + '</a></th><td>' + esc(s.traceId)
+    return '<tr><th scope="row"><a id="span-' + esc(s.eventId) + '" href="' + detail + '">' + esc(s.spanId) + '</a></th><td>' + esc(s.traceId)
       + '</td><td>' + esc(s.kind) + '</td><td>' + esc(s.status) + '</td><td>' + (s.observedMs === null ? "Unavailable" : esc(new Date(s.observedMs).toISOString()))
       + '</td><td>' + parent + '</td></tr>';
   }).join("");
   const link = (cursor: string | null, text: string) => cursor ? '<a href="' + pageLink(q, {cursor}) + '">' + text + '</a>' : "";
-  const download = 'api/v1/trace-projections/export' + pageLink(q, {});
-  return shell(form(q) + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th><th scope="col">Trace</th><th scope="col">Kind</th><th scope="col">Execution status</th><th scope="col">Reported start (UTC)</th><th scope="col">Parent</th></tr></thead><tbody>'
+  const download = 'api/v1/trace-projections/export' + pageLink(filters, {});
+  const saved = name === undefined ? "" : '<p>Saved investigation <strong>' + esc(name) + '</strong> · <a href="' + pageLink(q,{cursor:null}) + '">Open saved view from start</a></p>';
+  return shell(saved + form(filters) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th><th scope="col">Trace</th><th scope="col">Kind</th><th scope="col">Execution status</th><th scope="col">Reported start (UTC)</th><th scope="col">Parent</th></tr></thead><tbody>'
     + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<nav aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</nav>');
 }
 function trackedHuman(req: IncomingMessage, workspace: string, adminToken: string) {
@@ -63,15 +81,21 @@ function trackedHuman(req: IncomingMessage, workspace: string, adminToken: strin
 /** Resolve the tracked session and exact scope again immediately before returning protected data. */
 export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, adminToken: string,
   admission: { origins(): readonly string[]; readOnly(): boolean }): Promise<boolean> {
-  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS].includes(url.pathname)) return false;
-  const html = url.pathname === PAGE;
+  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT].includes(url.pathname)) return false;
+  const metricRoute = url.pathname === METRICS || url.pathname === MEASUREMENT;
+  const html = url.pathname === PAGE || url.pathname === METRICS;
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json");
   const send = (n: number, data: unknown): true => { res.statusCode = n; res.end(html ? String(data) : JSON.stringify(data)); return true; };
-  const problem = (n: number, message: string) => send(n, html ? shell('<p role="alert">' + esc(message) + '</p><a href="' + PAGE.split("/").at(-1) + '">Start a new investigation</a>') : {error: message});
+  let restartPage = "";
+  const problem = (n: number, message: string) => {
+    const recovery = n === 400 && restartPage ? '<a href="' + restartPage + '">Restart this investigation</a>'
+      : '<a href="trace-investigation">Start a new investigation</a>';
+    return send(n, html ? shell('<p role="alert">' + esc(message) + '</p>' + recovery) : {error: message});
+  };
   try {
     const principal = () => {
       const actor = trackedHuman(req, workspace, adminToken);
@@ -97,7 +121,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       return send(200, result);
     }
     if (req.method !== "GET") { res.setHeader("Allow", "GET"); return problem(405, "This route accepts GET."); }
-    const q = query(url);
+    const q = query(url,metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
     const readAllowed = () => {
       const current = principal();
       if (current.userId !== actor.userId) throw new TraceAccessDenied();
@@ -106,7 +130,8 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
           !hasProjectTraceGrant(workspace, {subjectUserId: current.userId, projectId: q.project, agentId: q.agent})) throw new TraceAccessDenied();
     };
     readAllowed();
-    if (html && !q.event && (!q.agent || !q.project)) return send(200, shell(form(q)));
+    if (url.pathname === PAGE && (q.view !== undefined || q.sourceLease !== undefined || q.originEvent !== undefined) && (!q.project || !q.agent)) return problem(400,"A saved investigation or span requires an agent and project.");
+    if (url.pathname === PAGE && !q.event && (!q.agent || !q.project)) return send(200, shell(form(q)));
     const common = { agentId: q.agent, projectId: q.project };
     let data: unknown;
     // The public pilot caps the entire SQLite chain that the verifier may authenticate in one synchronous read.
@@ -114,9 +139,39 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
     try {
       if (ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET 5000").get()) return problem(503, "Workspace exceeds the bounded Studio pilot. Use the local trace command.");
     } finally { ledger.close(); }
-    if (url.pathname === DETAIL || (html && q.event)) {
-      if (!q.agent || !q.project || !q.lease || !q.event || Object.keys(q).some(k => !["agent","project","lease","event"].includes(k))) return problem(400, "Provide agent, project, lease and event.");
-      const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: q.lease, eventId: q.event});
+    let saved: ReturnType<typeof readTraceInvestigation> | undefined;
+    if (q.view !== undefined) {
+      if (!/^[0-9a-f]{64}$/.test(q.view) || Object.keys(q).some(k => !["agent","project","view","cursor","event","sourceLease","originEvent"].includes(k)))
+        return problem(400,"Use a saved investigation ID with its project and agent. Filter changes start a new investigation.");
+      try { saved = readTraceInvestigation(workspace,metricScope.parse(common),q.view); } catch(error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return problem(404,"Saved investigation unavailable.");
+        throw error;
+      }
+    }
+    if (metricRoute) {
+      const scope=metricScope.parse(common);
+      const end=q.end === undefined && html ? Date.now() : Number(q.end);
+      if (!Number.isSafeInteger(end) || end < 0 || (q.end !== undefined && !/^\d+$/.test(q.end))) return problem(400,"Provide a valid end time in Unix milliseconds.");
+      if (q.revision === undefined && html) {
+        if (q.after !== undefined && !/^[a-f0-9]{64}$/.test(q.after)) return problem(400,"Invalid revision cursor.");
+        data=shell(metricIndex(scope,listProjectMetricRevisions(workspace,scope,"metrics",{after:q.after,limit:51}),end));
+      } else {
+        if (q.after !== undefined || !q.revision || !/^[a-f0-9]{64}$/.test(q.revision)) return problem(400,"Provide the metric revision.");
+        let definition;
+        try { definition=loadProjectMetric(workspace,scope,q.revision); } catch(error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return problem(404,"The metric revision is unavailable.");
+          throw error;
+        }
+        if (end < definition.windowMs) return problem(400,"The end must include the complete window.");
+        const sample=sampleProjectMetric(workspace,definition,end);
+        data=html ? shell(metricDashboard(scope,q.revision,definition,sample)) : sample;
+      }
+    } else if (url.pathname === DETAIL || (html && q.event)) {
+      const sourceLease = q.sourceLease ?? q.lease;
+      if (!q.agent || !q.project || !sourceLease || !q.event || (!html && Object.keys(q).some(k => !["agent","project","lease","event"].includes(k))))
+        return problem(400, "Provide agent, project, lease and event.");
+      if (q.originEvent !== undefined && (!q.sourceLease || !/^otlp_proj_[0-9a-f]{64}_[0-9a-f]{64}_[0-9a-f]{64}$/.test(q.originEvent))) return problem(400, "Invalid selection.");
+      const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: sourceLease, eventId: q.event});
       if (!span) return problem(404, "Trace evidence unavailable.");
       const offerDraft = html && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
       const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'
@@ -126,15 +181,30 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
         + '<label for="draft-command">Draft command for this span</label><textarea id="draft-command" rows="10" cols="80" readonly spellcheck="false">'
         + esc(traceCaseDraftCommand(span)) + '</textarea><p>Run the command locally to create a draft for independent review.</p>'
         + '<a href="#source-evidence">Return to selected evidence</a></details>' : "";
-      data = html ? shell('<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
+      const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
+      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
         + Object.entries(span).map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>') : span;
     } else {
-      if (q.event) return problem(400, "Use the span detail route for an event.");
-      const p: ProjectionQuery = projectionFilters.parse({...common, traceId: q.trace || undefined, leaseId: q.lease, status: q.status || undefined,
-        kind: q.kind || undefined, fromMs:q.from === undefined ? undefined : Number(q.from), untilMs:q.until === undefined ? undefined : Number(q.until),
-        limit:q.limit === undefined ? 25 : Number(q.limit), cursor:q.cursor});
+      if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");
+      // A native GET form submits empty strings for unfilled optional inputs.
+      const optional = (value: string | undefined) => html && value === "" ? undefined : value;
+      const from = optional(q.from), until = optional(q.until);
+      const p: ProjectionQuery = saved ? { ...saved.filters, cursor: q.cursor } : projectionFilters.parse({
+        ...common, traceId: q.trace || undefined, leaseId: optional(q.lease), status: q.status || undefined,
+        kind: q.kind || undefined, fromMs: from === undefined ? undefined : Number(from),
+        untilMs: until === undefined ? undefined : Number(until), limit: q.limit === undefined ? 25 : Number(q.limit), cursor: q.cursor,
+      });
+      if (html && q.cursor) restartPage = pageLink(q, {cursor: null});
       const page = listProjectedSpans(workspace, p);
-      data = html ? renderPage(q, page) : page;
+      if (html) {
+        const fields = {
+          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId,
+          from: p.fromMs, until: p.untilMs, kind: p.kind, status: p.status, limit: p.limit, cursor: p.cursor,
+        };
+        const effective = Object.fromEntries(Object.entries(fields).filter(([,value]) => value !== undefined)
+          .map(([key,value]) => [key, String(value)]));
+        data = renderPage(saved ? q : effective, effective, page, saved?.name);
+      } else data = page;
     }
     readAllowed();
     if (url.pathname === EXPORT) res.setHeader("Content-Disposition", 'attachment; filename="trace-page.json"');

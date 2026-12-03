@@ -51,6 +51,8 @@ export interface NormalizedSpan {
 }
 
 export interface NormalizedTrace {
+  /** Source project when supplied by the adapter or importing operator. */
+  projectId?: string;
   traceId: string;
   sessionId?: string;
   agentId?: string;

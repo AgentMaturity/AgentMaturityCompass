@@ -4,6 +4,7 @@ import { readFileBounded } from "../utils/boundedRead.js";
 import {
   createTraceCase,
   changeTraceCase,
+  enrollTraceCaseHistory,
   publishTraceCase,
   showTraceCase,
   traceCaseInbox,
@@ -117,6 +118,13 @@ export function registerTraceCaseCommands(trace: Command): void {
         })
       );
     });
+  tracked(cases.command("enroll-history <id>"))
+    .description("Enroll an existing signed case using its independently retained latest review")
+    .requiredOption("--sequence <number>", "Exact zero-based revision", Number)
+    .requiredOption("--review-digest <sha256>", "Independently trusted latest review digest")
+    .action(async (id, opts) =>
+      output(await enrollTraceCaseHistory(process.cwd(), opts.sessionTokenFile, id, opts.sequence, opts.reviewDigest))
+    );
   tracked(cases.command("inbox"))
     .option("--after <id>")
     .option("--limit <number>", "Assignments checked per page", Number)

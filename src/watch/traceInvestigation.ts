@@ -13,7 +13,7 @@ type View = z.infer<typeof viewSchema>;
 function folder(workspace: string, scope: ProjectionScope): string {
   return ".amc/trace-investigations/" + sha256Hex(canonicalize([workspaceIdFromDirectory(workspace), scope.projectId, scope.agentId]));
 }
-function load(workspace: string, scope: ProjectionScope, id: string): View {
+export function readTraceInvestigation(workspace: string, scope: ProjectionScope, id: string): View {
   if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid investigation ID.");
   const bytes = readContained(workspace, folder(workspace, scope) + "/" + id + ".json", 16_384);
   const view = viewSchema.parse(parseCanonicalJson(bytes));
@@ -32,14 +32,18 @@ export function saveTraceInvestigation(workspace: string, name: string, query: P
   writeContained(workspace, dir + "/" + id + ".json", encoded, 0o600);
   return id;
 }
+/** Relative to the Studio workspace root so the same path works under a routed workspace. */
+export function traceInvestigationPath(scope: ProjectionScope, id: string): string {
+  return "trace-investigation?" + new URLSearchParams({agent: scope.agentId, project: scope.projectId, view: id}).toString();
+}
 export function listTraceInvestigations(workspace: string, scope: ProjectionScope): Array<{id: string; name: string}> {
   return listContainedDir(workspace, folder(workspace, scope)).filter(file => /^[a-f0-9]{64}\.json$/.test(file)).sort().map(file => {
     const id = file.slice(0, -5);
-    return { id, name: load(workspace, scope, id).name };
+    return { id, name: readTraceInvestigation(workspace, scope, id).name };
   });
 }
 export function openTraceInvestigation(workspace: string, scope: ProjectionScope, id: string, cursor?: string) {
-  const view = load(workspace, scope, id);
+  const view = readTraceInvestigation(workspace, scope, id);
   return { view, page: listProjectedSpans(workspace, { ...view.filters, cursor }) };
 }
 

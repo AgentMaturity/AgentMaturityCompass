@@ -55,6 +55,47 @@ describe("Studio experiment comparisons", () => {
     expect(html).toMatch(/<td>12<\/td><td>0<\/td>\s*<td>0<\/td><td>Unavailable/);
   });
 
+  it("counts every recorded duration by arm, links the correct rows and keeps unknown latency separate from zero", () => {
+    const attempt = (caseId: string, side: string, trialId: string, durationMs: number | null) =>
+      ({caseId, side, trialId, durationMs, outcome: durationMs === 102 ? "unavailable" : "completed"});
+    const html = experimentComparisonHtml({ ...report, methodVersion: "casebook-paired/2",
+      execution: {caseIds: ["ok", "timed-out"], executions: [
+        attempt("ok", "candidate", "c1", 1), attempt("ok", "baseline", "b", 0),
+        attempt("ok", "candidate", "c2", 98), attempt("ok", "candidate", "c3", 102),
+        {...attempt("timed-out", "baseline", "b", null), resources: {sessions: [{sessionId: "sid<1>"}]}},
+        attempt("timed-out", "baseline", "b", -1),
+      ]} });
+    expect(html).toMatch(/baseline<\/th><td>1 of 3<\/td><td>2<\/td>\s*<td>0<\/td><td>0<\/td>/);
+    expect(html).toMatch(/candidate<\/th><td>3 of 3<\/td><td>0<\/td>\s*<td>98<\/td><td>102<\/td>/);
+    expect(html).toContain("candidate · 3 distinct trial IDs");
+    expect(html).toContain("2 selected cases");
+    expect(html).toContain("Calculated by paired bootstrap over matched cases.");
+    expect(html).toContain("project trace links or planned repetition count");
+    expect(html).toContain("sid&lt;1&gt;");
+    expect(html).toContain("candidate · No execution recorded");
+    for (const index of [0, 1, 2, 3, 4, 5]) {
+      expect(html).toContain(`href="#experiment-attempt-${index}"`);
+      expect(html).toContain(`id="experiment-attempt-${index}"`);
+    }
+    expect(html).toContain("<td>75</td><td>");
+  });
+
+  it("explains insufficient uncertainty, an unrecorded arm, and excluded outcome reasons", () => {
+    const html = experimentComparisonHtml({ ...report, confidenceStatus: "insufficient",
+      cases: [{ ...report.cases[2], reasons: ["No <matching> evidence."] }],
+      execution: {executions: [{ side: "candidate", caseId: "no-baseline", durationMs: null }]} });
+    expect(html).toContain("Unavailable (insufficient paired cases)");
+    expect(html).toContain("No &lt;matching&gt; evidence.");
+    expect(html).toContain("Trial count unavailable");
+    const empty = { ...report, counts: { ...report.counts, baselineSuccesses: 1, candidateSuccesses: 0 } };
+    expect(experimentComparisonHtml(empty)).toContain("Baseline: 100 · Candidate: Unavailable");
+    expect(experimentComparisonHtml(empty)).toContain("Successful paired cases · Baseline 1 · Candidate 0");
+    expect(experimentComparisonHtml(empty)).toContain("Execution history unavailable");
+    expect(experimentSummaryCells({latestRun: empty})).toMatch(/<td>Unavailable<\/td>$/);
+    expect(html).toMatch(/baseline<\/th><td>0 of 0<\/td><td>0<\/td>\s*<td>Unavailable<\/td><td>Unavailable<\/td>/);
+    expect(html).toMatch(/candidate<\/th><td>0 of 1<\/td><td>1<\/td>\s*<td>Unavailable<\/td><td>Unavailable<\/td>/);
+  });
+
   it("labels legacy data and suppresses uplift with no paired cases", () => {
     const legacy = { cases: [{ caseId: "early", baselineSuccess: true, candidateSuccess: false }], confidenceInterval95: null };
     expect(experimentSummaryCells({ latestRun: legacy })).toContain("Legacy report");

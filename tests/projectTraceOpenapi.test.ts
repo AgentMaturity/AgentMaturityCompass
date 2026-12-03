@@ -1,0 +1,220 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Ajv } from "ajv";
+import YAML from "yaml";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
+import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
+import { saveProjectMetric } from "../src/observability/projectTraceMetrics.js";
+import { createProjectTraceReader } from "../src/sdk/projectTraceReader.js";
+import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
+import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { projectionLeaseRoute } from "../src/watch/traceProjection.js";
+import { initWorkspace } from "../src/workspace.js";
+
+const base = "/api/v1/trace-projections/";
+const apis = [
+  { name: "Studio", value: generateFullOpenApiSpec(), path: base, cookie: "sessionCookie" },
+  {
+    name: "public",
+    value: YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8")),
+    path: base.slice(4),
+    cookie: "amcSessionCookie",
+  },
+];
+function verifySchema(name: string, data: unknown, expected = true) {
+  for (const contract of apis) {
+    const schemas = Object.fromEntries(
+      Object.entries(contract.value.components.schemas).filter(([n]) => n.startsWith("ProjectTrace"))
+    );
+    const validate = new Ajv({ strict: false }).compile({
+      components: { schemas },
+      $ref: "#/components/schemas/ProjectTrace" + name,
+    });
+    expect(validate(data), contract.name + ": " + JSON.stringify(validate.errors)).toBe(expected);
+  }
+}
+
+describe("project trace HTTP and SDK contract parity", () => {
+  let root: string, workspace: string, cookie: string, userId: string, proof: string;
+  let api: Awaited<ReturnType<typeof startStudioApiServer>>;
+  const scope = { projectId: "test", agentId: "agent-a" };
+  const query = "?project=test&agent=agent-a";
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "amc-project-contract-"));
+    workspace = join(root, "workspace");
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-qualification-passphrase");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    initUsersConfig({ workspace, username: "bootstrap", password: "synthetic-bootstrap-password" });
+    const user = addUser({ workspace, username: "owner", password: "synthetic-owner-password", roles: ["OWNER"] });
+    cookie = "amc_session=" + createSession({ workspace, user }).token;
+    userId = addUser({
+      workspace,
+      username: "viewer",
+      password: "synthetic-viewer-password",
+      roles: ["VIEWER"],
+    }).userId;
+    ensureLeaseRevocationStore(workspace);
+    api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "synthetic-admin" });
+    const options = await fetch(api.url + "/api/v1/native-tasks/options", { headers: { cookie } });
+    expect(options.status).toBe(200);
+    proof = (await options.json()).data.nativeCsrfToken;
+    const token = issueLeaseForCli({
+      workspace,
+      agentId: scope.agentId,
+      scopes: "hook:observe",
+      ttl: "10m",
+      routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(scope.projectId),
+      models: "*",
+      rpm: 60,
+      tpm: 1,
+    }).token;
+    const spans = [
+      { traceId: "a".repeat(32), spanId: "a".repeat(16) },
+      { traceId: "a".repeat(32), spanId: "b".repeat(16), parentSpanId: "a".repeat(16), status: { code: 2 } },
+    ];
+    const delivered = await fetch(api.url + "/v1/traces", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-amc-lease": token },
+      body: JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] }),
+    });
+    expect(delivered.status).toBe(200);
+  }, 60_000);
+  afterAll(async () => {
+    if (api) await api.close();
+    if (root) rmSync(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  it("publishes only human cookie security, actual query fields, write proof and error statuses", () => {
+    for (const contract of apis) {
+      expect(contract.value.components.securitySchemes[contract.cookie]).toMatchObject({
+        in: "cookie",
+        name: "amc_session",
+      });
+      for (const route of ["span", "spans", "export", "metric", "grants"]) {
+        const op = contract.value.paths[contract.path + route][route === "grants" ? "post" : "get"];
+        expect(op.security).toEqual([{ [contract.cookie]: [] }]);
+        expect(op.responses["403"].content["application/json"].schema.$ref).toContain("ProjectTraceError");
+        expect(op.responses["503"].content["application/json"].schema.$ref).toContain("ProjectTraceError");
+        if (route === "grants") {
+          expect(
+            op.parameters
+              .filter((p: any) => p.required)
+              .map((p: any) => p.name)
+              .sort()
+          ).toEqual(["Origin", "x-amc-native-csrf", "x-amc-native-intent"]);
+          for (const code of ["400", "405", "413", "415"]) expect(op.responses[code]).toBeDefined();
+        } else {
+          expect(
+            op.parameters
+              .filter((p: any) => p.required)
+              .map((p: any) => p.name)
+              .sort()
+          ).toEqual(
+            route === "span"
+              ? ["agent", "event", "lease", "project"]
+              : route === "metric"
+              ? ["agent", "end", "project", "revision"]
+              : ["agent", "project"]
+          );
+          if (route === "spans" || route === "export")
+            expect(op.parameters.find((p: any) => p.name === "limit").schema).toEqual({
+              type: "integer",
+              minimum: 1,
+              maximum: 100,
+              default: 25,
+            });
+        }
+      }
+    }
+  });
+
+  it("validates both contracts against real SDK pages, cursor directions, null measurements, parent and detail", async () => {
+    const sdk = createProjectTraceReader({ baseUrl: api.url, sessionCookie: cookie });
+    const first = await sdk.list({ ...scope, limit: 1 });
+    verifySchema("Page", first);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const second = await sdk.list({ ...scope, limit: 1, cursor: first.nextCursor! });
+    verifySchema("Page", second);
+    expect(second.previousCursor).toEqual(expect.any(String));
+    const all = await sdk.exportPage(scope);
+    verifySchema("Page", all);
+    expect(all.spans.map((s) => s.parentState).sort()).toEqual(["present", "root"]);
+    const exported = await fetch(api.url + base + "export" + query, { headers: { cookie } });
+    expect(exported.headers.get("content-disposition")).toBe('attachment; filename="trace-page.json"');
+    const detail = await sdk.open(all.spans[0]!);
+    verifySchema("Span", detail);
+    expect(detail).toMatchObject({ inputTokens: null, outputTokens: null, observedMs: null });
+    verifySchema("Span", { ...detail, inputTokens: -1 }, false);
+    verifySchema("Span", { ...detail, rawPayload: "omitted" }, false);
+    verifySchema("Span", { ...detail, traceId: "0".repeat(32) }, false);
+  });
+
+  it("validates real empty and measured metric windows from an immutable revision in both contracts", async () => {
+    const revision = saveProjectMetric(workspace, {
+      schema: "amc.project-trace-metric/v1",
+      ...scope,
+      name: "count",
+      operation: "count",
+      groupBy: "kind",
+      traffic: "all",
+      windowMs: 60_000,
+      minimum: 1,
+    });
+    const read = (end: number, key = revision) =>
+      fetch(api.url + base + "metric" + query + "&revision=" + key + "&end=" + end, { headers: { cookie } });
+    const measured = await read(Date.now() + 1),
+      empty = await read(60_000);
+    expect([measured.status, empty.status]).toEqual([200, 200]);
+    const sample = await measured.json(),
+      missing = await empty.json();
+    verifySchema("MetricSample", sample);
+    verifySchema("MetricSample", missing);
+    expect(sample.overall).toMatchObject({ status: "measured", value: 2, spanCount: 2 });
+    expect(sample.issues[0]).toMatchObject({ status: "error", count: 1, examples: [{ spanId: "b".repeat(16) }] });
+    expect(missing.overall).toMatchObject({ status: "empty", value: null, spanCount: 0 });
+    expect((await read(Date.now(), "f".repeat(64))).status).toBe(404);
+  });
+
+  it("matches authenticated refusal, invalid filter, missing source, strict signed grant and body bounds", async () => {
+    const issue = { action: "issue", ...scope, subjectUserId: userId, expiresMs: Date.now() + 60_000 };
+    const revoke = { action: "revoke", ...scope, subjectUserId: userId };
+    verifySchema("GrantChange", issue);
+    verifySchema("GrantChange", revoke);
+    verifySchema("GrantChange", { ...revoke, expiresMs: issue.expiresMs }, false);
+    const headers = {
+      cookie,
+      origin: api.url,
+      "content-type": "application/json",
+      "x-amc-native-intent": "task-workspace-v1",
+      "x-amc-native-csrf": proof,
+    };
+    const post = (body: string, extra: Record<string, string> = {}) =>
+      fetch(api.url + base + "grants", { method: "POST", headers: { ...headers, ...extra }, body });
+    for (const [response, code] of [
+      [await fetch(api.url + base + "spans" + query, { headers: { "x-amc-admin-token": "synthetic-admin" } }), 403],
+      [await fetch(api.url + base + "spans" + query + "&limit=101", { headers: { cookie } }), 400],
+      [await fetch(api.url + base + "span" + query + "&lease=x&event=y", { headers: { cookie } }), 404],
+      [await post(JSON.stringify(issue), { "x-amc-native-csrf": "invalid" }), 403],
+      [await post("x".repeat(4097)), 413],
+      [await post("{}", { "content-type": "text/plain" }), 415],
+    ] as const) {
+      expect(response.status).toBe(code);
+      verifySchema("Error", await response.json());
+    }
+    for (const [change, changed] of [
+      [issue, true],
+      [issue, false],
+      [revoke, true],
+    ] as const) {
+      const response = await post(JSON.stringify(change));
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      verifySchema("GrantResult", result);
+      expect(result).toMatchObject({ action: change.action, changed });
+    }
+  });
+});

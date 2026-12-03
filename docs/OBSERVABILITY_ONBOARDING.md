@@ -54,7 +54,7 @@ Verify each returned identity with the command above and add `--synthetic`. A se
 | Direct JSON synthetic probe into Studio | Scoped signed receipt. A repeated probe returned the same receipt. |
 | Python 3.12, SDK 1.38.0, gRPC → Collector core 0.143.0 → AMC JSON | Two sends of one span. One durable receipt matched the source trace and span IDs. |
 | Python 3.12, SDK 1.38.0, HTTP/protobuf → the same collector → AMC JSON | Two sends of one span. One durable receipt matched the source trace and span IDs. |
-| TypeScript, Java, Go | Source detection fixtures cover these stacks. Their SDK-to-collector transports need individual live qualification. |
+| TypeScript, Java, Go | All three sent real SDK spans over both gRPC and HTTP/protobuf. Six retained rows matched their source IDs and scope. [Per-runtime versions, commands and receipts](OTEL_SDK_QUALIFICATION.md) |
 | Logs and metric data points | Generic intake has separate routes. This scoped onboarding workflow qualifies traces. |
 
 The macOS ARM64 collector archive used in qualification had SHA-256 `bc79a445a7fd286d670ef425e593b7debde412fcceddd0c83d1e80c529cc6103`. Other operating systems require the digest for their binary. [Pinned collector release](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.143.0) · [Collector exporter configuration](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.143.0/exporter/otlphttpexporter/README.md)

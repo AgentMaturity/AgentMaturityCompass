@@ -1,10 +1,11 @@
+import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { hashId } from "../bench/benchRedaction.js";
 import { activeUserRecord } from "../auth/authApi.js";
-import { sessionPrincipal, type BoundApproval } from "../governor/boundRecords.js";
+import {  type BoundApproval } from "../governor/boundRecords.js";
 import {
   fileReviewRecord,
   requestReviewRecord,
@@ -79,7 +80,7 @@ export type PromptStagePin = {
   systemMessage: string;
 };
 function operator(workspace: string, token: string) {
-  const actor = sessionPrincipal(workspace, token);
+  const actor = localObservabilityPrincipal(workspace, token);
   if (actor.roles.includes("AGENT") || (!actor.roles.includes("OWNER") && !actor.roles.includes("OPERATOR")))
     throw Error("A tracked workspace operator is required.");
   return actor.userId;
@@ -177,7 +178,7 @@ function prepare(workspace: string, session: string, input: StageInput, reviewRe
   let requester: string;
   if (reviewRequester === undefined) requester = operator(workspace, session);
   else {
-    const actor = sessionPrincipal(workspace, session),
+    const actor = localObservabilityPrincipal(workspace, session),
       member = activeUserRecord(workspace, reviewRequester);
     if (
       actor.roles.includes("AGENT") ||
@@ -257,7 +258,7 @@ export function requestPromptStageReview(
 }
 
 export async function filePromptStageReview(workspace: string, session: string, raw: unknown) {
-  const actor = sessionPrincipal(workspace, session);
+  const actor = localObservabilityPrincipal(workspace, session);
   const record = raw as { draft?: ReviewRecordDraft; approval?: BoundApproval };
   const draft = record?.draft;
   if (
