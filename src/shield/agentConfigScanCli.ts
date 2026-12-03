@@ -12,9 +12,9 @@ export function runAgentConfigScanCli(params: {
 }): void {
   const root = resolve(params.dir ?? process.cwd());
   const result = scanAgentConfig({ root, now: params.now });
-  // HL-01: rule coverage sits beside the scan, after its receipt hash: not a finding, not scored, not in the hash.
-  const ruleCoverage = safeRuleCoverage(root);
-  const saved = { ...result, ruleCoverage };
+  // HL-01: the commands and hosts read from the instruction files sit beside the scan, after its receipt hash: not a finding, not scored, not in the hash.
+  const ruleTargets = safeRuleCoverage(root);
+  const saved = { ...result, ruleTargets };
   if (params.out) {
     writeFileAtomic(resolve(params.out), JSON.stringify(saved, null, 2), 0o644);
     console.log(chalk.green(`Agent-config scan saved to: ${params.out}`));
@@ -24,7 +24,7 @@ export function runAgentConfigScanCli(params: {
     if (result.aggregateRisk === "BLOCK") process.exitCode = 1;
     return;
   }
-  const rules = renderRuleCoverage(ruleCoverage).join("\n");
+  const rules = renderRuleCoverage(ruleTargets).join("\n");
   const levelColors: Record<string, string> = { L5: "#2ecc40", L4: "#3d9970", L3: "#7fdbff", L2: "#ff851b", L1: "#e4811b", L0: "#e05d44" };
   console.log(chalk.bold.cyan("\n🛡️  Agent Config Security Scan"));
   console.log(chalk.gray("Path:"), root);

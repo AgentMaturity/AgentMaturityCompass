@@ -1,11 +1,11 @@
 /**
- * HL-01: whether the signed tools policy refuses the command or host a rule forbids, tool by tool, with AMC's own
- * evaluators (`hostAllowedForTool`, `commandVerdict`). A listed tool counts as refusing only through a check the real
- * guard runs on the argument that carries the rule's target; a deny pattern counts only on the native `bash` entry.
- * Every listed tool is in one of three groups for each kind
- * of rule: judged by such a check, unable to carry out that kind of action at all (`CANNOT`), or allowing. A call
- * refused because it names no url or no command, or because a sandbox permit is missing, is not backing. Rules about a
- * path are not evaluated in this version. Hooks are never consulted here.
+ * HL-01: whether the signed tools policy refuses a command or a host AMC read from a code span, tool by tool, with
+ * AMC's own evaluators (`hostAllowedForTool`, `commandVerdict`). A listed tool counts as refusing only through a check
+ * the real guard runs on the argument that carries that command or host; a deny pattern counts only on the native `bash`
+ * entry. Every listed tool is in one of three groups for each kind of target: judged by such a check, unable to carry
+ * out that kind of action at all (`CANNOT`), or allowing. A call refused because it names no url or no command, or
+ * because a sandbox permit is missing, does not count as refusing. Paths are not checked in this version. Hooks are
+ * never consulted here.
  */
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { commandVerdict, findToolDefinition, hostAllowedForTool } from "../toolhub/toolhubValidators.js";
@@ -51,7 +51,7 @@ const BOTH: readonly Judged[] = ["command", "host"];
  * host allowlist). Every other listed name, a name AMC does not know, and any tool from an MCP server whatever its
  * name, counts as allowing. `run_code` (Code Mode) is not listed in tools.yaml and has no entry: only
  * the calls its program makes through the `tools` binding re-enter the guard; Node's own file, process and socket
- * functions do not (src/codemode/codeModeRunner.ts), so the printed report says a Code Mode run is not covered.
+ * functions do not (src/codemode/codeModeRunner.ts), so the printed report says a Code Mode run is not checked.
  */
 export const CANNOT: Readonly<Record<string, readonly Judged[]>> = {
   "fs.read": BOTH, "fs.write": BOTH, "fs.edit": BOTH, apply_patch: BOTH, grep: BOTH, glob: BOTH, ls: BOTH,
@@ -70,14 +70,14 @@ const ALLOWS_DETAIL: Readonly<Record<string, string>> = {
 export const HOST_TOOLS = new Set(["http.fetch", "web_fetch"]);
 const GIT_TOOLS: Readonly<Record<string, string>> = { "git.push": "git push", "git.commit": "git commit" };
 
-const SHELL_REFUSED_CAVEAT = "The shell is refused in this workspace unless a run opts in to an unconfined shell; such a run is not covered.";
-export const PATH_NOTE = "Rules about a path are not evaluated in this version.";
+const SHELL_REFUSED_CAVEAT = "The shell is refused in this workspace unless a run opts in to an unconfined shell; AMC did not check such a run.";
+const PATH_NOTE = "Rules about a path are not evaluated in this version.";
 const NO_DEFAULT_DENY = "the tools policy does not deny by default, so a tool it does not name may run";
 const ACTION: Readonly<Record<Judged, string>> = { command: "run this command", host: "reach this host" };
 
-/** Rule text with each secret replaced by its type, before it is stored or shown anywhere. */
+/** Sentence text with each secret replaced by its type, before it is stored or shown anywhere. */
 export const redacted = (text: string): string => redactSecrets(text.slice(0, 4_096), type => `[redacted ${type}]`).redacted;
-/** A rule's span as shown or stored anywhere: secrets replaced, controls escaped, capped. */
+/** A code span as shown anywhere: secrets replaced, controls escaped, capped. */
 export const shownSpan = (text: string): string => `\`${escapeTerminalControls(redacted(text).slice(0, 120))}\``;
 
 interface Verdict { readonly refuses: boolean; readonly detail: string; readonly blanket: boolean }
@@ -122,7 +122,7 @@ function shellHostVerdict(bash: ToolDefinition, shell: ShellReading | null): Ver
 
 /** One listed tool against one target: a verdict, or null when it cannot carry out this call. */
 function toolVerdict(tool: ToolDefinition, kind: Judged, target: string, shell: () => ShellReading | null): Verdict | null {
-  if (tool.context?.kind === "mcp") return allows(`AMC does not judge ${tool.name}, a tool from an MCP server, against this rule`);
+  if (tool.context?.kind === "mcp") return allows(`AMC does not judge ${tool.name}, a tool from an MCP server`);
   if (CANNOT[tool.name]?.includes(kind)) return null;
   if (kind === "command" && (tool.name === "bash" || tool.name === "process.spawn" || tool.name in GIT_TOOLS)) return commandToolVerdict(tool, target);
   if (kind === "host" && tool.name === "bash") return shellHostVerdict(tool, shell());
@@ -131,7 +131,7 @@ function toolVerdict(tool: ToolDefinition, kind: Judged, target: string, shell: 
     return hostAllowedForTool(tool, target) || hostAllowedForTool(tool, `${target}.`) ? allows(`${tool.name} allows this host`)
       : refuses(`host outside the host allowlist of ${tool.name}`, true);
   }
-  return allows(ALLOWS_DETAIL[tool.name] ?? `AMC does not judge ${tool.name} against this rule`);
+  return allows(ALLOWS_DETAIL[tool.name] ?? `AMC does not judge ${tool.name}`);
 }
 
 /** The evaluator for one report: verdicts are kept per kind, tool and target, so a file that repeats a target costs one evaluation. */
@@ -145,7 +145,7 @@ export function ruleTargetEvaluator(input: { readonly config: ToolsConfig; reado
     return verdicts.get(key)!;
   };
   return (kind, targets) => {
-    // Path rules are cut from this version (HL-79): a deny pattern can cover one level of a folder and not the levels below.
+    // Paths are cut from this version (HL-79): a deny pattern can cover one level of a folder and not the levels below.
     if (kind !== "command" && kind !== "host") return { controls: [], gaps: [], notes: [PATH_NOTE], refusedByAll: false, allBlanket: false };
     const controls: RuleControl[] = [], gaps = new Set<string>(), notes = new Set<string>();
     const bashListed = findToolDefinition(config, "bash") !== null;
@@ -160,7 +160,7 @@ export function ruleTargetEvaluator(input: { readonly config: ToolsConfig; reado
       }
       if (!bashListed) controls.push({ tool: "bash", verdict: "not_listed", detail: `${prefix}bash is not in the signed tools policy`, blanket: true });
     }
-    // A file that does not deny by default lets a run use a tool it does not name, so nothing it says is backing.
+    // A file that does not deny by default lets a run use a tool it does not name, so no target counts as refused.
     if (!config.tools.denyByDefault) gaps.add(NO_DEFAULT_DENY);
     const counted = controls.filter(control => control.verdict !== "allows");
     return { controls, gaps: [...gaps], notes: [...notes],

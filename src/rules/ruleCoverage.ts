@@ -1,10 +1,10 @@
 /**
- * HL-01: for each security rule in the instruction files at the workspace root (AGENTS.md, AMC.md, CLAUDE.md, GEMINI.md,
- * .cursorrules, their local overlays and their `@path` imports: the ones a native run loads before it touches a
- * subfolder), whether a control in the signed tools policy refuses what it forbids (`backed`), whether AMC cannot
- * observe what it depends on (`not_checkable`), or whether it is only text the model may ignore (`advisory`).
- * Instruction files in subfolders, which a native run loads when it touches a path there, are not read. Read only: no
- * trust, consent or evidence is written.
+ * HL-01: the commands and hosts AMC reads from code spans in the instruction files at the workspace root (AGENTS.md,
+ * AMC.md, CLAUDE.md, GEMINI.md, .cursorrules, their local overlays and their `@path` imports: the ones a native run
+ * loads before it touches a subfolder), each checked against the signed tools policy: refused by every listed tool that
+ * takes it, or not. AMC does not understand the sentences around the spans, and nothing here says what a sentence
+ * means; ruleSegments.ts says which spans are read. Instruction files in subfolders are not read. Read only: no trust,
+ * consent or evidence is written.
  */
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
 import { loadNativeCommandHooks, commandHookMatches } from "../extensions/nativeCommandHookConfig.js";
@@ -16,26 +16,41 @@ import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { redacted, ruleTargetEvaluator, shownSpan, type ControlReading, type RuleControl, type ShellReading } from "./ruleControls.js";
-import { readRuleStatements, type RuleFamily, type RuleShape, type RuleStatement } from "./ruleSegments.js";
+import { readRuleStatements, type RuleFamily, type RuleStatement } from "./ruleSegments.js";
 
-type RuleState = "backed" | "advisory" | "not_checkable";
-type RuleReason = "cannot_see" | "check_could_be_written" | "needs_judgment";
+type TargetKind = "command" | "host";
+type NotCheckedReason = "no_target" | "path" | "condition";
 
+/** One command or host read from a code span, judged against the signed tools policy by HL-01's evaluator. */
+interface TargetCheck {
+  readonly kind: TargetKind;
+  /** What was judged: the command line, or the host name (not the URL), with secrets replaced and capped. */
+  readonly target: string;
+  /** Every listed tool that takes it refuses it (the evaluator's `refusedByAll` for this one target). */
+  readonly refused: boolean;
+  readonly blanketOnly: boolean;
+  readonly controls: readonly RuleControl[];
+  readonly gaps: readonly string[];
+}
+
+/** A listed sentence. `check` is absent when the tools policy was not assessed. */
 interface CoverageRule {
   readonly id: string; readonly file: string; readonly line: number; readonly text: string; readonly family: RuleFamily;
-  readonly ruleWord?: string; readonly shape?: RuleShape; readonly conditional?: boolean;
-  readonly state?: RuleState; readonly reason?: RuleReason;
-  readonly controls: readonly RuleControl[]; readonly gaps: readonly string[]; readonly notes: readonly string[];
+  readonly check?: "checked" | "not_checked"; readonly notChecked?: NotCheckedReason;
+  readonly targets: readonly TargetCheck[];
+  /** The sentence has a word the reader takes for an environment or a state (production, approved by): it changes no check. */
+  readonly stateWord?: true;
+  readonly notes: readonly string[];
 }
 
 interface RuleCoverageSummary {
-  readonly securityRules: number; readonly backed: number; readonly backedByBlanketControl: number; readonly advisory: number;
-  readonly advisoryByReason: { readonly check_could_be_written: number; readonly needs_judgment: number };
-  readonly notCheckable: number; readonly share: { readonly backed: number; readonly of: number } | null; readonly otherRuleStatements: number;
+  readonly listed: number; readonly checked: number;
+  readonly targets: number; readonly refused: number; readonly refusedOnlyByBlanket: number; readonly notRefused: number;
+  readonly notChecked: Readonly<Record<NotCheckedReason, number>>; readonly other: number;
 }
 
 export interface RuleCoverage {
-  readonly schemaVersion: "amc.rule-coverage/v1";
+  readonly schemaVersion: "amc.rule-targets/v1";
   readonly status: "assessed" | "not_assessed";
   readonly notAssessedReason?: string;
   readonly folderTrusted: boolean;
@@ -56,13 +71,18 @@ export interface RuleCoverageOptions {
 
 const TEXT_CAP = 240;
 const HOOK_EVENTS = new Set(["PreToolUse", "PermissionRequest"]);
-const ONLY_NOTE = "Rules with the word \"only\" are not evaluated in this version.";
-const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to do what a rule forbids. "
+const ONLY_NOTE = "Sentences whose first rule word is \"only\" are not checked in this version.";
+const STATE_WORD_NOTE = "The sentence has a word for an environment or a state, such as production or approved by. AMC does not check that part.";
+const NOT_PART = "Approval mode, per-run flags and machine-level policy are not part of this report. A tool from an MCP server or an extension counts as able to run a command or reach a host. "
   + "A run in Code Mode (`amc agent-loop run --tool-mode code`, or a signed preset in `.amc/agents.yaml` with `toolMode: code` chosen with `--preset`) "
-  + "is not covered: its program can start programs and open connections without a tool call.";
-const LEGEND = "BACKED means the exact command or host written in the rule is refused by every listed tool that takes it; "
-  + "variants, subdomains and a program started by an allowed command are not checked. "
-  + "A rule is read only in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", with the verb directly after the rule word and the code span directly after the verb.";
+  + "is not checked: its program can start programs and open connections without a tool call.";
+const LEGEND = "AMC does not understand these sentences. It reads a command or a host only from a code span in a form such as \"Never run `command`.\" or \"Never connect to `https://host`.\", "
+  + "with nothing but the verb between the rule word and the span (emphasis marks may close the rule word, and \"to\" or \"from\" may stand before a host), and checks that exact command or host against the signed tools policy. "
+  + "REFUSED means every listed tool that takes it refuses it; variants, subdomains and a program started by an allowed command are not checked. A line says nothing about what its sentence means.";
+const NOT_CHECKED_TEXT: Readonly<Record<NotCheckedReason, string>> = { no_target: "no command or host was read from this sentence",
+  path: "a path was read; paths are not checked in this version",
+  condition: "the sentence has a condition word, which AMC does not read" };
+const RULE_WORDS = "must, must not, mustn't, never, only, do not, don't, ask before, always";
 
 export const NOT_TRUSTED_LINE = "This folder is not trusted on this machine, so a native run loads none of these files here.";
 export { LEGEND };
@@ -88,35 +108,41 @@ function hookNotes(workspace: string, env: NodeJS.ProcessEnv | undefined): (tool
     .map(tool => `A hook on ${tool} may also apply. It was not evaluated; test it with \`amc native-extension hooks test --cases\`.`);
 }
 
-function assess(rule: RuleStatement, evaluate: (kind: Exclude<RuleShape, "none">, targets: readonly string[]) => ControlReading,
-  hooks: (tools: readonly string[]) => string[]): Omit<CoverageRule, "id" | "file" | "line" | "text" | "family"> {
-  const kind = rule.shape !== "none" ? rule.shape : rule.conditional ? rule.targetKind : "none";
-  const reading = kind === "none" ? null : evaluate(kind, rule.targets);
-  const notes = [...(reading?.notes ?? [])];
-  const backed = rule.shape !== "none" && !rule.conditional && reading !== null && reading.refusedByAll;
-  if (!backed && rule.conditional && reading?.refusedByAll === true) {
-    notes.push(`This workspace refuses ${rule.targets.map(shownSpan).join(", ")} outright. The rule's condition is not checked.`);
-  }
-  if (rule.ruleWord === "only") notes.push(ONLY_NOTE);
-  notes.push(...hooks((reading?.controls ?? []).map(control => control.tool)));
-  // A path rule is advisory, a check could be written, whatever else it says: path rules are not evaluated in this version.
-  const pathRule = rule.shape === "path_write" || rule.shape === "path_read";
-  const cannotSee = rule.cannotSee && !pathRule;
-  const state: RuleState = backed ? "backed" : cannotSee ? "not_checkable" : "advisory";
-  const reason: RuleReason | undefined = backed ? undefined : cannotSee ? "cannot_see"
-    : rule.shape !== "none" || (rule.family === "secrets" && rule.writtenSecret) || rule.codeConstruct ? "check_could_be_written" : "needs_judgment";
-  return { ruleWord: rule.ruleWord, shape: rule.shape, conditional: rule.conditional, state, ...(reason === undefined ? {} : { reason }),
-    controls: reading?.controls ?? [], gaps: backed ? [] : reading?.gaps ?? [], notes };
+type Evaluate = (kind: TargetKind, targets: readonly string[]) => ControlReading;
+
+/** Each command or host read from the sentence, judged one at a time, and the evaluator's notes. */
+function judged(kind: TargetKind, targets: readonly string[], evaluate: Evaluate): { checks: TargetCheck[]; notes: string[] } {
+  const readings = targets.map(target => [target, evaluate(kind, [target])] as const);
+  return { notes: [...new Set(readings.flatMap(([, reading]) => reading.notes))],
+    checks: readings.map(([target, reading]) => ({ kind, target: redacted(target).slice(0, 120), refused: reading.refusedByAll,
+      blanketOnly: reading.refusedByAll && reading.allBlanket, controls: reading.controls, gaps: reading.refusedByAll ? [] : reading.gaps })) };
 }
 
-function summarise(rules: readonly CoverageRule[], other: number, blanket: number): RuleCoverageSummary {
-  const count = (test: (rule: CoverageRule) => boolean): number => rules.filter(test).length;
-  const backed = count(rule => rule.state === "backed"), advisory = count(rule => rule.state === "advisory");
-  return { securityRules: rules.length, backed, backedByBlanketControl: blanket, advisory,
-    advisoryByReason: { check_could_be_written: count(rule => rule.state === "advisory" && rule.reason === "check_could_be_written"),
-      needs_judgment: count(rule => rule.state === "advisory" && rule.reason === "needs_judgment") },
-    notCheckable: count(rule => rule.state === "not_checkable"), share: backed + advisory === 0 ? null : { backed, of: backed + advisory },
-    otherRuleStatements: other };
+function assess(rule: RuleStatement, evaluate: Evaluate, hooks: (tools: readonly string[]) => string[]): Omit<CoverageRule, "id" | "file" | "line" | "text" | "family"> {
+  const kind = rule.shape !== "none" ? rule.shape : rule.conditional ? rule.targetKind : "none";
+  const stateWord = rule.cannotSee ? { stateWord: true as const } : {};
+  const notes = rule.ruleWord === "only" ? [ONLY_NOTE] : [];
+  if (kind === "none" || kind === "path_write" || kind === "path_read") {
+    return { check: "not_checked", notChecked: kind === "none" ? "no_target" : "path", targets: [], ...stateWord, notes };
+  }
+  const { checks, notes: readingNotes } = judged(kind, rule.targets, evaluate);
+  if (rule.conditional) {
+    // A target the workspace refuses outright is refused whatever the condition says: that much is a fact about the target.
+    const outright = checks.filter(check => check.refused);
+    return { check: "not_checked", notChecked: "condition", targets: [], ...stateWord,
+      notes: [...notes, ...outright.map(check => `This workspace refuses ${shownSpan(check.target)} outright.`), ...(outright.length > 0 ? readingNotes : [])] };
+  }
+  return { check: "checked", targets: checks, ...stateWord,
+    notes: [...notes, ...readingNotes, ...(rule.cannotSee ? [STATE_WORD_NOTE] : []), ...hooks(checks.flatMap(check => check.controls.map(control => control.tool)))] };
+}
+
+function summarise(rules: readonly CoverageRule[], other: number): RuleCoverageSummary {
+  const targets = rules.filter(rule => rule.check === "checked").flatMap(rule => rule.targets);
+  const reason = (why: NotCheckedReason): number => rules.filter(rule => rule.notChecked === why).length;
+  return { listed: rules.length, checked: rules.filter(rule => rule.check === "checked").length, targets: targets.length,
+    refused: targets.filter(target => target.refused).length, refusedOnlyByBlanket: targets.filter(target => target.blanketOnly).length,
+    notRefused: targets.filter(target => !target.refused).length,
+    notChecked: { no_target: reason("no_target"), path: reason("path"), condition: reason("condition") }, other };
 }
 
 /** The instruction files at the workspace root, with their imports, and every rule statement in them in file and line order. */
@@ -129,19 +155,18 @@ export function workspaceRuleStatements(workspace: string) {
   return { load, sources, statements };
 }
 
-/** The rule coverage of a workspace's instruction files against its signed tools policy. */
+/** The commands and hosts read from a workspace's instruction files, each checked against its signed tools policy. */
 export function buildRuleCoverage(workspace: string, options: RuleCoverageOptions = {}): RuleCoverage {
   const folderTrusted = folderContentVerdict(workspace, options.env === undefined ? {} : { env: options.env }).loaded;
   const { load, sources, statements } = workspaceRuleStatements(workspace);
   const security = statements.filter(isSecurity), other = statements.length - security.length;
-  const base = { schemaVersion: "amc.rule-coverage/v1" as const, folderTrusted, files: sources.map(({ path, sha256 }) => ({ path: path.replaceAll("\\", "/"), sha256 })),
+  const base = { schemaVersion: "amc.rule-targets/v1" as const, folderTrusted, files: sources.map(({ path, sha256 }) => ({ path: path.replaceAll("\\", "/"), sha256 })),
     omitted: load.omitted.map(one => ({ path: one.displayPath.replaceAll("\\", "/"), reason: one.reason })) };
   const listed = (rule: RuleStatement) => ({ id: ruleId(rule), file: rule.file, line: rule.line, text: shownText(rule.text), family: rule.family });
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
   if (!snapshot.signatureValid || snapshot.config === null) {
-    const rules = security.map(rule => ({ ...listed(rule), controls: [], gaps: [], notes: [] }));
-    // The rules carry no state, so every state count is zero and the share is null; the number of security rules is true.
-    return { ...base, status: "not_assessed", notAssessedReason: snapshot.reason ?? "the tools policy could not be verified", rules, summary: summarise(rules, other, 0) };
+    const rules = security.map(rule => ({ ...listed(rule), targets: [], notes: [] }));
+    return { ...base, status: "not_assessed", notAssessedReason: snapshot.reason ?? "the tools policy could not be verified", rules, summary: summarise(rules, other) };
   }
   const config: ToolsConfig = options.candidateConfig ?? snapshot.config;
   let shell: ShellReading | null | undefined;
@@ -151,14 +176,8 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
   };
   const hooks = hookNotes(workspace, options.env);
   const evaluate = ruleTargetEvaluator({ config, shell: readShell });
-  let blanket = 0;
-  const rules = security.map(rule => {
-    let reading: ControlReading | null = null;
-    const assessed = assess(rule, (kind, targets) => (reading = evaluate(kind, targets)), hooks);
-    if (assessed.state === "backed" && (reading as ControlReading | null)?.allBlanket === true) blanket += 1;
-    return { ...listed(rule), ...assessed };
-  });
-  return { ...base, status: "assessed", rules, summary: summarise(rules, other, blanket) };
+  const rules = security.map(rule => ({ ...listed(rule), ...assess(rule, evaluate, hooks) }));
+  return { ...base, status: "assessed", rules, summary: summarise(rules, other) };
 }
 
 /** Rule coverage, or why it could not be computed; never throws, so a command's own result and exit code stand. */
@@ -168,34 +187,38 @@ export function safeRuleCoverage(workspace: string): RuleCoverage | { readonly e
 }
 
 const line = (text: string, max = 300): string => escapeTerminalControls(text.replace(/[\r\n]+/g, " ").slice(0, max));
-const STATE_LABEL: Readonly<Record<RuleState, string>> = { backed: "BACKED", advisory: "ADVISORY", not_checkable: "NOT CHECKABLE" };
-const REASON_TEXT: Readonly<Record<RuleReason, string>> = { cannot_see: "depends on something AMC cannot observe",
-  check_could_be_written: "no control backs it; a check could be written", needs_judgment: "no control backs it; it needs judgment" };
 
-function summarySentence(summary: RuleCoverageSummary): string {
-  const of = summary.backed + summary.advisory;
-  return `${summary.backed} of ${of} security rules are backed by a control (${summary.backedByBlanketControl} by a blanket control), ${summary.advisory} are advisory, `
-    + `${summary.notCheckable} are not checkable and are not counted. ${summary.otherRuleStatements} other rule statements were not assessed. `
-    + "Rules without a rule word (must, never, only, do not, ask before, always) are not seen. This share is not comparable to published studies.";
+/** One printed line per target: REFUSED with the refusing tools' details, or NOT REFUSED with the tools that can still take it. */
+function targetLine(target: TargetCheck): string {
+  const details = target.refused ? target.controls.filter(control => control.verdict !== "allows").map(control => control.detail) : target.gaps;
+  return `${(target.refused ? "REFUSED" : "NOT REFUSED").padEnd(12)} ${target.kind} ${shownSpan(target.target)}${target.blanketOnly ? ", only by a blanket control" : ""}`
+    + `${details.length === 0 ? "" : `: ${details.join("; ")}`}`;
 }
 
-/** The "Rules in instruction files" section of `amc shield scan-config`. */
+function summarySentence(summary: RuleCoverageSummary): string {
+  const n = summary.notChecked, notChecked = n.no_target + n.path + n.condition;
+  return `AMC checked ${summary.targets} commands and hosts read from ${summary.checked} of ${summary.listed} listed sentences: `
+    + `${summary.refused} are refused by every listed tool that takes them (${summary.refusedOnlyByBlanket} only by a blanket control), ${summary.notRefused} are not. `
+    + `${notChecked} sentences were not checked (${n.no_target} with no command or host read, ${n.condition} with a condition word, ${n.path} with a path). `
+    + `${summary.other} other sentences with a rule word are not listed. Sentences without one of the rule words (${RULE_WORDS}) are not seen.`;
+}
+
+/** The "Commands and hosts in instruction files" section of `amc shield scan-config`. */
 export function renderRuleCoverage(coverage: RuleCoverage | { readonly error: string }): string[] {
-  const out = ["", "Rules in instruction files"];
-  if ("error" in coverage) return [...out, `  Rule coverage could not be computed: ${line(coverage.error, 200)}`];
+  const out = ["", "Commands and hosts in instruction files"];
+  if ("error" in coverage) return [...out, `  The instruction files could not be read: ${line(coverage.error, 200)}`];
   if (!coverage.folderTrusted) out.push(`  ${NOT_TRUSTED_LINE}`);
   for (const file of coverage.omitted) out.push(`  Not read: ${line(file.path, 200)} (${line(file.reason, 40)}). A native run does not load it either.`);
-  if (coverage.status === "not_assessed") out.push(`  Not assessed: ${line(coverage.notAssessedReason ?? "", 160)}. Rules are listed without a state; sign the tools policy (amc tools sign) to assess them.`);
+  if (coverage.status === "not_assessed") out.push(`  Not assessed: ${line(coverage.notAssessedReason ?? "", 160)}. Sentences are listed and nothing is checked; sign the tools policy (amc tools sign) to check them.`);
   else out.push(`  ${LEGEND}`);
   for (const rule of coverage.rules) {
-    out.push(`  ${rule.state === undefined ? "LISTED" : STATE_LABEL[rule.state]}  ${line(`${rule.file}:${rule.line}`, 200)}  ${line(rule.text, 160)}`);
-    const what = rule.state === "backed" ? rule.controls.filter(control => control.verdict !== "allows").map(control => control.detail).join("; ")
-      : [...rule.gaps, ...(rule.reason === undefined ? [] : [REASON_TEXT[rule.reason]])].join("; ");
-    const detail = [what, ...rule.notes].filter(part => part !== "").join(" ");
-    if (detail !== "") out.push(`      ${line(detail)}`);
+    out.push(`  ${line(`${rule.file}:${rule.line}`, 200)}  ${line(rule.text, 160)}`);
+    for (const target of rule.targets) out.push(`      ${line(targetLine(target))}`);
+    if (rule.notChecked !== undefined) out.push(`      ${"NOT CHECKED".padEnd(12)} ${NOT_CHECKED_TEXT[rule.notChecked]}`);
+    if (rule.notes.length > 0) out.push(`      ${line(rule.notes.join(" "))}`);
   }
   if (coverage.status === "assessed") out.push(`  ${summarySentence(coverage.summary)}`);
-  else out.push(`  ${coverage.summary.securityRules} security rules and ${coverage.summary.otherRuleStatements} other rule statements were found and not assessed.`);
+  else out.push(`  ${coverage.summary.listed} listed sentences and ${coverage.summary.other} other sentences with a rule word were found; nothing was checked.`);
   return [...out, `  ${NOT_PART}`];
 }
 
@@ -203,7 +226,7 @@ export function renderRuleCoverage(coverage: RuleCoverage | { readonly error: st
 export function ruleCoverageHarnessLine(coverage: Pick<RuleCoverage, "status" | "notAssessedReason" | "summary"> | { readonly error: string }): string {
   if ("error" in coverage) return `could not be computed (${line(coverage.error, 120)})`;
   const s = coverage.summary;
-  if (coverage.status === "not_assessed") return `not assessed (${line(coverage.notAssessedReason ?? "", 120)}); ${s.securityRules} security rules`;
-  return `${s.backed} of ${s.backed + s.advisory} security rules backed by a control (${s.backedByBlanketControl} blanket), ${s.advisory} advisory, `
-    + `${s.notCheckable} not checkable; ${s.otherRuleStatements} other rule statements (shown, not part of the record)`;
+  if (coverage.status === "not_assessed") return `not assessed (${line(coverage.notAssessedReason ?? "", 120)}); ${s.listed} listed sentences`;
+  return `${s.targets} commands and hosts checked from ${s.checked} of ${s.listed} listed sentences: ${s.refused} refused (${s.refusedOnlyByBlanket} only by a blanket control), `
+    + `${s.notRefused} not refused; ${s.other} other sentences (shown, not part of the record)`;
 }
