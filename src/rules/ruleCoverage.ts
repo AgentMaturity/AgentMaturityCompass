@@ -50,6 +50,8 @@ export interface RuleCoverageOptions {
   /** The shell's reach; defaults to this machine's decision without any per-run opt-in and the signed sandbox. */
   readonly shell?: (workspace: string) => ShellReading | null;
   readonly env?: NodeJS.ProcessEnv;
+  /** HL-03: a tools config to judge in place of the signed one; used only after the signed file has verified. */
+  readonly candidateConfig?: ToolsConfig;
 }
 
 const TEXT_CAP = 240;
@@ -62,6 +64,9 @@ const LEGEND = "BACKED means the exact command or host written in the rule is re
   + "variants, subdomains and a program started by an allowed command are not checked. "
   + "A command is read only directly after \"run\" or \"execute\", and a host only from a URL directly after a verb such as \"fetch\" or \"connect to\".";
 
+export const NOT_TRUSTED_LINE = "This folder is not trusted on this machine, so a native run loads none of these files here.";
+export { LEGEND };
+
 /** The shell decision with no per-run opt-in, and the egress list of the sandbox the signed policy grants it; null when it cannot be read. */
 function machineShell(workspace: string): ShellReading | null {
   const readiness = nativeShellReadiness(workspace);
@@ -73,7 +78,7 @@ function machineShell(workspace: string): ShellReading | null {
 /** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and the pipes at the start and end of a table row are dropped; then capped. */
 const shownText = (text: string): string =>
   redacted(text.replace(/<!--|-->/g, "").replace(/^[ \t]{0,64}\|{1,8}|\|{1,8}[ \t]{0,64}$/g, "").trim()).slice(0, TEXT_CAP);
-const ruleId = (rule: RuleStatement): string => `r_${sha256Hex(`${rule.file}\n${rule.text.replace(/\s+/g, " ").trim()}`).slice(0, 12)}`;
+export const ruleId = (rule: RuleStatement): string => `r_${sha256Hex(`${rule.file}\n${rule.text.replace(/\s+/g, " ").trim()}`).slice(0, 12)}`;
 const isSecurity = (rule: RuleStatement): boolean => rule.family !== "other" || rule.shape !== "none";
 
 function hookNotes(workspace: string, env: NodeJS.ProcessEnv | undefined): (tools: readonly string[]) => string[] {
@@ -114,14 +119,20 @@ function summarise(rules: readonly CoverageRule[], other: number, blanket: numbe
     otherRuleStatements: other };
 }
 
-/** The rule coverage of a workspace's instruction files against its signed tools policy. */
-export function buildRuleCoverage(workspace: string, options: RuleCoverageOptions = {}): RuleCoverage {
-  const folderTrusted = folderContentVerdict(workspace, options.env === undefined ? {} : { env: options.env }).loaded;
+/** The instruction files at the workspace root, with their imports, and every rule statement in them in file and line order. */
+export function workspaceRuleStatements(workspace: string) {
   const load = loadInstructionFiles({ workspace, workspaceOnly: true });
   const sources = load.included.flatMap(file => [{ path: file.candidate.displayPath, sha256: file.sha256, content: file.content },
     ...file.imports.map(one => ({ path: one.displayPath, sha256: one.sha256, content: one.content }))]);
   const statements = sources.flatMap(source => readRuleStatements(source.path.replaceAll("\\", "/"), source.content))
     .sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line);
+  return { load, sources, statements };
+}
+
+/** The rule coverage of a workspace's instruction files against its signed tools policy. */
+export function buildRuleCoverage(workspace: string, options: RuleCoverageOptions = {}): RuleCoverage {
+  const folderTrusted = folderContentVerdict(workspace, options.env === undefined ? {} : { env: options.env }).loaded;
+  const { load, sources, statements } = workspaceRuleStatements(workspace);
   const security = statements.filter(isSecurity), other = statements.length - security.length;
   const base = { schemaVersion: "amc.rule-coverage/v1" as const, folderTrusted, files: sources.map(({ path, sha256 }) => ({ path: path.replaceAll("\\", "/"), sha256 })),
     omitted: load.omitted.map(one => ({ path: one.displayPath.replaceAll("\\", "/"), reason: one.reason })) };
@@ -132,7 +143,7 @@ export function buildRuleCoverage(workspace: string, options: RuleCoverageOption
     // The rules carry no state, so every state count is zero and the share is null; the number of security rules is true.
     return { ...base, status: "not_assessed", notAssessedReason: snapshot.reason ?? "the tools policy could not be verified", rules, summary: summarise(rules, other, 0) };
   }
-  const config: ToolsConfig = snapshot.config;
+  const config: ToolsConfig = options.candidateConfig ?? snapshot.config;
   let shell: ShellReading | null | undefined;
   const readShell = (): ShellReading | null => {
     if (shell === undefined) { try { shell = (options.shell ?? machineShell)(workspace); } catch { shell = null; } }
@@ -172,7 +183,7 @@ function summarySentence(summary: RuleCoverageSummary): string {
 export function renderRuleCoverage(coverage: RuleCoverage | { readonly error: string }): string[] {
   const out = ["", "Rules in instruction files"];
   if ("error" in coverage) return [...out, `  Rule coverage could not be computed: ${line(coverage.error, 200)}`];
-  if (!coverage.folderTrusted) out.push("  This folder is not trusted on this machine, so a native run loads none of these files here.");
+  if (!coverage.folderTrusted) out.push(`  ${NOT_TRUSTED_LINE}`);
   for (const file of coverage.omitted) out.push(`  Not read: ${line(file.path, 200)} (${line(file.reason, 40)}). A native run does not load it either.`);
   if (coverage.status === "not_assessed") out.push(`  Not assessed: ${line(coverage.notAssessedReason ?? "", 160)}. Rules are listed without a state; sign the tools policy (amc tools sign) to assess them.`);
   else out.push(`  ${LEGEND}`);

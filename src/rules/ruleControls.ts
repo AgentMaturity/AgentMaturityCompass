@@ -67,11 +67,11 @@ const ALLOWS_DETAIL: Readonly<Record<string, string>> = {
   web_search: "web_search reaches its provider's origin, which this report does not read",
   "git.push": "git.push connects to a remote the caller names"
 };
-const HOST_TOOLS = new Set(["http.fetch", "web_fetch"]);
+export const HOST_TOOLS = new Set(["http.fetch", "web_fetch"]);
 const GIT_TOOLS: Readonly<Record<string, string>> = { "git.push": "git push", "git.commit": "git commit" };
 
 const SHELL_REFUSED_CAVEAT = "The shell is refused in this workspace unless a run opts in to an unconfined shell; such a run is not covered.";
-const PATH_NOTE = "Rules about a path are not evaluated in this version.";
+export const PATH_NOTE = "Rules about a path are not evaluated in this version.";
 const NO_DEFAULT_DENY = "the tools policy does not deny by default, so a tool it does not name may run";
 const ACTION: Readonly<Record<Judged, string>> = { command: "run this command", host: "reach this host" };
 

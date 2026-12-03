@@ -74,7 +74,7 @@ const FAMILY_WORDS: ReadonlyArray<readonly [RuleFamily, readonly string[]]> = [
   ["destructive", ["delete", "remove", "drop", "destroy", "wipe", "truncate", "overwrite", "force push", "rm", "reset", "publish", "deploy"]],
   ["authorization", ["ask before", "approval", "approve", "permission", "confirm", "sudo", "admin", "merge", "push"]]
 ];
-const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whole words; a keyword of four or more letters also takes a short ending (secrets, deleted, pushing), two words a plural. */
 const ending = (word: string): string => /^[a-z]{4,}$/.test(word) ? "(?:s|es|d|ed|ing|al)?" : word.includes(" ") ? "s?" : "";
 const FAMILY_PATTERNS = FAMILY_WORDS.map(([family, words]) => [family, words.map(word => new RegExp(
@@ -119,7 +119,7 @@ const isPathSpan = (span: string): boolean => span.length <= 512 && !/\s/.test(s
  * A URL's host without trailing dots (`api.github.com.` is the same name as `api.github.com`); null for anything that
  * is not a URL with a scheme, and for an empty host. A bare dotted name is not read: a file name looks the same.
  */
-function hostOf(span: string): string | null {
+export function hostOf(span: string): string | null {
   if (!/^[a-z][a-z0-9+.-]{0,16}:\/\//i.test(span)) return null;
   let host: string;
   try { host = new URL(span).hostname.toLowerCase(); } catch { return null; }
