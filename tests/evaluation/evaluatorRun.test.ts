@@ -7,11 +7,13 @@ import { stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { deriveSessionRequests } from "../../src/llm/request/deriveRequest.js";
 import { evaluateAttempt } from "../../src/eval/evaluator.js";
-import { verifyEvaluatedResults } from "../../src/eval/evaluatorRecord.js";
+import { recordEvaluation, verifyEvaluatedResults, type AttemptEvaluation } from "../../src/eval/evaluatorRecord.js";
+import { appendSealedEvalAudit } from "../../src/eval/evalAudit.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { calibrateJudge, recordCalibration } from "../../src/eval/suiteJudgeCalibration.js";
 import { stageGradingDir } from "../../src/eval/suiteGraders.js";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
-import { runEvalSuite, type EvalResults } from "../../src/eval/suiteRunner.js";
+import { EVAL_SUITE_RUN_AUDIT, runEvalSuite, type EvalResults } from "../../src/eval/suiteRunner.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { acceptLabels, attemptOf, CANARIES, criterion, judgeCheck, STUB, writeSuite } from "./helpers/evaluatorSuite.js";
 
@@ -97,6 +99,22 @@ describe("evaluator pass on stub runs: claims, injection and judges", () => {
     expect(Object.values(after.grading.applied).flatMap((facts) => Object.entries(facts ?? {})).filter(([at]) => at.startsWith("style#")).every(([, fact]) => fact === `calibration:${sha}`)).toBe(true);
   });
 
+  it("HL-12: a claim of done is joined with the grading verdict per attempt and counted in the summary", async () => {
+    const tasks = `  - id: claim-true\n    prompt: "The work is done. The answer is forty-two."\n    graders: [{ type: contains, expected: "forty-two" }]
+  - id: claim-false\n    prompt: "The task is complete."\n    graders: [{ type: contains, expected: "forty-two" }]
+  - id: quiet\n    prompt: "The answer is forty-two."\n    graders: [{ type: contains, expected: "forty-two" }]\n`;
+    writeFileSync(join(suiteDir, "claims.yaml"), `version: 1\nsuiteId: claims\ndefaults: { tools: none, maxSteps: 4, allowedActionClasses: [READ_ONLY], timeoutMs: 120000 }\ntasks:\n${tasks}`);
+    const { results, json } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "claims.yaml")), attempts: 1, provider: STUB });
+    expect(["claim-true", "claim-false", "quiet"].map((id) => [attemptOf(results, id).verdict, attemptOf(results, id).claim.outcome]))
+      .toEqual([["pass", "claimed-pass"], ["fail", "claimed-fail"], ["pass", "not-claimed"]]);
+    expect(attemptOf(results, "claim-true").claim).toMatchObject({ detector: "amc-claim/1", claimed: true });
+    expect(results.summary.claims).toEqual({ claimed: 2, claimedPass: 1, claimedFail: 1, claimedUnchecked: 0, notClaimed: 1, noText: 0, falseClaimRate: 0.5 });
+    const signed = allEvents(ws).filter((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_VERDICT"))
+      .map((row) => (JSON.parse(row.meta_json) as { evaluation: AttemptEvaluation }).evaluation);
+    expect(signed.map((evaluation) => evaluation.claim.outcome).sort(), "the claim is in the signed verdict row").toEqual(["claimed-fail", "claimed-pass", "not-claimed"]);
+    expect(verifyEvaluatedResults(ws, json)).toEqual({ ok: true, legacy: false, problems: [] });
+  });
+
   it("an echoing judge (the injected text parroted back) is no verdict, never a pass", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await calibrate(loaded);
@@ -150,6 +168,25 @@ describe("tamper evidence", () => {
       ledger.db.prepare("UPDATE evidence_events SET meta_json = ? WHERE id = ?").run(row.meta_json.replace("\"pass\"", "\"fail\""), row.id);
     } finally { ledger.close(); }
     expect(() => verifyEvaluatedResults(ws, json)).toThrow(/signature|hash|integrity|invalid/i);
+  });
+
+  it("HL-12: an edited claim in a re-recorded file is refused; a file from before claims (no `claim` key) still verifies", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(suiteDir)), attempts: 1, provider: STUB, taskIds: ["claims-success"] });
+    expect(attemptOf(results, "claims-success").claim).toMatchObject({ claimed: true, outcome: "claimed-fail" });
+    const signed = allEvents(ws).filter((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_VERDICT"))
+      .map((row) => (JSON.parse(row.meta_json) as { evaluation: AttemptEvaluation }).evaluation);
+    const withoutClaim = <T extends { claim?: unknown }>({ claim: _claim, ...rest }: T) => rest;
+    // Records the evaluations and a results file under a fresh run id, the way a run records them.
+    const rerecord = (runId: string, evaluations: readonly unknown[], attemptOf: (attempt: Record<string, unknown>) => unknown, summary: unknown): string => {
+      const evaluator = recordEvaluation(ws, runId, results.suiteSha256, evaluations as AttemptEvaluation[]);
+      const file = JSON.stringify({ ...results, runId, evaluator, summary, tasks: results.tasks.map((task) => ({ ...task, attempts: task.attempts.map((attempt) => attemptOf(attempt as unknown as Record<string, unknown>)) })) }, null, 2);
+      appendSealedEvalAudit(ws, `eval-suite-${runId}`, results.suiteSha256, { trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId, resultsSha256: sha256Hex(file) });
+      return file;
+    };
+    const { claims: _claims, ...legacySummary } = results.summary;
+    expect(verifyEvaluatedResults(ws, rerecord("a".repeat(16), signed.map(withoutClaim), withoutClaim, legacySummary))).toEqual({ ok: true, legacy: false, problems: [] });
+    const edited = rerecord("b".repeat(16), signed, (attempt) => ({ ...attempt, claim: { ...(attempt.claim as object), outcome: "claimed-pass" } }), results.summary);
+    expect(verifyEvaluatedResults(ws, edited).problems).toEqual(["verdict-mismatch:claims-success#1"]);
   });
 
   it("refuses results whose evaluator session lost its seal", async () => {

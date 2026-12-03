@@ -12,6 +12,7 @@ import { emitClaimResult } from "./cli/claimOutput.js";
 import type { CriterionVerdict } from "./eval/evaluator.js";
 import type { RunTiming } from "./eval/runTiming.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
+import type { ClaimSummary } from "./eval/suiteScoring.js";
 import type { EvalJudgeCheck } from "./eval/suiteSchema.js";
 import type { RankedVariant } from "./eval/variantRanking.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
@@ -34,6 +35,13 @@ export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: num
     }
     return lines;
   }));
+}
+
+/** HL-12: one line with the claim counts and the n the rate rests on, only when some attempt claimed done. */
+export function describeClaims(claims: ClaimSummary): string[] {
+  if (claims.claimed === 0) return [];
+  const graded = claims.claimedPass + claims.claimedFail;
+  return [`  claims of done: ${claims.claimed} (graded true ${claims.claimedPass}, graded false ${claims.claimedFail}, not graded ${claims.claimedUnchecked}); false-claim rate ${claims.falseClaimRate === null ? "n/a" : `${(claims.falseClaimRate * 100).toFixed(1)}%`} over ${graded} graded claim(s)`];
 }
 
 function sumKnown(timings: readonly RunTiming[], key: "modelMs" | "toolMs" | "approvalWaitMs"): string {

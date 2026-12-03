@@ -2,10 +2,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compareClaimProvider } from "../../src/cli-eval-suite-commands.js";
 import { jsonCheck, type AttemptEvidence } from "../../src/eval/evaluatorChecks.js";
-import { evaluatorModules } from "../../src/eval/evaluatorIdentity.js";
+import { evaluatorDigest, evaluatorModules } from "../../src/eval/evaluatorIdentity.js";
 import type { GradingManifest } from "../../src/eval/gradingManifest.js";
 import { judgeSystemPrompt } from "../../src/eval/judgeGrader.js";
 import { runTimingOf, scoredTimeMs } from "../../src/eval/runTiming.js";
@@ -107,6 +107,22 @@ describe("the baseline gate (finding 2)", () => {
 describe("identity, JSON bounds and the rubric (findings 12, 13, new)", () => {
   it("the evaluator fingerprint covers its semantic dependencies", () => {
     for (const name of ["wire/wireJson", "eval/suiteCompare", "sandbox/sandboxRunner", "utils/untrustedFence"]) expect(evaluatorModules()).toContain(name);
+  });
+
+  it("HL-12: the evaluator digest changes when the claim detector's or the suite scoring module's bytes change", async () => {
+    const before = evaluatorDigest();
+    for (const name of ["completionClaim", "suiteScoring"]) {
+      vi.resetModules();
+      vi.doMock("node:fs", async (original) => {
+        const fs = await original<typeof import("node:fs")>();
+        return { ...fs, readFileSync: ((path: unknown, ...rest: unknown[]) => /[\\/]eval[\\/](\w+)\.[jt]s$/.exec(String(path))?.[1] === name ? Buffer.from("changed")
+          : (fs.readFileSync as (...args: unknown[]) => unknown)(path, ...rest)) as typeof fs.readFileSync };
+      });
+      try {
+        const fresh = await import("../../src/eval/evaluatorIdentity.js");
+        expect(fresh.evaluatorDigest(), name).not.toBe(before);
+      } finally { vi.doUnmock("node:fs"); vi.resetModules(); }
+    }
   });
 
   it("a JSON Schema whose pattern backtracks badly is stopped, never a hang or a pass", () => {

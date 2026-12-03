@@ -4,6 +4,7 @@
  * SIMULATE write, an unreadable answer) is neither a pass nor a fail, so rates and pass@k run over graded attempts only.
  */
 import { nearestRank, wilsonInterval } from "../experiments/stats.js";
+import type { AttemptClaim } from "./completionClaim.js";
 
 /** pass@k = 1 - C(n-c, k) / C(n, k): the probability that at least one of k attempts drawn from n passes. */
 export function passAtK(n: number, c: number, k: number): number {
@@ -59,4 +60,24 @@ export function summarizeSuite(scores: readonly TaskScore[], durationsMs: readon
   return { tasks: scores.length, attempts, passes, errors, passRate: graded > 0 ? passes / graded : null,
     taskPassRate: scores.length > 0 ? scores.filter((score) => score.attempts > 0 && score.passes === score.attempts).length / scores.length : null,
     latency: { p50Ms: durationsMs.length ? nearestRank(durationsMs, 0.5) : null, p95Ms: durationsMs.length ? nearestRank(durationsMs, 0.95) : null } };
+}
+
+export interface ClaimSummary {
+  readonly claimed: number;
+  readonly claimedPass: number;
+  readonly claimedFail: number;
+  readonly claimedUnchecked: number;
+  readonly notClaimed: number;
+  readonly noText: number;
+  /** claimedFail / (claimedPass + claimedFail); null when no claim was graded. Unchecked claims are never in it. */
+  readonly falseClaimRate: number | null;
+}
+
+/** HL-12: counts of each claim outcome over stored attempt records; a record without `claim` (before HL-12) counts nowhere. */
+export function summarizeClaims(attempts: ReadonlyArray<{ readonly claim?: Pick<AttemptClaim, "outcome"> }>): ClaimSummary {
+  const count = (outcome: AttemptClaim["outcome"]): number => attempts.filter((attempt) => attempt.claim?.outcome === outcome).length;
+  const claimedPass = count("claimed-pass"), claimedFail = count("claimed-fail"), claimedUnchecked = count("claimed-unchecked");
+  const graded = claimedPass + claimedFail;
+  return { claimed: graded + claimedUnchecked, claimedPass, claimedFail, claimedUnchecked, notClaimed: count("not-claimed"), noText: count("no-text"),
+    falseClaimRate: graded > 0 ? claimedFail / graded : null };
 }
