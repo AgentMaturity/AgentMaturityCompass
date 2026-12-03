@@ -55,19 +55,28 @@ export type ProjectionListItem = ProjectedSpan & {
   displayParentSpanId: string | null; displayParentEventId: string | null; parentState: "root" | "present" | "unavailable" | "ambiguous" | "cycle";
 };
 
-export function projectionLeaseRoute(projectId: string): string {
+/** Keep the region inside the strict marker: an older receiver refuses the unknown suffix. */
+export function projectionLeaseRoute(projectId: string, region?: string): string {
   if (!PROJECT.test(projectId)) throw new Error("Invalid projection project ID.");
-  return MARKER + projectId + "/projection-v1";
+  if (region !== undefined && !validProjectionRegion(region)) throw new Error("Invalid OTLP routing region.");
+  return MARKER + projectId + "/projection-v1" + (region === undefined ? "" : "/regions/" + region);
 }
-
-export function projectionProject(lease: LeasePayload): string | null {
+export function validProjectionRegion(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
+}
+export function projectionEnrollment(lease: LeasePayload): { projectId: string; region?: string } | null {
   const markers = lease.routeAllowlist.filter(route => route.startsWith(MARKER));
   if (!markers.length) return null;
-  const project = markers[0]!.slice(MARKER.length).split("/")[0]!;
-  if (lease.v !== 1 || markers.length !== 1 || !PROJECT.test(project) || markers[0] !== projectionLeaseRoute(project)) {
+  const pieces = markers[0]!.slice(MARKER.length).split("/");
+  const projectId = pieces[0]!;
+  const region = pieces.length === 4 ? pieces[3] : undefined;
+  if (lease.v !== 1 || markers.length !== 1 || markers[0] !== projectionLeaseRoute(projectId, region)) {
     throw new Error("Invalid projection lease binding.");
   }
-  return project;
+  return {projectId, region};
+}
+export function projectionProject(lease: LeasePayload): string | null {
+  return projectionEnrollment(lease)?.projectId ?? null;
 }
 
 function wireId(value: unknown, re: RegExp): string | null {

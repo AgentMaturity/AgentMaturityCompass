@@ -8,10 +8,10 @@ import { studioBase } from "./otlpConnect.js";
 import { projectionLeaseRoute } from "./traceProjection.js";
 import { firstTraceReceipt, validateTraceSelector, type TraceReceiptQuery } from "./otlpFirstReceipt.js";
 
-interface Scope { workspace: string; project: string; agent: string }
+interface Scope { workspace: string; project: string; agent: string; region?: string }
 function scopedLease(scope: Scope, synthetic: boolean) {
   return issueLeaseForCli({ workspace: scope.workspace, workspaceId: workspaceIdFromDirectory(scope.workspace),
-    agentId: scope.agent, scopes: "hook:observe", routes: ["/hooks/otlp/v1/traces", projectionLeaseRoute(scope.project)].join(","),
+    agentId: scope.agent, scopes: "hook:observe", routes: ["/hooks/otlp/v1/traces", projectionLeaseRoute(scope.project, scope.region)].join(","),
     models: "*", ttl: "10m", rpm: 60, tpm: 1, ...(synthetic ? { claimKind: "synthetic_example" } : {}) }).token;
 }
 
@@ -43,7 +43,7 @@ export async function runFirstTraceProbe(scope: Scope, opts: { trace?: string; s
   const since = opts.since ?? Date.now();
   if (!Number.isSafeInteger(since) || since < 0 || since > Date.now()) throw new Error("Probe start must be a valid past or current timestamp.");
   if (opts.trace && opts.since === undefined) throw new Error("Supply the original --since when reusing a trace ID.");
-  const selector: TraceReceiptQuery = { ...scope, trace, span: probeSpan, since, synthetic: true, fingerprint: opts.fingerprint };
+  const selector: TraceReceiptQuery = { ...scope, region: scope.region ?? null, trace, span: probeSpan, since, synthetic: true, fingerprint: opts.fingerprint };
   if (!existsSync(join(scope.workspace, ".amc", "evidence.sqlite"))) throw new Error("Initialize this workspace and start Studio before sending a probe.");
   return withControlFileLockAsync({ root: join(scope.workspace, ".amc"), name: "otel-first-trace", timeoutMs: 12000,
     operation: () => submitProbe(scope, selector) });

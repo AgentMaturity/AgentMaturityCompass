@@ -32,7 +32,7 @@ beforeAll(async () => {
     if (isOtlpPath(url.pathname)) void handleOtlpHttp({ workspace, req, res, url, pathname: url.pathname });
     else { res.writeHead(404); res.end(); }
   });
-  await new Promise<void>((done) => server.listen(3703, "127.0.0.1", done));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 
@@ -274,6 +274,53 @@ describe("strict, opt-in project trace projections", () => {
     expect((await post("/v1/logs", JSON.stringify(claudeLogs(1)), {"x-amc-lease": token, "content-type": "application/json"})).status).toBe(403);
     expect(listProjectedSpans(workspace, {agentId, projectId: "strict-check"}).spans).toEqual([]);
   });
+  test("admits the issuer-bound deployment region before reading the body and preserves older records", async () => {
+    const { projectionLeaseRoute, listProjectedSpans, TRACE_PROJECTION_POLICY_SHA256 } = await import("../src/watch/traceProjection.js");
+    const { firstTraceReceipt } = await import("../src/watch/otlpFirstReceipt.js");
+    const { writeTraceLease } = await import("../src/watch/otlpSetup.js");
+    const { readFileSync } = await import("node:fs");
+    const project = "regional-ingress";
+    const scope = { workspace, agent: agentId, project };
+    const east = "us-east-1", west = "us-west-2";
+    const issue = (region?: string) => {
+      const path = join(workspace, (region ?? "unbound") + ".lease");
+      writeTraceLease({...scope, region}, path, false);
+      return readFileSync(path, "utf8").trim();
+    };
+    const local = issue(), regional = issue(east), foreign = issue(west);
+    const generic = lease("hook:observe", "/hooks/otlp");
+    const raw = JSON.stringify({resourceSpans:[{resource:{attributes:[attr("cloud.region",{stringValue:west})]},
+      scopeSpans:[{spans:[span(child)]}]}]});
+    const submit = (token: string, content=raw) => post("/v1/traces", content, {
+      "content-type":"application/json","x-amc-lease":token,"x-amc-region":east,"x-amc-otlp-receiver-region":east,
+    });
+    expect((await submit(local)).status).toBe(200);
+    expect((await submit(regional,"invalid")).status).toBe(403);
+    const since = 0, query = {...scope, trace:traceId, span:child, since};
+    expect(firstTraceReceipt({...query, region:null})).not.toHaveProperty("routingRegion");
+    const before = received().length;
+    vi.stubEnv("AMC_OTLP_RECEIVER_REGION",east);
+    try {
+      for (const token of [generic,local,foreign]) expect((await submit(token,"invalid")).status).toBe(403);
+      const badMarker = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(project) + "/regions/us//east");
+      expect((await submit(badMarker)).status).toBe(403);
+      expect(received()).toHaveLength(before);
+      expect((await submit(regional)).status).toBe(200);
+      expect((await submit(regional)).headers.get("x-amc-otlp-duplicates")).toBe("1");
+      expect(received()).toHaveLength(before+1);
+      const attested = firstTraceReceipt({...query,region:east});
+      expect(attested).toMatchObject({routingRegion:east,integrity:"signed-row-and-sealed-session"});
+      expect(firstTraceReceipt({...query,region:west})).toBeNull();
+      const spans = listProjectedSpans(workspace,{agentId,projectId:project}).spans;
+      expect(spans).toHaveLength(2);
+      expect(spans.every(row => row.policySha256 === TRACE_PROJECTION_POLICY_SHA256)).toBe(true);
+      expect(received().find(row => row.meta.routingRegion === east)?.body).not.toContain("routingRegion");
+      vi.stubEnv("AMC_OTLP_RECEIVER_REGION"," ");
+      expect((await submit(regional)).status).toBe(503);
+      expect(received()).toHaveLength(before+1);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   test("withdraws retained trace content from projection and saved view after the workspace retention workflow", async () => {
     const {projectionLeaseRoute,listProjectedSpans,resolveProjectedSpan} = await import("../src/watch/traceProjection.js");
     const {runRetention} = await import("../src/ops/retention/retentionEngine.js");

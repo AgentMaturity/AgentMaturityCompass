@@ -2,6 +2,17 @@
 
 An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
 
+### Region-bound trace enrollment
+
+On a dedicated regional receiver, set `AMC_OTLP_RECEIVER_REGION` in the Studio process environment before starting Studio. Choose a deployment region code of 1–63 lowercase letters, digits or hyphens beginning with a letter or digit. Issue its project lease with the same code.
+
+```sh
+amc observe otel-setup lease-file --agent support-bot --project support --region eu-west-1 --out private.lease
+amc observe otel-setup probe --agent support-bot --project support --region eu-west-1
+```
+
+The issuer signs the region inside the project enrollment marker. A regional receiver admits only matching project trace credentials. It rejects ordinary telemetry leases, unbound project leases and mismatches before reading the request body. Removing the receiver setting restores ordinary and unbound telemetry admission. A region-bound lease requires an explicitly configured receiver. Request headers and resource attributes do not set routing authority. Each new regional receipt includes the admitted routing region in signed event metadata. Pass `--region` to `otel-setup verify` to select it. Existing evidence retains its original identity. This check attests agreement between the lease and the receiver’s configured route. Physical data location, backups and downstream copies require independent evidence.
+
 Use the project's OTLP onboarding command to issue the scoped lease and send the fixture; copy the project and agent from that enrollment. An enrolled application sends OTLP/HTTP JSON to Studio on loopback. Nested fields are subject to the existing request size, depth and observation limits. Each span needs a nonzero 32-hex-digit trace ID and nonzero 16-hex-digit span ID. Omit the parent ID on a root. A malformed identifier rejects the complete request. This profile admits traces exclusively.
 
 The operator can search the local workspace, then reopen a result by its four scope and identity fields.

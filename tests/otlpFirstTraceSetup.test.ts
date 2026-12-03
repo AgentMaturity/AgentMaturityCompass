@@ -71,6 +71,13 @@ it("verifies only a matching sealed scoped receipt, preserves a replay identity 
     expect(readFileSync(path)).toEqual(original);
     expect(traceCollectorConfig(workspace)).toContain("endpoint: http://127.0.0.1:" + port);
     expect(traceCollectorConfig(workspace)).not.toContain(original.toString().trim());
+    vi.stubEnv("AMC_OTLP_RECEIVER_REGION", "eu-west-1");
+    const regionalScope = { ...scope, region: "eu-west-1" };
+    const routed = await runFirstTraceProbe(regionalScope, selector);
+    expect(routed).toMatchObject({status:"received",receipt:{routingRegion:"eu-west-1"}});
+    expect(routed.receipt.receiptId).not.toBe(receipt.receiptId);
+    expect(await runFirstTraceProbe(regionalScope, selector)).toMatchObject({status:"already-received",receipt:{receiptId:routed.receipt.receiptId}});
+    await expect(runFirstTraceProbe({...scope,region:"us-east-1"}, selector)).rejects.toThrow(/HTTP 403/);
     const ledger = openLedger(workspace);
     try {
       expect(() => ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'invalid' WHERE id = ?").run(receipt.receiptId)).toThrow(/immutable/i);

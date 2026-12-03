@@ -28,7 +28,7 @@ import { recordLeasedObservation } from "../bridge/leasedObservation.js";
 import { openLedger } from "../ledger/ledger.js";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
-import { minimizeTraceSpan, projectionEventId, projectionProject, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
+import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -205,7 +205,7 @@ function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: st
 }
 
 /** Strict enrollment uses a sealed, scoped source row as its own rebuildable projection. */
-function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[]): number {
+function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[], routingRegion?: string): number {
   assertStorageAdmission(workspace);
   // Review references require a signer. Never move an unsigned demo to the signed store.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed projection storage unavailable.");
@@ -223,7 +223,7 @@ function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId:
         meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
           rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
           projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
-          projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
+          ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
       })), { autoLink: false });
       ledger.sealSession(sessionId);
       return fresh.length;
@@ -261,6 +261,14 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: `${OTLP_LEASE_ROUTE}${options.pathname}`, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(401, "Unauthorized");
   if ((req.method ?? "GET").toUpperCase() !== "POST") return refuse(405, "OTLP export is a POST; AMC's receiver answers nothing else on this path.");
+  const lease = auth.payload;
+  let enrollment: ReturnType<typeof projectionEnrollment>;
+  try { enrollment = projectionEnrollment(lease); }
+  catch { return refuse(403, "Invalid project or region binding for this lease."); }
+  const configuredRegion = process.env.AMC_OTLP_RECEIVER_REGION;
+  if (configuredRegion !== undefined && !validProjectionRegion(configuredRegion)) return refuse(503, "Receiver region configuration is invalid.");
+  if (enrollment?.region !== configuredRegion) return refuse(403, "Lease does not match this receiver's routing region.");
+  if (enrollment && signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
   const type = String(req.headers["content-type"] ?? "");
   if (!/^application\/json\b/i.test(type)) {
     return refuse(415, "AMC's OTLP receiver reads JSON only. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json in the agent's environment.");
@@ -284,17 +292,13 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
     const breach = otlpLimitBreach(signal, parsed);
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
-    const lease = auth.payload;
-    let projectId: string | null;
-    try { projectId = projectionProject(lease); }
-    catch { return refuse(403, "Invalid project binding for this lease."); }
-    if (projectId !== null) {
-      if (signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
+    if (enrollment) {
+      const {projectId, region} = enrollment;
       const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId));
       if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
       const admitted = spans.filter((span): span is ProjectionBody => span !== null);
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
-        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted));
+        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted, region));
       res.setHeader("x-amc-otlp-submitted", admitted.length);
       res.setHeader("x-amc-otlp-recorded", recorded);
       res.setHeader("x-amc-otlp-duplicates", admitted.length - recorded);
