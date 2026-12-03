@@ -96,6 +96,7 @@
     "check:catalog-changelog": "node scripts/check-catalog-changelog.mjs",
     "check:catalog-admission": "node scripts/check-catalog-admission.mjs",
     "check:citations": "node scripts/check-citations.mjs",
+    "check:citation-inventory": "node scripts/check-citation-inventory.mjs",
     "trust-list": "node scripts/trust-list.mjs",
     "check:compliance-freshness": "node scripts/compliance-artifact-freshness.mjs",
     "check:evidence-paths": "node scripts/evidence-path-check.mjs",

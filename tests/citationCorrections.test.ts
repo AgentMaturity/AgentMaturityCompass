@@ -100,6 +100,7 @@ describe("P0-24 bounded citation corrections", () => {
       const result = classifier.classifyEuAiActRisk(item.capabilities);
       record(item.name, { capabilities: item.capabilities, result });
       expect(result.riskTier).toBe(item.tier);
+      expect(result.applicability).toBe("unresolved");
       expect(result.articles).toEqual(item.articles);
       expect(result.findings.map((finding) => finding.article)).toEqual(item.articles);
       expect(result.findings.map((finding) => finding.title)).toEqual(item.titles);
@@ -151,6 +152,14 @@ describe("P0-24 bounded citation corrections", () => {
     expect(question.text).toContain("generative or agentic parts governed separately");
     expect(question.l5).toContain("SR 26-2 validation record exportable");
     expect(resolved?.id).toBe("us-sr-26-2");
+  });
+
+  test("keeps SR 11-7 and M-24-10 historical, not valid live substitutes", () => {
+    for (const [text, successor] of [["SR 11-7", "us-sr-26-2"], ["OMB M-24-10", "us-omb-m-25-21"]] as const) {
+      const former = schema.resolveRegulatoryInstrument(text);
+      expect(former).toMatchObject({ status: "repealed", supersededBy: successor });
+      expect(schema.getRegulatoryInstrument(successor)).toMatchObject({ status: "in-force" });
+    }
   });
   test("the audit emits nine anchor sets, each naming an ISO/IEC 42001 control", () => {
     // The strict A.5 label criterion is held out with the licensed-expert review (qualification/2026-10-15-P0-24/).

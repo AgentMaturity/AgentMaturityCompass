@@ -52,7 +52,7 @@ export function parseArgs(argv) {
   return { opts };
 }
 
-async function loadDist(rel) {
+export async function loadDist(rel) {
   const path = join(root, "dist", rel);
   if (!existsSync(path)) throw new Error(`Build first: dist/${rel} not found (pnpm run build).`);
   return import(pathToFileURL(path).href);
