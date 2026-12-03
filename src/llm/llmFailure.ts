@@ -104,8 +104,15 @@ export const LLM_FAILURE_CODE = Object.freeze({
   INVALID_CREDENTIAL: "INVALID_CREDENTIAL",
   /** No credential was resolvable for the request's credentialRef. */
   MISSING_CREDENTIAL: "MISSING_CREDENTIAL",
+  /** HL-49: a 404 whose provider error names a missing model. Not retryable: the same model is missing next time. */
+  MODEL_UNAVAILABLE: "MODEL_UNAVAILABLE",
   /** Account quota, balance or budget is exhausted. Terminal — waiting does not refill it. */
   QUOTA: "QUOTA",
+  /**
+   * HL-49: the provider's own reply field said it refused or filtered the output (Anthropic `stop_reason: "refusal"`,
+   * a `content_filter` finish, an OpenAI `refusal` delta, a Gemini safety block). Not retryable by default.
+   */
+  REFUSAL: "REFUSAL",
   /** Transient request-rate limit (429). Retryable. */
   RATE_LIMIT: "RATE_LIMIT",
   /** Provider-side error (5xx). Retryable. */
@@ -332,7 +339,21 @@ export function httpFailureCode(status: number, detail = ""): string {
     return LLM_FAILURE_CODE.INVALID_REQUEST;
   }
   if (status >= 500) return LLM_FAILURE_CODE.SERVER;
+  if (status === 404 && namesMissingModel(detail)) return LLM_FAILURE_CODE.MODEL_UNAVAILABLE;
   return `HTTP_${status}`;
+}
+
+/**
+ * HL-49: whether a 404 body is a provider error about a missing model: OpenAI's `error.code` `model_not_found`, or
+ * Anthropic's `not_found_error` whose message names the model. A body that is not such JSON is not.
+ */
+function namesMissingModel(detail: string): boolean {
+  let error: unknown;
+  try { error = (JSON.parse(detail) as { error?: unknown } | null)?.error; } catch { return false; }
+  if (error === null || typeof error !== "object") return false;
+  const { code, type, message } = error as Record<string, unknown>;
+  if (code === "model_not_found") return true;
+  return type === "not_found_error" && typeof message === "string" && /\bmodel\b/i.test(message);
 }
 
 /**

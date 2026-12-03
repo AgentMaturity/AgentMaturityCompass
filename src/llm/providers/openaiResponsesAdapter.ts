@@ -172,7 +172,9 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       const incomplete = type === "response.incomplete";
       const allClosed = [...items.values()].every(item => item.closed);
       if (incomplete && (object(value.incomplete_details)?.reason !== "max_output_tokens" || !allClosed || callIds.size > 0)) {
-        yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.INVALID_REQUEST,
+        // HL-49: the response's own incomplete reason content_filter is a refusal.
+        const filtered = object(value.incomplete_details)?.reason === "content_filter";
+        yield { type: "finish", reason: { kind: "error", failure: { code: filtered ? LLM_FAILURE_CODE.REFUSAL : LLM_FAILURE_CODE.INVALID_REQUEST,
           message: "OpenAI Responses ended incomplete; partial output is not a completed tool call or answer" } } }; return;
       }
       if (value.status !== (incomplete ? "incomplete" : "completed") || !allClosed || !Array.isArray(value.output) || value.output.length !== items.size) return fail("terminal output is incomplete or disagrees with streamed items");

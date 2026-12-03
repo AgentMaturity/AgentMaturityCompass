@@ -60,10 +60,8 @@ const DONE_SENTINEL = "[DONE]";
 /**
  * `finish_reason` values this adapter maps. Anything else fails loudly.
  *
- * `content_filter` maps to `stop`, and that is a DECLARED LIMIT: the model did
- * stop, AMC's protocol has no third state for "stopped because the provider
- * filtered it", and the distinction is preserved nowhere downstream. Recording
- * it would take a protocol change, not an adapter change.
+ * `content_filter` (and a `refusal` delta) is not a successful kind: it ends the
+ * stream as a failed finish coded REFUSAL at `[DONE]`, after any late usage (HL-49).
  */
 const FINISH_REASONS: Readonly<Record<string, SuccessfulFinishKind>> = Object.freeze({
   stop: "stop",
@@ -130,6 +128,8 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
   const toolCalls = new Map<number, ToolCallState>();
   let usage: StreamTokenUsage | null = null;
   let finish: SuccessfulFinishKind | null = null;
+  /** HL-49: what the provider's own field said when it refused or filtered, held until `[DONE]`. */
+  let refusal: string | null = null;
   let terminated = false;
 
   /** Close every open block. Runs once, when the choice reports its finish. */
@@ -161,7 +161,8 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       if (finish === null) throw protocolFailure("received [DONE] before any finish_reason");
       // Reported usage was emitted as soon as it arrived, even if the
       // transport loses this sentinel. Missing usage stays missing.
-      yield { type: "finish", reason: { kind: finish } };
+      yield refusal === null ? { type: "finish", reason: { kind: finish } }
+        : { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL, message: `${OPENAI_ADAPTER_ID} stream ended refused (${refusal})` } } };
       terminated = true;
       return;
     }
@@ -211,10 +212,11 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       if (choice.index !== undefined && choice.index !== 0) throw protocolFailure("multiple completion choices are unsupported");
       const delta = record(choice.delta);
       if (delta?.audio != null || delta?.function_call != null || text(delta?.reasoning_content).length > 0
-          || text(delta?.refusal).length > 0 || (Array.isArray(delta?.annotations) && delta.annotations.length > 0)) {
+          || (Array.isArray(delta?.annotations) && delta.annotations.length > 0)) {
         // Deterministic for this request and model, so not retried: coded as the Responses adapter codes its unsupported output.
-        throw new LlmError(`${OPENAI_ADAPTER_ID} stream: unsupported audio, reasoning, refusal, annotation or legacy function-call output; this adapter decodes text and function calls only`, LLM_FAILURE_CODE.INVALID_REQUEST);
+        throw new LlmError(`${OPENAI_ADAPTER_ID} stream: unsupported audio, reasoning, annotation or legacy function-call output; this adapter decodes text and function calls only`, LLM_FAILURE_CODE.INVALID_REQUEST);
       }
+      if (text(delta?.refusal).length > 0) refusal = "refusal delta";
 
       const content = text(delta?.content);
       if (content.length > 0) {
@@ -267,6 +269,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
           );
         }
         finish = mapped;
+        if (reason === "content_filter") refusal ??= "content_filter";
         yield* closeBlocks();
       }
     }
@@ -283,7 +286,8 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 export const openaiAdapter: LlmAdapter = {
   capabilities: OPENAI_CHAT_CAPABILITIES,
   id: OPENAI_ADAPTER_ID,
-  version: 4,
+  // 5: content_filter and a refusal delta end as a failed finish coded REFUSAL (HL-49).
+  version: 5,
   encoderId: OPENAI_CHAT_ENCODER_ID,
   encoderVersion: 6,
 

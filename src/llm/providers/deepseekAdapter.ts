@@ -52,7 +52,7 @@ async function* normalizedSseBody(body: AsyncIterable<Uint8Array>): AsyncIterabl
 
 function terminalReason(reason: string, calls: number): FinishReason {
   if (reason === "content_filter" || reason === "insufficient_system_resource") return { kind: "error",
-    failure: { code: reason === "content_filter" ? LLM_FAILURE_CODE.INVALID_REQUEST : LLM_FAILURE_CODE.SERVER,
+    failure: { code: reason === "content_filter" ? LLM_FAILURE_CODE.REFUSAL : LLM_FAILURE_CODE.SERVER,
       message: `DeepSeek stopped with ${reason}; this is not successful task completion` } };
   if (reason === "length" && calls > 0) return { kind: "error", failure: {
     code: LLM_FAILURE_CODE.INVALID_REQUEST, message: "DeepSeek truncated a function-call response; partial tools cannot execute" } };

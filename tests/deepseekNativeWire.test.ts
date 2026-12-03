@@ -264,6 +264,13 @@ describe("DeepSeek SSE, tool and cancellation contract (unexecuted)", () => {
     const result = assembler.complete(); expect(result.finishReason?.kind).toBe("error"); expect(result.usage?.inputTokens).toBe(7);
     expect(surfaceBlocks(result).some(block => block.kind === "tool_use")).toBe(false);
   });
+  // HL-49: DeepSeek's own content_filter finish is a refusal; insufficient_system_resource stays SERVER.
+  it("codes content_filter REFUSAL and insufficient_system_resource SERVER", async () => {
+    const filtered = await decoded([frame({ content: "partial" }), frame({}, "content_filter", usage), "[DONE]"]);
+    expect(filtered.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "REFUSAL" } } });
+    const starved = await decoded([frame({ content: "partial" }), frame({}, "insufficient_system_resource", usage), "[DONE]"]);
+    expect(starved.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "SERVER" } } });
+  });
   it("keeps non-tool output length distinct from stop", async () => {
     const chunks = await decoded([frame({ content: "partial" }), frame({}, "length", usage), "[DONE]"]);
     expect(chunks.at(-1)).toEqual({ type: "finish", reason: { kind: "max_tokens" } });

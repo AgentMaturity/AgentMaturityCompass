@@ -167,11 +167,58 @@ describe("the OpenAI Chat decoder's refusals are deterministic, so they are not 
   // Opus fix: a reasoning model behind a compat route (xai grok-3-mini, a local reasoning model) streams reasoning_content
   // on every attempt; coded TRANSPORT it was retried five times, each a billed request. The Responses adapter already codes
   // its unsupported output INVALID_REQUEST. Mutation: code it TRANSPORT again → the code and give-up assertions fail.
-  test.each([{ reasoning_content: "thinking" }, { refusal: "no" }, { audio: { id: "a" } }])("%j is refused as INVALID_REQUEST and gives up at once", async (delta) => {
+  test.each([{ reasoning_content: "thinking" }, { audio: { id: "a" } }])("%j is refused as INVALID_REQUEST and gives up at once", async (delta) => {
     const failure = await decode(openaiAdapter, openaiFrames([{ choices: [{ index: 0, delta }] }])).then(() => null, (error: unknown) => error);
     expect(isLlmError(failure) && failure.code).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
     if (!isLlmError(failure)) throw new Error("expected an LlmError");
     expect(decideRetry(resolveRetryPolicy(undefined, "t"), failure.failure, 1, () => 0.5).decision).toBe("give-up");
+  });
+});
+
+// HL-49: a provider refusal or content filter ends the response as a failed finish coded REFUSAL, after the usage the
+// provider reported, and the default policy does not retry it.
+describe("a provider refusal ends as a failed finish coded REFUSAL", () => {
+  const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+  const refusalFinish = { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL } } };
+
+  test("OpenAI chat content_filter: the text block closes, usage comes before the finish, and the finish is REFUSAL", async () => {
+    const chunks = await decode(openaiAdapter, openaiFrames([
+      { choices: [{ index: 0, delta: { content: "I can" } }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: "content_filter" }] },
+      { choices: [], usage }
+    ]));
+    expect(chunks.at(-1)).toMatchObject(refusalFinish);
+    expect(chunks.at(-2)).toMatchObject({ type: "usage" });
+    expect(chunks.some(chunk => chunk.type === "block-end" && chunk.block.kind === "text")).toBe(true);
+  });
+
+  test("OpenAI chat delta.refusal: no throw, the finish is REFUSAL whatever finish_reason says", async () => {
+    const chunks = await decode(openaiAdapter, openaiFrames([
+      { choices: [{ index: 0, delta: { refusal: "I can't help with that." } }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage }
+    ]));
+    expect(chunks.at(-1)).toMatchObject(refusalFinish);
+    const failure = (chunks.at(-1) as { reason: { failure: { message: string; code: string } } }).reason.failure;
+    expect(decideRetry(resolveRetryPolicy(undefined, "t"), failure, 1, () => 0.5).decision).toBe("give-up");
+  });
+
+  test("OpenAI chat stop stays a clean stop", async () => {
+    const chunks = await decode(openaiAdapter, openaiFrames([
+      { choices: [{ index: 0, delta: { content: "fine" } }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage }
+    ]));
+    expect(chunks.at(-1)).toEqual({ type: "finish", reason: { kind: "stop" } });
+  });
+
+  test("Anthropic stop_reason refusal: usage, then a REFUSAL finish", async () => {
+    const chunks = await decode(anthropicAdapter, anthropicTextStream({ text: ["I won't"], inputTokens: 4, outputTokens: 2, stopReason: "refusal" }));
+    expect(chunks.at(-1)).toMatchObject(refusalFinish);
+    expect(chunks.at(-2)).toMatchObject({ type: "usage" });
+  });
+
+  test("Anthropic end_turn stays a clean stop", async () => {
+    const chunks = await decode(anthropicAdapter, anthropicTextStream({ text: ["ok"], inputTokens: 4, outputTokens: 2, stopReason: "end_turn" }));
+    expect(chunks.at(-1)).toEqual({ type: "finish", reason: { kind: "stop" } });
   });
 });
 

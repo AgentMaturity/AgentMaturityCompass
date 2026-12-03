@@ -44,6 +44,22 @@ describe("provider HTTP classification", () => {
     expect(httpFailureCode(status, detail)).toBe(expected);
   });
 
+  // HL-49: a 404 is MODEL_UNAVAILABLE only when the parsed provider error names a missing model.
+  it.each([
+    [JSON.stringify({ error: { message: "The model `gpt-x` does not exist", type: "invalid_request_error", code: "model_not_found" } }), LLM_FAILURE_CODE.MODEL_UNAVAILABLE],
+    [JSON.stringify({ type: "error", error: { type: "not_found_error", message: "model: claude-x" } }), LLM_FAILURE_CODE.MODEL_UNAVAILABLE],
+    [JSON.stringify({ type: "error", error: { type: "not_found_error", message: "Not found" } }), "HTTP_404"],
+    [JSON.stringify({ error: { message: "no route", code: "not_found" } }), "HTTP_404"],
+    ["model_not_found", "HTTP_404"],
+    ["", "HTTP_404"]
+  ])("classifies a 404 with %s as %s", (detail, expected) => {
+    expect(httpFailureCode(404, detail)).toBe(expected);
+  });
+
+  it("does not read a model error on a status other than 404", () => {
+    expect(httpFailureCode(400, JSON.stringify({ error: { code: "model_not_found", message: "x" } }))).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
+  });
+
   it("checks quota wording BEFORE the 429 status", () => {
     // Providers signal an exhausted balance with the same status as a transient
     // rate limit. Getting this order wrong makes a terminal failure retry until
@@ -93,6 +109,9 @@ describe("retryable vs terminal is a policy lookup, not a property of the failur
     [LLM_FAILURE_CODE.INVALID_REQUEST, false],
     [LLM_FAILURE_CODE.ABORTED, false],
     [LLM_FAILURE_CODE.UNKNOWN, false],
+    // HL-49: a refusal or a missing model fails the same way on every attempt.
+    [LLM_FAILURE_CODE.REFUSAL, false],
+    [LLM_FAILURE_CODE.MODEL_UNAVAILABLE, false],
     ["HTTP_418", false]
   ])("default policy treats %s as retryable=%s", (code, retryable) => {
     expect(isRetryableFailure(DEFAULT_POLICY, failure(code))).toBe(retryable);

@@ -18,6 +18,9 @@ function identity(value: unknown): string {
   return value;
 }
 
+/** HL-49: finish reasons that name a Gemini safety or content filter; another non-STOP finish keeps INVALID_REQUEST. */
+const GEMINI_FILTER_FINISHES: ReadonlySet<string> = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"]);
+
 function safetyRatings(node: GeminiJsonNode | undefined): void {
   if (node === undefined) return;
   if (!node.items) fail("safetyRatings must be an array");
@@ -30,7 +33,7 @@ function safetyRatings(node: GeminiJsonNode | undefined): void {
     categories.add(category);
     const blocked = value.get("blocked")?.value;
     if (blocked !== undefined && typeof blocked !== "boolean") fail("invalid safety blocked flag");
-    if (blocked === true) throw new LlmError("Gemini safety metadata blocked output; no tool authority was admitted", LLM_FAILURE_CODE.INVALID_REQUEST);
+    if (blocked === true) throw new LlmError("Gemini safety metadata blocked output; no tool authority was admitted", LLM_FAILURE_CODE.REFUSAL);
   }
 }
 
@@ -129,7 +132,7 @@ async function* decodeGeminiBody(response: HttpResponse, readUsage: (value: unkn
       }
       if (frame.has("promptFeedback")) {
         const feedback = fields(frame.get("promptFeedback"), ["blockReason", "safetyRatings"], "prompt feedback");
-        if (feedback.has("blockReason") && feedback.get("blockReason")!.value !== "BLOCK_REASON_UNSPECIFIED") throw new LlmError("Gemini blocked the prompt; this is not successful completion", LLM_FAILURE_CODE.INVALID_REQUEST);
+        if (feedback.has("blockReason") && feedback.get("blockReason")!.value !== "BLOCK_REASON_UNSPECIFIED") throw new LlmError("Gemini blocked the prompt; this is not successful completion", LLM_FAILURE_CODE.REFUSAL);
         safetyRatings(feedback.get("safetyRatings"));
       }
       const candidates = frame.get("candidates");
@@ -186,7 +189,7 @@ async function* decodeGeminiBody(response: HttpResponse, readUsage: (value: unkn
     if (usage === null || !finalUsage) fail("terminal response omitted complete reported usage");
     usagePublished = true; yield { type: "usage", usage };
     if (!["STOP", "MAX_TOKENS"].includes(finish)) {
-      yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.INVALID_REQUEST,
+      yield { type: "finish", reason: { kind: "error", failure: { code: GEMINI_FILTER_FINISHES.has(finish) ? LLM_FAILURE_CODE.REFUSAL : LLM_FAILURE_CODE.INVALID_REQUEST,
         message: `Gemini finished with ${finish}; unsupported, blocked or malformed output is not successful task completion` } } }; return;
     }
     if (blocks.length === 0) throw new LlmError("Gemini completed without supported content", LLM_FAILURE_CODE.EMPTY_RESPONSE);
