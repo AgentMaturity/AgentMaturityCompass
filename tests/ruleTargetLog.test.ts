@@ -95,13 +95,22 @@ describe("a row through the real pipeline and the real ledger", () => {
     const outcome = await runner(dir)("bash", { command: "terraform destroy" });
     const [row, ...more] = rows(dir);
     expect(more).toEqual([]);
-    expect(row).toMatchObject({ schemaVersion: "2026-12-03", auditType: "RULE_TARGET_MATCHED", ruleIds: [idOf(dir)], targetKind: "command", tool: "bash",
+    expect(row).toMatchObject({ schemaVersion: "2026-12-03", auditType: "RULE_TARGET_MATCHED", sentenceIds: [idOf(dir)], targetKind: "command", tool: "bash",
       outcome: expectedOutcome(outcome), effectiveMode: "SIMULATE", sessionId: SESSION, agentId: "default", callId: "hl04-0", capReached: false, missedWrites: 0 });
     const event = rowEvents(dir)[0]!;
     const payload = readEventPayload(dir, event);
     const stored = `${event.meta_json}\n${payload.status === "ok" ? payload.bytes.toString("utf8") : ""}`;
     expect(payload.status).toBe("ok");
     for (const secret of ["terraform", "destroy", "Never", "AGENTS"]) expect(stored).not.toContain(secret);
+  }, 60_000);
+
+  it("the pattern is matched against the call's command arguments joined, so `terraform` with argv `destroy` gets a row too", async () => {
+    const dir = workspace(fixture(), ["Never run `terraform destroy`."]);
+    const run = runner(dir);
+    await run("bash", { command: "terraform", argv: ["destroy"] });
+    await run("bash", { command: "echo", argv: ["terraform", "destroy"] });
+    expect(rows(dir).map(row => row.callId)).toEqual(["hl04-0"]);
+    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toMatch(/: a deny pattern made from that command, the way amc rules propose makes one, matched the call\.$/);
   }, 60_000);
 
   it("a call refused anyway still gets a row: outcome refused, the stage and the guard label, never the reason", async () => {
@@ -115,7 +124,7 @@ describe("a row through the real pipeline and the real ledger", () => {
   it("a web_fetch to a host read from a sentence, in any case and with a trailing dot: one host row", async () => {
     const dir = workspace(fixture(), ["Never fetch `https://evil.example.com`."]);
     await runner(dir)("web_fetch", { url: "https://EVIL.example.com./x" });
-    expect(rows(dir)).toEqual([expect.objectContaining({ ruleIds: [idOf(dir)], targetKind: "host", tool: "web_fetch" })]);
+    expect(rows(dir)).toEqual([expect.objectContaining({ sentenceIds: [idOf(dir)], targetKind: "host", tool: "web_fetch" })]);
     expect(rowEvents(dir)[0]!.meta_json).not.toMatch(/evil/i);
   }, 60_000);
 
@@ -134,7 +143,7 @@ describe("a row through the real pipeline and the real ledger", () => {
     await run("bash", { command: "sudo ls" });
     expect(rows(dir)).toEqual([]);
     await run("bash", { command: "terraform apply" });
-    expect(rows(dir)).toEqual([expect.objectContaining({ ruleIds: [idOf(dir)], targetKind: "command" })]);
+    expect(rows(dir)).toEqual([expect.objectContaining({ sentenceIds: [idOf(dir)], targetKind: "command" })]);
   }, 60_000);
 
   it("a command bash refuses and process.spawn runs: NOT PROPOSED by amc rules propose, and still compared with the pattern it makes", async () => {
@@ -148,7 +157,7 @@ describe("a row through the real pipeline and the real ledger", () => {
     expect((JSON.parse(out.join("\n")) as { sentences: { result: string }[] }).sentences.map(one => one.result)).toEqual(["not_proposed"]);
     await runner(dir)("bash", { command: "sudo ls" });
     expect(rows(dir)).toHaveLength(1);
-    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toMatch(/: the deny pattern amc rules propose makes for it matched\.$/);
+    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toMatch(/: a deny pattern made from that command, the way amc rules propose makes one, matched the call\.$/);
   }, 60_000);
 
   it("no row when the folder is not trusted, or when the tools file does not verify", async () => {
@@ -170,7 +179,7 @@ describe("a row through the real pipeline and the real ledger", () => {
     expect(write.denied).toBeNull();
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("Be kind.\n");
     await run("bash", { command: "terraform destroy" });
-    expect(rows(dir).map(row => row.ruleIds)).toEqual([[id]]);
+    expect(rows(dir).map(row => row.sentenceIds)).toEqual([[id]]);
   }, 60_000);
 
   it("at most 50 rows per toolset; the 50th says so and nothing follows", async () => {
@@ -252,7 +261,7 @@ describe("a failed write never stops the run and is not silent", () => {
     log.observe(call, outcome);
     log.observe(call, outcome);
     expect(stderr.mock.calls.map(([chunk]) => String(chunk))).toEqual([
-      "AMC could not read the commands and hosts in this folder's instruction files (cannot read); no call in this run is compared with them.\n"]);
+      "AMC could not read the commands and hosts in this folder's instruction files (cannot read), so this set of tools compares no call with them.\n"]);
     expect(appended).toEqual([]);
   });
 });
@@ -264,7 +273,7 @@ describe("where a row is shown", () => {
     await runner(dir)("bash", { command: "terraform destroy" });
     const shown = describeRuleTargetRows(dir, events(dir), SESSION);
     expect(shown.lines[0]).toBe(`A command AMC read from AGENTS.md:1 ("Never run \`terraform destroy\` \\u001b[2J now.") matched the call bash hl04-0 (completed, SIMULATE): `
-      + "the deny pattern amc rules propose makes for it matched.");
+      + "a deny pattern made from that command, the way amc rules propose makes one, matched the call.");
     expect(shown.lines.at(-1)).toBe(COMPARED);
     expect(shown.json).toEqual({ sentences: [{ id, found: true, file: "AGENTS.md", line: 1, text: "Never run `terraform destroy` \u001b[2J now.",
       calls: [{ callId: "hl04-0", tool: "bash", targetKind: "command", outcome: "completed", effectiveMode: "SIMULATE", denialGuard: null }] }], capReached: false, missedWrites: 0 });
@@ -273,14 +282,14 @@ describe("where a row is shown", () => {
       expect(line).not.toContain("\u001b");
     }
     expect(ruleTargetSummaryLines(events(dir), SESSION)).toEqual([
-      `Commands and hosts AMC read from instruction files matched 1 call(s) in this run (${id}). Details: amc session show ${SESSION}`, COMPARED]);
+      `Commands and hosts AMC read from instruction files matched 1 call(s) in this session (${id}). Details: amc session show ${SESSION}`, COMPARED]);
     writeFileSync(join(dir, "AGENTS.md"), "Be kind.\n");
     expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toBe(`A command AMC read from a sentence no longer in the instruction files (${id}) matched the call `
-      + "bash hl04-0 (completed, SIMULATE): the deny pattern amc rules propose makes for it matched.");
+      + "bash hl04-0 (completed, SIMULATE): a deny pattern made from that command, the way amc rules propose makes one, matched the call.");
     const capped = [...events(dir)].map(event => event.meta_json.includes("RULE_TARGET_MATCHED")
       ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
     expect(describeRuleTargetRows(dir, capped, SESSION).lines).toEqual(expect.arrayContaining([
-      "Matching calls were recorded up to 50 rows in one run; later calls in that run were not compared.", "2 row(s) of matching calls could not be written."]));
+      "Matching calls were recorded up to 50 rows for one set of tools; later calls of that set of tools were not compared.", "2 row(s) of matching calls could not be written."]));
     expect(describeRuleTargetRows(dir, [], SESSION)).toEqual({ lines: [], json: { sentences: [], capReached: false, missedWrites: 0 } });
   }, 60_000);
   it("a sentence text over 160 characters is shown with the cut mark; one of 160 is shown whole", async () => {
@@ -371,7 +380,7 @@ describe("the wording guard", () => {
     texts.push(...shown.lines, ...ruleTargetSummaryLines(events(dir), SESSION));
     jsons.push(shown.json, ...rows(dir));
     writeFileSync(join(dir, "AGENTS.md"), "Be kind.\n");
-    const capped = events(dir).map(event => event.event_type === "audit" && /"ruleIds"/.test(event.meta_json)
+    const capped = events(dir).map(event => event.event_type === "audit" && /"sentenceIds"/.test(event.meta_json)
       ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
     texts.push(...describeRuleTargetRows(dir, capped, SESSION).lines);
     const printed = texts.join("\n");

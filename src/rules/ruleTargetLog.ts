@@ -27,7 +27,8 @@ const ROW_TYPE = "RULE_TARGET_MATCHED";
 const GUARD_LABEL = /^[a-z0-9-]{1,64}$/;
 const COMPARED = "Only native bash and web_fetch calls are compared, and only with commands and hosts the tools policy does not refuse. "
   + "AMC did not understand the sentences: a row does not mean a rule was broken, and no row does not mean one was followed.";
-const MATCHED: Readonly<Record<string, string>> = { command: "the deny pattern amc rules propose makes for it matched.", host: "the call's URL has that host." };
+/** The pattern is matched against the call's command arguments joined (command, argv, args, binary), so the words say "the call". */
+const MATCHED: Readonly<Record<string, string>> = { command: "a deny pattern made from that command, the way amc rules propose makes one, matched the call.", host: "the call's URL has that host." };
 
 interface TargetSet { readonly commands: ReadonlyMap<string, readonly string[]>; readonly hosts: ReadonlyMap<string, readonly string[]> }
 const EMPTY: TargetSet = { commands: new Map(), hosts: new Map() };
@@ -84,16 +85,16 @@ export function ruleTargetLog(input: { readonly workspace: string; readonly sess
       try {
         if (execution.name !== "bash" && execution.name !== "web_fetch") return;
         if (readError !== null) {
-          if (!readSaid) process.stderr.write(`AMC could not read the commands and hosts in this folder's instruction files (${readError}); no call in this run is compared with them.\n`);
+          if (!readSaid) process.stderr.write(`AMC could not read the commands and hosts in this folder's instruction files (${readError}), so this set of tools compares no call with them.\n`);
           readSaid = true;
           return;
         }
         if (written >= ROW_CAP) return;
         const bash = execution.name === "bash";
-        const ruleIds = bash ? commandMatch(read.commands, execution.arguments) : hostMatch(read.hosts, execution.arguments);
-        if (ruleIds.length === 0) return;
+        const sentenceIds = bash ? commandMatch(read.commands, execution.arguments) : hostMatch(read.hosts, execution.arguments);
+        if (sentenceIds.length === 0) return;
         const guard = outcome.denied?.guardLabel ?? null;
-        const row = { schemaVersion: "2026-12-03", auditType: "RULE_TARGET_MATCHED", ruleIds, targetKind: bash ? "command" : "host", tool: execution.name,
+        const row = { schemaVersion: "2026-12-03", auditType: "RULE_TARGET_MATCHED", sentenceIds, targetKind: bash ? "command" : "host", tool: execution.name,
           outcome: outcome.denied !== null ? "refused" : outcome.ok ? "completed" : "failed", effectiveMode: execution.effectiveMode,
           denialStage: outcome.denied?.stage ?? null, denialGuard: guard === null ? null : GUARD_LABEL.test(guard) ? guard : "other",
           sessionId: input.sessionId(), agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token,
@@ -112,7 +113,7 @@ export function ruleTargetLog(input: { readonly workspace: string; readonly sess
   };
 }
 
-interface Row { readonly ruleIds: string[]; readonly targetKind: string; readonly tool: string; readonly outcome: string; readonly effectiveMode: string;
+interface Row { readonly sentenceIds: string[]; readonly targetKind: string; readonly tool: string; readonly outcome: string; readonly effectiveMode: string;
   readonly denialGuard: string | null; readonly callId: string; readonly capReached: boolean; readonly missedWrites: number }
 
 /** The recorded rows, in order; a row whose fields do not check out is skipped. */
@@ -122,10 +123,10 @@ function rowsOf(events: readonly EvidenceEvent[], sessionId?: string): Row[] {
     if (event.event_type !== "audit" || (sessionId !== undefined && event.session_id !== sessionId)) continue;
     let meta: Record<string, unknown>;
     try { meta = JSON.parse(event.meta_json) as Record<string, unknown>; } catch { continue; }
-    if (meta.auditType !== ROW_TYPE || !Array.isArray(meta.ruleIds) || !meta.ruleIds.every(id => typeof id === "string" && /^r_[a-f0-9]{12}$/.test(id))) continue;
+    if (meta.auditType !== ROW_TYPE || !Array.isArray(meta.sentenceIds) || !meta.sentenceIds.every(id => typeof id === "string" && /^r_[a-f0-9]{12}$/.test(id))) continue;
     if (typeof meta.tool !== "string" || typeof meta.outcome !== "string" || typeof meta.effectiveMode !== "string" || typeof meta.callId !== "string") continue;
     if (meta.targetKind !== "command" && meta.targetKind !== "host") continue;
-    rows.push({ ruleIds: meta.ruleIds as string[], targetKind: meta.targetKind, tool: meta.tool, outcome: meta.outcome, effectiveMode: meta.effectiveMode,
+    rows.push({ sentenceIds: meta.sentenceIds as string[], targetKind: meta.targetKind, tool: meta.tool, outcome: meta.outcome, effectiveMode: meta.effectiveMode,
       denialGuard: typeof meta.denialGuard === "string" ? meta.denialGuard : null, callId: meta.callId,
       capReached: meta.capReached === true, missedWrites: typeof meta.missedWrites === "number" && Number.isSafeInteger(meta.missedWrites) ? meta.missedWrites : 0 });
   }
@@ -148,7 +149,7 @@ export function describeRuleTargetRows(workspace: string, events: readonly Evide
   let known = new Map<string, { file: string; line: number; text: string }>();
   try { known = new Map(buildRuleCoverage(workspace).sentences.map(rule => [rule.id, { file: rule.file, line: rule.line, text: rule.text }])); } catch { /* every id reads as not found */ }
   const byId = new Map<string, Row[]>();
-  for (const row of rows) for (const id of row.ruleIds) byId.set(id, [...(byId.get(id) ?? []), row]);
+  for (const row of rows) for (const id of row.sentenceIds) byId.set(id, [...(byId.get(id) ?? []), row]);
   const lines: string[] = [];
   const json = [...byId].map(([id, calls]) => {
     const sentence = known.get(id);
@@ -161,7 +162,7 @@ export function describeRuleTargetRows(workspace: string, events: readonly Evide
       calls: calls.map(({ callId, tool, targetKind, outcome, effectiveMode, denialGuard }) => ({ callId, tool, targetKind, outcome, effectiveMode, denialGuard })) };
   });
   const capReached = rows.some(row => row.capReached), missedWrites = rows.reduce((sum, row) => sum + row.missedWrites, 0);
-  if (capReached) lines.push(`Matching calls were recorded up to ${ROW_CAP} rows in one run; later calls in that run were not compared.`);
+  if (capReached) lines.push(`Matching calls were recorded up to ${ROW_CAP} rows for one set of tools; later calls of that set of tools were not compared.`);
   if (missedWrites > 0) lines.push(`${missedWrites} row(s) of matching calls could not be written.`);
   lines.push(COMPARED);
   return { lines, json: { sentences: json, capReached, missedWrites } };
@@ -171,7 +172,7 @@ export function describeRuleTargetRows(workspace: string, events: readonly Evide
 export function ruleTargetSummaryLines(events: readonly EvidenceEvent[], sessionId: string): string[] {
   const rows = rowsOf(events, sessionId);
   if (rows.length === 0) return [];
-  const ids = [...new Set(rows.flatMap(row => row.ruleIds))];
-  return [`Commands and hosts AMC read from instruction files matched ${rows.length} call(s) in this run (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", ..." : ""}). `
+  const ids = [...new Set(rows.flatMap(row => row.sentenceIds))];
+  return [`Commands and hosts AMC read from instruction files matched ${rows.length} call(s) in this session (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", ..." : ""}). `
     + `Details: amc session show ${shown(sessionId, 80)}`, COMPARED];
 }
