@@ -100,3 +100,22 @@ Ceilings, in this version:
 - The answer is about the printed entry on the policy whose digest is printed. Pasting it into another entry, adding it as a second `bash` entry (AMC uses the first one), or pasting it into a file that changed since makes it untrue; `amc shield scan-config` after signing is the check.
 - The shell's reach is read on this machine, so a host rule's lines can differ on another machine.
 - The `why` note names rule ids. After the instruction file is edited, an id may no longer match a rule, and the note is then untrue of the file.
+
+## The advisory-rule log
+
+A native run (`amc agent-loop run`, and a delegated child, which builds its own set of tools) writes one audit row, `ADVISORY_RULE_WOULD_APPLY`, when one of its calls matches what `amc rules propose` would check for an advisory rule. A row means: the pattern `amc rules propose` suggests for the rule matched the call. It does not mean the call did what the rule forbids. The pattern can be wider than the rule (more arguments, another letter case, a command inside `bash -c`), and the row says whether the call completed, failed or was refused, and whether it ran as EXECUTE or SIMULATE; a refused or simulated call had no effect.
+
+The rules are the ones `amc rules propose` looks at: advisory, a check could be written, read as a command or a host rule, no condition. Two kinds of call are compared, and nothing else:
+
+- A native `bash` call with a string `command`, against every command rule whose patterns can all be made. AMC builds one `bash` entry holding exactly the patterns `amc rules propose` would add and asks the same command check the tool guard runs whether it refuses the call's arguments. Each pattern it refuses by names its rules; that pattern is then taken out and the check runs again, up to 8 rule ids in one row.
+- A native `web_fetch` call, against every host rule. The host of each URL in its arguments, read the way rule coverage reads a host (lower case, without trailing dots), must equal the rule's host exactly. A subdomain, a parent domain, another name for the machine, a port and a path are not compared.
+
+Not compared: every other tool (`process.spawn`, `http.fetch`, `git.push`, `terminal_send`, `acp_delegate`, a tool from an MCP server), a host reached through the shell or through a redirect, and what a Code Mode program does with Node's own functions. Rules about a path and rules with a condition are not compared, and runs of Claude Code, Codex or Gemini under hooks are not covered.
+
+The rules are read once, when the run's set of tools is built, so a run that edits `AGENTS.md` first is still compared with the rules it started under. A rule added during the run is not seen. When this machine does not trust the folder, or `.amc/tools.yaml` does not verify, no rule is read and no row is written. When the rules cannot be read, the run says so once on stderr at its first `bash` or `web_fetch` call and writes no row.
+
+A row holds rule ids, the kind of rule, the tool, the outcome, the mode, the denial stage and the guard's label (`other` when the label is not a plain name), the call's session, agent, call and token ids, and two counters. It never holds rule text, a file name, the command, the URL, the host or the reason a call was refused.
+
+At most 50 rows are written for one set of tools; the 50th says so and later calls are not compared. At most 32 command rules and 32 host rules are read; later ones are not compared. A row that cannot be written does not stop the run and does not refuse later calls. The first such failure in a run prints one line on stderr, and the next row that is written carries the number of rows that could not be written before it.
+
+`amc session show <id>` prints one line per rule and matching call, with the rule's file, line and text read from the instruction files now (or that the rule is no longer found there), and with `--json` it adds the key `advisoryRules`. The text summary at the end of `amc agent-loop run` prints the number of matching calls and the rule ids. Whenever a row is shown, one more line says that only native `bash` and `web_fetch` calls are compared, so no row does not mean a rule was followed.
