@@ -1,7 +1,10 @@
 /**
- * HL-01: for each security rule in the instruction files a native run loads, whether a control in the signed tools
- * policy refuses what it forbids (`backed`), whether AMC cannot observe what it depends on (`not_checkable`), or
- * whether it is only text the model may ignore (`advisory`). Read only: no trust, consent or evidence is written.
+ * HL-01: for each security rule in the instruction files at the workspace root (AGENTS.md, AMC.md, CLAUDE.md, GEMINI.md,
+ * .cursorrules, their local overlays and their `@path` imports: the ones a native run loads before it touches a
+ * subfolder), whether a control in the signed tools policy refuses what it forbids (`backed`), whether AMC cannot
+ * observe what it depends on (`not_checkable`), or whether it is only text the model may ignore (`advisory`).
+ * Instruction files in subfolders, which a native run loads when it touches a path there, are not read. Read only: no
+ * trust, consent or evidence is written.
  */
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
 import { loadNativeCommandHooks, commandHookMatches } from "../extensions/nativeCommandHookConfig.js";
@@ -57,7 +60,7 @@ const NOT_PART = "Approval mode, per-run flags and machine-level policy are not 
   + "is not covered: its program can start programs and open connections without a tool call.";
 const LEGEND = "BACKED means the exact command or host written in the rule is refused by every listed tool that takes it; "
   + "variants, subdomains and a program started by an allowed command are not checked. "
-  + "A command is read only after \"run\" or \"execute\", and a host only from a URL.";
+  + "A command is read only directly after \"run\" or \"execute\", and a host only from a URL directly after a verb such as \"fetch\" or \"connect to\".";
 
 /** The shell decision with no per-run opt-in, and the egress list of the sandbox the signed policy grants it; null when it cannot be read. */
 function machineShell(workspace: string): ShellReading | null {
@@ -67,7 +70,7 @@ function machineShell(workspace: string): ShellReading | null {
   return { decision: "confined", allowHosts: nativeShellSandboxPolicy(workspace, 1_000).allowHosts ?? [] };
 }
 
-/** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and table pipes are dropped; then capped. */
+/** A secret in the rule text is replaced before it is stored or shown; HTML comment marks and the pipes at the start and end of a table row are dropped; then capped. */
 const shownText = (text: string): string =>
   redacted(text.replace(/<!--|-->/g, "").replace(/^[ \t]{0,64}\|{1,8}|\|{1,8}[ \t]{0,64}$/g, "").trim()).slice(0, TEXT_CAP);
 const ruleId = (rule: RuleStatement): string => `r_${sha256Hex(`${rule.file}\n${rule.text.replace(/\s+/g, " ").trim()}`).slice(0, 12)}`;

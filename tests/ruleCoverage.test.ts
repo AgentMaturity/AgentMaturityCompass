@@ -722,7 +722,7 @@ describe("smaller fixes (round 2, item 6)", () => {
     expect(result.omitted).toEqual([{ path: "CLAUDE.md", reason: "oversize" }]);
     expect(renderRuleCoverage(result).join("\n")).toContain("Not read: CLAUDE.md (oversize). A native run does not load it either.");
   });
-  it("shown rule text drops HTML comment marks and table pipes; the rule is still listed", () => {
+  it("shown rule text drops HTML comment marks and the pipes at the start and end of a table row; the rule is still listed", () => {
     signed(fixtureF());
     const result = coverage(["<!-- Never run `sudo`. -->", "| Never run `npm publish` | release |"]);
     expect(result.rules.map(rule => rule.text)).toEqual(["Never run `sudo`.", "Never run `npm publish` | release"]);
@@ -851,7 +851,7 @@ describe("process.spawn and web_search (round 2c, items 2 and 3)", () => {
     expect(renderRuleCoverage(coverage(["Never run `sudo`."])).join("\n")).toContain(READ_SENTENCE);
   });
 });
-const READ_SENTENCE = "A command is read only after \"run\" or \"execute\", and a host only from a URL.";
+const READ_SENTENCE = "A command is read only directly after \"run\" or \"execute\", and a host only from a URL directly after a verb such as \"fetch\" or \"connect to\".";
 
 describe("the machine's own shell reading (round 2, item 2)", () => {
   it("when confined with no egress list, the shell counts as refusing a host and the real sandbox policy has no network; with a list, never", () => {
