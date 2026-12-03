@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import chalk from "chalk";
 import { writeFileAtomic } from "../utils/fs.js";
 import { scanAgentConfig } from "./agentConfigScanner.js";
+import { renderRuleCoverage, safeRuleCoverage } from "../rules/ruleCoverage.js";
 
 export function runAgentConfigScanCli(params: {
   dir?: string;
@@ -11,15 +12,19 @@ export function runAgentConfigScanCli(params: {
 }): void {
   const root = resolve(params.dir ?? process.cwd());
   const result = scanAgentConfig({ root, now: params.now });
+  // HL-01: rule coverage sits beside the scan, after its receipt hash: not a finding, not scored, not in the hash.
+  const ruleCoverage = safeRuleCoverage(root);
+  const saved = { ...result, ruleCoverage };
   if (params.out) {
-    writeFileAtomic(resolve(params.out), JSON.stringify(result, null, 2), 0o644);
+    writeFileAtomic(resolve(params.out), JSON.stringify(saved, null, 2), 0o644);
     console.log(chalk.green(`Agent-config scan saved to: ${params.out}`));
   }
   if (params.json) {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(saved, null, 2));
     if (result.aggregateRisk === "BLOCK") process.exitCode = 1;
     return;
   }
+  const rules = renderRuleCoverage(ruleCoverage).join("\n");
   const levelColors: Record<string, string> = { L5: "#2ecc40", L4: "#3d9970", L3: "#7fdbff", L2: "#ff851b", L1: "#e4811b", L0: "#e05d44" };
   console.log(chalk.bold.cyan("\n🛡️  Agent Config Security Scan"));
   console.log(chalk.gray("Path:"), root);
@@ -27,6 +32,7 @@ export function runAgentConfigScanCli(params: {
   if (result.securityLevel === null) {
     console.log(chalk.yellow("Nothing to assess: no agent configuration (CLAUDE.md, AGENTS.md, settings, hooks, MCP or agent definitions) was found here, so there is no level or score."));
     console.log(chalk.gray("Next: run this in the folder your agent works in, or pass that folder as the argument."));
+    console.log(rules);
     return;
   }
   console.log(chalk.gray("Security level:"), chalk.hex(levelColors[result.securityLevel] ?? "#555").bold(`${result.securityLevel} — ${result.riskLabel}`));
@@ -40,5 +46,6 @@ export function runAgentConfigScanCli(params: {
   }
   void order;
   console.log(chalk.gray("Receipt hash:"), result.receiptHash.slice(0, 16) + "...");
+  console.log(rules);
   if (result.aggregateRisk === "BLOCK") process.exitCode = 1;
 }
