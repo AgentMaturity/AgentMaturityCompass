@@ -295,7 +295,7 @@ function refuseInvalidDenyPatterns(config: ToolsConfig): void {
  */
 export function toolsSchemaIssue(error: unknown): string | null {
   if (error instanceof ToolsPolicyIssue) return error.message;
-  const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version", "contentGuard"].some(key => path.includes(key));
+  const own = (path: readonly PropertyKey[]): boolean => ["ruleExamples", "commands", "exactCommands", "version", "contentGuard", "layer"].some(key => path.includes(key));
   if (!(error instanceof ZodError)) return null;
   const row = error.issues.find(issue => own(issue.path));
   if (row !== undefined) return row.message;

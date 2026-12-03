@@ -127,3 +127,24 @@ describe("HL-06 contentGuard", () => {
     expect(toolsSchemaIssue(parse({ version: 1, contentGuard: { secrets: "refuse" } }).error)).toContain("version: 3");
   });
 });
+
+describe("afterEdits (HP-04, HL-11)", () => {
+  const check = { id: "tests", title: "Tests", command: "npm test" };
+  const after = (afterEdits: unknown) => toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, afterEdits } });
+
+  it("is strict at both levels: an unknown key is refused, so a build without a key refuses a file that uses it", () => {
+    expect(after({ checks: [check] }).success).toBe(true);
+    expect(after({ checks: [{ ...check, unknownKey: 1 }] }).success).toBe(false);
+    expect(after({ checks: [check], unknownKey: true }).success).toBe(false);
+  });
+
+  it("accepts layer and fix, and refuses a list whose layers decrease, naming the check", () => {
+    expect(after({ checks: [{ ...check, id: "types", layer: "static", fix: "Run npm run typecheck." }, check, { ...check, id: "e2e", layer: "system" }] }).success).toBe(true);
+    expect(after({ checks: [{ ...check, layer: "unit" }] }).success).toBe(false);
+    const decreasing = after({ checks: [{ ...check, id: "e2e", layer: "system" }, { ...check, id: "types", layer: "static" }] });
+    expect(decreasing.success).toBe(false);
+    expect(toolsSchemaIssue(decreasing.error)).toContain("check types is in layer static after a check in a later layer");
+    // A check with no layer counts as runtime: static after it is out of order too.
+    expect(after({ checks: [check, { ...check, id: "types", layer: "static" }] }).success).toBe(false);
+  });
+});

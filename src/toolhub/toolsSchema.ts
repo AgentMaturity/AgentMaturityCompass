@@ -5,6 +5,9 @@ import { controlNoteFields } from "../governor/controlNote.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
 
+/** HL-11: check layers in run order; the same list as `CHECK_LAYERS` in src/agent/nativeValidation.ts. */
+const CHECK_LAYERS = ["static", "runtime", "system"] as const;
+
 const toolAllowSchema = z.object({
   paths: z.array(z.string()).optional(),
   hostAllowlist: z.array(z.string()).optional(),
@@ -216,8 +219,17 @@ export const toolsConfigSchema = z.object({
     allowedTools: z.array(toolDefinitionSchema),
     // HP-04: commands the native harness runs after a turn that changed files (src/agent/turnVerification.ts). Only a
     // person sets these, by editing this file and running `amc tools sign`; nothing is read from repo files.
+    // HL-11: `layer` (absent reads as runtime) orders the checks; a run stops after the first layer with a failure.
+    // `fix` is a line the model gets with a failure. A build before HL-11 refuses a file with either key.
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
-      timeoutMs: z.number().int().optional() }).strict()).min(1).max(8) }).strict().optional(),
+      timeoutMs: z.number().int().optional(), layer: z.enum(CHECK_LAYERS).optional(), fix: z.string().optional() }).strict()).min(1).max(8) }).strict()
+      .superRefine((afterEdits, ctx) => {
+        const rank = (layer: string | undefined): number => CHECK_LAYERS.indexOf((layer ?? "runtime") as typeof CHECK_LAYERS[number]);
+        afterEdits.checks.forEach((check, index) => {
+          if (index > 0 && rank(check.layer) < rank(afterEdits.checks[index - 1]!.layer)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["checks", index, "layer"],
+            message: `check ${check.id} is in layer ${check.layer ?? "runtime"} after a check in a later layer; list the checks static, then runtime, then system` });
+        });
+      }).optional(),
     // HL-06: refuse a fs.write, fs.edit or apply_patch whose new content holds a key-shaped secret (write-content guard).
     contentGuard: z.object({ secrets: z.literal("refuse") }).strict().optional()
   }).superRefine((tools, ctx) => {

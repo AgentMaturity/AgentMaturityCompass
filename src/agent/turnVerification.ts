@@ -38,7 +38,11 @@ export interface TurnVerification {
   /** The `finished` row of the check run that decides the status, if any. */
   readonly checkEventId: string | null;
   readonly reason: string | null;
+  /** HL-11: present only when true: the deciding check run passed and an earlier check run in this turn failed. */
+  readonly repaired?: true;
 }
+/** Optional status keys, written only when they apply; this build recomputes and compares each. */
+const OPTIONAL_KEYS = ["repaired"] as const;
 export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
@@ -92,9 +96,16 @@ function unavailableReason(run: CheckRun, approvalFor: (callId: unknown) => "all
   return "check-unavailable";
 }
 
-/** One turn's status from its rows. */
+/** One turn's status from its rows, with the optional keys that apply. */
 export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn: number, context: TurnCheckContext = NO_CONTEXT): TurnVerification {
   const rows = turnWindow(allRows, turn);
+  const { verification, runs } = decide(rows, turn, context);
+  const deciding = runs.findIndex(run => run.eventId === verification.checkEventId);
+  const repaired = verification.status === "changed-and-checked-pass" && runs.slice(0, deciding).some(run => run.status === "failed");
+  return { ...verification, ...(repaired ? { repaired: true } : {}) };
+}
+
+function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheckContext): { verification: TurnVerification; runs: readonly CheckRun[] } {
   // Keyed by the model's call id, the only id both rows carry; any ambiguity in it counts as a change nothing checked.
   const open = new Map<string, { readonly eventId: string; readonly name: string }>();
   const seen = new Set<string>();
@@ -135,23 +146,26 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
   for (const call of open.values()) if (!READ_ONLY_TOOLS.has(call.name)) { changes++; lastChangeAt = Infinity; lastChangeEventId = call.eventId; }
   const unchecked = (reason: string, checkEventId: string | null = null): TurnVerification =>
     ({ status: "changed-unchecked", changes, lastChangeEventId, checkEventId, reason });
-  if (context.finishErrored) return unchecked("check-errored");
-  if (changes === 0 && !context.backgroundWork) return { status: "no-changes", changes, lastChangeEventId, checkEventId: null, reason: null };
-  const after = runs.filter(run => run.start >= 0 && run.start > lastChangeAt).at(-1);
-  if (after?.status === "failed") return { status: "changed-and-checked-fail", changes, lastChangeEventId, checkEventId: after.eventId, reason: "nonzero-exit" };
-  if (context.backgroundWork) return unchecked("background-work-running", after?.eventId ?? null);
-  if (after?.status === "passed") return { status: "changed-and-checked-pass", changes, lastChangeEventId, checkEventId: after.eventId, reason: null };
-  if (after !== undefined) {
-    const approvalFor = (callId: unknown): "allowed" | "not-given" | "none" => {
-      const approval = typeof callId === "string" ? approvalByCall.get(callId) : undefined;
-      return approval === undefined ? "none" : answerByApproval.get(approval) === "allow" ? "allowed" : "not-given";
-    };
-    return unchecked(unavailableReason(after, approvalFor), after.eventId);
-  }
-  if (context.setting === "child-parent-checks") return unchecked("checked-by-parent");
-  if (context.setting === "config-unverified") return unchecked("checks-config-unverified");
-  if (erroredWrites === changes) return unchecked("write-did-not-complete");
-  return unchecked(runs.length > 0 ? "check-before-last-change" : "no-check");
+  const status = (): TurnVerification => {
+    if (context.finishErrored) return unchecked("check-errored");
+    if (changes === 0 && !context.backgroundWork) return { status: "no-changes", changes, lastChangeEventId, checkEventId: null, reason: null };
+    const after = runs.filter(run => run.start >= 0 && run.start > lastChangeAt).at(-1);
+    if (after?.status === "failed") return { status: "changed-and-checked-fail", changes, lastChangeEventId, checkEventId: after.eventId, reason: "nonzero-exit" };
+    if (context.backgroundWork) return unchecked("background-work-running", after?.eventId ?? null);
+    if (after?.status === "passed") return { status: "changed-and-checked-pass", changes, lastChangeEventId, checkEventId: after.eventId, reason: null };
+    if (after !== undefined) {
+      const approvalFor = (callId: unknown): "allowed" | "not-given" | "none" => {
+        const approval = typeof callId === "string" ? approvalByCall.get(callId) : undefined;
+        return approval === undefined ? "none" : answerByApproval.get(approval) === "allow" ? "allowed" : "not-given";
+      };
+      return unchecked(unavailableReason(after, approvalFor), after.eventId);
+    }
+    if (context.setting === "child-parent-checks") return unchecked("checked-by-parent");
+    if (context.setting === "config-unverified") return unchecked("checks-config-unverified");
+    if (erroredWrites === changes) return unchecked("write-did-not-complete");
+    return unchecked(runs.length > 0 ? "check-before-last-change" : "no-check");
+  };
+  return { verification: status(), runs };
 }
 
 /** Written once per turn, immediately before `turn/end`, so the turn's seal covers it. */
@@ -173,7 +187,8 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
   const text = (field: unknown): string | null => typeof field === "string" ? field : null;
   return { turn: meta.turn as number, status: meta.status as TurnVerificationStatus, changes: meta.changes as number, verifyOnStop: meta.verifyOnStop as VerifyOnStopSetting,
     lastChangeEventId: text(meta.lastChangeEventId), checkEventId: text(meta.checkEventId),
-    reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId };
+    reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
+    ...(meta.repaired === true ? { repaired: true } : {}) };
 }
 
 const isStatusRow = (row: EvidenceEvent): boolean => row.event_type === "audit" && metaOf(row).kind === TURN_VERIFICATION_KIND;
@@ -219,7 +234,10 @@ export function turnVerificationErrors(rows: readonly EvidenceEvent[]): string[]
     if (recorded.reason === "check-errored" && ending !== "error") { errors.push(`Turn ${turn}'s check-status record says checking errored, but the turn did not end in an error`); return; }
     const actual = computeTurnVerification(rows.slice(start, at), turn,
       { setting, backgroundWork: metaOf(rows[at]!).backgroundWork === true, finishErrored: recorded.reason === "check-errored" });
-    if ((["status", "changes", "lastChangeEventId", "checkEventId", "reason"] as const).some(key => actual[key] !== recorded[key])) {
+    // The optional keys are compared as stored, so a value this build would not write also fails.
+    const stored = metaOf(rows[at]!);
+    if ((["status", "changes", "lastChangeEventId", "checkEventId", "reason"] as const).some(key => actual[key] !== recorded[key])
+      || OPTIONAL_KEYS.some(key => JSON.stringify(stored[key]) !== JSON.stringify(actual[key]))) {
       errors.push(`Turn ${turn}'s recorded check status (${recorded.status}) does not match its recorded actions (${actual.status}) (${rows[at]!.id})`);
     }
   });

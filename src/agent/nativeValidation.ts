@@ -2,12 +2,24 @@ import { randomUUID, createHash } from "node:crypto";
 import type { SessionService } from "../session/sessionService.js";
 import type { AgentToolSeam, ToolCallOutcome } from "./toolSeam.js";
 
+/** HL-11: check layers in run order. A check with no layer counts as `runtime`. */
+export const CHECK_LAYERS = ["static", "runtime", "system"] as const;
+export type CheckLayer = typeof CHECK_LAYERS[number];
+export const layerRank = (check: { readonly layer?: CheckLayer }): number => CHECK_LAYERS.indexOf(check.layer ?? "runtime");
+/** HL-11: the reason a check carries when it was not run because a check in a lower layer failed. */
+export const EARLIER_LAYER_FAILED = "earlier-layer-failed";
+export const skippedForLayer = (check: Pick<NativeValidationCheckResult, "status" | "reason">): boolean =>
+  check.status === "unavailable" && check.reason === EARLIER_LAYER_FAILED;
+
 /** Operator-selected public checks; not instructions or tools selected by a model. */
 export interface NativeValidationCheck {
   readonly id: string;
   readonly title: string;
   readonly command: string;
   readonly timeoutMs: number;
+  readonly layer?: CheckLayer;
+  /** HL-11: a line from the signed check list telling the model how to fix a failure. */
+  readonly fix?: string;
 }
 /** Explicit operator opt-in. Limits admit reported usage; they cannot guarantee future provider pricing. */
 export interface NativeValidationRepairPolicy {
@@ -54,13 +66,15 @@ export function freezeNativeValidationPlan(plan: NativeValidationPlan): NativeVa
     if (!Object.hasOwn(requestedChecks, index)) throw new Error("Invalid native validation check.");
     const check = requestedChecks[index];
     if (check === null || typeof check !== "object" || Array.isArray(check)) throw new Error("Invalid native validation check.");
-    const { id, title, command, timeoutMs } = check;
+    const { id, title, command, timeoutMs, layer, fix } = check;
     if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ids.has(id)
       || typeof title !== "string" || !title.trim() || title.length > 160 || /[\x00-\x1f\x7f]/.test(title)
       || typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 8192 || command.includes("\0")
-      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000) throw new Error("Invalid native validation check.");
+      || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600_000
+      || (layer !== undefined && !CHECK_LAYERS.includes(layer)) || (index > 0 && layerRank(check) < layerRank(checks[index - 1]!))
+      || (fix !== undefined && (typeof fix !== "string" || !fix.trim() || fix.length > 500 || /[\x00-\x1f\x7f]/.test(fix)))) throw new Error("Invalid native validation check.");
     ids.add(id);
-    checks.push(Object.freeze({ id, title, command, timeoutMs }));
+    checks.push(Object.freeze({ id, title, command, timeoutMs, ...(layer === undefined ? {} : { layer }), ...(fix === undefined ? {} : { fix }) }));
   }
   const repair = requestedRepair === undefined ? undefined : freezeNativeValidationRepairPolicy(requestedRepair);
   return Object.freeze({ configSha256, checks: Object.freeze(checks), ...(repair === undefined ? {} : { repair }) });
@@ -100,6 +114,8 @@ interface ValidationTurnInput {
   readonly signal: AbortSignal;
   readonly abandonGraceMs: number;
   readonly round?: number;
+  /** HL-08: the baseline run before a turn's first change records under its own kind, which the status ignores. */
+  readonly kind?: "native-validation" | "native-verify-baseline";
 }
 
 /**
@@ -125,7 +141,7 @@ export class NativeValidationTurn {
 
   private record(phase: string, meta: Record<string, unknown>, payload = ""): string {
     return this.input.session.recordProjectedEvidence({ eventType: "audit", payload, meta: {
-      kind: "native-validation", version: 1, ...(this.input.round === undefined ? {} : { round: this.input.round }), phase, turn: this.input.turn, configSha256: this.input.plan.configSha256, ...meta
+      kind: this.input.kind ?? "native-validation", version: 1, ...(this.input.round === undefined ? {} : { round: this.input.round }), phase, turn: this.input.turn, configSha256: this.input.plan.configSha256, ...meta
     } }).eventId;
   }
 
@@ -133,9 +149,12 @@ export class NativeValidationTurn {
 
   /** Only a normal completed model turn or bounded repair reaches this method. */
   async run(step: number): Promise<void> {
+    let failedLayer = Infinity;
     for (let index = 0; index < this.input.plan.checks.length; index++) {
       this.input.signal.throwIfAborted();
       const check = this.input.plan.checks[index]!;
+      // HL-11: once a layer has a failure, checks in later layers are not run (they finish unavailable, earlier-layer-failed).
+      if (layerRank(check) > failedLayer) { this.finish(EARLIER_LAYER_FAILED); return; }
       const callId = `validation-${randomUUID()}`;
       this.checks[index] = { ...this.checks[index]!, callId };
       const rawArguments = JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs });
@@ -155,6 +174,7 @@ export class NativeValidationTurn {
       const outputEventId = this.record("check-result", { checkId: check.id, callId, status, exitCode: result.exitCode,
         timedOut: result.timedOut, reason, toolOutcome: outcome.outcome }, typeof outcome.content === "string" ? outcome.content : outcome.content.toString("utf8"));
       this.checks[index] = { ...result, outputEventId };
+      if (status === "failed") failedLayer = Math.min(failedLayer, layerRank(check));
       this.input.signal.throwIfAborted();
       // An unresolved/cancelled process must not overlap a later check.
       if (status === "unavailable") break;

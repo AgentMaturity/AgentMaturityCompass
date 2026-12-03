@@ -208,6 +208,22 @@ One to eight checks; `timeoutMs` is optional (two minutes when left out). If `.a
 
 **When AMC continues a turn.** When checks are set up, and a turn would end after changing files with no check afterwards, AMC does not accept the agent's final answer yet. It runs the checks itself, through the same path as `--validate`: the same shell tool, the same sandbox, the same approval rules and time limits. AMC never approves a check for you; if the check needs your approval, you are asked (the question says it is AMC's configured check and names it; only a call AMC's own check runner makes gets that wording, never a call the agent makes, whatever it is named or runs), and if nobody approves it the turn ends as "no check ran afterwards". When the only changes in a turn were file writes that ended in an error, AMC does not run the check or ask you about it; the turn records that the writes did not complete. If a check fails, AMC sends its output back to the agent once, marked as data and not instructions, and the turn continues. If the agent changes files again, the checks run once more and the turn ends as passed or failed. There is at most one such continuation per turn, and it counts toward the turn's step limit and the run's limits like any other step. With `--validate`, those checks run instead and nothing more is added. With no checks set up, nothing runs; the record still says whether the turn was checked.
 
+**Layers and fix lines.** A check can say `layer: static`, `runtime` or `system`; a check with no layer counts as `runtime`. List the checks in that order: a list where a check comes after a check in a later layer does not parse, so no check runs. When a check fails, the checks in later layers do not run in that check run; they are recorded as not run, with the reason `earlier-layer-failed`, and the agent is told their ids. A check can also carry `fix:`, one line of up to 500 characters with no control characters. When that check fails, its fix line is sent to the agent outside the check output, labelled as coming from the workspace's signed check list. For each failed check the agent gets its id, title, layer, exit code and the last 4096 bytes of its output. When a turn ends with the checks passing after an earlier check run in the same turn failed, the turn's record also says `repaired: true`, and `amc agent-loop verify` works that out again too. A build of AMC from before these keys refuses a `.amc/tools.yaml` that uses `layer` or `fix`, because it refuses any key it does not know in `afterEdits`.
+
+```yaml
+tools:
+  afterEdits:
+    checks:
+      - id: types
+        title: Type check
+        command: npm run typecheck
+        layer: static
+        fix: Fix the first type error first; later errors often follow from it.
+      - id: tests
+        title: Unit tests
+        command: npm test
+```
+
 **Delegated agents.** Only the top-level agent runs checks. A delegated child records its own status (for its changed turns: "its parent's turn runs the checks after it" when the parent has checks on) and runs none, so several children never run the test suite at once. The parent's call that started the child counts as a change in the parent's turn, so the parent's check runs after the child's edits.
 
 **Exit code and CI.** `amc agent-loop run` exits 1 when the turn's workspace check failed, or when a configured check could not run (it was refused, needed an approval nobody gave, ran out of time, the check list's signature did not verify, recording it failed, or background work was still running), exactly as a failed or unavailable `--validate` check does. A turn that changed files with no check set up, with checks turned off, or whose only changes were writes that ended in an error keeps exit code 0: that is recorded, not a failure. `amc agent-loop run --json` also prints the latest turn's status as `checkStatus` at the top level, next to `validation` and `turnChecks`.

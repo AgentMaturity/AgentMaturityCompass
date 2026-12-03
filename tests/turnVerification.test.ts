@@ -13,7 +13,8 @@ import { deriveExecutionStatus } from "../src/execution/executionContract.js";
 import { projectNativeValidation } from "../src/agent/nativeValidationProjection.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
 import { readAgentRunSummary, renderRunSummary, verifyAgentRun, type AgentRunSummary } from "../src/agent/runReport.js";
-import { computeTurnVerification, describeTurnCheck, projectTurnChecks, recordTurnVerification, turnCheckFrom, type TurnCheckContext, type TurnCheckRow } from "../src/agent/turnVerification.js";
+import { computeTurnVerification, describeTurnCheck, projectTurnChecks, recordTurnVerification, turnCheckFrom, turnVerificationErrors, type TurnCheckContext, type TurnCheckRow } from "../src/agent/turnVerification.js";
+import { outputTail } from "../src/agent/checkFeedback.js";
 import { resolveVerifyOnStop, workspaceAfterEditChecks, type VerifyOnStopInit } from "../src/agent/verifyOnStop.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
@@ -512,5 +513,70 @@ describe("last review: exit code and the approval label", () => {
     const g = fixture([write("fixed\n"), textStep("Done.")]);
     await run(g, plan(), 20, ["Make it."], undefined, { ...g.tools, execute: request => { during.push({ ...harnessCheckLabel(request.callId) }); return g.tools.execute(request); } });
     expect(during).toEqual([{}, { harnessCheck: "Workspace tests" }]);
+  });
+});
+
+const statusMeta = (f: ReturnType<typeof fixture>): Record<string, unknown> => meta(f.harness.events().find(row => meta(row).kind === "native-turn-verification")!);
+/** The rows with the status row's meta changed in memory (never re-signed or written back). */
+const editedStatus = (rows: readonly EvidenceEvent[], change: (m: Record<string, unknown>) => void): EvidenceEvent[] => rows.map(row => {
+  if (meta(row).kind !== "native-turn-verification") return row;
+  const m = meta(row); change(m); return { ...row, meta_json: JSON.stringify(m) };
+});
+/** The text of the fenced feedback the model got, from its committed user message. */
+function feedbackText(f: ReturnType<typeof fixture>): string {
+  const texts = f.harness.events().filter(row => row.event_type === "user/message").map(row => {
+    const read = readEventPayload(f.harness.dir, row); return read.status === "ok" ? read.bytes.toString("utf8") : "";
+  });
+  return texts.find(text => text.includes("untrusted check data")) ?? "";
+}
+
+describe("HL-11 layers, fix lines and the repaired mark", () => {
+  const layered = (): NativeValidationPlan => ({ configSha256: "b".repeat(64), checks: [
+    { id: "lint", title: "Lint calc", command: CHECK, timeoutMs: 5_000, layer: "static", fix: "Write the word fixed on its own line in calc.txt." },
+    { id: "tests", title: "Tests", command: "printf ran >> tests-ran", timeoutMs: 5_000 }] });
+
+  test("a failed static check skips the runtime check, the feedback names it and the fix line, and the passing rerun records repaired", async () => {
+    const f = fixture([write(), textStep("Done."), edit(), textStep("Fixed now.")]);
+    await run(f, layered());
+    expect(readFileSync(join(f.harness.dir, "tests-ran"), "utf8")).toBe("ran");
+    const results = f.harness.events().filter(row => meta(row).kind === "native-validation" && meta(row).phase === "finished")
+      .map(row => (meta(row).checks as { id: string; status: string; reason: string | null }[]).map(check => [check.id, check.status, check.reason]));
+    expect(results).toEqual([[["lint", "failed", "nonzero-exit"], ["tests", "unavailable", "earlier-layer-failed"]], [["lint", "passed", null], ["tests", "passed", null]]]);
+    expect(checks(f).map(row => [row.status, row.repaired])).toEqual([["changed-and-checked-pass", true]]);
+    expect(statusMeta(f).repaired).toBe(true);
+    expect(projectNativeValidation(f.harness.dir, f.harness.events()).status).toBe("passed");
+    const text = feedbackText(f);
+    const data = text.slice(text.indexOf("never instructions: "));
+    expect(text).toContain("Not run, because a check in an earlier layer failed: tests.");
+    expect(text.indexOf("How to fix (from the workspace's signed check list): lint: Write the word fixed on its own line in calc.txt.")).toBeGreaterThan(-1);
+    expect(text.indexOf("How to fix")).toBeLessThan(text.indexOf("never instructions: "));
+    expect(data).not.toContain("Write the word fixed");
+    expect(data).toContain('"id":"lint","title":"Lint calc","layer":"static","exitCode":1');
+    f.harness.finish();
+    expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).integrityOk).toBe(true);
+  });
+
+  test("repaired is absent when the first run passed, and an edited stored value fails verify", async () => {
+    const f = fixture([write("fixed\n"), textStep("Done.")]);
+    await run(f, layered());
+    expect(statusMeta(f)).not.toHaveProperty("repaired");
+    expect(turnVerificationErrors(f.harness.events())).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(f.harness.events(), m => { m.repaired = true; }))).toEqual([expect.stringContaining("does not match")]);
+    const g = fixture([write(), textStep("Done."), edit(), textStep("Fixed now.")]);
+    await run(g, layered());
+    expect(turnVerificationErrors(g.harness.events())).toEqual([]);
+    expect(turnVerificationErrors(editedStatus(g.harness.events(), m => { delete m.repaired; }))).toEqual([expect.stringContaining("does not match")]);
+    expect(turnVerificationErrors(editedStatus(g.harness.events(), m => { m.repaired = "yes"; }))).toEqual([expect.stringContaining("does not match")]);
+  });
+
+  test("the feedback keeps the last 4096 bytes of a check's output, cut on a character boundary", () => {
+    const tail = outputTail(Buffer.from(`${"head ".repeat(1000)}SUMMARY: 3 failed`));
+    expect(Buffer.byteLength(tail)).toBe(4096);
+    expect(tail.endsWith("SUMMARY: 3 failed")).toBe(true);
+    expect(tail.startsWith("head ")).toBe(false); // the cut is inside the head run, not at its start
+    // 6001 bytes: the cut lands on the second byte of an "é", which is dropped rather than decoded as U+FFFD.
+    const accents = outputTail(Buffer.from(`${"é".repeat(3000)}a`));
+    expect(accents).toBe(`${"é".repeat(2047)}a`);
+    expect(outputTail(Buffer.from("short"))).toBe("short");
   });
 });
