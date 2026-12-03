@@ -29,7 +29,10 @@ amc harness verify <session>    # does this workspace still match what that sess
 session you compare with: a credentials home brings its own skills, sub-agent definitions and MCP servers. The model,
 the prompt, the tools offered and the run settings are fixed only when a session starts (they depend on how it is
 started), so the full harness digest is in the session's own record. The workspace part digest that `show` prints
-equals the workspace part of a session started with the same flags and without changes in between.
+equals the workspace part of a session started with the same flags and without changes in between. It also prints
+one line labelled "rule targets": how many commands and hosts `amc shield scan-config` read from the instruction files
+and checked, and how many of them are refused (`ruleTargets` in `--json`). That line is shown beside the record and is
+not part of it, so no digest includes it.
 
 `amc harness diff` lists every part whose value differs, by name, and nothing else: it does not guess which change
 caused which. Some parts are summaries that move together with others. For example, starting a session with `--plan`
