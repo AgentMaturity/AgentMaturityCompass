@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import "./storage/nativeGuard.js";
+import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
