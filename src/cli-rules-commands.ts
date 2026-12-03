@@ -35,8 +35,10 @@ function renderProposal(proposal: RulesProposal): string[] {
   if (proposal.sentences.length === 0) out.push("No sentence here gets a proposal.");
   const n = proposal.notHandled, c = n.notChecked;
   out.push("", `Not proposed here: ${plural(n.refused, "sentence whose commands and hosts are", "sentences whose commands and hosts are")} all refused already, `
-    + `${n.stateWord} with a word for an environment or a state, ${c.no_target + c.path + c.condition} not checked (${c.no_target} with no command or host read, `
-    + `${c.path} with a path, ${c.condition} with a condition word; the legend above says which code spans are read).`);
+    + `${n.setAsideWord} with one of the set-aside words (production, staging, live, once, approved by and others), `
+    + `${c.no_target + c.not_prohibition + c.path + c.condition} not checked (${c.no_target} with no command or host read, `
+    + `${c.not_prohibition} whose first rule word is not never, do not, don't, must not or mustn't, ${c.path} with a path, ${c.condition} with one of the condition words; `
+    + `the legend above says which code spans are read).`);
   if (n.overCap > 0) out.push(`${plural(n.overCap, "more sentence", "more sentences")} can get a proposal after you sign this entry; run amc rules propose again.`);
   if (proposal.entry !== null) {
     out.push("", `Replace the first \`bash\` entry under tools.allowedTools in ${proposal.toolsFile.path} with this one. It keeps the fields of your entry and adds ${plural(proposal.entry.addedPatterns.length, "deny pattern", "deny patterns")}:`, "");

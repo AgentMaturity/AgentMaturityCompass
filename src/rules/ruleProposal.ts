@@ -13,7 +13,7 @@ import { HOST_TOOLS, redacted, shownSpan } from "./ruleControls.js";
 import { buildRuleCoverage, ruleId, workspaceRuleStatements, type RuleCoverage, type RuleCoverageOptions } from "./ruleCoverage.js";
 import { escapeRegex, type RuleStatement } from "./ruleSegments.js";
 
-type CoverageRule = RuleCoverage["rules"][number];
+type CoverageRule = RuleCoverage["sentences"][number];
 type Result = "would_be_refused" | "still_not_refused" | "not_proposed";
 
 export interface ProposableReading {
@@ -42,8 +42,8 @@ export interface RulesProposal {
   readonly sentences: readonly ProposedSentence[];
   readonly entry: null | { readonly tool: "bash"; readonly action: "replace"; readonly yaml: string; readonly addedPatterns: readonly string[]; readonly noteKept: boolean };
   /** Where every listed sentence without a proposal is counted; the counts and the sentences above do not overlap. */
-  readonly notHandled: { readonly refused: number; readonly stateWord: number;
-    readonly notChecked: { readonly no_target: number; readonly path: number; readonly condition: number }; readonly overCap: number };
+  readonly notHandled: { readonly refused: number; readonly setAsideWord: number;
+    readonly notChecked: { readonly no_target: number; readonly not_prohibition: number; readonly path: number; readonly condition: number }; readonly overCap: number };
   readonly nothingWritten: true;
 }
 
@@ -68,14 +68,14 @@ export function proposedDenyPattern(span: string): string | null {
 }
 
 /**
- * The one selector: a sentence HL-01 checked, with no state word, and with at least one target that is not refused.
+ * The one selector: a sentence HL-01 checked, with no set-aside word, and with at least one target that is not refused.
  * Statements are joined to the coverage by id; a listed sentence with no statement is left out.
  */
 export function proposableReadings(coverage: RuleCoverage, statements: readonly RuleStatement[]): ProposableReading[] {
   const byId = new Map(statements.map(statement => [ruleId(statement), statement] as const));
-  return coverage.rules.flatMap(rule => {
+  return coverage.sentences.flatMap(rule => {
     const statement = byId.get(rule.id);
-    if (rule.check !== "checked" || rule.stateWord === true || statement === undefined || rule.targets.every(target => target.refused)) return [];
+    if (rule.check !== "checked" || rule.setAsideWord === true || statement === undefined || rule.targets.every(target => target.refused)) return [];
     const kind = rule.targets[0]!.kind;
     return [{ rule, kind, targets: statement.targets, refused: rule.targets.map(target => target.refused),
       patterns: kind === "command" ? statement.targets.map(proposedDenyPattern) : [] }];
@@ -84,14 +84,14 @@ export function proposableReadings(coverage: RuleCoverage, statements: readonly 
 
 /** Where every listed sentence the selector leaves out is counted; the order makes the counts disjoint. */
 function notHandledCounts(coverage: RuleCoverage, overCap: number): RulesProposal["notHandled"] {
-  const notChecked = { no_target: 0, path: 0, condition: 0 };
-  let refused = 0, stateWord = 0;
-  for (const rule of coverage.rules) {
+  const notChecked = { no_target: 0, not_prohibition: 0, path: 0, condition: 0 };
+  let refused = 0, setAsideWord = 0;
+  for (const rule of coverage.sentences) {
     if (rule.notChecked !== undefined) notChecked[rule.notChecked] += 1;
     else if (rule.check === "checked" && rule.targets.every(target => target.refused)) refused += 1;
-    else if (rule.check === "checked" && rule.stateWord === true) stateWord += 1;
+    else if (rule.check === "checked" && rule.setAsideWord === true) setAsideWord += 1;
   }
-  return { refused, stateWord, notChecked, overCap };
+  return { refused, setAsideWord, notChecked, overCap };
 }
 
 /** Prefixes a line with its target when the sentence has more than one. */
@@ -119,7 +119,7 @@ function admittingEntries(config: ToolsConfig, targets: readonly string[]): stri
  * pattern (outside an allowed-commands list, say) needs only HL-01's answer.
  */
 function wouldBeRefused(candidate: RuleCoverage, bash: ToolDefinition | null, id: string, targets: readonly string[], beside: readonly (string | null)[]): boolean {
-  const sentence = candidate.rules.find(rule => rule.id === id);
+  const sentence = candidate.sentences.find(rule => rule.id === id);
   if (bash === null || sentence?.check !== "checked" || !sentence.targets.every(target => target.refused)) return false;
   const patterns = bash.deny?.argvRegexDenylist ?? [];
   return targets.every((target, index) => {
@@ -170,7 +170,7 @@ function judgeCandidate(workspace: string, options: RuleCoverageOptions, config:
   } catch { candidate = null; }
   for (const one of pending) {
     const { reading, beside } = one;
-    const rule = candidate?.rules.find(one => one.id === reading.rule.id);
+    const rule = candidate?.sentences.find(one => one.id === reading.rule.id);
     const gaps = rule === undefined ? [] : rule.targets.flatMap(target => target.gaps.map(gap => about(rule.targets, target, gap)));
     const refused = candidate !== null && wouldBeRefused(candidate, candidateBash, reading.rule.id, reading.targets, beside);
     results.set(`${reading.rule.id}\0${reading.rule.line}`, refused
@@ -187,7 +187,7 @@ export function proposeRuleEntries(workspace: string, options: RuleCoverageOptio
   if (coverage.status !== "assessed" || snapshot.config === null) {
     return { schemaVersion: "amc.rules-propose/v1", status: "not_assessed", reason: coverage.notAssessedReason ?? snapshot.reason ?? "the tools policy could not be verified",
       folderTrusted: coverage.folderTrusted, toolsFile: { path: ".amc/tools.yaml", digestSha256: null }, sentences: [], entry: null,
-      notHandled: notHandledCounts({ ...coverage, rules: [] }, 0), nothingWritten: true };
+      notHandled: notHandledCounts({ ...coverage, sentences: [] }, 0), nothingWritten: true };
   }
   const config = snapshot.config, bash = findToolDefinition(config, "bash");
   const readings = proposableReadings(coverage, workspaceRuleStatements(workspace).statements);

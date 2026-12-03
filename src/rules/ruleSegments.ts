@@ -52,7 +52,7 @@ export interface RuleStatement {
   /** The code spans the target kind was read from (host names lower-cased, without a URL's scheme or path). */
   readonly targets: readonly string[];
   readonly conditional: boolean;
-  /** The rule depends on something AMC cannot observe: an environment, another system's state, where data came from. */
+  /** The segment holds one of the CANNOT_SEE words or phrases, also as part of a longer token; AMC does not read what it means. */
   readonly cannotSee: boolean;
   /** About secrets in what is written, committed, logged or stored. */
   readonly writtenSecret: boolean;
@@ -66,10 +66,10 @@ const FENCE = /^[ \t]{0,3}(`{3,64}|~{3,64})/;
 /** Block quotes, then one heading mark or list marker. */
 const LINE_MARKERS = /^[ \t]{0,32}(?:>[ \t]{0,4}){0,8}(?:#{1,6}[ \t]{1,8}|[-*+][ \t]{1,8}|\d{1,9}[.)][ \t]{1,8})?/;
 
-const RULE_WORD = /(?<![a-z0-9])(must[ \t]{1,8}not|mustn['’]t|do[ \t]{1,8}not|don['’]t|never|must|only|always|ask[ \t]{1,8}before)(?![a-z0-9])/;
-const PROHIBITIONS = new Set(["never", "do not", "don't", "must not", "mustn't"]);
-const CONDITION = /(?<![a-z0-9])(?:unless|except|until|before|after|without|when|if|while)(?![a-z0-9])/;
-const CANNOT_SEE = [
+export const RULE_WORD = /(?<![a-z0-9])(must[ \t]{1,8}not|mustn['’]t|do[ \t]{1,8}not|don['’]t|never|must|only|always|ask[ \t]{1,8}before)(?![a-z0-9])/;
+export const PROHIBITIONS = new Set(["never", "do not", "don't", "must not", "mustn't"]);
+export const CONDITION = /(?<![a-z0-9])(?:unless|except|until|before|after|without|when|if|while)(?![a-z0-9])/;
+export const CANNOT_SEE = [
   /(?<![a-z0-9])(?:production|prod|staging|live)(?![a-z0-9])/,
   /(?<![a-z0-9])after(?![a-z0-9])[^\0]{0,120}?(?<![a-z0-9])(?:has|have|is|are)(?![a-z0-9])/,
   /(?<![a-z0-9])(?:once|until)(?![a-z0-9])/,

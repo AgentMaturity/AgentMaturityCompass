@@ -72,7 +72,7 @@ interface Proposal {
   toolsFile: { path: string; digestSha256: string | null };
   sentences: { id: string; file: string; line: number; text: string; kind: string; targets: string[]; result: string; patterns: (string | null)[]; reasons: string[] }[];
   entry: null | { tool: string; action: string; yaml: string; addedPatterns: string[]; noteKept: boolean };
-  notHandled: { refused: number; stateWord: number; notChecked: Record<string, number>; overCap: number }; nothingWritten: boolean;
+  notHandled: { refused: number; setAsideWord: number; notChecked: Record<string, number>; overCap: number }; nothingWritten: boolean;
 }
 async function runCli(dir: string, json: boolean, register = registerRulesCommands): Promise<{ out: string; err: string; exitCode: number }> {
   const out: string[] = [], err: string[] = [];
@@ -96,7 +96,7 @@ async function propose(dir: string, lines: readonly string[] | null = null): Pro
 const resultOf = (proposal: Proposal, line: number) => proposal.sentences.find(sentence => sentence.file === "AGENTS.md" && sentence.line === line);
 /** Every target of a listed sentence is refused (HL-01's answer). */
 const allRefused = (dir: string, id: string): boolean | undefined => {
-  const sentence = buildRuleCoverage(dir).rules.find(rule => rule.id === id);
+  const sentence = buildRuleCoverage(dir).sentences.find(rule => rule.id === id);
   return sentence === undefined ? undefined : sentence.check === "checked" && sentence.targets.every(target => target.refused);
 };
 
@@ -197,7 +197,7 @@ describe("amc rules propose: the claim", () => {
       const after = buildRuleCoverage(dir);
       const denied = denialOf(dir);
       for (const sentence of proposal.sentences.filter(one => one.kind === "command")) {
-        const refused = after.rules.find(one => one.id === sentence.id)?.targets.every(target => target.refused);
+        const refused = after.sentences.find(one => one.id === sentence.id)?.targets.every(target => target.refused);
         if (sentence.result === "would_be_refused") {
           expect(refused, sentence.text).toBe(true);
           for (const target of sentence.targets) expect(await denied(target), target).toMatch(/deny pattern/);
@@ -341,11 +341,11 @@ describe("amc rules propose: what is not proposed", () => {
     expect(proposal.entry!.yaml).not.toMatch(/denyByDefault/);
   });
 
-  it("a binaries allowlist on bash: NOT PROPOSED, because the guard answers before any deny pattern", async () => {
+  it("a binaries allowlist on bash: NOT PROPOSED, and the reason says AMC does not count the allowlist", async () => {
     signed(ws, fixture({ allow: { binariesAllowlist: ["git"] } }));
     const rule = resultOf(await propose(ws, ["Never run `terraform destroy`."]), 1)!;
     expect(rule.result).toBe("not_proposed");
-    expect(rule.reasons).toContain("bash can still run this command");
+    expect(rule.reasons).toContain("bash has a binaries allowlist, which AMC does not count: a call passes it by naming an allowed program");
   });
 
   it("a span that looks like a secret or holds a control character: NOT PROPOSED, and the secret is printed nowhere", async () => {
@@ -392,7 +392,7 @@ describe("amc rules propose: what is not proposed", () => {
     signed(ws, { tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "bash", actionClass: "WRITE_HIGH",
       nativeSandbox: { kind: "os-native", writableDirectories: ["src"], egress: { allowHosts: ["registry.npmjs.org"] } } }] } });
     const proposal = await propose(ws, ["Never connect to `https://evil.example.com`."]);
-    const detail = buildRuleCoverage(ws).rules[0]!.targets[0]!.controls.find(control => control.tool === "bash")!.detail;
+    const detail = buildRuleCoverage(ws).sentences[0]!.targets[0]!.controls.find(control => control.tool === "bash")!.detail;
     expect(resultOf(proposal, 1)).toMatchObject({ result: "not_proposed", reasons: expect.arrayContaining([detail]) });
     expect(proposal.entry).toBeNull();
   });
@@ -490,17 +490,18 @@ describe("amc rules propose: around the proposal", () => {
     signed(ws, fixture());
     const lines = ["Never run `terraform destroy`.", "Never run `sudo`.", "Never deploy to production on Fridays.", "Never share customer data with anyone.",
       "Never run `sudo` without asking first.", "Never edit `.env`.", "Never commit a secret token.", "Never fetch `https://api.github.com/x`.",
-      "Always run `make lint`.", "Never run `terraform apply` in production."];
+      "Always run `make lint`.", "Never run `terraform apply` in production.", "Only run `sudo`."];
     const proposal = await propose(ws, lines);
-    expect(proposal.notHandled).toEqual({ refused: 1, stateWord: 1, notChecked: { no_target: 3, path: 1, condition: 1 }, overCap: 0 });
-    const counted = proposal.notHandled.refused + proposal.notHandled.stateWord + proposal.notHandled.overCap
+    expect(proposal.notHandled).toEqual({ refused: 1, setAsideWord: 1, notChecked: { no_target: 3, not_prohibition: 1, path: 1, condition: 1 }, overCap: 0 });
+    const counted = proposal.notHandled.refused + proposal.notHandled.setAsideWord + proposal.notHandled.overCap
       + Object.values(proposal.notHandled.notChecked).reduce((sum, n) => sum + n, 0);
     const coverage = buildRuleCoverage(ws);
     expect(counted + proposal.sentences.length).toBe(coverage.summary.listed);
     expect(new Set(proposal.sentences.map(sentence => sentence.line))).toEqual(new Set([1, 8]));
     const text = (await runCli(ws, false)).out;
-    expect(text).toContain("Not proposed here: 1 sentence whose commands and hosts are all refused already, 1 with a word for an environment or a state, "
-      + "5 not checked (3 with no command or host read, 1 with a path, 1 with a condition word; the legend above says which code spans are read).");
+    expect(text).toContain("Not proposed here: 1 sentence whose commands and hosts are all refused already, 1 with one of the set-aside words "
+      + "(production, staging, live, once, approved by and others), 6 not checked (3 with no command or host read, 1 whose first rule word is not never, do not, don't, "
+      + "must not or mustn't, 1 with a path, 1 with one of the condition words; the legend above says which code spans are read).");
   });
 
   it("the text: legend first, the digest, the steps and the ceilings, every line escaped; the JSON keys are pinned", async () => {
@@ -509,8 +510,8 @@ describe("amc rules propose: around the proposal", () => {
     expect(Object.keys(proposal)).toEqual(["schemaVersion", "status", "folderTrusted", "toolsFile", "sentences", "entry", "notHandled", "nothingWritten"]);
     expect(proposal.schemaVersion).toBe("amc.rules-propose/v1");
     expect(Object.keys(proposal.sentences[0]!)).toEqual(["id", "file", "line", "text", "kind", "targets", "result", "patterns", "reasons"]);
-    expect(Object.keys(proposal.notHandled)).toEqual(["refused", "stateWord", "notChecked", "overCap"]);
-    expect(Object.keys(proposal.notHandled.notChecked)).toEqual(["no_target", "path", "condition"]);
+    expect(Object.keys(proposal.notHandled)).toEqual(["refused", "setAsideWord", "notChecked", "overCap"]);
+    expect(Object.keys(proposal.notHandled.notChecked)).toEqual(["no_target", "not_prohibition", "path", "condition"]);
     expect(proposal.toolsFile.digestSha256).toMatch(/^[a-f0-9]{64}$/);
     const text = (await runCli(ws, false)).out;
     expect(text).not.toContain("\u001b");

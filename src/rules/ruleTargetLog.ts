@@ -16,6 +16,7 @@ import { argumentStrings, URL_ARGUMENTS } from "../toolhub/toolArgumentRoles.js"
 import type { RecordedToolCall, ToolOutcome } from "../tools/toolTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { cut } from "./ruleControls.js";
 import { buildRuleCoverage, workspaceRuleStatements } from "./ruleCoverage.js";
 import { proposableReadings } from "./ruleProposal.js";
 import { hostOf } from "./ruleSegments.js";
@@ -131,7 +132,7 @@ function rowsOf(events: readonly EvidenceEvent[], sessionId?: string): Row[] {
   return rows;
 }
 
-const shown = (text: string, max: number): string => escapeTerminalControls(text.replace(/[\r\n]+/g, " ").slice(0, max));
+const shown = (text: string, max: number): string => escapeTerminalControls(cut(text.replace(/[\r\n]+/g, " "), max));
 
 type Call = { callId: string; tool: string; targetKind: string; outcome: string; effectiveMode: string; denialGuard: string | null };
 
@@ -145,7 +146,7 @@ export function describeRuleTargetRows(workspace: string, events: readonly Evide
   const rows = rowsOf(events, sessionId);
   if (rows.length === 0) return { lines: [], json: { sentences: [], capReached: false, missedWrites: 0 } };
   let known = new Map<string, { file: string; line: number; text: string }>();
-  try { known = new Map(buildRuleCoverage(workspace).rules.map(rule => [rule.id, { file: rule.file, line: rule.line, text: rule.text }])); } catch { /* every id reads as not found */ }
+  try { known = new Map(buildRuleCoverage(workspace).sentences.map(rule => [rule.id, { file: rule.file, line: rule.line, text: rule.text }])); } catch { /* every id reads as not found */ }
   const byId = new Map<string, Row[]>();
   for (const row of rows) for (const id of row.ruleIds) byId.set(id, [...(byId.get(id) ?? []), row]);
   const lines: string[] = [];

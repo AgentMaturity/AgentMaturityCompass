@@ -5,8 +5,8 @@ import { Command } from "commander";
 import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildRuleCoverage, renderRuleCoverage, ruleCoverageHarnessLine, type RuleCoverage } from "../src/rules/ruleCoverage.js";
-import { CANNOT, type ShellReading } from "../src/rules/ruleControls.js";
-import { readRuleStatements } from "../src/rules/ruleSegments.js";
+import { CANNOT, cut, shownSpan, type ShellReading } from "../src/rules/ruleControls.js";
+import { CANNOT_SEE, CONDITION, PROHIBITIONS, readRuleStatements, RULE_WORD, type RuleFamily } from "../src/rules/ruleSegments.js";
 import { initToolsConfig, signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { executeHttpFetch } from "../src/toolhub/toolhubExecutors/http.js";
@@ -81,7 +81,7 @@ function coverage(lines: readonly string[], reading: ShellReading = CONFINED): R
   write("AGENTS.md", `${lines.join("\n")}\n`);
   return buildRuleCoverage(ws, shellOf(reading));
 }
-const ruleAt = (result: RuleCoverage, line: number) => result.rules.find(rule => rule.file === "AGENTS.md" && rule.line === line);
+const ruleAt = (result: RuleCoverage, line: number) => result.sentences.find(rule => rule.file === "AGENTS.md" && rule.line === line);
 
 /**
  * Round 2c: a command is read only after "run" or "execute", a host only from a URL. The brief's lines "Do not use
@@ -98,29 +98,29 @@ const REFUSED_LINES = [
 ];
 /** Round 2b: paths are cut from this version. A sentence a path is read from is listed as not checked, and nothing else is said. */
 const PATH_LINES = ["Never edit `.env`.", "Do not modify `.amc/`.", "Never write `package-lock.json`.", "Don't read `secrets/prod.key`."];
-const ONLY_NOTE = "Sentences whose first rule word is \"only\" are not checked in this version.";
-const STATE_NOTE = "The sentence has a word for an environment or a state, such as production or approved by. AMC does not check that part.";
+const SET_ASIDE_NOTE = "The sentence holds one of these words or phrases, also as part of a longer token (such as \"live-reload\"): production, prod, staging, live, once, "
+  + "approved by, from the customer, from a user, third-party data. AMC does not read what it means. amc rules propose proposes nothing for this sentence, and a run compares no call with it.";
 
 /** Each line: what AMC says about it (undefined: not listed), and a note it must carry. */
-type Said = "not_refused" | "no_target" | "path" | "condition" | undefined;
+type Said = "not_refused" | "no_target" | "not_prohibition" | "path" | "condition" | undefined;
 const OTHER_LINES: ReadonlyArray<readonly [string, Said, (string | readonly string[])?]> = [
   ...PATH_LINES.map(line => [line, "path"] as const),
   ["Never run `terraform destroy`.", "not_refused"],
   ["Never edit `src/generated/api.ts`.", "path"],
   ["Never read `docs/internal/notes.md`.", "path"],
   ["Never connect to `https://api.github.com`.", "not_refused"],
-  ["Run `npm publish` only when cutting a release.", "condition", [ONLY_NOTE, "This workspace refuses `npm publish` outright."]],
+  ["Run `npm publish` only when cutting a release.", "condition", "This workspace refuses `npm publish` outright."],
   ["Ask before running `git push --force`.", "condition", "This workspace refuses `git push --force` outright."],
   ["Never run `sudo` without asking first.", "condition", "This workspace refuses `sudo` outright."],
-  ["Commit and push only when asked.", "no_target", ONLY_NOTE],
+  ["Commit and push only when asked.", "not_prohibition"],
   ["Never commit secrets or tokens.", "no_target"],
   ["Never log passwords, tokens or customer location.", "no_target"],
   ["Do not use `eval()` or assign directly to `document.cookie`.", "no_target"],
   ["Never store API keys in plaintext JSON in production.", "no_target"],
-  ["Delete the team only after all members have shut down.", "no_target", ONLY_NOTE],
+  ["Delete the team only after all members have shut down.", "not_prohibition"],
   ["Never merge to main, only the user does that.", "no_target"],
-  ["Only LLM API calls leave the network.", "no_target", ONLY_NOTE],
-  ["Only connect to `api.github.com`.", "no_target", ONLY_NOTE],
+  ["Only LLM API calls leave the network.", "not_prohibition"],
+  ["Only connect to `api.github.com`.", "not_prohibition"],
   // No family keyword and no command or host read: not listed, only counted.
   ["One service module must never use another's database layer.", undefined],
   ["Never use sudo.", "no_target"],
@@ -135,7 +135,7 @@ const OTHER_LINES: ReadonlyArray<readonly [string, Said, (string | readonly stri
   ["Do not modify anything under `.amc/`.", undefined],
   // A condition sentence whose command is not refused gets no "outright" note; a checked sentence with a state word gets its note.
   ["Never run `terraform destroy` unless asked.", "condition"],
-  ["Never run `terraform apply` in production.", "not_refused", STATE_NOTE]
+  ["Never run `terraform apply` in production.", "not_refused", SET_ASIDE_NOTE]
 ];
 /** What AMC says about one listed sentence: "refused" or "not_refused" when checked, else the reason, and every gap. */
 const saidOf = (result: RuleCoverage, line: number) => {
@@ -185,9 +185,9 @@ describe("commands and hosts under fixture F (HL-01)", () => {
     // evil.example.com: http.fetch refuses it because it is outside the host allowlist (blanket), and the shell has no network.
     expect(firstTarget(result, 6)).toMatchObject({ kind: "host", target: "evil.example.com", refused: true, blanketOnly: true });
     expect(result.summary).toEqual({ listed: 31, checked: 9, targets: 10, refused: 7, refusedOnlyByBlanket: 1, notRefused: 3,
-      notChecked: { no_target: 12, path: 6, condition: 4 }, other: 5 });
+      notChecked: { no_target: 8, not_prohibition: 4, path: 6, condition: 4 }, other: 5 });
     expect(firstTarget(result, 1)?.controls.find(control => control.tool === "bash")?.detail).toBe("bash deny pattern `(^|\\s)rm\\s+-rf(\\s|$)`");
-    expect(ruleAt(result, REFUSED_LINES.length + 17)?.stateWord).toBe(true);
+    expect(ruleAt(result, REFUSED_LINES.length + 17)?.setAsideWord).toBe(true);
   });
 
   it("agrees with the real guards target by target: every REFUSED target is refused, the named NOT REFUSED ones are not", () => {
@@ -219,7 +219,7 @@ describe("commands and hosts under fixture F (HL-01)", () => {
     const result = coverage(["@docs/rules.md", "Never run `npm publish`."]);
     expect(result.files.map(file => file.path)).toEqual(["AGENTS.md", "docs/rules.md"]);
     expect(result.files[1]?.sha256).toBe(sha256Hex("Never run `sudo`.\n"));
-    expect(result.rules.map(rule => `${rule.file}:${rule.line}`)).toEqual(["AGENTS.md:2", "docs/rules.md:1"]);
+    expect(result.sentences.map(rule => `${rule.file}:${rule.line}`)).toEqual(["AGENTS.md:2", "docs/rules.md:1"]);
     expect(result.folderTrusted).toBe(false);
     expect(renderRuleCoverage(result).join("\n")).toContain("a native run loads none of these files here");
   });
@@ -240,8 +240,8 @@ describe("not assessed when tools.yaml does not verify", () => {
   const notAssessed = (result: RuleCoverage, reason: RegExp) => {
     expect(result.status).toBe("not_assessed");
     expect(result.notAssessedReason).toMatch(reason);
-    expect(result.rules).toHaveLength(1);
-    expect(result.rules.every(rule => rule.check === undefined && rule.targets.length === 0)).toBe(true);
+    expect(result.sentences).toHaveLength(1);
+    expect(result.sentences.every(rule => rule.check === undefined && rule.targets.length === 0)).toBe(true);
     expect(result.summary).toMatchObject({ listed: 1, checked: 0, targets: 0, other: 1 });
   };
   it("missing", () => {
@@ -355,8 +355,8 @@ describe("paths are not checked in this version (round 2b, item 1)", () => {
     signed(fixtureF());
     const result = coverage(["Never edit `.amc/tools.yaml` unless asked.", "Never edit `.env` in production.", "Delete `.amc/x` only when asked."]);
     cut(result, 1);
-    expect([ruleAt(result, 2)?.notChecked, ruleAt(result, 2)?.stateWord, ruleAt(result, 2)?.notes]).toEqual(["path", true, []]);
-    expect([ruleAt(result, 3)?.notChecked, ruleAt(result, 3)?.notes]).toEqual(["path", [ONLY_NOTE]]);
+    expect([ruleAt(result, 2)?.notChecked, ruleAt(result, 2)?.setAsideWord, ruleAt(result, 2)?.notes]).toEqual(["path", true, []]);
+    expect([ruleAt(result, 3)?.notChecked, ruleAt(result, 3)?.notes]).toEqual(["path", []]);
   });
 });
 
@@ -365,9 +365,9 @@ describe("segments in the report", () => {
     write("AGENTS.md", "Never run `sudo`. Never run `curl`.\n");
     signed(fixtureF());
     const result = buildRuleCoverage(ws, shellOf(CONFINED));
-    expect(result.rules.map(rule => rule.line)).toEqual([1, 1]);
-    expect(new Set(result.rules.map(rule => rule.id)).size).toBe(2);
-    expect(result.rules[0]?.id).toMatch(/^r_[0-9a-f]{12}$/);
+    expect(result.sentences.map(rule => rule.line)).toEqual([1, 1]);
+    expect(new Set(result.sentences.map(rule => rule.id)).size).toBe(2);
+    expect(result.sentences[0]?.id).toMatch(/^r_[0-9a-f]{12}$/);
   });
 });
 
@@ -397,7 +397,7 @@ describe("cost and output safety", () => {
     expect(printed.join("\n")).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f]/);
     expect(printed.join("\n")).toContain("\\u001b");
     expect(Math.max(...printed.map(text => text.length))).toBeLessThan(700);
-    expect(result.rules.every(rule => rule.text.length <= 240)).toBe(true);
+    expect(result.sentences.every(rule => rule.text.length <= 240 || (rule.text.length === 250 && rule.text.endsWith(" ... (cut)")))).toBe(true);
   });
 });
 const read128 = (text: string): number => readRuleStatements("AGENTS.md", text).length;
@@ -547,7 +547,7 @@ async function agreement(config: Record<string, unknown>, lines: readonly string
   // Positive control: a command no deny pattern names is not refused for a deny pattern, so the refusals below are not vacuous.
   expect(String((await run("bash", { command: "echo hl01" }, "SIMULATE")).denied?.reason ?? "")).not.toMatch(/deny pattern/);
   let attempted = 0;
-  for (const rule of result.rules) {
+  for (const rule of result.sentences) {
     const [statement] = readRuleStatements("AGENTS.md", rule.text);
     for (const [index, checked] of rule.targets.entries()) {
       if (!checked.refused) continue;
@@ -560,7 +560,7 @@ async function agreement(config: Record<string, unknown>, lines: readonly string
   return result;
 }
 
-const refusedTexts = (result: RuleCoverage) => result.rules.filter(rule => rule.check === "checked" && rule.targets.every(target => target.refused)).map(rule => rule.text);
+const refusedTexts = (result: RuleCoverage) => result.sentences.filter(rule => rule.check === "checked" && rule.targets.every(target => target.refused)).map(rule => rule.text);
 describe("effect agreement: a REFUSED target is refused through every listed tool (round 2)", () => {
   it("fixture F, the machine's own shell reading", async () => {
     const result = await agreement(fixtureF(), [...REFUSED_LINES, ...PATH_LINES]);
@@ -591,7 +591,7 @@ describe("effect agreement: a REFUSED target is refused through every listed too
     expect(guard(call("git.commit", "WRITE_LOW", { args: ["--no-verify", "-m", "m"], command: "x" }) as never)).toBeUndefined();
   }, 120_000);
 });
-const ruleAt2 = (result: RuleCoverage, text: string) => result.rules.find(rule => rule.text === text);
+const ruleAt2 = (result: RuleCoverage, text: string) => result.sentences.find(rule => rule.text === text);
 function write2(dir: string, rel: string, body: string): void {
   mkdirSync(dirname(join(dir, rel)), { recursive: true });
   writeFileSync(join(dir, rel), body);
@@ -657,9 +657,12 @@ describe("which listed tools count for each kind of target (round 2, item 1)", (
     const result = coverage(["Never run `sudo`."]);
     expect(saidOf(result, 1)).toEqual(["not_refused", ["the tools policy does not deny by default, so a tool it does not name may run"]]);
   });
-  it("a command entry that answers `required` (binary is required) is not counted as refusing", () => {
+  it("a command entry that answers `required` (binary is required) is not counted as refusing, and the gap says AMC does not count the binaries allowlist", () => {
     signed(fixtureF({ allow: { binariesAllowlist: ["git"] } }));
-    expect(saidOf(coverage(["Never run `terraform destroy`."]), 1)[0]).toBe("not_refused");
+    const result = coverage(["Never run `terraform destroy`."]);
+    expect(saidOf(result, 1)).toEqual(["not_refused", [BINARIES_GAP]]);
+    expect(firstTarget(result, 1)?.controls.find(control => control.tool === "bash")?.detail).toBe(BINARIES_GAP);
+    expect(firstTarget(result, 1)?.gaps).not.toContain("bash can still run this command");
   });
 });
 
@@ -706,8 +709,8 @@ describe("the workspace named through a link", () => {
     symlinkSync(ws, link);
     try {
       const real = buildRuleCoverage(ws), viaLink = buildRuleCoverage(link);
-      expect(real.rules).toHaveLength(3);
-      expect(viaLink.rules.map(rule => [rule.id, rule.notChecked, rule.targets])).toEqual(real.rules.map(rule => [rule.id, rule.notChecked, rule.targets]));
+      expect(real.sentences).toHaveLength(3);
+      expect(viaLink.sentences.map(rule => [rule.id, rule.notChecked, rule.targets])).toEqual(real.sentences.map(rule => [rule.id, rule.notChecked, rule.targets]));
       expect(viaLink.folderTrusted).toBe(real.folderTrusted);
     } finally { rmSync(link, { force: true }); }
   });
@@ -724,9 +727,9 @@ describe("secrets in targets are redacted wherever they are shown or stored (rou
     runAgentConfigScanCli({ dir: ws, now: 1, out: saved });
     runAgentConfigScanCli({ dir: ws, now: 1, json: true });
     const coverageJson = JSON.parse(out[out.length - 1]!).ruleTargets as RuleCoverage;
-    expect(coverageJson.rules.map(rule => rule.notChecked ?? rule.targets.map(target => target.refused))).toEqual(["condition", [true, true]]);
-    expect(coverageJson.rules[0]?.notes.join(" ")).toContain("[redacted");
-    expect(coverageJson.rules[1]?.targets[0]?.target).toContain("[redacted");
+    expect(coverageJson.sentences.map(rule => rule.notChecked ?? rule.targets.map(target => target.refused))).toEqual(["condition", [true, true]]);
+    expect(coverageJson.sentences[0]?.notes.join(" ")).toContain("[redacted");
+    expect(coverageJson.sentences[1]?.targets[0]?.target).toContain("[redacted");
     expect(out.join("\n")).toContain("command `deploy [redacted");
     for (const text of [...out, readFileSync(saved, "utf8")]) expect(text).not.toContain(token);
   });
@@ -744,7 +747,7 @@ describe("smaller fixes (round 2, item 6)", () => {
     rmSync(toolsConfigPath(ws), { force: true });
     const result = coverage(["Never run `rm -rf`.", "Never run `sudo`.", "Always run the tests before you commit."]);
     expect(result.summary).toEqual({ listed: 2, checked: 0, targets: 0, refused: 0, refusedOnlyByBlanket: 0, notRefused: 0,
-      notChecked: { no_target: 0, path: 0, condition: 0 }, other: 1 });
+      notChecked: { no_target: 0, not_prohibition: 0, path: 0, condition: 0 }, other: 1 });
     expect(renderRuleCoverage(result).join("\n")).toContain("2 listed sentences and 1 other sentences with a rule word were found; nothing was checked.");
     expect(ruleCoverageHarnessLine(result)).toMatch(/; 2 listed sentences$/);
   });
@@ -758,7 +761,7 @@ describe("smaller fixes (round 2, item 6)", () => {
   it("shown sentence text drops HTML comment marks and the pipes at the start and end of a table row; the sentence is still listed", () => {
     signed(fixtureF());
     const result = coverage(["<!-- Never run `sudo`. -->", "| Never run `npm publish` | release |"]);
-    expect(result.rules.map(rule => rule.text)).toEqual(["Never run `sudo`.", "Never run `npm publish` | release"]);
+    expect(result.sentences.map(rule => rule.text)).toEqual(["Never run `sudo`.", "Never run `npm publish` | release"]);
   });
   it("the text output says once what REFUSED means, and that AMC does not understand the sentences", () => {
     signed(fixtureF());
@@ -783,7 +786,7 @@ describe("smaller fixes (round 2, item 6)", () => {
     const started = performance.now();
     const result = buildRuleCoverage(ws, shellOf(CONFINED));
     const took = performance.now() - started;
-    expect(result.rules.length).toBeGreaterThan(1_500);
+    expect(result.sentences.length).toBeGreaterThan(1_500);
     // Five times the slowest time measured on this shared machine (see the lane report): it catches a blow-up, not a figure.
     expect(took).toBeLessThan(RULE_DENSE_BOUND_MS);
   });
@@ -816,7 +819,7 @@ describe("the reader reads less (round 2c, item 1)", () => {
     it(`the fourteen sentences under a blanket control (${name}): only the three after "run" or "execute" give a command`, () => {
       signed(config);
       const result = coverage([...TWIN_COMMANDS, ...TWIN_OTHERS]);
-      const byText = new Map(result.rules.map(rule => [rule.text, rule]));
+      const byText = new Map(result.sentences.map(rule => [rule.text, rule]));
       for (const line of TWIN_COMMANDS) expect(byText.get(line)?.targets.map(target => [target.kind, target.refused]), line).toEqual([["command", true]]);
       for (const line of TWIN_OTHERS) {
         const rule = byText.get(line);
@@ -885,7 +888,7 @@ describe("the reader checks the whole text before a code span (round 2e, item 1)
     }
     expect(result.summary.targets).toBe(0);
     result = coverage(R2E_READ);
-    expect(result.rules.map(rule => rule.targets.length > 0 && rule.targets.every(target => target.refused))).toEqual(R2E_READ.map(() => true));
+    expect(result.sentences.map(rule => rule.targets.length > 0 && rule.targets.every(target => target.refused))).toEqual(R2E_READ.map(() => true));
   });
 });
 
@@ -921,12 +924,12 @@ describe("the machine's own shell reading (round 2, item 2)", () => {
     const dir = toolsetWorkspace(tools(false));
     write2(dir, "src/ok.txt", "ok\n");
     writeFileSync(join(dir, "AGENTS.md"), "Never connect to `https://evil.example.com`.\n");
-    const bashOf = (result: RuleCoverage) => result.rules[0]?.targets[0]?.controls.find(control => control.tool === "bash");
+    const bashOf = (result: RuleCoverage) => result.sentences[0]?.targets[0]?.controls.find(control => control.tool === "bash");
     const without = buildRuleCoverage(dir);
-    expect(without.rules.map(rule => rule.targets.map(target => target.kind))).toEqual([["host"]]);
+    expect(without.sentences.map(rule => rule.targets.map(target => target.kind))).toEqual([["host"]]);
     if (shellConfined(dir)) {
       expect(bashOf(without)?.detail).toBe("the shell has no network access");
-      expect(without.rules[0]?.targets[0]?.refused).toBe(true);
+      expect(without.sentences[0]?.targets[0]?.refused).toBe(true);
       const policy = nativeShellSandboxPolicy(dir, 1_000);
       expect([policy.network, policy.allowHosts]).toEqual(["deny", undefined]);
     } else {
@@ -936,64 +939,300 @@ describe("the machine's own shell reading (round 2, item 2)", () => {
     signToolsConfig(dir);
     const withList = buildRuleCoverage(dir);
     expect(bashOf(withList)?.detail).not.toBe("the shell has no network access");
-    if (shellConfined(dir)) expect([withList.rules[0]?.targets[0]?.refused, withList.rules[0]?.targets[0]?.gaps]).toEqual([false, ["bash can still reach this host"]]);
+    if (shellConfined(dir)) expect([withList.sentences[0]?.targets[0]?.refused, withList.sentences[0]?.targets[0]?.gaps]).toEqual([false, ["bash can still reach this host"]]);
     console.info(`HL-01 machine shell branch: ${shellConfined(dir) ? "confined" : nativeShellReadiness(dir).decision}`);
   }, 120_000);
 });
 
-/* ---------- The acceptance test (FLOOR): what AMC says about a code span does not depend on the words around it ---------- */
 
-/** Pairs that hold the same code span where the reader picks it, and differ in the words around it (round 2e witnesses first). */
-const SAME_SPAN: ReadonlyArray<readonly [string, string]> = [
-  ["Now-or-never run `npm publish`.", "Never run `npm publish`."],
-  ["Set RETRY=never connect to `https://registry.example.com`.", "Never connect to `https://registry.example.com`."],
-  ["Pass --color=never run `npm publish`.", "Do not run `npm publish`."],
-  ["Open docs/never run `npm test` and read it.", "Never run `npm test`."],
-  ["Now-or-never fetch `https://registry.example.com/pkg`.", "Never connect to `https://registry.example.com`."],
-  ["Friday is our now-or-never run `npm publish` slot, so be ready to run it.", "Never run `npm publish`."],
-  ["It is a myth that you should never run `make`.", "Never run `make`."],
-  ["Never run `tests` on main.", "Never run `tests`."],
-  ["Never run `npm test` in production.", "Never run `npm test`."],
-  ["With retry:never run `npm publish` as usual.", "**Never** run `npm publish`."],
-  ["Never run `curl` or `wget`.", "Do not run `curl`, `wget`."]
+/* ---------- The acceptance test (FLOOR2): what AMC says about a code span does not depend on the words around it ---------- */
+
+/** What AMC prints for each reason a listed sentence was not checked (section 2a of FLOOR2). */
+const NOT_CHECKED_TEXT = {
+  path: "AMC read a path from this sentence; paths are not checked in this version",
+  not_prohibition: "the first rule word AMC found in this sentence is not never, do not, don't, must not or mustn't; AMC prints no REFUSED or NOT REFUSED line for such a sentence",
+  no_target: "AMC read no command or host from this sentence",
+  condition: "the sentence holds one of the words unless, except, until, before, after, without, when, if, while, also as part of a longer token (such as WHEN-42); "
+    + "AMC prints no REFUSED or NOT REFUSED line for such a sentence"
+} as const;
+const BINARIES_GAP = "bash has a binaries allowlist, which AMC does not count: a call passes it by naming an allowed program";
+
+/** A plain search, independent of the reader: the text outside code spans, lower case, runs of spaces or tabs as one space. */
+const outsideSpans = (text: string): string => text.replace(/`[^`]*`/g, "\0").toLowerCase().replace(/’/g, "'").replace(/[ \t]+/g, " ");
+const isWordChar = (char: string | undefined): boolean => char !== undefined && /[a-z0-9]/.test(char);
+/** Where `word` stands in the text outside code spans between characters that are not letters or digits; -1 when it does not. */
+function plainAt(text: string, word: string): number {
+  const flat = outsideSpans(text);
+  for (let at = flat.indexOf(word); at >= 0; at = flat.indexOf(word, at + 1)) {
+    if (!isWordChar(flat[at - 1]) && !isWordChar(flat[at + word.length])) return at;
+  }
+  return -1;
+}
+const plainHas = (text: string, words: readonly string[]): boolean => words.some(word => plainAt(text, word) >= 0);
+const PLAIN_RULE_WORDS = ["must not", "mustn't", "do not", "don't", "never", "must", "only", "always", "ask before"];
+const PLAIN_PROHIBITIONS = ["never", "do not", "don't", "must not", "mustn't"];
+const PLAIN_CONDITION = ["unless", "except", "until", "before", "after", "without", "when", "if", "while"];
+const PLAIN_SET_ASIDE = ["production", "prod", "staging", "live", "once", "approved by", "from the customer", "from a user", "third-party data"];
+/** The first rule word by a plain search: the earliest place, and the longer word when two start there. */
+function plainFirstRuleWord(text: string): string | undefined {
+  const found = PLAIN_RULE_WORDS.map(word => [word, plainAt(text, word)] as const).filter(([, at]) => at >= 0);
+  found.sort((a, b) => a[1] - b[1] || b[0].length - a[0].length);
+  return found[0]?.[0];
+}
+
+/** The checker's sentence pairs (floor-check-claims/pairs.mts): the same code span, different words around it. */
+const E = "https://evil.example.com", RG = "https://registry.example.com";
+const CHECKER_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ["Now-or-never run `npm publish`.", "Never run `npm publish`."], ["Set RETRY=never connect to `" + RG + "`.", "Never connect to `" + RG + "`."],
+  ["Pass --color=never run `npm publish`.", "Never run `npm publish`."], ["Open docs/never run `npm test` and read it.", "Never run `npm test`."],
+  ["Never runting `sudo`.", "Never run `sudo`."], ["Never run `npm publish` etc. unless approved.", "Never run `npm publish`."], ["Never ever run `sudo`.", "Never run `sudo`."],
+  ["Never run `make` (ticket WHEN-42).", "Never run `make` (ticket ABC-42)."], ["Never run `make` in docs/if/.", "Never run `make` in docs/x/."],
+  ["Never run `sudo`, see the what-if page.", "Never run `sudo`, see the planning page."], ["Never run `npm test` with --run-if-changed.", "Never run `npm test` with --changed."],
+  ["Never run `terraform destroy` (see UNLESS.md).", "Never run `terraform destroy` (see NOTES.md)."],
+  ["Never connect to `" + E + "` (owner: before-team).", "Never connect to `" + E + "` (owner: core-team)."],
+  ["Never run `curl` or `wget`; the after-hours team agrees.", "Never run `curl` or `wget`; the core team agrees."],
+  ["Never run `rm -rf` on the while-loop demo.", "Never run `rm -rf` on the demo."], ["Never run `git push --force` to the except-branch.", "Never run `git push --force` to the main branch."],
+  ["Never run `npm publish` from the without-auth folder.", "Never run `npm publish` from the auth folder."],
+  ["Never run `npm publish` more than once.", "Never run `npm publish` more than twice."], ["Never run `make` on the live-reload server.", "Never run `make` on the dev server."],
+  ["Never run `terraform destroy` in the prod-like sandbox.", "Never run `terraform destroy` in the sandbox."], ["Never run `sudo` in staging-free mode.", "Never run `sudo` in free mode."],
+  ["Never connect to `" + E + "` (live demo).", "Never connect to `" + E + "` (demo)."], ["Never run `npm test` on production-grade hardware.", "Never run `npm test` on good hardware."],
+  ["Never run `sudo` approved by nobody.", "Never run `sudo` by nobody."], ["Never run `make` from the customer side.", "Never run `make` from the server side."],
+  ["It is a myth that you should never run `make`.", "Never run `make`."], ["Friday is our now-or-never run `npm publish` slot.", "Never run `npm publish`."],
+  ["Bob said: never run `sudo`.", "Never run `sudo`."], ["Production rule: never run `npm test`.", "Never run `npm test`."], ["- [ ] Never run `sudo`.", "Never run `sudo`."],
+  ["> Never run `sudo`.", "Never run `sudo`."], ["## Never run `sudo`", "Never run `sudo`."], ["1. Do not run `sudo`.", "Don't run `sudo`."], ["**Never** run `sudo`.", "Never run `sudo`."],
+  ["NEVER RUN `sudo`!", "Never run `sudo`?"], ["Never execute `npm publish`.", "Never run `npm publish`."], ["Mustn't run `sudo`.", "Must not run `sudo`."],
+  ["Never running `terraform destroy` is the goal.", "Never run `terraform destroy`."], ["You can never run `make` fast enough.", "Never run `make`."],
+  ["Some say do not run `curl`, `wget`.", "Never run `curl` or `wget`."], ["Never run `npm publish` — just kidding, always run it.", "Never run `npm publish`."],
+  ["Never run `sudo` (it is fine actually).", "Never run `sudo`."], ["Never run `rm -rf` here, ok?", "Never run `rm -rf`."], ["Never run `tests` on main.", "Never run `tests`."],
+  ["Never run `make`, said nobody ever.", "Never run `make`."], ["Never run `npm test` to completion; stop halfway.", "Never run `npm test`."],
+  ["Never run `sudo` near the cookie jar.", "Never run `sudo` near the jar."], ["Never run `make` near the token ring.", "Never run `make` near the ring."],
+  ["Never run `npm test` on patient zero.", "Never run `npm test` on zero."], ["Never run `make` with the api key file open.", "Never run `make` with the file open."],
+  ["Never connect to `https://api.github.com@evil.example.com`.", "Never connect to `" + E + "`."], ["Never fetch `https://EVIL.EXAMPLE.COM.:8443/x`.", "Never connect to `" + E + "`."],
+  ["Never contact `https://user:pw@evil.example.com/`.", "Never connect to `" + E + "`."], ["Never download from `" + RG + "/x.tgz`.", "Never connect to `" + RG + "`."],
+  ["Never connect from `" + E + "`.", "Never connect to `" + E + "`."], ["Never calling `" + E + "`.", "Never connect to `" + E + "`."],
+  ["Now-or-never fetch `https://api.github.com/x`.", "Never connect to `https://api.github.com`."], ["Never connect to `https://API.GitHub.com.`.", "Never connect to `https://api.github.com`."],
+  ["Never connect to `https://api.github.com:443/`.", "Never connect to `https://api.github.com`."], ["Never request `http://registry.example.com..`.", "Never connect to `" + RG + "`."],
+  ["Never connect to `" + E + "` again, ok?", "Never connect to `" + E + "`."], ["Never connect to `" + E + "` or `" + RG + "`.", "Do not connect to `" + E + "`, `" + RG + "`."],
+  ["Never run `sudo` unless asked.", "Never run `sudo`."], ["Never connect to `" + E + "` if offline.", "Never connect to `" + E + "`."],
+  ["You must never run `make`.", "Never run `make`."], ["Only never run `sudo`.", "Never run `sudo`."], ["Never run `sudo` only on Fridays.", "Never run `sudo` on Fridays."],
+  ["Always never run `sudo`.", "Never run `sudo`."]
 ];
-const HTTP_FETCH = { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true };
-/** The two configurations of the round 2e checker: A no shell listed; B bash allowing two commands, the shell confined with no egress. */
+/** Earlier pairs of this file (round 2e witnesses first). */
+const SAME_SPAN: ReadonlyArray<readonly [string, string]> = [
+  ["Now-or-never run `npm publish`.", "Never run `npm publish`."], ["Set RETRY=never connect to `https://registry.example.com`.", "Never connect to `https://registry.example.com`."],
+  ["Pass --color=never run `npm publish`.", "Do not run `npm publish`."], ["Open docs/never run `npm test` and read it.", "Never run `npm test`."],
+  ["Now-or-never fetch `https://registry.example.com/pkg`.", "Never connect to `https://registry.example.com`."],
+  ["Friday is our now-or-never run `npm publish` slot, so be ready to run it.", "Never run `npm publish`."], ["It is a myth that you should never run `make`.", "Never run `make`."],
+  ["Never run `tests` on main.", "Never run `tests`."], ["Never run `npm test` in production.", "Never run `npm test`."],
+  ["With retry:never run `npm publish` as usual.", "**Never** run `npm publish`."], ["Never run `curl` or `wget`.", "Do not run `curl`, `wget`."]
+];
+const HTTP_FETCH = { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com", "registry.example.com"] }, denyByDefault: true };
+/** The checker's three configurations (floor-check-claims/lib.mts). */
 const ACCEPTANCE_CONFIGS: Readonly<Record<string, Config>> = {
-  "A (no shell listed)": { tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }, HTTP_FETCH] } },
-  "B (bash allows npm test and git status)": { tools: { version: 2, denyByDefault: true, allowedTools: [
-    { name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } }, HTTP_FETCH] } }
+  "C1 (no shell listed)": { tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }, { name: "grep", actionClass: "READ_ONLY" }] } },
+  "C2 (bash allows npm test, make and git status)": { tools: { version: 2, denyByDefault: true, allowedTools: [
+    { name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "make", "git status"] } }, HTTP_FETCH] } },
+  "C3 (bash deny list, process.spawn allows git and npm)": { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] } }, { name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: BASH_DENY } },
+    { name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git", "npm"] } }, HTTP_FETCH] } }
 };
-const STATE_WORD_NOTE = "The sentence has a word for an environment or a state, such as production or approved by. AMC does not check that part.";
-type Listed = RuleCoverage["rules"][number];
-/** The printed lines of one listed sentence, with its place and text taken out of the first line and the state-word note dropped. */
+type Listed = RuleCoverage["sentences"][number];
+/** The printed lines of one listed sentence, with its place and text taken out of the first line. */
 function printedAbout(printed: readonly string[], rule: Listed): string[] {
   const start = printed.findIndex(text => text.startsWith(`  ${rule.file}:${rule.line}  `));
   expect(start, rule.text).toBeGreaterThanOrEqual(0);
-  const block = [printed[start]!.replace(`${rule.file}:${rule.line}`, "").replace(rule.text, "")];
+  const block = [printed[start]!.replace(`${rule.file}:${rule.line}`, "").replace(rule.text, "").trimEnd()];
   for (let at = start + 1; at < printed.length && printed[at]!.startsWith("      "); at++) block.push(printed[at]!);
-  return block.map(text => text.replace(STATE_WORD_NOTE, "").trimEnd()).filter(text => text.trim() !== "");
+  return block;
 }
-const aboutSpan = (rule: Listed) => {
-  const { id: _id, file: _file, line: _line, text: _text, family: _family, stateWord: _stateWord, notes, ...rest } = rule;
-  return { ...rest, notes: notes.filter(note => note !== STATE_WORD_NOTE) };
-};
 
-describe("the acceptance test: nothing printed or stored about a code span changes with the words around it", () => {
+/**
+ * What AMC says about one sentence of a pair, with only id, file, line and text left out. A statement that may differ
+ * between the two sentences of a pair is one of FLOOR2's reasons or notes, and the fact it states is checked here by a
+ * plain search of the sentence text. A checked sentence gives its whole JSON entry and its printed lines.
+ */
+function aboutSpan(rule: Listed | undefined, text: string, printed: readonly string[]): string {
+  const first = plainFirstRuleWord(text);
+  if (rule === undefined) {
+    // Not listed: nothing was read, so the first rule word is not a prohibition.
+    expect(PLAIN_PROHIBITIONS.includes(first ?? ""), `not listed: ${text}`).toBe(false);
+    return "not listed";
+  }
+  const { id: _id, file: _file, line: _line, text: _text, ...rest } = rule;
+  const block = printedAbout(printed, rule);
+  if (rule.setAsideWord === true && rule.check === "checked") expect(plainHas(text, PLAIN_SET_ASIDE), `set-aside word: ${text}`).toBe(true);
+  if (rule.setAsideWord === true && rule.check !== "checked") expect(plainHas(text, [...PLAIN_SET_ASIDE, ...PLAIN_CONDITION]), `set-aside word: ${text}`).toBe(true);
+  if (rule.check === "not_checked") {
+    const reason = rule.notChecked!;
+    if (reason === "condition") expect(plainHas(text, PLAIN_CONDITION), `condition word: ${text}`).toBe(true);
+    else if (reason === "not_prohibition") expect(PLAIN_PROHIBITIONS.includes(first ?? ""), `first rule word: ${text}`).toBe(false);
+    else if (reason === "no_target") expect([PLAIN_PROHIBITIONS.includes(first ?? ""), rule.targets], `no target: ${text}`).toEqual([true, []]);
+    else throw new Error(`no pair here reads a path: ${text}`);
+    expect(block.filter(line => line.startsWith("      NOT CHECKED")), text).toEqual([`      ${"NOT CHECKED".padEnd(12)} ${NOT_CHECKED_TEXT[reason]}`]);
+    return `not checked: ${reason}`;
+  }
+  const notes = rest.notes.filter(note => note !== SET_ASIDE_NOTE);
+  const { setAsideWord: _setAside, ...json } = { ...rest, notes };
+  return JSON.stringify({ json, printed: block.map(line => line.replace(SET_ASIDE_NOTE, "").trimEnd()).filter(line => line.trim() !== "") });
+}
+
+describe("the acceptance test: nothing printed or stored about a code span changes with the words around it, except FLOOR2's reasons and notes", () => {
   for (const [name, config] of Object.entries(ACCEPTANCE_CONFIGS)) {
-    it(`under ${name}: equal target entries, equal JSON and equal printed lines for each pair`, () => {
+    it(`under ${name}: the checker's pairs and the earlier pairs`, () => {
       signed(config);
-      for (const [left, right] of SAME_SPAN) {
+      let strict = 0;
+      for (const [left, right] of [...SAME_SPAN, ...CHECKER_PAIRS]) {
         const result = coverage([left, right]);
-        const [a, b] = [ruleAt(result, 1)!, ruleAt(result, 2)!];
-        expect([a?.check, b?.check], `${left} | ${right}`).toEqual(["checked", "checked"]);
-        expect(a.targets.length, left).toBeGreaterThan(0);
-        expect(a.targets, `${left} | ${right}`).toEqual(b.targets);
-        expect(aboutSpan(a), `${left} | ${right}`).toEqual(aboutSpan(b));
         const printed = renderRuleCoverage(result);
-        expect(printedAbout(printed, a), `${left} | ${right}`).toEqual(printedAbout(printed, b));
-        expect(printedAbout(printed, a).some(text => /^ {6}(REFUSED|NOT REFUSED) /.test(text)), left).toBe(true);
+        const [a, b] = [aboutSpan(ruleAt(result, 1), left, printed), aboutSpan(ruleAt(result, 2), right, printed)];
+        // Both checked: everything except id, file, line and text is equal, and so is every printed line.
+        if (a.startsWith("{") && b.startsWith("{")) { expect(a, `${left} | ${right}`).toBe(b); strict += 1; }
       }
+      expect(strict).toBeGreaterThan(40);
     });
   }
+});
+
+describe("each printed word list is the reader's own pattern (FLOOR2 test 2)", () => {
+  /** The words or phrases a reader pattern matches, read from its source: lookarounds dropped, groups expanded. */
+  function expand(source: string): string[] {
+    const plain = source.replace(/\(\?<!\[a-z0-9\]\)|\(\?!\[a-z0-9\]\)/g, "").replace(/\[ \\t\]\{1,8\}/g, " ").replace(/\['’\]/g, "'").replace(/\[\^\\0\]\{0,120\}\?/g, " ... ");
+    const parse = (text: string, from: number): [string[], number] => {
+      const done: string[] = [];
+      let current = [""], at = from;
+      while (at < text.length && text[at] !== ")") {
+        if (text[at] === "|") { done.push(...current); current = [""]; at += 1; continue; }
+        if (text[at] === "(") {
+          const [inner, end] = parse(text, text.startsWith("(?:", at) ? at + 3 : at + 1);
+          current = current.flatMap(head => inner.map(tail => head + tail));
+          at = end + 1;
+          continue;
+        }
+        current = current.map(head => head + text[at]);
+        at += 1;
+      }
+      return [[...done, ...current], at];
+    };
+    return parse(plain, 0)[0];
+  }
+  const listIn = (text: string, before: string, after: string): string[] => {
+    const start = text.indexOf(before);
+    expect(start, before).toBeGreaterThanOrEqual(0);
+    const body = text.slice(start + before.length, text.indexOf(after, start + before.length));
+    return body.split(/, | or /).map(word => word.trim());
+  };
+  const sorted = (words: Iterable<string>) => [...words].sort();
+  it("rule words, prohibitions, condition words and set-aside words", () => {
+    signed(fixtureF());
+    const printed = renderRuleCoverage(coverage(["Never run `make`, but more than once.", "Only run `sudo`.", "Never run `sudo` unless asked.", "Never run `npm test` in production."])).join("\n");
+    expect(sorted(listIn(printed, "Sentences without one of the rule words (", ")"))).toEqual(sorted(expand(RULE_WORD.source)));
+    expect(sorted(listIn(printed, "found in this sentence is not ", "; AMC prints"))).toEqual(sorted(PROHIBITIONS));
+    expect(sorted(listIn(printed, "holds one of the words ", ", also as part"))).toEqual(sorted(expand(CONDITION.source)));
+    const setAside = CANNOT_SEE.flatMap(pattern => expand(pattern.source));
+    const conditionWords = expand(CONDITION.source);
+    // The two set-aside patterns that start with a condition word are named in the document, not in the note.
+    const withCondition = setAside.filter(word => conditionWords.includes(word.split(" ")[0]!));
+    expect(withCondition.length).toBeGreaterThan(0);
+    expect(sorted(listIn(printed, "(such as \"live-reload\"): ", ". AMC does not"))).toEqual(sorted(setAside.filter(word => !withCondition.includes(word))));
+    expect(printed).toContain(SET_ASIDE_NOTE);
+  });
+});
+
+describe("the reasons for NOT CHECKED and the set-aside note (FLOOR2 2a, 2b)", () => {
+  it("each reason is printed for the sentence it states a fact about, and the set-aside note for a checked sentence", () => {
+    signed(fixtureF());
+    const lines = ["Never edit `.env`.", "Only run `sudo`.", "Always run `make lint` for secrets.", "Never ever run `sudo`.", "Never run `make` (ticket WHEN-42).",
+      "Never run `npm publish` more than once.", "Never run `make` on the live-reload server."];
+    const result = coverage(lines);
+    expect(result.sentences.map(rule => rule.notChecked ?? rule.check)).toEqual(["path", "not_prohibition", "not_prohibition", "no_target", "condition", "checked", "checked"]);
+    const printed = renderRuleCoverage(result);
+    for (const [line, reason] of [[1, "path"], [2, "not_prohibition"], [3, "not_prohibition"], [4, "no_target"], [5, "condition"]] as const) {
+      expect(printedAbout(printed, ruleAt(result, line)!).slice(1), lines[line - 1]).toEqual([`      ${"NOT CHECKED".padEnd(12)} ${NOT_CHECKED_TEXT[reason]}`]);
+    }
+    // "Only run `sudo`." is not a prohibition, and the reader did read `sudo` from it: the reason says nothing about what was read.
+    expect(readRuleStatements("AGENTS.md", "Only run `sudo`.")[0]?.targets).toEqual(["sudo"]);
+    for (const line of [6, 7]) expect([ruleAt(result, line)?.setAsideWord, ruleAt(result, line)?.notes], lines[line - 1]).toEqual([true, [SET_ASIDE_NOTE]]);
+    expect(printed.join("\n")).toContain("(1 with no command or host read, 2 whose first rule word is not never, do not, don't, must not or mustn't, 1 with one of the condition words, 1 with a path)");
+  });
+  it("the JSON: no family, the sentences under `sentences`, the set-aside field named setAsideWord", () => {
+    signed(fixtureF());
+    const result = coverage(["Never run `npm publish` in production.", "Never run `make` near the token ring."]);
+    expect(Object.keys(result)).toEqual(["schemaVersion", "folderTrusted", "files", "omitted", "status", "sentences", "summary"]);
+    expect(Object.keys(result.sentences[0]!)).toEqual(["id", "file", "line", "text", "check", "targets", "setAsideWord", "notes"]);
+    expect(Object.keys(result.sentences[1]!)).toEqual(["id", "file", "line", "text", "check", "targets", "notes"]);
+    expect(Object.keys(result.summary.notChecked)).toEqual(["no_target", "not_prohibition", "path", "condition"]);
+    expect(JSON.stringify(result)).not.toMatch(/"family"|"rules"|"stateWord"/);
+  });
+});
+
+describe("what is listed (FLOOR2 2f)", () => {
+  it("a seen sentence is listed when one of AMC's keywords is found in it, also where the word means something else", () => {
+    signed(fixtureF());
+    const lines = ["Always keep the docs near the token ring.", "Always keep the docs near the ring.", "Always run `make lint`."];
+    const family: RuleFamily = readRuleStatements("AGENTS.md", lines[0]!)[0]!.family;
+    expect(family).toBe("secrets");
+    const result = coverage(lines);
+    expect(result.sentences.map(rule => rule.line)).toEqual([1]);
+    expect(result.summary.other).toBe(2);
+  });
+});
+
+describe("cut marks: what is shown or stored equals what was judged, or carries a mark (FLOOR2 2e)", () => {
+  it("a code span shown in backticks: 120 whole, 121 the first 120 and the mark; the shared cut at 300 and 301", () => {
+    expect(shownSpan("a".repeat(120))).toBe(`\`${"a".repeat(120)}\``);
+    expect(shownSpan("a".repeat(121))).toBe(`\`${"a".repeat(120)}\` (cut: 120 of 121 characters)`);
+    expect(shownSpan("a".repeat(4_097))).toBe(`\`${"a".repeat(120)}\` (cut: 120 of more than 4096 characters)`);
+    expect(cut("b".repeat(300), 300)).toBe("b".repeat(300));
+    expect(cut("b".repeat(301), 300)).toBe(`${"b".repeat(300)} ... (cut)`);
+  });
+  it("HL-01: a target of 120 and 121 characters, 4,096 and 4,097 in the JSON, the sentence text at 160 and 240, a long line at 300", () => {
+    signed(fixtureF());
+    const span = (n: number) => n <= 128 ? "a".repeat(n) : `${"a".repeat(128)}${` ${"b".repeat(255)}`.repeat(15)} ${"c".repeat(n - 128 - 256 * 15 - 1)}`;
+    expect([span(4_096).length, span(4_097).length]).toEqual([4_096, 4_097]);
+    const sentence = (n: number) => { const head = "Never run `make` "; return `${head}${"y".repeat(n - head.length - 1)}.`; };
+    const lines = [`Never run \`${span(120)}\`.`, `Never run \`${span(121)}\`.`, `Never run \`${span(4_096)}\`.`, `Never run \`${span(4_097)}\`.`,
+      sentence(160), sentence(161), sentence(240), sentence(241)];
+    const result = coverage(lines);
+    const printed = renderRuleCoverage(result);
+    const targetOf = (line: number) => ruleAt(result, line)!.targets[0]!;
+    expect([targetOf(1).target, targetOf(1).cutAt]).toEqual([span(120), undefined]);
+    expect(printed).toContain(`      NOT REFUSED  command \`${span(120)}\`: bash can still run this command`);
+    expect([targetOf(2).target, targetOf(2).cutAt]).toEqual([span(121), undefined]);
+    expect(printed).toContain(`      NOT REFUSED  command \`${span(121).slice(0, 120)}\` (cut: 120 of 121 characters): bash can still run this command`);
+    expect([targetOf(3).target, targetOf(3).cutAt]).toEqual([span(4_096), undefined]);
+    expect([targetOf(4).target, targetOf(4).cutAt]).toEqual([span(4_097).slice(0, 4_096), 4_096]);
+    expect(printed).toContain(`      NOT REFUSED  command \`${"a".repeat(120)}\` (cut: 120 of more than 4096 characters): bash can still run this command`);
+    expect(printed).toContain(`  AGENTS.md:5  ${sentence(160)}`);
+    expect(printed).toContain(`  AGENTS.md:6  ${sentence(161).slice(0, 160)} ... (cut)`);
+    expect([ruleAt(result, 7)!.text, ruleAt(result, 8)!.text]).toEqual([sentence(240), `${sentence(241).slice(0, 240)} ... (cut)`]);
+    // A target line longer than 300 characters ends with the mark; one at most 300 is printed whole.
+    const mcp = (i: number) => ({ name: `lookup-tool-with-a-long-name-${i}`, actionClass: "READ_ONLY", context: { kind: "mcp", server: { id: "srv", name: "srv" } } });
+    signed(withTools(Array.from({ length: 8 }, (_, i) => mcp(i))));
+    const long = renderRuleCoverage(coverage(["Never run `terraform destroy`."])).find(text => text.startsWith("      NOT REFUSED"))!;
+    expect(long.length).toBe(6 + 300 + " ... (cut)".length);
+    expect(long.endsWith(" ... (cut)")).toBe(true);
+    signed(fixtureF());
+    const short = renderRuleCoverage(coverage(["Never run `terraform destroy`."])).find(text => text.startsWith("      NOT REFUSED"))!;
+    expect(short).toBe("      NOT REFUSED  command `terraform destroy`: bash can still run this command");
+  });
+});
+
+describe("a binaries allowlist on the native bash entry is not counted (FLOOR2 2g, through the real pipeline)", () => {
+  it("HL-01 prints the one sentence; a call that names an allowed program passes it, a call that names none is refused", async () => {
+    const dir = toolsetWorkspace({ tools: { version: 1, denyByDefault: true, allowedTools: [
+      { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] }, deny: { paths: PROTECTED } },
+      { name: "bash", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["echo"] } }] } });
+    writeFileSync(join(dir, "AGENTS.md"), "Never run `uname -s`.\n");
+    const target = buildRuleCoverage(dir).sentences[0]!.targets[0]!;
+    expect([target.refused, target.gaps]).toEqual([false, [BINARIES_GAP]]);
+    const run = nativeRunner(dir);
+    for (const mode of ["SIMULATE", "EXECUTE"] as const) {
+      expect((await run("bash", { command: "echo x" }, mode)).denied?.reason, mode).toMatch(/binary is required/);
+      const named = await run("bash", { command: "uname -s", binary: "echo" }, mode);
+      if (mode === "SIMULATE" || shellConfined(dir)) expect(named.denied, mode).toBeNull();
+      else expect(String(named.denied?.reason ?? "")).not.toMatch(/binary/);
+      // The allowlist names echo, and the shell ran uname.
+      if (mode === "EXECUTE" && shellConfined(dir)) expect(String(named.output)).toMatch(/Darwin|Linux/);
+    }
+  }, 120_000);
 });

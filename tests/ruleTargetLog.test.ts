@@ -86,7 +86,7 @@ function runner(dir: string): Run {
 const events = (dir: string): EvidenceEvent[] => readNativeSessionEvents(dir, SESSION);
 const rowEvents = (dir: string) => events(dir).filter(event => event.event_type === "audit" && JSON.parse(event.meta_json).auditType === "RULE_TARGET_MATCHED");
 const rows = (dir: string) => rowEvents(dir).map(event => JSON.parse(event.meta_json) as Record<string, unknown>);
-const idOf = (dir: string, line = 1) => buildRuleCoverage(dir).rules.find(rule => rule.line === line)!.id;
+const idOf = (dir: string, line = 1) => buildRuleCoverage(dir).sentences.find(rule => rule.line === line)!.id;
 const expectedOutcome = (outcome: ToolOutcome) => outcome.denied !== null ? "refused" : outcome.ok ? "completed" : "failed";
 
 describe("a row through the real pipeline and the real ledger", () => {
@@ -283,6 +283,16 @@ describe("where a row is shown", () => {
       "Matching calls were recorded up to 50 rows in one run; later calls in that run were not compared.", "2 row(s) of matching calls could not be written."]));
     expect(describeRuleTargetRows(dir, [], SESSION)).toEqual({ lines: [], json: { sentences: [], capReached: false, missedWrites: 0 } });
   }, 60_000);
+  it("a sentence text over 160 characters is shown with the cut mark; one of 160 is shown whole", async () => {
+    const sentence = (n: number, command: string) => { const head = `Never run \`${command}\` `; return `${head}${"y".repeat(n - head.length - 1)}.`; };
+    const dir = workspace(fixture(), [sentence(160, "terraform destroy"), sentence(161, "terraform apply")]);
+    const run = runner(dir);
+    await run("bash", { command: "terraform destroy" });
+    await run("bash", { command: "terraform apply" });
+    const lines = describeRuleTargetRows(dir, events(dir), SESSION).lines;
+    expect(lines[0]).toContain(`AGENTS.md:1 ("${sentence(160, "terraform destroy")}")`);
+    expect(lines[1]).toContain(`AGENTS.md:2 ("${sentence(161, "terraform apply").slice(0, 160)} ... (cut)")`);
+  }, 60_000);
   it("a host row says the call's URL has that host", async () => {
     const dir = workspace(fixture(), ["Never fetch `https://evil.example.com/x`."]);
     const outcome = await runner(dir)("web_fetch", { url: "https://evil.example.com/y" });
@@ -364,7 +374,7 @@ describe("the wording guard", () => {
     texts.push(...describeRuleTargetRows(dir, capped, SESSION).lines);
     const printed = texts.join("\n");
     for (const kind of ["REFUSED ", "NOT REFUSED ", "NOT CHECKED ", "only by a blanket control", "WOULD BE REFUSED", "STILL NOT REFUSED", "NOT PROPOSED",
-      "outright", "AMC does not check that part", "\"only\"", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "no longer", "50 rows", "could not be written"]) {
+      "outright", "AMC does not read what it means", "whose first rule word is not never", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "no longer", "50 rows", "could not be written"]) {
       expect(printed, kind).toContain(kind);
     }
     expect(printed.split("\n").filter(text => BANNED_WORDS.test(text))).toEqual([]);
