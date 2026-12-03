@@ -9,6 +9,7 @@ import {
 } from "./extensions/nativeCommandHookConfig.js";
 import { nativeCommandHookInput, runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
 import { HOOK_CASES_NOTE, HookCasesInvalid, readHookCases, runHookCases } from "./extensions/nativeCommandHookCases.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 
 /**
  * `amc native-extension hooks inspect | trust | untrust | test` (SH-EXT-01). Inspect never runs anything and shows the
@@ -36,7 +37,10 @@ function inspection(workspace: string) {
     denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     // Built-in names only: MCP tools are mcp_<server>_<hash> and exist per mount, so a matcher for one is checked at run time.
     matchesBuiltinTools: handler.event === "PreToolUse" || handler.event === "PostToolUse" || handler.event === "PermissionRequest"
-      ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null
+      ? BUILTIN_NAMES.filter(name => commandHookMatches(handler.matcher, name)) : null,
+    // HL-05: the handler's notes, as one escaped line each; absent when it has none.
+    ...(handler.controlNote === undefined ? {} : { controlNote: Object.fromEntries(Object.entries(handler.controlNote)
+      .filter(([, value]) => value !== undefined).map(([key, value]) => [key, oneLineText(value, 500)])) })
   })) : [];
   // Review M3: say what a PermissionRequest hook does in a run that composes no approval gate.
   const notes = handlers.some(handler => handler.event === "PermissionRequest") ? [PERMISSION_NO_GATE_NOTE] : [];
@@ -89,6 +93,7 @@ export function registerNativeHookCommands(extension: Command): void {
         for (const handler of view.handlers) {
           const warn = handler.denyCapable && handler.matchesBuiltinTools !== null && handler.matchesBuiltinTools.length === 0 ? " (matches no built-in tool; only an MCP tool of that name would be guarded)" : "";
           console.log(`${handler.event} #${handler.index} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
+          for (const [key, value] of Object.entries(handler.controlNote ?? {})) console.log(`  ${key}: ${value}`);
         }
         for (const note of view.notes) console.log(note);
         console.log(view.authority);

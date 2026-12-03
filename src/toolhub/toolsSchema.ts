@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
+import { controlNoteFields } from "../governor/controlNote.js";
 import { protectedPathGlobs } from "./protectedPaths.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
 
@@ -112,6 +113,9 @@ export const toolDefinitionSchema = z.object({
   maxBytes: z.number().int().positive().optional(),
   requireExecTicket: z.boolean().optional(),
   denyByDefault: z.boolean().optional(),
+  // HL-05: why the entry exists, where it came from, when it can go and when to review it. Notes only, so they need no
+  // version 2: a build that drops them loses no enforcement.
+  ...controlNoteFields,
   context: toolContextSchema.optional(),
   // HP-21: examples a person writes next to a rule, checked when the file is read. `rule` is one entry of
   // `allow.commands` or `deny.argvRegexDenylist`; `match` lists commands the rule must catch (a deny pattern refuses
@@ -206,20 +210,26 @@ export const toolDefinitionSchema = z.object({
 
 export const toolsConfigSchema = z.object({
   tools: z.object({
-    // 2 only when the file uses allow.commands, allow.exactCommands or ruleExamples (see below).
-    version: z.union([z.literal(1), z.literal(2)]),
+    // 2 or 3 when the file uses allow.commands, allow.exactCommands or ruleExamples; 3 when it has contentGuard (see below).
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     denyByDefault: z.boolean().default(true),
     allowedTools: z.array(toolDefinitionSchema),
     // HP-04: commands the native harness runs after a turn that changed files (src/agent/turnVerification.ts). Only a
     // person sets these, by editing this file and running `amc tools sign`; nothing is read from repo files.
     afterEdits: z.object({ checks: z.array(z.object({ id: z.string(), title: z.string(), command: z.string(),
-      timeoutMs: z.number().int().optional() }).strict()).min(1).max(8) }).strict().optional()
+      timeoutMs: z.number().int().optional() }).strict()).min(1).max(8) }).strict().optional(),
+    // HL-06: refuse a fs.write, fs.edit or apply_patch whose new content holds a key-shaped secret (write-content guard).
+    contentGuard: z.object({ secrets: z.literal("refuse") }).strict().optional()
   }).superRefine((tools, ctx) => {
     // HP-16 / HP-21: builds before these rules read version 1 and drop keys they do not know, so a file that relies on
     // them says version 2, which those builds refuse instead of running without the rules.
     const uses = tools.allowedTools.find(tool => tool.allow?.commands !== undefined || tool.allow?.exactCommands !== undefined || tool.ruleExamples !== undefined);
-    if (uses !== undefined && tools.version !== 2) {
+    if (uses !== undefined && tools.version === 1) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: `tool ${uses.name} uses allow.commands, allow.exactCommands or ruleExamples, so the file must say version: 2 (older AMC builds then refuse it instead of dropping those rules)` });
+    }
+    // HL-06: the same reason one step on; builds before contentGuard read version 2 and would run without the guard.
+    if (tools.contentGuard !== undefined && tools.version !== 3) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has contentGuard, so it must say version: 3 (older AMC builds then refuse it instead of running without the guard)" });
     }
   })
 });

@@ -6,6 +6,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope, type HighWaterOptions } from "../keys/highWater.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { hookArgvRefusal, resolveHookProgram } from "./nativeCommandHookArgv.js";
+import { controlNoteFields, type ControlNote } from "../governor/controlNote.js";
 
 /**
  * Operator command hooks for the native loop (SH-EXT-01): `<workspace>/.amc/hooks.json`.
@@ -78,7 +79,9 @@ const handlerSchema = z.object({
   /** Seconds, as in Claude Code's file; 1 through 60. */
   timeout: z.number().int().min(1).max(NATIVE_COMMAND_HOOK_LIMITS.maxTimeoutMs / 1000).optional(),
   /** PreToolUse only: run on an input over 32 KiB with `tool_input: null`; without it such a call is denied. */
-  acceptTruncatedInput: z.boolean().optional()
+  acceptTruncatedInput: z.boolean().optional(),
+  /** HL-05: notes only. A build before them refuses a file that uses them (the schema is strict). */
+  ...controlNoteFields
 }).strict();
 const groupSchema = z.object({ matcher: z.string().max(NATIVE_COMMAND_HOOK_LIMITS.matcherBytes).optional(), hooks: z.array(handlerSchema).min(1) }).strict();
 const fileSchema = z.object({ hooks: z.object(Object.fromEntries(NATIVE_COMMAND_HOOK_EVENTS.map(event => [event, z.array(groupSchema).optional()]))).strict() }).strict();
@@ -92,6 +95,8 @@ export interface NativeCommandHookHandler {
   readonly acceptTruncatedInput: boolean;
   /** 1-based position among the event's handlers, for reports. */
   readonly index: number;
+  /** HL-05: set only when the handler states at least one note, so a handler without notes keeps its earlier shape. */
+  readonly controlNote?: ControlNote;
 }
 
 export function parseNativeCommandHooks(text: string): readonly NativeCommandHookHandler[] {
@@ -106,13 +111,15 @@ export function parseNativeCommandHooks(text: string): readonly NativeCommandHoo
       const matcher = group.matcher ?? "";
       parseCommandHookMatcher(matcher);
       for (const handler of group.hooks) {
+        const { type: _type, command: _command, timeout: _timeout, acceptTruncatedInput: _accept, ...controlNote } = handler;
         const argv = typeof handler.command === "string" ? handler.command.split(/\s+/).filter(part => part.length > 0) : [...handler.command];
         if (argv.length === 0 || argv.length > NATIVE_COMMAND_HOOK_LIMITS.argv) throw new NativeCommandHookError("HOOKS_INVALID", `A ${event} hook has an empty or oversized command.`);
         const refused = hookArgvRefusal(event, argv, NATIVE_COMMAND_HOOKS_DIR);
         if (refused !== undefined) throw new NativeCommandHookError("HOOKS_INVALID", refused);
         handlers.push(Object.freeze({ event, matcher, argv: Object.freeze(argv), index: ++index,
           timeoutMs: (handler.timeout ?? NATIVE_COMMAND_HOOK_LIMITS.defaultTimeoutMs / 1000) * 1000,
-          acceptTruncatedInput: handler.acceptTruncatedInput === true }));
+          acceptTruncatedInput: handler.acceptTruncatedInput === true,
+          ...(Object.values(controlNote).some(value => value !== undefined) ? { controlNote: Object.freeze(controlNote) } : {}) }));
       }
     }
   }

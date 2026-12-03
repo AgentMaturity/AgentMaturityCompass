@@ -2,6 +2,7 @@ import { publishNativeConnectorEvidence } from "../integrations/connectorPublica
 import { composeNativeBackground } from "./nativeBackground.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
@@ -38,7 +39,7 @@ import {
   networkEgressGuard,
   promptInjectionGuard,
   runtimeFirewallGuard,
-  toolhubAllowlistGuard
+  toolhubAllowlistGuard, writeContentGuard
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
@@ -407,12 +408,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       throw new UnverifiableToolEvidence(options.sessionId, "writer_unusable", error);
     }
   };
-  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => {
+  const appendAudit = (receipt: Record<string, unknown>): string | null => {
     const row = { eventType: "audit" as const, payload: JSON.stringify(receipt), meta: receipt };
     if (!options.recorder) return rawLedger().appendEvidence({ sessionId: options.sessionId, runtime: "amc", ...row, payloadExt: "json" });
     const ref = options.recorder.recordProjectedEvidence(row) as { readonly eventId?: unknown } | null | undefined;
     return typeof ref?.eventId === "string" ? ref.eventId : null;
-  });
+  };
+  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => appendAudit(receipt));
+  const ruleTargets = ruleTargetLog({ workspace, sessionId: () => options.sessionId, append: appendAudit }); // HL-04: commands and hosts read once, here; non-latching
   // P1-12: one effective-policy receipt per session and guard set, written before the session's first governed
   // call (the CLI binds its writer after composing). A receipt that cannot be written denies the call.
   let receipt: { readonly key: string; readonly ref: string } | null = null;
@@ -613,6 +616,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));
+  registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot
   registry.guard("native-tool-identity", execution => {
     const identity = nativeIdentities.get(execution.name);
     if (!identity) return undefined; // Late reviewed extensions retain their own mount and policy guards.
@@ -692,6 +696,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });
       }
+      ruleTargets.observe(execution, outcome); // HL-04: last, after the call's own rows; never throws
     }
   });
 

@@ -120,6 +120,15 @@ describe("hooks.json parsing and matchers", () => {
     expect(() => parseNativeCommandHooks(hooksFile({ PreToolUse: [{ hooks: [{ type: "http", url: "https://x" }] }] }))).toThrow(/not a valid hooks file/);
     expect(() => parseNativeCommandHooks("{")).toThrow(/not valid JSON/);
   });
+  it("HL-05: a handler carries its notes when it has some, and an unknown key is still refused", () => {
+    const notes = { why: "Stops writes to secrets.", source: "INC-42", removeWhen: "The vault tool exists.", reviewBy: "2027-03-01" };
+    const [noted, plain] = parseNativeCommandHooks(hooksFile({ PreToolUse: [{ matcher: "fs.write", hooks: [
+      { type: "command", command: "/usr/bin/true", ...notes }, { type: "command", command: "/usr/bin/false", reviewBy: "2027-03-01" }] }] }));
+    expect(noted).toEqual({ event: "PreToolUse", matcher: "fs.write", argv: ["/usr/bin/true"], timeoutMs: 10_000, acceptTruncatedInput: false, index: 1, controlNote: notes });
+    expect(plain!.controlNote).toEqual({ reviewBy: "2027-03-01" });
+    expect(() => parseNativeCommandHooks(hooksFile({ Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true", owner: "sec-team" }] }] })))
+      .toThrow(expect.objectContaining({ code: "HOOKS_INVALID", message: expect.stringMatching(/not a valid hooks file/) }));
+  });
   it("refuses commands outside the two exact shapes (S6c/d)", () => {
     const script = ".amc/hooks/guard.js";
     const parse = (command: string[]) => parseNativeCommandHooks(hooksFile({ Stop: [{ hooks: [{ type: "command", command }] }] }));

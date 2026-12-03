@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import { resolveAgentId } from "./fleet/paths.js";
 import { diffHarnessRecords } from "./harness/harnessRecord.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness } from "./harness/harnessCli.js";
+import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness, withRuleCoverage } from "./harness/harnessCli.js";
 
 /** Every printed line: names, ids and paths come from files and session rows, so controls are shown as escapes. */
 const print = (lines: readonly string[]): void => console.log(lines.map(escapeTerminalControls).join("\n"));
@@ -27,7 +27,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "print JSON (a file `amc harness diff` reads)")
     .action((opts: { agent?: string; credentialsHome?: string; json?: boolean }) => {
       try {
-        const shown = showHarness(process.cwd(), resolveAgentId(process.cwd(), opts.agent), opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome });
+        const shown = withRuleCoverage(showHarness(process.cwd(), resolveAgentId(process.cwd(), opts.agent), opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome }), process.cwd());
         if (opts.json) console.log(JSON.stringify(shown, null, 2)); else print(renderShownHarness(shown));
       } catch (error) { fail(error); }
     });

@@ -225,6 +225,28 @@ describe("AMC-1474 reusable action-class scope templates", () => {
     }
   });
 
+  test("HL-05: applying a template rewrites the signed policy from disk; a note on a class it leaves alone stays, a note on a class it selects goes with the old rule", () => {
+    const root = workspace();
+    initializeCustomizedPolicies(root);
+    const policy = loadActionPolicy(root);
+    initActionPolicy(root, { ...policy, actions: policy.actions.map((rule) =>
+      rule.actionClass === "WRITE_LOW" ? { ...rule, why: "Kept: WRITE_LOW is outside the template.", reviewBy: "2999-01-01" }
+        : rule.actionClass === "DEPLOY" ? { ...rule, why: "Dropped: the pack's DEPLOY rule replaces this one." } : rule) });
+    const actionPath = join(root, ".amc", "action-policy.yaml");
+    expect(readFileSync(actionPath, "utf8")).toContain("Kept: WRITE_LOW");
+
+    const preview = compileScopeTemplate({ workspace: root, templateId: "release-external", packId: "code-agent.low" });
+    applyScopeTemplate({ workspace: root, templateId: "release-external", packId: "code-agent.low", confirmCompileId: preview.compileId });
+    expect(verifyActionPolicySignature(root).valid).toBe(true);
+    const bytes = readFileSync(actionPath, "utf8");
+    expect(bytes).toContain("why: \"Kept: WRITE_LOW is outside the template.\"");
+    expect(bytes).toContain("reviewBy: 2999-01-01");
+    expect(bytes).not.toContain("Dropped:");
+    const rules = loadActionPolicy(root).actions;
+    expect(rules.find((rule) => rule.actionClass === "WRITE_LOW")).toMatchObject({ why: "Kept: WRITE_LOW is outside the template.", reviewBy: "2999-01-01" });
+    expect(rules.find((rule) => rule.actionClass === "DEPLOY")).not.toHaveProperty("why");
+  });
+
   test("fails closed on stale confirmation and untrusted baseline without success evidence", () => {
     const root = workspace();
     initializeCustomizedPolicies(root);

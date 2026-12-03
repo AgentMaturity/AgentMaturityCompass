@@ -27,3 +27,23 @@ describe("the Adapt card's residency hold line", () => {
     expect(card({ destinationRegistry: "verified", residencyHeld: null })).toBe("");
   });
 });
+
+describe("the Adapt permissions card's dropped-notes table (HL-05)", () => {
+  const permissionsHtml = async (permissions: Record<string, unknown>): Promise<string> => {
+    const { register } = await import("../../src/console/assets/a4Adapt.js");
+    const { stageCards } = await import("../../src/console/assets/a4Cards.js");
+    register();
+    const card = stageCards("adapt").find((entry) => entry.id === "permissions")!;
+    // The registry is plain JavaScript; a card renderer takes the Studio context and returns HTML.
+    return (card.render as (ctx: unknown) => string)({ stageRevision: { spec: { understanding: { facts: { permissions: { station: "wealth", widenings: [], configs: [], error: null, ...permissions } } } } },
+      readiness: { items: [] } });
+  };
+
+  test("an entry is HTML-escaped, and a cut list says how many it shows of how many", async () => {
+    const html = await permissionsHtml({ notesDropped: ["tools <img src=x>: why", "tools b: why"], notesDroppedTotal: 70 });
+    expect(html).toContain("tools &lt;img src=x&gt;: why");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("showing 2 of 70");
+    expect(await permissionsHtml({ notesDropped: ["tools b: why"] })).not.toContain("showing");
+  });
+});

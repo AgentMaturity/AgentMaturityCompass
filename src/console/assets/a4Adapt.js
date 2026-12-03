@@ -201,6 +201,9 @@ function renderPermissions(ctx) {
     ${table(["Widening (activateOperatingProfile refuses it)"], list(permissions.widenings).map((entry) => [`<code>${esc(entry)}</code>`]), "No widening.")}
     ${permissions.wideningsSha256 && list(permissions.widenings).length > 0 ? `<p class="muted">To accept exactly these, a project owner answers
       <code>acceptWidenings</code> with <code>${esc(permissions.wideningsSha256)}</code>.</p>` : ""}
+    ${list(permissions.notesDropped).length > 0 ? table([`Notes activation drops (the profile's controls replace these; not a widening)${
+      Number.isInteger(permissions.notesDroppedTotal) ? `, showing ${list(permissions.notesDropped).length} of ${permissions.notesDroppedTotal}` : ""}`],
+      list(permissions.notesDropped).map((entry) => [`<code>${esc(entry)}</code>`]), "") : ""}
     ${["profile_no_widening", "configs_trusted"].map((id) => status(ctx, id)).join("")}`;
 }
 

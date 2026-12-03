@@ -16,6 +16,9 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initWorkspace } from "../src/workspace.js";
+import { governedCallDenial } from "../src/tools/guards/governedCallDecision.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { permitAgentActions, removeActionPolicy } from "./helpers/actionPolicyFixtures.js";
 
 const agentId = "parity-agent";
@@ -121,5 +124,39 @@ describe("the same call, the same answer on the native, ToolHub and hook planes"
     const verdicts = await planes(dir, "public.txt");
     for (const [plane, verdict] of Object.entries(verdicts)) expect(verdict.denied, `${plane}: ${verdict.detail}`).toBe(true);
     expect(verdicts.native.detail).toContain("action-policy");
+  });
+});
+
+describe("HL-06: the write-content guard on the shared decision", () => {
+  test("a ToolHub-shaped fs.write with a key in content is refused by write-content; a call with a path only is not", () => {
+    const dir = workspace();
+    initToolsConfig(dir, { tools: { ...defaultToolsConfig().tools, version: 3, contentGuard: { secrets: "refuse" } } });
+    const write = (args: Record<string, unknown>) => governedCallDenial(dir, { name: "fs.write", agentId, actionClass: "WRITE_LOW", arguments: args, requestedMode: "EXECUTE" });
+    const denial = write({ path: "./workspace/output/a.ts", content: "const key = \"AKIAIOSFODNN7EXAMPLE\";\n" });
+    expect(denial?.label).toBe("write-content");
+    expect(denial?.reason).toContain("aws_key, line 1 of the content");
+    expect(denial?.reason).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(write({ path: "./workspace/output/a.ts" })).toBeNull();
+    expect(write({ path: "./workspace/output/a.ts", content: "const key = process.env.KEY;\n" })).toBeNull();
+  });
+
+  test("round 2: the text ToolHub writes is String(content): an array holding a key is refused, a number is not", () => {
+    const dir = workspace();
+    initToolsConfig(dir, { tools: { ...defaultToolsConfig().tools, version: 3, contentGuard: { secrets: "refuse" } } });
+    const write = (content: unknown) => governedCallDenial(dir, { name: "fs.write", agentId, actionClass: "WRITE_LOW", arguments: { path: "./workspace/output/a.ts", content }, requestedMode: "EXECUTE" });
+    const denial = write(["const key = \"AKIAIOSFODNN7EXAMPLE\";"]);
+    expect(denial?.label).toBe("write-content");
+    expect(denial?.reason).toContain("aws_key, line 1 of the content");
+    expect(write(12345)).toBeNull();
+  });
+
+  test("ToolHub has no body for fs.edit or apply_patch, so the shared decision sees their content only on the native plane", async () => {
+    const service = new ToolHubService(workspace());
+    const run = (name: string) => (service as unknown as {
+      runTool(name: string, args: Record<string, unknown>, simulate: boolean, checked: undefined): Promise<unknown> }).runTool(name, {}, true, undefined);
+    try {
+      await expect(run("fs.edit")).rejects.toThrow("Unsupported tool implementation: fs.edit");
+      await expect(run("apply_patch")).rejects.toThrow("Unsupported tool implementation: apply_patch");
+    } finally { service.close(); }
   });
 });
