@@ -115,7 +115,7 @@ async function goalRun(rounds: string, gate: boolean) {
   const poller = setInterval(() => { try { answerPending(); } catch (error) { facts("ANSWER-FAILED", error instanceof Error ? error.message : String(error)); } }, 50);
   try {
     await program.parseAsync(["agent-loop", "run", "make the probe pass", "--provider", "stub", "--credentials-home", home,
-      "--tools", "workspace", "--delegate", "--goal-rounds", rounds, ...(gate ? ["--approve-tools", "WRITE_HIGH"] : []), "--json"], { from: "user" });
+      "--tools", "workspace", "--delegate", "--goal-rounds", rounds, ...(gate ? ["--approve-tools", "WRITE_HIGH"] : []), "--no-verify-on-stop", "--json"], { from: "user" });
   } finally { clearInterval(poller); process.chdir(cwd); }
   const json = JSON.parse(out.at(-1)!) as { sessionId: string; goalRounds: { rounds: number; stoppedBy: string }; goalReceiptStates: string[]; exitCode: number };
   const rows = readNativeSessionEvents(dir, json.sessionId);

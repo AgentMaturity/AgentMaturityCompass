@@ -477,6 +477,29 @@ describe("durable round authority precedes effects and trusted checks govern com
     expect(result).toMatchObject({ rounds: 1, stoppedBy: "done", completionVerified: false });
   });
 
+  it("HL-10: a check's stop reason is the round's reason, and its feedback reaches the next round only", async () => {
+    const dir = workspace();
+    const h = harness(dir);
+    const result = await runGoalRounds({ ...h.base, maxRounds: 5,
+      runner: h.spy(i => ({ ok: true, text: `answer ${i}` })),
+      afterRound: ({ round }) => round === 1 ? { status: "continue", feedback: "CHECK FEEDBACK one" }
+        : round === 2 ? "continue" : { status: "failed", reason: "the same failing check output three rounds running" } });
+
+    expect(result).toMatchObject({ rounds: 3, stoppedBy: "check-failed", reason: "the same failing check output three rounds running" });
+    const goals = h.seen.map(ctx => ctx.goal);
+    expect(goals[1]).toContain("CHECK FEEDBACK one");
+    expect(goals[1]).toContain("answer 1");
+    expect(goals[2]).not.toContain("CHECK FEEDBACK one");
+  });
+
+  it("HL-10: an unavailable check's reason is the round's reason", async () => {
+    const dir = workspace();
+    const h = harness(dir);
+    const result = await runGoalRounds({ ...h.base, maxRounds: 5, runner: h.spy(() => ({ ok: true, text: "x" })),
+      afterRound: () => ({ status: "unavailable", reason: "check tests could not run (execution-denied)" }) });
+    expect(result).toMatchObject({ rounds: 1, stoppedBy: "check-unavailable", reason: "check tests could not run (execution-denied)" });
+  });
+
   it("runs the configured check before the third-answer blocked stop", async () => {
     const dir = workspace();
     const h = harness(dir);

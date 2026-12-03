@@ -85,6 +85,7 @@ import { admitNativeSessionAtOpen, type ShadowAdmission } from "../lifecycle/adm
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import { runDueSchedules, type ScheduleRunResult } from "../autonomy/scheduleRunner.js";
 import { runGoalRounds, type GoalRoundsResult } from "../autonomy/goalRounds.js";
+import { goalRoundChecks } from "../autonomy/goalChecks.js";
 import { assertNonModelPassAdmission, leavesResumeAsFound, runWorkflowPass, type WorkflowPassOptions } from "../workflow/workflowPass.js";
 import type { WorkflowRunResult } from "../workflow/workflowRunner.js";
 import { assertNativeScheduleAdmission } from "../autonomy/scheduleService.js";
@@ -335,7 +336,7 @@ export interface ComposedTurnOptions {
    * under this run's delegation grant, seeing the previous round's answer, through `runGoalRounds`. Requires in-process
    * delegation; `maxRounds` is the hard ceiling and nothing extends it.
    */
-  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal };
+  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal; readonly handsOff?: readonly string[] };
   /** Run a reviewed workflow plan headless under this run's delegation grant (SH-ORCH-03) instead of a model turn. */
   readonly workflowPass?: WorkflowPassOptions;
   /**
@@ -681,7 +682,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.delegation!.scope === undefined ? {} : { scope: options.delegation!.scope }),
           ...(options.delegation!.stopConditions === undefined ? {} : { stopConditions: options.delegation!.stopConditions }),
           ...(options.delegation!.maxDepth === undefined ? {} : { maxDepth: options.delegation!.maxDepth }),
-          ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal })
+          ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }),
+          ...goalRoundChecks({ workspace: options.workspace, session, tools: tools ?? EMPTY_TOOL_SEAM, ...(options.validation === undefined ? {} : { validation: options.validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(options.goalRounds.handsOff === undefined ? {} : { handsOff: options.goalRounds.handsOff }), ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }), ...(options.config?.toolAbandonGraceMs === undefined ? {} : { abandonGraceMs: options.config.toolAbandonGraceMs }) })
         });
         return passOutcome({ goalRounds });
       }

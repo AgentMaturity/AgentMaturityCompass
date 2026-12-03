@@ -432,7 +432,7 @@ describe("amc agent-loop run flags (D45, DXC-24, DXC-25)", () => {
   };
 
   it("runs bounded goal rounds through --goal-rounds and reports how they stopped", async () => {
-    const { out, failures, errors } = await runCli(["--tools", "workspace", "--delegate", "--goal-rounds", "2", "--json"]);
+    const { out, failures, errors } = await runCli(["--tools", "workspace", "--delegate", "--goal-rounds", "2", "--no-verify-on-stop", "--json"]);
     expect(failures, errors.join("\n")).toEqual([]);
     const summary = JSON.parse(out.at(-1)!) as { sessionId: string; goalRounds?: { rounds: number; stoppedBy: string }; goalReceiptStates?: string[]; exitCode?: number };
     expect(summary.goalRounds).toMatchObject({ rounds: 2, stoppedBy: "max-rounds" });
@@ -449,7 +449,7 @@ describe("amc agent-loop run flags (D45, DXC-24, DXC-25)", () => {
 
   it("applies the signed child stop conditions to every goal round", async () => {
     const { out, failures } = await runCli(["--tools", "workspace", "--delegate", "--delegate-stop", "timeout-ms:1", "--think-ms", "500",
-      "--goal-rounds", "3", "--json"]);
+      "--goal-rounds", "3", "--no-verify-on-stop", "--json"]);
     expect(failures).toEqual([1]);
     const summary = JSON.parse(out.at(-1)!) as { goalRounds?: { rounds: number; stoppedBy: string; reason: string } };
     expect(summary.goalRounds).toMatchObject({ rounds: 1, stoppedBy: "failed" });

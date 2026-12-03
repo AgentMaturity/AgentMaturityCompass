@@ -89,7 +89,7 @@ describe("HL-10 step 0 (a): a check through the root tool seam after a goal roun
     registerAgentCommands(program, io);
     try {
       await program.parseAsync(["agent-loop", "run", "make the probe pass", "--provider", "stub", "--credentials-home", home,
-        "--tools", "workspace", "--delegate", "--goal-rounds", "2", "--approve-tools", "WRITE_HIGH", "--json"], { from: "user" });
+        "--tools", "workspace", "--delegate", "--goal-rounds", "2", "--approve-tools", "WRITE_HIGH", "--no-verify-on-stop", "--json"], { from: "user" });
     } finally { process.chdir(cwd); }
     expect(probe.tools).not.toBeNull();
     expect(probe.errors).toEqual(["SessionService: no turn is open"]);

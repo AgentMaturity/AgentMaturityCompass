@@ -19,6 +19,9 @@ import { noteCheckPassWrite, statIdentityInPass } from "./checkPass.js";
 
 const SEGMENT = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,255}$/;
 
+/** A path made of plain name segments joined by "/": no globs, no "." or "..", not absolute, not empty. */
+export const isPlainRelativePath = (rel: string): boolean => rel.length > 0 && rel.length <= 4096 && rel.split("/").every(part => SEGMENT.test(part));
+
 function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
