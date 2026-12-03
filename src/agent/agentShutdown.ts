@@ -49,8 +49,8 @@ export function shutdownToolResults(events: readonly EvidenceEvent[], turn: numb
     if (turn === null || !["tool/call", "tool/result", "audit"].includes(event.event_type)) continue;
     const meta = JSON.parse(event.meta_json) as Record<string, unknown>;
     if (meta.turn !== turn) continue;
-    // HL-08: a baseline check call (native-verify-baseline) is listed like a validation call.
-    const validation = event.event_type === "audit" && (meta.kind === "native-validation" || meta.kind === "native-verify-baseline");
+    // HL-08: a baseline check call (native-verify-baseline) is listed like a validation call; HL-10: so is a goal check call.
+    const validation = event.event_type === "audit" && (meta.kind === "native-validation" || meta.kind === "native-verify-baseline" || meta.kind === "native-goal-check");
     if (event.event_type === "audit" && (!validation || !["check-start", "check-result"].includes(String(meta.phase)))) continue;
     const id = validation ? meta.callId : meta.toolCallId;
     const step = validation ? null : meta.step;

@@ -117,8 +117,8 @@ interface ValidationTurnInput {
   readonly signal: AbortSignal;
   readonly abandonGraceMs: number;
   readonly round?: number;
-  /** HL-08: the baseline run before a turn's first change records under its own kind, which the status ignores. */
-  readonly kind?: "native-validation" | "native-verify-baseline";
+  /** HL-08: the baseline run before a turn's first change records under its own kind, which the status ignores. HL-10: so do goal checks. */
+  readonly kind?: "native-validation" | "native-verify-baseline" | "native-goal-check";
 }
 
 /**

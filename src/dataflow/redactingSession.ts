@@ -286,8 +286,8 @@ export function createRedactingSession(session: SessionService, redactor: Redact
         return session.recordProjectedEvidence({ ...row, payload: JSON.stringify(keyedOutput(payload as Record<string, unknown>)),
           meta: keyedOutput(row.meta) });
       }
-      // HL-08: a turn's baseline check run (native-verify-baseline) records its output the same way.
-      if ((row.meta.kind === "native-validation" || row.meta.kind === "native-verify-baseline") && row.meta.phase === "check-result" && row.payload !== "") {
+      // HL-08: a turn's baseline check run (native-verify-baseline) records its output the same way; HL-10: so does a goal check.
+      if ((row.meta.kind === "native-validation" || row.meta.kind === "native-verify-baseline" || row.meta.kind === "native-goal-check") && row.meta.phase === "check-result" && row.payload !== "") {
         const callId = typeof row.meta.callId === "string" ? row.meta.callId : "native-validation";
         return session.recordProjectedEvidence({ ...row, payload: redactOrWithhold(callId, () => redact(row.payload, "tool/result", callId)) });
       }
