@@ -1,3 +1,4 @@
+import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } from "./experimentComparison.js";
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetails, recordRows, showResult } from "./pageKit.js";
@@ -2713,19 +2714,19 @@ async function renderOutcomes() {
 
 async function renderExperiments() {
   const agentId = currentAgent();
-  const listed = await apiGet(`/experiments/list?agentId=${encodeURIComponent(agentId)}`).catch(() => ({ experiments: [] }));
-  const history = await apiGet(`/experiments/history?agentId=${encodeURIComponent(agentId)}`).catch(() => ({ rows: [] }));
-  const optimizers = await apiGet(`/experiments/optimizers?agentId=${encodeURIComponent(agentId)}&limit=5`).catch(() => ({ rows: [] }));
-  const rows = Array.isArray(history.rows) ? history.rows : [];
-  const optimizerRows = Array.isArray(optimizers.rows) ? optimizers.rows : [];
+  const listed = await apiGet(`/experiments/list?agentId=${encodeURIComponent(agentId)}`).catch(() => null);
+  const history = await apiGet(`/experiments/history?agentId=${encodeURIComponent(agentId)}`).catch(() => null);
+  const optimizers = await apiGet(`/experiments/optimizers?agentId=${encodeURIComponent(agentId)}&limit=5`).catch(() => null);
+  const rows = Array.isArray(history?.rows) ? history.rows : [];
+  const optimizerRows = Array.isArray(optimizers?.rows) ? optimizers.rows : [];
   root.innerHTML = `
     ${card("Experiments", `
-      <p class="muted">Deterministic baseline vs candidate comparisons for release readiness.</p>
+      <p class="muted">Compare recorded runs. Check the policy gate for a promotion decision.</p>
       <div class="row wrap">
         <button id="expCreateBtn" data-roles="OWNER,OPERATOR">Create experiment</button>
         <button id="expRefreshBtn" class="secondary">Refresh</button>
       </div>
-      <div class="scroll"><table><thead><tr><th>ID</th><th>Name</th><th>Casebook</th><th>Uplift Success</th><th>Uplift Value</th><th>Cost Ratio</th><th>Verdict</th><th>Actions</th></tr></thead><tbody id="expRows"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>ID</th><th>Name</th><th>Casebook</th><th>Latest run</th><th>Case coverage</th><th>Success change (percentage points)</th><th>Value change (points)</th><th>Tokens per success ratio (candidate / baseline)</th><th>Actions</th></tr></thead><tbody id="expRows"></tbody></table></div>
       <div id="expOut" aria-live="polite"></div>
     `)}
     ${card("Governed Optimizer", `
@@ -2735,37 +2736,27 @@ async function renderExperiments() {
       </div>
       <div class="scroll"><table><thead><tr><th>Run</th><th>Selected for probing (estimated metrics, not executed)</th><th>Structural status</th><th>Candidates</th><th>Top Reason</th><th>Actions</th></tr></thead><tbody id="optimizerRows"></tbody></table></div>
     `)}
-    ${card("Experiment registry", recordRows(listed.experiments || listed))}
+    ${card("Experiment registry", listed ? recordRows(listed.experiments || listed) : "<p>Experiment registry could not be loaded.</p>")}
   `;
   const tbody = document.getElementById("expRows");
   const optimizerBody = document.getElementById("optimizerRows");
   tbody.innerHTML = rows
     .map((row) => {
-      const latest = row.latestRun || {};
-      const upliftSuccess = Number(latest.upliftSuccessRate || 0);
-      const upliftValue = Number(latest.upliftValuePoints || 0);
-      const baselineCost = Number(latest.baselineCostPerSuccess || 0);
-      const candidateCost = Number(latest.candidateCostPerSuccess || 0);
-      const costRatio = baselineCost > 0 ? candidateCost / baselineCost : 0;
-      const verdict = row.latestRunProblem ? "REFUSED" : !row.latestRun ? "NO RUN" : upliftSuccess > 0 && upliftValue > 0 ? "READY" : "NOT READY";
       return `<tr>
         <td>${htmlEscape(row.experimentId)}</td>
         <td>${htmlEscape(row.name)}</td>
         <td>${htmlEscape(row.casebookId)}</td>
-        <td>${upliftSuccess.toFixed(4)}</td>
-        <td>${upliftValue.toFixed(4)}</td>
-        <td>${costRatio.toFixed(4)}</td>
-        <td><strong title="${htmlEscape(row.latestRunProblem || "")}">${verdict}</strong></td>
+        ${experimentSummaryCells(row)}
         <td>
           <div class="row">
             <button data-run="${htmlEscape(row.experimentId)}" data-roles="OWNER,OPERATOR">Run</button>
-            <button class="secondary" data-analyze="${htmlEscape(row.experimentId)}">Analyze</button>
+            <button class="secondary" data-analyze="${htmlEscape(row.experimentId)}"${row.latestRun && !row.latestRunProblem ? "" : " disabled"}>Compare cases</button>
             <button class="secondary" data-gate="${htmlEscape(row.experimentId)}" data-roles="OWNER,OPERATOR">Gate</button>
           </div>
         </td>
       </tr>`;
     })
-    .join("");
+    .join("") || `<tr><td colspan="9">${Array.isArray(history?.rows) ? "No experiments yet." : "Experiment history could not be loaded. Refresh to try again."}</td></tr>`;
   optimizerBody.innerHTML = optimizerRows
     .map((run) => {
       const accepted = (run.candidates || []).find((candidate) => candidate.candidateId === run.acceptedCandidateId);
@@ -2779,8 +2770,15 @@ async function renderExperiments() {
         <td><button class="secondary" data-optimizer-show="${htmlEscape(run.optimizerRunId || "")}">Show</button></td>
       </tr>`;
     })
-    .join("");
+    .join("") || `<tr><td colspan="6">${Array.isArray(optimizers?.rows) ? "No optimizer runs yet." : "Optimizer history could not be loaded."}</td></tr>`;
   const out = document.getElementById("expOut");
+  let outputRequest = 0;
+  async function showCurrent(load, render) {
+    const request = ++outputRequest;
+    out.replaceChildren();
+    const result = await load();
+    if (request === outputRequest) out.innerHTML = render(result);
+  }
   onAction(document.getElementById("expCreateBtn"), "click", async () => {
     const button = document.getElementById("expCreateBtn");
     const name = await askInline(button, { label: "Name for the experiment", value: "candidate-vs-baseline", submit: "Next",
@@ -2788,8 +2786,8 @@ async function renderExperiments() {
     if (!name) return;
     const casebookId = await askInline(button, { label: "Casebook to test with (the set of example tasks)", value: "default", submit: "Create experiment" });
     if (!casebookId) return;
-    const created = await apiPost("/experiments/create", { agentId, name, casebookId });
-    out.innerHTML = `<p class="status-ok">Experiment created.</p>${recordDetails(created)}`;
+    await showCurrent(() => apiPost("/experiments/create", { agentId, name, casebookId }),
+      created => `<p class="status-ok">Experiment created.</p>${recordDetails(created)}`);
   });
   onAction(document.getElementById("expRefreshBtn"), "click", async () => {
     await renderExperiments();
@@ -2808,8 +2806,7 @@ async function renderExperiments() {
   optimizerBody.querySelectorAll("button[data-optimizer-show]").forEach((button) => {
     onAction(button, "click", async () => {
       const id = button.getAttribute("data-optimizer-show");
-      const run = await apiGet(`/experiments/optimizers/${encodeURIComponent(id)}?agentId=${encodeURIComponent(agentId)}`);
-      out.innerHTML = recordRows(run);
+      await showCurrent(() => apiGet(`/experiments/optimizers/${encodeURIComponent(id)}?agentId=${encodeURIComponent(agentId)}`), recordRows);
     });
   });
   tbody.querySelectorAll("button[data-run]").forEach((button) => {
@@ -2831,8 +2828,8 @@ async function renderExperiments() {
   tbody.querySelectorAll("button[data-analyze]").forEach((button) => {
     onAction(button, "click", async () => {
       const id = button.getAttribute("data-analyze");
-      const analyzed = await apiGet(`/experiments/${encodeURIComponent(id)}/analyze?agentId=${encodeURIComponent(agentId)}`);
-      out.innerHTML = recordRows(analyzed);
+      await showCurrent(() => apiGet(`/experiments/${encodeURIComponent(id)}/analyze?agentId=${encodeURIComponent(agentId)}`),
+        analyzed => experimentComparisonHtml(analyzed.report));
     });
   });
   tbody.querySelectorAll("button[data-gate]").forEach((button) => {
@@ -2840,8 +2837,8 @@ async function renderExperiments() {
       const id = button.getAttribute("data-gate");
       const policyPath = await askInline(button, { label: "Gate rules file (a path inside the workspace)", value: `.amc/agents/${agentId}/experimentGate.json`, submit: "Check the gate" });
       if (!policyPath) return;
-      const gated = await apiPost(`/experiments/${encodeURIComponent(id)}/gate`, { agentId, policyPath });
-      out.innerHTML = recordRows(gated);
+      await showCurrent(() => apiPost(`/experiments/${encodeURIComponent(id)}/gate`, { agentId, policyPath }),
+        gated => experimentGateHtml(gated, policyPath));
     });
   });
 }

@@ -221,6 +221,9 @@ import { registerMirofishCommands } from "./mirofish/cli.js";
 import { registerCompositionCommands } from "./cli-composition-commands.js";
 import { registerVaultZkCommands } from "./cli-vault-zk-commands.js";
 import { registerKeysCommands, registerVaultHistoryCommands, registerVaultRotationCommand } from "./cli-vault-history-commands.js";
+import { registerReviewedDatasetCasebookCommand } from "./casebooks/reviewedDatasetCasebook.js";
+import { registerPromptStageCommands } from "./prompt/promptStageCommands.js";
+import { registerDecisionPacketCommands } from "./experiments/decisionPacketCli.js";
 import { registerEvidenceStoreCommands, renderLedgerVerdict } from "./cli-evidence-store-commands.js";
 import { registerLifecycleGovernanceCommands } from "./cli-lifecycle-governance-commands.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED } from "./session/sessionOrphanDisposition.js";
@@ -6885,8 +6888,10 @@ const standard = program.command("standard").description("Open Compass Standard 
 const forecast = program.command("forecast").description("Deterministic evidence-gated forecasting and planning");
 const advisory = program.command("advisory").description("Forecast advisories (list/show/ack)");
 const casebook = program.command("casebook").description("Signed casebook operations");
+registerReviewedDatasetCasebookCommand(casebook);
 const incident = program.command("incident").description("Incident tracking and response operations");
 const experiment = program.command("experiment").description("Deterministic baseline vs candidate experiments");
+registerDecisionPacketCommands(experiment);
 const release = program.command("release").description("Deterministic release engineering and offline verification");
 const ops = program.command("ops").description("Operational hardening policy controls");
 const blobs = program.command("blobs").description("Encrypted evidence blob operations");
@@ -8596,6 +8601,7 @@ prompt
   });
 
 const promptPack = prompt.command("pack").description("Prompt pack artifact operations");
+registerPromptStageCommands(promptPack);
 
 promptPack
   .command("build")
@@ -13461,15 +13467,17 @@ experiment
   .option("--candidate-window <window>", "evidence window covering the candidate's actual run (unless --execute-trials)")
   .option("--candidate-agent <agentId>", "candidate agent, if different from the baseline")
   .option("--execute-trials", "execute the baseline and admitted candidate here over the held-out cases (native agent path)")
+  .option("--resume-key <key>", "Resume these native trial slots after interruption")
   .option("--provider <id>", "trial provider for --execute-trials").option("--model <model>", "trial model").option("--max-steps <n>", "steps per trial", Number)
   .option("--max-executions <n>", "trial executions bound", Number).option("--trial-timeout-ms <ms>", "time per trial", Number).option("--concurrency <n>", "concurrent trials", Number)
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .action(async (opts: { experiment: string; mode: string; agent?: string; candidateWindow?: string; candidateAgent?: string; executeTrials?: boolean; provider?: string; model?: string; maxSteps?: number; maxExecutions?: number; trialTimeoutMs?: number; concurrency?: number }) => {
+  .action(async (opts: { experiment: string; mode: string; agent?: string; candidateWindow?: string; candidateAgent?: string; executeTrials?: boolean; resumeKey?: string; provider?: string; model?: string; maxSteps?: number; maxExecutions?: number; trialTimeoutMs?: number; concurrency?: number }) => {
     const limits = { ...(opts.maxExecutions === undefined ? {} : { maxExecutions: opts.maxExecutions }), ...(opts.trialTimeoutMs === undefined ? {} : { trialTimeoutMs: opts.trialTimeoutMs }), ...(opts.concurrency === undefined ? {} : { concurrency: opts.concurrency }) };
+    if (opts.resumeKey !== undefined && !opts.executeTrials) throw new Error("--resume-key requires --execute-trials");
     if (opts.executeTrials && !opts.provider) throw new Error("--execute-trials requires --provider");
     await experimentRunCommandCli({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(program), experimentId: opts.experiment,
       mode: opts.mode as "supervise" | "sandbox", /* the runner refuses any other mode; never coerced */ candidateWindow: opts.candidateWindow, candidateAgentId: opts.candidateAgent,
-      ...(opts.executeTrials ? { executeTrials: { providerId: opts.provider!, ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.maxSteps === undefined ? {} : { maxSteps: opts.maxSteps }), limits } } : {})
+      ...(opts.executeTrials ? { executeTrials: { providerId: opts.provider!, ...(opts.resumeKey === undefined ? {} : {resumeKey: opts.resumeKey}), ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.maxSteps === undefined ? {} : { maxSteps: opts.maxSteps }), limits } } : {})
     }, normalizeCliErrorMessage);
   });
 

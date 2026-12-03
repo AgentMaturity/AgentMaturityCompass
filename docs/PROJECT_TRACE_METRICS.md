@@ -1,0 +1,83 @@
+# Project trace metrics, monitors and recurring issues
+
+A local workspace operator can compare the number of admitted spans, the fraction of known executions that failed, or the mean of the reported durations. Each immutable definition names the project, agent, traffic class, unit-producing operation, grouping, window length and minimum number of measurements. Preview reads from the same evaluator used by saved metrics, tabular output and threshold checks. The source is the strict trace projection. [Trace enrollment and safe fields](TRACE_PROJECTIONS.md)
+
+## Define, preview and pin a metric
+
+For example, save the following as `errors.json`. Use `synthetic_example` for the enrolled fixture. An explicitly signed fixture marker controls that class. An ordinary lease yields `unclassified`. Select `all` only when intentionally combining those populations.
+
+```json
+{
+  "schema": "amc.project-trace-metric/v1",
+  "name": "Support error rate",
+  "agentId": "support-bot",
+  "projectId": "support",
+  "operation": "error_rate",
+  "groupBy": "kind",
+  "traffic": "synthetic_example",
+  "windowMs": 60000,
+  "minimum": 3
+}
+```
+
+```sh
+amc trace metric preview errors.json --end "$END_MS"
+amc trace metric save errors.json
+amc trace metric list --agent support-bot --project support
+amc trace metric sample "$METRIC_ID" --agent support-bot --project support --end "$END_MS" --table
+amc trace metric issues "$METRIC_ID" --agent support-bot --project support --end "$END_MS"
+```
+
+The interval is `[end − windowMs, end)` on the ledger's receipt clock. The maximum duration is seven days and the limit is 256 candidate receipts before filtering. An oversized window is refused in full. An optional uppercase semantic `kind` restricts the population. Grouping accepts `none`, `kind` and `status`, so attribute values and unbounded labels cannot create columns. Table and JSON values use the same calculation. The JSON also contains evidence references, payload and event hashes and a digest of the sampled references.
+
+| Operation | Unit and denominator |
+|---|---|
+| `count` | Spans with a distinct scoped identity and one unambiguous retained revision. `measured` is the number counted. |
+| `error_rate` | Fraction of known `ok` and `error` spans with `error` status. An `unset` status is unknown. |
+| `mean_duration_ms` | Mean of valid, nonnegative end-minus-start intervals in milliseconds. A missing or reversed interval is unknown. |
+
+An empty population yields `empty` and a null value. A known all-success population can yield a genuine zero error rate. A denominator below the declared minimum yields `insufficient`. An unavailable source row or conflicting source revisions in the population yields `incomplete`. Neither condition produces a threshold breach or recovery. Samples report rejected ambiguity, filtered-out receipts and unavailable rows separately. A revised definition receives a new ID. Existing monitor revisions keep their original metric ID.
+
+## Evaluate a local monitor
+
+Save a monitor definition like the following, replacing the example digest with the ID returned by `metric save`.
+
+```json
+{
+  "schema": "amc.project-trace-monitor/v1",
+  "name": "Support failures",
+  "agentId": "support-bot",
+  "projectId": "support",
+  "metricId": "0000000000000000000000000000000000000000000000000000000000000000",
+  "direction": "above",
+  "threshold": 0.25,
+  "owner": "Support",
+  "delayMs": 5000,
+  "breachWindows": 1,
+  "recoveryWindows": 2
+}
+```
+
+```sh
+amc trace monitor save monitor.json
+amc trace monitor check "$MONITOR_ID" --agent support-bot --project support --end "$END_MS"
+amc trace monitor history "$MONITOR_ID" --agent support-bot --project support
+```
+
+A check measures the overall cell of one completed, nonoverlapping window. The explicit endpoint and reporting delay make the check reproducible. Consecutive qualifying windows build the configured streak. A gap or insufficient window resets the streak; existing open state persists. Thresholds use strict greater-than for `above` and strict less-than for `below`. Equality counts toward measured recovery. Rechecking a recorded end time returns the signed original, including after restart. Each new result indicates its transition, the owner via its pinned monitor definition, both revision IDs, its measured window, evidence references and the prior record digest. Local persistence failure fails the command. Monitor history accepts up to 1,024 windows per revision.
+
+The evidence-bearing local history is the current delivery destination. Evaluation runs when the operator invokes the check. Online scheduling, external notification delivery, acknowledgements and a shared dashboard require additional integrations. The history verifies signatures and internal links. Independent detection of tail truncation needs an external checkpoint or exported witness.
+
+Issue ranking groups execution errors by semantic kind inside the selected project, agent and population. The fingerprint is versioned. Results show frequency, distinct lease/trace pairs, last receipt time and up to five recent source references. These are recurring symptoms. A specific cause, impact, adjudication or link to a corrected release requires separate review. Cases with unavailable or conflicting source rows carry an incomplete result.
+
+## Local research and reproducible comparison tables
+
+`amc trace research` runs a bounded local read. Specify a project, agent, receipt-time interval, traffic class and maximum receipts. Triage groups execution errors and cites specific verified events. Coverage checks the expected semantic span kinds and distinguishes observed kinds from those absent in the window. Evaluator health needs a signed online job owned or readable by the tracked operator, in the same project and traffic class. Supply its ID with `--online-job` and the private approvals session file with `--session-token-file`. It reports counts for the selected receipt window and cites matching verified spans. The job and source digests identify its evidence. These checks charge zero provider cost. Ctrl-C cancels a scan, and a budget smaller than the eligible candidate population returns an explicit exhausted state without partial findings.
+
+```sh
+amc trace research coverage --project support --agent support-bot --traffic synthetic_example \
+  --from "$START_MS" --until "$END_MS" --max-receipts 32 --expected-kinds AGENT,LLM,TOOL
+amc bench harness-table --directory "$RUN_DIR" --report-sha256 "$TRUSTED_REPORT_DIGEST" --tsv
+```
+
+The second command operates on an existing local harness comparison output directory. Supply the SHA-256 of its exact `report.json` obtained through an independent trusted handoff. It verifies the retained manifest, checks declared target/task/repetition slots and artifact hashes and reconciles executable trial receipts with their oracle verdicts. The local table includes lane kind, unknown model usage, unavailable slots, inconclusive trials and observed pass/fail counts. JSON output includes the report, manifest and canonical table digests for another operator to compare. Table generation executes zero adapters and submits zero model requests. Source commits remain declarations supplied in the manifest. Publication, representative performance qualification and a paid head-to-head comparison require separate evidence.

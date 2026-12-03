@@ -29,29 +29,32 @@ const MODEL_COSTS_PER_1K: Record<string, { input: number; output: number }> = {
 // Dated and provider-prefixed model identifiers can match both a family and a more specific model.
 const modelPriceKeys = Object.keys(MODEL_COSTS_PER_1K).sort((left, right) => right.length - left.length);
 
+/** Only an exact catalog model, optionally provider-prefixed and date-suffixed, can price observed usage. */
+export function knownSpanCost(model: string | undefined, tokens: { prompt: number; completion: number }): number | undefined {
+  if (!model) return undefined;
+  const normalized = model.toLowerCase().split("/").at(-1)!.replaceAll("_", "-");
+  const family = modelPriceKeys.find(key => normalized === key || (normalized.startsWith(key + "-") &&
+    /^\d{4}-?\d{2}-?\d{2}$/.test(normalized.slice(key.length + 1))));
+  if (!family) return undefined;
+  const costs = MODEL_COSTS_PER_1K[family]!;
+  return (tokens.prompt * costs.input + tokens.completion * costs.output) / 1000;
+}
+
+/** Explicit planning estimate retained for existing callers. Observed cost readbacks use knownSpanCost. */
 export function estimateCost(model: string | undefined, tokens: { prompt: number; completion: number }): number {
-  if (!model) return 0;
-  const normalizedModel = model.toLowerCase().replace(/[-_]/g, "-");
-  for (const key of modelPriceKeys) {
-    if (normalizedModel.includes(key)) {
-      const costs = MODEL_COSTS_PER_1K[key]!;
-      return (tokens.prompt / 1000) * costs.input + (tokens.completion / 1000) * costs.output;
-    }
-  }
-  // Fallback: assume mid-range pricing
-  return ((tokens.prompt + tokens.completion) / 1000) * 0.002;
+  return model ? knownSpanCost(model, tokens) ?? (tokens.prompt + tokens.completion) / 1000 * 0.002 : 0;
 }
 
 export function normalizeSpanUsage(model: string | undefined, input: number | undefined, output: number | undefined,
   total: number | undefined, cost: number | undefined): Pick<NormalizedSpan, "tokenUsage" | "reportedTotalTokens" | "costUsd" | "costSource"> {
   const usage = measuredUsage({ input_tokens: input, output_tokens: output, total_tokens: total, costUsd: cost }, false);
   const components = measuredUsage({ input_tokens: input, output_tokens: output }, false);
-  const estimated = !usage.costKnown && model !== undefined && components.tokensKnown;
+  const estimated = !usage.costKnown && components.tokensKnown ? knownSpanCost(model, {prompt: input!, completion: output!}) : undefined;
   return {
     tokenUsage: usage.tokensKnown && components.tokensKnown ? { prompt: input!, completion: output!, total: usage.tokens } : undefined,
     reportedTotalTokens: usage.tokensKnown && !components.tokensKnown ? usage.tokens : undefined,
-    costUsd: usage.costKnown ? usage.cost : estimated ? estimateCost(model, { prompt: input!, completion: output! }) : undefined,
-    costSource: usage.costKnown ? "reported" : estimated ? "estimated" : "unknown",
+    costUsd: usage.costKnown ? usage.cost : estimated,
+    costSource: usage.costKnown ? "reported" : estimated !== undefined ? "estimated" : "unknown",
   };
 }
 

@@ -1,3 +1,4 @@
+import { resumedSlot, saveReturnedModel, type ResumableTrialPlan } from "./trialResume.js";
 import { withTrialBudget } from "../budgets/experimentBudget.js";
 import { collectTrialReceipts, type TrialResourceReceipt } from "./trialReceipts.js";
 import { summarizeExperimentRoleCosts, type ExperimentRoleCostSummary, type ExperimentCostStage } from "./experimentResourceUsage.js";
@@ -24,6 +25,8 @@ import type { CaseExecutionRef } from "../casebooks/casebookRunner.js";
 
 /** What an executor may see of a case: its task. Never its validators or scoring, which are the judge's rubric and answers. */
 export interface ExecutorCaseView {
+  /** An answer-only reviewed task runs with no workspace tools or ambient instructions. */
+  readonly answerOnly?: true;
   readonly caseId: string;
   readonly prompt: string;
   readonly context: Readonly<Record<string, unknown>> | null;
@@ -99,6 +102,7 @@ export interface ExecutedTrials {
 
 function executorCaseView(kase: ReturnType<typeof loadCase>): ExecutorCaseView {
   return Object.freeze({ caseId: kase.caseId, prompt: kase.inputs.prompt, context: kase.inputs.context ?? null,
+    ...(kase.validators.reviewedAnswer === undefined ? {} : { answerOnly: true as const }),
     allowedActionClasses: Object.freeze([...kase.allowedActionClasses]) });
 }
 
@@ -167,6 +171,8 @@ export async function executeCaseTrials(params: {
   runTrial: TrialRunner;
   limits?: Partial<TrialLimits>;
   budget?: TrialBudgetHook;
+  resume?: ResumableTrialPlan;
+  assertBound?: () => void;
 }): Promise<ExecutedTrials> {
   // The trial rows feed a signed experiment result, which AMC_NO_SIGN=1 refuses; refuse before any row is written.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize executed trials: their signed experiment result cannot be produced");
@@ -191,25 +197,45 @@ export async function executeCaseTrials(params: {
   const configs = params.arms.map(readAdmitted);
   const executions = params.arms.length * params.caseIds.length;
   if (executions > limits.maxExecutions) throw new Error(`The trial plan has ${executions} executions; the limit is ${limits.maxExecutions}.`);
-  const trialIds = params.arms.map(() => `trial_${randomUUID().replace(/-/g, "")}`);
+  const trialIds = params.resume?.trialIds ?? params.arms.map(() => `trial_${randomUUID().replace(/-/g, "")}`);
   params.budget?.admit({ executions, caseIds: [...params.caseIds], arms: params.arms.map(({ side, configDigest }, index) => ({ side, configDigest, trialId: trialIds[index]! })) });
 
   const cases = params.caseIds.map((caseId) => ({ view: executorCaseView(loadCase(params.workspace, params.casebookId, caseId, agentId)),
     caseSha256: caseFileSha256(params.workspace, params.casebookId, caseId, agentId) }));
   const tasks = params.arms.flatMap((arm, armIndex) => cases.map((kase) => ({ arm, armIndex, kase })));
+  const stampFor = ({ arm, armIndex, kase }: typeof tasks[number]) => ({ agentId, caseExecution: {
+    v: 1 as const, casebookId: params.casebookId, caseId: kase.view.caseId, caseSha256: kase.caseSha256,
+    trialId: trialIds[armIndex]!, configDigest: arm.configDigest } });
+  // Inspect all prior claims before dispatching any new work when resuming a batch.
+  const priorSlots = new Map<typeof tasks[number], ReturnType<typeof resumedSlot>>();
+  if (params.resume) {
+    for (const task of tasks) priorSlots.set(task, resumedSlot(params.workspace, stampFor(task), task.arm.side, params.resume));
+  }
   const records: CaseExecutionRecord[] = [];
   let changed: Error | null = null;
-  const startedTs = Date.now();
+  const startedTs = params.resume?.startedTs ?? Date.now();
 
-  const runTask = async ({ arm, armIndex, kase }: typeof tasks[number]): Promise<void> => {
-    try { readAdmitted(arm); } catch (error) { changed ??= error as Error; return; }
-    const trialId = trialIds[armIndex]!;
-    const stamp = { agentId, caseExecution: { v: 1 as const, casebookId: params.casebookId, caseId: kase.view.caseId,
-      caseSha256: kase.caseSha256, trialId, configDigest: arm.configDigest } };
+  const runTask = async (task: typeof tasks[number]): Promise<void> => {
+    const { arm, armIndex, kase } = task;
+    try { params.assertBound?.(); readAdmitted(arm); } catch (error) { changed ??= error as Error; return; }
+    const stamp = stampFor(task);
+    const trialId = stamp.caseExecution.trialId;
+    const previous = priorSlots.get(task);
+    if (previous && "completed" in previous) {
+      records.push(previous.completed);
+      return;
+    }
     const sessionId = `${trialId}-${kase.view.caseId}`;
-    writeTrialRow(params.workspace, sessionId, stamp, { phase: "started", side: arm.side }, false);
-    const began = Date.now();
-    const result = await withTrialBudget(params.budget, stamp, () => runBounded(params.runTrial, { view: kase.view, config: configs[armIndex]!, stamp, mode: params.mode }, limits.trialTimeoutMs));
+    let result: Awaited<ReturnType<TrialRunner>>, durationMs: number;
+    if (previous && "returned" in previous) {
+      ({ result, durationMs } = previous.returned);
+    } else {
+      writeTrialRow(params.workspace, sessionId, stamp, { phase: "started", side: arm.side }, false);
+      const began = Date.now();
+      result = await withTrialBudget(params.budget, stamp, () => runBounded(params.runTrial, { view: kase.view, config: configs[armIndex]!, stamp, mode: params.mode }, limits.trialTimeoutMs));
+      durationMs = Date.now() - began;
+      if (params.resume) await saveReturnedModel(params.workspace, params.resume, stamp, arm.side, result, durationMs);
+    }
     const resources = collectTrialReceipts(params.workspace, stamp);
     const stages: ExperimentCostStage[] = resources.sessions.flatMap((session, index) => session.costStages.map(stage => ({ ...stage,
       stage: `${arm.side}:${kase.view.caseId}:${index}:${stage.stage}` })));
@@ -219,7 +245,7 @@ export async function executeCaseTrials(params: {
     }
     const roleCosts = summarizeExperimentRoleCosts(stages);
     const record: CaseExecutionRecord = { side: arm.side, trialId, caseId: kase.view.caseId, outcome: result.ok ? "completed" : "unavailable",
-      reason: result.ok ? null : result.reason, durationMs: Date.now() - began, resources, roleCosts };
+      reason: result.ok ? null : result.reason, durationMs, resources, roleCosts };
     writeTrialRow(params.workspace, sessionId, stamp, { phase: "settled", side: arm.side, outcome: record.outcome, reason: record.reason, durationMs: record.durationMs, resources: record.resources, roleCosts: record.roleCosts }, true);
     records.push(record);
     params.budget?.settle?.(record);

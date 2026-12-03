@@ -26,6 +26,9 @@ import { OBSERVATION_LIMITS } from "../bridge/hookIntake.js";
 import { HookControlError } from "../bridge/hookProviders.js";
 import { recordLeasedObservation } from "../bridge/leasedObservation.js";
 import { openLedger } from "../ledger/ledger.js";
+import { assertStorageAdmission } from "../residency/checkEgress.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
+import { minimizeTraceSpan, projectionEventId, projectionProject, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -178,7 +181,7 @@ function otlpRows(signal: OtlpSignal, request: unknown): OtlpRow[] {
 }
 
 /** Write the rows as SELF_REPORTED evidence in one sealed ledger session; a row already recorded (an exporter retry) is skipped. */
-function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
+function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
   const ledger = openLedger(input.workspace, process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {});
   try {
     const sessionId = `otlp-receiver-${randomUUID()}`;
@@ -190,7 +193,7 @@ function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: st
       if (exists.get(id)) continue;
       ledger.appendEvidence({ id, ts: input.now, sessionId, runtime: "unknown", eventType: "metric", payload: JSON.stringify(item.body), payloadExt: "json", inline: true,
         meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
-          leaseId: input.leaseId, signal: item.signal, name: item.name, reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId,
+          leaseId: input.leaseId, ...(input.claimKind ? { claimKind: input.claimKind } : {}), signal: item.signal, name: item.name, reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId,
           toolUseId: item.toolUseId, rawPayloadStored: false } });
       recorded += 1;
     }
@@ -199,6 +202,33 @@ function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: st
   } finally {
     ledger.close();
   }
+}
+
+/** Strict enrollment uses a sealed, scoped source row as its own rebuildable projection. */
+function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[]): number {
+  assertStorageAdmission(workspace);
+  // Review references require a signer. Never move an unsigned demo to the signed store.
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed projection storage unavailable.");
+  const ledger = openLedger(workspace);
+  try {
+    return ledger.db.transaction(() => {
+      const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ?");
+      const fresh = [...new Map(spans.map(span => [projectionEventId(span), span])).entries()].filter(([id]) => !exists.get(id));
+      if (!fresh.length) return 0;
+      provisionProjectionCursorKey(workspace);
+      const sessionId = `otlp-receiver-${randomUUID()}`;
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
+      ledger.appendEvidenceBatch(fresh.map(([id, body]) => ({
+        id, sessionId, runtime: "unknown", eventType: "metric", payload: canonicalize(body), inline: true, payloadExt: "json",
+        meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
+          rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
+          projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
+          projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
+      })), { autoLink: false });
+      ledger.sealSession(sessionId);
+      return fresh.length;
+    }).immediate();
+  } finally { ledger.close(); }
 }
 
 function answer(res: ServerResponse, status: number, body: Json): true {
@@ -254,11 +284,26 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
     const breach = otlpLimitBreach(signal, parsed);
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
+    const lease = auth.payload;
+    let projectId: string | null;
+    try { projectId = projectionProject(lease); }
+    catch { return refuse(403, "Invalid project binding for this lease."); }
+    if (projectId !== null) {
+      if (signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
+      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId));
+      if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
+      const admitted = spans.filter((span): span is ProjectionBody => span !== null);
+      const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
+        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted));
+      res.setHeader("x-amc-otlp-submitted", admitted.length);
+      res.setHeader("x-amc-otlp-recorded", recorded);
+      res.setHeader("x-amc-otlp-duplicates", admitted.length - recorded);
+      return answer(res, 200, {});
+    }
     const rows = otlpRows(signal, parsed);
-    const { agentId, leaseId } = auth.payload;
-    // ponytail: every OTLP request of an agent shares one intake session cap (120 records a minute); per-session caps if runtimes need more.
+    const { agentId, leaseId, claimKind } = lease;
     recordLeasedObservation({ workspace, agentId, leaseId, sessionId: "otlp", provider: "otlp", count: rows.length }, "the OTLP request",
-      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, rows }) : null));
+      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, claimKind, rows }) : null));
     return answer(res, 200, {});
   } catch (error) {
     if (error instanceof HookControlError && error.statusCode === 429) {
@@ -266,7 +311,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
       return refuse(429, "This agent sent more telemetry than AMC records in a minute; nothing of this request was recorded. The exporter may retry later.");
     }
     if (error instanceof HookControlError) return refuse(503, error.message);
-    process.stderr.write(`[amc] OTLP receiver: ${error instanceof Error ? error.message.replace(/[^\x20-\x7e]/g, "?").slice(0, 300) : "error"}\n`);
+    process.stderr.write("[amc] OTLP receiver failed to record an observation.\n");
     return refuse(503, "AMC could not record this OTLP request; the exporter may retry.");
   }
 }

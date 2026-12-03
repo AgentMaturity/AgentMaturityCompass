@@ -1,0 +1,55 @@
+# Local project trace projections
+
+An owner can give an application a direct v1 observation lease with two signed route entries. The first permits POST delivery on `/hooks/otlp/v1/traces`. The second, `/hooks/otlp/projects/support/projection-v1`, binds the lease to the `support` project's strict field policy. The receiver matches the first against the request and interprets the second as a literal enrollment marker. Project names use 1–63 lowercase letters, digits and hyphens, beginning with a letter or digit. One lease can name one project. Existing ordinary leases continue to use their original receipt format.
+
+Use the project's OTLP onboarding command to issue the scoped lease and send the fixture; copy the project and agent from that enrollment. An enrolled application sends OTLP/HTTP JSON to Studio on loopback. Nested fields are subject to the existing request size, depth and observation limits. Each span needs a nonzero 32-hex-digit trace ID and nonzero 16-hex-digit span ID. Omit the parent ID on a root. A malformed identifier rejects the complete request. This profile admits traces exclusively.
+
+The operator can search the local workspace, then reopen a result by its four scope and identity fields.
+
+```sh
+amc trace spans --agent support-bot --project support --status error --kind TOOL --limit 20
+amc trace span --agent support-bot --project support --lease "$LEASE_ID" --event "$EVENT_ID"
+```
+
+The list returns JSON. Use `--trace`, `--lease`, `--kind`, `--status`, `--from` or `--until` to filter it. Times filter the reported start in Unix milliseconds and include the lower boundary and exclude the upper one. Status values are `ok`, `error` and `unset`. The semantic kind is one of the retained uppercase enum values. Reading another page requires the same parameters, including the limit, and `--cursor` with the previous result's `nextCursor` or `previousCursor`. An authenticated cursor expires after 15 minutes and fixes the ingestion watermark. Refresh to see later arrivals. A sparse filter may return an empty page with a continuation, as the query examines at most 256 candidate arrivals per call.
+
+The retained signed event contains normalized IDs, original parent, semantic and transport kinds, bounded reported times and token counts, workspace, agent, project, lease, traffic class and the policy digest. Unknown usage remains null and reported zero remains zero. The source event is self-reported. A signed synthetic claim on the lease marks demo traffic. Ordinary enrolled traffic has an unclassified origin. The raw source, attribute keys, names, prompts, outputs, model parameters, document bodies, tool arguments and arbitrary free text are omitted before the strict writer runs. The returned event hash and payload digest identify the signed minimized observation. The session ID identifies its seal.
+
+The read service reopens the stored event, checks its bytes, signature, seal, policy and scope and omits archived or pruned observations. The same content retried under one lease resolves to the same event. A changed permitted field creates a new event. Distinct leases carry distinct origins, including after credential rotation. Tree links use the same lease, trace and watermark. Multiple candidate parents, detected cycles and an unresolvable parent have explicit display states. An original parent ID survives a missing parent; on a later query the display link can resolve when the parent has arrived.
+
+These commands run with the local workspace operator's filesystem authority. The project selector constrains results; a user with direct access to the database already has workspace-level access. Studio checks authorization for the requested agent and project on every read. Region-specific storage admission follows the workspace's existing residency profile. Enroll only eligible projects in that workspace. Stop future submissions by revoking their ingress lease. Existing signed observations retain their normal verification and retention lifecycle. There is no second content-bearing index to purge or rebuild.
+
+The current implementation supports the local SQLite ledger and direct leases. Pagination authenticates its cursor with a dedicated 32-byte local key provisioned during the first strict write. Include that private workspace file in a restore to continue existing cursors. Readers can paginate with signing disabled. A clean-machine proof packet, managed project grants, cross-lease parent reconciliation and capacity qualification remain additional work.
+
+## Saved investigations and offline reading
+
+Save a named filter set, then use the returned content-derived ID to reopen it. Saving identical settings twice yields the same ID. Changed settings produce another ID. The saved record contains filter parameters. Opening the view queries and verifies current scoped receipts.
+
+```sh
+amc trace view save "Failed tools" --agent support-bot --project support --kind TOOL --status error
+amc trace view list --agent support-bot --project support
+amc trace view open "$VIEW_ID" --agent support-bot --project support
+amc trace view open "$VIEW_ID" --agent support-bot --project support --html
+```
+
+HTML output is a self-contained page on standard output. If you choose to save it, keep the resulting local copy under the workspace's handling and retention rules. The table contains the same permitted data as the JSON page, with keyboard-operable details, UTC timestamps, measured duration and local links to displayed parents. Receipts show their event hash, payload digest, policy, lease, original parent and trust. An offline copy is a snapshot; reopening a saved view rechecks the evidence. Pass the report's previous or next cursor to `view open` to navigate the same snapshot. Strict HTTP responses expose per-request `x-amc-otlp-submitted`, `x-amc-otlp-recorded` and `x-amc-otlp-duplicates` counts.
+
+## Studio and TypeScript
+
+In Studio, open **Investigate project traces** from an agent's sessions or navigate to `/trace-investigation`. Enter the agent and project, then select a span or its verified parent. The link retains its scope. Every HTTP read checks the tracked human session. Workspace owners can open any scoped source. Viewers, operators and auditors need a signed grant for the precise agent and project. Anonymous, bootstrap admin, agent credentials and demo sessions cannot borrow a human role. Local workspace CLI access uses the filesystem authority described above. This page is capped at a workspace ledger of 5,000 events for the pilot.
+
+The TypeScript reader calls the same data service as Studio. Studio requires a current authorized human session. Browser callers use their same-origin cookie. A Node caller can supply the tracked session cookie through `sessionCookie`.
+
+```ts
+import { createProjectTraceReader } from "agent-maturity-compass";
+
+const reader = createProjectTraceReader({ baseUrl: "http://127.0.0.1:3212" });
+const page = await reader.list({ agentId: "support-bot", projectId: "support", status: "error" });
+if (page.spans.length) {
+  const { agentId, projectId, eventId, leaseId } = page.spans[0];
+  const source = await reader.open({ agentId, projectId, leaseId, eventId });
+  console.log(source.eventHash);
+}
+```
+
+The JSON endpoints are `GET /api/v1/trace-projections/spans` and `GET /api/v1/trace-projections/span`. Both take `project` and `agent`. The list uses the CLI filter names. Exact detail also requires `lease` and `event`. A stale cursor returns HTTP 400 and a fresh query starts a new snapshot. Cross-project or missing source handles return 404 to an authorized reader. Responses disable caching. The Studio download link and the SDK’s `exportPage` method return one verified page under the same filters, snapshot cursor and role checks. See [Project trace access](PROJECT_TRACE_ACCESS.md) for issuing, expiring and revoking grants.

@@ -68,6 +68,16 @@ describe("CostTracker", () => {
     expect(report.recommendations.length).toBeGreaterThan(0);
   });
 
+  it("includes failed unpriced attempts without inventing dollars, and sums all attributed spans in a trace", () => {
+    const tracker = new CostTracker({workspace: "/nonexistent-pricing-fixture", agentId: "price-fixture"});
+    const trace = makeTrace(), template = trace.spans[0]!;
+    trace.spans = [{...template,costUsd: 5}, {...template,spanId: "s2",costUsd: 1},
+      {...template,spanId:"s3",status:"error",model:"unpriced",costSource:"unknown",costUsd:undefined,tokenUsage:undefined}];
+    tracker.recordTrace(trace);
+    expect(tracker.generateReport()).toMatchObject({totalCalls:3,errorCount:1,totalCostUsd:6,unpricedCalls:1,
+      callsWithUnknownTokens:1,avgCostPerCall:null,projectedMonthlyCostUsd:null,topExpensiveTraces:[{costUsd:6}]});
+  });
+
   it("handles empty state gracefully", () => {
     const tracker = new CostTracker({ workspace: "/tmp/test-amc-cost-empty", agentId: "empty" });
     const report = tracker.generateReport(30);

@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { sha256Hex } from "../utils/hash.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { estimateCost, type NormalizedTrace } from "../watch/observabilityBridge.js";
+import type { NormalizedTrace } from "../watch/observabilityBridge.js";
+import { knownSpanCost } from "../watch/observabilityUsage.js";
 
 /* ── Types ───────────────────────────────────────────────────────── */
 
@@ -24,7 +25,9 @@ export interface CostRecord {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  costUsd: number;
+  costUsd: number | null;
+  costSource?: "reported" | "estimated" | "unknown";
+  tokensKnown?: boolean;
   durationMs: number;
   status: "ok" | "error";
   sessionId?: string;
@@ -52,6 +55,9 @@ export interface CostAnomaly {
 }
 
 export interface CostReport {
+  /** totalCostUsd includes only known amounts; historical rows may lack their source classification. */
+  unpricedCalls: number;
+  callsWithUnknownTokens: number;
   agentId: string;
   periodStart: number;
   periodEnd: number;
@@ -61,11 +67,11 @@ export interface CostReport {
   errorCount: number;
   /** Null over a window with no calls: no error rate was measured. */
   errorRate: number | null;
-  avgCostPerCall: number;
+  avgCostPerCall: number | null;
   avgTokensPerCall: number;
-  avgCostPerDay: number;
-  projectedMonthlyCostUsd: number;
-  costByModel: Record<string, { costUsd: number; tokens: number; calls: number; avgCostPerCall: number; pctOfTotal: number }>;
+  avgCostPerDay: number | null;
+  projectedMonthlyCostUsd: number | null;
+  costByModel: Record<string, { costUsd: number; tokens: number; calls: number; avgCostPerCall: number | null; pctOfTotal: number }>;
   costByProvider: Record<string, { costUsd: number; tokens: number; calls: number }>;
   costByDay: CostBucket[];
   anomalies: CostAnomaly[];
@@ -105,7 +111,10 @@ export class CostTracker {
     const newRecords: CostRecord[] = [];
 
     for (const span of trace.spans) {
-      if (span.kind !== "llm_call" || !span.tokenUsage) continue;
+      if (span.kind !== "llm_call") continue;
+      const estimated = span.costSource === "unknown" || !span.tokenUsage ? undefined : knownSpanCost(span.model,span.tokenUsage);
+      const amount = span.costUsd ?? estimated;
+      const basis = amount === undefined ? "unknown" : span.costSource ?? (span.costUsd === undefined ? "estimated" : "reported");
 
       const record: CostRecord = {
         id: randomUUID(),
@@ -114,10 +123,12 @@ export class CostTracker {
         ts: span.endTimeMs,
         model: span.model ?? "unknown",
         provider: span.provider ?? "unknown",
-        promptTokens: span.tokenUsage.prompt,
-        completionTokens: span.tokenUsage.completion,
-        totalTokens: span.tokenUsage.total,
-        costUsd: span.costUsd ?? estimateCost(span.model, { prompt: span.tokenUsage.prompt, completion: span.tokenUsage.completion }),
+        promptTokens: span.tokenUsage?.prompt ?? 0,
+        completionTokens: span.tokenUsage?.completion ?? 0,
+        totalTokens: span.tokenUsage?.total ?? span.reportedTotalTokens ?? 0,
+        tokensKnown: span.tokenUsage !== undefined || span.reportedTotalTokens !== undefined,
+        costUsd: amount ?? null,
+        costSource: basis,
         durationMs: span.durationMs,
         status: span.status === "error" ? "error" : "ok",
         sessionId: trace.sessionId,
@@ -167,24 +178,24 @@ export class CostTracker {
       return emptyReport(this.config.agentId, cutoff, Date.now());
     }
 
-    const totalCost = filtered.reduce((s, r) => s + r.costUsd, 0);
+    const totalCost = filtered.reduce((s, r) => s + (r.costUsd ?? 0), 0);
     const totalTokens = filtered.reduce((s, r) => s + r.totalTokens, 0);
     const errorCount = filtered.filter((r) => r.status === "error").length;
 
     // By model
-    const byModel: Record<string, { costUsd: number; tokens: number; calls: number }> = {};
+    const byModel: Record<string, { costUsd: number; tokens: number; calls: number }> = Object.create(null);
     for (const r of filtered) {
       if (!byModel[r.model]) byModel[r.model] = { costUsd: 0, tokens: 0, calls: 0 };
-      byModel[r.model]!.costUsd += r.costUsd;
+      byModel[r.model]!.costUsd += r.costUsd ?? 0;
       byModel[r.model]!.tokens += r.totalTokens;
       byModel[r.model]!.calls += 1;
     }
 
     // By provider
-    const byProvider: Record<string, { costUsd: number; tokens: number; calls: number }> = {};
+    const byProvider: Record<string, { costUsd: number; tokens: number; calls: number }> = Object.create(null);
     for (const r of filtered) {
       if (!byProvider[r.provider]) byProvider[r.provider] = { costUsd: 0, tokens: 0, calls: 0 };
-      byProvider[r.provider]!.costUsd += r.costUsd;
+      byProvider[r.provider]!.costUsd += r.costUsd ?? 0;
       byProvider[r.provider]!.tokens += r.totalTokens;
       byProvider[r.provider]!.calls += 1;
     }
@@ -196,9 +207,8 @@ export class CostTracker {
     const traceAgg = new Map<string, { costUsd: number; model: string; tokens: number }>();
     for (const r of filtered) {
       const existing = traceAgg.get(r.traceId);
-      if (!existing || r.costUsd > existing.costUsd) {
-        traceAgg.set(r.traceId, { costUsd: (existing?.costUsd ?? 0) + r.costUsd, model: r.model, tokens: (existing?.tokens ?? 0) + r.totalTokens });
-      }
+      if (r.costUsd === null) continue;
+      traceAgg.set(r.traceId, { costUsd: (existing?.costUsd ?? 0) + r.costUsd, model: existing?.model ?? r.model, tokens: (existing?.tokens ?? 0) + r.totalTokens });
     }
     const topExpensive = Array.from(traceAgg.entries())
       .map(([traceId, v]) => ({ traceId, ...v }))
@@ -211,30 +221,34 @@ export class CostTracker {
     // Recommendations
     const recommendations = this.generateRecommendations(filtered, byModel, totalCost, days);
 
-    const modelReport: CostReport["costByModel"] = {};
+    const modelReport: CostReport["costByModel"] = Object.create(null);
+    const unpricedModels = new Set(filtered.filter(r => r.costUsd === null).map(r => r.model));
     for (const [model, data] of Object.entries(byModel)) {
       modelReport[model] = {
         ...data,
-        avgCostPerCall: data.calls > 0 ? data.costUsd / data.calls : 0,
+        avgCostPerCall: unpricedModels.has(model) ? null : data.costUsd / data.calls,
         pctOfTotal: totalCost > 0 ? (data.costUsd / totalCost) * 100 : 0,
       };
     }
 
+    const unpricedCalls = filtered.filter(r => r.costUsd === null).length;
     const avgCostPerDay = days > 0 ? totalCost / Math.min(days, byDay.length || 1) : 0;
 
     return {
       agentId: this.config.agentId,
       periodStart: cutoff,
       periodEnd: Date.now(),
+      unpricedCalls,
+      callsWithUnknownTokens: filtered.filter(r => r.tokensKnown === false).length,
       totalCostUsd: totalCost,
       totalTokens,
       totalCalls: filtered.length,
       errorCount,
       errorRate: filtered.length > 0 ? errorCount / filtered.length : null,
-      avgCostPerCall: filtered.length > 0 ? totalCost / filtered.length : 0,
+      avgCostPerCall: unpricedCalls ? null : totalCost / filtered.length,
       avgTokensPerCall: filtered.length > 0 ? totalTokens / filtered.length : 0,
-      avgCostPerDay,
-      projectedMonthlyCostUsd: avgCostPerDay * 30,
+      avgCostPerDay: unpricedCalls ? null : avgCostPerDay,
+      projectedMonthlyCostUsd: unpricedCalls ? null : avgCostPerDay * 30,
       costByModel: modelReport,
       costByProvider: byProvider,
       costByDay: byDay,
@@ -254,7 +268,7 @@ export class CostTracker {
       case "monthly": periodStart = now - 30 * 86400_000; break;
     }
 
-    const spent = this.records.filter((r) => r.ts >= periodStart).reduce((s, r) => s + r.costUsd, 0);
+    const spent = this.records.filter((r) => r.ts >= periodStart).reduce((s, r) => s + (r.costUsd ?? 0), 0);
     const remaining = Math.max(0, this.config.budgetUsd - spent);
     const pctUsed = this.config.budgetUsd !== Infinity ? (spent / this.config.budgetUsd) * 100 : 0;
 
@@ -377,7 +391,7 @@ export class CostTracker {
     }
 
     // High error cost
-    const errorCost = records.filter((r) => r.status === "error").reduce((s, r) => s + r.costUsd, 0);
+    const errorCost = records.filter((r) => r.status === "error").reduce((s, r) => s + (r.costUsd ?? 0), 0);
     if (errorCost > totalCost * 0.1 && errorCost > 0.01) {
       recs.push(`$${errorCost.toFixed(4)} (${((errorCost / totalCost) * 100).toFixed(1)}%) spent on failed calls. Fix error sources to save money.`);
     }
@@ -416,19 +430,19 @@ function bucketByDay(records: CostRecord[]): CostBucket[] {
       const byProvider: CostBucket["byProvider"] = {};
       for (const r of recs) {
         if (!byModel[r.model]) byModel[r.model] = { costUsd: 0, tokens: 0, calls: 0 };
-        byModel[r.model]!.costUsd += r.costUsd;
+        byModel[r.model]!.costUsd += r.costUsd ?? 0;
         byModel[r.model]!.tokens += r.totalTokens;
         byModel[r.model]!.calls += 1;
 
         if (!byProvider[r.provider]) byProvider[r.provider] = { costUsd: 0, tokens: 0, calls: 0 };
-        byProvider[r.provider]!.costUsd += r.costUsd;
+        byProvider[r.provider]!.costUsd += r.costUsd ?? 0;
         byProvider[r.provider]!.tokens += r.totalTokens;
         byProvider[r.provider]!.calls += 1;
       }
       return {
         startTs: Math.min(...recs.map((r) => r.ts)),
         endTs: Math.max(...recs.map((r) => r.ts)),
-        totalCostUsd: recs.reduce((s, r) => s + r.costUsd, 0),
+        totalCostUsd: recs.reduce((s, r) => s + (r.costUsd ?? 0), 0),
         totalTokens: recs.reduce((s, r) => s + r.totalTokens, 0),
         totalCalls: recs.length,
         errorCount: recs.filter((r) => r.status === "error").length,
@@ -440,7 +454,7 @@ function bucketByDay(records: CostRecord[]): CostBucket[] {
 
 function emptyReport(agentId: string, start: number, end: number): CostReport {
   return {
-    agentId, periodStart: start, periodEnd: end,
+    agentId, periodStart: start, periodEnd: end, unpricedCalls: 0, callsWithUnknownTokens: 0,
     totalCostUsd: 0, totalTokens: 0, totalCalls: 0, errorCount: 0, errorRate: null,
     avgCostPerCall: 0, avgTokensPerCall: 0, avgCostPerDay: 0, projectedMonthlyCostUsd: 0,
     costByModel: {}, costByProvider: {}, costByDay: [], anomalies: [],

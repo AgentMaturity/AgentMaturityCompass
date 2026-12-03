@@ -326,6 +326,7 @@ import { schedulerTickAsync } from "../forecast/forecastPublication.js";
 import { verifyForecastPolicySignature } from "../forecast/forecastStore.js";
 import { renderForecastMarkdown } from "../forecast/forecastReports.js";
 import { handleBridgeRequest } from "../bridge/bridgeServer.js";
+import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
 import { createBridgePairingCode, redeemBridgePairingCode } from "../bridge/bridgeAuth.js";
 import { buildHealthPayload } from "../api/health.js";
@@ -1316,6 +1317,12 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         json(res, 200, buildHealthPayload(options.workspace));
         return;
       }
+
+      if (await handleProjectTraceRoute(req, res, url, options.workspace, options.token, {
+        origins: () => nativeAllowedBrowserOrigins(options.host, (server.address() as { port?: number } | null)?.port ?? options.port,
+          [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]),
+        readOnly: () => requiresReadOnlyMode(options.workspace)
+      })) return;
 
       // ── AMC REST API v1 ─────────────────────────────────────────────
       if (pathname.startsWith("/api/v1/")) {

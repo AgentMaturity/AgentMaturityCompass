@@ -17,10 +17,11 @@ import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { getPrivateKeyPem, getSigningKey, signHexDigest } from "../src/crypto/keys.js";
+import { getPrivateKeyPem, getSigningKey, getSigningPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initCasebook } from "../src/casebooks/casebookStore.js";
+import { createDecisionPacket, verifyDecisionPacket } from "../src/experiments/decisionPacket.js";
 import { runCasebook } from "../src/casebooks/casebookRunner.js";
 import { createExperiment, ExperimentInputError, gateExperiment, setExperimentBaseline, setExperimentCandidate } from "../src/experiments/experimentRunner.js";
 import { runExecutedExperimentAsync } from "../src/experiments/executedExperiment.js";
@@ -152,9 +153,23 @@ describe("executed baseline and candidate trials (GAP-WP04)", () => {
     expect(gate.reasons).toEqual([]);
     expect(gate.status).toBe("pass");
     expect(gate.decision).toBe("promote-candidate");
+    const packetInput = { workspace: ws, agentId: "default", experimentId, policyPath: policy };
+    const trustedKey = getSigningPublicKeyPem(ws, "artifact-seal");
+    const passedPacket = await createDecisionPacket(packetInput);
+    expect(verifyDecisionPacket(passedPacket, trustedKey)).toMatchObject({status: "pass", decision: "promote-candidate"});
     // The unchanged baseline stays eligible: a policy the candidate misses keeps it.
     writeFileSync(policy, JSON.stringify({ minUpliftSuccessRate: 0.5, minUpliftValuePoints: 101, valueUnit: "points", minPairedCases: 3 }));
     expect(gateExperiment({ workspace: ws, agentId: "default", experimentId, policyPath: policy }).decision).toBe("keep-baseline");
+    const failedPacket = await createDecisionPacket(packetInput);
+    expect(verifyDecisionPacket(failedPacket, trustedKey).decision).toBe("keep-baseline");
+    expect(verifyDecisionPacket(passedPacket, trustedKey).decision).toBe("promote-candidate");
+    for (const changed of [
+      {...passedPacket, payload: {...passedPacket.payload, status: "fail"}},
+      {...passedPacket, payload: {...passedPacket.payload, policy: failedPacket.payload.policy}},
+      {...passedPacket, signature: passedPacket.signature + "!"},
+      {...passedPacket, payload: {...passedPacket.payload, report: {...passedPacket.payload.report, runId: "changed"}}}
+    ]) expect(() => verifyDecisionPacket(changed, trustedKey)).toThrow();
+    expect(() => verifyDecisionPacket(failedPacket, "another key")).toThrow();
   });
 
   test("every signed row of a trial session carries its case execution identity", async () => {
@@ -356,5 +371,53 @@ describe("a provider trial's credentials (HL-24)", () => {
       await trial().catch(() => undefined);
       expect(sent).toContain("Bearer from-project-env");
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("resumable held-out case execution", () => {
+  test("a report-publication interruption reuses all settled native slots, and competing/repeated calls return the original report", async () => {
+    const { experimentId } = experimentFixture();
+    const runner = vi.fn(fixtureRunner());
+    const input = { workspace: ws, agentId: "default", experimentId, mode: "supervise" as const,
+      trials: { runTrial: runner, executorIdentity: `native:${LOOP_PROVIDER}/${LOOP_MODEL}`,
+        resume: { key: "held-out-batch", executorConfigSha256: sha256Hex("controlled-fixture-route") } } };
+    await expect(runExecutedExperimentAsync(input, { beforePublish: () => { throw new Error("publication interrupted"); } })).rejects.toThrow("publication interrupted");
+    expect(runner).toHaveBeenCalledTimes(6);
+    const [left, right] = await Promise.all([runExecutedExperimentAsync(input), runExecutedExperimentAsync(input)]);
+    expect(runner).toHaveBeenCalledTimes(6);
+    expect(left.report.runId).toBe(right.report.runId);
+    expect(left.report.execution?.executions).toHaveLength(6);
+    const replay = await runExecutedExperimentAsync(input);
+    expect(replay.report.reportJsonSha256).toBe(left.report.reportJsonSha256);
+    await expect(runExecutedExperimentAsync({ ...input, trials: { ...input.trials, resume: {
+      ...input.trials.resume, executorConfigSha256: sha256Hex("another-route") } } })).rejects.toThrow("different or unverifiable");
+    expect(runner).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("resuming a native return before case grading", () => {
+  test.each([true,false])("reuses a verified model return or refuses an ambiguous dispatch (checkpoint present %s)", async (keepReturn) => {
+    const {experimentId}=experimentFixture();
+    const runner=vi.fn(fixtureRunner());
+    const input={workspace:ws,agentId:"default",experimentId,mode:"supervise" as const,trials:{runTrial:runner,executorIdentity:"native:fixture",
+      resume:{key:"returned",executorConfigSha256:sha256Hex("route")}}};
+    const receipts=await import("../src/experiments/trialReceipts.js");
+    const interrupted=vi.spyOn(receipts,"collectTrialReceipts").mockImplementationOnce(()=>{throw Error("interrupted after the model");});
+    try {
+      await expect(runExecutedExperimentAsync(input)).rejects.toThrow("interrupted after the model");
+    } finally {interrupted.mockRestore();}
+    expect(runner).toHaveBeenCalledTimes(1);
+    if(!keepReturn){
+      const {readdirSync,unlinkSync}=await import("node:fs");
+      const folder=join(ws,".amc","experiments","trial-resume");
+      const sub=join(folder,readdirSync(folder).find(name=>name.endsWith("-models"))!);
+      unlinkSync(join(sub,readdirSync(sub)[0]!));
+      await expect(runExecutedExperimentAsync(input)).rejects.toThrow(/unresolved dispatch|not clean enough/);
+      expect(runner).toHaveBeenCalledTimes(1);
+    } else {
+      const completed=await runExecutedExperimentAsync(input);
+      expect(completed.report.execution?.executions).toHaveLength(6);
+      expect(runner).toHaveBeenCalledTimes(6);
+    }
   });
 });

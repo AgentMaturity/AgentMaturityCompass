@@ -719,18 +719,10 @@ function experimentReportAdmissionProblems(workspace: string, agentId: string, e
  * verified report that passes every policy check; `keep-baseline` when the candidate fails policy; `abstain` when the
  * report cannot be admitted or the evidence cannot decide.
  */
-export function gateExperiment(params: {
-  workspace: string;
-  agentId?: string;
-  experimentId: string;
-  policyPath: string;
-}): {
-  pass: boolean;
-  status: ExperimentGateStatus;
-  decision: "promote-candidate" | "keep-baseline" | "abstain";
-  reasons: string[];
-  report: ExperimentReport;
-} {
+type GateInputs = { workspace: string; agentId?: string; experimentId: string; policyPath: string };
+
+/** Capture the admitted live input and gate decision in one read, without dispatching an integration event. */
+export function readExperimentDecision(params: GateInputs) {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const experiment = loadExperiment(params.workspace, agentId, params.experimentId);
   const report = latestRun(params.workspace, agentId, params.experimentId);
@@ -740,7 +732,15 @@ export function gateExperiment(params: {
   const status: ExperimentGateStatus = admission.length > 0 ? "inconclusive" : evaluated.status;
   const reasons = [...admission.map((problem) => `report admission: ${problem}`), ...evaluated.reasons];
   const pass = status === "pass";
-  const decision = pass ? "promote-candidate" : status === "fail" ? "keep-baseline" : "abstain";
+  const decision: "promote-candidate" | "keep-baseline" | "abstain" = pass ? "promote-candidate" : status === "fail" ? "keep-baseline" : "abstain";
+  return { policy, admission, candidateConfigDigest: experiment.experiment.candidateConfig?.digestSha256 ?? null,
+    result: { pass, status, decision, reasons, report } };
+}
+
+export function gateExperiment(params: GateInputs) {
+  const { result } = readExperimentDecision(params);
+  const { pass, status, decision, reasons, report } = result;
+  const agentId = report.agentId;
   void dispatchIntegrationEvent({
     workspace: params.workspace,
     eventName: pass ? "EXPERIMENT_PASSED" : "EXPERIMENT_FAILED",
@@ -757,13 +757,7 @@ export function gateExperiment(params: {
     }
   }).catch(() => undefined);
 
-  return {
-    pass,
-    status,
-    decision,
-    reasons,
-    report
-  };
+  return result;
 }
 
 export function listExperiments(params: { workspace: string; agentId?: string }): Array<{

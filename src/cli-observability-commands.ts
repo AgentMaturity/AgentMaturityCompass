@@ -7,6 +7,8 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.js";
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
+import { registerPredictionCohortCommands } from "./monitoring/predictionCohortCli.js";
+import { registerProjectPriceCommands } from "./observability/projectPriceCli.js";
 import { registerUsageCommand } from "./cli-usage-commands.js";
 import { registerEvalSuiteCommands } from "./cli-eval-suite-commands.js";
 import { registerEvolveCommands } from "./cli-evolve-commands.js";
@@ -16,6 +18,8 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
     .command("observe")
     .description("Observability — timeline, anomaly detection, and tracing");
   registerOtelPreviewCommand(observe);
+  registerProjectPriceCommands(observe);
+  registerPredictionCohortCommands(observe);
   registerUsageCommand(program);
   registerEvalSuiteCommands(program);
   registerEvolveCommands(program); // HP-37 (freeze exception SH-OBS)

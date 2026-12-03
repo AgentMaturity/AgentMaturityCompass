@@ -1,0 +1,181 @@
+import { registerRemoteCaseEndpoint, previewRemoteCase, runRemoteCase } from "../src/eval/remoteReviewedCase.js";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { cleanupGovernanceFixtures, governanceFixture, loginAs } from "./governor/governanceFixture.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, silentTransport, textStep } from "./helpers/agentLoopHarness.js";
+import { ensureLeaseRevocationStore } from "../src/leases/leaseCli.js";
+import { handleOtlpHttp } from "../src/watch/otlpReceiver.js";
+import { runFirstTraceProbe } from "../src/watch/otlpSetup.js";
+import { changeTraceCase, createTraceCase, publishTraceCase } from "../src/casebooks/traceCaseReview.js";
+import { freezeReviewedDataset } from "../src/casebooks/reviewedDatasetCasebook.js";
+import { initCasebookAsync, verifyCasebook } from "../src/casebooks/casebookStore.js";
+import { runCasebook } from "../src/casebooks/casebookRunner.js";
+import { editDataset } from "../src/eval/datasetRevisions.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { getPrivateKeyPem, getSigningPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
+import { canonicalize } from "../src/utils/json.js";
+import { prepareTrainingSelection, previewTrainingSelection } from "../src/eval/trainingSelection.js";
+import { createDecisionPacket, verifyDecisionPacket } from "../src/experiments/decisionPacket.js";
+import { createExperiment, setExperimentBaseline, setExperimentCandidate } from "../src/experiments/experimentRunner.js";
+import { runExecutedExperimentAsync } from "../src/experiments/executedExperiment.js";
+import { nativeTrialRunner } from "../src/experiments/nativeTrialRunner.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
+import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
+import { ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
+
+afterEach(cleanupGovernanceFixtures);
+test("a signed local review freezes, survives a dataset edit and judges only the held-out native answer", async () => {
+  const { workspace } = governanceFixture();
+  pinWorkspaceMonitor(workspace);
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const agent = "default", project = "support", name = "support";
+  const author = loginAs(workspace, "curator", ["OPERATOR"]);
+  const left = loginAs(workspace, "annotator-a", ["APPROVER"]);
+  const right = loginAs(workspace, "annotator-b", ["APPROVER"]);
+  let revision = editDataset(workspace, name, "new", "create", () => {}).revision;
+  const reference = "precisely fourteen days";
+  ensureLeaseRevocationStore(workspace);
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    void handleOtlpHttp({ workspace, req, res, url, pathname: url.pathname });
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  try {
+    vi.stubEnv("AMC_STUDIO_PORT", String((server.address() as { port: number }).port));
+    for (let i = 0; i < 6; i++) {
+      const probe = await runFirstTraceProbe({ workspace, project, agent }, {});
+      const { id, rubricSha256 } = await createTraceCase(workspace, author.tokenFile, { dataset: name, expectedHead: revision,
+        prompt: "What is the policy window for service " + i + "?", reviewers: [left.userId, right.userId],
+        source: { projectId: project, agentId: agent, eventId: probe.receipt.receiptId, leaseId: probe.receipt.leaseId } });
+      for (const [n, human] of [left, right].entries()) {
+        await changeTraceCase(workspace, human.tokenFile, id, n, rubricSha256, { action: "label", label: { kind: "reference", value: reference } });
+      }
+      revision = (await publishTraceCase(workspace, author.tokenFile, id)).revision;
+    }
+  } finally { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); }
+  const args = { workspace, name, agent, revision, sessionTokenFile: author.tokenFile };
+  const frozen = await freezeReviewedDataset(args);
+  expect(frozen.cases).toBe(6);
+  expect((await freezeReviewedDataset(args)).status).toBe("already-frozen");
+  await expect(initCasebookAsync(workspace, agent, frozen.casebookId)).rejects.toThrow(/immutable/);
+  const changed = editDataset(workspace, name, "existing", "replace", ds => { ds.cases[0]!.expected = "unreviewed edit"; });
+  await expect(freezeReviewedDataset({ ...args, revision: changed.revision })).rejects.toThrow(/differs from its signed review/);
+  expect(verifyCasebook(workspace, frozen.casebookId, agent).valid).toBe(true);
+  const observations = runCasebook({ workspace, agentId: agent, casebookId: frozen.casebookId, mode: "supervise" });
+  expect(observations.results.every(row => row.status === "unavailable")).toBe(true);
+
+  const { experimentId } = createExperiment({ workspace, agentId: agent, name: "reviewed", casebookId: frozen.casebookId });
+  const baseline = join(workspace, "baseline.txt"), candidate = join(workspace, "candidate.txt");
+  writeFileSync(baseline, "Short answer."); writeFileSync(candidate, "Give the corrected policy window.");
+  setExperimentBaseline({ workspace, agentId: agent, experimentId, config: { path: baseline } });
+  const digest = sha256Hex(readFileSync(candidate));
+  writeFileSync(candidate + ".sig", JSON.stringify({ digestSha256: digest, signature: signHexDigest(digest, getPrivateKeyPem(workspace, "auditor")), signedTs: Date.now(), signer: "auditor" }));
+  setExperimentCandidate({ workspace, agentId: agent, experimentId, candidateFile: candidate });
+  const registry = new AdapterRegistry();
+  const requests: string[] = [];
+  let answer = "";
+  registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
+    adapter: { id: "reviewed-fixture", version: 1, encoderId: "anthropic-messages", encoderVersion: 1, capabilities: ANTHROPIC_CAPABILITIES,
+      envelope(input) {
+        const body = typeof input.body === "string" ? input.body : Buffer.from(input.body).toString("utf8");
+        requests.push(body); answer = body.includes("corrected policy") ? reference : "thirty days";
+        return { url: input.baseUrl + "/v1/messages", method: "POST", headers: { ...input.extraHeaders }, body: input.body };
+      }, async *decode() { yield* textStep(answer); } } });
+  const runTrial = nativeTrialRunner({ workspace, agentId: agent, harnessVersion: "fixture", maxSteps: 2,
+    route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
+    makeLlm: session => new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: silentTransport }) });
+  const { report } = await runExecutedExperimentAsync({ workspace, agentId: agent, experimentId, mode: "supervise",
+    trials: { runTrial, executorIdentity: "native:test-adapter" } });
+  expect(requests).toHaveLength(6);
+  for (const body of requests) {
+    expect(body).not.toContain(reference);
+    expect(body).not.toContain(sha256Hex(reference));
+    expect(body).not.toContain("fs.read");
+  }
+  expect(report.counts?.pairedCases).toBe(3);
+  expect(report.cases.filter(row => row.paired)).toHaveLength(3);
+  for (const row of report.cases.filter(r => r.paired)) expect(row).toMatchObject({baselineStatus: "failed", candidateStatus: "passed"});
+  const trustedKey = getSigningPublicKeyPem(workspace, "artifact-seal");
+  const policyPath = join(workspace, "reviewed-gate.json"), packetInput = {workspace, agentId: agent, experimentId, policyPath};
+  const policy = { minUpliftSuccessRate: 0.5, minUpliftValuePoints: 50, valueUnit: "points", denyIfRegression: true, minPairedCases: 3 };
+  writeFileSync(policyPath, JSON.stringify(policy));
+  const passed = await createDecisionPacket(packetInput);
+  const rightsFile = join(workspace, "training-rights.json"), owner = loginAs(workspace, "dataset-use-owner", ["OWNER"]);
+  const held = new Set(report.execution!.caseIds), denied = report.cases.find(row => !held.has(row.caseId))!.caseId;
+  writeFileSync(rightsFile, JSON.stringify({purpose:"local-training-preparation",project,rows:report.cases.map(row =>
+    ({id:row.caseId,allowed:row.caseId !== denied,basis:"Synthetic fixture reuse",expiresMs:Date.now()+86400000}))}));
+  const training = {workspace, token:owner.tokenFile, project, agent, experiment:experimentId, policy:policyPath, rightsFile};
+  const preview = previewTrainingSelection(training);
+  expect(preview.manifest.excluded).toMatchObject({holdout:3,ineligible:1});
+  expect(preview.manifest.examples).toHaveLength(2);
+  expect(JSON.stringify(preview)).not.toContain(reference);
+  await expect(prepareTrainingSelection(training,"0".repeat(64))).rejects.toThrow(/preview/);
+  const prepared = await prepareTrainingSelection(training,preview.digest);
+  expect(prepared.payload.examples.every(e => !held.has(e.id) && e.id !== denied && e.expected === reference)).toBe(true);
+
+  const outbound: string[] = [];
+  const remote = createServer(async (req,res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    outbound.push(body);
+    if (req.url === "/late") await new Promise(resolve => setTimeout(resolve, 180));
+    if (req.url === "/denied") { res.writeHead(403); res.end(); return; }
+    res.end(req.url === "/malformed" ? "{" : JSON.stringify({answer: reference, runId: "local-run"}));
+  });
+  await new Promise<void>(done => remote.listen(0,"127.0.0.1",done));
+  try {
+    for (const [path, expected] of [["ok","completed"],["denied","provider-refused"],["malformed","unresolved"],["late","unresolved"]] as const) {
+      const {revision:profile} = await registerRemoteCaseEndpoint(workspace,owner.tokenFile,{
+        schema:"amc.remote-case-endpoint/v1", project, agent,
+        endpoint:"http://127.0.0.1:"+(remote.address() as {port:number}).port+"/"+path,
+        inputField:"question", outputField:"answer",runIdField:"runId", timeoutMs:path === "late" ? 50 : 5000,
+        dataUseBasis:"Approved synthetic test case"
+      });
+      const selection = {profile,dataset:name,revision,exampleId:report.cases[0]!.caseId,runKey:"test"};
+      const {digest:confirm} = previewRemoteCase(workspace,owner.tokenFile,selection);
+      await expect(runRemoteCase(workspace,owner.tokenFile,selection,"0".repeat(64))).rejects.toThrow(/preview/);
+      const count = outbound.length;
+      const [first,duplicate] = await Promise.all([1,2].map(() => runRemoteCase(workspace,owner.tokenFile,selection,confirm)));
+      expect(first).toMatchObject({state:expected});
+      if (path === "ok") expect(first).toMatchObject({exactReferenceMatch:true,providerRunDigest:sha256Hex("local-run")});
+      expect(duplicate).toEqual(first);
+      expect(outbound.slice(count)).toHaveLength(1);
+      expect(Object.keys(JSON.parse(outbound[count]!))).toEqual(["question"]);
+      expect(outbound[count]).not.toContain(reference);
+    }
+  } finally { remote.closeAllConnections(); await new Promise<void>(done => remote.close(() => done())); }
+  writeFileSync(policyPath, JSON.stringify({...policy, minUpliftValuePoints: 101}));
+  const refused = await createDecisionPacket(packetInput);
+  expect(verifyDecisionPacket(passed, trustedKey).decision).toBe("promote-candidate");
+  expect(verifyDecisionPacket(refused, trustedKey).decision).toBe("keep-baseline");
+  editDataset(workspace, name, "existing", "remove", ds => { ds.cases = []; });
+  writeFileSync(candidate, "A changed live configuration."); writeFileSync(policyPath, "{}");
+  const isolated = mkdtempSync(join(tmpdir(), "amc-offline-review-"));
+  try {
+    const key = join(isolated, "admitted.pem");
+    writeFileSync(key, trustedKey);
+    const cli = fileURLToPath(new URL("../src/amc.ts", import.meta.url));
+    const loader = createRequire(import.meta.url).resolve("tsx/esm");
+    const verify = (packet: unknown) => {
+      const file = join(isolated, "decision.json");
+      writeFileSync(file, canonicalize(packet));
+      return spawnSync(process.execPath, ["--import", loader, cli, "experiment", "packet", "verify", file, "--key", key], {
+        cwd: isolated, encoding: "utf8", timeout: 30000, env: { PATH: process.env.PATH, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" }
+      });
+    };
+    for (const [packet, decision] of [[passed, "promote-candidate"], [refused, "keep-baseline"]] as const) {
+      const checked = verify(packet);
+      expect(checked.status, checked.stderr).toBe(0);
+      expect(JSON.parse(checked.stdout)).toMatchObject({verified: true, decision});
+    }
+    expect(verify({...passed, payload: {...passed.payload, decision: "keep-baseline"}}).status).toBe(1);
+  } finally { rmSync(isolated, {recursive: true, force: true}); }
+}, 150_000);

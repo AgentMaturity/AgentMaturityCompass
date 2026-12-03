@@ -60,8 +60,8 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
  * told; each case execution is one fresh session whose every row carries the execution stamp.
  */
 export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
-  const tools = options.tools ?? "workspace";
   return async ({ view, config, stamp, signal }) => {
+    const tools = view.answerOnly ? "none" : options.tools ?? "workspace";
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
     const session = openAgentSession({
@@ -75,7 +75,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
       tools,
-      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
+      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(view.answerOnly || options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
@@ -94,7 +94,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
     signal.addEventListener("abort", cancel, { once: true });
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
-      outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
+      outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(view.answerOnly || options.verbatimPrompt ? view.prompt : taskText(view)));
     } catch (error) {
       outcome = { ok: false, reason: `trial crashed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {

@@ -6,12 +6,61 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
+import { registerProjectTraceMetricCommands } from "./observability/projectTraceMetricCommands.js";
+import { registerTraceCaseCommands } from "./casebooks/traceCaseCommands.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 
 export function registerTraceCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const trace = program
     .command("trace")
     .description("Trace explorer — inspect agent execution traces, sessions, and tool calls");
+
+  registerTraceCaseCommands(trace);
+  registerProjectTraceMetricCommands(trace);
+
+  const scopeOptions = (cmd: Command) => cmd.requiredOption("--agent <id>").requiredOption("--project <id>");
+  const queryOptions = (cmd: Command) => scopeOptions(cmd).option("--lease <id>").option("--trace <id>")
+    .option("--kind <kind>").option("--status <status>").option("--from <ms>").option("--until <ms>")
+    .option("--limit <count>", "page size, 1–100", "25");
+  const readOptions = (opts: Record<string, string | undefined>) => ({
+    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, kind: opts.kind, status: opts.status,
+    limit: Number(opts.limit), fromMs: opts.from === undefined ? undefined : Number(opts.from),
+    untilMs: opts.until === undefined ? undefined : Number(opts.until),
+  });
+  queryOptions(trace.command("spans").description("Query locally authorized, signed project span projections")).option("--cursor <cursor>")
+    .action(async opts => {
+      const { listProjectedSpans, projectionFilters } = await import("./watch/traceProjection.js");
+      const page = listProjectedSpans(process.cwd(), projectionFilters.parse({ ...readOptions(opts), cursor: opts.cursor }));
+      console.log(JSON.stringify(page, null, 2));
+    });
+
+  const view = trace.command("view").description("Save and reopen local project investigations");
+  queryOptions(view.command("save <name>")).description("Save filter parameters in this workspace")
+    .action(async (name, opts) => {
+      const { projectionFilters } = await import("./watch/traceProjection.js");
+      const { saveTraceInvestigation } = await import("./watch/traceInvestigation.js");
+      console.log(JSON.stringify({ id: saveTraceInvestigation(process.cwd(), name, projectionFilters.parse(readOptions(opts))) }));
+    });
+  scopeOptions(view.command("list")).description("List saved filter sets in one project and agent scope")
+    .action(async opts => {
+      const { listTraceInvestigations } = await import("./watch/traceInvestigation.js");
+      console.log(JSON.stringify(listTraceInvestigations(process.cwd(), {agentId: opts.agent, projectId: opts.project}), null, 2));
+    });
+  scopeOptions(view.command("open <id>")).description("Run the saved filter and print the permitted results")
+    .option("--cursor <cursor>").option("--html", "output an accessible offline HTML page")
+    .action(async (id, opts) => {
+      const { openTraceInvestigation, investigationHtml } = await import("./watch/traceInvestigation.js");
+      const result = openTraceInvestigation(process.cwd(), {agentId: opts.agent, projectId: opts.project}, id, opts.cursor);
+      console.log(opts.html ? investigationHtml(result.view, result.page) : JSON.stringify(result, null, 2));
+    });
+  trace.command("span").description("Resolve an exact sealed project span from this workspace")
+    .requiredOption("--agent <id>").requiredOption("--project <id>").requiredOption("--lease <id>").requiredOption("--event <id>")
+    .action(async opts => {
+      const { resolveProjectedSpan } = await import("./watch/traceProjection.js");
+      const result = resolveProjectedSpan(process.cwd(), { agentId: opts.agent, projectId: opts.project, leaseId: opts.lease, eventId: opts.event });
+      if (!result) throw new Error("Projection unavailable.");
+      console.log(JSON.stringify(result, null, 2));
+    });
 
   /* ── trace list ────────────────────────────────────────────── */
   trace

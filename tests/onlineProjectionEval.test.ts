@@ -1,0 +1,193 @@
+import { createServer } from "node:http";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanupGovernanceFixtures, governanceFixture, loginAs, AGENT } from "./governor/governanceFixture.js";
+import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
+import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
+import { handleOtlpHttp } from "../src/watch/otlpReceiver.js";
+import { projectionLeaseRoute } from "../src/watch/traceProjection.js";
+import { registerEvalSuiteCommands } from "../src/cli-eval-suite-commands.js";
+import { prepareOnlineJob, advanceOnlineJob, onlineJobStatus } from "../src/eval/onlineProjectionEval.js";
+import { gradeObservation, evaluatorDefinition } from "../src/eval/projectionEvaluator.js";
+
+const cwd = process.cwd();
+afterEach(() => {
+  process.chdir(cwd);
+  vi.restoreAllMocks();
+  cleanupGovernanceFixtures();
+});
+const fixture = { status: "ok", observedMs: 100, endMs: 105, reportedTotalTokens: 0 };
+async function withReceiver(workspace: string, use: (post: (ids: number[]) => Promise<void>) => Promise<void>) {
+  const projectId = "support";
+  ensureLeaseRevocationStore(workspace);
+  const { token } = issueLeaseForCli({
+    workspace,
+    workspaceId: workspaceIdFromDirectory(workspace),
+    agentId: AGENT,
+    ttl: "5m",
+    scopes: "hook:observe",
+    routes: "/hooks/otlp," + projectionLeaseRoute(projectId),
+    models: "*",
+    rpm: 100,
+    tpm: 100,
+    claimKind: "synthetic_example",
+  });
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://127.0.0.1");
+    void handleOtlpHttp({ workspace, req, res, url, pathname: url.pathname });
+  });
+  await new Promise<void>((ok, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", ok);
+  });
+  try {
+    await use(async (ids) => {
+      const spans = ids.map((n) => ({
+        traceId: "b".repeat(32),
+        spanId: n.toString(16).padStart(16, "0"),
+        name: "PRIVATE_SENTINEL",
+        startTimeUnixNano: String(n === 9 ? 200_000_000 : 100_000_000),
+        endTimeUnixNano: "105000000",
+        attributes: [{ key: "gen_ai.usage.total_tokens", value: { intValue: n === 2 ? "3" : "0" } }],
+        status: { code: 1 },
+      }));
+      const resp = await fetch("http://127.0.0.1:" + (server.address() as { port: number }).port + "/v1/traces", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-amc-lease": token },
+        body: JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] }),
+      });
+      expect(resp.status).toBe(200);
+      await resp.text();
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((ok) => server.close(() => ok()));
+  }
+}
+async function cli(args: string[]) {
+  const out: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation((t) => out.push(String(t)));
+  try {
+    const program = new Command().exitOverride();
+    registerEvalSuiteCommands(program);
+    await program.parseAsync(["node", "amc", "eval", "online", ...args]);
+    return JSON.parse(out.join("\n"));
+  } finally {
+    log.mockRestore();
+  }
+}
+describe("sampled online metadata evaluation", () => {
+  it("uses one versioned offline grader and distinguishes unsupported, invalid and unavailable data", () => {
+    expect(gradeObservation({ metric: "duration-ms", maximum: 5 }, fixture)).toMatchObject({
+      score: 1,
+      measured: 5,
+    });
+    expect(gradeObservation({ metric: "duration-ms", maximum: 1 }, { ...fixture, endMs: 99 })).toMatchObject({
+      disposition: "invalid",
+      score: null,
+    });
+    expect(gradeObservation({ metric: "reported-tokens", maximum: 0 }, fixture)).toMatchObject({
+      score: 1,
+      measured: 0,
+    });
+    expect(
+      gradeObservation({ metric: "reported-tokens", maximum: 0 }, { ...fixture, reportedTotalTokens: null })
+    ).toMatchObject({ disposition: "unavailable" });
+    expect(gradeObservation({ metric: "span-success" }, { ...fixture, prompt: "hidden" })).toMatchObject({
+      disposition: "invalid",
+    });
+    expect(() => evaluatorDefinition({ metric: "read-private-prompt" })).toThrow();
+  });
+  it("admits a fixed scoped population, excludes boundary and late spans, resumes from signed progress and reuses outcome keys", async () => {
+    const { workspace } = governanceFixture();
+    process.chdir(workspace);
+    const owner = loginAs(workspace, "online-owner", ["OPERATOR"]),
+      other = loginAs(workspace, "online-other", ["OPERATOR"]),
+      reviewer = loginAs(workspace, "online-reviewer", ["APPROVER"]);
+    const spec = {
+      schema: "amc.online-evaluation/v1",
+      runKey: "dec-window",
+      mode: "window",
+      query: { agentId: AGENT, projectId: "support", fromMs: 100, untilMs: 200 },
+      evaluator: { metric: "reported-tokens", maximum: 1 },
+      seed: "sample",
+      samplePermille: 1000,
+      cap: 2,
+      trafficClass: "synthetic_example",
+    };
+    const session = ["--session", owner.tokenFile],
+      specFile = join(workspace, "online-spec.json");
+    writeFileSync(specFile, JSON.stringify(spec));
+    await withReceiver(workspace, async (post) => {
+      await post([1, 2, 9]);
+      const pre = await cli(["preview", "--spec", specFile, ...session]);
+      expect(pre).toMatchObject({ eligible: 2, sampled: 2, processed: 0 });
+      expect(existsSync(join(workspace, ".amc", "eval", "online"))).toBe(false);
+      await expect(prepareOnlineJob(workspace, reviewer.tokenFile, spec)).rejects.toThrow("operator");
+      const job = await cli(["create", "--spec", specFile, ...session]);
+      expect(() => onlineJobStatus(workspace, other.tokenFile, job.id)).toThrow("unavailable");
+      expect(
+        await prepareOnlineJob(
+          workspace,
+          owner.tokenFile,
+          { ...spec, query: { ...spec.query, projectId: "other" } },
+          true
+        )
+      ).toMatchObject({ eligible: 0, coverage: null });
+      expect(await prepareOnlineJob(workspace, owner.tokenFile, { ...spec, cap: 0 }, true)).toMatchObject({
+        sampled: 0,
+        omittedByCap: 2,
+      });
+      expect(
+        await prepareOnlineJob(workspace, owner.tokenFile, { ...spec, samplePermille: 0 }, true)
+      ).toMatchObject({ sampled: 0, selectedBeforeCap: 0 });
+      await post([3]);
+      const repeated = await cli(["create", "--spec", specFile, ...session]);
+      expect(repeated.populationDigest).toBe(job.populationDigest);
+      const first = await cli(["run", job.id, "--batch", "1", ...session]);
+      expect(first.processed).toBe(1);
+      await cli(["pause", job.id, ...session]);
+      expect(await cli(["run", job.id, ...session])).toMatchObject({ state: "paused", processed: 1 });
+      await cli(["resume", job.id, ...session]);
+      const both = await Promise.all(
+        [1, 2].map(() => advanceOnlineJob(workspace, owner.tokenFile, job.id, "run", 1))
+      );
+      expect(both[0]).toEqual(both[1]);
+      const final = onlineJobStatus(workspace, owner.tokenFile, job.id);
+      expect(final).toMatchObject({
+        state: "complete",
+        eligible: 2,
+        sampled: 2,
+        processed: 2,
+        scored: 2,
+        passed: 1,
+        failed: 1,
+        coverage: 1,
+        providerCostUsd: 0,
+      });
+      expect(new Set(final.outcomes.map((o) => o.key)).size).toBe(2);
+      expect(final.outcomes[0]).toEqual(first.outcomes[0]);
+      expect(JSON.stringify(final)).not.toContain("PRIVATE_SENTINEL");
+      const evaluator = join(workspace, "evaluator.json"),
+        obs = join(workspace, "observation.json");
+      writeFileSync(evaluator, JSON.stringify(spec.evaluator));
+      writeFileSync(obs, JSON.stringify(fixture));
+      const offline = await cli(["grade", "--evaluator", evaluator, "--observation", obs]);
+      expect(offline).toMatchObject({ evaluatorDigest: final.evaluatorDigest, measured: 0, score: 1 });
+      const backfill = await prepareOnlineJob(workspace, owner.tokenFile, { ...spec, mode: "backfill", cap: 3 });
+      expect(backfill).toMatchObject({ eligible: 3, sampled: 3 });
+      expect(await advanceOnlineJob(workspace, owner.tokenFile, backfill.id, "cancel")).toMatchObject({
+        state: "cancelled",
+      });
+      expect(await advanceOnlineJob(workspace, owner.tokenFile, backfill.id, "run")).toMatchObject({
+        state: "cancelled",
+        processed: 0,
+      });
+      const path = join(workspace, ".amc", "eval", "online", job.id + ".json");
+      writeFileSync(path, readFileSync(path, "utf8").replace('"within maximum"', '"forged"'));
+      expect(() => onlineJobStatus(workspace, owner.tokenFile, job.id)).toThrow(/verification/);
+    });
+  }, 60000);
+});

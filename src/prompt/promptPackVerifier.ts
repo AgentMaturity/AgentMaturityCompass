@@ -44,9 +44,9 @@ export function verifyPromptPackFile(params: {
   }
   try {
     const inspected = inspectPromptPackArtifact(params.file);
-    if (inspected.pack.checkpoints.lessonTransfer
+    if ((inspected.pack.checkpoints.lessonTransfer || inspected.pack.bindings.providerFilesSha256 !== undefined)
       && inspected.pack.bindings.providerFilesSha256 !== sha256Hex(canonicalize(inspected.providerFiles))) {
-      errors.push("lesson prompt provider files do not match the signed binding");
+      errors.push("prompt provider files do not match the signed binding");
     }
     const candidates = [params.publicKeyPath ? readUtf8(params.publicKeyPath) : null, inspected.signerPub, envelopePublicKey(inspected.signature.envelope)];
     const digest = digestPromptPack(inspected.pack);

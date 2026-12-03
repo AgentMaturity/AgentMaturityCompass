@@ -1250,8 +1250,12 @@ export function registerLateStageCliCommands({
         console.log(`Total Cost:       $${report.totalCostUsd.toFixed(4)}`);
         console.log(`Total Tokens:     ${report.totalTokens.toLocaleString()}`);
         console.log(`Total Calls:      ${report.totalCalls}`);
-        console.log(`Avg Cost/Call:    $${report.avgCostPerCall.toFixed(6)}`);
-        console.log(`Projected/Month:  $${report.projectedMonthlyCostUsd.toFixed(2)}`);
+        if (report.avgCostPerCall === null || report.projectedMonthlyCostUsd === null) {
+          console.log(`Unpriced calls:   ${report.unpricedCalls} (dollar amounts shown are known subtotals)`);
+        } else {
+          console.log(`Avg Cost/Call:    $${report.avgCostPerCall.toFixed(6)}`);
+          console.log(`Projected/Month:  $${report.projectedMonthlyCostUsd.toFixed(2)}`);
+        }
         console.log(`Error Rate:       ${report.errorRate === null ? "not measured" : `${(report.errorRate * 100).toFixed(1)}%`}`);
         if (Object.keys(report.costByModel).length > 0) {
           console.log(chalk.cyan("\nBy Model:"));

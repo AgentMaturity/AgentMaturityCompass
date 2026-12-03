@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { claudeSessionSha256 } from "../src/adapters/hookProviders/claudeCode.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -64,7 +64,7 @@ function claudeLogs(records = 1, extraAttrs: unknown[] = []) {
 
 async function post(path: string, body: string | Buffer, headers: Record<string, string>) {
   const response = await fetch(`${base}${path}`, { method: "POST", headers, body: typeof body === "string" ? body : new Uint8Array(body) });
-  return { status: response.status, text: await response.text() };
+  return { status: response.status, headers: response.headers, text: await response.text() };
 }
 
 describe("OTLP receiver", () => {
@@ -158,4 +158,143 @@ describe("amc connect --print-env --runtime", () => {
     expect(otlpRuntimeRefusal("codex")).toMatch(/does not edit/);
     expect(otlpRuntimeRefusal("nope")).toMatch(/Unknown --runtime/);
   });
+});
+
+describe("strict, opt-in project trace projections", () => {
+  const agentId = "agent-otlp";
+  const traceId = "11111111111111111111111111111111";
+  const parent = "0000000000000001";
+  const child = "0000000000000002";
+  const late = "0000000000000003";
+  const sentinel = "secretTokenInASafeLookingIdentifier";
+  const span = (spanId: string, parentSpanId?: string, code = 2) => ({
+    traceId, spanId, parentSpanId, name: sentinel, kind: 3, startTimeUnixNano: "123000000", endTimeUnixNano: "125000000",
+    attributes: [attr("openinference.span.kind", {stringValue: "TOOL"}), attr("model", {stringValue: sentinel}),
+      attr(sentinel, {stringValue: sentinel}), attr("gen_ai.usage.input_tokens", {intValue: "0"})],
+    events: [{name: sentinel}], links: [{attributes: [attr("password", {stringValue: sentinel})]}],
+    status: {code, message: sentinel}
+  });
+  const send = (token: string, spans: ReturnType<typeof span>[]) => post("/v1/traces", JSON.stringify({
+    resourceSpans: [{resource: {attributes: [attr("service.name", {stringValue: sentinel})]}, scopeSpans: [{spans}]}]
+  }), {"x-amc-lease": token, "content-type": "application/json"});
+
+  test("isolates equal IDs across projects and leases, freezes cursors and preserves source parentage and privacy", async () => {
+    const { listProjectedSpans, resolveProjectedSpan, projectionLeaseRoute, TRACE_PROJECTION_POLICY_SHA256 } = await import("../src/watch/traceProjection.js");
+    const enroll = (project: string) => lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(project));
+    const a = enroll("alpha");
+    const anotherA = enroll("alpha");
+    const b = enroll("bravo");
+    const scope = {agentId, projectId: "alpha"};
+    const batch = [span(child, parent), span(late, parent, 1)];
+    const replies = await Promise.all([send(a, batch), send(a, batch), send(anotherA, [batch[0]!]), send(b, [batch[0]!])]);
+    expect(replies.map(reply => reply.status)).toEqual([200, 200, 200, 200]);
+    expect(replies.reduce((sum, r) => sum + Number(r.headers.get("x-amc-otlp-recorded")), 0)).toBe(4);
+    expect(replies.reduce((sum, r) => sum + Number(r.headers.get("x-amc-otlp-duplicates")), 0)).toBe(2);
+    const all = listProjectedSpans(workspace, scope).spans;
+    expect(all).toHaveLength(3);
+    const owner = all.find(item => item.spanId === late)!;
+    const bound = {...scope, leaseId: owner.leaseId};
+    const page = listProjectedSpans(workspace, {...bound, limit: 1});
+    expect(page.spans[0]).toMatchObject({spanId: child, kind: "TOOL", status: "error", observedMs: 123, endMs: 125,
+      parentState: "unavailable", parentSpanId: parent, displayParentSpanId: null, transportKind: "client", inputTokens: 0, outputTokens: null, policySha256: TRACE_PROJECTION_POLICY_SHA256});
+    expect(page.nextCursor).toBeTruthy();
+    const edited = JSON.parse(Buffer.from(page.nextCursor!, "base64url").toString("utf8"));
+    edited.value.expires += 100;
+    expect(() => listProjectedSpans(workspace, {...bound, limit: 1, cursor: Buffer.from(JSON.stringify(edited)).toString("base64url")})).toThrow(/cursor/);
+    expect((await send(a, [span(parent, undefined, 1)])).status).toBe(200);
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    try { expect(listProjectedSpans(workspace, {...bound, limit: 1}).nextCursor).toBeTruthy(); }
+    finally { vi.unstubAllEnvs(); }
+    const second = listProjectedSpans(workspace, {...bound, limit: 1, cursor: page.nextCursor!});
+    expect(second.spans.map(item => [item.spanId, item.parentState])).toEqual([[late, "unavailable"]]);
+    expect(second.nextCursor).toBeNull();
+    expect(second.previousCursor).toBeTruthy();
+    expect(listProjectedSpans(workspace, {...bound, limit: 1, cursor: second.previousCursor!}).spans).toEqual(page.spans);
+    expect(listProjectedSpans(workspace, {...bound, status: "error", kind: "TOOL", fromMs: 123, untilMs: 124}).spans[0])
+      .toMatchObject({parentState: "present", displayParentSpanId: parent});
+    expect(listProjectedSpans(workspace, {...bound, fromMs: 0, untilMs: 123}).spans).toEqual([]);
+    expect(() => listProjectedSpans(workspace, {...bound, limit: 1, projectId: "bravo", cursor: page.nextCursor!})).toThrow(/cursor/);
+    const selected = resolveProjectedSpan(workspace, {...bound, eventId: owner.eventId})!;
+    expect(selected.eventHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(selected.payloadSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(resolveProjectedSpan(workspace, {...bound, projectId: "bravo", eventId: owner.eventId})).toBeNull();
+    expect(resolveProjectedSpan(workspace, {...bound, leaseId: "different", eventId: owner.eventId})).toBeNull();
+    const ledger = openLedger(workspace, {readonly: true});
+    try {
+      const strictRows = ledger.db.prepare("SELECT * FROM evidence_events WHERE id GLOB 'otlp_proj_*'").all();
+      expect(strictRows).toHaveLength(5);
+      expect(JSON.stringify(strictRows)).not.toContain(sentinel);
+      expect(JSON.stringify(listProjectedSpans(workspace, scope))).not.toContain(sentinel);
+    } finally { ledger.close(); }
+  });
+
+  test("preserves scope on saved views, reopens from current receipts and renders content-free offline details", async () => {
+    const { listTraceInvestigations, saveTraceInvestigation, openTraceInvestigation, investigationHtml } = await import("../src/watch/traceInvestigation.js");
+    const { projectionLeaseRoute } = await import("../src/watch/traceProjection.js");
+    const scope = {agentId, projectId: "view-test"};
+    const query = {...scope, kind: "TOOL" as const, limit: 10};
+    const id = saveTraceInvestigation(workspace, "Failed tool lookups", query);
+    expect(saveTraceInvestigation(workspace, "Failed tool lookups", query)).toBe(id);
+    expect(listTraceInvestigations(workspace, scope)).toEqual([{id, name: "Failed tool lookups"}]);
+    expect(listTraceInvestigations(workspace, {...scope, projectId: "no-such-view"})).toEqual([]);
+    expect(() => openTraceInvestigation(workspace, {...scope, agentId: "other"}, id)).toThrow();
+    const first = openTraceInvestigation(workspace, scope, id);
+    expect(investigationHtml(first.view, first.page)).toContain("No matching spans");
+    const token = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId));
+    expect((await send(token, [span(parent), span(child, parent)])).status).toBe(200);
+    const live = openTraceInvestigation(workspace, scope, id);
+    const html = investigationHtml(live.view, live.page);
+    expect(html).toContain("Spans in arrival order");
+    expect(html).toContain('<a href="#span-' + live.page.spans[0]!.eventId + '">');
+    expect(html).toContain(live.page.spans[1]!.eventHash);
+    expect(html).not.toContain(sentinel);
+    expect(html).not.toContain("<script");
+  });
+
+  test("keeps original IDs for cycles and conflicting parent revisions", async () => {
+    const { projectionLeaseRoute, listProjectedSpans } = await import("../src/watch/traceProjection.js");
+    const scope = {agentId, projectId: "cycle-test"};
+    const token = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId));
+    expect((await send(token, [span(parent, child), span(child, parent)])).status).toBe(200);
+    expect(listProjectedSpans(workspace, scope).spans.map(s => s.parentState)).toEqual(["cycle", "cycle"]);
+    expect((await send(token, [span(parent, undefined, 1)])).status).toBe(200);
+    expect(listProjectedSpans(workspace, scope).spans.find(s => s.spanId === child)).toMatchObject({
+      parentState: "ambiguous", parentSpanId: parent, displayParentSpanId: null
+    });
+  });
+
+  test("rejects invalid project markers, malformed IDs and unqualified signals before storing", async () => {
+    const { projectionLeaseRoute, listProjectedSpans } = await import("../src/watch/traceProjection.js");
+    expect(() => projectionLeaseRoute("bad/id")).toThrow();
+    const routes = "/hooks/otlp," + projectionLeaseRoute("strict-check");
+    const ambiguous = lease("hook:observe", routes + "," + projectionLeaseRoute("other"));
+    const token = lease("hook:observe", routes);
+    expect((await send(ambiguous, [span(parent)])).status).toBe(403);
+    expect((await send(token, [span(child), span("bad")])).status).toBe(400);
+    expect((await post("/v1/logs", JSON.stringify(claudeLogs(1)), {"x-amc-lease": token, "content-type": "application/json"})).status).toBe(403);
+    expect(listProjectedSpans(workspace, {agentId, projectId: "strict-check"}).spans).toEqual([]);
+  });
+  test("withdraws retained trace content from projection and saved view after the workspace retention workflow", async () => {
+    const {projectionLeaseRoute,listProjectedSpans,resolveProjectedSpan} = await import("../src/watch/traceProjection.js");
+    const {runRetention} = await import("../src/ops/retention/retentionEngine.js");
+    const {loadOpsPolicy} = await import("../src/ops/policy.js");
+    const {saveTraceInvestigation,openTraceInvestigation} = await import("../src/watch/traceInvestigation.js");
+    const scope = {agentId,projectId:"retention-check"};
+    const policy = loadOpsPolicy(workspace).opsPolicy.retention;
+    const old = Date.now() - (policy.prunePayloadsAfterDays + 2) * 86_400_000;
+    const clock = vi.spyOn(Date,"now").mockReturnValue(old);
+    try {
+      const token = lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId));
+      expect((await send(token, [span(parent)])).status).toBe(200);
+    } finally { clock.mockRestore(); }
+    const source = listProjectedSpans(workspace,scope).spans[0]!;
+    const viewId = saveTraceInvestigation(workspace,"Retention readback",scope);
+    expect(runRetention({workspace,dryRun:true}).archivedEventCount).toBeGreaterThan(0);
+    expect(resolveProjectedSpan(workspace,{...scope,leaseId:source.leaseId,eventId:source.eventId})).toBeTruthy();
+    const applied = runRetention({workspace,dryRun:false});
+    expect(applied.prunedEventCount).toBeGreaterThan(0);
+    expect(resolveProjectedSpan(workspace,{...scope,leaseId:source.leaseId,eventId:source.eventId})).toBeNull();
+    expect(openTraceInvestigation(workspace,scope,viewId).page.spans).toEqual([]);
+  });
+
 });

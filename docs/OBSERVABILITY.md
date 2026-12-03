@@ -61,6 +61,8 @@ Short commands (`amc agent-loop run`, `amc chat`, `amc eval suite run`) flush bu
 
 ## Receiving OpenTelemetry from agent runtimes (OTLP/HTTP JSON)
 
+To inspect an application stack, connect a local collector and verify a retained project-scoped trace, follow the [first-trace onboarding guide](OBSERVABILITY_ONBOARDING.md).
+
 Studio also receives telemetry that an agent runtime sends: `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio's
 own address (loopback only), in the OTLP/HTTP JSON form (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
 2026-11-16). `amc connect --print-env --runtime claude-code` (or `gemini-cli`, `otel`) prints the variables to set, with a

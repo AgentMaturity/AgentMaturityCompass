@@ -1,0 +1,37 @@
+# Review and pin a prompt pack stage
+
+Build a signed prompt pack with the normal AMC pack command. Newly compiled packs bind the provider-specific system messages to their signed manifest. A stage accepts managed snapshots for the selected agent and workspace, checks artifact and lint signatures, requires passing lint and verifies the provider-file digest. Build a new snapshot for legacy packs without this binding.
+
+```sh
+amc prompt pack build --agent default
+amc prompt pack stage prepare --agent default --stage canary --expect empty \
+  --snapshot <managed-snapshot.amcprompt> --session <operator-session>
+```
+
+The preview includes the exact initial or prior stage event, workspace, agent, requester, pack digest, and changed fields across the provider variants. Submit the returned `compiled-plan` subject (kind, ID and SHA-256) through the existing signed human review process. A reviewer can request the bound review from the same managed snapshot and expected event.
+
+```sh
+amc prompt pack stage request-review --agent default --stage canary --expect empty \
+  --snapshot <managed-snapshot.amcprompt> --session <reviewer-session> \
+  --requester <requesting-operator-id> --decision approved --reason "Reviewed this candidate" > stage-review.json
+```
+
+The eligible quorum members use the ordinary AMC approvals workflow with the returned approval reference. Once quorum is met, the reviewer files the record with `amc prompt pack stage file-review --session <reviewer-session> --record stage-review.json`. The review must identify the actual requesting operator. Its reviewer must be independent and the approval current. Rejection, another pack, another stage, a stale head or a review for a different requester cannot authorize the move.
+
+```sh
+amc prompt pack stage apply --agent default --stage canary --expect empty \
+  --snapshot <managed-snapshot.amcprompt> --session <operator-session>
+amc prompt pack stage pin --agent default --stage canary --session <operator-session>
+amc prompt pack stage history --agent default --stage canary --session <operator-session>
+```
+
+A pin contains the stage event digest, pack ID, exact archive digest and verified generic system message. Each promotion or rollback records an append-only signed event. For a rollback, prepare and approve the transition naming the current event and a prior event from that same stage. The new event points to the original archived pack and retains both earlier moves.
+
+```sh
+amc prompt pack stage prepare --agent default --stage canary --expect <current-event> \
+  --rollback-to <prior-event> --session <operator-session>
+amc prompt pack stage apply --agent default --stage canary --expect <current-event> \
+  --rollback-to <prior-event> --session <operator-session>
+```
+
+Applications using AMC's playground can register a staged variant with `Playground.addStagedPrompt`. At comparison start the playground resolves every staged variant before invoking the first executor. It attaches the selected event and pack digest to the result and retains the selected text even if another operator moves the stage while a request is running. A missing template variable or unsupported setting fails before dispatch. Existing model executors retain responsibility for credentials, streaming and billing. Stage operations do not train a model or change its provider configuration.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { verifyRawConfigSignature } from "../config/configSignaturePair.js";
@@ -10,6 +10,7 @@ import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import type { ActionClass } from "../types.js";
 import { casebookCaseSchema, casebookSchema, type CasebookCase, type CasebookFile } from "./casebookSchema.js";
 import { measurementLanguageWarnings } from "../experiments/measurementLanguage.js";
@@ -29,6 +30,14 @@ function casebooksRoot(workspace: string, agentId?: string): string {
 
 function casebookFolder(workspace: string, casebookId: string, agentId?: string): string {
   return join(casebooksRoot(workspace, agentId), casebookId);
+}
+
+function assertMutableCasebook(workspace: string, casebookId: string, agentId: string): void {
+  const root = physicalPathWithMissingSuffix(casebooksRoot(workspace, agentId));
+  const folder = physicalPathWithMissingSuffix(casebookFolder(workspace, casebookId, agentId));
+  if (relative(root, folder).split(sep).some(segment => /^reviewed-[a-f0-9]{64}$/.test(segment))) {
+    throw new Error("A frozen reviewed casebook is immutable. Freeze the next dataset revision to create a new casebook.");
+  }
 }
 
 function casebookYamlPath(workspace: string, casebookId: string, agentId?: string): string {
@@ -123,6 +132,7 @@ export function initCasebook(workspace: string, agentId?: string, casebookId = "
 } {
   const resolvedAgentId = resolveAgentId(workspace, agentId);
   const root = casebookFolder(workspace, casebookId, resolvedAgentId);
+  assertMutableCasebook(workspace, casebookId, resolvedAgentId);
   const casesDir = casebookCasesDir(workspace, casebookId, resolvedAgentId);
   ensureDir(root);
   ensureDir(casesDir);
@@ -256,6 +266,7 @@ export function addCaseToCasebook(params: {
 }): { caseId: string; casePath: string; caseSigPath: string; casebookSigPath: string } {
   const resolvedAgentId = resolveAgentId(params.workspace, params.agentId);
   const base = loadCasebook(params.workspace, params.casebookId, resolvedAgentId);
+  assertMutableCasebook(params.workspace, params.casebookId, resolvedAgentId);
   const { caseId, created } = prepareCasebookCase(params);
   const casePath = caseFilePath(params.workspace, params.casebookId, caseId, resolvedAgentId);
   ensureDir(casebookCasesDir(params.workspace, params.casebookId, resolvedAgentId));
@@ -280,6 +291,7 @@ function casebookSelection(workspace: string, agentId: string | undefined, caseb
   const selected = resolveAgentId(workspace, agentId), folder = casebookFolder(workspace, casebookId, selected);
   const assertCurrent = () => {
     caller?.();
+    assertMutableCasebook(workspace, casebookId, selected);
     if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize casebook signing");
     if (resolveAgentId(workspace, agentId) !== selected || casebookFolder(workspace, casebookId, selected) !== folder)
       throw new Error("casebook agent or folder selection changed while signing");

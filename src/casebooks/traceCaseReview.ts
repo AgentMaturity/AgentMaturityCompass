@@ -1,0 +1,463 @@
+import { z } from "zod";
+import { activeUserRecord } from "../auth/authApi.js";
+import { sessionPrincipal } from "../governor/boundRecords.js";
+import {
+  signArtifactBytesAsync,
+  verifyArtifactBytesSignature,
+  type ArtifactSignature,
+} from "../lifecycle/artifactSignature.js";
+import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
+import { ensureContainedDir, listContainedDir, readContained, writeContained } from "../utils/containedFs.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize, parseCanonicalJson } from "../utils/json.js";
+import { appendReviewedDatasetCase, readDatasetRevision, type DatasetCase } from "../eval/datasetRevisions.js";
+import { resolveProjectedSpan } from "../watch/traceProjection.js";
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const text = z
+  .string()
+  .min(1)
+  .max(8192)
+  .refine((value) => value.trim().length > 0, "text is blank");
+const key = z.string().min(1).max(256);
+const sourceKey = z.strictObject({ agentId: key, projectId: key, leaseId: key, eventId: key });
+const sourceRecord = sourceKey.extend({
+  workspaceId: key,
+  traceId: key,
+  spanId: key,
+  eventHash: digest,
+  payloadSha256: digest,
+  policySha256: digest,
+  parentSpanId: key.nullable(),
+  kind: key,
+  status: key,
+  trafficClass: key,
+  sessionId: key,
+});
+const label = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("reference"), value: text }),
+  z.strictObject({ kind: z.literal("reject") }),
+  z.strictObject({ kind: z.literal("abstain") }),
+]);
+export type TraceCaseLabel = z.infer<typeof label>;
+const rubric = {
+  version: 1,
+  subject: "span",
+  type: "independent-exact-text-reference",
+  instruction:
+    "Write the expected answer from an independent reference, reject an unsuitable case, or abstain when evidence is insufficient.",
+} as const;
+export const traceCaseRubricSha256 = sha256Hex(canonicalize(rubric));
+const day = 86_400_000;
+const queue = ".amc/reviews/trace-cases";
+const assignments = (reviewer: string) => ".amc/reviews/trace-assignments/" + sha256Hex(reviewer);
+const slot = z.strictObject({
+  reviewer: key,
+  expiresAt: z.number().int(),
+  recused: z.boolean(),
+  label: label.nullable(),
+});
+const recordSchema = z.strictObject({
+  schema: z.literal("amc.trace-case/v1"),
+  id: digest,
+  sequence: z.number().int().nonnegative(),
+  previous: digest.nullable(),
+  actor: key,
+  action: z.enum(["draft", "label", "recuse", "reassign", "adjudicate"]),
+  at: z.number().int(),
+  reason: z.string().max(8192),
+  requester: key,
+  source: sourceRecord,
+  dataset: key,
+  head: digest,
+  prompt: text,
+  rubric: digest,
+  slots: z.tuple([slot, slot]),
+  resolution: label.nullable(),
+});
+type RecordState = z.infer<typeof recordSchema>;
+type SourceKey = z.infer<typeof sourceKey>;
+type Actor = ReturnType<typeof sessionPrincipal>;
+const idHash = (value: unknown) => sha256Hex(canonicalize(value));
+const recordId = (source: RecordState["source"], dataset: string, head: string) =>
+  idHash({ source, dataset, head, rubric: traceCaseRubricSha256 });
+const folder = (id: string) => queue + "/" + digest.parse(id);
+const versionFile = (version: number) => String(version).padStart(5, "0") + ".json";
+
+function operator(actor: Actor): boolean {
+  return actor.roles.includes("OWNER") || actor.roles.includes("OPERATOR");
+}
+function human(workspace: string, token: string): Actor {
+  const actor = sessionPrincipal(workspace, token);
+  if (actor.roles.includes("AGENT")) throw new Error("A human tracked session is required.");
+  return actor;
+}
+function eligible(workspace: string, assignee: string, excluded: string[]) {
+  const member = activeUserRecord(workspace, assignee);
+  if (!member || member.roles.includes("AGENT") || excluded.includes(assignee))
+    throw new Error("Select a distinct active human reviewer.");
+}
+function sourceFor(workspace: string, keyFields: SourceKey): RecordState["source"] {
+  const args = sourceKey.parse(keyFields);
+  const span = resolveProjectedSpan(workspace, args);
+  if (!span) throw new Error("Verified trace projection unavailable in the selected scope.");
+  return sourceRecord.parse({
+    ...args,
+    workspaceId: span.workspaceId,
+    traceId: span.traceId,
+    spanId: span.spanId,
+    eventHash: span.eventHash,
+    payloadSha256: span.payloadSha256,
+    policySha256: span.policySha256,
+    parentSpanId: span.parentSpanId,
+    kind: span.kind,
+    status: span.status,
+    trafficClass: span.trafficClass,
+    sessionId: span.sessionId,
+  });
+}
+function checkSource(workspace: string, source: RecordState["source"]) {
+  const { agentId, projectId, leaseId, eventId } = source;
+  if (idHash(sourceFor(workspace, { agentId, projectId, leaseId, eventId })) !== idHash(source))
+    throw new Error("Trace evidence or field policy changed. A fresh review is required.");
+}
+function history(workspace: string, id: string): RecordState[] {
+  const dir = folder(id);
+  const names = listContainedDir(workspace, dir)
+    .filter((name) => !name.startsWith("."))
+    .sort();
+  if (names.length > 512) throw new Error("Review history exceeds its bound.");
+  const records: RecordState[] = [];
+  let previous: string | null = null;
+  for (const [i, name] of names.entries()) {
+    if (name !== versionFile(i)) throw new Error("Review history is incomplete.");
+    const envelope = parseCanonicalJson(readContained(workspace, dir + "/" + name, 160 * 1024)) as {
+      record: unknown;
+      signature: ArtifactSignature;
+    };
+    const record = recordSchema.parse(envelope.record);
+    const bytes = Buffer.from(canonicalize(record));
+    if (
+      record.id !== id ||
+      recordId(record.source, record.dataset, record.head) !== id ||
+      record.rubric !== traceCaseRubricSha256 ||
+      record.sequence !== i ||
+      record.previous !== previous ||
+      !verifyArtifactBytesSignature({
+        workspace,
+        bytes,
+        signature: envelope.signature,
+        artifactKind: "lifecycle-artifact",
+      })
+    ) {
+      throw new Error("Review history failed verification.");
+    }
+    previous = sha256Hex(bytes);
+    records.push(record);
+  }
+  return records;
+}
+async function save(workspace: string, raw: RecordState, checkCurrent: () => void) {
+  const record = recordSchema.parse(raw);
+  if (record.sequence >= 512) throw new Error("Review history limit reached.");
+  const bytes = Buffer.from(canonicalize(record));
+  const spec = { workspace, bytes, artifactKind: "lifecycle-artifact" as const };
+  const signature = await signArtifactBytesAsync(spec);
+  if (!verifyArtifactBytesSignature({ ...spec, signature })) throw new Error("Review signature failed verification.");
+  checkCurrent();
+  // Prepopulate discovery before committing the signed revision. A crash can only leave a hint that fails its read check.
+  if (record.action === "draft" || record.action === "reassign") {
+    for (const assigned of record.slots)
+      writeContained(workspace, assignments(assigned.reviewer) + "/" + record.id, "", 0o600);
+  }
+  writeContained(
+    workspace,
+    folder(record.id) + "/" + versionFile(record.sequence),
+    canonicalize({ record, signature }),
+    0o600
+  );
+}
+function locked<T>(workspace: string, id: string, operation: () => Promise<T>) {
+  return withControlFileLockAsync({ root: ensureContainedDir(workspace, queue), name: digest.parse(id), operation });
+}
+
+export async function createTraceCase(
+  workspace: string,
+  token: string,
+  input: {
+    source: SourceKey;
+    dataset: string;
+    expectedHead: string;
+    prompt: string;
+    reviewers: [string, string];
+  }
+) {
+  const actor = human(workspace, token);
+  if (!operator(actor)) throw new Error("An operator session is required.");
+  const source = sourceFor(workspace, input.source),
+    head = digest.parse(input.expectedHead);
+  const dataset = key.parse(input.dataset),
+    prompt = text.parse(input.prompt);
+  const id = recordId(source, dataset, head);
+  const check = () => {
+    const currentActor = human(workspace, token);
+    if (currentActor.userId !== actor.userId || !operator(currentActor)) throw new Error("Operator authority changed.");
+    checkSource(workspace, source);
+    if (readDatasetRevision(workspace, dataset).revision !== head) throw new Error("Dataset revision changed.");
+    eligible(workspace, input.reviewers[0], [actor.userId, input.reviewers[1]]);
+    eligible(workspace, input.reviewers[1], [actor.userId]);
+  };
+  return locked(workspace, id, async () => {
+    check();
+    const first = history(workspace, id)[0];
+    if (first) {
+      if (prompt !== first.prompt || idHash(input.reviewers) !== idHash(first.slots.map((s) => s.reviewer)))
+        throw new Error("A draft for this span and target already exists with different inputs.");
+      return { id, created: false, rubricSha256: first.rubric };
+    }
+    const now = Date.now();
+    const assigned = (reviewer: string) => ({ reviewer, expiresAt: now + 7 * day, recused: false, label: null });
+    await save(
+      workspace,
+      {
+        schema: "amc.trace-case/v1",
+        id,
+        sequence: 0,
+        previous: null,
+        actor: actor.userId,
+        action: "draft",
+        at: now,
+        requester: actor.userId,
+        reason: "",
+        source,
+        dataset,
+        head,
+        prompt,
+        rubric: traceCaseRubricSha256,
+        slots: [assigned(input.reviewers[0]), assigned(input.reviewers[1])],
+        resolution: null,
+      },
+      check
+    );
+    return { id, created: true, rubricSha256: traceCaseRubricSha256 };
+  });
+}
+
+function decision(record: RecordState): {
+  status: "pending" | "disputed" | "accepted" | "rejected";
+  reference?: string;
+} {
+  const [a, b] = record.slots.map((s) => s.label);
+  const resolved = record.resolution ?? (a && b && idHash(a) === idHash(b) ? a : null);
+  if (resolved?.kind === "reference") return { status: "accepted", reference: resolved.value };
+  if (resolved?.kind === "reject") return { status: "rejected" };
+  return { status: a && b ? "disputed" : "pending" };
+}
+function latest(workspace: string, id: string) {
+  const rows = history(workspace, id),
+    record = rows.at(-1);
+  if (!record) throw new Error("Review unavailable.");
+  return { rows, record };
+}
+
+export function showTraceCase(workspace: string, token: string, id: string) {
+  const actor = human(workspace, token);
+  const { record, rows } = latest(workspace, id);
+  const assigned = record.slots.find((s) => s.reviewer === actor.userId);
+  if (assigned && (assigned.recused || (!assigned.label && assigned.expiresAt <= Date.now())))
+    throw new Error("Review assignment inactive.");
+  if (!assigned && !operator(actor) && !actor.roles.includes("AUDITOR")) throw new Error("Review unavailable.");
+  checkSource(workspace, record.source);
+  const view = {
+    id,
+    sequence: record.sequence,
+    rubric,
+    rubricSha256: record.rubric,
+    prompt: record.prompt,
+    source: record.source,
+    sourceTrust: "self-reported" as const,
+  };
+  if (assigned) return { ...view, assignment: assigned, status: assigned.label ? "submitted" : "awaiting your review" };
+  const opened = record.slots.every((s) => s.label !== null);
+  return {
+    ...view,
+    dataset: record.dataset,
+    head: record.head,
+    slots: record.slots.map((s) =>
+      opened ? s : { reviewer: s.reviewer, expiresAt: s.expiresAt, recused: s.recused, submitted: s.label !== null }
+    ),
+    ...decision(record),
+    history: rows.map((r) => ({
+      sequence: r.sequence,
+      actor: r.actor,
+      at: r.at,
+      action: r.action,
+      ...(opened ? { reason: r.reason, digest: idHash(r) } : {}),
+    })),
+  };
+}
+
+export type ReviewAction =
+  | { action: "label"; label: TraceCaseLabel }
+  | { action: "recuse"; reason: string }
+  | { action: "reassign"; from: string; to: string; reason: string }
+  | { action: "adjudicate"; label: TraceCaseLabel; reason: string };
+
+export async function changeTraceCase(
+  workspace: string,
+  token: string,
+  id: string,
+  expectedSequence: number,
+  rubricSha256: string,
+  action: ReviewAction
+) {
+  const principal = human(workspace, token);
+  return locked(workspace, id, async () => {
+    const { rows, record } = latest(workspace, id);
+    const updated = structuredClone(record),
+      slot = updated.slots.find((s) => s.reviewer === principal.userId);
+    const now = Date.now();
+    if (record.rubric !== rubricSha256 || record.sequence !== expectedSequence)
+      throw new Error("Review revision or rubric changed.");
+    if (record.resolution) throw new Error("The case is already adjudicated.");
+    const assertActor = () => {
+      const actor = human(workspace, token);
+      if (actor.userId !== principal.userId) throw new Error("Review principal changed.");
+      if (action.action === "reassign" && !operator(actor)) throw new Error("Reassignment requires an operator.");
+      if (action.action === "adjudicate" && !actor.roles.some((r) => r === "OWNER" || r === "AUDITOR"))
+        throw new Error("An independent adjudicator is required.");
+      if (action.action === "label" || action.action === "recuse") {
+        const own = record.slots.find((s) => s.reviewer === actor.userId);
+        if (!own || own.label || own.recused || own.expiresAt <= Date.now())
+          throw new Error("Review assignment inactive.");
+      }
+      if (action.action === "reassign")
+        eligible(workspace, action.to, [
+          actor.userId,
+          record.requester,
+          ...rows.flatMap((r) => r.slots.map((s) => s.reviewer)),
+        ]);
+      checkSource(workspace, record.source);
+    };
+    assertActor();
+    if (action.action === "label") slot!.label = label.parse(action.label);
+    else if (action.action === "recuse") slot!.recused = true;
+    else if (action.action === "reassign") {
+      const replaced = updated.slots.find((s) => s.reviewer === action.from);
+      if (!replaced || replaced.label) throw new Error("Only an outstanding assignment can be transferred.");
+      Object.assign(replaced, { reviewer: action.to, recused: false, expiresAt: now + 7 * day });
+    } else {
+      if (
+        principal.userId === record.requester ||
+        rows.some((r) => r.slots.some((s) => s.reviewer === principal.userId)) ||
+        decision(record).status !== "disputed"
+      )
+        throw new Error("Only an independent person may adjudicate a completed disagreement.");
+      updated.resolution = label.parse(action.label);
+      if (updated.resolution.kind === "abstain") throw new Error("Resolve with a reference or rejection.");
+    }
+    Object.assign(updated, {
+      sequence: record.sequence + 1,
+      previous: idHash(record),
+      actor: principal.userId,
+      at: now,
+      action: action.action,
+      reason: action.action === "label" ? "" : text.parse(action.reason),
+    });
+    await save(workspace, updated, assertActor);
+    return { id, sequence: updated.sequence };
+  });
+}
+
+function reviewedExample(record: RecordState, reference: string): DatasetCase {
+  return {
+    id: "trace-" + record.id,
+    prompt: record.prompt,
+    expected: reference,
+    assertion: "exact",
+    source: { id: record.source.eventId, format: "amc.reviewed-trace/v1" },
+    evidence: {
+      source: record.source,
+      sourceTrust: "self-reported",
+      rubric: record.rubric,
+      reviewDigest: idHash(record),
+      reviewId: record.id,
+      reviewers: record.slots.map((s) => s.reviewer),
+      adjudicator: record.resolution ? record.actor : null,
+    },
+  };
+}
+
+/** A portable example or a claimed reviewer name cannot satisfy this signed local review check. */
+export function verifyPublishedTraceExample(
+  workspace: string,
+  token: string,
+  dataset: string,
+  example: DatasetCase
+): void {
+  if (!operator(human(workspace, token))) throw new Error("Casebook curation requires an operator.");
+  if (!/^trace-[a-f0-9]{64}$/.test(example.id)) throw new Error("A published trace case identity is required.");
+  const { record } = latest(workspace, example.id.slice(6)),
+    result = decision(record);
+  if (
+    record.dataset !== dataset ||
+    result.status !== "accepted" ||
+    result.reference === undefined ||
+    canonicalize(reviewedExample(record, result.reference)) !== canonicalize(example)
+  )
+    throw new Error("Example differs from its signed review.");
+  checkSource(workspace, record.source);
+}
+
+export async function publishTraceCase(workspace: string, token: string, id: string) {
+  const authorized = () => {
+    if (!operator(human(workspace, token))) throw new Error("Publishing requires an operator.");
+  };
+  authorized();
+  return locked(workspace, id, async () => {
+    const { record } = latest(workspace, id),
+      result = decision(record);
+    if (result.status !== "accepted" || result.reference === undefined)
+      throw new Error("An independently reviewed reference is required.");
+    const reviewDigest = idHash(record);
+    const check = () => {
+      authorized();
+      checkSource(workspace, record.source);
+    };
+    check();
+    const revision = appendReviewedDatasetCase(
+      workspace,
+      record.dataset,
+      record.head,
+      reviewedExample(record, result.reference),
+      check
+    );
+    return { id, exampleId: "trace-" + id, dataset: record.dataset, revision: revision.revision, reviewDigest };
+  });
+}
+
+/** Reveal only this tracked user's current assignments. A reviewer never receives another reviewer's labels. */
+export function traceCaseInbox(workspace: string, token: string, after?: string, limit = 50) {
+  const actor = human(workspace, token),
+    now = Date.now();
+  if (after !== undefined) digest.parse(after);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Choose a page size from 1 to 100.");
+  const ids = listContainedDir(workspace, assignments(actor.userId))
+    .filter((id) => digest.safeParse(id).success && (!after || id > after))
+    .sort();
+  const page = ids.slice(0, limit);
+  let unavailable = 0;
+  const items = page.flatMap((id) => {
+    try {
+      const record = history(workspace, id).at(-1);
+      const own = record?.slots.find((s) => s.reviewer === actor.userId);
+      if (!record || !own || own.recused || own.label || own.expiresAt <= now) return [];
+      checkSource(workspace, record.source);
+      return [{ id, sequence: record.sequence, expiresAt: own.expiresAt, rubricSha256: record.rubric }];
+    } catch {
+      unavailable++;
+      return [];
+    }
+  });
+  return { items, next: ids.length > limit ? page.at(-1) : null, unavailable };
+}

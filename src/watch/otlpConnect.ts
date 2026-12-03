@@ -40,7 +40,7 @@ export function printOtlpConnect(workspace: string, agentId: string, opts: { run
 }
 
 /** The Studio address an exporter should use: the running Studio's own port, else the one `amc up` would take here. */
-function studioBase(workspace: string): string {
+export function studioBase(workspace: string): string {
   const state = readStudioState(workspace);
   const fromEnv = Number(process.env.AMC_STUDIO_PORT ?? "");
   const port = state && processRunning(state.pid) ? state.apiPort : Number.isInteger(fromEnv) && fromEnv >= 1 && fromEnv <= 65535 ? fromEnv : 3212;

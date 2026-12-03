@@ -296,7 +296,7 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
     )
   };
 
-  if (facts.lessonTransfer) pack.bindings.providerFilesSha256 = sha256Hex(canonicalize(providerFiles));
+  pack.bindings.providerFilesSha256 = sha256Hex(canonicalize(providerFiles));
 
   const lint = runPromptLint({
     pack,

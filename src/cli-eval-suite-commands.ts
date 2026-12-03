@@ -1,3 +1,4 @@
+import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 /**
  * `amc eval suite run | baseline | compare` (SH-OBS-04): task suites against the governed native agent with graders,
  * pass@k, baselines and gates. Exit codes for compare: 0 pass, 1 fail, 2 inconclusive.
@@ -181,6 +182,7 @@ function registerCompare(suite: Command): void {
 export function registerEvalSuiteCommands(program: Command): void {
   // The real CLI creates `eval` first (src/cli.ts); a host that registers the late-stage commands on a bare program gets the group here.
   const evalGroup = program.commands.find((command) => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
+  registerEvalOnlineCommands(evalGroup);
   const suite = evalGroup.command("suite").description("Task suites run against the native agent: graders, pass@k, baselines and gates");
   registerRun(suite);
   registerEvalSuiteEvaluatorCommands(suite, suiteClaim);
