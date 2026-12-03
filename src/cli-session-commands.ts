@@ -281,9 +281,9 @@ export function registerSessionCommands(program: Command): void {
           const { sessionTokenCounts } = await import("./session/sessionTokenCounts.js");
           const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
           const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
-          const { describeAdvisoryRuleRows } = await import("./rules/advisoryRuleLog.js");
+          const { describeRuleTargetRows } = await import("./rules/ruleTargetLog.js");
           const json = JSON.stringify({ sessionId: id, spine, history, usage, tokenCounts: sessionTokenCounts(events), context, diagnostics, turnStops, turnChecks,
-            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id), advisoryRules: describeAdvisoryRuleRows(process.cwd(), events, id).json,
+            routeFailovers: describeRouteFailovers(events), untrustedContent: describeUntrustedContent(process.cwd(), events, id), ruleTargetMatches: describeRuleTargetRows(process.cwd(), events, id).json,
             ...(mcpEvidence.length === 0 ? {} : { mcpEvidence }), ...(liveTextMismatches.length === 0 ? {} : { liveTextMismatches }), toolCallReadings: describeToolCallReadings(events), hookRuns: projectHookRuns(events), skills: describeSkillRows(events),
             ...(updateDecisions.length === 0 ? {} : { updateDecisions: updateDecisions.map(row => ({ ...row, verification: "not-checked" })) }),
             harness: harnessRowsOf(events).map(({ eventId, harnessDigest, workspaceDigest, problem }) => ({ eventId, harnessDigest, workspaceDigest, problem })),
@@ -327,7 +327,7 @@ export function registerSessionCommands(program: Command): void {
         for (const line of liveTextMismatches) console.log(chalk.yellow(line)); // HP-27
         const { describeUntrustedContent } = await import("./prompt/context/untrustedContentEvidence.js");
         for (const line of describeUntrustedContent(process.cwd(), events, id)) console.log(chalk.yellow(escapeTerminalControls(line))); // HP-20
-        for (const line of (await import("./rules/advisoryRuleLog.js")).describeAdvisoryRuleRows(process.cwd(), events, id).lines) console.log(chalk.yellow(escapeTerminalControls(line))); // HL-04
+        for (const line of (await import("./rules/ruleTargetLog.js")).describeRuleTargetRows(process.cwd(), events, id).lines) console.log(chalk.yellow(escapeTerminalControls(line))); // HL-04
         const { describeRouteFailovers } = await import("./session/routeFailoverRule.js");
         for (const line of describeRouteFailovers(events)) console.log(escapeTerminalControls(line)); // HP-09
         for (const line of describeToolCallReadings(events)) console.log(escapeTerminalControls(line)); // HP-13, HP-14

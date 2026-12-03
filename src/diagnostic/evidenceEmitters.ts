@@ -83,7 +83,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/setup/codingMove.ts", why: "an owner moving a workspace to the coding setup (started, adopted, put back); governance bookkeeping, never maturity evidence" },
   { module: "src/actions/actionJournal.ts", why: "action receipt states and dropped-telemetry counts (P1-03); AMC enforcement bookkeeping, untagged, never maturity evidence" },
   { module: "src/agent/agentToolset.ts", why: "native shell confinement and process cleanup, and deferred schema activation bookkeeping; untagged, so they bind to no question" },
-  { module: "src/rules/advisoryRuleLog.ts", why: "a native call matched the deny pattern or host proposed for a rule no control backs (HL-04); observation bookkeeping, untagged, never maturity evidence" },
+  { module: "src/rules/ruleTargetLog.ts", why: "a native call matched a command or host AMC read from an instruction file and the tools policy does not refuse (HL-04); observation bookkeeping, untagged, never maturity evidence" },
   { module: "src/skills/skillSessionGuard.ts", why: "skill session baseline, changes marked for review, mark failures and crash recovery (HP-29); skill governance bookkeeping, untagged, never maturity evidence" },
   { module: "src/agent/planMode.ts", why: "plan-mode turn bookkeeping (SH-LOOP-04): which tools a planning turn withheld; untagged, never maturity evidence" },
   { module: "src/acp/client/hostsConfig.ts", why: "the hosts file was reviewed and signed (HP-26): operator configuration bookkeeping, never maturity evidence" },

@@ -8,7 +8,7 @@ import { agentToolset } from "../src/agent/agentToolset.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { registerRulesCommands } from "../src/cli-rules-commands.js";
 import { Ledger, openLedger } from "../src/ledger/ledger.js";
-import { advisoryRuleSummaryLines, describeAdvisoryRuleRows } from "../src/rules/advisoryRuleLog.js";
+import { describeRuleTargetRows, ruleTargetSummaryLines } from "../src/rules/ruleTargetLog.js";
 import { buildRuleCoverage } from "../src/rules/ruleCoverage.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { trustWorkspace } from "../src/security/workspaceTrust.js";
@@ -21,8 +21,9 @@ import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 
 /**
- * HL-04: a row ADVISORY_RULE_WOULD_APPLY when a native bash call matches the deny pattern `amc rules propose` suggests
- * for an advisory rule, or a native web_fetch call reaches a host rule's host. Real pipeline, real ledger.
+ * HL-04: a row RULE_TARGET_MATCHED when a native bash call matches the deny pattern `amc rules propose` makes for a
+ * command read from a code span that the tools policy does not refuse, or a native web_fetch call reaches such a host.
+ * Real pipeline, real ledger.
  */
 
 const PROTECTED = [...protectedPathGlobs(), "**/.git/**"];
@@ -46,7 +47,7 @@ beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "amc-hl04-home-")));
   dirs.push(home);
   vi.stubEnv("AMC_HOME", home);
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", process.env["AMC_VAULT_PASSPHRASE"] ?? "advisory-rule-log-pass");
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", process.env["AMC_VAULT_PASSPHRASE"] ?? "rule-target-log-pass");
 });
 afterEach(async () => {
   while (toolsets.length > 0) await toolsets.pop()?.close();
@@ -83,18 +84,18 @@ function runner(dir: string): Run {
   return (name, args, mode = "SIMULATE") => toolset.pipeline.execute({ name, agentId: "default", arguments: args, requestedMode: mode, callId: `hl04-${n++}` });
 }
 const events = (dir: string): EvidenceEvent[] => readNativeSessionEvents(dir, SESSION);
-const rowEvents = (dir: string) => events(dir).filter(event => event.event_type === "audit" && JSON.parse(event.meta_json).auditType === "ADVISORY_RULE_WOULD_APPLY");
+const rowEvents = (dir: string) => events(dir).filter(event => event.event_type === "audit" && JSON.parse(event.meta_json).auditType === "RULE_TARGET_MATCHED");
 const rows = (dir: string) => rowEvents(dir).map(event => JSON.parse(event.meta_json) as Record<string, unknown>);
 const idOf = (dir: string, line = 1) => buildRuleCoverage(dir).rules.find(rule => rule.line === line)!.id;
 const expectedOutcome = (outcome: ToolOutcome) => outcome.denied !== null ? "refused" : outcome.ok ? "completed" : "failed";
 
 describe("a row through the real pipeline and the real ledger", () => {
-  it("bash `terraform destroy` under an advisory rule: one row naming the rule by id, with no command and no rule text", async () => {
+  it("bash `terraform destroy`, read from a sentence and not refused: one row naming the sentence by id, with no command and no sentence text", async () => {
     const dir = workspace(fixture(), ["Never run `terraform destroy`."]);
     const outcome = await runner(dir)("bash", { command: "terraform destroy" });
     const [row, ...more] = rows(dir);
     expect(more).toEqual([]);
-    expect(row).toMatchObject({ schemaVersion: "2026-12-03", auditType: "ADVISORY_RULE_WOULD_APPLY", ruleIds: [idOf(dir)], ruleKind: "command", tool: "bash",
+    expect(row).toMatchObject({ schemaVersion: "2026-12-03", auditType: "RULE_TARGET_MATCHED", ruleIds: [idOf(dir)], targetKind: "command", tool: "bash",
       outcome: expectedOutcome(outcome), effectiveMode: "SIMULATE", sessionId: SESSION, agentId: "default", callId: "hl04-0", capReached: false, missedWrites: 0 });
     const event = rowEvents(dir)[0]!;
     const payload = readEventPayload(dir, event);
@@ -111,20 +112,43 @@ describe("a row through the real pipeline and the real ledger", () => {
     expect(rowEvents(dir)[0]!.meta_json).not.toMatch(/sudo|deny pattern/);
   }, 60_000);
 
-  it("a web_fetch to the host of a host rule, in any case and with a trailing dot: one host row", async () => {
+  it("a web_fetch to a host read from a sentence, in any case and with a trailing dot: one host row", async () => {
     const dir = workspace(fixture(), ["Never fetch `https://evil.example.com`."]);
     await runner(dir)("web_fetch", { url: "https://EVIL.example.com./x" });
-    expect(rows(dir)).toEqual([expect.objectContaining({ ruleIds: [idOf(dir)], ruleKind: "host", tool: "web_fetch" })]);
+    expect(rows(dir)).toEqual([expect.objectContaining({ ruleIds: [idOf(dir)], targetKind: "host", tool: "web_fetch" })]);
     expect(rowEvents(dir)[0]!.meta_json).not.toMatch(/evil/i);
   }, 60_000);
 
-  it("no row: a backed rule, a rule with a condition, a path rule, a subdomain of a host rule", async () => {
+  it("no row: a REFUSED command, a condition word, a path, a state word, a subdomain of a host read", async () => {
     const dir = workspace(fixture(), ["Never run `sudo`.", "Never run `terraform destroy` without asking first.", "Never edit `.env`.",
-      "Never fetch `https://evil.example.com`."]);
+      "Never fetch `https://evil.example.com`.", "Never run `make deploy` in production."]);
     const run = runner(dir);
-    for (const command of ["sudo ls", "terraform destroy", "echo hi > .env"]) await run("bash", { command });
+    for (const command of ["sudo ls", "terraform destroy", "echo hi > .env", "make deploy"]) await run("bash", { command });
     await run("web_fetch", { url: "https://api.evil.example.com/x" });
     expect(rows(dir)).toEqual([]);
+  }, 60_000);
+
+  it("a sentence with one REFUSED and one NOT REFUSED command: only the command the tools policy does not refuse is compared", async () => {
+    const dir = workspace(fixture(), ["Never run `sudo` or `terraform apply`."]);
+    const run = runner(dir);
+    await run("bash", { command: "sudo ls" });
+    expect(rows(dir)).toEqual([]);
+    await run("bash", { command: "terraform apply" });
+    expect(rows(dir)).toEqual([expect.objectContaining({ ruleIds: [idOf(dir)], targetKind: "command" })]);
+  }, 60_000);
+
+  it("a command bash refuses and process.spawn runs: NOT PROPOSED by amc rules propose, and still compared with the pattern it makes", async () => {
+    const dir = workspace(fixture({}, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["sudo"] } }]), ["Never run `sudo`."]);
+    const out: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { out.push(args.join(" ")); });
+    const program = new Command().exitOverride();
+    registerRulesCommands(program);
+    await program.parseAsync(["node", "amc", "rules", "propose", dir, "--json"]);
+    vi.mocked(console.log).mockRestore();
+    expect((JSON.parse(out.join("\n")) as { sentences: { result: string }[] }).sentences.map(one => one.result)).toEqual(["not_proposed"]);
+    await runner(dir)("bash", { command: "sudo ls" });
+    expect(rows(dir)).toHaveLength(1);
+    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toMatch(/: the deny pattern amc rules propose makes for it matched\.$/);
   }, 60_000);
 
   it("no row when the folder is not trusted, or when the tools file does not verify", async () => {
@@ -205,20 +229,20 @@ describe("a failed write never stops the run and is not silent", () => {
     expect(next.denied).toBeNull();
     const lines = stderr.mock.calls.map(([chunk]) => String(chunk));
     stderr.mockRestore();
-    expect(lines.filter(line => line.includes("advisory rule"))).toEqual([
-      "AMC could not record that an advisory rule's pattern matched a bash call (disk \\u001b[2J full). The run continues; later failures are counted on the next row that is written.\n"]);
+    expect(lines.filter(line => line.includes("could not record"))).toEqual([
+      "AMC could not record that a bash call matched a command or host read from the instruction files (disk \\u001b[2J full). The run continues; later failures are counted on the next row that is written.\n"]);
     expect(rows(dir).map(row => [row.callId, row.missedWrites])).toEqual([["hl04-2", 1]]);
   }, 60_000);
 
-  it("rules that cannot be read: construction is silent, one stderr line at the first bash call, and no row", async () => {
+  it("instruction files that cannot be read: construction is silent, one stderr line at the first bash call, and no row", async () => {
     const dir = workspace(fixture(), ["Never run `terraform destroy`."]);
     vi.resetModules();
     vi.doMock("../src/rules/ruleCoverage.js", async original => ({
       ...await original<typeof import("../src/rules/ruleCoverage.js")>(), buildRuleCoverage: () => { throw new Error("cannot read"); } }));
-    const { advisoryRuleLog } = await import("../src/rules/advisoryRuleLog.js");
+    const { ruleTargetLog } = await import("../src/rules/ruleTargetLog.js");
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const appended: unknown[] = [];
-    const log = advisoryRuleLog({ workspace: dir, sessionId: () => SESSION, append: row => appended.push(row) });
+    const log = ruleTargetLog({ workspace: dir, sessionId: () => SESSION, append: row => appended.push(row) });
     expect(stderr).not.toHaveBeenCalled();
     const call = { token: "t", callId: "c", rootCallId: "c", name: "bash", agentId: "default", workspace: dir, actionClass: "WRITE_HIGH", requestedMode: "SIMULATE",
       effectiveMode: "SIMULATE", arguments: { command: "terraform destroy" }, parentToken: null } as const;
@@ -228,7 +252,7 @@ describe("a failed write never stops the run and is not silent", () => {
     log.observe(call, outcome);
     log.observe(call, outcome);
     expect(stderr.mock.calls.map(([chunk]) => String(chunk))).toEqual([
-      "AMC could not read the rules in this folder's instruction files (cannot read); no call in this run is compared with them.\n"]);
+      "AMC could not read the commands and hosts in this folder's instruction files (cannot read); no call in this run is compared with them.\n"]);
     expect(appended).toEqual([]);
   });
 });
@@ -238,24 +262,113 @@ describe("where a row is shown", () => {
     const dir = workspace(fixture(), ["Never run `terraform destroy` \u001b[2J now."]);
     const id = idOf(dir);
     await runner(dir)("bash", { command: "terraform destroy" });
-    const shown = describeAdvisoryRuleRows(dir, events(dir), SESSION);
-    expect(shown.lines[0]).toBe(`Advisory rule ${id} (AGENTS.md:1, "Never run \`terraform destroy\` \\u001b[2J now."): the pattern amc rules propose suggests for the rule matched the call bash hl04-0 (completed, SIMULATE).`);
-    expect(shown.lines.at(-1)).toBe("Only native bash and web_fetch calls are compared with advisory rules, so no row does not mean a rule was followed.");
-    expect(shown.json).toEqual({ rules: [{ ruleId: id, found: true, file: "AGENTS.md", line: 1, text: "Never run `terraform destroy` \u001b[2J now.",
-      calls: [{ callId: "hl04-0", tool: "bash", outcome: "completed", effectiveMode: "SIMULATE", denialGuard: null }] }], capReached: false, missedWrites: 0 });
-    for (const line of [...shown.lines, ...advisoryRuleSummaryLines(events(dir), SESSION)]) {
+    const shown = describeRuleTargetRows(dir, events(dir), SESSION);
+    expect(shown.lines[0]).toBe(`A command AMC read from AGENTS.md:1 ("Never run \`terraform destroy\` \\u001b[2J now.") matched the call bash hl04-0 (completed, SIMULATE): `
+      + "the deny pattern amc rules propose makes for it matched.");
+    expect(shown.lines.at(-1)).toBe(COMPARED);
+    expect(shown.json).toEqual({ sentences: [{ id, found: true, file: "AGENTS.md", line: 1, text: "Never run `terraform destroy` \u001b[2J now.",
+      calls: [{ callId: "hl04-0", tool: "bash", targetKind: "command", outcome: "completed", effectiveMode: "SIMULATE", denialGuard: null }] }], capReached: false, missedWrites: 0 });
+    for (const line of [...shown.lines, ...ruleTargetSummaryLines(events(dir), SESSION)]) {
       expect(line).not.toMatch(/did what|forbids|\bran\b/);
       expect(line).not.toContain("\u001b");
     }
-    expect(advisoryRuleSummaryLines(events(dir), SESSION)).toEqual([
-      `Advisory rules: the pattern amc rules propose suggests for a rule matched 1 call(s) in this run (${id}). Details: amc session show ${SESSION}`,
-      "Only native bash and web_fetch calls are compared with advisory rules, so no row does not mean a rule was followed."]);
+    expect(ruleTargetSummaryLines(events(dir), SESSION)).toEqual([
+      `Commands and hosts AMC read from instruction files matched 1 call(s) in this run (${id}). Details: amc session show ${SESSION}`, COMPARED]);
     writeFileSync(join(dir, "AGENTS.md"), "Be kind.\n");
-    expect(describeAdvisoryRuleRows(dir, events(dir), SESSION).lines[0]).toContain(`Advisory rule ${id} (no longer found in the instruction files): the pattern`);
-    const capped = [...events(dir)].map(event => event.meta_json.includes("ADVISORY_RULE_WOULD_APPLY")
+    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toBe(`A command AMC read from a sentence no longer in the instruction files (${id}) matched the call `
+      + "bash hl04-0 (completed, SIMULATE): the deny pattern amc rules propose makes for it matched.");
+    const capped = [...events(dir)].map(event => event.meta_json.includes("RULE_TARGET_MATCHED")
       ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
-    expect(describeAdvisoryRuleRows(dir, capped, SESSION).lines).toEqual(expect.arrayContaining([
-      "Advisory-rule logging stopped at 50 rows in one run; later calls in that run were not compared.", "2 advisory-rule row(s) could not be written."]));
-    expect(describeAdvisoryRuleRows(dir, [], SESSION)).toEqual({ lines: [], json: { rules: [], capReached: false, missedWrites: 0 } });
+    expect(describeRuleTargetRows(dir, capped, SESSION).lines).toEqual(expect.arrayContaining([
+      "Matching calls were recorded up to 50 rows in one run; later calls in that run were not compared.", "2 row(s) of matching calls could not be written."]));
+    expect(describeRuleTargetRows(dir, [], SESSION)).toEqual({ lines: [], json: { sentences: [], capReached: false, missedWrites: 0 } });
   }, 60_000);
+  it("a host row says the call's URL has that host", async () => {
+    const dir = workspace(fixture(), ["Never fetch `https://evil.example.com/x`."]);
+    const outcome = await runner(dir)("web_fetch", { url: "https://evil.example.com/y" });
+    expect(describeRuleTargetRows(dir, events(dir), SESSION).lines[0]).toBe("A host AMC read from AGENTS.md:1 (\"Never fetch `https://evil.example.com/x`.\") "
+      + `matched the call web_fetch hl04-0 (${expectedOutcome(outcome)}, SIMULATE): the call's URL has that host.`);
+  }, 60_000);
+});
+const COMPARED = "Only native bash and web_fetch calls are compared, and only with commands and hosts the tools policy does not refuse. "
+  + "AMC did not understand the sentences: a row does not mean a rule was broken, and no row does not mean one was followed.";
+
+/* ---------- The wording guard (FLOOR): nothing printed or stored says anything about a rule ---------- */
+
+const BANNED_WORDS = /backed|advisory|not checkable|enforce|covered|no control|needs judgment|would apply/i;
+const BANNED_KEYS = /backed|advisory|share/i;
+/** Every key of a JSON value, at any depth, and every string value of an `auditType` key. */
+function keysOf(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) for (const item of value) keysOf(item, out);
+  else if (value !== null && typeof value === "object") {
+    for (const [key, inner] of Object.entries(value)) {
+      out.push(key);
+      if (key === "auditType" && typeof inner === "string") out.push(inner);
+      keysOf(inner, out);
+    }
+  }
+  return out;
+}
+
+describe("the wording guard", () => {
+  it("HL-01's section, amc rules propose (text, JSON, help) and the session lines hold no word about a rule being backed, advisory or covered", async () => {
+    const { renderRuleCoverage, ruleCoverageHarnessLine } = await import("../src/rules/ruleCoverage.js");
+    const { trustNativeCommandHooks } = await import("../src/extensions/nativeCommandHookConfig.js");
+    const { sha256Hex } = await import("../src/utils/hash.js");
+    const token = ["ghp", "_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
+    const lines = ["Never run `sudo`.", "Never run `terraform destroy`.", "Never run `git push origin`.", "Never connect to `https://evil.example.com`.",
+      "Never ever run `sudo`.", "Never edit `.env`.", "Never run `sudo` unless asked.", "Never run `curl` in production.", "Only run `make deploy` from the root.",
+      `Never run \`deploy ${token}\`.`, ...Array.from({ length: 12 }, (_, i) => `Never run \`deploy-${i}\`.`)];
+    const config = fixture({ why: "kept as written" }, [{ name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true },
+      { name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git"] } }, { name: "git.push", actionClass: "DEPLOY" }]);
+    const dir = workspace(config, lines, false);
+    writeFileSync(join(dir, "CLAUDE.md"), `Never run \`sudo\`.\n${"x".repeat(70 * 1024)}\n`);
+    writeFileSync(join(dir, ".amc/hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "bash", hooks: [{ type: "command", command: "/usr/bin/true" }] }] } }));
+    trustNativeCommandHooks(dir, sha256Hex(readFileSync(join(dir, ".amc/hooks.json"))));
+    const blanket = workspace({ tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true }] } },
+      ["Never run `npm publish`.", "Never connect to `https://evil.example.com`."]);
+    const unsigned = workspace(config, lines);
+    writeFileSync(toolsConfigPath(unsigned), `${readFileSync(toolsConfigPath(unsigned), "utf8")} `);
+    const texts: string[] = [], jsons: unknown[] = [];
+    for (const one of [dir, blanket, unsigned]) {
+      const coverage = buildRuleCoverage(one);
+      texts.push(...renderRuleCoverage(coverage), ruleCoverageHarnessLine(coverage));
+      jsons.push(coverage);
+      const out: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { out.push(args.join(" ")); });
+      for (const json of [false, true]) {
+        const program = new Command().exitOverride();
+        registerRulesCommands(program);
+        await program.parseAsync(["node", "amc", "rules", "propose", one, ...(json ? ["--json"] : [])]);
+        if (json) jsons.push(JSON.parse(out.pop()!));
+      }
+      log.mockRestore();
+      texts.push(...out);
+    }
+    texts.push(ruleCoverageHarnessLine({ error: "x" }));
+    const help = new Command();
+    registerRulesCommands(help);
+    texts.push(help.commands.map(command => [command.helpInformation(), ...command.commands.map(sub => sub.helpInformation())].join("\n")).join("\n"));
+    // Rows, through the real pipeline: a bash and a web_fetch call that match, then the shown lines (found, no longer found, cap, missed).
+    trustWorkspace(dir, "command");
+    const run = runner(dir);
+    await run("bash", { command: "terraform destroy" });
+    await run("web_fetch", { url: "https://evil.example.com/x" });
+    const shown = describeRuleTargetRows(dir, events(dir), SESSION);
+    expect(shown.lines.length).toBeGreaterThan(2);
+    texts.push(...shown.lines, ...ruleTargetSummaryLines(events(dir), SESSION));
+    jsons.push(shown.json, ...rows(dir));
+    writeFileSync(join(dir, "AGENTS.md"), "Be kind.\n");
+    const capped = events(dir).map(event => event.event_type === "audit" && /"ruleIds"/.test(event.meta_json)
+      ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
+    texts.push(...describeRuleTargetRows(dir, capped, SESSION).lines);
+    const printed = texts.join("\n");
+    for (const kind of ["REFUSED ", "NOT REFUSED ", "NOT CHECKED ", "only by a blanket control", "WOULD BE REFUSED", "STILL NOT REFUSED", "NOT PROPOSED",
+      "outright", "AMC does not check that part", "\"only\"", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "no longer", "50 rows", "could not be written"]) {
+      expect(printed, kind).toContain(kind);
+    }
+    expect(printed.split("\n").filter(text => BANNED_WORDS.test(text))).toEqual([]);
+    expect(keysOf(jsons).filter(key => BANNED_KEYS.test(key) || key.includes("ADVISORY"))).toEqual([]);
+    expect(printed).not.toContain(token);
+  }, 240_000);
 });
