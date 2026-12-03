@@ -66,7 +66,7 @@ export interface RuleCoverageOptions {
   /** The shell's reach; defaults to this machine's decision without any per-run opt-in and the signed sandbox. */
   readonly shell?: (workspace: string) => ShellReading | null;
   readonly env?: NodeJS.ProcessEnv;
-  /** HL-03: a tools config to judge in place of the signed one; used only after the signed file has verified. */
+  /** HL-03: the config `amc rules propose` just verified, judged instead of reading the file again; used only after the signed file has verified. */
   readonly candidateConfig?: ToolsConfig;
 }
 
@@ -193,7 +193,7 @@ export function safeRuleCoverage(workspace: string): RuleCoverage | { readonly e
 const line = (text: string, max = 300): string => escapeTerminalControls(cut(text.replace(/[\r\n]+/g, " "), max));
 
 /** The line for a file the loader left out, shared by this section and `amc rules propose`. */
-const notReadLine = (file: { readonly path: string; readonly reason: string }): string =>
+export const notReadLine = (file: { readonly path: string; readonly reason: string }): string =>
   `Not read: ${line(file.path, 200)} (${line(file.reason, 40)}). A native run does not load it either.`;
 
 /** One printed line per target: REFUSED with the refusing tools' details, or NOT REFUSED with the tools that can still take it. */

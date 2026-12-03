@@ -306,6 +306,8 @@ const COMPARED = "Only native bash and web_fetch calls are compared, and only wi
 /* ---------- The wording guard (FLOOR): nothing printed or stored says anything about a rule ---------- */
 
 const BANNED_WORDS = /backed|advisory|not checkable|enforce|covered|no control|needs judgment|would apply/i;
+/** FLOOR2 test 3: the claim and the statements about a sentence are gone from every printed string. */
+const BANNED_PRINTED = new RegExp(`${BANNED_WORDS.source}|would be refused|still not refused|has a condition word|word for an environment or a state`, "i");
 const BANNED_KEYS = /backed|advisory|share/i;
 /** Every key of a JSON value, at any depth, and every string value of an `auditType` key. */
 function keysOf(value: unknown, out: string[] = []): string[] {
@@ -373,11 +375,11 @@ describe("the wording guard", () => {
       ? { ...event, meta_json: JSON.stringify({ ...JSON.parse(event.meta_json), capReached: true, missedWrites: 2 }) } : event);
     texts.push(...describeRuleTargetRows(dir, capped, SESSION).lines);
     const printed = texts.join("\n");
-    for (const kind of ["REFUSED ", "NOT REFUSED ", "NOT CHECKED ", "only by a blanket control", "WOULD BE REFUSED", "STILL NOT REFUSED", "NOT PROPOSED",
+    for (const kind of ["REFUSED ", "NOT REFUSED ", "NOT CHECKED ", "only by a blanket control", "  deny pattern ^", "    Today: ", "no pattern is proposed",
       "outright", "AMC does not read what it means", "whose first rule word is not never", "A hook on bash", "Not read: CLAUDE.md", "not trusted", "Not assessed", "no longer", "50 rows", "could not be written"]) {
       expect(printed, kind).toContain(kind);
     }
-    expect(printed.split("\n").filter(text => BANNED_WORDS.test(text))).toEqual([]);
+    expect(printed.split("\n").filter(text => BANNED_PRINTED.test(text))).toEqual([]);
     expect(keysOf(jsons).filter(key => BANNED_KEYS.test(key) || key.includes("ADVISORY"))).toEqual([]);
     expect(printed).not.toContain(token);
   }, 240_000);

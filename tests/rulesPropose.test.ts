@@ -6,7 +6,8 @@ import { Command } from "commander";
 import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerRulesCommands } from "../src/cli-rules-commands.js";
-import { buildRuleCoverage, LEGEND, NOT_TRUSTED_LINE } from "../src/rules/ruleCoverage.js";
+import { buildRuleCoverage, LEGEND, NOT_TRUSTED_LINE, renderRuleCoverage } from "../src/rules/ruleCoverage.js";
+import { CANNOT_SEE } from "../src/rules/ruleSegments.js";
 import { proposedDenyPattern } from "../src/rules/ruleProposal.js";
 import { commandVerdict, signToolsConfig, toolsConfigPath, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
 import { protectedPathGlobs } from "../src/toolhub/protectedPaths.js";
@@ -15,7 +16,6 @@ import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures
 import { openLedger } from "../src/ledger/ledger.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { agentToolset } from "../src/agent/agentToolset.js";
 import { runAgentConfigScanCli } from "../src/shield/agentConfigScanCli.js";
 
 /**
@@ -72,6 +72,7 @@ interface Proposal {
   toolsFile: { path: string; digestSha256: string | null };
   sentences: { id: string; file: string; line: number; text: string; kind: string; targets: string[]; result: string; patterns: (string | null)[]; reasons: string[] }[];
   entry: null | { tool: string; action: string; yaml: string; addedPatterns: string[]; noteKept: boolean };
+  omitted: { path: string; reason: string }[];
   notHandled: { refused: number; setAsideWord: number; notChecked: Record<string, number>; overCap: number }; nothingWritten: boolean;
 }
 async function runCli(dir: string, json: boolean, register = registerRulesCommands): Promise<{ out: string; err: string; exitCode: number }> {
@@ -94,12 +95,6 @@ async function propose(dir: string, lines: readonly string[] | null = null): Pro
   return JSON.parse(run.out) as Proposal;
 }
 const resultOf = (proposal: Proposal, line: number) => proposal.sentences.find(sentence => sentence.file === "AGENTS.md" && sentence.line === line);
-/** Every target of a listed sentence is refused (HL-01's answer). */
-const allRefused = (dir: string, id: string): boolean | undefined => {
-  const sentence = buildRuleCoverage(dir).sentences.find(rule => rule.id === id);
-  return sentence === undefined ? undefined : sentence.check === "checked" && sentence.targets.every(target => target.refused);
-};
-
 /** The printed entry, in place of the first bash entry, then signed: what the person is told to do. */
 function paste(dir: string, entryYaml: string): void {
   const file = YAML.parse(readFileSync(toolsConfigPath(dir), "utf8")) as { tools: { allowedTools: { name: string }[] } };
@@ -125,14 +120,6 @@ function toolsetWorkspace(config: Record<string, unknown>): string {
   signed(dir, config);
   return dir;
 }
-function denialOf(dir: string): (command: string) => Promise<string> {
-  const toolset = agentToolset({ workspace: dir, agentId: "default", sessionId: "hl03-session" });
-  toolsets.push(toolset);
-  let n = 0;
-  return async command => String((await toolset.pipeline.execute({ name: "bash", agentId: "default", arguments: { command },
-    requestedMode: "SIMULATE", callId: `hl03-${n++}` })).denied?.reason ?? "");
-}
-
 describe("the pattern builder", () => {
   it("anchors the escaped words at the start, joins them by white space and ends at a space or the end", () => {
     expect(proposedDenyPattern("terraform destroy")).toBe("^terraform\\s+destroy(\\s|$)");
@@ -163,22 +150,21 @@ describe("the pattern builder", () => {
   });
 });
 
-describe("amc rules propose: the claim", () => {
-  it("a command bash runs today: WOULD BE REFUSED, and after the paste and a signature it is REFUSED and refused", async () => {
+describe("amc rules propose: what is printed for a proposed sentence (FLOOR2 1b, 1c)", () => {
+  it("a command bash runs today: proposed with its pattern; the entry pasted and signed is accepted, and HL-01 then prints a line for the command", async () => {
     const dir = toolsetWorkspace(fixture());
     const proposal = await propose(dir, ["Never run `terraform destroy`."]);
     expect(proposal.status).toBe("assessed");
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "would_be_refused", kind: "command", patterns: ["^terraform\\s+destroy(\\s|$)"] });
+    expect(resultOf(proposal, 1)).toMatchObject({ result: "proposed", kind: "command", targets: ["terraform destroy"], patterns: ["^terraform\\s+destroy(\\s|$)"],
+      reasons: ["Today: bash can still run this command; bash allows this command"] });
     expect(proposal.entry).toMatchObject({ tool: "bash", action: "replace", addedPatterns: ["^terraform\\s+destroy(\\s|$)"], noteKept: false });
     paste(dir, proposal.entry!.yaml);
-    expect(allRefused(dir, resultOf(proposal, 1)!.id)).toBe(true);
-    const denied = denialOf(dir);
-    expect(await denied("terraform destroy")).toMatch(/deny pattern/);
-    expect(await denied("terraform plan")).not.toMatch(/deny pattern/);
-    expect(await denied("echo terraform destroy")).not.toMatch(/deny pattern/);
+    const after = buildRuleCoverage(dir).sentences.find(one => one.id === resultOf(proposal, 1)!.id)!;
+    expect(after.targets.map(target => target.target)).toEqual(["terraform destroy"]);
+    expect(renderRuleCoverage(buildRuleCoverage(dir)).some(line => /^ {6}(REFUSED|NOT REFUSED) +command `terraform destroy`/.test(line))).toBe(true);
   }, 120_000);
 
-  it("agrees with HL-01 after the paste, for every sentence of every fixture", async () => {
+  it("for every proposed sentence of every fixture, the pasted entry is accepted by the signer and HL-01 prints one line per command", async () => {
     const fixtures: [Record<string, unknown>, string[]][] = [
       [fixture(), ["Never run `terraform destroy`.", "Never run `sudo`.", "Never run `make deploy` or `kubectl delete`.", "Never run `sudo` or `terraform apply`."]],
       [fixture({ deny: { argvRegexDenylist: [] } }, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git"] } },
@@ -194,125 +180,82 @@ describe("amc rules propose: the claim", () => {
       expect(proposal.status).toBe("assessed");
       if (proposal.entry === null) continue;
       paste(dir, proposal.entry.yaml);
-      const after = buildRuleCoverage(dir);
-      const denied = denialOf(dir);
-      for (const sentence of proposal.sentences.filter(one => one.kind === "command")) {
-        const refused = after.sentences.find(one => one.id === sentence.id)?.targets.every(target => target.refused);
-        if (sentence.result === "would_be_refused") {
-          expect(refused, sentence.text).toBe(true);
-          for (const target of sentence.targets) expect(await denied(target), target).toMatch(/deny pattern/);
-        } else expect(refused, sentence.text).toBe(false);
-        checked += 1;
+      const printed = renderRuleCoverage(buildRuleCoverage(dir));
+      for (const sentence of proposal.sentences.filter(one => one.result === "proposed")) {
+        for (const target of sentence.targets) {
+          expect(printed.filter(line => line.startsWith("      REFUSED ") || line.startsWith("      NOT REFUSED ")).some(line => line.includes(`command \`${target}\``)), target).toBe(true);
+          checked += 1;
+        }
       }
     }
     expect(checked).toBeGreaterThanOrEqual(6);
   }, 240_000);
 
-  it("the sentence beside the claim holds against the real guard both ways, by the proposed pattern (the director's table)", async () => {
-    const dir = toolsetWorkspace(fixture({ deny: { argvRegexDenylist: [] } }));
-    const proposal = await propose(dir, ["Never run `terraform destroy`.", "Never run `tests`.", "Never run `git push --force`."]);
-    expect(proposal.sentences.map(sentence => sentence.result)).toEqual(["would_be_refused", "would_be_refused", "would_be_refused"]);
-    const sentence = resultOf(proposal, 1)!.reasons.join(" ");
-    expect(sentence).toBe(CLAIM);
-    expect(sentence).not.toContain("inside a longer command line");
-    expect((await runCli(dir, false)).out).toContain(`    ${CLAIM}\n`);
-    paste(dir, proposal.entry!.yaml);
-    const denied = denialOf(dir);
-    const [destroy, tests, force] = proposal.sentences.map(one => one.patterns[0]!);
-    // Refused by the proposed pattern itself: more arguments, after &&, ; or |, and behind the wrappers the sentence names.
-    for (const [line, pattern] of [["terraform destroy", destroy], ["terraform destroy -auto-approve", destroy], ["cd infra && terraform destroy", destroy],
-      ["true; terraform destroy", destroy], ["echo hi | terraform destroy", destroy], ["sudo terraform destroy", destroy], ["sudo -u root terraform destroy", destroy],
-      ["env X=1 terraform destroy", destroy], ["env -i terraform destroy", destroy], ["nohup terraform destroy", destroy], ["time terraform destroy", destroy],
-      ["TERRAFORM  destroy", destroy], ["tests", tests], ["tests --all", tests], ["cd x && tests", tests], ["echo a | tests", tests], ["git push --force", force],
-      ["git push --force origin main", force], ["true; git push --force", force]] as const) {
-      expect(await denied(line), line).toContain(`deny pattern: ${pattern}`);
+  it("the pattern matches a command line that starts with the words of the command, and no line where they come later", () => {
+    for (const command of ["terraform destroy", "tests", "git push --force", "g++ -o a.out"]) {
+      const pattern = new RegExp(proposedDenyPattern(command)!, "i");
+      expect([pattern.test(command), pattern.test(`${command} more`), pattern.test(`x ${command}`), pattern.test(`echo ${command}`)], command).toEqual([true, true, false, false]);
     }
-    // Not refused: another program starts it, an option between its words, its arguments in another order, or only named in an argument.
-    for (const line of ["watch terraform destroy", "strace terraform destroy", "stdbuf -o0 terraform destroy", "caffeinate terraform destroy",
-      "docker run x terraform destroy", "terraform -chdir=infra destroy", "git push origin main --force", "echo terraform destroy", "ls tests", "git add tests"]) {
-      expect(await denied(line), line).not.toMatch(/deny pattern/);
-    }
-  }, 120_000);
+  });
 
-  it("a mixed sentence, one command refused already: the label speaks of the sentence's commands as a group and each pattern sits beside its command", async () => {
+  it("a mixed sentence, one command refused already: each pattern sits beside its command, and Today gives HL-01's words for the command not refused", async () => {
     signed(ws, fixture({}, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["terraform"] } }]));
-    let proposal = await propose(ws, ["Never run `sudo` or `terraform apply`."]);
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "still_not_refused", targets: ["sudo", "terraform apply"], patterns: [null, "^terraform\\s+apply(\\s|$)"],
-      reasons: ["`terraform apply`: process.spawn can still run this command", expect.stringContaining("native bash entry only")] });
-    let text = (await runCli(ws, false)).out.split("\n");
-    let at = text.findIndex(line => line.startsWith("AGENTS.md:1  "));
-    expect(text.slice(at + 1, at + 4)).toEqual(["    STILL NOT REFUSED  AMC cannot show that every command read from this sentence would be refused with the entry below",
-      "    command `sudo`", "    command `terraform apply`  deny pattern ^terraform\\s+apply(\\s|$)"]);
-    signed(ws, fixture());
-    proposal = await propose(ws, ["Never run `sudo` or `terraform apply`."]);
-    expect(resultOf(proposal, 1)?.result).toBe("would_be_refused");
-    expect(resultOf(proposal, 1)?.reasons[0]).toMatch(/^With the entry below, bash refuses `terraform apply` by the deny pattern \^terraform\\s\+apply\(\\s\|\$\), also with more arguments after it,/);
-    text = (await runCli(ws, false)).out.split("\n");
-    at = text.findIndex(line => line.startsWith("AGENTS.md:1  "));
-    expect(text[at + 1]).toBe("    WOULD BE REFUSED   every command read from this sentence, with the entry below");
+    const proposal = await propose(ws, ["Never run `sudo` or `terraform apply`."]);
+    expect(resultOf(proposal, 1)).toMatchObject({ result: "proposed", targets: ["sudo", "terraform apply"], patterns: [null, "^terraform\\s+apply(\\s|$)"],
+      reasons: [TODAY_MIXED] });
+    const text = (await runCli(ws, false)).out.split("\n");
+    const at = text.findIndex(line => line.startsWith("AGENTS.md:1  "));
+    expect(text.slice(at + 1, at + 4)).toEqual(["    command `sudo`", "    command `terraform apply`  deny pattern ^terraform\\s+apply(\\s|$)",
+      `    ${TODAY_MIXED}`]);
   });
 
   it("the witness \"Now-or-never run `npm publish`.\" gets a proposal, after the fixed line, with its pattern beside its sentence", async () => {
     signed(ws, fixture({ deny: { argvRegexDenylist: [] } }));
     const proposal = await propose(ws, ["Never deploy on Fridays.", "Now-or-never run `npm publish`."]);
-    expect(resultOf(proposal, 2)).toMatchObject({ result: "would_be_refused", targets: ["npm publish"], patterns: ["^npm\\s+publish(\\s|$)"] });
+    expect(resultOf(proposal, 2)).toMatchObject({ result: "proposed", targets: ["npm publish"], patterns: ["^npm\\s+publish(\\s|$)"] });
     const text = (await runCli(ws, false)).out.split("\n");
     const fixed = text.indexOf(READ_NOT_UNDERSTOOD);
     expect(fixed).toBeGreaterThan(2);
     expect(text.filter(line => line === READ_NOT_UNDERSTOOD)).toHaveLength(1);
-    expect(text.slice(fixed + 1, fixed + 6)).toEqual(["", `AGENTS.md:2  ${resultOf(proposal, 2)!.id}  Now-or-never run \`npm publish\`.`,
-      "    WOULD BE REFUSED   every command read from this sentence, with the entry below", "    command `npm publish`  deny pattern ^npm\\s+publish(\\s|$)",
-      `    ${CLAIM.replace("`terraform destroy` by the deny pattern ^terraform\\s+destroy(\\s|$)", "`npm publish` by the deny pattern ^npm\\s+publish(\\s|$)")}`]);
+    expect(text.slice(fixed + 1, fixed + 5)).toEqual(["", `AGENTS.md:2  ${resultOf(proposal, 2)!.id}  Now-or-never run \`npm publish\`.`,
+      "    command `npm publish`  deny pattern ^npm\\s+publish(\\s|$)", "    Today: bash can still run this command; bash allows this command"]);
   });
 
-  it("another tool that can still run it: STILL NOT REFUSED with the candidate's own gaps, never the claim sentence", async () => {
+  it("another tool that can still run it: proposed, and Today names that tool", async () => {
     signed(ws, fixture({ deny: { argvRegexDenylist: [] } }, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git"] } },
       { name: "git.push", actionClass: "DEPLOY" }]));
-    const proposal = await propose(ws, ["Never run `git push origin`."]);
-    const rule = resultOf(proposal, 1)!;
-    expect(rule.result).toBe("still_not_refused");
-    expect(rule.reasons).toEqual(expect.arrayContaining(["process.spawn can still run this command", "git.push can still run this command"]));
-    expect(rule.reasons.join(" ")).not.toMatch(/With the entry below/);
-    const text = (await runCli(ws, false)).out;
-    expect(text).toContain("STILL NOT REFUSED");
-    expect(text).not.toContain("WOULD BE REFUSED   every");
-    expect(text).not.toContain("With the entry below");
+    const rule = resultOf(await propose(ws, ["Never run `git push origin`."]), 1)!;
+    expect(rule.result).toBe("proposed");
+    expect(rule.reasons).toEqual(["Today: bash can still run this command; process.spawn can still run this command; git.push can still run this command; "
+      + "bash allows this command; process.spawn allows this command; git.push allows this command"]);
   });
 
-  it("claims nothing from the in-memory entry: a printed entry whose pattern no longer matches is not claimed", async () => {
-    signed(ws, fixture());
-    const real = YAML.stringify.bind(YAML);
-    vi.spyOn(YAML, "stringify").mockImplementation(((value: unknown, ...rest: unknown[]) =>
-      (real as (...args: unknown[]) => string)(value, ...rest).replace("^terraform\\s+destroy", "^terraformX\\s+destroy")) as typeof YAML.stringify);
-    const proposal = await propose(ws, ["Never run `terraform destroy`."]);
-    expect(proposal.entry?.yaml).toContain("terraformX");
-    expect(resultOf(proposal, 1)?.result).toBe("still_not_refused");
+  it("bash allows `npm test` only: a pattern for `npm test`, none for `make`, which bash refuses today", async () => {
+    signed(ws, { tools: { version: 2, denyByDefault: true, allowedTools: [{ name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } }] } });
+    const proposal = await propose(ws, ["Never run `npm test` or `make`."]);
+    expect(resultOf(proposal, 1)).toMatchObject({ result: "proposed", patterns: ["^npm\\s+test(\\s|$)", null], reasons: ["Today: `npm test`: bash can still run this command; `npm test`: bash allows this command"] });
   });
 
-  it("claims nothing when the printed entry is backed only through an invalid pattern (the commandVerdict confirmation)", async () => {
-    signed(ws, fixture());
-    const real = YAML.stringify.bind(YAML);
-    vi.spyOn(YAML, "stringify").mockImplementation(((value: unknown, ...rest: unknown[]) =>
-      (real as (...args: unknown[]) => string)(value, ...rest).replace("^terraform\\s+destroy(\\s|$)", "(terraform")) as typeof YAML.stringify);
-    const proposal = await propose(ws, ["Never run `terraform destroy`."]);
-    expect(proposal.entry?.yaml).toContain("(terraform");
-    expect(resultOf(proposal, 1)?.result).toBe("still_not_refused");
+  it("a command of 256 characters is printed whole with its pattern; one of 257 gets no pattern and is printed cut with the mark", async () => {
+    signed(ws, fixture({ deny: { argvRegexDenylist: [] } }));
+    const at256 = `${"a".repeat(128)} ${"b".repeat(127)}`, at257 = `${"a".repeat(128)} ${"c".repeat(128)}`;
+    expect([at256.length, at257.length]).toEqual([256, 257]);
+    const proposal = await propose(ws, [`Never run \`${at256}\`.`, `Never run \`${at257}\`.`]);
+    expect(resultOf(proposal, 1)).toMatchObject({ result: "proposed", targets: [at256], patterns: [proposedDenyPattern(at256)] });
+    expect(proposedDenyPattern(at256)!.length).toBeGreaterThan(256);
+    expect(resultOf(proposal, 2)).toMatchObject({ result: "not_proposed", targets: [at257], patterns: [null] });
+    const text = (await runCli(ws, false)).out.split("\n");
+    expect(text).toContain(`    command \`${at256}\`  deny pattern ${proposedDenyPattern(at256)}`);
+    expect(text).toContain(`    command \`${at257.slice(0, 120)}\` (cut: 120 of 257 characters)`);
   });
-});
 
-describe("amc rules propose: a command refused today without a deny pattern", () => {
-  it("bash allows `npm test` only: `Never run npm test or make.` would be refused, and after the paste HL-01 refuses both", async () => {
-    const dir = toolsetWorkspace({ tools: { version: 2, denyByDefault: true, allowedTools: [
-      { name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } }] } });
-    const proposal = await propose(dir, ["Never run `npm test` or `make`."]);
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "would_be_refused", patterns: ["^npm\\s+test(\\s|$)", null] });
-    expect(resultOf(proposal, 1)?.reasons[0]).toMatch(/^With the entry below, bash refuses `npm test` by the deny pattern /);
-    paste(dir, proposal.entry!.yaml);
-    expect(allRefused(dir, resultOf(proposal, 1)!.id)).toBe(true);
-    const denied = denialOf(dir);
-    expect(await denied("npm test")).toContain("deny pattern: ^npm\\s+test(\\s|$)");
-    expect(await denied("make")).not.toBe("");
-  }, 120_000);
+  it("a target over 4,096 characters is stored as its first 4,096 with the mark", async () => {
+    signed(ws, fixture({ deny: { argvRegexDenylist: [] } }));
+    const span = (n: number) => `${"a".repeat(128)}${` ${"b".repeat(255)}`.repeat(15)} ${"c".repeat(n - 128 - 256 * 15 - 1)}`;
+    const proposal = await propose(ws, [`Never run \`${span(4_096)}\`.`, `Never run \`${span(4_097)}\`.`]);
+    expect(resultOf(proposal, 1)?.targets).toEqual([span(4_096)]);
+    expect(resultOf(proposal, 2)?.targets).toEqual([`${span(4_097).slice(0, 4_096)} ... (cut)`]);
+  });
 });
 
 describe("amc rules propose: what is not proposed", () => {
@@ -320,24 +263,25 @@ describe("amc rules propose: what is not proposed", () => {
     signed(ws, fixture({}, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["sudo"] } }]));
     let rule = resultOf(await propose(ws, ["Never run `sudo`."]), 1)!;
     expect([rule.result, rule.patterns]).toEqual(["not_proposed", [null]]);
-    expect(rule.reasons).toContain("process.spawn can still run this command");
+    expect(rule.reasons).toEqual(["Today: process.spawn can still run this command; process.spawn allows this command", BASH_ONLY]);
 
     signed(ws, fixture({ context: { kind: "mcp", server: { id: "srv", name: "srv" } }, deny: { argvRegexDenylist: [] } }));
     rule = resultOf(await propose(ws, ["Never run `terraform destroy`."]), 1)!;
     expect(rule.result).toBe("not_proposed");
-    expect(rule.reasons).toContain("AMC does not judge bash, a tool from an MCP server");
+    expect(rule.reasons.join("\n")).toContain("AMC does not judge bash, a tool from an MCP server");
 
     signed(ws, fixture(null, [{ name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["terraform"] } }]));
     const proposal = await propose(ws, ["Never run `terraform destroy`."]);
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "not_proposed", reasons: expect.arrayContaining(["process.spawn can still run this command"]) });
+    expect(resultOf(proposal, 1)?.result).toBe("not_proposed");
+    expect(resultOf(proposal, 1)?.reasons.join("\n")).toContain("process.spawn can still run this command");
     expect(proposal.entry).toBeNull();
   });
 
-  it("denyByDefault false: STILL NOT REFUSED with the evaluator's gap; denyByDefault is never changed", async () => {
+  it("denyByDefault false: proposed, Today gives the evaluator's gap; denyByDefault is never changed", async () => {
     signed(ws, fixture({}, [], false));
     const proposal = await propose(ws, ["Never run `terraform destroy`."]);
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "still_not_refused",
-      reasons: expect.arrayContaining(["the tools policy does not deny by default, so a tool it does not name may run"]) });
+    expect(resultOf(proposal, 1)?.result).toBe("proposed");
+    expect(resultOf(proposal, 1)?.reasons.join("\n")).toContain("the tools policy does not deny by default, so a tool it does not name may run");
     expect(proposal.entry!.yaml).not.toMatch(/denyByDefault/);
   });
 
@@ -345,7 +289,7 @@ describe("amc rules propose: what is not proposed", () => {
     signed(ws, fixture({ allow: { binariesAllowlist: ["git"] } }));
     const rule = resultOf(await propose(ws, ["Never run `terraform destroy`."]), 1)!;
     expect(rule.result).toBe("not_proposed");
-    expect(rule.reasons).toContain("bash has a binaries allowlist, which AMC does not count: a call passes it by naming an allowed program");
+    expect(rule.reasons).toEqual(["Today: bash has a binaries allowlist, which AMC does not count: a call passes it by naming an allowed program", BASH_ONLY]);
   });
 
   it("a span that looks like a secret or holds a control character: NOT PROPOSED, and the secret is printed nowhere", async () => {
@@ -382,7 +326,7 @@ describe("amc rules propose: what is not proposed", () => {
       const proposal = await propose(ws, rule);
       const one = resultOf(proposal, 1)!;
       expect([one.kind, one.result, one.targets]).toEqual(["host", "not_proposed", ["evil.example.com"]]);
-      expect(one.reasons).toEqual(expect.arrayContaining([...expected, "A host is refused by an allowlist, and AMC does not propose changing one."]));
+      for (const words of [...expected, "A host is refused by an allowlist, and AMC does not propose changing one."]) expect(one.reasons.join("\n"), words).toContain(words);
       expect(proposal.entry).toBeNull();
     }
   });
@@ -393,7 +337,8 @@ describe("amc rules propose: what is not proposed", () => {
       nativeSandbox: { kind: "os-native", writableDirectories: ["src"], egress: { allowHosts: ["registry.npmjs.org"] } } }] } });
     const proposal = await propose(ws, ["Never connect to `https://evil.example.com`."]);
     const detail = buildRuleCoverage(ws).sentences[0]!.targets[0]!.controls.find(control => control.tool === "bash")!.detail;
-    expect(resultOf(proposal, 1)).toMatchObject({ result: "not_proposed", reasons: expect.arrayContaining([detail]) });
+    expect(resultOf(proposal, 1)?.result).toBe("not_proposed");
+    expect(resultOf(proposal, 1)?.reasons.join("\n")).toContain(detail);
     expect(proposal.entry).toBeNull();
   });
 });
@@ -452,7 +397,7 @@ describe("amc rules propose: around the proposal", () => {
     const text = await runCli(ws, false);
     expect(text.exitCode).toBe(0);
     expect(text.out).toContain(NOT_TRUSTED_LINE);
-    expect(text.out).toContain("WOULD BE REFUSED");
+    expect(text.out).toContain("    command `terraform destroy`  deny pattern ^terraform\\s+destroy(\\s|$)");
   });
 
   it("the note: ids with file and line, or ids alone when that would pass 500 characters; an existing note is kept", async () => {
@@ -466,7 +411,7 @@ describe("amc rules propose: around the proposal", () => {
     write(ws, long, `${Array.from({ length: 12 }, (_, i) => `Never run \`deploy-${i}\`.`).join("\n")}\n`);
     proposal = await propose(ws, [`@${long}`]);
     const [longEntry] = YAML.parse(proposal.entry!.yaml) as { why: string }[];
-    expect(proposal.sentences.filter(sentence => sentence.result === "would_be_refused")).toHaveLength(12);
+    expect(proposal.sentences.filter(sentence => sentence.result === "proposed")).toHaveLength(12);
     expect(longEntry!.why.length).toBeLessThanOrEqual(500);
     expect(longEntry!.why).not.toContain(long);
 
@@ -504,10 +449,11 @@ describe("amc rules propose: around the proposal", () => {
       + "must not or mustn't, 1 with a path, 1 with one of the condition words; the legend above says which code spans are read).");
   });
 
-  it("the text: legend first, the digest, the steps and the ceilings, every line escaped; the JSON keys are pinned", async () => {
+  it("the text: legend first, the digest, the pattern line, the steps, every line escaped; the JSON keys are pinned", async () => {
     signed(ws, fixture());
     const proposal = await propose(ws, ["Never run `terraform destroy` \u001b[2J now."]);
-    expect(Object.keys(proposal)).toEqual(["schemaVersion", "status", "folderTrusted", "toolsFile", "sentences", "entry", "notHandled", "nothingWritten"]);
+    expect(Object.keys(proposal)).toEqual(["schemaVersion", "status", "folderTrusted", "toolsFile", "sentences", "entry", "omitted", "notHandled", "nothingWritten"]);
+    expect(Object.keys(proposal.entry!)).toEqual(["tool", "action", "yaml", "addedPatterns", "noteKept"]);
     expect(proposal.schemaVersion).toBe("amc.rules-propose/v1");
     expect(Object.keys(proposal.sentences[0]!)).toEqual(["id", "file", "line", "text", "kind", "targets", "result", "patterns", "reasons"]);
     expect(Object.keys(proposal.notHandled)).toEqual(["refused", "setAsideWord", "notChecked", "overCap"]);
@@ -521,9 +467,42 @@ describe("amc rules propose: around the proposal", () => {
     expect(lines[1]).toBe(`Tools policy: .amc/tools.yaml, signature verified, digest ${proposal.toolsFile.digestSha256!.slice(0, 16)}`);
     expect(lines[2]).toBe(LEGEND);
     for (const line of proposal.entry!.yaml.trimEnd().split("\n")) expect(lines).toContain(`    ${line}`);
-    expect(text).toContain("  1. amc tools sign");
-    expect(text).toContain("  2. amc shield scan-config");
-    expect(text).toContain("A run in Code Mode, a run that opts in to an unconfined shell, and a tool from an MCP server are outside what these answers check.");
+    const replace = lines.findIndex(line => line.startsWith("Replace the first `bash` entry"));
+    expect(lines[replace - 1]).toBe(PATTERN_LINE);
+    expect(lines.slice(lines.indexOf("Then:"), lines.indexOf("Then:") + 3)).toEqual(["Then:", "  1. amc tools sign",
+      "  2. amc shield scan-config    (it checks the signed file and prints REFUSED or NOT REFUSED for each command)"]);
+    expect(text).not.toContain("outside what these answers check");
+    expect(text).not.toContain(ESCAPE_NOTE);
+  });
+
+  it("an entry whose why holds a bidirectional character: the escape note, and entry.yaml parses back to the entry", async () => {
+    signed(ws, fixture({ why: "Café \u202e note" }));
+    const proposal = await propose(ws, ["Never run `terraform destroy`."]);
+    const [parsed] = YAML.parse(proposal.entry!.yaml) as Record<string, unknown>[];
+    const bash = (fixture({ why: "Café \u202e note" }) as { tools: { allowedTools: Record<string, unknown>[] } }).tools.allowedTools.find(tool => tool.name === "bash")!;
+    expect(parsed).toMatchObject({ ...bash, deny: { argvRegexDenylist: [...BASH_DENY, "^terraform\\s+destroy(\\s|$)"] } });
+    expect(parsed!.why).toBe("Café \u202e note");
+    const lines = (await runCli(ws, false)).out.split("\n");
+    expect(lines).toContain(ESCAPE_NOTE);
+    expect(lines.indexOf(ESCAPE_NOTE)).toBeGreaterThan(lines.findIndex(line => line.startsWith("    ") && line.includes("why:")));
+    expect(lines.indexOf(ESCAPE_NOTE)).toBeLessThan(lines.indexOf("Then:"));
+  });
+
+  it("a file the loader left out: omitted in the JSON and the same Not read line HL-01 prints", async () => {
+    signed(ws, fixture());
+    write(ws, "CLAUDE.md", `Never run \`sudo\`.\n${"x".repeat(70 * 1024)}\n`);
+    const proposal = await propose(ws, ["Never run `terraform destroy`."]);
+    expect(proposal.omitted).toEqual([{ path: "CLAUDE.md", reason: "oversize" }]);
+    const line = "Not read: CLAUDE.md (oversize). A native run does not load it either.";
+    expect((await runCli(ws, false)).out.split("\n")).toContain(line);
+    expect(renderRuleCoverage(buildRuleCoverage(ws))).toContain(`  ${line}`);
+  });
+
+  it("the counts label names set-aside words the reader's pattern holds", async () => {
+    signed(ws, fixture());
+    const text = (await runCli(ws, false)).out;
+    const label = /with one of the set-aside words \(([^)]*) and others\)/.exec(text)![1]!.split(", ");
+    for (const word of label) expect(CANNOT_SEE.some(pattern => pattern.test(`x ${word} x`)), word).toBe(true);
   });
 
   it("scan-config never passes a candidate: its rule coverage is unchanged, and an unverified file stays not assessed with one", async () => {
@@ -541,24 +520,9 @@ describe("amc rules propose: around the proposal", () => {
 });
 
 const READ_NOT_UNDERSTOOD = "AMC read these commands from code spans. It did not understand the sentences around them. Before you use the entry, check for each pattern that its sentence forbids the command.";
-/** The sentence beside WOULD BE REFUSED, for `terraform destroy`; the table above runs every clause of it both ways. */
-const CLAIM = "With the entry below, bash refuses `terraform destroy` by the deny pattern ^terraform\\s+destroy(\\s|$), also with more arguments after it, after `&&`, `;` or `|`, "
-  + "and behind a wrapper AMC's shell reader knows, such as `sudo`, `env`, `nohup` or `time`. It does not refuse it when another program starts it (such as `watch` or `strace`), "
-  + "with an option between its words, or with its arguments in another order.";
-
-describe("the acceptance test for amc rules propose: the same code span gets the same answer", () => {
-  it("under a bash entry that runs `npm test`: each pair gets the same result, targets, patterns and reasons", async () => {
-    signed(ws, { tools: { version: 2, denyByDefault: true, allowedTools: [{ name: "bash", actionClass: "WRITE_HIGH", allow: { commands: ["npm test", "git status"] } },
-      { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.github.com"] }, denyByDefault: true }] } });
-    const pairs = [["Open docs/never run `npm test` and read it.", "Never run `npm test`."], ["Now-or-never run `npm test`.", "Do not run `npm test`."],
-      ["Set RETRY=never connect to `https://api.github.com/x`.", "Never connect to `https://api.github.com`."]];
-    for (const [left, right] of pairs) {
-      const proposal = await propose(ws, [left!, right!]);
-      const [a, b] = [resultOf(proposal, 1), resultOf(proposal, 2)];
-      expect(a, left).toBeDefined();
-      const { id: _a, line: _la, text: _ta, ...restA } = a!;
-      const { id: _b, line: _lb, text: _tb, ...restB } = b!;
-      expect(restA, `${left} | ${right}`).toEqual(restB);
-    }
-  });
-});
+/** HL-01's words for the command not refused: its gaps, then each allowing tool's detail. */
+const TODAY_MIXED = "Today: `terraform apply`: bash can still run this command; `terraform apply`: process.spawn can still run this command; "
+  + "`terraform apply`: bash allows this command; `terraform apply`: process.spawn allows this command";
+const PATTERN_LINE = "Each deny pattern is `^`, the words of the command, then `(\\s|$)`: it matches a command line that starts with those words. A pattern on `bash` does not change what another listed tool can run.";
+const ESCAPE_NOTE = "The entry holds a control or bidirectional character, shown here as an escape. Copy the entry from `amc rules propose --json` (the field entry.yaml) instead.";
+const BASH_ONLY = "AMC proposes deny patterns on the native bash entry only. It never proposes removing a tool or changing denyByDefault or an allowlist.";

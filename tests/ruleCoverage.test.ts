@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildRuleCoverage, renderRuleCoverage, ruleCoverageHarnessLine, type RuleCoverage } from "../src/rules/ruleCoverage.js";
 import { CANNOT, cut, shownSpan, type ShellReading } from "../src/rules/ruleControls.js";
 import { CANNOT_SEE, CONDITION, PROHIBITIONS, readRuleStatements, RULE_WORD, type RuleFamily } from "../src/rules/ruleSegments.js";
+import { proposeRuleEntries } from "../src/rules/ruleProposal.js";
 import { initToolsConfig, signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { executeHttpFetch } from "../src/toolhub/toolhubExecutors/http.js";
@@ -1089,6 +1090,47 @@ describe("the acceptance test: nothing printed or stored about a code span chang
         if (a.startsWith("{") && b.startsWith("{")) { expect(a, `${left} | ${right}`).toBe(b); strict += 1; }
       }
       expect(strict).toBeGreaterThan(40);
+    });
+  }
+});
+
+/** The checker's propose pairs (floor-check-claims/ppairs.mts). */
+const PROPOSE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ["Now-or-never run `make`.", "Never run `make`."], ["Pass --color=never run `terraform destroy`.", "Never run `terraform destroy`."],
+  ["Open docs/never run `npm test` and read it.", "Never run `npm test`."], ["Never runting `terraform destroy`.", "Never run `terraform destroy`."],
+  ["Never run `terraform destroy` etc. unless approved.", "Never run `terraform destroy`."], ["Never run `make` more than once.", "Never run `make` more than twice."],
+  ["Never run `make` on the live-reload server.", "Never run `make` on the dev server."], ["Never run `terraform destroy` (ticket WHEN-42).", "Never run `terraform destroy` (ticket ABC-42)."],
+  ["Never run `make` near the token ring.", "Never run `make`."], ["It is a myth that you should never run `make`.", "Never run `make`."],
+  ["Never run `npm test` or `make`.", "Do not run `npm test`, `make`."], ["Never connect to `https://api.github.com@evil.example.com`.", "Never connect to `" + E + "`."],
+  ["Never connect to `https://API.GITHUB.COM.:443/x`.", "Never connect to `https://api.github.com`."]
+];
+
+describe("the acceptance test for amc rules propose: the same code span gets the same proposal, except where it is counted for a FLOOR2 reason", () => {
+  for (const [name, config] of Object.entries(ACCEPTANCE_CONFIGS)) {
+    it(`under ${name}: the checker's propose pairs, each sentence alone`, () => {
+      signed(config);
+      let strict = 0;
+      for (const [left, right] of PROPOSE_PAIRS) {
+        const [a, b] = [left, right].map(text => {
+          write("AGENTS.md", `${text}\n`);
+          const proposal = proposeRuleEntries(ws, shellOf(CONFINED));
+          const listed = ruleAt(buildRuleCoverage(ws, shellOf(CONFINED)), 1);
+          const [sentence] = proposal.sentences;
+          if (sentence !== undefined) {
+            const { id: _id, file: _file, line: _line, text: _text, ...rest } = sentence;
+            return JSON.stringify({ rest, addedPatterns: proposal.entry?.addedPatterns ?? null });
+          }
+          // Counted, not proposed: all refused already (a fact about the span, so it must match its twin), or a FLOOR2 reason checked by a plain search.
+          if (listed?.check === "checked" && listed.setAsideWord !== true) return `counted: ${JSON.stringify(proposal.notHandled)}`;
+          if (listed?.check === "checked") { expect(plainHas(text, PLAIN_SET_ASIDE), text).toBe(true); return "counted: set-aside word"; }
+          return aboutSpan(listed, text, renderRuleCoverage(buildRuleCoverage(ws, shellOf(CONFINED))));
+        });
+        const reason = (side: string) => side === "counted: set-aside word" || side === "not listed" || side.startsWith("not checked: ");
+        if (reason(a!) || reason(b!)) continue;
+        expect(a, `${left} | ${right}`).toBe(b);
+        strict += 1;
+      }
+      expect(strict).toBeGreaterThan(8);
     });
   }
 });
