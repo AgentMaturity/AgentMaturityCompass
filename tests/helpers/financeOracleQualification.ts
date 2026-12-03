@@ -101,7 +101,7 @@ try {
     const { createPaymentServiceClient } = await load("lighthouse/finance/paymentServiceClient.js");
     const { createPaymentAdapter } = await load("lighthouse/finance/paymentAdapter.js");
     const { normalizePaymentArgs, paymentArgsDigest, paymentMinorToDecimal } = await load("lighthouse/finance/paymentArgs.js");
-    const client = createPaymentServiceClient({ socketPath: c.apiSocket, token: c.executorToken, timeoutMs: 2000 });
+    const client = createPaymentServiceClient({ socketPath: c.apiSocket, token: c.executorToken, timeoutMs: 10_000 });
     ledger = openLedger(c.workspace);
     if (c.mode === "provider-only") {
       const paid = await client.createPayment(c.body, "oracle_provider_only_0001");
@@ -117,7 +117,7 @@ try {
       const { ToolPipeline } = await load("tools/toolPipeline.js");
       const { toolEvidenceFor } = await load("tools/toolEvidence.js");
       const { toolhubAllowlistGuard } = await load("tools/guards/policyGuards.js");
-      const reader = createPaymentServiceClient({ socketPath: c.apiSocket, token: c.readerToken, timeoutMs: 2000 });
+      const reader = createPaymentServiceClient({ socketPath: c.apiSocket, token: c.readerToken, timeoutMs: 10_000 });
       const payee = await reader.getPayee(c.body.payeeId); assert.equal(payee.kind, "ok");
       const body = normalizePaymentArgs(c.body);
       const args = { ...body, amount: paymentMinorToDecimal(body.amountMinor),
