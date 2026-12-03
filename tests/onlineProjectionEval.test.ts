@@ -9,7 +9,7 @@ import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leas
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { handleOtlpHttp } from "../src/watch/otlpReceiver.js";
 import { projectionLeaseRoute } from "../src/watch/traceProjection.js";
-import { registerEvalSuiteCommands } from "../src/cli-eval-suite-commands.js";
+import { registerEvalOnlineCommands } from "../src/cli-eval-online-commands.js";
 import { prepareOnlineJob, advanceOnlineJob, onlineJobStatus } from "../src/eval/onlineProjectionEval.js";
 import { gradeObservation, evaluatorDefinition } from "../src/eval/projectionEvaluator.js";
 
@@ -72,7 +72,7 @@ async function cli(args: string[]) {
   const log = vi.spyOn(console, "log").mockImplementation((t) => out.push(String(t)));
   try {
     const program = new Command().exitOverride();
-    registerEvalSuiteCommands(program);
+    registerEvalOnlineCommands(program.command("eval"));
     await program.parseAsync(["node", "amc", "eval", "online", ...args]);
     return JSON.parse(out.join("\n"));
   } finally {

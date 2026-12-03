@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import "./storage/nativeGuard.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
@@ -6237,6 +6238,7 @@ withTrustFlags(verifyCmd
 
 const target = program.command("target").description("Target profile operations");
 const evalCmd = program.command("eval").description("Eval interop import and coverage status");
+registerEvalOnlineCommands(evalCmd);
 const evidence = program.command("evidence").description("Evidence lifecycle workflows");
 const incidents = program.command("incidents").description("Incident operations and dispatch workflows");
 const policy = program.command("policy").description("Policy-as-code operations");
