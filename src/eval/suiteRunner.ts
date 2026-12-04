@@ -280,7 +280,7 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
       finalTextRef },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
   // HL-49: a provider-side failure is `error` and a refusal `fail`; otherwise the rule before (src/eval/resultsDerivation.ts).
-  const failureCode = result.ok ? null : failureCodeOf(rows);
+  const failureCode = result.ok ? null : failureCodeOf(rows, sessionId);
   const verdict = attemptVerdict({ ok: result.ok, turnStarted, failureCode, simulated: simulatedReason !== null, criteriaTask: task.criteria.length > 0, criteria, graders });
   const facts = { answer: answerOf(rows, rowId, finalTextRef), inputs, turnStarted, failureCode };
   const cost = session?.cost ?? null;

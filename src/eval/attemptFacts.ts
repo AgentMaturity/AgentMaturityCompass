@@ -5,7 +5,7 @@
  * - `inputs`: every file a grader of the task reads (declared outputs, file checks, json check files), read from the
  *   attempt folder after the seal check and before any grader runs, under the graders' size cap. The bytes are kept
  *   content-addressed at `.amc/eval/inputs/<sha256>` (mode 0600), outside the agent's reach.
- * - `failureCode`: the code of the attempt session's last request failure.
+ * - `failureCode`: the code of the request failure that ended the attempt (see failureCodeOf).
  */
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,10 +21,14 @@ export type AttemptInput = { readonly sha256: string; readonly mode: number; rea
 export interface AttemptInputs { readonly files: Readonly<Record<string, AttemptInput>> }
 export interface AttemptAnswer { readonly ref: string | null; readonly sha256: string | null }
 
-/** The code of the last `request/failure` row, or null. */
-export function failureCodeOf(rows: readonly EvidenceEvent[]): string | null {
-  const last = rows.filter((row) => row.event_type === "request/failure").at(-1);
-  if (last === undefined) return null;
+/**
+ * The code of the failure that ended the attempt: the attempt session's last request settlement (`request/response` or
+ * `request/failure`, in row order), when it is a failure. A failure that a later successful request settled after (a
+ * retried rate limit) did not end the attempt, so it is null; rows of any other session (a judge, a child) never count.
+ */
+export function failureCodeOf(rows: readonly EvidenceEvent[], sessionId: string | null): string | null {
+  const last = rows.filter((row) => row.session_id === sessionId && (row.event_type === "request/failure" || row.event_type === "request/response")).at(-1);
+  if (last === undefined || last.event_type !== "request/failure") return null;
   const code = (budgetMeta(last).failure as { code?: unknown } | undefined)?.code;
   return typeof code === "string" ? code : null;
 }

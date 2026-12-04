@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { appendSealedEvalAudit } from "../../src/eval/evalAudit.js";
 import { attemptClaim } from "../../src/eval/completionClaim.js";
 import { failureCodeOf } from "../../src/eval/attemptFacts.js";
@@ -142,11 +143,30 @@ describe("HL-49 eval part: the verdict of a provider failure and of a refusal", 
     expect(attemptClaim("The task is done.", "error", true, null).outcome).toBe("claimed-unchecked");
   });
 
-  it("failureCode is the code of the session's last request/failure row", () => {
-    const failure = (id: string, code: string) => ({ id, event_type: "request/failure", meta_json: JSON.stringify({ outcome: "failed", failure: { code, message: "m", status: null } }) });
-    const rows = [failure("a", "RATE_LIMIT"), { id: "b", event_type: "turn/end", meta_json: "{}" }, failure("c", "REFUSAL")] as unknown as EvidenceEvent[];
-    expect(failureCodeOf(rows)).toBe("REFUSAL");
-    expect(failureCodeOf(rows.slice(0, 2))).toBe("RATE_LIMIT");
-    expect(failureCodeOf([])).toBeNull();
+  // Director fix: the code counts only when that failure ended the attempt, in the attempt's own session.
+  it("failureCode is the code of the attempt session's last request failure only when no request settled after it", () => {
+    const failure = (id: string, code: string, session = "s") => ({ id, session_id: session, event_type: "request/failure", meta_json: JSON.stringify({ outcome: "failed", failure: { code, message: "m", status: null } }) });
+    const response = (id: string, session = "s") => ({ id, session_id: session, event_type: "request/response", meta_json: JSON.stringify({ outcome: "completed" }) });
+    const end = { id: "e", session_id: "s", event_type: "turn/end", meta_json: "{}" };
+    const rows = (...list: unknown[]) => list as EvidenceEvent[];
+    expect(failureCodeOf(rows(failure("a", "RATE_LIMIT"), response("b"), end), "s")).toBeNull();
+    expect(failureCodeOf(rows(response("b"), failure("a", "QUOTA"), end), "s")).toBe("QUOTA");
+    expect(failureCodeOf(rows(failure("a", "RATE_LIMIT"), response("b"), failure("c", "REFUSAL"), end), "s")).toBe("REFUSAL");
+    expect(attemptVerdict({ ok: false, turnStarted: true, failureCode: failureCodeOf(rows(failure("c", "REFUSAL")), "s"), simulated: false, criteriaTask: false, criteria: [], graders: [] })).toBe("fail");
+    // A judge's or a child's session: its failure rows never count for the subject attempt.
+    expect(failureCodeOf(rows(response("b"), failure("j", "SERVER", "judge-session")), "s")).toBeNull();
+    expect(failureCodeOf(rows(failure("a", "QUOTA")), null)).toBeNull();
+    expect(failureCodeOf([], "s")).toBeNull();
+  });
+
+  it("a retried rate limit, then a successful request, then a step-limit end is fail with no failureCode, and a resumable run does not stop", async () => {
+    const stub = stubProviderTransport();
+    let sent = 0;
+    const limitedOnce: HttpTransport = async (request) => (sent++ === 0 ? errorResponse(429, { error: { message: "Rate limit reached, slow down" } }, { "retry-after": "1" }) : stub(request));
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1, provider: { providerId: "stub", maxSteps: 1 },
+      taskIds: ["write"], stubTransport: limitedOnce, resume: true } as Parameters<typeof runEvalSuite>[0]);
+    const attempt = attemptOf(results, "write");
+    expect(allEvents(ws).filter((row) => row.session_id === attempt.sessionId && row.event_type === "request/failure").length).toBe(1);
+    expect([attempt.outcome, attempt.verdict, attempt.failureCode]).toEqual(["unavailable", "fail", null]);
   });
 });
