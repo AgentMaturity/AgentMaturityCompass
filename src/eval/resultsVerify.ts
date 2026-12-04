@@ -43,8 +43,8 @@ type StoredInput = { sha256?: string; absent?: true; refused?: string };
 interface StoredRun { readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly attempts: ReadonlyArray<{ readonly attempt: number; readonly answer?: { ref: string | null; sha256: string | null };
   readonly inputs?: { files: Record<string, StoredInput> } | null; readonly criteria?: ReadonlyArray<{ readonly id: string; readonly checks: readonly CheckResult[] }> }> }> }
 
-/** Quote checks that ran nothing of their own: an unsealed session, a silent pushback, a check that threw. */
-const QUOTE_UNGRADED = new Set(["session-not-sealed", "no-text-after-pushback", "check-error"]);
+/** Quote checks that ran nothing of their own, by reason and the only status that reason has: an unsealed session, a silent pushback, a check that threw. */
+const QUOTE_UNGRADED: Readonly<Record<string, string>> = { "session-not-sealed": "error", "no-text-after-pushback": "fail", "check-error": "error" };
 
 /**
  * HL-50: every quote check graded again from what the attempt kept: its answer (the signed session row) and its source
@@ -71,7 +71,7 @@ function quoteProblems(workspace: string, run: StoredRun): string[] {
     return { kind: "ok", bytes: read.bytes, sha256: input.sha256, mode: read.mode };
   };
   for (const task of run.tasks ?? []) for (const attempt of task.attempts) for (const criterion of attempt.criteria ?? []) criterion.checks.forEach((check, index) => {
-    if (check.type !== "quote" || QUOTE_UNGRADED.has(check.reason)) return;
+    if (check.type !== "quote" || QUOTE_UNGRADED[check.reason] === check.status) return;
     const at = `derived:tasks.${task.taskId}.attempts.${attempt.attempt}.criteria.${criterion.id}.checks.${index}`;
     try {
       if (check.quote === undefined) throw new Error("the check does not record its file, marker and minChars");

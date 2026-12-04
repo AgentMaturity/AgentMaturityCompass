@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
 
 const DOC = "docs/EVAL_SUITES.md";
@@ -94,7 +95,7 @@ export function writeEvalTable(root) {
 }
 
 if (isEntrypoint(import.meta.url)) {
-  const root = resolve(new URL("..", import.meta.url).pathname);
+  const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
   const mode = process.argv.includes("--write") ? "write" : process.argv.includes("--check") ? "check" : null;
   if (mode === null) { console.error("usage: node scripts/gen-eval-table.mjs --write | --check"); process.exit(2); }
   try {

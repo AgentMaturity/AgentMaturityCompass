@@ -151,7 +151,7 @@ describe("HL-50: whitespace, line endings and size", () => {
     const elapsed = performance.now() - started;
     console.info(`quote check, 32 quotes over ${statSync(join(dir, "big.md")).size} bytes: ${Math.round(elapsed)} ms`);
     expect(result).toMatchObject({ status: "pass" });
-    expect(elapsed).toBeLessThan(30_000);
+    expect(elapsed).toBeLessThan(120_000); // a loose bound on a shared machine; the measured time is printed above
   });
 
   it("refuses a source over the quote read cap as an error", async () => {
@@ -237,6 +237,22 @@ describe("HL-50: a run, verify and validate", () => {
     });
     const problems = verifyResultsFile(ws, writeResults("forged.json", forged)).problems;
     expect(problems).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0");
+  });
+
+  it("verify grades a pass stored with a skip reason, and a pass whose spec was removed", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "suite.yaml")), attempts: 1, provider: STUB });
+    const forge = (runId: string, edit: (check: Json) => void) => rerecord(results, runId, (file) => {
+      const attempt = file.tasks[1].attempts[0];
+      const check = { ...attempt.criteria[0].checks[0], status: "pass" };
+      edit(check);
+      attempt.criteria[0] = { ...attempt.criteria[0], status: "pass", reason: "ok", detail: "1 check(s) passed", ref: check.ref, checks: [check] };
+      attempt.verdict = "pass";
+      return file;
+    });
+    const skipped = verifyResultsFile(ws, writeResults("skip.json", forge("b".repeat(16), (check) => { check.reason = "check-error"; }))).problems;
+    expect(skipped).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0");
+    const nospec = verifyResultsFile(ws, writeResults("nospec.json", forge("c".repeat(16), (check) => { check.reason = "ok"; delete check.quote; }))).problems;
+    expect(nospec.join(" ")).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0 (the check does not record its file, marker and minChars)");
   });
 
   it("verify catches a kept source whose bytes were changed", async () => {

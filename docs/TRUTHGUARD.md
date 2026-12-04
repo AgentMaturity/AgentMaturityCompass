@@ -38,7 +38,7 @@ API:
 What the result says it checked (added to `v: 1`; each field is optional for readers):
 - `refs`: one row per evidence ref of a claim, `{ path, ref, resolution }`. `resolution` is `resolved` (the ref is a ledger event id or hash), `unresolved` (it is not), or `not-checked` (no evidence set was given).
 - `notChecked`: the refs that were not checked.
-- `evidenceSet`: `ledger` when refs were checked against the workspace ledger, `none` when they were not (the CLI's check without workspace policy).
+- `evidenceSet`: `ledger` when refs were checked against the workspace ledger, `none` when no evidence set was given.
 
 The ledger is the only evidence set. A pack's own task evidence list is not used in this release.
 

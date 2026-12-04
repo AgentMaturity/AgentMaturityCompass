@@ -120,8 +120,7 @@ changed kept file is named the same way.
 `amc eval suite validate` runs the check like any other: in the bare state the final text is empty, so it is a `fail`
 with `no-quote`.
 
-The source is a file only. A tool result cannot be named as the source: a tool result that was spilled to storage
-cannot be read back when the check runs.
+The source is a file only: a suite that names a tool as the source is refused.
 
 ### Command checks and the sandbox
 
