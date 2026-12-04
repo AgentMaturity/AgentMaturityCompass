@@ -144,6 +144,12 @@ describe("HL-14a: switches enter the variant digest, the trial digests and the r
     const [a, b] = [plain, switched].map((results) => results.tasks[0]!.attempts[0]!);
     expect(a!.variantDigest).not.toBeNull();
     expect(b!.variantDigest).not.toBe(a!.variantDigest);
+    // The switches are in the inputs the variant digest masks the prompt with, not only in the session's own digests.
+    const template = "You are an AMC-governed agent running eval task reply. Work only inside {{taskDir}}.";
+    const formula = { template, providerId: "stub", model: null, maxSteps: 4, tools: "none", allowedActionClasses: ["READ_ONLY"] };
+    const switchedRows = allEvents(ws).filter((row) => row.session_id === b!.sessionId);
+    expect(attemptHarness(switchedRows, sha256Hex(canonicalize({ ...formula, switches: switchDigestInputs(["compaction-smaller-of"]) }))).variantDigest).toBe(b!.variantDigest);
+    expect(attemptHarness(switchedRows, sha256Hex(canonicalize(formula))).variantDigest).not.toBe(b!.variantDigest);
     const open = (sessionId: string | null) => rowMeta(allEvents(ws).find((row) => row.session_id === sessionId && row.event_type === "session/open")!);
     expect(open(b!.sessionId).compositionDigest).not.toBe(open(a!.sessionId).compositionDigest);
     expect(open(b!.sessionId).policyDigest).not.toBe(open(a!.sessionId).policyDigest);
