@@ -96,3 +96,17 @@ From a source checkout with Supervisor 4.x available, run the process qualificat
 ```sh
 AMC_QUALIFICATION_SUPERVISORD="$(command -v supervisord)" node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 tests/qualification/onlineScheduleWorker.test.ts
 ```
+
+## Verify results from an external scorer
+
+Use a versioned evaluator contract with fields `schema` (`amc.external-trace-evaluator/v1`), `evaluator`, `revision`, `signingKeySha256`, `scoreField`, `dispositionField`, `direction`, numeric `minimum` and `maximum`, and `priceScope` (`externally-reported`). The signing-key digest is the SHA-256 of the scorer’s DER-encoded Ed25519 SPKI. The operator independently pins the contract digest and scorer public key.
+
+```sh
+amc eval online external-contract contract.json
+amc eval online external-results --contract contract.json --expect-contract "$CONTRACT_DIGEST" --key scorer.pem --results results.json
+amc eval online external-results --contract contract.json --expect-contract "$CONTRACT_DIGEST" --key scorer.pem --results results.json --job "$JOB_ID" --session "$SESSION_FILE"
+```
+
+The result envelope contains a payload and a base64 Ed25519 signature over its AMC canonical JSON bytes. The payload includes schema `amc.external-trace-results/v1`, contract digest `contractSha256`, `workspaceId`, `agentId`, `projectId`, and up to 1,000 rows. Every row identifies its source with `eventId`, `eventHash`, `payloadSha256`, `observedMs` and `leaseId`. Supply the scorer’s timestamp as `judgedAtMs`. In its `result` object, use the contract’s disposition and score field names. A scored result needs a finite in-range number. A refusal or unavailable label carries an absent or null score. An unsupported shape or invalid timestamp is counted as invalid. Duplicate or out-of-population source identities refuse the import.
+
+Offline verification uses the signed, scorer-declared population. Supplying a job and a tracked session checks independently stored source receipts in the scoped frozen queue. A missing result for a selected live source counts as unavailable. A pruned or unverifiable source counts as refused. The report retains scorer identity, evidence digests, observation and judgment times, zero scores and all coverage counts. Importing makes zero provider calls. External fees remain unknown.

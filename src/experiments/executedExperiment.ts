@@ -1,3 +1,4 @@
+import { resumeBudgetDigest } from "../budgets/experimentBudget.js";
 import { withTrialResume, type ResumableTrialPlan } from "./trialResume.js";
 import { extname, join } from "node:path";
 import { listExperimentRunFiles, readExperimentRun } from "./experimentHistory.js";
@@ -89,19 +90,21 @@ export async function runExecutedExperimentAsync(params: {
       admittedArms(params.workspace, experiment, params.loopCandidate);
     };
     assertBound();
+    const executeTrials = (replayOnly = false) => executeCaseTrials({ replayOnly, workspace: params.workspace, agentId, casebookId, caseIds: heldOut, mode: params.mode, arms,
+      runTrial: params.trials.runTrial, ...(resume ? { resume, assertBound } : {}), ...(params.trials.limits === undefined ? {} : { limits: params.trials.limits }),
+      ...(params.trials.budget === undefined ? {} : { budget: params.trials.budget }) });
     if (resume) {
       const dir = join(getAgentPaths(params.workspace, agentId).rootDir, "experiments", params.experimentId, "runs");
       for (const file of listExperimentRunFiles(dir)) {
         const report = readExperimentRun(params.workspace, agentId, experiment, file, false);
         if (report.baseline?.trialId === resume.trialIds[0] && report.candidate?.trialId === resume.trialIds[1]) {
+          if (params.trials.budget) await executeTrials(true);
           options.beforePublish?.(); assertBound();
           return { report, jsonPath: file, mdPath: file.slice(0, -5) + ".md" };
         }
       }
     }
-    const executed = await executeCaseTrials({ workspace: params.workspace, agentId, casebookId, caseIds: heldOut, mode: params.mode, arms,
-      runTrial: params.trials.runTrial, ...(resume ? { resume, assertBound } : {}), ...(params.trials.limits === undefined ? {} : { limits: params.trials.limits }),
-      ...(params.trials.budget === undefined ? {} : { budget: params.trials.budget }) });
+    const executed = await executeTrials();
     const execution: ExperimentExecution = {
       method: "native-trials/1", partitionDigest: partition.digest, evaluatedSplit: "validation", caseIds: [...heldOut],
       executor: { identity: params.trials.executorIdentity }, judge: { identity: judgeIdentity },
@@ -118,12 +121,11 @@ export async function runExecutedExperimentAsync(params: {
   if (!/^[a-f0-9]{64}$/.test(resume.executorConfigSha256)) {
     throw new ExperimentInputError("Resumption requires a pinned executor configuration digest.");
   }
-  if (params.trials.budget) {
-    throw new ExperimentInputError("An aggregate experiment budget cannot be resumed until its reservations are reconciled. Native per-request budget rules still apply.");
-  }
+  const budgetDigest = params.trials.budget && resumeBudgetDigest(params.trials.budget, params.workspace, agentId);
 
   const extension = extname(import.meta.url);
-  const implementation = ["../casebooks/casebookRunner", "./nativeTrialRunner", "./trialReceipts", "./trialExecutor"]
+  const implementation = ["../casebooks/casebookRunner", "./nativeTrialRunner", "./trialReceipts", "./trialExecutor",
+    ...(budgetDigest ? ["../budgets/experimentBudget", "../budgets/restoredSlotReservations", "../budgets/nativeBudgetAdmission"] : [])]
     .map(module => sha256Hex(readFileSync(new URL(module + extension, import.meta.url))));
   const binding = {
     experiment, casebookId, casebookSha256: bookDigest, partition: partition.digest, heldOut,
@@ -132,6 +134,6 @@ export async function runExecutedExperimentAsync(params: {
     arms: arms.map(arm => ({ side: arm.side, digest: arm.configDigest })),
   };
   return withTrialResume({
-    workspace: params.workspace, agentId, experimentId: params.experimentId, resumeKey: resume.key, binding,
+    workspace: params.workspace, agentId, experimentId: params.experimentId, resumeKey: resume.key, binding, ...(budgetDigest ? {budgetDigest} : {}),
   }, execute);
 }

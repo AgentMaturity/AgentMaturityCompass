@@ -85,16 +85,20 @@ function cell(def: MetricDefinition, group: string, spans: ProjectedSpan[], inco
 }
 
 function issues(workspaceId: string, scope: ProjectionScope, rows: ProjectedSpan[]) {
-  const kinds = new Map<string, ProjectedSpan[]>();
+  const byFingerprint = new Map<string, ProjectedSpan[]>();
   for (const span of rows) {
     if (span.status !== "error") continue;
-    const bucket = kinds.get(span.kind) ?? [];
+    const fields = span.errorCause
+      ? ["amc.trace-issue/v2", workspaceId, scope.projectId, scope.agentId, span.kind, "error", span.errorCause.policySha256, span.errorCause.category]
+      : ["amc.trace-issue/v1", workspaceId, scope.projectId, scope.agentId, span.kind, "error"];
+    const fingerprint = sha256Hex(canonicalize(fields));
+    const bucket = byFingerprint.get(fingerprint) ?? [];
     bucket.push(span);
-    kinds.set(span.kind, bucket);
+    byFingerprint.set(fingerprint, bucket);
   }
-  return [...kinds.entries()].map(([kind, bucket]) => ({
-    fingerprint: sha256Hex(canonicalize(["amc.trace-issue/v1", workspaceId, scope.projectId, scope.agentId, kind, "error"])),
-    kind, status: "error" as const, count: bucket.length,
+  return [...byFingerprint.entries()].map(([fingerprint, bucket]) => ({
+    fingerprint, ...(bucket[0]!.errorCause ? { errorCause: bucket[0]!.errorCause } : {}),
+    kind: bucket[0]!.kind, status: "error" as const, count: bucket.length,
     traceCount: new Set(bucket.map(s => canonicalize([s.leaseId, s.traceId]))).size,
     lastReceivedMs: Math.max(...bucket.map(s => s.receivedMs)),
     examples: bucket.slice(-5).reverse().map(s => ({eventId: s.eventId, leaseId: s.leaseId, traceId: s.traceId, spanId: s.spanId})),

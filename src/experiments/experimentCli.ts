@@ -1,3 +1,9 @@
+import { realpathSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { z } from "zod";
+import { createExperimentBudget } from "../budgets/experimentBudget.js";
+import { readContained } from "../utils/containedFs.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import chalk from "chalk";
 import type { ExperimentReport } from "../types.js";
 import {
@@ -45,6 +51,10 @@ export async function experimentRunCommandCli(params: Parameters<typeof experime
   });
   const exitCode = printExperimentReportOutcome("run", out.report);
   console.log(`Experiment run recorded: ${out.report.runId}`);
+  if (out.nativeBudget) {
+    const b = out.nativeBudget;
+    console.log(`Native budget USD: cap=${b.maxCostUsd} reserved=${b.reservedCostUsd} reportedSubtotal=${b.measuredCostUsd ?? "unknown"} reportedRequests=${b.measuredRequests} complete=${b.settlementComplete}`);
+  }
   console.log(`json=${out.jsonPath}`);
   console.log(`md=${out.mdPath}`);
   process.exitCode = exitCode;
@@ -102,9 +112,25 @@ export function experimentRunCli(params: {
   return runExperiment(params);
 }
 
+const trialBudgetSpec = z.strictObject({
+  maxCostUsd: z.number().nonnegative().finite(),
+  maxRequestsPerExecution: z.strictObject({
+    baseline: z.number().int().safe().nonnegative(),
+    candidate: z.number().int().safe().nonnegative(),
+  }),
+});
+
+function budgetFromFile(workspace: string, agentId: string, file: string) {
+  const path = resolve(file);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(readContained(realpathSync(dirname(path)), basename(path), 8192));
+  const value: unknown = JSON.parse(text);
+  assertNoDuplicateJsonKeys(text);
+  return createExperimentBudget({ workspace, agentId, ...trialBudgetSpec.parse(value) });
+}
+
 /** `executeTrials`: run both configurations here over the held-out cases (GAP-WP04) instead of reading a candidate window. */
-export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits>; resumeKey?: string } },
-  options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof experimentRunCli>> {
+export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits>; resumeKey?: string; budgetFile?: string } },
+  options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof experimentRunCli> & { nativeBudget?: ReturnType<ReturnType<typeof createExperimentBudget>["snapshot"]> }> {
   const { executeTrials, ...run } = params;
   if (executeTrials === undefined) return await runExperimentAsync(run, options);
   if (run.candidateWindow !== undefined || run.candidateAgentId !== undefined) throw new ExperimentInputError("executed trials read their own evidence; omit the candidate window and agent");
@@ -112,6 +138,7 @@ export async function experimentRunCliAsync(params: Parameters<typeof experiment
   let runner: ReturnType<typeof providerTrialRunner>;
   try { runner = providerTrialRunner(run.workspace, agentId, executeTrials); }
   catch (error) { throw new ExperimentInputError(error instanceof Error ? error.message : String(error)); }
+  const budget = executeTrials.budgetFile === undefined ? undefined : budgetFromFile(run.workspace, agentId, executeTrials.budgetFile);
   const resume = executeTrials.resumeKey === undefined ? undefined : {
     key: executeTrials.resumeKey,
     executorConfigSha256: sha256Hex(canonicalize({
@@ -120,10 +147,11 @@ export async function experimentRunCliAsync(params: Parameters<typeof experiment
       lease: executeTrials.leaseToken ? sha256Hex(executeTrials.leaseToken) : null,
     })),
   };
-  return await runExecutedExperimentAsync({
+  const result = await runExecutedExperimentAsync({
     workspace: run.workspace, agentId, experimentId: run.experimentId, mode: run.mode,
-    trials: { ...runner, resume, limits: executeTrials.limits },
+    trials: { ...runner, resume, budget, limits: executeTrials.limits },
   }, options);
+  return budget ? { ...result, nativeBudget: budget.snapshot() } : result;
 }
 
 export function experimentAnalyzeCli(params: {

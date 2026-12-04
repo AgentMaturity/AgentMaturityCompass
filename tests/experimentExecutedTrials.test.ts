@@ -14,16 +14,20 @@ vi.mock("../src/sandbox/nativeShellGate.js", async (importOriginal) => {
     : original.nativeShellReadiness(...args) };
 });
 import { initWorkspace } from "../src/workspace.js";
-import { initBudgets } from "../src/budgets/budgets.js";
+import { budgetsPath, initBudgets, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { getPrivateKeyPem, getSigningKey, getSigningPublicKeyPem, signHexDigest } from "../src/crypto/keys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initCasebook } from "../src/casebooks/casebookStore.js";
+import { compareDecisionPackets } from "../src/experiments/nativeDecisionComparison.js";
+import { canonicalize } from "../src/utils/json.js";
 import { createDecisionPacket, verifyDecisionPacket } from "../src/experiments/decisionPacket.js";
 import { runCasebook } from "../src/casebooks/casebookRunner.js";
 import { createExperiment, ExperimentInputError, gateExperiment, setExperimentBaseline, setExperimentCandidate } from "../src/experiments/experimentRunner.js";
+import { experimentRunCliAsync } from "../src/experiments/experimentCli.js";
+import * as nativeRunner from "../src/experiments/nativeTrialRunner.js";
 import { runExecutedExperimentAsync } from "../src/experiments/executedExperiment.js";
 import { nativeTrialRunner, providerTrialRunner } from "../src/experiments/nativeTrialRunner.js";
 import { executeCaseTrials, type TrialRunInput, type TrialRunner } from "../src/experiments/trialExecutor.js";
@@ -157,6 +161,12 @@ describe("executed baseline and candidate trials (GAP-WP04)", () => {
     const trustedKey = getSigningPublicKeyPem(ws, "artifact-seal");
     const passedPacket = await createDecisionPacket(packetInput);
     expect(verifyDecisionPacket(passedPacket, trustedKey)).toMatchObject({status: "pass", decision: "promote-candidate"});
+    writeFileSync(join(ws, "actual-packet.json"), canonicalize(passedPacket));
+    writeFileSync(join(ws, "comparison.json"), JSON.stringify({schema:"amc.native-comparison/v1",
+      baselineConfigDigest:report.baseline!.configDigest,casebookSha256:report.casebookSha256,partitionDigest:execution.partitionDigest,
+      caseIds:execution.caseIds,arms:[{candidateConfigDigest:report.candidateConfigDigest,attempts:[{file:"actual-packet.json",sha256:passedPacket.sha256},null]}]}));
+    const comparison=compareDecisionPackets(join(ws,"comparison.json"),trustedKey);
+    expect(comparison.arms[0]).toMatchObject({expectedAttempts:2,verifiedAttempts:1,expectedCaseAttempts:6,unavailable:3,gatePaired:3,determinatePairs:3});
     // The unchanged baseline stays eligible: a policy the candidate misses keeps it.
     writeFileSync(policy, JSON.stringify({ minUpliftSuccessRate: 0.5, minUpliftValuePoints: 101, valueUnit: "points", minPairedCases: 3 }));
     expect(gateExperiment({ workspace: ws, agentId: "default", experimentId, policyPath: policy }).decision).toBe("keep-baseline");
@@ -420,4 +430,34 @@ describe("resuming a native return before case grading", () => {
       expect(runner).toHaveBeenCalledTimes(6);
     }
   });
+});
+
+test("the CLI restores and shows the signed native budget for an already published report without a second dispatch", async () => {
+  const { experimentId } = experimentFixture();
+  const config = loadBudgetsConfig(ws);
+  config.budgets.perAgent.default!.unknownTokenUsage = "ALLOW_WITH_WARNING";
+  config.budgets.perAgent.default!.nativeUsdBounds = [{ providerId: LOOP_PROVIDER, model: LOOP_MODEL, encoderId: "anthropic-messages",
+    encoderVersion: 1, endpoint: "https://fixture.invalid/v1/messages", maxRequestBytes: 200000, maxOutputTokens: 256,
+    maxCostUsd: 0.1, source: "local fixture ceiling", expiresAt: new Date(Date.now() + 3600000).toISOString() }];
+  writeFileSync(budgetsPath(ws), YAML.stringify(config));
+  signBudgetsConfig(ws);
+  const spec = join(ws, "budget.json");
+  writeFileSync(spec, JSON.stringify({maxCostUsd:1.2,maxRequestsPerExecution:{baseline:2,candidate:2}}));
+  const run = vi.fn(fixtureRunner());
+  const transport = vi.spyOn(nativeRunner,"providerTrialRunner").mockReturnValue({executorIdentity:"native:scripted", runTrial:run});
+  try {
+    const input = { workspace:ws, agentId:"default", experimentId, mode:"supervise" as const,
+      executeTrials:{ providerId:"stub", resumeKey:"cli-budget", budgetFile:spec } };
+    const first = await experimentRunCliAsync(input);
+    expect(run).toHaveBeenCalledTimes(6);
+    expect(first.nativeBudget).toMatchObject({scope:"native-requests-restored",admitted:true,plannedRequests:12,
+      maxCostUsd:1.2,reservedCostUsd:0.9,measuredCostUsd:null});
+    const replay = await experimentRunCliAsync(input);
+    expect(run).toHaveBeenCalledTimes(6);
+    expect(replay.report.runId).toBe(first.report.runId);
+    expect(replay.nativeBudget).toEqual(first.nativeBudget);
+    writeFileSync(spec, JSON.stringify({maxCostUsd:1.3,maxRequestsPerExecution:{baseline:2,candidate:2}}));
+    await expect(experimentRunCliAsync(input)).rejects.toThrow("different or unverifiable");
+    expect(run).toHaveBeenCalledTimes(6);
+  } finally { transport.mockRestore(); }
 });

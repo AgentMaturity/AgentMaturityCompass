@@ -55,3 +55,9 @@ amc trace incident deliver <monitor> --agent default --project support --breach-
 ```
 
 The first delivery writes the local outbox. The provider command reopens those exact bytes against the signed local receipt and records an attempt before sending. A 2xx response is an HTTP acknowledgment. A negative HTTP response records its status. A missing acknowledgment or interrupted attempt stays unconfirmed. A repeated command reads the last disposition. After checking the receiver, an operator can request `--provider --retry` to use the same delivery ID. Receiver-side deduplication is required if a response was lost. Acknowledged notices are never resent by this command. Redirects are not followed. A changed connector revision requires a fresh owner binding. Use `configure-provider --disable` to stop external delivery.
+
+## Distinguish reported causes of similar errors
+
+Issue a project observation lease with `amc observe otel-setup lease-file --error-categories` and the usual scope and output options. On an error span, set exactly one string attribute named `amc.error.category` to `timeout`, `throttled`, `authentication`, `invalid_input`, `unavailable` or `invalid_output`. The categories are producer reports. A missing, duplicated or unrecognized value uses the existing unclassified fingerprint for that span kind. The original lease format continues to omit cause information. Raw error messages and exception details stay outside the projection.
+
+The metric page and issue list distinguish category-specific groups and retain the signed source links. Replaying a receipt preserves its count. A change in category for the same scoped span identity is a conflicting observation and suppresses the affected metric.

@@ -21,8 +21,8 @@ describe("scoped metric windows and the signed local monitor", () => {
     ...scope(projectId), schema: "amc.project-trace-metric/v1", operation: "error_rate", traffic: "unclassified",
     groupBy: "kind", name: "Observed error rate", minimum: 1, windowMs
   });
-  const enroll = (projectId: string) => issueLeaseForCli({workspace, agentId, ttl: "10m", scopes: "hook:observe",
-    routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(projectId), models: "*", tpm: 1, rpm: 50}).token;
+  const enroll = (projectId: string, errorCategories = false) => issueLeaseForCli({workspace, agentId, ttl: "10m", scopes: "hook:observe",
+    routes: "/hooks/otlp/v1/traces," + projectionLeaseRoute(projectId, undefined, false, errorCategories), models: "*", tpm: 1, rpm: 50}).token;
   const span = (n: number, code: number, kind: string) => ({traceId: trace, spanId: n.toString(16).padStart(16, "0"),
     status: {code}, attributes: [{key: "openinference.span.kind", value: {stringValue: kind}}],
     startTimeUnixNano: "1000000", endTimeUnixNano: "1000000"});
@@ -72,6 +72,29 @@ describe("scoped metric windows and the signed local monitor", () => {
     expect(result.issues[0]!.examples.every(e => result.evidence.some(s => s.eventId === e.eventId))).toBe(true);
     await send(token, [span(3, 1, "TOOL")]);
     expect(sampleProjectMetric(workspace, spec, Date.now() + 1)).toMatchObject({conflicts: 1, overall: {status: "incomplete", value: null}});
+  });
+
+  it("separates declared causes for similar failures, suppresses arbitrary text, and preserves legacy fingerprints", async () => {
+    const project = "issue-categories";
+    const granted = enroll(project, true), legacy = enroll(project);
+    const fixture = (id: number, code: number, ...categories: string[]) => {
+      const item = span(id, code, "TOOL");
+      for (const category of categories) item.attributes.push({key:"amc.error.category", value:{stringValue:category}});
+      return item;
+    };
+    const timedOut = fixture(1, 2, "timeout");
+    await send(granted, [timedOut, fixture(2, 2, "throttled"), fixture(3, 2, "private-message-123"),
+      fixture(4, 2, "timeout", "unavailable"), fixture(5, 1, "timeout")]);
+    await send(granted, [timedOut]);
+    await send(legacy, [fixture(6, 2, "timeout")]);
+    const listed = listProjectedSpans(workspace, scope(project)).spans;
+    expect(listed).toHaveLength(6);
+    expect(listed.filter(s => s.errorCause).map(s=>s.errorCause!.category).sort()).toEqual(["throttled","timeout"]);
+    expect(JSON.stringify(listed)).not.toContain("private-message-123");
+    const result = sampleProjectMetric(workspace, metric(project, 60000), Date.now()+1);
+    expect(result.issues.map(i=>[i.errorCause?.category??"unclassified",i.count]).sort()).toEqual([["throttled",1],["timeout",1],["unclassified",3]]);
+    expect(new Set(result.issues.map(i=>i.fingerprint)).size).toBe(3);
+    for(const issue of result.issues) for(const e of issue.examples) expect(listed.find(s=>s.eventId===e.eventId)?.errorCause).toEqual(issue.errorCause);
   });
 
   it("deduplicates concurrent breach checks and restart, holds an incident open without data, and records a measured recovery", async () => {

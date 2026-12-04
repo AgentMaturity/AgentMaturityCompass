@@ -1,5 +1,5 @@
 import { resumedSlot, saveReturnedModel, type ResumableTrialPlan } from "./trialResume.js";
-import { withTrialBudget } from "../budgets/experimentBudget.js";
+import { bindResumedBudget, restoreTrialBudget, withTrialBudget } from "../budgets/experimentBudget.js";
 import { collectTrialReceipts, type TrialResourceReceipt } from "./trialReceipts.js";
 import { summarizeExperimentRoleCosts, type ExperimentRoleCostSummary, type ExperimentCostStage } from "./experimentResourceUsage.js";
 import { randomUUID } from "node:crypto";
@@ -173,6 +173,8 @@ export async function executeCaseTrials(params: {
   budget?: TrialBudgetHook;
   resume?: ResumableTrialPlan;
   assertBound?: () => void;
+  /** A published budget report may only read prior settled slots. */
+  replayOnly?: boolean;
 }): Promise<ExecutedTrials> {
   // The trial rows feed a signed experiment result, which AMC_NO_SIGN=1 refuses; refuse before any row is written.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize executed trials: their signed experiment result cannot be produced");
@@ -198,6 +200,9 @@ export async function executeCaseTrials(params: {
   const executions = params.arms.length * params.caseIds.length;
   if (executions > limits.maxExecutions) throw new Error(`The trial plan has ${executions} executions; the limit is ${limits.maxExecutions}.`);
   const trialIds = params.resume?.trialIds ?? params.arms.map(() => `trial_${randomUUID().replace(/-/g, "")}`);
+  if (params.replayOnly && !params.resume) throw new Error("Budget report replay requires a signed trial plan.");
+  if (params.resume?.budgetDigest && !params.budget) throw new Error("Resuming this trial requires its bound native budget.");
+  if (params.resume && params.budget) bindResumedBudget(params.budget, params.workspace, agentId, params.resume);
   params.budget?.admit({ executions, caseIds: [...params.caseIds], arms: params.arms.map(({ side, configDigest }, index) => ({ side, configDigest, trialId: trialIds[index]! })) });
 
   const cases = params.caseIds.map((caseId) => ({ view: executorCaseView(loadCase(params.workspace, params.casebookId, caseId, agentId)),
@@ -210,6 +215,14 @@ export async function executeCaseTrials(params: {
   const priorSlots = new Map<typeof tasks[number], ReturnType<typeof resumedSlot>>();
   if (params.resume) {
     for (const task of tasks) priorSlots.set(task, resumedSlot(params.workspace, stampFor(task), task.arm.side, params.resume));
+    if (params.replayOnly && [...priorSlots.values()].some(slot => !slot || !("completed" in slot))) {
+      throw new Error("Published budget report has incomplete trial settlements.");
+    }
+    if (params.budget) restoreTrialBudget(params.budget, tasks.map(task => {
+      const prior = priorSlots.get(task);
+      return { stamp: stampFor(task), side: task.arm.side, claimed: !!prior,
+        completed: !!prior && ("returned" in prior ? prior.returned.result.ok : prior.completed.outcome === "completed") };
+    }));
   }
   const records: CaseExecutionRecord[] = [];
   let changed: Error | null = null;

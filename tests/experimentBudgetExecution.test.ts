@@ -2,12 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
-import { createExperimentBudget } from "../src/budgets/experimentBudget.js";
+import { createExperimentBudget, resumeBudgetDigest } from "../src/budgets/experimentBudget.js";
 import { initCasebook } from "../src/casebooks/casebookStore.js";
 import { executeCaseTrials, type TrialRunner } from "../src/experiments/trialExecutor.js";
+import { withTrialResume, type ResumableTrialPlan } from "../src/experiments/trialResume.js";
+import * as grading from "../src/experiments/trialReceipts.js";
 import { nativeTrialRunner } from "../src/experiments/nativeTrialRunner.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
@@ -28,12 +30,12 @@ beforeEach(() => {
   writeFileSync(budgetsPath(workspace), YAML.stringify(config)); signBudgetsConfig(workspace);
 });
 afterEach(() => rmSync(workspace, { recursive: true, force: true }));
-function execute(runTrial: TrialRunner, budget?: Parameters<typeof executeCaseTrials>[0]["budget"], concurrency = 1) {
+function execute(runTrial: TrialRunner, budget?: Parameters<typeof executeCaseTrials>[0]["budget"], concurrency = 1, resume?: ResumableTrialPlan) {
   const configPath = join(workspace, "persona.txt");
   writeFileSync(configPath, "Answer briefly.");
   const configDigest = sha256Hex("Answer briefly.");
   return executeCaseTrials({ workspace, casebookId: "book", caseIds: ["case_1"], mode: "supervise", runTrial,
-    arms: [{ side: "baseline", configPath, configDigest }, { side: "candidate", configPath, configDigest }], budget, limits: { concurrency } });
+    arms: [{ side: "baseline", configPath, configDigest }, { side: "candidate", configPath, configDigest }], budget, resume, limits: { concurrency } });
 }
 function runner(): TrialRunner {
   const registry = new AdapterRegistry();
@@ -106,5 +108,61 @@ describe("budget and effective-config integration through WP04's execution seam"
     const finishedAtRejection = finished;
     await new Promise(resolve => setTimeout(resolve, 40));
     expect(calls).toBe(2); expect(finishedAtRejection).toBe(2);
+  });
+});
+
+describe("durable native aggregate trial budget", () => {
+  const make = (maxCostUsd = 0.2) => createExperimentBudget({ workspace, agentId: "default", maxCostUsd,
+    maxRequestsPerExecution: { baseline: 1, candidate: 1 } });
+
+  it("recovers a returned request before dispatch, preserves unknown spend, then replays both settled arms without resending", async () => {
+    const run = vi.fn(runner());
+    function attempt(budget: ReturnType<typeof make>) {
+      const digest = resumeBudgetDigest(budget, workspace, "default");
+      return withTrialResume({ workspace, agentId: "default", experimentId: "budget", resumeKey: "stable", binding: "fixture", budgetDigest: digest },
+        plan => execute(run, budget, 1, plan));
+    }
+    const initial = make();
+    const interrupted = vi.spyOn(grading, "collectTrialReceipts").mockImplementationOnce(() => { throw Error("simulated stop before grading"); });
+    try { await expect(attempt(initial)).rejects.toThrow("simulated stop"); } finally { interrupted.mockRestore(); }
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(initial.snapshot()).toMatchObject({ reservedCostUsd: 0.1, measuredCostUsd: null });
+    await expect(attempt(make(0.3))).rejects.toThrow("different or unverifiable");
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const future = Date.now() + 2 * 3600000;
+    const expired = vi.spyOn(Date, "now").mockReturnValue(future);
+    try { await expect(attempt(make())).rejects.toThrow(/current signed USD bound/); }
+    finally { expired.mockRestore(); }
+    expect(run).toHaveBeenCalledTimes(1);
+    const restarted = make();
+    const result = await attempt(restarted);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(result.executions.map(x => x.outcome)).toEqual(["completed", "completed"]);
+    const after = restarted.snapshot();
+    expect(after).toMatchObject({ scope: "native-requests-restored", envelopeId: initial.snapshot().envelopeId,
+      reservedCostUsd: 0.2, measuredCostUsd: null, settlementComplete: false });
+    const replay = make();
+    const later = vi.spyOn(Date,"now").mockReturnValue(future);
+    try { await attempt(replay); } finally { later.mockRestore(); }
+    expect(replay.snapshot()).toEqual(after);
+    expect(run).toHaveBeenCalledTimes(2);
+
+    const config = loadBudgetsConfig(workspace);
+    config.budgets.perAgent.default!.nativeUsdBounds![0]!.source = "new policy";
+    writeFileSync(budgetsPath(workspace), YAML.stringify(config)); signBudgetsConfig(workspace);
+    await expect(attempt(make())).rejects.toThrow("different or unverifiable");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+  it("requires a known native hook and a verified signed lock and refuses auxiliary restoration", async () => {
+    expect(() => resumeBudgetDigest({ admit() {} }, workspace, "default")).toThrow(/native experiment budget/);
+    const auxiliary = createExperimentBudget({ workspace, agentId: "default", maxCostUsd: 2,
+      maxRequestsPerExecution: {baseline: 1, candidate: 1}, auxiliaryRequests: {judge: 1} });
+    expect(() => resumeBudgetDigest(auxiliary, workspace, "default")).toThrow(/auxiliary/);
+    const budget = make(), run = vi.fn(runner());
+    const forged = { id: "fake", binding: "fake", startedTs: 0, trialIds: ["one", "two"] as [string,string],
+      budgetDigest: resumeBudgetDigest(budget, workspace, "default") };
+    await expect(execute(run, budget, 1, forged)).rejects.toThrow(/locked signed plan/);
+    expect(run).not.toHaveBeenCalled();
   });
 });

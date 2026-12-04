@@ -1,3 +1,7 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { canonicalize } from "../src/utils/json.js";
+import { externalTraceContract } from "../src/eval/externalTraceResults.js";
+import { readOnlineTargetScope } from "../src/eval/onlineProjectionEval.js";
 import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -100,6 +104,37 @@ describe("sampled online metadata evaluation", () => {
       disposition: "invalid",
     });
     expect(() => evaluatorDefinition({ metric: "read-private-prompt" })).toThrow();
+  });
+  it("verifies the same imported contract offline and on a scoped frozen queue with distinct missing and invalid outcomes", async () => {
+    const {workspace}=governanceFixture();process.chdir(workspace);
+    const owner=loginAs(workspace,"external-scorer-owner",["OWNER"]);
+    const keys=generateKeyPairSync("ed25519");
+    const contract={schema:"amc.external-trace-evaluator/v1",evaluator:"support-check",revision:"r2",
+      signingKeySha256:createHash("sha256").update(keys.publicKey.export({type:"spki",format:"der"})).digest("hex"),
+      scoreField:"quality",dispositionField:"state",direction:"higher-is-better",minimum:0,maximum:5,priceScope:"externally-reported"};
+    const spec={schema:"amc.online-evaluation/v1",runKey:"external",mode:"backfill",query:{agentId:AGENT,projectId:"support",fromMs:100,untilMs:200},
+      evaluator:{metric:"span-success"},seed:"ordered",samplePermille:1000,cap:10,trafficClass:"synthetic_example"};
+    const expectedContract=externalTraceContract(contract).digest, keyFile=join(workspace,"scorer.pem"),contractFile=join(workspace,"contract.json"),resultsFile=join(workspace,"external.json");
+    writeFileSync(keyFile,keys.publicKey.export({type:"spki",format:"pem"}));writeFileSync(contractFile,JSON.stringify(contract));
+    await withReceiver(workspace, async post=>{
+      await post([1,2,3,4,5]);
+      const job=await prepareOnlineJob(workspace,owner.tokenFile,spec);
+      const {targets,scope}=readOnlineTargetScope(workspace,owner.tokenFile,job.id);
+      const rows=targets.slice(0,4).map(({receivedMs,...source},i)=>({source,judgedAtMs:Date.now(),result:[
+        {state:"scored",quality:0},{state:"refused"},{state:"unavailable"},{state:"scored",quality:6}
+      ][i]}));
+      const payload={schema:"amc.external-trace-results/v1",contractSha256:expectedContract,...scope,rows};
+      const signature=sign(null,Buffer.from(canonicalize(payload)),keys.privateKey).toString("base64");
+      writeFileSync(resultsFile,JSON.stringify({payload,signature}));
+      const args=["external-results","--contract",contractFile,"--expect-contract",expectedContract,"--key",keyFile,"--results",resultsFile];
+      const offline=await cli(args);
+      const local = await cli([...args,"--job",job.id,"--session",owner.tokenFile]);
+      expect(offline).toMatchObject({scorerKeySha256:contract.signingKeySha256,counts:{scored:1,invalid:1,unavailable:1,refused:1}});
+      expect(local).toMatchObject({contractSha256:offline.contractSha256,populationDigest:job.populationDigest,counts:{scored:1,invalid:1,unavailable:2,refused:1}});
+      expect(local.outcomes.find((r:{score:number|null})=>r.score===0)).toMatchObject({judgedAtMs:rows[0]!.judgedAtMs});
+      writeFileSync(resultsFile,JSON.stringify({payload:{...payload,rows:rows.slice(1)},signature}));
+      await expect(cli(args)).rejects.toThrow("signature");
+    });
   });
   it("admits a fixed scoped population, excludes boundary and late spans, resumes from signed progress and reuses outcome keys", async () => {
     const { workspace } = governanceFixture();

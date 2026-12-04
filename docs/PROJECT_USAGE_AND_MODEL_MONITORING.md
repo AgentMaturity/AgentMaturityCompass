@@ -47,3 +47,24 @@ The report measures accuracy for classification or mean absolute error for regre
 Use pre-aggregated counts, a stated purpose and basis, a source population digest, the current model version, a reference group and a minimum publication denominator. The requesting owner runs `amc observe model groups propose`. An independent reviewer runs `groups request` on those same bytes and obtains the normal bound approval quorum. The original reviewer then runs `groups file-review`. A tracked owner or auditor can run `groups report` while the exact authorization is current. Each subcommand accepts `--help`.
 
 The report gives selection rates, differences and ratios relative to the declared reference, plus true-positive rates where positive-outcome denominators suffice. Suppressed groups contribute no displayed names or rates. A zero reference rate makes a ratio unavailable. Changing group counts, purpose, threshold or model version requires a new approved use. These are descriptive comparisons of supplied counts.
+
+## Reconcile an itemized invoice with retained project charges
+
+```sh
+amc observe prices invoice statement.json --agent support-agent --project support \
+  --session-token-file /private/owner.session --fx exchange-rates.json
+```
+
+Supply an itemized statement in this local interchange format. The project owner supplies each mapping to a Watch charge receipt ID. Leave `receiptId` null when the provider export has no defensible mapping. The service window uses charge-end timestamps in milliseconds and excludes the end. The declaration `complete` describes coverage of the stated provider, project, agent and period.
+
+```json
+{"schema":"amc.itemized-invoice/v1","id":"sample","projectId":"support","agentId":"support-agent","provider":"gateway","fromMs":1000,"untilMs":2000,"complete":true,"lines":[{"id":"line-1","receiptId":"record-1","atMs":1100,"amount":"0.025","currency":"EUR"}]}
+```
+
+For foreign currency, supply named conversion evidence with an inclusive start, exclusive end and USD per unit of original currency. USD amounts use an identity conversion. The report cites the input file digests and the applicable interval on each converted line. Each amount or rate supports up to 18 fractional digits. Receipt amounts use their exact stored decimal spelling. Each product and difference is evaluated with integer arithmetic. Service charges, zero-dollar items and negative credits retain their sign.
+
+```json
+{"schema":"amc.invoice-fx/v1","source":"approved-table-revision-2","rates":[{"currency":"EUR","fromMs":1000,"untilMs":2000,"usdPerUnit":"1.25"}]}
+```
+
+Identical duplicate invoice lines count once. Conflicting identifiers and overlapping rates require correction. Multiple distinct line items may refer to the same receipt. Missing rates, unassigned or missing receipts, estimates, incomplete statements and gaps in retained billing evidence withhold the full-period difference. Known matches and mismatches remain available for investigation. A zero net difference can include offsetting line discrepancies. This read-only comparison does not book a settlement or verify an invoice issuer. Production evidence depends on obtaining the provider's export and conversion table through the billing owner's approved channel.
