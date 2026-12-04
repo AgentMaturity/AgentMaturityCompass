@@ -8,7 +8,7 @@
  *
  * HP-36 adds named `criteria`, each with one or more checks that the evaluator (src/eval/evaluator.ts) runs after the
  * attempt session is sealed: the graders above plus `file`, `evidence`, `json` and a calibrated `llm_judge`
- * (docs/EVALUATOR.md). A criterion whose only checks are judges is advisory: it may not be required.
+ * (docs/EVALUATOR.md). A criterion whose only checks are judges is advisory: it may not be required. HL-50 adds `quote`.
  */
 import { z } from "zod";
 
@@ -47,6 +47,9 @@ const checkSchema = z.union([
     .refine((check) => (check.assert === "max-tool-calls" || check.assert === "max-model-requests") === (check.max !== undefined), "max-tool-calls and max-model-requests take max; other assertions do not"),
   z.object({ type: z.literal("json"), source: z.union([z.literal("final-text"), z.object({ file: relativePath }).strict()]), schema: z.record(z.string(), z.unknown())
     .refine((schema) => JSON.stringify(schema).length <= 65_536, "a JSON Schema is at most 64 KiB") }).strict(),
+  // HL-50: every quote in the final text occurs in a file of the attempt folder.
+  z.object({ type: z.literal("quote"), from: z.literal("final-text"), source: z.object({ file: relativePath }).strict(),
+    marker: z.enum(["blockquote", "double-quote"]).default("blockquote"), minChars: z.number().int().min(8).max(400).default(20) }).strict(),
   judgeCheck
 ]);
 

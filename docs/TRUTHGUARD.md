@@ -35,9 +35,20 @@ amc truthguard validate --file ./output.json
 API:
 - `POST /api/truthguard/validate`
 
+What the result says it checked (added to `v: 1`; each field is optional for readers):
+- `refs`: one row per evidence ref of a claim, `{ path, ref, resolution }`. `resolution` is `resolved` (the ref is a ledger event id or hash), `unresolved` (it is not), or `not-checked` (no evidence set was given).
+- `notChecked`: the refs that were not checked.
+- `evidenceSet`: `ledger` when refs were checked against the workspace ledger, `none` when no evidence set was given.
+
+The ledger is the only evidence set. A pack's own task evidence list is not used in this release.
+
 Trust labels:
 - lease-auth validation is `SELF_REPORTED` by default
-- if claims are fully bound to existing AMC evidence refs, result can be elevated to observed binding
+- an agent's output is `OBSERVED` only when it passes, at least one ref resolved and no ref is unresolved. An answer with no evidence refs stays `SELF_REPORTED`: nothing was checked. (Before this change it was `OBSERVED`.) The change shows in four places:
+  - the `trustTier` in the response of `POST /api/truthguard/validate`;
+  - the `trustTier` on the signed `OUTPUT_VALIDATED` audit row that the request writes;
+  - the diagnostic's evidence trust coverage, which counts that row: a zero-ref validation now adds to the self-reported share, not the observed share;
+  - `amc truthguard validate`, which prints `evidenceBound: false` for an answer with no refs.
 - owner/operator validation is treated as attested operator action
 
 What Truthguard does not prove:

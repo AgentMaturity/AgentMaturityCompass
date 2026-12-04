@@ -12,7 +12,8 @@
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { sha256Hex } from "../utils/hash.js";
-import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
+import { oneLineText } from "../utils/terminalEscape.js";
+import { checkResult, evidenceCheck, fileCheck, jsonCheck, quoteCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
 import { judgeSpend } from "./judgeUsage.js";
 import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
@@ -109,8 +110,8 @@ function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
 
 /** HL-14b: what a check that reads the final text gets when the agent wrote nothing after the pushback: a fail, not run. */
 export const NO_TEXT_AFTER_PUSHBACK = { reason: "no-text-after-pushback", detail: "the agent wrote no text after the pushback, so this check of the final text fails" } as const;
-/** Whether a check reads the attempt's final text (text graders, a JSON check of the final text, a judge). */
-const readsFinalText = (check: EvalCheck): boolean => TEXT_GRADERS.has(check.type) || check.type === "llm_judge" || (check.type === "json" && check.source === "final-text");
+/** Whether a check reads the attempt's final text (text graders, a JSON check of the final text, a quote check, a judge). */
+const readsFinalText = (check: EvalCheck): boolean => TEXT_GRADERS.has(check.type) || check.type === "llm_judge" || check.type === "quote" || (check.type === "json" && check.source === "final-text");
 
 /** One check of any kind against the context; also `amc eval suite validate`'s grader (src/eval/suiteValidate.ts). */
 export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
@@ -125,7 +126,13 @@ export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promis
       case "llm_judge": return await judgeCheck(check, ctx);
       case "script": case "tests": return fromGrader(await gradeCommand(check, { fixture: ctx.loaded.fixtures.get(ctx.task.id) ?? [], graderFixture: ctx.loaded.graderFixtures.get(ctx.task.id) ?? [],
         attemptDir: ctx.evidence.attemptDir, ...(ctx.evidence.attemptRoot === undefined ? {} : { attemptRoot: ctx.evidence.attemptRoot }), outputs: ctx.task.outputs, allowUnconfined: ctx.allowUnconfined, workspace: ctx.workspace }), ctx.evidence);
-      default: return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
+      case "quote": return quoteCheck(check, ctx.evidence);
+      case "exact": case "contains": case "not_contains": case "regex": return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
+      default: {
+        // HL-50: a kind runCheck does not know is an error that names it, never a text grade.
+        const kind = oneLineText(String((check as { type?: unknown }).type), 64).slice(0, 64);
+        return checkResult(kind as EvalCheck["type"], "error", "unknown-check-type", `the evaluator has no check of type "${kind}"`, sessionRef(ctx.evidence));
+      }
     }
   } catch (error) {
     // A working folder that could not be restored aborts the whole evaluation (HP-36 third review): never one check's error.

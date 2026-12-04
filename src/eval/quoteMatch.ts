@@ -31,6 +31,16 @@ export function findQuote(text: string, quote: string): number {
   return quoteSpans(text, quote)[0]?.[0] ?? -1;
 }
 
+/** findQuote for many quotes in one text: the text is collapsed once, and each lookup stops at the first occurrence. */
+export function quoteFinder(text: string): (quote: string) => number {
+  const { view, from } = collapsed(text);
+  return (quote) => {
+    const needle = quote.replace(/\s+/g, " ").trim();
+    const at = needle.length === 0 ? -1 : view.indexOf(needle);
+    return at < 0 ? -1 : from[at]!;
+  };
+}
+
 /** Whether the quote occurs within line `line` (1-based; `\r\n` and `\n` both end a line) of `text`. */
 export function quoteOnLine(text: string, line: number, quote: string): boolean {
   const lines = text.split(/\r?\n/);

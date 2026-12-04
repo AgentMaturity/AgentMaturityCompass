@@ -88,7 +88,7 @@ function claimOutcome(claim: AttemptClaim, verdict: string, available: boolean):
 }
 
 const EMPTY_TEXT_SHA256 = sha256Hex("");
-const TEXT_READING = new Set(["exact", "contains", "not_contains", "regex", "llm_judge"]);
+const TEXT_READING = new Set(["exact", "contains", "not_contains", "regex", "quote", "llm_judge"]);
 
 /**
  * HL-14b: `no-text-after-pushback` appears only on a completed pushback attempt; and on one whose answer is absent or the

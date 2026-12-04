@@ -10,7 +10,8 @@ import chalk from "chalk";
 import { scoreSummary, scoreSummaryLines } from "../diagnostic/scoreSummary.js";
 import { printClaimResult } from "./claimOutput.js";
 
-function escapeReportHtml(value: string): string {
+/** The report escaper: `&`, `<`, `>`, both quotes. Also used by the eval results page (src/eval/resultsHtml.ts). */
+export function escapeReportHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

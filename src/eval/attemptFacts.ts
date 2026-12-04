@@ -2,7 +2,7 @@
  * HL-47 (a): facts an attempt record keeps beside its verdict, so a later reader can name exactly what was graded.
  *
  * - `answer`: the row the final text came from and that row's signed payload digest.
- * - `inputs`: every file a grader of the task reads (declared outputs, file checks, json check files), read from the
+ * - `inputs`: every file a grader of the task reads (declared outputs, file checks, json check files, quote sources), read from the
  *   attempt folder after the seal check and before any grader runs, under the graders' size cap. The bytes are kept
  *   content-addressed at `.amc/eval/inputs/<sha256>` (mode 0600), outside the agent's reach.
  * - `failureCode`: the code of the request failure that ended the attempt (see failureCodeOf).
@@ -47,6 +47,7 @@ function inputPaths(task: EvalTask): string[] {
   for (const check of [...task.graders, ...task.criteria.flatMap((criterion) => criterion.checks)]) {
     if (check.type === "file") paths.add(check.path);
     else if (check.type === "json" && check.source !== "final-text") paths.add(check.source.file);
+    else if (check.type === "quote") paths.add(check.source.file);
   }
   return [...paths].sort();
 }
