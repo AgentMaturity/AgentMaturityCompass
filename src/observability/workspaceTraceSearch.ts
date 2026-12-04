@@ -1,3 +1,4 @@
+import { registerProjectTraceSharedReference } from "./projectTraceSharedReference.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { Command } from "commander";
 import { z } from "zod";
@@ -204,6 +205,7 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown, works
 }
 
 export function registerWorkspaceTraceSearch(trace: Command) {
+  registerProjectTraceSharedReference(trace);
   trace
     .command("search-workspaces <profiles...>")
     .description("Search scoped Studio servers using independently pinned connections")
