@@ -12,7 +12,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
-import { handoffFlags } from "../session/handoffNote.js";
+import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
 
 /**
  * The `agent-loop run` and `chat` flags for session continuity and run bounds (SH-LOOP-01/02/04/06):
@@ -30,7 +30,7 @@ export interface ContinuityOptions extends RunOptions {
 }
 
 const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note (HL-22)";
-const NOTE_HELP = "with --continue-from: the handoff note file (at most 64 KiB of UTF-8), recorded once as the child's first conversation row";
+const NOTE_HELP = `with --continue-from: the handoff note file (UTF-8 text), recorded once as the child's first conversation row. A note may be at most ${DEFAULT_HANDOFF_NOTE_LIMIT} bytes under the default ops policy`;
 
 const CONTINUE_HELP = "continue the most recent released native session for this agent in this workspace (the same flags as its original run are required)";
 const STOP_HELP = "repeatable run limit: max-turns:N (highest session turn number that may open), max-tokens:N (provider-reported tokens over the session), "
@@ -49,7 +49,7 @@ export function withContinuityRunOptions(command: Command): Command {
 }
 
 export function withContinuityChatOptions(command: Command): Command {
-  return command.option("--continue", CONTINUE_HELP).option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
+  return command.option("--continue", CONTINUE_HELP)
     .option("--plan", "start in plan mode (HP-08): each task runs with --plan, so the agent can only read; /plan turns it off or on")
     .option("--no-plan", "start in write mode even when the resumed session's last turn ran in plan mode");
 }
@@ -96,7 +96,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
 }): ContinuityRun | null {
   const refuse = (message: string): null => { io.error(chalk.red(message)); io.fail(); return null; };
   let handoff: ContinuityRun["handoff"];
-  try { handoff = handoffFlags(opts); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
+  try { handoff = handoffFlags(opts, context.workspace); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
   if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
