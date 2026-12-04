@@ -4839,6 +4839,236 @@ components:
     # END GENERATED A4 SCHEMAS
 
     # BEGIN GENERATED PROJECT TRACE SCHEMAS
+    ProjectTraceResearch:
+      type: object
+      required:
+        - tool
+        - workspaceId
+        - projectId
+        - agentId
+        - job
+        - disposition
+        - clock
+        - traffic
+        - fromMs
+        - untilMs
+        - maxReceipts
+        - externalCostUsd
+        - examined
+        - state
+        - findings
+      additionalProperties: false
+      properties:
+        tool:
+          type: string
+          enum:
+            - amc.trace.research/v1
+        workspaceId:
+          type: string
+          minLength: 1
+        projectId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+        agentId:
+          type: string
+          minLength: 1
+        job:
+          type: string
+          enum:
+            - triage
+            - coverage
+        disposition:
+          type: string
+          enum:
+            - read-only
+        clock:
+          type: string
+          enum:
+            - receipt
+        traffic:
+          type: string
+          enum:
+            - synthetic_example
+            - unclassified
+        fromMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        untilMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        maxReceipts:
+          type: integer
+          minimum: 0
+          maximum: 256
+        externalCostUsd:
+          type: number
+          enum:
+            - 0
+        examined:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        state:
+          type: string
+          enum:
+            - complete
+            - incomplete
+            - budget_exhausted
+            - cancelled
+        findings:
+          type: array
+          maxItems: 12
+          items:
+            oneOf:
+              - type: object
+                required:
+                  - kind
+                  - errorObservations
+                  - citations
+                additionalProperties: false
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - LLM
+                      - CHAIN
+                      - TOOL
+                      - RETRIEVER
+                      - RERANKER
+                      - EMBEDDING
+                      - AGENT
+                      - GUARDRAIL
+                      - EVALUATOR
+                      - PROMPT
+                      - DECISION
+                      - UNKNOWN
+                  errorObservations:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  citations:
+                    type: array
+                    maxItems: 5
+                    items:
+                      type: object
+                      required:
+                        - projectId
+                        - agentId
+                        - leaseId
+                        - eventId
+                        - eventHash
+                        - traceId
+                        - spanId
+                      additionalProperties: false
+                      properties:
+                        projectId:
+                          type: string
+                          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                        agentId:
+                          type: string
+                          minLength: 1
+                        leaseId:
+                          type: string
+                          minLength: 1
+                        eventId:
+                          type: string
+                          minLength: 1
+                        eventHash:
+                          type: string
+                          pattern: ^[a-f0-9]{64}$
+                        traceId:
+                          type: string
+                          pattern: ^(?!0{32}$)[a-f0-9]{32}$
+                        spanId:
+                          type: string
+                          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+              - type: object
+                required:
+                  - kind
+                  - count
+                  - state
+                  - citations
+                additionalProperties: false
+                properties:
+                  kind:
+                    type: string
+                    enum:
+                      - LLM
+                      - CHAIN
+                      - TOOL
+                      - RETRIEVER
+                      - RERANKER
+                      - EMBEDDING
+                      - AGENT
+                      - GUARDRAIL
+                      - EVALUATOR
+                      - PROMPT
+                      - DECISION
+                      - UNKNOWN
+                  count:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                  state:
+                    type: string
+                    enum:
+                      - observed
+                      - unresolved
+                      - absent_in_window
+                  citations:
+                    type: array
+                    maxItems: 5
+                    items:
+                      type: object
+                      required:
+                        - projectId
+                        - agentId
+                        - leaseId
+                        - eventId
+                        - eventHash
+                        - traceId
+                        - spanId
+                      additionalProperties: false
+                      properties:
+                        projectId:
+                          type: string
+                          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                        agentId:
+                          type: string
+                          minLength: 1
+                        leaseId:
+                          type: string
+                          minLength: 1
+                        eventId:
+                          type: string
+                          minLength: 1
+                        eventHash:
+                          type: string
+                          pattern: ^[a-f0-9]{64}$
+                        traceId:
+                          type: string
+                          pattern: ^(?!0{32}$)[a-f0-9]{32}$
+                        spanId:
+                          type: string
+                          pattern: ^(?!0{16}$)[a-f0-9]{16}$
+        unavailable:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        excluded:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        retained:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        limit:
+          type: string
+          enum:
+            - workspace_chain
     ProjectTraceMetricDefinition:
       type: object
       required:
@@ -5525,6 +5755,26 @@ components:
           type: string
           enum:
             - SELF_REPORTED
+        errorCause:
+          type: object
+          required:
+            - category
+            - policySha256
+          additionalProperties: false
+          properties:
+            category:
+              type: string
+              enum:
+                - timeout
+                - throttled
+                - authentication
+                - invalid_input
+                - unavailable
+                - invalid_output
+            policySha256:
+              type: string
+              enum:
+                - 3228c462cda4c0a3372818d58c243b390719c439427294a8f9309398a4d5ee9b
         retrieval:
           type: object
           required:
@@ -5716,6 +5966,26 @@ components:
             - unavailable
             - ambiguous
             - cycle
+        errorCause:
+          type: object
+          required:
+            - category
+            - policySha256
+          additionalProperties: false
+          properties:
+            category:
+              type: string
+              enum:
+                - timeout
+                - throttled
+                - authentication
+                - invalid_input
+                - unavailable
+                - invalid_output
+            policySha256:
+              type: string
+              enum:
+                - 3228c462cda4c0a3372818d58c243b390719c439427294a8f9309398a4d5ee9b
         retrieval:
           type: object
           required:
@@ -20281,9 +20551,10 @@ paths:
     get:
       summary: List scoped trace projections
       description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
-        signed grant for this exact project and agent. Access is rechecked before returning data. The
-        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
-        rejected.
+        signed grant for this exact project and agent. A host reader needs a current workspace membership, its
+        matching live host and workspace sessions and a separate expiring host identity grant for the exact
+        scope. Access is rechecked before returning data. The workspace-wide Studio pilot supports up to 5,000
+        evidence rows. Unknown and repeated query fields are rejected.
       tags:
         - Studio
       security:
@@ -20387,6 +20658,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectTracePage"
           headers:
+            X-AMC-Workspace-Id:
+              schema:
+                type: string
+                minLength: 1
             Cache-Control:
               schema:
                 type: string
@@ -20420,9 +20695,10 @@ paths:
     get:
       summary: Open a verified trace source
       description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
-        signed grant for this exact project and agent. Access is rechecked before returning data. The
-        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
-        rejected.
+        signed grant for this exact project and agent. A host reader needs a current workspace membership, its
+        matching live host and workspace sessions and a separate expiring host identity grant for the exact
+        scope. Access is rechecked before returning data. The workspace-wide Studio pilot supports up to 5,000
+        evidence rows. Unknown and repeated query fields are rejected.
       tags:
         - Studio
       security:
@@ -20464,6 +20740,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectTraceSpan"
           headers:
+            X-AMC-Workspace-Id:
+              schema:
+                type: string
+                minLength: 1
             Cache-Control:
               schema:
                 type: string
@@ -20503,9 +20783,10 @@ paths:
     get:
       summary: Download the current trace page
       description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
-        signed grant for this exact project and agent. Access is rechecked before returning data. The
-        workspace-wide Studio pilot supports up to 5,000 evidence rows. Unknown and repeated query fields are
-        rejected.
+        signed grant for this exact project and agent. A host reader needs a current workspace membership, its
+        matching live host and workspace sessions and a separate expiring host identity grant for the exact
+        scope. Access is rechecked before returning data. The workspace-wide Studio pilot supports up to 5,000
+        evidence rows. Unknown and repeated query fields are rejected.
       tags:
         - Studio
       security:
@@ -20609,6 +20890,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectTracePage"
           headers:
+            X-AMC-Workspace-Id:
+              schema:
+                type: string
+                minLength: 1
             Cache-Control:
               schema:
                 type: string
@@ -20643,14 +20928,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectTraceError"
+  /v1/trace-projections/research:
+    get:
+      summary: Run a scoped triage or coverage read
+      description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
+        signed grant for this exact project and agent. A host reader needs a current workspace membership, its
+        matching live host and workspace sessions and a separate expiring host identity grant for the exact
+        scope. Access is rechecked before returning data. Reads one receipt window of up to seven days. Only one
+        research read can run at once per workspace. Coverage requires expectedKinds.
+      tags:
+        - Studio
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: agent
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: Exact admitted agent ID.
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+          description: Exact admitted project ID.
+        - name: job
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - triage
+              - coverage
+          description: Research operation.
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Inclusive receipt time in UTC milliseconds.
+        - name: until
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9007199254740991
+          description: Exclusive receipt time in UTC milliseconds.
+        - name: maxReceipts
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 256
+          description: Maximum eligible receipts.
+        - name: traffic
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - synthetic_example
+              - unclassified
+          description: Exact traffic class.
+        - name: expectedKinds
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          description: Comma-separated expected semantic kinds for coverage.
+      responses:
+        "200":
+          description: Read-only report with bounded evidence citations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceResearch"
+        "400":
+          description: Invalid scope or research window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Current identity or grant missing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Use GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "429":
+          description: Another research read is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Verified evidence unavailable or workspace pilot bound exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
   /v1/trace-projections/metric:
     get:
       summary: Sample a scoped trace metric revision
       description: Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current
-        signed grant for this exact project and agent. Access is rechecked before returning data. Uses the
-        receipt-time window [end minus windowMs, end). The workspace pilot supports up to 5,000 evidence rows
-        and the window may include at most 256 candidate receipts. Empty, insufficient and incomplete results
-        have a null value.
+        signed grant for this exact project and agent. A host reader needs a current workspace membership, its
+        matching live host and workspace sessions and a separate expiring host identity grant for the exact
+        scope. Access is rechecked before returning data. Uses the receipt-time window [end minus windowMs,
+        end). The workspace pilot supports up to 5,000 evidence rows and the window may include at most 256
+        candidate receipts. Empty, insufficient and incomplete results have a null value.
       tags:
         - Studio
       security:
