@@ -3,7 +3,7 @@
  * docs/eval-results/MANIFEST.json and the files it names. Every results file here is a test fixture in a temporary tree.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -88,5 +88,48 @@ describe("HL-52 (b): the eval results table", () => {
     expect(region.trim().split("\n")).toHaveLength(3);
     expect(markdownCell("a|b")).toBe("a\\|b");
     expect(checkEvalTable(root)).toEqual([]);
+  });
+
+  it("refuses a results file that is a symbolic link, even to a good file", () => {
+    const good = fixture();
+    writeFileSync(join(root, "elsewhere.json"), good);
+    symlinkSync(join(root, "elsewhere.json"), join(root, "docs", "eval-results", "fixture.json"));
+    writeFileSync(join(root, "docs", "eval-results", "MANIFEST.json"), JSON.stringify([{ file: "fixture.json", resultsSha256: sha(good), suite: "fixture-suite", recordedAt: "2026-12-01", amcCommit: "e9ade0ca5" }]));
+    expect(checkEvalTable(root).join("\n")).toContain("fixture.json: a symbolic link or outside docs/eval-results");
+    expect(() => writeEvalTable(root)).toThrow(/symbolic link/);
+  });
+
+  it("refuses duplicate entries: the same file, or the same digest", () => {
+    const good = fixture();
+    writeFileSync(join(root, "docs", "eval-results", "fixture.json"), good);
+    writeFileSync(join(root, "docs", "eval-results", "copy.json"), good);
+    const entry = (file: string) => ({ file, resultsSha256: sha(good), suite: "fixture-suite", recordedAt: "2026-12-01", amcCommit: "e9ade0ca5" });
+    writeFileSync(join(root, "docs", "eval-results", "MANIFEST.json"), JSON.stringify([entry("fixture.json"), entry("fixture.json")]));
+    expect(checkEvalTable(root).join("\n")).toContain("MANIFEST.json: entry 1 repeats a file or a digest");
+    writeFileSync(join(root, "docs", "eval-results", "MANIFEST.json"), JSON.stringify([entry("fixture.json"), entry("copy.json")]));
+    expect(checkEvalTable(root).join("\n")).toContain("MANIFEST.json: entry 1 repeats a file or a digest");
+  });
+
+  it("needs exactly one region in --check and --write", () => {
+    writeFileSync(join(root, "docs", "EVAL_SUITES.md"), `# x\n\n${EMPTY}\n\n${EMPTY}\n`);
+    expect(checkEvalTable(root)).toEqual(["docs/EVAL_SUITES.md: 2 eval table regions; exactly one is allowed"]);
+    expect(() => writeEvalTable(root)).toThrow(/exactly one is allowed/);
+    writeFileSync(join(root, "docs", "EVAL_SUITES.md"), "# x\n");
+    expect(checkEvalTable(root)).toEqual(["docs/EVAL_SUITES.md: 0 eval table regions; exactly one is allowed"]);
+    expect(() => writeEvalTable(root)).toThrow(/exactly one is allowed/);
+  });
+
+  it("a URL in a cell does not render as a link", () => {
+    publish(fixture({ provider: { providerId: "https://x", model: "www.x" } }));
+    writeEvalTable(root);
+    const region = doc().split("<!-- amc:table:eval -->")[1]!;
+    expect(region).not.toContain("https://");
+    expect(region).not.toContain("www.");
+    expect(checkEvalTable(root)).toEqual([]);
+  });
+
+  it("a manifest that is not JSON is named", () => {
+    writeFileSync(join(root, "docs", "eval-results", "MANIFEST.json"), "{not json");
+    expect(checkEvalTable(root).join("\n")).toContain("MANIFEST.json");
   });
 });

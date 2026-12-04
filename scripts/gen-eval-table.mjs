@@ -6,26 +6,32 @@
 // A drift check, not a proof: a committed results file cannot be verified outside the workspace that recorded it.
 // Run `amc eval suite verify` there before adding an entry.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
 
 const DOC = "docs/EVAL_SUITES.md";
 const DIR = "docs/eval-results";
 const REGION = /<!-- amc:table:eval -->\n[\s\S]*?<!-- \/amc:table:eval -->/;
+const REGION_START = "<!-- amc:table:eval -->";
 const EMPTY = "No recorded eval results are published yet.";
 const ENTRY_KEYS = ["amcCommit", "file", "recordedAt", "resultsSha256", "suite"];
 
 /** A value from a results file, safe inside one Markdown table cell: one line, no HTML, no pipe, code span or link. */
 export function markdownCell(value) {
   return String(value).replace(/[\r\n\u2028\u2029]+/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/[\\|`[\]]/g, (char) => `\\${char}`);
+    .replace(/[\\|`[\]]/g, (char) => `\\${char}`)
+    // GFM turns a bare URL into a link: a zero-width space after the scheme's colon and after "www" stops that.
+    .replace(/:\/\//g, ":\u200b//").replace(/www\./gi, (match) => `${match.slice(0, 3)}\u200b.`);
 }
 
 /** The manifest's entries, or a thrown reason when it is not a strict list of entries. */
 function manifest(root) {
-  const entries = JSON.parse(readFileSync(join(root, DIR, "MANIFEST.json"), "utf8"));
+  let entries;
+  try { entries = JSON.parse(readFileSync(join(root, DIR, "MANIFEST.json"), "utf8")); } catch (error) {
+    throw new Error(`${DIR}/MANIFEST.json: not readable JSON (${error instanceof Error ? error.message : String(error)})`);
+  }
   if (!Array.isArray(entries)) throw new Error(`${DIR}/MANIFEST.json: not a list of entries`);
   entries.forEach((entry, index) => {
     const ok = entry !== null && typeof entry === "object" && Object.keys(entry).sort().join() === ENTRY_KEYS.join()
@@ -33,6 +39,9 @@ function manifest(root) {
       && typeof entry.resultsSha256 === "string" && /^[0-9a-f]{64}$/.test(entry.resultsSha256) && typeof entry.suite === "string" && entry.suite.length > 0
       && typeof entry.recordedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.recordedAt) && typeof entry.amcCommit === "string" && /^[0-9a-f]{7,40}$/.test(entry.amcCommit);
     if (!ok) throw new Error(`${DIR}/MANIFEST.json: entry ${index} is not { file, resultsSha256, suite, recordedAt, amcCommit } with valid values`);
+    if (entries.slice(0, index).some((earlier) => earlier.file === entry.file || earlier.resultsSha256 === entry.resultsSha256)) {
+      throw new Error(`${DIR}/MANIFEST.json: entry ${index} repeats a file or a digest`);
+    }
   });
   return entries;
 }
@@ -54,7 +63,9 @@ function entryRows(root) {
   const problems = [], rows = [];
   for (const entry of manifest(root)) {
     const path = join(root, DIR, entry.file), name = `${DIR}/${entry.file}`;
-    if (!existsSync(path)) { problems.push(`${name}: missing`); continue; }
+    const link = lstatSync(path, { throwIfNoEntry: false });
+    if (link === undefined) { problems.push(`${name}: missing`); continue; }
+    if (link.isSymbolicLink() || !realpathSync(path).startsWith(`${realpathSync(join(root, DIR))}${sep}`)) { problems.push(`${name}: a symbolic link or outside ${DIR}`); continue; }
     const bytes = readFileSync(path);
     if (createHash("sha256").update(bytes).digest("hex") !== entry.resultsSha256) { problems.push(`${name}: sha256 differs from the manifest`); continue; }
     const file = results(bytes.toString("utf8"));
@@ -73,6 +84,8 @@ function region(rows) {
     ...rows.map(line), "<!-- /amc:table:eval -->"].join("\n");
 }
 
+const regionCount = (doc) => doc.split(REGION_START).length - 1;
+
 export function renderEvalRegion(root) { return region(entryRows(root).rows); }
 
 /** Every reason the committed table does not match the manifest and its files; empty when it does. */
@@ -80,8 +93,10 @@ export function checkEvalTable(root) {
   let read;
   try { read = entryRows(root); } catch (error) { return [error instanceof Error ? error.message : String(error)]; }
   const doc = readFileSync(join(root, DOC), "utf8");
+  const regions = regionCount(doc);
+  if (regions !== 1) return [...read.problems, `${DOC}: ${regions} eval table regions; exactly one is allowed`];
   const current = doc.match(REGION)?.[0];
-  if (current === undefined) return [...read.problems, `${DOC}: no <!-- amc:table:eval --> region`];
+  if (current === undefined) return [...read.problems, `${DOC}: the eval table region has no end marker`];
   if (read.problems.length > 0) return read.problems;
   return current === region(read.rows) ? [] : [`${DOC}: the eval table region differs from the manifest; run node scripts/gen-eval-table.mjs --write`];
 }
@@ -90,7 +105,8 @@ export function writeEvalTable(root) {
   const read = entryRows(root);
   if (read.problems.length > 0) throw new Error(read.problems.join("\n"));
   const path = join(root, DOC), doc = readFileSync(path, "utf8");
-  if (!REGION.test(doc)) throw new Error(`${DOC}: no <!-- amc:table:eval --> region`);
+  const regions = regionCount(doc);
+  if (regions !== 1 || !REGION.test(doc)) throw new Error(`${DOC}: ${regions} eval table regions; exactly one is allowed`);
   writeFileSync(path, doc.replace(REGION, () => region(read.rows)));
 }
 
