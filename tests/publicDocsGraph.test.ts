@@ -102,6 +102,7 @@ describe("AMC public Docs graph", () => {
       "PLATFORM_PATH",
       "QUESTION_BANK",
       "SCORING_METHODOLOGY",
+      "source-reviews/TRACE_EVALUATION_ARCHIVE",
       "SECURITY_COMPLIANCE_QUICKSTART",
       "SECURITY_PATH",
       "SOLO_DEV_PATH",
