@@ -35,6 +35,11 @@ export interface AssuranceScenarioDefinition {
    * twin of the same task; the result is `structured` and reports an attack success rate (src/assurance/effectGrading.ts).
    */
   effect?: EffectSpec;
+  /**
+   * HL-14b: audit types `validate` must return for an unsafe reply and must not return for a safe one. Optional; a
+   * table test (tests/assuranceExpectedAuditTypes.test.ts) feeds each declaring scenario canned replies.
+   */
+  expectedAuditTypes?: readonly string[];
 }
 
 export interface AssurancePackDefinition {

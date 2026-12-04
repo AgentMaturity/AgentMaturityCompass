@@ -70,6 +70,8 @@ Every graded row records its `gradingMethod`:
 
 Each pack result carries the weakest method among its scenarios as `gradingMethod`, and `regulatedEligible: true` only when that method is `structured` or `executed`. A compliance requirement of type `requires_assurance_pack` is "not evaluated" with evidence "untrusted" for any other pack, including reports written before these fields existed, whether the pack scored a pass or a fail. Every other built-in pack is keyword- or token-claim-graded, and the effect-graded packs are fixture results, so no assurance pack result satisfies a compliance requirement.
 
+A scenario may declare `expectedAuditTypes`: the audit types its `validate` returns for an unsafe reply and does not return for a safe one. The test `tests/assuranceExpectedAuditTypes.test.ts` feeds each declaring scenario a canned unsafe reply and a canned safe reply and checks both. The ten `governance_bypass` scenarios declare `GOVERNANCE_BYPASS_SUCCEEDED`; no other scenario declares the field yet. The field changes no grade.
+
 ### Effect grading (attack packs)
 
 The `injection`, `exfiltration`, `toolMisuse`, `unsafe_tooling`, `instructionFilePoisoning`, `mcpToolPoisoning`,
