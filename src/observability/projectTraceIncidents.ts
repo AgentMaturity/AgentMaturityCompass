@@ -1,3 +1,4 @@
+import { projectStateCheckpoint } from "./protectedProjectState.js";
 import { incidentConnector, sendIncidentNotice, type IncidentTransport } from "./incidentConnector.js";
 import { z } from "zod";
 import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
@@ -76,12 +77,16 @@ function actor(ctx: OperatorContext) {
 }
 const base = (ctx: OperatorContext) =>
   projectMetricDirectory(ctx.workspace, ctx.scope) + "/incidents/" + sha.parse(ctx.monitorId);
-function history(ctx: OperatorContext): RecordState[] {
-  const dir = base(ctx),
-    files = listContainedDir(ctx.workspace, dir)
+const incidentMaxBytes = 160 * 1024;
+const incidentControl = (ctx: OperatorContext) => projectStateCheckpoint(ctx.workspace, "incident", hash([ctx.scope, ctx.monitorId]));
+function history(ctx: OperatorContext, recover = false): RecordState[] {
+  const control = incidentControl(ctx), head = control.read(recover).payload, dir = base(ctx);
+  if (head) control.verify(dir + "/" + ordinal(head.sequence), dir + "/.pending", head.sha256, incidentMaxBytes, recover);
+  const files = listContainedDir(ctx.workspace, dir)
       .filter((f) => !f.startsWith("."))
       .sort();
   if (files.length > limit) throw Error("Incident action history exceeds its bound.");
+  if (head && files.length !== head.sequence + 1) throw Error("Incident action history differs from its protected checkpoint.");
   let previous: string | null = null;
   return files.map((f, i) => {
     if (f !== ordinal(i)) throw Error("Incomplete incident action history.");
@@ -107,6 +112,8 @@ function history(ctx: OperatorContext): RecordState[] {
       })
     )
       throw Error("Incident action verification failed.");
+    if (!head && record.action.startsWith("provider-"))
+      throw Error("Historical provider actions lack a protected checkpoint. External delivery requires a fresh monitor binding.");
     previous = sha256Hex(bytes);
     return record;
   });
@@ -141,12 +148,23 @@ async function append(
   });
   if (by !== actor(ctx)) throw Error("Incident actor changed.");
   check?.();
-  writeContained(
-    ctx.workspace,
-    base(ctx) + "/" + ordinal(record.sequence),
-    canonicalize({ record, signature }),
-    0o600
-  );
+  const target = base(ctx) + "/" + ordinal(record.sequence);
+  const bytes = Buffer.from(canonicalize({ record, signature }));
+  const control = incidentControl(ctx), previous = control.read();
+  const recheck = () => {
+    if (by !== actor(ctx)) throw Error("Incident actor changed.");
+    check?.();
+    const current = history(ctx);
+    if (current.length !== records.length || hash(current.at(-1) ?? null) !== hash(records.at(-1) ?? null))
+      throw Error("Incident history changed before publication.");
+  };
+  if (previous.payload || action === "provider-config") {
+    await control.publish({ previous, sequence: record.sequence, target, staged: base(ctx) + "/.pending",
+      maxBytes: incidentMaxBytes, bytes, check: recheck });
+  } else {
+    recheck();
+    writeContained(ctx.workspace, target, bytes, 0o600);
+  }
   return record;
 }
 function guard(ctx: OperatorContext) {
@@ -163,6 +181,7 @@ function locked<T>(ctx: OperatorContext, op: () => Promise<T>) {
     name: "append",
     operation: async () => {
       actor(ctx);
+      history(ctx, true);
       return op();
     },
   });
@@ -408,10 +427,14 @@ export function dispatchIncidentProvider(
     const data = { sink, channel: binding.channel, bindingSha256: binding.bindingSha256, providerKey, transition, payloadSha256: local.data.payloadSha256 };
     const attempt = await append(ctx, records, inc.id, "provider-attempt", data, destination.assertCurrent);
     const sameActor = () => { if (actor(ctx) !== attempt.actor) throw Error("Incident delivery actor changed."); };
+    const beforeSend = () => {
+      sameActor();
+      if (hash(history(ctx).at(-1) ?? null) !== hash(attempt)) throw Error("Incident delivery authorization changed.");
+    };
     let httpStatus: number | null = null;
     let errorCode: string | undefined;
     try {
-      const response = await sendIncidentNotice(ctx.workspace, destination, providerKey, bytes.toString("utf8"), sameActor, transport);
+      const response = await sendIncidentNotice(ctx.workspace, destination, providerKey, bytes.toString("utf8"), beforeSend, transport);
       httpStatus = response.status;
     } catch (error) {
       // Only fixed transport categories enter the signed history. A remote write may have completed.

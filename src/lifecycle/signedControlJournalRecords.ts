@@ -15,7 +15,9 @@ export { resolvedWorkspacePath, SignedControlJournalError } from "./controlCheck
 
 export const SIGNED_CONTROL_JOURNAL_SCHEMA_VERSION = "2026-07-10" as const;
 
-const controlKindSchema = z.enum(["guardrail-control", "runtime-firewall-policy", "compiled-control-plan", "legal-hold-head", "kill-switch", "project-trace-grants", "remote-case-admissions"]);
+export type ScopedObservabilityControl = `incident-control-${string}` | `research-control-${string}`;
+const scopedControl = z.string().regex(/^(incident|research)-control-[a-f0-9]{64}$/).transform(value => value as ScopedObservabilityControl);
+const controlKindSchema = z.enum(["guardrail-control", "runtime-firewall-policy", "compiled-control-plan", "legal-hold-head", "kill-switch", "project-trace-grants", "remote-case-admissions"]).or(scopedControl);
 export type SignedControlKind = z.infer<typeof controlKindSchema>;
 
 const embeddedSignatureSchema = z.object({
