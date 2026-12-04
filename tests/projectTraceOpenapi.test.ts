@@ -223,14 +223,37 @@ it("publishes both experiment submissions at their actual Studio URLs", () => {
   const [studio, published] = apis;
   const comparison = "/v1/decision-reads/comparison";
   const run = "/experiments/{experimentId}/run";
-  expect(studio!.value.paths["/api" + comparison].post).toBeDefined();
-  expect(studio!.value.paths[run].post).toBeDefined();
-  expect(published!.value.paths[comparison].post.security).toContainEqual({ amcSessionCookie: [] });
-  expect(published!.value.paths[run].post.security).toContainEqual({ amcSessionCookie: [] });
-  const servers = published!.value.servers as Array<{ url: string }>;
-  const runServers = published!.value.paths[run].servers as Array<{ url: string }>;
+  expect(studio.value.paths["/api" + comparison].post).toBeDefined();
+  expect(studio.value.paths[run].post).toBeDefined();
+  const paths = published.value.paths;
+  const servers = published.value.servers as Array<{ url: string }>;
   expect(servers.length).toBeGreaterThan(0);
-  expect(runServers.map(server => server.url + run)).toEqual(
-    servers.map(server => server.url.replace(/\/api$/, "") + run)
-  );
+  for (const route of [comparison, run]) {
+    const item = paths[route];
+    expect(item.post.security).toContainEqual({ amcSessionCookie: [] });
+    const effective = (item.post.servers ?? item.servers ?? servers) as Array<{ url: string }>;
+    expect(effective.map(server => server.url + route)).toEqual(
+      servers.map(server => (route === run ? server.url.replace(/\/api$/, "") : server.url) + route)
+    );
+  }
+});
+
+it("publishes the coordinated trial bounds and the location of the resume key", () => {
+  for (const contract of apis) {
+    const post = contract.value.paths["/experiments/{experimentId}/run"].post;
+    const request = post.requestBody.content["application/json"].schema;
+    const trial = request.oneOf[0].properties.executeTrials.properties;
+    const bounds = [trial.maxSteps, trial.limits.properties.maxExecutions, trial.limits.properties.trialTimeoutMs];
+    const validate = new Ajv({ strict: false });
+    for (const bound of bounds) {
+      if (contract.name === "public") expect(bound).toMatchObject({ minimum: 0, exclusiveMinimum: true });
+      const numeric = contract.name === "public" ? { ...bound, exclusiveMinimum: bound.minimum } : bound;
+      expect(validate.validate(numeric, 1)).toBe(true);
+      expect(validate.validate(numeric, 0)).toBe(false);
+    }
+    expect(request.not).toEqual({ required: ["resumeKey"] });
+    const allowsKeyLocation = validate.compile({ type: "object", not: request.not });
+    expect(allowsKeyLocation({ candidateWindow: "1h", resumeKey: "test" })).toBe(false);
+    expect(allowsKeyLocation({ executeTrials: { providerId: "stub", resumeKey: "test" } })).toBe(true);
+  }
 });

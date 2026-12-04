@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
@@ -133,6 +133,14 @@ export async function qualifyTrialClients(input: {
     expect((await send({ ...plan, resumeKey: "wrong-place" })).status).toBe(
       400
     );
+    for (const legacyShape of [
+      { candidateWindow: "7d" },
+      { executeTrials: { providerId: "stub" } },
+    ]) {
+      expect(
+        (await send({ ...legacyShape, resumeKey: "wrong-place" })).status
+      ).toBe(400);
+    }
     for (const fields of [
       '"executeTrials":{"resumeKey":"requested","providerId":"stub"},"executeTrials":{"providerId":"stub"}',
       '"executeTrials":{"providerId":"stub"},"executeTrials":{"resumeKey":"requested","providerId":"stub"}',
@@ -200,6 +208,36 @@ export async function qualifyTrialClients(input: {
   } finally {
     input.release();
     await server.close();
+  }
+
+  // New storage under the old absolute path preserves signatures, input paths and session cookies.
+  const state = join(workspace, ".amc"),
+    replacement = join(workspace, ".cloned-state");
+  cpSync(state, replacement, { recursive: true });
+  renameSync(state, join(workspace, ".previous-state"));
+  renameSync(replacement, state);
+  const copied = await startStudioApiServer({
+    workspace,
+    port: 0,
+    host: "127.0.0.1",
+    token: "isolated-clone-fixture",
+  });
+  try {
+    const retry = await fetch(
+      copied.url + "/experiments/" + input.experimentId + "/run",
+      {
+        method: "POST",
+        headers: { ...headers(owner, secondToken), origin: copied.url },
+        body: JSON.stringify(plan),
+      }
+    );
+    expect(retry.status).toBe(409);
+    expect((await retry.json()).error).toMatch(
+      /different or unverifiable pinned experiment/
+    );
+    expect(input.dispatches()).toBe(12);
+  } finally {
+    await copied.close();
   }
 }
 
