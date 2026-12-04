@@ -93,7 +93,7 @@ The paper remains source-review context only. AMC accepts only signed AMC-native
   - Shell retrieval fetched `https://pubmed.ncbi.nlm.nih.gov/41698858/` with HTTP 200 and hash `3b2ac4c3b70fc23c7331d1352b04d34dfbb7161e77d2e91b7fc75130b76c7bb0`.
   - Shell retrieval fetched `https://pmc.ncbi.nlm.nih.gov/articles/PMC12992207/` with HTTP 200 and hash `af3490cdf889f6c0f03a4f22181966a900d0b5e1eb9e15472ab49307f087e19e`.
 - Focused test: `npx vitest run tests/gap0031RadiologyReportsReplayCorpusBoundary.test.ts --reporter=dot` passed, 1 file / 4 tests.
-- Paired replay-corpus/API regression: `npx vitest run tests/gap0031RadiologyReportsReplayCorpusBoundary.test.ts tests/gap0029PsychometricsReplayCorpusBoundary.test.ts tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts --reporter=dot` passed, 7 files / 240 tests.
+- Paired replay-corpus/API regression: `npx vitest run tests/gap0031RadiologyReportsReplayCorpusBoundary.test.ts tests/gap0029PsychometricsReplayCorpusBoundary.test.ts tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts --reporter=dot` passed, 7 files / 240 tests.
 - Whitespace check: `git diff --check -- . ':(exclude)AMC_OS'` passed.
 - Typecheck: `npm run typecheck` passed.
 - Full suite: `npm test -- --reporter=dot` passed, 1019 files / 8091 tests.

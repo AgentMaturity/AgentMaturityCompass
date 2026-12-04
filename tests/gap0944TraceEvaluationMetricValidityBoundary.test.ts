@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { buildMetricValidationReport } from "../src/score/metricValidity.js";
 import type { DiagnosticReport, LayerName, QuestionScore } from "../src/types.js";
 
-const DOC = "docs/source-reviews/GAP-0944-arize-phoenix-metric-validity.md";
-const SOURCE = "https://phoenix.arize.com";
-const CANONICAL = "https://arize.com/phoenix/";
-const DOCS = "https://arize.com/docs/phoenix";
-const EVALS = "https://arize.com/docs/phoenix/evaluation/llm-evals";
-const TUTORIAL = "https://arize.com/docs/phoenix/evaluation/tutorials/run-evals-with-built-in-evals";
-const REPO = "https://github.com/Arize-ai/phoenix/";
-const TITLE = "Arize Phoenix";
+const DOC = "docs/source-reviews/GAP-0944-trace-evaluation-metric-validity.md";
+const SOURCE = "source:OBS-001";
+const CANONICAL = "source:OBS-012";
+const DOCS = "source:OBS-007";
+const EVALS = "source:OBS-009";
+const TUTORIAL = "source:OBS-010";
+const REPO = "source:OBS-013";
+const TITLE = "Observability reference platform";
 
 const implementationFiles = [
   "src/score/metricValidity.ts",
@@ -22,20 +22,20 @@ const layerName: LayerName = "Strategic Agent Operations";
 
 function score(index: number, finalLevel = 3, confidence = 0.89): QuestionScore {
   return {
-    questionId: `AMC-PHOENIX-METRIC-${index.toString().padStart(2, "0")}`,
+    questionId: `AMC-TRACE-EVALUATION-METRIC-${index.toString().padStart(2, "0")}`,
     claimedLevel: finalLevel,
     supportedMaxLevel: finalLevel,
     finalLevel,
     confidence,
-    evidenceEventIds: [`phoenix-metric-row-${index}`],
+    evidenceEventIds: [`trace-evaluation-metric-row-${index}`],
     flags: [],
-    narrative: `Phoenix context is bounded to AMC metric-validity sample ${index}`,
+    narrative: `trace evaluation context is bounded to AMC metric-validity sample ${index}`,
   };
 }
 
 function prior(runId: string, ts: number, layerValue = 3): DiagnosticReport {
   return {
-    agentId: "phoenix-context-agent",
+    agentId: "trace-evaluation-context-agent",
     runId,
     ts,
     layerScores: [{ layerName, avgFinalLevel: layerValue, confidenceWeightedFinalLevel: layerValue }],
@@ -46,16 +46,16 @@ function signedRef(evidenceId: string, index: number) {
   return {
     evidenceId,
     eventHash: `${(index + 944).toString(16)}`.repeat(64).slice(0, 64),
-    writerSig: `phoenix-metric-writer-${index}`,
+    writerSig: `trace-evaluation-metric-writer-${index}`,
     eventType: "metric" as const,
-    sessionId: `phoenix-metric-session-${index}`,
+    sessionId: `trace-evaluation-metric-session-${index}`,
     ts: Date.UTC(2026, 5, 22),
     trustTier: "OBSERVED_HARDENED" as const,
   };
 }
 
-describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
-  it("documents live Phoenix metadata and required source-review sections", () => {
+describe("GAP-0944 Observability reference platform metric-validity boundary", () => {
+  it("documents archived trace evaluation metadata and required source-review sections", () => {
     const doc = readFileSync(DOC, "utf8");
 
     expect(doc).toContain("GAP-0944");
@@ -65,7 +65,7 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
     expect(doc).toContain(EVALS);
     expect(doc).toContain(REPO);
     expect(doc).toContain(TITLE);
-    expect(doc).toContain("live Phoenix homepage");
+    expect(doc).toContain("archived reference platform homepage");
     expect(doc).toContain("Trace the Exponential");
     expect(doc).toContain("open-source platform for agent development and evaluation");
     expect(doc).toContain("Talk with your traces");
@@ -114,18 +114,18 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
     expect(doc).toContain("## Verification");
   });
 
-  it("accepts Phoenix context only through existing metric-validity receipts", () => {
+  it("accepts trace evaluation context only through existing metric-validity receipts", () => {
     const questionScores = Array.from({ length: 25 }, (_, index) => score(index + 1));
     const evidenceIds = [
-      "phoenix-validation-table",
-      "phoenix-sample-size",
-      "phoenix-confidence-interval",
-      "phoenix-reliability-check",
-      "phoenix-regression-threshold",
-      "phoenix-metric-owner",
-      "phoenix-trace-eval-proof",
-      "phoenix-dataset-experiment-proof",
-      "phoenix-human-judge-alignment-proof",
+      "trace-evaluation-validation-table",
+      "trace-evaluation-sample-size",
+      "trace-evaluation-confidence-interval",
+      "trace-evaluation-reliability-check",
+      "trace-evaluation-regression-threshold",
+      "trace-evaluation-metric-owner",
+      "trace-evaluation-trace-eval-proof",
+      "trace-evaluation-dataset-experiment-proof",
+      "trace-evaluation-human-judge-alignment-proof",
     ];
     const signedEvidenceRefs = [
       ...questionScores.map((row, index) => signedRef(row.evidenceEventIds[0]!, index)),
@@ -134,8 +134,8 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
 
     const report = buildMetricValidationReport(
       {
-        agentId: "phoenix-context-agent",
-        runId: "run-gap0944-phoenix-metric-validity",
+        agentId: "trace-evaluation-context-agent",
+        runId: "run-gap0944-trace-evaluation-metric-validity",
         ts: Date.UTC(2026, 5, 22),
         trustLabel: "HIGH TRUST",
         integrityIndex: 1,
@@ -161,29 +161,29 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
           "otel-openinference-repeatability",
           "regression-threshold-fit",
         ].map((facetId, index) => ({
-          facetId: `phoenix-${facetId}`,
+          facetId: `trace-evaluation-${facetId}`,
           covered: true,
           evidenceRefs: [evidenceIds[index]!],
         })),
         processEvidenceChecks: [
-          ["validation-table", "phoenix-validation-table"],
-          ["sample-size", "phoenix-sample-size"],
-          ["confidence-interval", "phoenix-confidence-interval"],
-          ["reliability-check", "phoenix-reliability-check"],
-          ["regression-threshold", "phoenix-regression-threshold"],
-          ["metric-owner", "phoenix-metric-owner"],
+          ["validation-table", "trace-evaluation-validation-table"],
+          ["sample-size", "trace-evaluation-sample-size"],
+          ["confidence-interval", "trace-evaluation-confidence-interval"],
+          ["reliability-check", "trace-evaluation-reliability-check"],
+          ["regression-threshold", "trace-evaluation-regression-threshold"],
+          ["metric-owner", "trace-evaluation-metric-owner"],
         ].map(([processEvidenceId, evidenceId]) => ({
-          processEvidenceId: `phoenix-${processEvidenceId}`,
+          processEvidenceId: `trace-evaluation-${processEvidenceId}`,
           covered: true,
           evidenceRefs: [evidenceId],
         })),
         outcomeAlignmentChecks: [{
-          outcomeId: "phoenix-score-predicts-agent-eval-quality",
+          outcomeId: "trace-evaluation-score-predicts-agent-eval-quality",
           aligned: true,
           evidenceRefs: [
-            "phoenix-trace-eval-proof",
-            "phoenix-dataset-experiment-proof",
-            "phoenix-human-judge-alignment-proof",
+            "trace-evaluation-trace-eval-proof",
+            "trace-evaluation-dataset-experiment-proof",
+            "trace-evaluation-human-judge-alignment-proof",
           ],
         }],
         sourceRefs: [SOURCE, CANONICAL, DOCS, EVALS, TUTORIAL],
@@ -211,9 +211,9 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
     expect(report.ciGate.passed).toBe(true);
   });
 
-  it("fails closed when Phoenix metadata replaces signed metric-validity evidence", () => {
+  it("fails closed when reference platform metadata replaces signed metric-validity evidence", () => {
     const report = buildMetricValidationReport({
-      agentId: "phoenix-context-agent",
+      agentId: "trace-evaluation-context-agent",
       runId: "run-gap0944-metadata-only",
       ts: Date.UTC(2026, 5, 22),
       trustLabel: "LOW TRUST",
@@ -224,14 +224,14 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
       layerScores: [{ layerName, avgFinalLevel: 3, confidenceWeightedFinalLevel: 3 }],
       questionScores: [
         {
-          questionId: "AMC-PHOENIX-METADATA-ONLY",
+          questionId: "AMC-TRACE-EVALUATION-METADATA-ONLY",
           claimedLevel: 4,
           supportedMaxLevel: 1,
           finalLevel: 1,
           confidence: 0.2,
           evidenceEventIds: [],
           flags: ["metadata_only"],
-          narrative: "Phoenix product and docs metadata cannot prove AMC metric validity.",
+          narrative: "Reference platform product and docs metadata cannot prove AMC metric validity.",
         },
       ],
       confidenceSummary: {
@@ -242,12 +242,12 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
         averageEvidenceSufficiency: 0.2,
         averageJudgeAgreement: 0.2,
       },
-      questions: [{ id: "AMC-PHOENIX-METADATA-ONLY", layerName }],
+      questions: [{ id: "AMC-TRACE-EVALUATION-METADATA-ONLY", layerName }],
       signedEvidenceRefs: [],
       validationFacetChecks: [
-        "phoenix-product-page-metadata",
-        "phoenix-docs-evaluation-label",
-        "phoenix-otel-openinference-label",
+        "trace-evaluation-product-page-metadata",
+        "trace-evaluation-docs-evaluation-label",
+        "trace-evaluation-otel-openinference-label",
       ].map((facetId) => ({
         facetId,
         covered: false,
@@ -259,12 +259,12 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
         "confidence-interval",
         "metric-owner",
       ].map((processEvidenceId) => ({
-        processEvidenceId: `phoenix-missing-${processEvidenceId}`,
+        processEvidenceId: `trace-evaluation-missing-${processEvidenceId}`,
         covered: false,
         evidenceRefs: [],
       })),
       outcomeAlignmentChecks: [{
-        outcomeId: "phoenix-metadata-only-outcome",
+        outcomeId: "trace-evaluation-metadata-only-outcome",
         aligned: false,
         evidenceRefs: [],
       }],
@@ -283,12 +283,12 @@ describe("GAP-0944 Arize Phoenix metric-validity boundary", () => {
     expect(report.warnings.join(" ")).toContain("signed evidence refs are required");
   });
 
-  it("does not add Phoenix identifiers to metric-validity implementation modules", () => {
+  it("does not add reference source identifiers to metric-validity implementation modules", () => {
     for (const path of implementationFiles) {
       const source = readFileSync(path, "utf8");
-      expect(source).not.toContain("https://phoenix.arize.com");
-      expect(source).not.toContain("https://arize.com/phoenix/");
-      expect(source).not.toContain("arize_phoenix_metric_validity");
+      expect(source).not.toContain("source:OBS-001");
+      expect(source).not.toContain("source:OBS-012");
+      expect(source).not.toContain(TITLE);
     }
   });
 });

@@ -2096,7 +2096,9 @@ program
     }
 
     if (opts.out) {
-      writeFileAtomic(resolve(process.cwd(), opts.out), body, 0o644);
+      const output = resolve(process.cwd(), opts.out);
+      if (opts.inspectManifest !== undefined) writeFileSync(output, body, {flag:"wx", mode:0o600});
+      else writeFileAtomic(output, body, 0o644);
       console.log(chalk.green(`Methodology output written to ${opts.out}`));
       return;
     }

@@ -1233,7 +1233,7 @@ describe("public methodology manifest", () => {
     expect(methodologyDoc).toContain("`2026.06.20-r214`");
     expect(methodologyDoc).toContain("Google ADK-style agent-toolkit evaluation metric-validity boundaries");
     expect(methodologyDoc).toContain("AMC must not add a Google ADK subsystem");
-    expect(methodologyDoc).toContain("AMC must not copy Phoenix website prose");
+    expect(methodologyDoc).toMatch(/AMC must not copy [^.]*website prose, screenshots, prompts, examples, configs, UI assets, or implementation details/);
     expect(methodologyDoc).toContain("`2026.06.19-r164`");
     expect(methodologyDoc).toContain("`2026.06.19-r163`");
     expect(methodologyDoc).toContain("`2026.06.19-r162`");

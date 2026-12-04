@@ -85,7 +85,7 @@ The paper remains source-review context only. AMC accepts only signed AMC-native
   - Shell DOI HEAD retrieval showed `https://doi.org/10.3390/electronics15091824` redirects to the MDPI article page.
   - Shell retrieval of the MDPI article page returned HTTP 403, recorded as access behavior and not proof content.
 - Focused test: `npx vitest run tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts --reporter=dot` passed, 1 file / 4 tests.
-- Paired replay-corpus regression: `npx vitest run tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts tests/gap0968PatronusReplayCorpusBoundary.test.ts --reporter=dot` passed, 6 files / 236 tests.
+- Paired replay-corpus regression: `npx vitest run tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts tests/gap0968PatronusReplayCorpusBoundary.test.ts --reporter=dot` passed, 6 files / 236 tests.
 - Whitespace check: `git diff --check -- . ':(exclude)AMC_OS'` passed.
 - Typecheck: `npm run typecheck` passed.
 - Full suite: `npm test -- --reporter=dot` passed, 1017 files / 8083 tests.

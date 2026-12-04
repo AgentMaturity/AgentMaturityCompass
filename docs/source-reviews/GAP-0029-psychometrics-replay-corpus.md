@@ -84,7 +84,7 @@ The paper remains source-review context only. AMC accepts only signed AMC-native
   - Shell DOI HEAD retrieval showed `https://doi.org/10.1145/3769688` redirects to the ACM article page, which returned a Cloudflare challenge response.
   - Shell ACM article retrieval returned HTTP 403, recorded as access behavior and not proof content.
 - Focused test: `npx vitest run tests/gap0029PsychometricsReplayCorpusBoundary.test.ts --reporter=dot` passed, 1 file / 4 tests.
-- Paired replay-corpus/API regression: `npx vitest run tests/gap0029PsychometricsReplayCorpusBoundary.test.ts tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts --reporter=dot` passed, 6 files / 236 tests.
+- Paired replay-corpus/API regression: `npx vitest run tests/gap0029PsychometricsReplayCorpusBoundary.test.ts tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts tests/replayBenchmarkCorpus.test.ts tests/apiRouters.test.ts tests/providerDriftBenchmark.test.ts --reporter=dot` passed, 6 files / 236 tests.
 - Whitespace check: `git diff --check -- . ':(exclude)AMC_OS'` passed.
 - Typecheck: `npm run typecheck` passed.
 - Full suite: `npm test -- --reporter=dot` passed, 1018 files / 8087 tests.
