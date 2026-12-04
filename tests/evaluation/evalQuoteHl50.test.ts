@@ -241,7 +241,7 @@ describe("HL-50: a run, verify and validate", () => {
 
   it("verify catches a kept source whose bytes were changed", async () => {
     const { results, json } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "suite.yaml")), attempts: 1, provider: STUB });
-    const kept = join(ws, ".amc", "eval", "inputs", results.tasks[0]!.attempts[0]!.inputs!.files["source.md"]!.sha256 as string);
+    const kept = join(ws, ".amc", "eval", "inputs", (results.tasks[0]!.attempts[0]!.inputs!.files["source.md"] as { sha256: string }).sha256);
     writeFileSync(kept, "changed");
     expect(verifyResultsFile(ws, writeResults("results.json", json)).problems.join(" ")).toContain("tasks.cites.attempts.1.criteria.quoted.checks.0");
   });

@@ -186,12 +186,12 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
 }
 
 /** HL-50: at most this many quotes are looked up per check; the detail says how many more were not. */
-export const MAX_QUOTES = 32;
+const MAX_QUOTES = 32;
 /** ponytail: one cap for every quote source (4 MiB, above the 1 MiB other checks read); raise it if real sources are larger. */
 export const MAX_QUOTE_SOURCE_BYTES = 4 * 1024 * 1024;
 
 /** The blockquote runs (consecutive `>` lines, the marker and one space removed) or double-quoted spans of `text`, whitespace collapsed, at least `minChars` long. */
-export function quotesIn(text: string, marker: QuoteSpec["marker"], minChars: number): string[] {
+function quotesIn(text: string, marker: QuoteSpec["marker"], minChars: number): string[] {
   const found: string[] = [];
   if (marker === "double-quote") for (const match of text.matchAll(/"([^"]+)"|“([^”]+)”/g)) found.push(match[1] ?? match[2]!);
   else {
