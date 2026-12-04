@@ -44,16 +44,26 @@ describe("provider HTTP classification", () => {
     expect(httpFailureCode(status, detail)).toBe(expected);
   });
 
-  // HL-49: a 404 is MODEL_UNAVAILABLE only when the parsed provider error names a missing model.
+  // R2 item 6: MODEL_UNAVAILABLE only from each provider's own structured missing-model field; a 404 that merely
+  // mentions the word "model" stays HTTP_404.
+  const body = (value: unknown) => JSON.stringify(value);
   it.each([
-    [JSON.stringify({ error: { message: "The model `gpt-x` does not exist", type: "invalid_request_error", code: "model_not_found" } }), LLM_FAILURE_CODE.MODEL_UNAVAILABLE],
-    [JSON.stringify({ type: "error", error: { type: "not_found_error", message: "model: claude-x" } }), LLM_FAILURE_CODE.MODEL_UNAVAILABLE],
-    [JSON.stringify({ type: "error", error: { type: "not_found_error", message: "Not found" } }), "HTTP_404"],
-    [JSON.stringify({ error: { message: "no route", code: "not_found" } }), "HTTP_404"],
-    ["model_not_found", "HTTP_404"],
-    ["", "HTTP_404"]
-  ])("classifies a 404 with %s as %s", (detail, expected) => {
-    expect(httpFailureCode(404, detail)).toBe(expected);
+    ["OpenAI chat and Responses", body({ error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", param: null, code: "model_not_found" } })],
+    ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "model: claude-x-20990101" } })],
+    ["Gemini", body({ error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } })],
+    ["DeepSeek", body({ error: { message: "Model Not Exist", type: "invalid_request_error", param: null, code: "invalid_request_error" } })]
+  ])("%s missing-model 404 is MODEL_UNAVAILABLE", (_provider, detail) => {
+    expect(httpFailureCode(404, detail)).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
+  });
+  it.each([
+    ["OpenAI chat and Responses", body({ error: { message: "Unknown request URL: /v1/models/x. Check the model name.", type: "invalid_request_error", code: "unknown_url" } })],
+    ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "Not found. Check the model documentation for the right path." } })],
+    ["Gemini", body({ error: { code: 404, message: "Requested entity was not found. See the model list.", status: "NOT_FOUND" } })],
+    ["DeepSeek", body({ error: { message: "Model route not found", type: "invalid_request_error", code: "invalid_request_error" } })],
+    ["a plain-text body", "model_not_found"],
+    ["an empty body", ""]
+  ])("%s unrelated 404 that mentions a model stays HTTP_404", (_provider, detail) => {
+    expect(httpFailureCode(404, detail)).toBe("HTTP_404");
   });
 
   it("does not read a model error on a status other than 404", () => {

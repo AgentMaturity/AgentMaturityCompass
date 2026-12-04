@@ -344,16 +344,23 @@ export function httpFailureCode(status: number, detail = ""): string {
 }
 
 /**
- * HL-49: whether a 404 body is a provider error about a missing model: OpenAI's `error.code` `model_not_found`, or
- * Anthropic's `not_found_error` whose message names the model. A body that is not such JSON is not.
+ * HL-49: whether a 404 body is a provider's own structured missing-model error, per provider shape:
+ * - OpenAI chat and Responses: `error.code === "model_not_found"`;
+ * - Anthropic: `error.type === "not_found_error"` with a message of the form `model: <id>`;
+ * - Gemini: `error.status === "NOT_FOUND"` with a message starting `models/<id> is not found`;
+ * - DeepSeek: `error.message === "Model Not Exist"`.
+ * A message that only mentions the word "model", or a body that is not such JSON, is not.
  */
 function namesMissingModel(detail: string): boolean {
   let error: unknown;
   try { error = (JSON.parse(detail) as { error?: unknown } | null)?.error; } catch { return false; }
   if (error === null || typeof error !== "object") return false;
-  const { code, type, message } = error as Record<string, unknown>;
+  const { code, type, message, status } = error as Record<string, unknown>;
   if (code === "model_not_found") return true;
-  return type === "not_found_error" && typeof message === "string" && /\bmodel\b/i.test(message);
+  if (typeof message !== "string") return false;
+  if (type === "not_found_error") return /^model: [A-Za-z0-9._:@/-]+$/.test(message);
+  if (status === "NOT_FOUND") return /^models\/[A-Za-z0-9._-]+ is not found\b/.test(message);
+  return message === "Model Not Exist";
 }
 
 /**
