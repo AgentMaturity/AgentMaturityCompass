@@ -61,10 +61,10 @@ After building AMC, install the dependencies from the TypeScript example’s shr
 ```sh
 npm ci --prefix examples/otel-first-trace/typescript
 AMC_QUAL_COLLECTOR=/absolute/path/to/otelcol node scripts/qualify-trace-sdk-pairs.mjs run /new/private/run-directory
-node scripts/qualify-trace-sdk-pairs.mjs verify /new/private/run-directory "$EXPECTED_SIGNER_SHA256"
+node scripts/qualify-trace-sdk-pairs.mjs verify /new/private/run-directory "$EXPECTED_SIGNER_SHA256" "$EXPECTED_REPORT_SHA256"
 ```
 
-Use a new directory for every run. Obtain the signer fingerprint independently when checking another operator’s results. The script builds the pinned Go example, checks the installed TypeScript versions and starts an ephemeral loopback Studio and Collector. It exercises the same synthetic tool error and zero input tokens through gRPC and HTTP/protobuf. Four counterbalanced blocks each include both SDKs and a repeated TypeScript no-change control. Every invocation exports its finished span twice. The expected result is one signed receipt per invocation. The report retains unavailable runs in the denominator and records executable hashes, dependency versions, scope and policy digest.
+Use a new directory for every run. Record the signer fingerprint and the exact report SHA-256 from the run output in a separate trusted location. Both pins are required to verify another operator’s results. The script builds the pinned Go example, checks the installed TypeScript versions and starts an ephemeral loopback Studio and Collector. It exercises the same synthetic tool error and zero input tokens through gRPC and HTTP/protobuf. Four counterbalanced blocks each include both SDKs and a repeated TypeScript no-change control. Every invocation exports its finished span twice. The expected result is one signed receipt per invocation. The report retains unavailable runs in the denominator and records executable hashes, dependency versions, scope and policy digest.
 
 Verification opens the retained workspace, verifies each claimed source receipt under the supplied public-key fingerprint and recomputes the table. The timing is operator-recorded wall time from process launch through verified readback, including exporter startup. Unavailable entries describe a missing observation. There is no paid model request in this exercise.
 

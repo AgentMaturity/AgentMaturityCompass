@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import type { TraceReviewCredential } from "../casebooks/traceReviewIdentity.js";
+import { promptStageOperator } from "../prompt/promptStages.js";
 import { previewPromptStage } from "../prompt/promptStagePreview.js";
 
 const running = new Set<string>();
@@ -22,6 +23,7 @@ export async function streamStagePreview(
   stage: string,
   input: { event: string; prompt: string; maxTokens: number }
 ) {
+  if (res.destroyed) return true as const;
   const route = configuredRoute();
   const refuse = (status: number, message: string) => {
     res.statusCode = status;
@@ -53,8 +55,10 @@ export async function streamStagePreview(
         if (res.destroyed || !res.write(JSON.stringify(frame) + "\n")) stop();
       }
     );
-    if (!res.destroyed)
+    if (!res.destroyed) {
+      promptStageOperator(workspace, credential);
       res.end(JSON.stringify({ kind: "result", ...report }) + "\n");
+    }
   } catch {
     if (!res.destroyed && !res.headersSent)
       return refuse(

@@ -11,6 +11,7 @@ import {
   type HttpTransport,
 } from "../llm/adapter/transport.js";
 import { createOllamaRoute } from "../llm/providers/ollamaRoute.js";
+import { checkScopedEgress } from "../residency/checkEgress.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { amcVersion } from "../version.js";
@@ -42,6 +43,37 @@ export type StagePreviewRecord = Omit<PromptStagePin, "systemMessage"> & {
 export type StagePreviewOutput =
   | { kind: "started"; pin: StagePreviewRecord }
   | LiveTextPreviewEvent;
+
+async function localModelMetadata(
+  url: string,
+  init: RequestInit,
+  limit: number
+) {
+  const response = await fetch(url, {
+    ...init,
+    redirect: "error",
+    credentials: "omit",
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw Error("Local model metadata unavailable.");
+  }
+  const reader = response.body.getReader(),
+    chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw Error("Local model metadata exceeds its limit.");
+      chunks.push(Buffer.from(value));
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } finally {
+    await reader.cancel();
+  }
+}
 
 /** One tool-free native turn using an explicit local model; no caller-controlled URL, bearer, redirects, or retries. */
 export async function previewPromptStage(
@@ -91,6 +123,43 @@ export async function previewPromptStage(
       signal,
       ...(request.signal ? [request.signal] : []),
     ]);
+    const authorize = (url: string) => {
+      current();
+      checkScopedEgress(workspace, "provider", url, {
+        agentId: agent,
+        purpose: "managed-stage-preview",
+      });
+    };
+    const metadataSignal = AbortSignal.any([
+      combined,
+      AbortSignal.timeout(5000),
+    ]);
+    const statusUrl = baseUrl + "/api/status",
+      showUrl = baseUrl + "/api/show";
+    authorize(statusUrl);
+    const status = await localModelMetadata(
+      statusUrl,
+      { signal: metadataSignal },
+      4096
+    );
+    z.object({ cloud: z.object({ disabled: z.literal(true) }) }).parse(status);
+    authorize(showUrl);
+    const metadata = await localModelMetadata(
+      showUrl,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: input.model }),
+        signal: metadataSignal,
+      },
+      256 * 1024
+    );
+    z.object({
+      details: z.object({ format: z.string().min(1) }),
+      remote_model: z.never().optional(),
+      remote_host: z.never().optional(),
+    }).parse(metadata);
+    authorize(request.url);
     const response = await fetchTransport({ ...request, signal: combined });
     return {
       ...response,
@@ -187,8 +256,10 @@ export async function previewPromptStage(
     };
     emit({ kind: "started", pin: identity });
     const outcome = await session.prompt(input.prompt);
-    if (promptStageOperator(workspace, credential) !== signer) throw Error("Prompt preview authority changed.");
-    if (abort.signal.aborted || signal.aborted) return { ...identity, state: "stopped" as const };
+    if (promptStageOperator(workspace, credential) !== signer)
+      throw Error("Prompt preview authority changed.");
+    if (abort.signal.aborted || signal.aborted)
+      return { ...identity, state: "stopped" as const };
     current();
     if (!outcome.ok || outcome.turnEndReason !== "complete")
       return { ...identity, state: "failed" as const };

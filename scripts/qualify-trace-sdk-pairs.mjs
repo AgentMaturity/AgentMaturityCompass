@@ -119,13 +119,13 @@ async function ready(port, child) {
   }
   throw Error("Collector readiness timeout");
 }
-const [mode, directory, rootPin] = process.argv.slice(2);
+const [mode, directory, rootPin, reportPin] = process.argv.slice(2);
 if (
   !["run", "verify"].includes(mode) ||
   !directory ||
-  (mode === "verify" && !/^[a-f0-9]{64}$/.test(rootPin ?? ""))
+  (mode === "verify" && ![rootPin,reportPin].every(pin => /^[a-f0-9]{64}$/.test(pin ?? "")))
 )
-  throw Error("Use run NEW_DIRECTORY or verify DIRECTORY EXPECTED_SIGNER_SHA256.");
+  throw Error("Use run NEW_DIRECTORY or verify DIRECTORY EXPECTED_SIGNER_SHA256 EXPECTED_REPORT_SHA256.");
 const root = resolve(directory),
   workspace = join(root, "workspace"),
   reportFile = join(root, "sdk-pairs.json");
@@ -133,7 +133,9 @@ if (mode === "run") mkdirSync(root, { mode: 0o700 });
 process.env.AMC_HOME = join(root, "state");
 process.env.AMC_CONTROL_CHECKPOINT_DIR = join(root, "checkpoints");
 if (mode === "verify") {
-  const report = JSON.parse(readFileSync(reportFile, "utf8"));
+  const bytes = readFileSync(reportFile);
+  assert.equal(sha(bytes),reportPin,"Measurement report differs from the independently recorded digest");
+  const report = JSON.parse(bytes.toString("utf8"));
   assert.equal(report.schema, "amc.synthetic-sdk-pairs/v1");
   assert.equal(report.fingerprint, rootPin);
   assert.deepEqual(
@@ -260,7 +262,7 @@ if (mode === "verify") {
       report.table = table(report.rows);
       writeFileSync(reportFile, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
     }
-    console.log(JSON.stringify({ fingerprint, table: report.table }));
+    console.log(JSON.stringify({ fingerprint, reportSha256:sha(readFileSync(reportFile)), table: report.table }));
     if (seen.size !== schedule.length) process.exitCode = 1;
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
