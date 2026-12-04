@@ -223,6 +223,8 @@ export interface PublicMethodologyReference {
 }
 
 export interface PublicMethodologyVerificationResult {
+  /** Public reference digest of a release whose diagnostic and public assurance calculations differed. */
+  historicalPublicAssuranceHash?: string;
   ok: boolean;
   status: "current" | "historical" | "unknown";
   reason: "methodology id mismatch" | "unknown methodology version" | "methodology hash mismatch" | null;
@@ -5003,7 +5005,10 @@ export function inspectPublicMethodologyManifest(input: unknown) {
   return {
     status: historical ? "historical" : "current",
     id: manifest.id, version: manifest.version, hash: manifest.hash, questionSetVersion: manifest.questionSet.version,
-    versioningAssuranceHash: getPublicMethodologyVersioningAssuranceHash(manifest),
+    // These releases published a different hash for the public reference than for the diagnostic
+    // receipt. Both original question-set variants reproduce this same public digest.
+    versioningAssuranceHash: verifyPublicMethodologyReference(manifest).historicalPublicAssuranceHash
+      ?? getPublicMethodologyVersioningAssuranceHash(manifest),
     sourceReview: {
       boundary: boundary ? reviewName(boundary.boundary, historical) : null,
       gate: gate ? reviewName(gate.gate, historical) : null,
@@ -5077,6 +5082,11 @@ export function verifyPublicMethodologyReference(
     : HISTORICAL_PUBLIC_METHODOLOGY_HASHES.get(reference.version);
   if (!supportedHashes?.has(reference.hash)) {
     return { ok: false, status, reason: "methodology hash mismatch" };
+  }
+  if (reference.version === "2026.07.10-r221" || reference.version === "2026.07.10-r222") {
+    // Both original public references omitted the simple-evals rows. The diagnostic receipt included them.
+    return { ok: true, status, reason: null, historicalPublicAssuranceHash:
+      "0598e239e4f66207d9f2f43dcd29e6d8db2f05a733d720ae12db08e61f78e255" };
   }
   return { ok: true, status, reason: null };
 }
