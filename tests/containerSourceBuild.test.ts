@@ -72,6 +72,8 @@ describe("container source build and runtime contracts", () => {
     expect(receipts.length).toBeGreaterThan(0);
     const packed = (JSON.parse(read("package.json")).files as string[]).filter((entry) => !entry.startsWith("!") && !entry.startsWith("dist"))
       .map((entry) => entry.replace(/\/\*\*$/, "/"));
+    // npm includes the parent README when a nested example is packed.
+    if (packed.some((entry) => entry.startsWith("examples/"))) packed.push("examples/README.md");
     const missing = [...assets.map((path) => statSync(path).isDirectory() ? `${path}/x` : path), ...receipts, ...packed].filter((path) => !covered(path));
     expect(missing).toEqual([]);
   });
