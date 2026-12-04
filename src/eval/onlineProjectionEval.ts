@@ -1,3 +1,5 @@
+import { openLedger } from "../ledger/ledger.js";
+import type { EvidenceEvent } from "../types.js";
 import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
 import { z } from "zod";
 import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
@@ -17,6 +19,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import {
   listProjectedSpans,
+  readProjectedSpanRow,
+  withProjectionRead,
   projectionFilters,
   resolveProjectedSpan,
   TRACE_PROJECTION_POLICY_SHA256,
@@ -417,4 +421,27 @@ export async function advanceOnlineJob(
     await saveJob(workspace, session, job);
     return reportOnlineJob(job);
   });
+}
+
+/** Explicit read for a separately signed external score import. Frozen targets and live evidence are distinct. */
+export function readOnlineTargetScope(workspace: string, session: string, id: string) {
+  const job = authorizedJob(workspace, session, id);
+  const {agentId, projectId} = job.spec.query;
+  const ledger = openLedger(workspace,{readonly:true});
+  const live = new Set<string>();
+  try {
+    withProjectionRead(ledger, () => {
+      if (ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET 16384").get())
+        throw new Error("Workspace exceeds the bounded external evaluation read.");
+      const rowFor = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id = ?");
+      for (const target of job.targets) {
+        const row = rowFor.get(target.eventId) as EvidenceEvent & {row_id:number} | undefined;
+        const span = row && readProjectedSpanRow(ledger,{agentId,projectId},row);
+        if (span && span.leaseId === target.leaseId && span.observedMs === target.observedMs &&
+            span.eventHash === target.eventHash && span.payloadSha256 === target.payloadSha256) live.add(target.eventId);
+      }
+    });
+  } finally { ledger.close(); }
+  authorizePopulation(workspace,session,job.spec);
+  return {scope:{workspaceId:job.workspaceId,agentId,projectId}, targets:job.targets, populationDigest:job.populationDigest, live};
 }
