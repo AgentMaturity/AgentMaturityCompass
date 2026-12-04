@@ -119,3 +119,133 @@ describe("NativeSpanFolder on hand-built rows", () => {
     expect(folder.size()).toBe(0);
   });
 });
+
+describe("HL-17: check runs fold into run_check spans", () => {
+  const cfg = "c".repeat(64), args = "e".repeat(64);
+  const check = (sessionId: string, kind: string, phase: string, meta: Record<string, unknown>, ts: number, turn = 1) =>
+    row(sessionId, "audit", { kind, version: 1, phase, turn, configSha256: cfg, ...meta }, ts, { turn });
+  const start = (s: string, kind: string, checkId: string, callId: string, ts: number, extra: Record<string, unknown> = {}) =>
+    check(s, kind, "check-start", { checkId, callId, toolName: "bash", argumentsSha256: args, ...extra }, ts);
+  const result = (s: string, kind: string, checkId: string, callId: string, status: string, ts: number, extra: Record<string, unknown> = {}) =>
+    check(s, kind, "check-result", { checkId, callId, status, exitCode: status === "passed" ? 0 : status === "failed" ? 1 : null, timedOut: false,
+      reason: status === "passed" ? null : status === "failed" ? "nonzero-exit" : "execution-unavailable", toolOutcome: status === "passed" ? "OK" : "ERROR", ...extra }, ts);
+
+  it("each check kind the code writes opens run_check <checkId> under its turn, closed by its result with that status; only ids, digests and counts", () => {
+    const folder = new NativeSpanFolder();
+    const { spans } = feed(folder, [
+      row("k1", "session/open", { agentId: "agent-k" }, 1_000),
+      row("k1", "turn/start", { turn: 1 }, 1_010, { turn: 1 }),
+      start("k1", "native-verify-baseline", "lint", "validation-b", 1_020),
+      result("k1", "native-verify-baseline", "lint", "validation-b", "failed", 1_030),
+      start("k1", "native-validation", "lint", "validation-v", 1_100, { round: 1 }),
+      result("k1", "native-validation", "lint", "validation-v", "passed", 1_350, { round: 1 }),
+      start("k1", "native-goal-check", "tests", "validation-g", 1_400),
+      result("k1", "native-goal-check", "tests", "validation-g", "unavailable", 1_410),
+      row("k1", "turn/end", { turn: 1, reason: "complete" }, 1_500, { turn: 1 }),
+      row("k1", "session/close", {}, 1_600)
+    ]);
+    const turn = spans.find((span) => span.name === "turn 1")!;
+    const checks = spans.filter((span) => span.name.startsWith("run_check "));
+    expect(checks.map((span) => [span.name, attr(span, "amc.check.kind")?.stringValue, span.status])).toEqual([
+      ["run_check lint", "native-verify-baseline", { code: 2, message: "check failed" }],
+      ["run_check lint", "native-validation", { code: 1 }],
+      ["run_check tests", "native-goal-check", { code: 0 }]
+    ]);
+    for (const span of checks) { expect(span.parentSpanId).toBe(turn.spanId); expect(span.traceId).toBe(traceIdFor("k1")); }
+    const passed = checks[1]!;
+    expect(passed.startTimeUnixNano).toBe(String(1_100n * 1_000_000n));
+    expect(passed.endTimeUnixNano).toBe(String(1_350n * 1_000_000n));
+    expect(Object.fromEntries(passed.attributes.map((a) => [a.key, Object.values(a.value)[0]]))).toEqual({
+      "amc.check.id": "lint", "amc.check.call_id": "validation-v", "amc.check.kind": "native-validation", "amc.check.round": 1,
+      "amc.check.config_sha256": cfg, "amc.check.args_sha256": args, "amc.turn": 1,
+      "amc.check.status": "passed", "amc.check.exit_code": 0, "amc.check.timed_out": false, "amc.check.duration_ms": 250 });
+    expect(attr(checks[0]!, "amc.check.reason")).toEqual({ stringValue: "nonzero-exit" });
+    expect(attr(checks[2]!, "amc.check.status")).toEqual({ stringValue: "unavailable" });
+    expect(folder.size()).toBe(0);
+  });
+
+  it("a result with no start is ignored; a start with no result closes at its turn's end as unknown; other audit kinds and phases fold nothing", () => {
+    const folder = new NativeSpanFolder();
+    const { spans } = feed(folder, [
+      row("k2", "session/open", { agentId: "agent-k" }, 2_000),
+      row("k2", "turn/start", { turn: 1 }, 2_010, { turn: 1 }),
+      result("k2", "native-validation", "orphan", "validation-x", "passed", 2_020),
+      check("k2", "native-validation", "requested", { checks: [{ id: "lint", title: "Lint" }] }, 2_030),
+      check("k2", "native-verify-on-stop", "round-start", { round: 1 }, 2_035),
+      check("k2", "native-validation-repair", "check-start", { checkId: "repair", callId: "validation-r" }, 2_036),
+      start("k2", "native-validation", "lint", "validation-y", 2_040),
+      row("k2", "turn/start", { turn: 2 }, 2_050, { turn: 2 }),
+      row("k2", "turn/end", { turn: 2, reason: "complete" }, 2_060, { turn: 2 }),
+      row("k2", "turn/end", { turn: 1, reason: "complete" }, 2_100, { turn: 1 }),
+      row("k2", "session/close", {}, 2_200)
+    ]);
+    const checks = spans.filter((span) => span.name.startsWith("run_check "));
+    expect(checks.map((span) => span.name)).toEqual(["run_check lint"]);
+    expect(checks[0]!.status).toEqual({ code: 0 });
+    expect(attr(checks[0]!, "amc.check.status")).toEqual({ stringValue: "unknown" });
+    expect(checks[0]!.endTimeUnixNano).toBe(String(2_100n * 1_000_000n));
+    expect(attr(checks[0]!, "amc.span.unterminated")).toBeUndefined();
+  });
+
+  it("a start still open at release is unterminated; open checks count in size() and drain()", () => {
+    const folder = new NativeSpanFolder();
+    feed(folder, [row("k3", "session/open", { agentId: "agent-k" }, 1), start("k3", "native-validation", "lint", "validation-z", 2)]);
+    expect(folder.size()).toBe(2);
+    const drained = folder.drain(10);
+    expect(drained.spans.map((span) => span.name).sort()).toEqual(["invoke_agent agent-k", "run_check lint"]);
+    const released = feed(new NativeSpanFolder(), [row("k4", "session/open", { agentId: "agent-k" }, 1), start("k4", "native-validation", "lint", "validation-w", 2),
+      row("k4", "session/release", { reason: "handoff" }, 3)]).spans.find((span) => span.name === "run_check lint")!;
+    expect(attr(released, "amc.span.unterminated")).toEqual({ boolValue: true });
+  });
+
+  it("status table: failed, timed out and denied are ERROR; passed is OK; any other unavailable is UNSET", () => {
+    const rows = [row("k7", "session/open", { agentId: "agent-k" }, 1), row("k7", "turn/start", { turn: 1 }, 2, { turn: 1 })];
+    const cases: Array<[string, Record<string, unknown>, unknown]> = [
+      ["failed", { status: "failed", reason: "nonzero-exit" }, { code: 2, message: "check failed" }],
+      ["timed-out", { status: "unavailable", timedOut: true, reason: "deadline-exceeded" }, { code: 2, message: "check timed out" }],
+      ["denied", { status: "unavailable", reason: "execution-denied" }, { code: 2, message: "check denied" }],
+      ["passed", { status: "passed", reason: null }, { code: 1 }],
+      ["cancelled", { status: "unavailable", reason: "cancelled" }, { code: 0 }],
+      ["unknown-exit", { status: "unavailable", reason: "execution-unavailable" }, { code: 0 }]];
+    cases.forEach(([id, extra], index) => rows.push(start("k7", "native-validation", id, `validation-${id}`, 10 + index * 2), result("k7", "native-validation", id, `validation-${id}`, "unavailable", 11 + index * 2, extra)));
+    const spans = feed(new NativeSpanFolder(), rows).spans;
+    for (const [id, , status] of cases) expect(spans.find((span) => span.name === `run_check ${id}`)!.status, id).toEqual(status);
+  });
+
+  it("a check started outside any open turn hangs under the session segment", () => {
+    const { spans } = feed(new NativeSpanFolder(), [row("k8", "session/open", { agentId: "agent-k" }, 1), start("k8", "native-goal-check", "tests", "validation-s", 2, {}),
+      result("k8", "native-goal-check", "tests", "validation-s", "passed", 3), row("k8", "session/close", {}, 4)]);
+    expect(spans.find((span) => span.name === "run_check tests")!.parentSpanId).toBe(spans.find((span) => span.name === "invoke_agent agent-k")!.spanId);
+  });
+
+  it("a check skipped for an earlier layer writes no check rows, so it has no span; the finished row folds nothing", () => {
+    const { spans } = feed(new NativeSpanFolder(), [
+      row("k5", "session/open", { agentId: "agent-k" }, 1),
+      row("k5", "turn/start", { turn: 1 }, 2, { turn: 1 }),
+      start("k5", "native-validation", "types", "validation-1", 3),
+      result("k5", "native-validation", "types", "validation-1", "failed", 4),
+      check("k5", "native-validation", "finished", { status: "failed", checks: [
+        { id: "types", status: "failed" }, { id: "e2e", status: "unavailable", reason: "earlier-layer-failed" }] }, 5),
+      row("k5", "turn/end", { turn: 1, reason: "complete" }, 6, { turn: 1 })
+    ]);
+    expect(spans.filter((span) => span.name.startsWith("run_check ")).map((span) => span.name)).toEqual(["run_check types"]);
+  });
+
+  it("re-folding a session with check rows changes no existing span: the list minus run_check equals the fold without the check rows", () => {
+    const rows = [
+      row("k6", "session/open", { agentId: "agent-k" }, 1_000),
+      row("k6", "turn/start", { turn: 1 }, 1_010, { turn: 1 }),
+      row("k6", "tool/call", { toolCallId: "c1", toolName: "fs.edit", argsSha256: "a".repeat(64) }, 1_020, { turn: 1 }),
+      row("k6", "tool/result", { toolCallId: "c1", outcome: "OK" }, 1_030, { turn: 1 }),
+      start("k6", "native-validation", "lint", "validation-a", 1_040),
+      result("k6", "native-validation", "lint", "validation-a", "failed", 1_050),
+      start("k6", "native-validation", "lint", "validation-b", 1_060),
+      row("k6", "turn/end", { turn: 1, reason: "complete" }, 1_100, { turn: 1 }),
+      row("k6", "session/close", {}, 1_200)
+    ];
+    const withChecks = feed(new NativeSpanFolder(), rows).spans;
+    const without = feed(new NativeSpanFolder(), rows.filter((r) => r.event_type !== "audit")).spans;
+    expect(withChecks.filter((span) => span.name.startsWith("run_check ")).length).toBe(2);
+    expect(withChecks.filter((span) => !span.name.startsWith("run_check "))).toEqual(without);
+  });
+});

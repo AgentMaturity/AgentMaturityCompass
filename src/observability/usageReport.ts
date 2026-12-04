@@ -28,6 +28,8 @@ interface UsageReportOptions {
   /** Day buckets in UTC instead of the local calendar day budgets use. */
   readonly utc?: boolean;
   readonly expectedMonitorFingerprint?: string;
+  /** Count requests from case-execution sessions too (left out by default). */
+  readonly includeEval?: boolean;
 }
 
 interface UsageBucket {
@@ -46,12 +48,22 @@ interface UsageBucket {
 }
 
 export interface UsageReport {
-  readonly schema: "amc.usage-report/v1";
+  readonly schema: "amc.usage-report/v2";
   readonly by: UsageBucketKey;
   readonly window: { readonly since: number; readonly until: number; readonly dayBasis: "local" | "utc" };
   readonly verification: "signed-rows (anchored)" | "signed-rows (unanchored)";
   readonly buckets: readonly UsageBucket[];
   readonly totals: UsageBucket;
+  /** Requests in the window and agent filter that were left out; zero with `includeEval`. */
+  readonly excluded: { readonly requests: number; readonly reason: "case-execution" };
+}
+
+/**
+ * HL-17: a row written by a case execution (every row of a session opened through the experiments' trial runner carries
+ * the `caseExecution` stamp). The one predicate `amc usage` and `amc trace query` leave such rows out by.
+ */
+export function carriesCaseExecution(row: EvidenceEvent): boolean {
+  return budgetMeta(row).caseExecution !== undefined;
 }
 
 interface FoldedRequest {
@@ -100,10 +112,12 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
     if (typeof headerId === "string" && !settlements.has(headerId)) settlements.set(headerId, row);
   }
   const folded: FoldedRequest[] = [];
+  let excluded = 0;
   for (const header of rows) {
     if (header.event_type !== "request/header" || header.ts < options.since || header.ts > options.until) continue;
     const agent = owners.get(header.session_id) ?? null;
     if (agent === null || (options.agentId !== undefined && agent !== options.agentId)) continue;
+    if (options.includeEval !== true && carriesCaseExecution(header)) { excluded += 1; continue; }
     const settled = settlements.get(header.id);
     const usage = projectNativeRunUsage(settled ? [header, settled] : [header], header.session_id);
     const parsed = parseRequestHeaderMeta(header.meta_json);
@@ -116,8 +130,8 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
   const groups = new Map<string, FoldedRequest[]>();
   for (const request of folded) groups.set(request.key, [...(groups.get(request.key) ?? []), request]);
   const buckets = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, members]) => bucketOf(key, members));
-  return { schema: "amc.usage-report/v1", by: options.by, window: { since: options.since, until: options.until, dayBasis: options.utc ? "utc" : "local" },
-    verification, buckets, totals: bucketOf("total", folded) };
+  return { schema: "amc.usage-report/v2", by: options.by, window: { since: options.since, until: options.until, dayBasis: options.utc ? "utc" : "local" },
+    verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" } };
 }
 
 /**
@@ -125,11 +139,17 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
  * `BudgetEvidenceIntegrityError`), pin the monitor key when a fingerprint is given, then fold.
  */
 export function buildUsageReport(options: UsageReportOptions): UsageReport {
-  const rows = readBudgetEvents(options.workspace);
+  const { rows, verification } = readVerifiedNativeRows(options.workspace, options.expectedMonitorFingerprint);
+  return foldUsageReport(rows, options, verification);
+}
+
+/** The verified read `amc usage` and `amc trace query` share: every row checked by the budget reader, then the monitor pin. */
+export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerprint?: string): { rows: EvidenceEvent[]; verification: UsageReport["verification"] } {
+  const rows = readBudgetEvents(workspace);
   const errors: string[] = [];
-  const root = verifyMonitorTrustRoot(options.workspace, options.expectedMonitorFingerprint ?? null, errors);
+  const root = verifyMonitorTrustRoot(workspace, expectedMonitorFingerprint ?? null, errors);
   if (errors.length > 0) throw new Error(`monitor key did not verify against the pin: ${errors.join("; ")}`);
-  return foldUsageReport(rows, options, root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)");
+  return { rows, verification: root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)" };
 }
 
 const usd = (value: number | null): string => value === null ? "unavailable" : `$${value.toFixed(6)}`;
@@ -148,6 +168,7 @@ export function renderUsageReport(report: UsageReport): string {
   for (const bucket of report.buckets) render(bucket);
   lines.push("  ---");
   render(report.totals);
+  if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.`);
   lines.push("  Unreported counts are not zero; catalog estimates are indicative, not billing; failed requests keep their reported usage when the provider reported it.");
   return lines.join("\n");
 }
