@@ -19,7 +19,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
-import { providerFamily, sameFamily } from "./crossVendorReview.js";
+import { routeFamily, sameFamily } from "./crossVendorReview.js";
 import { judgeKey } from "./suiteJudgeCalibration.js";
 import { fixtureManifest, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
@@ -77,8 +77,8 @@ export function gradingManifest(input: { loaded: LoadedSuite; tasks: readonly Ev
   // Absent, judges ran on the subject's route.
   const judgeProvider = input.judgeProvider ?? input.provider;
   const route = resolvedTrialRoute(judgeProvider);
-  const judge = { providerId: route.providerId, model: route.model, family: providerFamily(route.providerId) };
-  const same = sameFamily(input.provider.providerId, judgeProvider.providerId);
+  const judge = { providerId: route.providerId, model: route.model, family: routeFamily(judgeProvider) };
+  const same = sameFamily(input.provider, judgeProvider);
   const judges = input.tasks.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks.flatMap((check, index) => {
     if (check.type !== "llm_judge") return [];
     const labels = input.loaded.labelSets.get(check.labels)!;

@@ -443,7 +443,12 @@ async function callLLMForVerification(
   const content = await judgeCompletion(config, 'You are a faithfulness judge. Output only valid JSON.', prompt) ?? '';
 
   try {
-    const parsed = JSON.parse(content) as Record<string, unknown>;
+    const value: unknown = JSON.parse(content);
+    // A reply that is JSON but not an object (null, a number, an array, a string) holds no verdict.
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return { claim, supported: false, confidence: null, outcome: "not_evaluated", reasoning: 'The judge reply is not a JSON object' };
+    }
+    const parsed = value as Record<string, unknown>;
     // HL-44: only a boolean `supported` is a verdict, and a claim judged supported must quote the context. A non-boolean
     // verdict, or a supported claim whose span is missing, blank or not in the context (whitespace runs collapsed), is
     // not evaluated rather than counted.

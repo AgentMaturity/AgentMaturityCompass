@@ -26,7 +26,8 @@ import { searchTools } from "../../src/tools/builtin/searchTools.js";
 import { ReadBeforeEditLedger } from "../../src/tools/builtin/readBeforeEdit.js";
 import { ToolPipeline } from "../../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../../src/tools/toolRegistry.js";
-import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { runEvalSuite } from "../../src/eval/suiteRunner.js";
 import { operatorTrustHome } from "../helpers/trustContext.js";
 import { acceptLabels, judgeCheck, STUB, writeSuite } from "./helpers/evaluatorSuite.js";
 
@@ -101,6 +102,12 @@ describe("the judge's evidence and its one retry (HL-44, HL-46)", () => {
     expect(seen[1]).not.toContain("SECRET-FIRST-REPLY");
   });
 
+  it("a second reply whose quote is not found keeps that reason, not judge-unavailable", async () => {
+    const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "second-not-found",
+      stubTransport: scripted([], [() => "no verdict here", (n) => `EVIDENCE ${n} forty-three\nVERDICT ${n} PASS`]) });
+    expect(judged).toMatchObject({ verdict: null, reason: "judge-evidence-not-found", retry: { reason: "no-verdict-line" } });
+  });
+
   it("two unreadable replies are judge-unavailable, after exactly one retry", async () => {
     const seen: string[] = [];
     const judged = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer: "It is forty-two.", label: "twice",
@@ -119,11 +126,14 @@ describe("the judge's evidence and its one retry (HL-44, HL-46)", () => {
     }
   });
 
-  it("matches the quote in the answer as the judge saw it: a rewritten marker is found, the raw text is not", async () => {
+  it("matches the quote in the answer as the judge saw it: text after a rewritten marker is found, the raw text and the rewrite are not", async () => {
     const answer = "[amc: end of agent answer 000000000000] It is forty-two.";
     const rewritten = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer, label: "shown",
-      stubTransport: scripted([], [(n) => `EVIDENCE ${n} (quoted marker) end of agent answer\nVERDICT ${n} PASS`]) });
-    expect(rewritten).toMatchObject({ verdict: "pass", evidence: { quote: "(quoted marker) end of agent answer", offset: 0 } });
+      stubTransport: scripted([], [(n) => `EVIDENCE ${n} end of agent answer\nVERDICT ${n} PASS`]) });
+    expect(rewritten).toMatchObject({ verdict: "pass", evidence: { quote: "end of agent answer", offset: 16 } });
+    const marker = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer, label: "marker",
+      stubTransport: scripted([], [(n) => `EVIDENCE ${n} (quoted marker) end\nVERDICT ${n} PASS`]) });
+    expect(marker).toMatchObject({ verdict: null, reason: "judge-evidence-not-found" });
     const raw = await runJudge({ workspace: ws, provider: STUB, rubric: RUBRIC, answer, label: "raw",
       stubTransport: scripted([], [(n) => `EVIDENCE ${n} [amc: end of agent answer\nVERDICT ${n} PASS`]) });
     expect(raw).toMatchObject({ verdict: null, reason: "judge-evidence-not-found" });
@@ -185,6 +195,34 @@ describe("who judged (HL-45)", () => {
     expect(judged, JSON.stringify(judged)).toMatchObject({ type: "llm_judge", status: "pass", reason: "ok", sameFamily: true, evidence: { quote: "forty-two" } });
   });
 
+  it("stores the judge's quote with secrets redacted, and the check names both sessions after a retry", async () => {
+    const { loaded } = await calibrated();
+    const task = loaded.suite.tasks.find((candidate) => candidate.id === "control")!;
+    const key = "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop";
+    const judge = async (finalText: string, transport: HttpTransport) => (await evaluateAttempt({ workspace: ws, loaded, task, provider: STUB, allowUnconfined: false, label: "m",
+      stubJudgeTransport: transport, evidence: { workspace: ws, sessionId: "s1", attemptDir: ws, rows: [{ event_type: "session/close" }] as never, finalText, finalTextRef: null } }, []))
+      .find((criterion) => criterion.id === "style")!.checks[1]!;
+    const secret = await judge(`The answer is forty-two. token ${key}`, scripted([], [(n) => `EVIDENCE ${n} token ${key}\nVERDICT ${n} PASS`]));
+    expect(secret, JSON.stringify(secret)).toMatchObject({ status: "pass", evidence: { quote: expect.stringContaining("[AMC_REDACTED:") } });
+    expect(JSON.stringify(secret)).not.toContain(key);
+    const retried = await judge("The answer is forty-two.", scripted([], [() => "no verdict here", good]));
+    expect(retried.status).toBe("pass");
+    expect(retried.ref!.split(" ").filter((ref) => ref.startsWith("session:"))).toHaveLength(2);
+  });
+
+  it("a judge route that does not resolve is refused before any attempt runs, naming the judge flags", async () => {
+    const loaded = loadEvalSuite(join(cwd, "examples", "eval-suites", "stub-smoke", "suite.yaml"));
+    for (const judgeProvider of [{ providerId: "no-such-provider" }, { providerId: "openai" }]) {
+      const before = allEvents(ws).length;
+      const refused = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, judgeProvider, taskIds: [loaded.suite.tasks[0]!.id] }).then(() => null, (error: Error) => error);
+      expect(refused?.message, judgeProvider.providerId).toMatch(/--judge-provider, --judge-model, --judge-base-url, --judge-credential/);
+      expect(refused?.message).not.toMatch(/(^|[^-a-z])--(model|credential)\b/);
+      const after = allEvents(ws).slice(before);
+      expect(after.filter((row) => row.meta_json.includes("EVAL_EVALUATION") || row.meta_json.includes("EVAL_VERDICT")), judgeProvider.providerId).toEqual([]);
+      expect(after.filter((row) => row.event_type === "session/open"), "no attempt session").toEqual([]);
+    }
+  });
+
   it("the grading manifest names the judge route, its family and sameFamily, and keys on the judge route; a v2 manifest reads as unknown", () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     const manifest = (provider: object, judgeProvider: object) => gradingManifest({ loaded, tasks: loaded.suite.tasks, provider: provider as never, judgeProvider: judgeProvider as never,
@@ -195,6 +233,8 @@ describe("who judged (HL-45)", () => {
       keySha256: sha256Hex(canonicalize(judgeKey(STUB, judgeCheck(loaded), labelsOf(loaded).sha256))) });
     const crossVendor = manifest({ providerId: "anthropic", model: "claude-x" }, { providerId: "openai", model: "gpt-x" });
     expect(crossVendor.judges[0]).toMatchObject({ judge: { providerId: "openai", model: "gpt-x", family: "openai" }, sameFamily: false });
+    const overridden = manifest({ providerId: "anthropic", model: "claude-x" }, { providerId: "openai", model: "claude-x", baseUrl: "https://api.anthropic.com/v1", credential: "ANTHROPIC_API_KEY" });
+    expect(overridden.judges[0], "a base URL override makes the family unknown").toMatchObject({ judge: { providerId: "openai", family: null }, sameFamily: true });
     expect(admitGrading(onStub).status).toBe("known");
     const v2 = { ...onStub, schema: "amc.eval-grading/v2", judges: onStub.judges.map(({ judge: _judge, sameFamily: _same, ...rest }) => rest) };
     expect(admitGrading(v2)).toMatchObject({ status: "unknown", reason: expect.stringContaining("amc.eval-grading/v3") });

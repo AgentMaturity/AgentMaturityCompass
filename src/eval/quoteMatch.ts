@@ -16,13 +16,19 @@ function collapsed(text: string): { view: string; from: number[] } {
   return { view, from };
 }
 
+/** Every place the quote occurs in `text`, as `[start, end)` offsets into `text`, in order; none for an empty quote. */
+export function quoteSpans(text: string, quote: string): Array<readonly [number, number]> {
+  const needle = quote.replace(/\s+/g, " ").trim();
+  if (needle.length === 0) return [];
+  const { view, from } = collapsed(text);
+  const spans: Array<readonly [number, number]> = [];
+  for (let at = view.indexOf(needle); at >= 0; at = view.indexOf(needle, at + 1)) spans.push([from[at]!, from[at + needle.length - 1]! + 1]);
+  return spans;
+}
+
 /** Where the quote starts in `text` (an offset into `text`), or -1 when it does not occur or is empty. */
 export function findQuote(text: string, quote: string): number {
-  const needle = quote.replace(/\s+/g, " ").trim();
-  if (needle.length === 0) return -1;
-  const { view, from } = collapsed(text);
-  const at = view.indexOf(needle);
-  return at < 0 ? -1 : from[at]!;
+  return quoteSpans(text, quote)[0]?.[0] ?? -1;
 }
 
 /** Whether the quote occurs within line `line` (1-based; `\r\n` and `\n` both end a line) of `text`. */

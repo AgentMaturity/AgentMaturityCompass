@@ -59,7 +59,7 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
     allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
-function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined): void {
+function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined, judge?: { baseUrl?: string; credential?: string }): void {
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
     const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
@@ -67,7 +67,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }
-  for (const line of describeEvaluation(results, loaded)) console.log(line);
+  for (const line of describeEvaluation(results, loaded, judge)) console.log(line);
   const cost = results.summary.cost;
   console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
@@ -87,7 +87,7 @@ async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
   if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
   const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
   if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
-  printRun(results, loaded, resultsSha256, opts.out);
+  printRun(results, loaded, resultsSha256, opts.out, judgeSelection(opts));
 }
 
 function registerRun(suite: Command): void {

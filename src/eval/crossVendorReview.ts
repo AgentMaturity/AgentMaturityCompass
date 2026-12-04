@@ -41,10 +41,15 @@ export function providerFamily(providerId: string): string | null {
   return Object.hasOwn(FAMILIES, providerId) ? FAMILIES[providerId]! : null;
 }
 
+/** HL-45: a selected route's family. A base URL override can point anywhere, so that route's family is unknown (null). */
+export function routeFamily(route: { readonly providerId: string; readonly baseUrl?: string }): string | null {
+  return route.baseUrl === undefined ? providerFamily(route.providerId) : null;
+}
+
 /** HL-45: whether a judge may share the subject's vendor family. An unknown family on either side counts as the same: it proves nothing. */
-export function sameFamily(subjectProviderId: string, judgeProviderId: string): boolean {
-  const subject = providerFamily(subjectProviderId), judge = providerFamily(judgeProviderId);
-  return subject === null || judge === null || subject === judge;
+export function sameFamily(subject: { readonly providerId: string; readonly baseUrl?: string }, judge: { readonly providerId: string; readonly baseUrl?: string }): boolean {
+  const a = routeFamily(subject), b = routeFamily(judge);
+  return a === null || b === null || a === b;
 }
 
 export interface ReviewRoute {

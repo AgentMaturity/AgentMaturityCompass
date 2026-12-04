@@ -46,9 +46,12 @@ function readAs(code: number): string {
   return folded;
 }
 
-/** `text` with every part that reads as an AMC marker replaced by {@link QUOTED_MARKER}, and how many there were. */
-export function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number } {
-  if (!/[\p{Ps}]/u.test(text)) return { text, rewritten: 0 };
+/**
+ * `text` with every part that reads as an AMC marker replaced by {@link QUOTED_MARKER}, how many there were, and where
+ * each replacement sits in the returned text (`[start, end)`), so a reader can tell AMC's words from the source's.
+ */
+export function neutraliseAmcMarkers(text: string): { readonly text: string; readonly rewritten: number; readonly spans: ReadonlyArray<readonly [number, number]> } {
+  if (!/[\p{Ps}]/u.test(text)) return { text, rewritten: 0, spans: [] };
   const view: string[] = [], from: number[] = [];
   const limit = foldLimit(text.length);
   let length = 0;
@@ -62,13 +65,16 @@ export function neutraliseAmcMarkers(text: string): { readonly text: string; rea
     index += code > 0xffff ? 2 : 1;
   }
   let out = "", at = 0, rewritten = 0;
+  const spans: Array<readonly [number, number]> = [];
   for (const match of view.join("").matchAll(MARKER)) {
     const first = from[match.index]!, last = from[match.index + match[0].length - 1]!;
-    out += text.slice(at, first) + QUOTED_MARKER;
+    out += text.slice(at, first);
+    spans.push([out.length, out.length + QUOTED_MARKER.length]);
+    out += QUOTED_MARKER;
     at = last + (text.codePointAt(last)! > 0xffff ? 2 : 1);
     rewritten += 1;
   }
-  return { text: out + text.slice(at), rewritten };
+  return { text: out + text.slice(at), rewritten, spans };
 }
 
 /**

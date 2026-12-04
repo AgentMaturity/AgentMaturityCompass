@@ -62,7 +62,7 @@ const TEXT_GRADERS = new Set(["exact", "contains", "not_contains", "regex"]);
 const sessionRef = (evidence: AttemptEvidence): string | null => evidence.sessionId === null ? null : `session:${evidence.sessionId}`;
 
 /** HL-45: whether the judge route may share the subject's vendor family; set on every model-judged check result. */
-const judgeFamily = (ctx: EvaluationContext): boolean => sameFamily(ctx.provider.providerId, (ctx.judgeProvider ?? ctx.provider).providerId);
+const judgeFamily = (ctx: EvaluationContext): boolean => sameFamily(ctx.provider, ctx.judgeProvider ?? ctx.provider);
 const withFamily = (result: CheckResult, ctx: EvaluationContext): CheckResult => result.type === "llm_judge" ? { ...result, sameFamily: judgeFamily(ctx) } : result;
 
 async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promise<CheckResult> {

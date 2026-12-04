@@ -76,6 +76,15 @@ describe("eval suite run with a judge route (HL-45)", () => {
     expect(results.tasks[0]!.attempts[0]!.criteria!.flatMap((c) => c.checks).find((check) => check.type === "llm_judge")).toMatchObject({ sameFamily: true });
     expect(lines).toContain("1 judge check(s) have a judge route of the subject's vendor family, or of a family AMC does not know (counted whether or not the check ran).");
     expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)?" first\./);
+    expect(lines, "no base URL or credential when the judge route has none").not.toMatch(/--base-url|--credential/);
+  });
+
+  it("the calibrate hint carries the judge route's base URL, and a credential only as a placeholder", async () => {
+    const { run } = cli();
+    const lines = (await run("run", DEMO, "--tasks", "say-answer", "--judge-provider", "stub", "--judge-base-url", "http://127.0.0.1:4401", "--judge-credential", "AMC_JUDGE_TEST_REF")).join("\n");
+    expect(process.exitCode, lines).toBeUndefined();
+    expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)? --base-url http:\/\/127\.0\.0\.1:4401 --credential <ref>" first\./);
+    expect(lines).not.toContain("AMC_JUDGE_TEST_REF");
   });
 
   it("refuses a judge model, base URL or credential without --judge-provider", async () => {

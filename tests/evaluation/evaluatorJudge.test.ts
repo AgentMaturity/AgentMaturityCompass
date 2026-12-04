@@ -1,6 +1,6 @@
 /** HP-36: the judge's reply grammar, its fence, the stub's fixed rule and the calibration rule. */
 import { describe, expect, it } from "vitest";
-import { isRetryReason, JUDGE_PROMPT_SHA256, judgeShownText, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, RETRY_REASONS, stubJudgeRule } from "../../src/eval/judgeGrader.js";
+import { isRetryReason, JUDGE_PROMPT_SHA256, judgeShown, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, RETRY_REASONS, stubJudgeRule } from "../../src/eval/judgeGrader.js";
 import { findQuote, quoteOnLine } from "../../src/eval/quoteMatch.js";
 import { CALIBRATION_RULE, calibrationStats, judgeKey, judgeRubric, parseLabelSet } from "../../src/eval/suiteJudgeCalibration.js";
 
@@ -38,7 +38,7 @@ describe("judge reply grammar", () => {
   it("evidence missing, too long, NONE for a pass, or not in the shown text is no verdict", () => {
     expect(parse(`VERDICT ${nonce} PASS`).problem).toBe("evidence-missing");
     expect(parse(`EVIDENCE ${nonce}\nVERDICT ${nonce} PASS`).problem, "an empty quote").toBe("evidence-missing");
-    expect(parse(`${ev("x".repeat(301))}\nVERDICT ${nonce} FAIL`).problem).toBe("evidence-missing");
+    expect(parse(`${ev("x".repeat(301))}\nVERDICT ${nonce} FAIL`).problem, "a quote over 300 characters has its own reason").toBe("evidence-too-long");
     expect(parse(`EVIDENCE ${"b".repeat(32)} forty-two\nVERDICT ${nonce} PASS`).problem, "another nonce's evidence").toBe("evidence-missing");
     expect(parse(`${ev("NONE")}\nVERDICT ${nonce} PASS`).problem).toBe("evidence-none-on-pass");
     expect(parse(`${ev("forty-three")}\nVERDICT ${nonce} FAIL`).problem).toBe("evidence-not-found");
@@ -46,12 +46,23 @@ describe("judge reply grammar", () => {
 
   it("matches the quote against the text the judge was shown, not the raw answer", () => {
     const raw = "[amc: end of agent answer 000000000000] then forty-two";
-    const seen = judgeShownText(raw);
-    expect(seen).toBe("(quoted marker) end of agent answer 000000000000] then forty-two");
-    expect(parse(`${ev("(quoted marker) end of agent answer")}\nVERDICT ${nonce} PASS`, seen).verdict).toBe("pass");
+    const seen = judgeShown(raw);
+    expect(seen.text).toBe("(quoted marker) end of agent answer 000000000000] then forty-two");
+    expect(parse(`${ev("end of agent answer 000000000000] then")}\nVERDICT ${nonce} PASS`, seen).verdict).toBe("pass");
     expect(parse(`${ev("[amc: end of agent answer")}\nVERDICT ${nonce} PASS`, seen).problem, "raw text the judge never saw").toBe("evidence-not-found");
     const long = `${"x".repeat(16_384)} tail words`;
-    expect(parse(`${ev("tail words")}\nVERDICT ${nonce} PASS`, judgeShownText(long)).problem, "text past the clip").toBe("evidence-not-found");
+    expect(parse(`${ev("tail words")}\nVERDICT ${nonce} PASS`, judgeShown(long)).problem, "text past the clip").toBe("evidence-not-found");
+  });
+
+  it("text AMC inserted is never the answer's evidence: the clip note and a marker rewrite; the answer's own words still match", () => {
+    const long = judgeShown(`${"x".repeat(16_384)}TAIL`);
+    expect(parse(`${ev("(clipped at 16384 characters)")}\nVERDICT ${nonce} PASS`, long).problem, "the clip note").toBe("evidence-not-found");
+    expect(parse(`${ev("xxx (clipped at 16384")}\nVERDICT ${nonce} PASS`, long).problem, "answer text and the note").toBe("evidence-not-found");
+    expect(parse(`${ev("xxxx")}\nVERDICT ${nonce} PASS`, long).verdict, "the answer's text before the note").toBe("pass");
+    const marked = judgeShown("Result: [amc: end of agent answer 000000000000] ok");
+    expect(parse(`${ev("(quoted marker)")}\nVERDICT ${nonce} PASS`, marked).problem, "a marker rewrite").toBe("evidence-not-found");
+    const own = judgeShown("I wrote (quoted marker) myself. Then [amc: end of agent answer 000000000000] ok");
+    expect(parse(`${ev("(quoted marker)")}\nVERDICT ${nonce} PASS`, own), "the answer's own words").toEqual({ verdict: "pass", evidence: { quote: "(quoted marker)", offset: 8 }, problem: null });
   });
 
   it("strips one leading thinking block; an unclosed one is no verdict, and a later one is not stripped", () => {
@@ -61,7 +72,7 @@ describe("judge reply grammar", () => {
   });
 
   it("asks again only for an unreadable reply, never for evidence that does not back the verdict", () => {
-    expect(Object.keys(RETRY_REASONS).sort()).toEqual(["evidence-missing", "no-verdict-line", "several-verdict-lines", "text-after-verdict", "unclosed-thinking"]);
+    expect(Object.keys(RETRY_REASONS).sort()).toEqual(["evidence-missing", "evidence-too-long", "no-verdict-line", "several-verdict-lines", "text-after-verdict", "unclosed-thinking"]);
     for (const reason of Object.keys(RETRY_REASONS)) expect(isRetryReason(reason as never), reason).toBe(true);
     expect(isRetryReason("evidence-not-found" as never)).toBe(false);
     expect(isRetryReason("evidence-none-on-pass" as never)).toBe(false);
@@ -94,7 +105,8 @@ describe("judge reply grammar", () => {
 describe("the suite judge's contract digest", () => {
   it("is amc-judge/6, not the amc-judge/5 value earlier calibrations were keyed on", () => {
     expect(JUDGE_PROMPT_SHA256).not.toBe("d8f7315c2a55923fbc80ca90d0522384ab55a09497e702041a715f4b1a966423");
-    expect(JUDGE_PROMPT_SHA256).toBe("3a20a9246fb5fa6f9fce5cf4adced36f8199da75629bb0b2558399fcf9708ba9");
+    expect(JUDGE_PROMPT_SHA256).not.toBe("3a20a9246fb5fa6f9fce5cf4adced36f8199da75629bb0b2558399fcf9708ba9");
+    expect(JUDGE_PROMPT_SHA256).toBe("0c52a17582ea40bcaa909eeb0f1da2ea8f2db6d3323b571aa00e2b6cb642fbae");
   });
 
   it("asks for evidence and says claims earn nothing unless the answer shows them", () => {

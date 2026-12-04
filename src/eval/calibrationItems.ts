@@ -15,7 +15,7 @@ import { harnessRowsOf } from "../harness/harnessRows.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
-import { isRetryReason, judgeItemStamp, judgeShownText, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, type JudgeReply, type RetryReason } from "./judgeGrader.js";
+import { isRetryReason, judgeItemStamp, judgeShown, judgeSystemPrompt, judgeUserPrompt, parseJudgeReply, type JudgeReply, type RetryReason } from "./judgeGrader.js";
 import type { JudgeKey } from "./suiteJudgeCalibration.js";
 
 export interface CalibrationItemRef { readonly id: string; readonly sessionId: string; readonly nonce: string;
@@ -92,7 +92,7 @@ export function sessionVerdicts(input: { workspace: string; runId: string; items
     const problem = receiptProblem(rows, { id, nonce }, answer, input.key, input.rubric, retry);
     if (problem !== null) return { problem };
     const { text } = finalAssistantText(input.workspace, rows);
-    return { reply: text === null ? null : parseJudgeReply(text, nonce, judgeShownText(answer)) };
+    return { reply: text === null ? null : parseJudgeReply(text, nonce, judgeShown(answer)) };
   };
   for (const item of input.items) {
     const answer = input.answers.get(item.id);

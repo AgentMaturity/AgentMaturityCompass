@@ -97,10 +97,12 @@ describe("the cross-vendor rule", () => {
   });
 
   it("says a judge may share the subject's vendor family when the families match or either is unknown (HL-45)", () => {
-    expect(sameFamily("anthropic", "openai")).toBe(false);
-    expect(sameFamily("openai", "openai-responses")).toBe(true);
-    expect(sameFamily("ollama", "openai"), "unknown subject family").toBe(true);
-    expect(sameFamily("anthropic", "stub"), "unknown judge family").toBe(true);
+    expect(sameFamily({ providerId: "anthropic" }, { providerId: "openai" })).toBe(false);
+    expect(sameFamily({ providerId: "openai" }, { providerId: "openai-responses" })).toBe(true);
+    expect(sameFamily({ providerId: "ollama" }, { providerId: "openai" }), "unknown subject family").toBe(true);
+    expect(sameFamily({ providerId: "anthropic" }, { providerId: "stub" }), "unknown judge family").toBe(true);
+    expect(sameFamily({ providerId: "anthropic" }, { providerId: "openai", baseUrl: "https://api.anthropic.com/v1" }), "a base URL override is an unknown family").toBe(true);
+    expect(sameFamily({ providerId: "openai", baseUrl: "http://127.0.0.1:4401/v1" }, { providerId: "anthropic" }), "on the subject side too").toBe(true);
   });
 
   it("is asked for only where the signed rule names the step or the action class", () => {
@@ -280,7 +282,7 @@ describe("the review's reply grammar (HL-34)", () => {
     expect(reviewSystemPrompt(nonce)).toContain(`VERDICT ${nonce} UNSURE`);
     expect(reviewSystemPrompt(nonce)).not.toMatch(/PASS|FAIL/);
     expect(reviewUserPrompt("work")).not.toContain(nonce);
-    expect(REVIEW_PROMPT_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(REVIEW_PROMPT_SHA256).toBe("aa38c44c885245efee8dcc22bbdc0836ef21842a34b7503198b5c00020eea587");
   });
 });
 
@@ -333,6 +335,9 @@ describe("the suite judge under the cross-vendor rule", () => {
       evidence: { rows: [{ event_type: "session/close" }], sessionId: "s1", finalText: "answer", finalTextRef: null },
       provider: { providerId: "anthropic", model: "claude-test" }, judgeProvider: { providerId: "openai", model: "gpt-test" }
     };
+    const overridden = await evaluateAttempt({ ...base, loaded: { labelSets: new Map([["set", { bytes: Buffer.from("[]"), path: "labels.json" }]]) },
+      judgeProvider: { providerId: "openai", model: "gpt-test", baseUrl: "https://api.anthropic.com/v1" } } as unknown as EvaluationContext, []);
+    expect(overridden[0]!.checks[0], "a judge route with a base URL override has an unknown family").toMatchObject({ type: "llm_judge", sameFamily: true });
     const threw = await evaluateAttempt(base as unknown as EvaluationContext, []);
     expect(threw[0]!.checks[0]).toMatchObject({ type: "llm_judge", status: "error", reason: "check-error", sameFamily: false });
     const unsealed = await evaluateAttempt({ ...base, evidence: { ...base.evidence, rows: [] } } as unknown as EvaluationContext, []);
@@ -387,6 +392,15 @@ describe("amc eval cross-review", () => {
     await hosts({ vendor: "openai", mode: "judge-unsure" });
     const run = await runCli(["eval", "cross-review", "--reviewer", "acp:reviewer", "--diff", diffPath, "--author-provider", "anthropic"]);
     expect(run).toMatchObject({ exitCode: undefined, out: "Cross-vendor review recorded: the reviewer could not tell. This is advice; it approves nothing.\n" });
+  });
+
+  it("prints a finding's description and quote from a model reviewer as escaped text", async () => {
+    state.sessions.set("reviewer-session", [header("openai")]);
+    writeFileSync(diffPath, "+ rm -rf /var/data\n");
+    state.judge = { reply: 'FINDING NONCE {"line": 1, "severity": "high", "quote": "rm -rf /var/data", "description": "deletes\\u001b[2J data\\nnext"}\nVERDICT NONCE FINDINGS', sessionId: "reviewer-session" };
+    const run = await runCli(["eval", "cross-review", "--reviewer", "openai", "--reviewer-model", "gpt-x", "--diff", diffPath, "--author-provider", "anthropic"]);
+    expect(run.out).not.toContain("\u001b");
+    expect(run.out).toContain("  line 1 (high): deletes\\u001b[2J data\\nnext Quote: \"rm -rf /var/data\"\n");
   });
 
   it("exits non-zero when the reviewer gave no readable verdict", async () => {

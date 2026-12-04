@@ -4,11 +4,12 @@
  * from its own sealed judge session of this run.
  */
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubProviderTransport } from "../../src/agent/stubProvider.js";
+import { budgetsPath, signBudgetsConfig } from "../../src/budgets/budgets.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { appendSealedEvalAudit } from "../../src/eval/evalAudit.js";
 import { acceptLabelsAsPerson, labelProvenance, labelSignatureText } from "../../src/eval/labelProvenance.js";
@@ -135,19 +136,42 @@ describe("which calibration counts: provenance and failures", () => {
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 
-  it("a judge that errors on every item never calibrates", async () => {
+  it("a judge that errors on every item, with a budget for its 100 requests, completes all-error and never calibrates", async () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await acceptLabels(loaded, ws);
-    // HL-46: every unreadable reply is asked once more, so 50 items make up to 100 judge requests. Under the default
-    // workspace budget the calibration may stop before the end (its pending record stays); either way it never calibrates.
-    const outcome = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) })
-      .catch((error: unknown) => error as Error);
-    if (outcome instanceof Error) expect(outcome.message).toMatch(/did not complete/);
-    else {
-      recordCalibration(ws, outcome);
-      expect(outcome.items.every((item) => item.verdict === "error" && item.retry !== undefined)).toBe(true);
-    }
-    expect(lookup(loaded).status).toBe("uncalibrated");
+    // HL-46: every unreadable reply is asked once more, so 50 items make 100 judge requests: over the default 60 a minute.
+    const budgets = readFileSync(budgetsPath(ws), "utf8");
+    expect(budgets).toMatch(/maxLlmRequests: 60\b/);
+    writeFileSync(budgetsPath(ws), budgets.replace(/maxLlmRequests: 60\b/, "maxLlmRequests: 1000"));
+    signBudgetsConfig(ws);
+    const record = await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) });
+    expect(record.items.every((item) => item.verdict === "error" && item.retry !== undefined)).toBe(true);
+    recordCalibration(ws, record);
+    expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("did not meet the rule") });
     expect(keyOf(loaded).model, "the resolved model, not the flag as typed").toBe("amc-stub-1");
+  });
+
+  it("a judge that errors on every item stops on the default request budget and stays uncalibrated", async () => {
+    const loaded = loadEvalSuite(writeSuite(suiteDir));
+    await acceptLabels(loaded, ws);
+    await expect(calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t", stubTransport: stubProviderTransport({}) }))
+      .rejects.toThrow(/did not complete/);
+    expect(lookup(loaded)).toMatchObject({ status: "uncalibrated", detail: expect.stringContaining("started and has no result") });
+  });
+
+  it("refuses to record an item whose retry session has no id", async () => {
+    const loaded = loadEvalSuite(writeSuite(suiteDir));
+    await acceptLabels(loaded, ws);
+    vi.resetModules();
+    vi.doMock("../../src/eval/judgeGrader.js", async (original) => ({ ...(await original<typeof import("../../src/eval/judgeGrader.js")>()),
+      runJudge: async () => ({ verdict: "pass", sessionId: "first", nonce: "a".repeat(32), reason: "ok", detail: "judge said pass", evidence: null,
+        retry: { sessionId: null, nonce: "b".repeat(32), reason: "no-verdict-line" } }) }));
+    try {
+      const fresh = await import("../../src/eval/suiteJudgeCalibration.js");
+      await expect(fresh.calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: labelsOf(loaded), label: "t" })).rejects.toThrow(/did not complete/);
+    } finally {
+      vi.doUnmock("../../src/eval/judgeGrader.js");
+      vi.resetModules();
+    }
   });
 });

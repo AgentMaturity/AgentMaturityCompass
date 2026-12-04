@@ -79,6 +79,19 @@ describe('AXE-27 faithfulness denominators', () => {
     }
   });
 
+  test('a judge reply that is JSON but not an object is not evaluated (HL-44 review)', async () => {
+    const replies = [JSON.stringify(['One is one.', 'Two is two.', 'Three is three.', 'Four is four.']), 'null', '5', '[true]', '"supported"'];
+    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: replies.shift() } }] }), { status: 200 }));
+    try {
+      const result = await scoreFaithfulnessLLM({ context: 'One is one. Two is two.', output: 'x' },
+        { mode: 'llm', apiEndpoint: 'http://127.0.0.1:9/v1/chat/completions', apiKey: 'k', model: 'judge', workspace: mkdtempSync(join(tmpdir(), 'amc-faith-')) });
+      expect(result.claims.map(c => [c.outcome, c.supported])).toEqual([['not_evaluated', false], ['not_evaluated', false], ['not_evaluated', false], ['not_evaluated', false]]);
+      expect(result).toMatchObject({ score: null, outcome: 'not_evaluated', notEvaluatedClaims: 4 });
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
   test('LLM fallback preserves missing evidence outcomes', async () => {
     const result = await scoreFaithfulnessLLM({ context: 'context', output: 'The and is the and.' }, { mode: 'llm' });
     expect(result).toMatchObject({ score: null, outcome: 'not_evaluated', sampleSize: 0 });

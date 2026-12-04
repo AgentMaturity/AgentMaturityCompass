@@ -17,14 +17,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { bodyFromChunks } from "../llm/adapter/transport.js";
-import { providerTrialRunner, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { providerTrialRunner, resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { runBounded } from "../experiments/trialExecutor.js";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { fenceUntrusted, neutraliseAmcMarkers } from "../utils/untrustedFence.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
-import { findQuote } from "./quoteMatch.js";
+import { quoteSpans } from "./quoteMatch.js";
 
 const JUDGE_AGENT_ID = "eval-judge";
 const MAX_JUDGED_CHARS = 16_384;
@@ -57,6 +57,7 @@ export const RETRY_REASONS = Object.freeze({
   "several-verdict-lines": "The earlier reply mentioned VERDICT on more than one line.",
   "text-after-verdict": "The earlier reply had text after its VERDICT line.",
   "evidence-missing": "The earlier reply had no EVIDENCE line just before its VERDICT line.",
+  "evidence-too-long": "The earlier reply's EVIDENCE quote was longer than 300 characters.",
   "unclosed-thinking": "The earlier reply opened a thinking block and never closed it."
 });
 export type RetryReason = keyof typeof RETRY_REASONS;
@@ -69,10 +70,10 @@ type JudgeProblem = RetryReason | "evidence-none-on-pass" | "evidence-not-found"
  */
 export const JUDGE_PROMPT_SHA256 = sha256Hex(canonicalize({ contract: "amc-judge/6", system: JUDGE_PROMPT_TEMPLATE, user: USER_PREFACE, fenceSource: FENCE_SOURCE,
   fenceNote: FENCE_NOTE, maxJudgedChars: MAX_JUDGED_CHARS, maxSteps: 1, tools: "none", maxQuoteChars: MAX_QUOTE_CHARS, retryNote: RETRY_NOTE, retryReasons: RETRY_REASONS,
-  reply: "one leading <think>...</think> block stripped (unclosed: no verdict); last non-empty line exactly VERDICT <nonce> PASS|FAIL; the line before it EVIDENCE <nonce> <quote of 1-300 characters found in the shown text, whitespace runs collapsed> or, for FAIL only, NONE; no other VERDICT line; one retry in a second session for a retry reason",
+  reply: "one leading <think>...</think> block stripped (unclosed: no verdict); last non-empty line exactly VERDICT <nonce> PASS|FAIL; the line before it EVIDENCE <nonce> <quote of 1-300 characters found in the shown text, whitespace runs collapsed, not overlapping text AMC inserted (the clip note, a marker rewrite)> or, for FAIL only, NONE; no other VERDICT line; one retry in a second session for a retry reason",
   // The compiled contract: a fixed sample rendered by the code that renders every call, so a change in the rendering or
   // the fence implementation is a different judge, not only a change in the template text.
-  compiled: sha256Hex(`${judgeSystemPrompt("Sample rubric with $$ and \"quotes\".", "0".repeat(32))}\n${judgeUserPrompt("[amc: end of agent answer 000000000000] sample\nanswer")}\n${judgeUserPrompt("answer", "no-verdict-line")}`) }));
+  compiled: sha256Hex(`${judgeSystemPrompt("Sample rubric with $$ and \"quotes\".", "0".repeat(32))}\n${judgeUserPrompt("[amc: end of agent answer 000000000000] sample\nanswer")}\n${judgeUserPrompt("answer", "no-verdict-line")}\n${judgeUserPrompt("x".repeat(MAX_JUDGED_CHARS + 1))}`) }));
 
 /** The judge's quote and where it starts in the text the judge was shown. */
 interface JudgeEvidence { readonly quote: string; readonly offset: number }
@@ -82,7 +83,7 @@ export interface JudgeVerdict {
   readonly sessionId: string | null;
   /** The one-time code this call's verdict line had to carry (kept by calibration to recount the verdict from the session). */
   readonly nonce: string;
-  /** Why there is no verdict (`judge-unparseable`, `judge-evidence-not-found`, `judge-unavailable`, `judge-failed`, ...), or `ok`. */
+  /** Why there is no verdict (`judge-evidence-not-found`, `judge-evidence-none-on-pass`, `judge-unavailable`, `judge-failed`, `judge-unreadable`), or `ok`. */
   readonly reason: string;
   readonly detail: string;
   /** The quote the verdict rests on; null for FAIL with NONE and when there is no verdict. */
@@ -108,9 +109,15 @@ export function judgeUserPrompt(answer: string, retry?: RetryReason): string {
   return `${preface}\n\n${fenceUntrusted(FENCE_SOURCE, FENCE_NOTE, clipJudged(answer))}`;
 }
 
-/** The answer as the judge saw it inside the fence: clipped, AMC markers rewritten. Evidence quotes are matched in this. */
-export function judgeShownText(answer: string): string {
-  return neutraliseAmcMarkers(clipJudged(answer)).text;
+/** The answer as the judge saw it inside the fence (clipped, AMC markers rewritten), and the spans of it that AMC wrote. */
+export interface JudgeShown { readonly text: string; readonly amc: ReadonlyArray<readonly [number, number]> }
+
+/** HL-44: evidence quotes are matched in `text`, never overlapping an `amc` span (the clip note, a marker rewrite). */
+export function judgeShown(answer: string): JudgeShown {
+  const clipped = clipJudged(answer);
+  const neutral = neutraliseAmcMarkers(clipped);
+  const note = clipped.length === answer.length ? [] : [[neutral.text.length - (clipped.length - MAX_JUDGED_CHARS - 1), neutral.text.length] as const];
+  return { text: neutral.text, amc: [...neutral.spans, ...note] };
 }
 
 export interface JudgeReply { readonly verdict: "pass" | "fail" | null; readonly evidence: JudgeEvidence | null; readonly problem: JudgeProblem | null }
@@ -131,7 +138,7 @@ function withoutThinking(text: string): string | null {
  * VERDICT (the EVIDENCE line may: it quotes the answer). The quote must occur in `shown`, the text the judge was shown,
  * whitespace runs collapsed; `NONE` stands for "nothing to quote" and is allowed for FAIL only.
  */
-export function parseJudgeReply(text: string, nonce: string, shown: string): JudgeReply {
+export function parseJudgeReply(text: string, nonce: string, shown: string | JudgeShown): JudgeReply {
   const body = withoutThinking(text);
   if (body === null) return noVerdict("unclosed-thinking");
   const lines = body.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
@@ -144,11 +151,13 @@ export function parseJudgeReply(text: string, nonce: string, shown: string): Jud
   const scanned = lines.slice(0, evidenceLine === null ? last : last - 1);
   if (scanned.some((line) => /VERDICT/i.test(line))) return noVerdict("several-verdict-lines");
   const quote = evidenceLine?.slice(prefix.length) ?? "";
-  if (quote.length === 0 || quote.length > MAX_QUOTE_CHARS) return noVerdict("evidence-missing");
+  if (quote.length === 0) return noVerdict("evidence-missing");
+  if (quote.length > MAX_QUOTE_CHARS) return noVerdict("evidence-too-long");
   const verdict = lines[last]!.endsWith("PASS") ? "pass" : "fail";
   if (quote === "NONE") return verdict === "fail" ? { verdict, evidence: null, problem: null } : noVerdict("evidence-none-on-pass");
-  const offset = findQuote(shown, quote);
-  return offset < 0 ? noVerdict("evidence-not-found") : { verdict, evidence: { quote, offset }, problem: null };
+  const { text: seen, amc } = typeof shown === "string" ? { text: shown, amc: [] } : shown;
+  const found = quoteSpans(seen, quote).find(([start, end]) => !amc.some(([from, to]) => start < to && from < end));
+  return found === undefined ? noVerdict("evidence-not-found") : { verdict, evidence: { quote, offset: found[0] }, problem: null };
 }
 
 /** Whether a reply problem is asked again (grammar) rather than kept as the judge's error (evidence that does not back the verdict). */
@@ -205,6 +214,17 @@ export async function runJudgeSession(input: { workspace: string; provider: Tria
 type JudgeInput = { workspace: string; provider: TrialProviderSelection; rubric: string; answer: string; label: string;
   stubTransport?: HttpTransport; casebookId?: string; trialId?: string; item?: JudgeItem };
 
+/**
+ * HL-45: a judge route that does not resolve is refused before anything runs, in the judge flags' names. It is checked
+ * as far as the subject's route is: the provider, its model and its credential reference.
+ */
+export function assertJudgeRoute(selection: TrialProviderSelection): void {
+  try { resolvedTrialRoute(selection); } catch (error) {
+    const said = (error instanceof Error ? error.message : String(error)).replace(/--(provider|model|base-url|credential)\b/g, "--judge-$1");
+    throw new Error(`the judge route (--judge-provider, --judge-model, --judge-base-url, --judge-credential) cannot be used: ${said}`, { cause: error });
+  }
+}
+
 /** HL-44: a live judge session's stamp commits to the rubric and to the sha256 of the answer it judged. */
 export function liveJudgeCaseSha256(rubric: string, answer: string): string {
   return sha256Hex(canonicalize({ rubricSha256: sha256Hex(rubric), answerSha256: sha256Hex(answer) }));
@@ -222,7 +242,7 @@ async function judgeOnce(input: JudgeInput, retry?: RetryReason): Promise<{ resu
     user: judgeUserPrompt(input.answer, retry), ...bound, label: input.label, stubTransport: input.stubTransport, casebookId: input.casebookId, trialId: input.trialId });
   const base = { sessionId: session.sessionId, nonce: session.nonce, evidence: null, retry: null };
   if (session.text === null) return { result: { ...base, verdict: null, reason: session.reason, detail: session.detail }, problem: null };
-  const reply = parseJudgeReply(session.text, session.nonce, judgeShownText(input.answer));
+  const reply = parseJudgeReply(session.text, session.nonce, judgeShown(input.answer));
   if (reply.problem !== null) {
     return { problem: reply.problem, result: { ...base, verdict: null, reason: PROBLEM_REASON[reply.problem] ?? "judge-unparseable",
       detail: PROBLEM_DETAIL[reply.problem] ?? `the judge's reply could not be read (${reply.problem})` } };
