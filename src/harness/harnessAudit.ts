@@ -29,6 +29,7 @@ export interface RepositoryAudit {
 const SCHEMA = "amc.harness-audit/v1" as const;
 // ponytail: bytes / 4 is a rough English-text estimate; no shared bytes-to-tokens helper is exported (contextOptimizer's is private).
 const BYTES_PER_TOKEN = 4;
+const OVERLAY_LINE = "Local overlay files (such as AGENTS.local.md) are not compared with the shared instruction files.";
 const text = (value: string, max = 300): string => oneLineText(value, max);
 type AuditFinding = RepositoryAudit["findings"][number];
 const finding = (area: Area, level: Level, code: string, detail: string, path?: string): AuditFinding =>
@@ -100,6 +101,6 @@ export function renderAudit(audit: RepositoryAudit): string[] {
   if (audit.error !== undefined) return [audit.error];
   const lines = audit.findings.map((one) => `${one.level.toUpperCase().padEnd(12)} ${one.area.padEnd(13)} ${one.code}: ${one.detail}`);
   const critical = audit.findings.filter((one) => one.level === "critical").length;
-  return [...lines, ...audit.notes.map((note) => `Note: ${note}`),
+  return [...lines, ...audit.notes.map((note) => `Note: ${note}`), OVERLAY_LINE,
     `${critical} critical and ${audit.findings.length - critical} recommended findings. Nothing was written and no check was run.`];
 }

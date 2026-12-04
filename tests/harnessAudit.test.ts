@@ -96,6 +96,9 @@ describe("amc harness audit findings (HL-36)", () => {
     const dir = cleanFolder();
     writeFileSync(join(dir, "CLAUDE.md"), readFileSync(join(dir, "AGENTS.md")));
     expect(codes(dir)).toEqual([]);
+    writeFileSync(join(dir, "AGENTS.local.md"), "# Mine\n\nPersonal additions.\n");
+    expect(codes(dir)).toEqual([]);
+    expect(renderAudit(auditRepository(dir))).toContain("Local overlay files (such as AGENTS.local.md) are not compared with the shared instruction files.");
     writeFileSync(join(dir, "CLAUDE.md"), "# Other\n\nSomething else.\n");
     expect(codes(dir)).toEqual(["critical:instructions:instruction-files-differ"]);
     expect(auditRepository(dir).findings[0]!.detail).toContain("AGENTS.md, CLAUDE.md");

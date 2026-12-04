@@ -68,7 +68,7 @@ unrelated to `amc agent harness`, which runs a simulated improvement loop.
 | state | recommended | `no-progress-file` | there is no `PROGRESS.md` |
 | lifecycle | recommended | `no-decisions-folder` | there is no `docs/decisions` folder |
 
-It exits 0 with no critical finding and 1 with any. It exits 2, with the reason, when the folder cannot be read or
+The output also says that local overlay files are not compared. It exits 0 with no critical finding and 1 with any. It exits 2, with the reason, when the folder cannot be read or
 `.amc/tools.yaml` does not verify. A folder fresh from `amc init --coding --kit` has the critical finding
 `no-signed-checks` (`amc tools checks suggest --write` adds checks), and also `folder-not-trusted` when init ran
 without a terminal and so recorded no folder trust. The audit writes nothing and runs no check.

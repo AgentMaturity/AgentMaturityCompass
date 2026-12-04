@@ -48,7 +48,7 @@ export function registerHarnessCommands(program: Command): void {
   // HL-36: reads the folder's agent setup and prints findings; writes nothing and runs no check.
   harness.command("audit")
     .description("Check this folder's agent setup (instruction files, signed checks, folder trust, PROGRESS.md, docs/decisions) and print critical and recommended findings")
-    .option("--model <id>", "also compare the loaded instruction size with this catalogued model's context window")
+    .option("--model <id>", "needed for the instruction-size finding: compare the loaded instruction size with this catalogued model's context window")
     .option("--json", "print JSON (amc.harness-audit/v1)")
     .action((opts: { model?: string; json?: boolean }) => {
       const audit = auditRepository(process.cwd(), opts.model === undefined ? {} : { model: opts.model });
