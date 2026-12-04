@@ -1,3 +1,4 @@
+import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { retrievalRankTable } from "../watch/retrievalRanks.js";
 import { readTraceInvestigation, investigationCells, investigationHeaders } from "../watch/traceInvestigation.js";
 import { metricDashboard, metricIndex } from "./projectMetricPage.js";
@@ -12,6 +13,7 @@ import { changeProjectTraceGrant, hasProjectTraceGrant, TraceAccessDenied, Trace
 import { authenticate } from "./toolhubIntentAuthority.js";
 import { projectionFilters, listProjectedSpans, resolveProjectedSpan, type ProjectionQuery, type ProjectionPage } from "../watch/traceProjection.js";
 
+import { STAGE_EDITOR, StageVaultLocked, serveStageEditor } from "./promptStageEditor.js";
 import { TRACE_PLAYGROUND, playgroundFields, serveTracePromptPlayground } from "./tracePromptPlayground.js";
 
 const PAGE = "/trace-investigation";
@@ -82,8 +84,9 @@ function trackedHuman(req: IncomingMessage, workspace: string, adminToken: strin
 /** Resolve the tracked session and exact scope again immediately before returning protected data. */
 export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, adminToken: string,
   admission: { origins(): readonly string[]; readOnly(): boolean }): Promise<boolean> {
-  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT, TRACE_PLAYGROUND].includes(url.pathname)) return false;
+  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT, TRACE_PLAYGROUND, STAGE_EDITOR].includes(url.pathname)) return false;
   const playground = url.pathname === TRACE_PLAYGROUND;
+  const stageEditor = url.pathname === STAGE_EDITOR;
   const metricRoute = url.pathname === METRICS || url.pathname === MEASUREMENT;
   const html = url.pathname === PAGE || url.pathname === METRICS;
   res.setHeader("Cache-Control", "private, no-store");
@@ -122,17 +125,22 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const result = await changeProjectTraceGrant(workspace, change, currentOwner);
       return send(200, result);
     }
-    if (req.method !== "GET" && !(playground && req.method === "POST")) { res.setHeader("Allow", playground ? "GET, POST" : "GET"); return problem(405, "Unsupported request method."); }
-    const q = query(url, playground ? playgroundFields : metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
+    if (req.method !== "GET" && !((playground || stageEditor) && req.method === "POST")) { res.setHeader("Allow", playground || stageEditor ? "GET, POST" : "GET"); return problem(405, "Unsupported request method."); }
+    const q = query(url, stageEditor ? new Set(["agent","project","stage"]) : playground ? playgroundFields : metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
     const readAllowed = () => {
       const current = principal();
       if (current.userId !== actor.userId) throw new TraceAccessDenied();
       if (current.roles.has("OWNER")) return;
-      if (playground && !current.roles.has("OPERATOR")) throw new TraceAccessDenied();
+      if ((playground || stageEditor) && !current.roles.has("OPERATOR")) throw new TraceAccessDenied();
       if (!traceMemberRoles(current.roles) || !q.project || !q.agent ||
           !hasProjectTraceGrant(workspace, {subjectUserId: current.userId, projectId: q.project, agentId: q.agent})) throw new TraceAccessDenied();
     };
     readAllowed();
+    if (stageEditor) {
+      if (!q.project || !q.agent) return problem(400, "Select an agent and project.");
+      return await serveStageEditor(req, res, workspace, { agent: q.agent, project: q.project, stage: q.stage ?? "canary" },
+        actor.nativeCsrfToken ?? "", readAllowed, admission.readOnly);
+    }
     if (url.pathname === PAGE && (q.view !== undefined || q.sourceLease !== undefined || q.originEvent !== undefined) && (!q.project || !q.agent)) return problem(400,"A saved investigation or span requires an agent and project.");
     if (url.pathname === PAGE && !q.event && (!q.agent || !q.project)) return send(200, shell(form(q)));
     const common = { agentId: q.agent, projectId: q.project };
@@ -229,9 +237,11 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       } else data = page;
     }
     readAllowed();
+    if ([LIST, DETAIL, EXPORT].includes(url.pathname)) res.setHeader("X-AMC-Workspace-Id", workspaceIdFromDirectory(workspace));
     if (url.pathname === EXPORT) res.setHeader("Content-Disposition", 'attachment; filename="trace-page.json"');
     return send(200, data);
   } catch (error) {
+    if (error instanceof StageVaultLocked) return problem(423, "Unlock the workspace vault before signing.");
     if (error instanceof TraceAccessDenied || error instanceof NativeAdmissionError) return problem(403, "A current authorized local workspace session is required.");
     if (error instanceof TraceGrantInputError) return problem(400, error.message);
     if (error instanceof z.ZodError && url.pathname === GRANTS) return problem(400, "Invalid grant fields.");

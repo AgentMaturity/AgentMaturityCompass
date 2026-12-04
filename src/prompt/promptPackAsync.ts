@@ -36,7 +36,7 @@ function noInputAlias(outputs: PromptFiles, inputs: PromptFiles) {
   for (const output of outputs) for (const input of inputs)
     if (output.path === input.path || (output.identity !== null && output.identity === input.identity)) throw new Error("prompt output must differ from its selected input files");
 }
-async function archive(workspace: string, compiled: Awaited<ReturnType<typeof prepareCompiledPromptPackAsync>>, original: ReturnType<typeof capturePromptPackAuthority>, assertTargetsCurrent: () => void) {
+export async function signCompiledPromptArchive(workspace: string, compiled: Pick<Awaited<ReturnType<typeof prepareCompiledPromptPackAsync>>, "compiled" | "assertCurrent">, original: ReturnType<typeof capturePromptPackAuthority>, assertTargetsCurrent: () => void) {
   const assertInputs = () => { original.assertCurrent(); compiled.assertCurrent(); };
   // Old output targets are a preparation-only negative; own publication must not replay them.
   const beforeSign = () => { assertInputs(); assertTargetsCurrent(); assertInputs(); };
@@ -77,7 +77,7 @@ export async function buildPromptPackForApiAsync(params: { workspace: string; ag
     const chosen = [snapshotPath, snapshotShaPath].filter(path => !before.some(row => row.path === resolve(path)));
     const allBefore = [...before, ...capturePromptFiles(chosen)]; noInputAlias(allBefore, inputFiles);
     const assertTargets = () => { noInputAlias(allBefore, inputFiles); assertPromptFilesCurrent(allBefore); };
-    const prepared = await archive(input.workspace, compiled, original, assertTargets), lintBytes = Buffer.from(JSON.stringify(promptLintSchema.parse(compiled.compiled.lint), null, 2));
+    const prepared = await signCompiledPromptArchive(input.workspace, compiled, original, assertTargets), lintBytes = Buffer.from(JSON.stringify(promptLintSchema.parse(compiled.compiled.lint), null, 2));
     assertInputs?.(); original.assertCurrent(); prepared.assertCurrent();
     const beforeLintSign = () => { assertInputs?.(); original.assertCurrent(); prepared.assertCurrent(); assertTargets(); };
     const latestLint = await prepareFileSignatureWithAuditor(input.workspace, lintPath, lintBytes, "BUNDLE", beforeLintSign);

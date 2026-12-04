@@ -26,6 +26,7 @@ function page(span: ProjectedSpan, csrf: string): string {
     + '<title>Prompt playground · AMC</title><link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/tracePromptPlayground.js"></script></head><body><main>'
     + '<h1>Prompt playground</h1><p>Write a candidate persona and compare its rendered instructions locally. Model execution and release require separate operator actions.</p>'
     + '<p>Source <a href="trace-investigation?' + escape(params.toString()) + '">' + escape(span.projectId) + ' / ' + escape(span.agentId) + ' / span ' + escape(span.spanId) + '</a></p>'
+    + '<p><a href="prompt-stages?' + escape(new URLSearchParams({ agent: span.agentId, project: span.projectId }).toString()) + '">Manage prompt stages for this agent</a></p>'
     + '<form id="prompt-editor" data-csrf="' + escape(csrf) + '" autocomplete="off">'
     + '<label>Baseline template (optional)<textarea name="baseline" rows="4" maxlength="16384"></textarea></label>'
     + '<label>Open a local candidate text file<input type="file" name="file" accept=".txt,text/plain"></label>'

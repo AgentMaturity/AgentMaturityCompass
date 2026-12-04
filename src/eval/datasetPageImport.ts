@@ -26,7 +26,7 @@ const progress = z.strictObject({
   request: digest, head: digest.nullable(), next: z.number().int().min(0).max(maxPages - 1),
 });
 type Cursor = z.infer<typeof progress>;
-type Options = Omit<DatasetImportOptions, "format"> & { maxPages?: number; cursor?: string };
+export type PageImportOptions = Omit<DatasetImportOptions, "format"> & { maxPages?: number; cursor?: string };
 
 function decodeCursor(value: string): Cursor {
   if (value.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid dataset page cursor.");
@@ -38,12 +38,9 @@ function decodeCursor(value: string): Cursor {
 }
 
 /** Partial reads have no write side effects. Final publication revalidates all source bytes in one bounded pass. */
-export function importDatasetPages(workspace: string, name: string, manifestPath: string, opts: Options = {}) {
+export function prepareDatasetPageImport(workspace: string, name: string, manifestBytes: Buffer, opts: PageImportOptions, initialHead?: string | null) {
   const count = opts.maxPages ?? maxPages;
   if (!Number.isInteger(count) || count < 1 || count > maxPages) throw new Error("Page limit must be an integer from 1 to 64.");
-  const path = resolve(manifestPath);
-  const root = realpathSync(dirname(path));
-  const manifestBytes = readContained(root, basename(path), 32 * 1024);
   const manifest = capture.parse(parseDatasetJson(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes)));
   if (opts.sourceId !== undefined && opts.sourceId !== manifest.datasetId) throw new Error("Source dataset identity mismatch.");
   if (new Set(manifest.pages.map(page => page.file)).size !== manifest.pages.length) throw new Error("Duplicate page filename.");
@@ -54,7 +51,7 @@ export function importDatasetPages(workspace: string, name: string, manifestPath
   const current = existsSync(destination) ? readDatasetRevision(workspace, name) : null;
   const cursor = opts.cursor === undefined ? null : decodeCursor(opts.cursor);
   if (cursor && (cursor.request !== request || cursor.next >= manifest.pages.length)) throw new Error("Cursor does not match this source, mapping or destination.");
-  const expected = cursor ? cursor.head : opts.expectedHead ?? current?.revision ?? null;
+  const expected = cursor ? cursor.head : opts.expectedHead ?? (initialHead === undefined ? current?.revision ?? null : initialHead);
   if (cursor && opts.expectedHead !== undefined && opts.expectedHead !== expected) throw new Error("Cursor destination revision mismatch.");
 
   // A repeated final request may have succeeded before the client received its result.
@@ -68,45 +65,58 @@ export function importDatasetPages(workspace: string, name: string, manifestPath
   const next = cursor?.next ?? 0;
   const end = Math.min(manifest.pages.length, next + count);
   const final = end === manifest.pages.length;
-  const parsed: ParsedDataset = { cases: [], source: { format: "examples-pages", sha256, datasetId: manifest.datasetId,
-    versionId: manifest.versionId }, unsupportedFields: [] };
-  const receipts: { sha256: string; examples: number }[] = [];
-  parsed.source.pages = receipts;
-  const fields = new Set<string>();
-  const ids = new Set<string>();
   function partial(status: "waiting-for-page" | "more-pages", index: number) {
     const token: Cursor = { schema: "amc.dataset.page-cursor.v1", request, head: expected, next: index };
     return { status, dryRun: !!opts.dryRun, manifestSha256: sha256, pages: manifest.pages.length, nextPage: index + 1,
       cursor: Buffer.from(canonicalize(token)).toString("base64url"), revision: null };
   }
 
-  for (let index = final ? 0 : next; index < end; index++) {
-    const entry = manifest.pages[index]!;
-    const bytes = readContainedOrNull(root, entry.file, entry.bytes);
-    if (!bytes) return partial("waiting-for-page", index);
-    if (bytes.length !== entry.bytes || sha256Hex(bytes) !== entry.sha256) throw new Error(`Dataset page ${index + 1} differs from its pinned bytes.`);
-    let page: ParsedDataset;
-    try {
-      page = parseDatasetImportBytes(entry.file, bytes, { format: "examples", inputKey: opts.inputKey,
-        expectedKey: opts.expectedKey, sourceId: manifest.datasetId }, { allowEmpty: true, maxRows: maxRows - ids.size });
-    } catch (error) {
-      const message = error instanceof SyntaxError || error instanceof TypeError ? "Invalid JSON or text encoding."
-        : error instanceof Error ? error.message : "Invalid examples.";
-      throw new Error(`Dataset page ${index + 1}: ${message}`);
+  function consume(read: (index: number) => Buffer | null) {
+    const parsed: ParsedDataset = { cases: [], source: { format: "examples-pages", sha256, datasetId: manifest.datasetId,
+      versionId: manifest.versionId }, unsupportedFields: [] };
+    const receipts: { sha256: string; examples: number }[] = [];
+    parsed.source.pages = receipts;
+    const fields = new Set<string>();
+    const ids = new Set<string>();
+    for (let index = final ? 0 : next; index < end; index++) {
+      const entry = manifest.pages[index]!;
+      const bytes = read(index);
+      if (!bytes) return partial("waiting-for-page", index);
+      if (bytes.length !== entry.bytes || sha256Hex(bytes) !== entry.sha256) throw new Error(`Dataset page ${index + 1} differs from its pinned bytes.`);
+      let page: ParsedDataset;
+      try {
+        page = parseDatasetImportBytes(entry.file, bytes, { format: "examples", inputKey: opts.inputKey,
+          expectedKey: opts.expectedKey, sourceId: manifest.datasetId }, { allowEmpty: true, maxRows: maxRows - ids.size });
+      } catch (error) {
+        const message = error instanceof SyntaxError || error instanceof TypeError ? "Invalid JSON or text encoding."
+          : error instanceof Error ? error.message : "Invalid examples.";
+        throw new Error(`Dataset page ${index + 1}: ${message}`);
+      }
+      if (page.source.versionId !== manifest.versionId) throw new Error(`Source version differs at page ${index + 1}.`);
+      if (parsed.source.filteredSplits === undefined) parsed.source.filteredSplits = page.source.filteredSplits;
+      else if (canonicalize(parsed.source.filteredSplits) !== canonicalize(page.source.filteredSplits)) throw new Error("Pages have different source split filters.");
+      for (const row of page.cases) {
+        if (ids.has(row.id)) throw new Error(`Duplicate source ID across pages at page ${index + 1}.`);
+        ids.add(row.id);
+        parsed.cases.push(row);
+      }
+      receipts.push({ sha256: entry.sha256, examples: page.cases.length });
+      for (const field of page.unsupportedFields) fields.add(field);
     }
-    if (page.source.versionId !== manifest.versionId) throw new Error(`Source version differs at page ${index + 1}.`);
-    if (parsed.source.filteredSplits === undefined) parsed.source.filteredSplits = page.source.filteredSplits;
-    else if (canonicalize(parsed.source.filteredSplits) !== canonicalize(page.source.filteredSplits)) throw new Error("Pages have different source split filters.");
-    for (const row of page.cases) {
-      if (ids.has(row.id)) throw new Error(`Duplicate source ID across pages at page ${index + 1}.`);
-      ids.add(row.id);
-      parsed.cases.push(row);
-    }
-    receipts.push({ sha256: entry.sha256, examples: page.cases.length });
-    for (const field of page.unsupportedFields) fields.add(field);
+    if (!final) return partial("more-pages", end);
+    parsed.unsupportedFields = [...fields].sort();
+    const result = publishDatasetImport(workspace, name, parsed, { ...opts, expectedHead: expected ?? undefined, createOnly: !!opts.createOnly || expected === null });
+    return { status: opts.dryRun ? "preview" as const : "complete" as const, manifestSha256: sha256, ...result };
   }
-  if (!final) return partial("more-pages", end);
-  parsed.unsupportedFields = [...fields].sort();
-  const result = publishDatasetImport(workspace, name, parsed, { ...opts, expectedHead: expected ?? undefined, createOnly: !!opts.createOnly || expected === null });
-  return { status: opts.dryRun ? "preview" as const : "complete" as const, manifestSha256: sha256, ...result };
+  return { manifest, first: final ? 0 : next, end, consume };
+}
+
+export function importDatasetPages(workspace: string, name: string, manifestPath: string, opts: PageImportOptions = {}) {
+  const path = resolve(manifestPath);
+  const root = realpathSync(dirname(path));
+  const plan = prepareDatasetPageImport(workspace, name, readContained(root, basename(path), 32 * 1024), opts);
+  return plan.consume(index => {
+    const entry = plan.manifest.pages[index]!;
+    return readContainedOrNull(root, entry.file, entry.bytes);
+  });
 }

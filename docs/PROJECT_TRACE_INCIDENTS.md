@@ -43,3 +43,15 @@ amc trace incident recurrence <monitor> --agent default --project support --brea
 ```
 
 The interval starts when the operator recorded the decision link. Each overlapping signed window identifies its evidence and the count of observed errors with the original fingerprint. A positive count establishes recurrence in the monitored cohort. A finding of absence requires contiguous, measured error-rate windows with all eligible statuses known throughout the requested interval. Empty windows, incomplete evidence and gaps leave the result unknown unless AMC observed an occurrence elsewhere in the interval. For a partial boundary window AMC reports a positive minimum when the last error falls inside the interval. An ambiguous count stays unknown. A deployment receipt and the identity of its exposed traffic are separately required to evaluate a production canary.
+
+## Deliver a verified notice to an HTTPS receiver
+
+A workspace owner first provisions an enabled `https_json` connector through `amc integrations add`, with a public HTTPS destination and an origin-bound vault credential. The owner-mode workspace, signed integration configuration and current egress policy apply to each send. The receiver must support deduplication using the `x-amc-webhook-delivery-id` header.
+
+```sh
+amc trace incident configure-provider <monitor> --agent default --project support --channel operations-https --session-token-file <owner-session>
+amc trace incident deliver <monitor> --agent default --project support --breach-end <ms> --transition breach --session-token-file <operator-session>
+amc trace incident deliver <monitor> --agent default --project support --breach-end <ms> --transition breach --provider --session-token-file <operator-session>
+```
+
+The first delivery writes the local outbox. The provider command reopens those exact bytes against the signed local receipt and records an attempt before sending. A 2xx response is an HTTP acknowledgment. A negative HTTP response records its status. A missing acknowledgment or interrupted attempt stays unconfirmed. A repeated command reads the last disposition. After checking the receiver, an operator can request `--provider --retry` to use the same delivery ID. Receiver-side deduplication is required if a response was lost. Acknowledged notices are never resent by this command. Redirects are not followed. A changed connector revision requires a fresh owner binding. Use `configure-provider --disable` to stop external delivery.

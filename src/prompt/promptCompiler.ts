@@ -115,6 +115,7 @@ function extractHighRiskTools(tools: ReturnType<typeof listToolhubTools>): strin
 }
 
 export interface CompiledPromptPack {
+  authoring?: import("./promptPackSchema.js").AuthoredPrompt;
   pack: PromptPack;
   providerFiles: PromptProviderFiles;
   lint: ReturnType<typeof runPromptLint>;

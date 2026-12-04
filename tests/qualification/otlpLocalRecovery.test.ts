@@ -1,8 +1,12 @@
+import { addUser, createSession, initUsersConfig } from "../../src/auth/authApi.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { rebuildProjectTraceIndex, receiptWindowSelect } from "../../src/observability/projectTraceIndex.js";
+import { projectPrefix } from "../../src/watch/traceProjection.js";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { cpus, release, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
 import { createBackupAsync, restoreBackup } from "../../src/ops/backup/backupEngine.js";
@@ -75,6 +79,42 @@ test("bounded local trace load survives a trusted snapshot restore at its record
     const latestIncluded = Math.max(...before.flat().map(row => row.receivedMs));
     const identities = (rows: typeof before[number]) => rows.map(row => [row.eventId, row.eventHash, row.payloadSha256]);
     expect(new Set(before.flat().map(row => row.eventId)).size).toBe(100);
+    const takeSample = () => {
+      const ledger = openLedger(workspace, { readonly: true });
+      const prefix = projectPrefix("default", config("alpha"));
+      const args = [prefix, prefix + "*", 0, Date.now() + 1, 101];
+      try {
+        const sql = ledger.db.prepare(receiptWindowSelect);
+        const timings: number[] = [];
+        let ids: string[] = [];
+        for (let i = 0; i < 15; i++) {
+          const start = performance.now();
+          ids = (sql.all(...args) as Array<{id: string}>).map(row => row.id);
+          timings.push(performance.now() - start);
+        }
+        return {ids, ms: timing(timings), plan: ledger.db.prepare("EXPLAIN QUERY PLAN " + receiptWindowSelect)
+          .all(...args).map(row => (row as {detail:string}).detail)};
+      } finally { ledger.close(); }
+    };
+    const prior = takeSample();
+    expect(prior.ids.sort()).toEqual(before[0]!.map(span => span.eventId).sort());
+    const { owner } = initUsersConfig({workspace, username:"maintainer", password:"index-owner-fixture"});
+    const viewer = addUser({ workspace, username:"read-only", password:"index-reader-fixture", roles:["VIEWER"] });
+    const sessionFile = join(root, "index-session");
+    const login = (user: typeof owner) => writeFileSync(sessionFile, createSession({workspace, user}).token, {mode:0o600});
+    login(viewer);
+    expect(() => rebuildProjectTraceIndex(workspace, sessionFile, 1000)).toThrow("owner");
+    login(owner);
+    expect(() => rebuildProjectTraceIndex(workspace, sessionFile, 1)).toThrow("row budget");
+    const rebuildStart = performance.now();
+    const derived = rebuildProjectTraceIndex(workspace, sessionFile, 1000);
+    const rebuildMs = round(performance.now() - rebuildStart);
+    expect(derived.count).toBe(100);
+    expect(rebuildProjectTraceIndex(workspace, sessionFile, 1000)).toEqual(derived);
+    const indexed = takeSample();
+    expect(indexed.plan.join(" ")).toContain(derived.index);
+    expect(indexed.ids.sort()).toEqual(prior.ids);
+    for (const [index, group] of groups.entries()) expect(identities(read(workspace, group))).toEqual(identities(before[index]!));
     const backupStart = performance.now();
     await createBackupAsync({ workspace, outFile: bundle });
     const backupMs = performance.now() - backupStart;
@@ -93,6 +133,7 @@ test("bounded local trace load survives a trusted snapshot restore at its record
       topology: "one in-process loopback HTTP receiver, one writer, two scopes, local SQLite, serial requests",
       uniqueBeforeSnapshot: 100, offeredBeforeSnapshot: 120, duplicateSpans: 20, successfulRequests: 12, oversizeRequestsRejected: 1, oversizeSpanCount: 121,
       ingestRequestMs: timing(ingest), ingestElapsedMs: round(ingestMs), uniqueRecordsPerSecond: round(100000 / ingestMs), scopeQueryMs: timing(query),
+      derivedIndex: { ...derived, rebuildMs, beforePlan: prior.plan, afterPlan: indexed.plan, beforeLookupMs: prior.ms, afterLookupMs: indexed.ms },
       backupMs: round(backupMs), backupBytes: statSync(bundle).size, restoreMs: round(restoreMs), restoreAndReadbackMs: round(rto),
       liveAtRecovery: 101, restoredToCutoff: 100, lostAtOrBeforeCutoff: 0, deliberatelyAfterCutoff: 1,
       observedRecoveryPointGapMs: latestLive - latestIncluded, restoreTrials: 1

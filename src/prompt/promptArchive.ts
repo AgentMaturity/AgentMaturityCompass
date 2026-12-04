@@ -15,6 +15,7 @@ export function promptArchiveBytes(compiled: CompiledPromptPack, signature: Prom
   try {
     const root = join(temp, "amc-prompt"); for (const dir of [root, join(root, "meta"), join(root, "provider"), join(root, "lint")]) ensureDir(dir);
     writeFileAtomic(join(root, "pack.json"), `${canonicalize(compiled.pack)}\n`, 0o644);
+    if (compiled.authoring) writeFileAtomic(join(root, "meta", "authoring.json"), canonicalize(compiled.authoring), 0o644);
     writeFileAtomic(join(root, "pack.sig"), `${canonicalize(signature)}\n`, 0o644);
     writeFileAtomic(join(root, "signer.pub"), signerPub, 0o644);
     for (const [name, hash] of [["cgx.pack", compiled.hashes.cgxPackSha256], ["policy", compiled.hashes.policySha256], ["bank", compiled.hashes.bankSha256], ["canon", compiled.hashes.canonSha256]])
