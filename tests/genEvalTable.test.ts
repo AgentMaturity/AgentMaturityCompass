@@ -97,6 +97,10 @@ describe("HL-52 (b): the eval results table", () => {
     writeFileSync(join(root, "docs", "eval-results", "MANIFEST.json"), JSON.stringify([{ file: "fixture.json", resultsSha256: sha(good), suite: "fixture-suite", recordedAt: "2026-12-01", amcCommit: "e9ade0ca5" }]));
     expect(checkEvalTable(root).join("\n")).toContain("fixture.json: a symbolic link or outside docs/eval-results");
     expect(() => writeEvalTable(root)).toThrow(/symbolic link/);
+    rmSync(join(root, "docs", "eval-results", "fixture.json"));
+    writeFileSync(join(root, "docs", "eval-results", "real.json"), good);
+    symlinkSync(join(root, "docs", "eval-results", "real.json"), join(root, "docs", "eval-results", "fixture.json"));
+    expect(checkEvalTable(root).join("\n")).toContain("fixture.json: a symbolic link or outside docs/eval-results");
   });
 
   it("refuses duplicate entries: the same file, or the same digest", () => {

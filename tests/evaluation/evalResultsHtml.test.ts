@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { evaluatorModules } from "../../src/eval/evaluatorIdentity.js";
 import { renderResultsHtml } from "../../src/eval/resultsHtml.js";
+import { writeHtmlPage } from "../../src/cli-eval-suite-html.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { writeRecordSuite } from "./helpers/evaluatorSuite.js";
@@ -109,6 +110,16 @@ describe("HL-52 (c): --html on eval suite run", () => {
     expect(existsSync(join(ws, ".amc", "eval", "runs"))).toBe(false);
     expect(allEvents(ws).length).toBe(rows);
     if (kept !== null) expect(readFileSync(join(ws, kept), "utf8")).toBe("precious");
+  });
+
+  it("the page write itself creates a new file only: an existing file or a link planted after the check is not written through", () => {
+    writeFileSync(join(ws, "late.html"), "precious");
+    expect(() => writeHtmlPage("late.html", undefined, "<p>page</p>")).toThrow("already exists; remove it first");
+    expect(readFileSync(join(ws, "late.html"), "utf8")).toBe("precious");
+    writeFileSync(join(ws, "victim.txt"), "precious");
+    symlinkSync(join(ws, "victim.txt"), join(ws, "planted.html"));
+    expect(() => writeHtmlPage("planted.html", undefined, "<p>page</p>")).toThrow();
+    expect(readFileSync(join(ws, "victim.txt"), "utf8")).toBe("precious");
   });
 
   it("refuses CASE.JSON against --out case.json on a case-insensitive volume", async () => {
