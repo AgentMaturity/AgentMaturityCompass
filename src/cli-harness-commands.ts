@@ -45,7 +45,7 @@ export function registerHarnessCommands(program: Command): void {
         else print(renderDiff(left, right, diff));
       } catch (error) { fail(error); }
     });
-  // HL-36: reads the folder's agent setup and prints findings; writes nothing and runs no check.
+  // HL-36: reads the folder's agent setup and prints findings; changes no workspace file and runs no check command.
   harness.command("audit")
     .description("Check this folder's agent setup (instruction files, signed checks, folder trust, PROGRESS.md, docs/decisions) and print critical and recommended findings")
     .option("--model <id>", "needed for the instruction-size finding: compare the loaded instruction size with this catalogued model's context window")

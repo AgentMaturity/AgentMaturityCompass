@@ -59,7 +59,7 @@ unrelated to `amc agent harness`, which runs a simulated improvement loop.
 | Area | Level | Code | When |
 |---|---|---|---|
 | instructions | critical | `instruction-file-omitted` | the loader leaves an instruction file at the root, or one it imports, out (for example over its 64 KiB cap) |
-| instructions | critical | `instruction-files-differ` | two loaded instruction files at the root differ (local overlays such as `AGENTS.local.md` are not compared) |
+| instructions | critical | `instruction-files-differ` | two loaded instruction files at the root differ (local overlays such as `AGENTS.local.md` are not compared, nor a file that holds only import lines such as `@AGENTS.md` for files it imports) |
 | instructions | recommended | `claude-md-without-agents-md` | `CLAUDE.md` is there and `AGENTS.md` is not |
 | instructions | recommended | `instructions-over-quarter-window` | with `--model` naming a model in AMC's catalog: the loaded files' bytes divided by 4 (an estimate of tokens) exceed a quarter of its context window |
 | verification | critical | `no-signed-checks` | the signed `.amc/tools.yaml` lists no `afterEdits` checks, or there is no `.amc/tools.yaml` |
@@ -71,7 +71,7 @@ unrelated to `amc agent harness`, which runs a simulated improvement loop.
 The output also says that local overlay files are not compared. It exits 0 with no critical finding and 1 with any. It exits 2, with the reason, when the folder cannot be read or
 `.amc/tools.yaml` does not verify. A folder fresh from `amc init --coding --kit` has the critical finding
 `no-signed-checks` (`amc tools checks suggest --write` adds checks), and also `folder-not-trusted` when init ran
-without a terminal and so recorded no folder trust. The audit writes nothing and runs no check.
+without a terminal and so recorded no folder trust. It changes no file in the workspace and runs no check command.
 
 ## What the record names
 

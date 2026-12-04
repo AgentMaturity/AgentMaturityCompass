@@ -1,12 +1,14 @@
 /**
  * HL-36: `amc harness audit`, findings about a repository's agent setup, each critical or recommended.
  *
- * Read only: it reads the instruction files at the workspace root (as HL-01 coverage loads them), the signed tools
- * policy, this machine's folder trust and whether PROGRESS.md and docs/decisions exist. It writes nothing and runs no
+ * It reads the instruction files at the workspace root (as HL-01 coverage loads them), the signed tools
+ * policy, this machine's folder trust and whether PROGRESS.md and docs/decisions exist.
+ * It changes no file in the workspace and runs no
  * check command. Exit 0 with no critical finding, 1 with any, 2 when the folder or its tools.yaml cannot be read.
  */
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { importTargets } from "../prompt/context/instructionImports.js";
 import { LOCAL_OVERLAY_FILE_NAMES } from "../prompt/context/instructionPrecedence.js";
 import { lookupModelPrice } from "../product/modelPricing.js";
 import { safeRuleCoverage, workspaceRuleStatements } from "../rules/ruleCoverage.js";
@@ -43,9 +45,14 @@ function instructionFindings(workspace: string, model: string | undefined, notes
     `${file.displayPath} is not loaded (${file.reason}: ${file.detail}); a native run does not see it.`, file.displayPath));
   // Local overlays (AGENTS.local.md and the like) are personal additions, so only the shared files are compared.
   const shared = load.included.filter((file) => !LOCAL_OVERLAY_FILE_NAMES.includes(file.candidate.fileName));
-  if (new Set(shared.map((file) => file.content.trim())).size > 1) {
+  // A file that holds nothing but import lines (as the loader reads them) for files it imports stands for those files.
+  const onlyImports = (file: (typeof shared)[number]): boolean => file.imports.length > 0
+    && file.content.split("\n").every((line) => line.trim() === "" || importTargets(line).length > 0);
+  const sides = new Set(shared.filter((file) => !onlyImports(file) || !file.imports.every((one) => shared.some((other) => other.candidate.displayPath === one.displayPath)))
+    .map((file) => file.content.trim()));
+  if (sides.size > 1) {
     out.push(finding("instructions", "critical", "instruction-files-differ", `Loaded instruction files differ: ${shared.map((file) => file.candidate.displayPath).sort().join(", ")}. `
-      + "A run reads all of them; keep one canonical AGENTS.md and make the others copies of it, or remove them."));
+      + "A run reads all of them; keep one canonical AGENTS.md and have the others hold only the line @AGENTS.md, or remove them."));
   }
   const names = new Set([...load.included.map((file) => file.candidate.displayPath), ...load.omitted.map((file) => file.displayPath)]);
   if (names.has("CLAUDE.md") && !names.has("AGENTS.md")) {
@@ -86,7 +93,7 @@ export function auditRepository(workspace: string, options: { readonly model?: s
   if ("error" in coverage) notes.push(`Instruction coverage could not be computed (${coverage.error}).`);
   else if (!coverage.folderTrusted) {
     findings.push(finding("scope", "recommended", "folder-not-trusted", "This folder is not trusted on this machine, so the commands in its instruction files were not checked "
-      + "against the tools policy, and a native run loads none of them."));
+      + "against the tools policy."));
   } else if (coverage.status === "assessed" && coverage.summary.notRefused > 0) {
     findings.push(finding("verification", "recommended", "rule-targets-not-refused", `${coverage.summary.notRefused} commands or hosts named in the instruction files are not refused `
       + "by the signed tools policy. See amc shield scan-config; amc rules propose prints deny patterns to review."));
@@ -102,5 +109,5 @@ export function renderAudit(audit: RepositoryAudit): string[] {
   const lines = audit.findings.map((one) => `${one.level.toUpperCase().padEnd(12)} ${one.area.padEnd(13)} ${one.code}: ${one.detail}`);
   const critical = audit.findings.filter((one) => one.level === "critical").length;
   return [...lines, ...audit.notes.map((note) => `Note: ${note}`), OVERLAY_LINE,
-    `${critical} critical and ${audit.findings.length - critical} recommended findings. Nothing was written and no check was run.`];
+    `${critical} critical and ${audit.findings.length - critical} recommended findings. No file in the workspace was changed and no check command was run.`];
 }

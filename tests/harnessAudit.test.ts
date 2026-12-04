@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,13 +66,19 @@ function tree(root: string): string[] {
 }
 
 describe("amc harness audit findings (HL-36)", () => {
-  it("a clean folder has none, exit 0, and the audit writes nothing (folder and AMC home unchanged)", () => {
+  it("a clean folder has none, exit 0; no workspace file changes and a signed check command is not run", () => {
     const dir = cleanFolder();
-    const before = [tree(dir), tree(process.env.AMC_HOME!)];
+    const marker = join(dir, "check-ran.marker");
+    const config = loadToolsConfig(dir);
+    initToolsConfig(dir, { ...config, tools: { ...config.tools, afterEdits: { checks: [{ id: "marker", title: "Marker", command: `touch ${marker}`, timeoutMs: 20_000 }] } } });
+    trustWorkspace(dir, "command");
+    const before = tree(dir);
     const audit = auditRepository(dir);
     expect(audit.findings).toEqual([]);
     expect(audit.exitCode).toBe(0);
-    expect([tree(dir), tree(process.env.AMC_HOME!)]).toEqual(before);
+    expect(tree(dir)).toEqual(before);
+    expect(existsSync(marker)).toBe(false);
+    expect(renderAudit(audit).at(-1)).toContain("No file in the workspace was changed and no check command was run.");
   });
 
   it("no signed afterEdits.checks is critical, exit 1", () => {
@@ -104,6 +110,17 @@ describe("amc harness audit findings (HL-36)", () => {
     expect(auditRepository(dir).findings[0]!.detail).toContain("AGENTS.md, CLAUDE.md");
   });
 
+  it("a CLAUDE.md that only imports AGENTS.md is not a difference; the advice names the import line", () => {
+    const dir = cleanFolder();
+    writeFileSync(join(dir, "CLAUDE.md"), "@AGENTS.md\n");
+    expect(codes(dir)).toEqual([]);
+    writeFileSync(join(dir, "CLAUDE.md"), "@AGENTS.md\nAlso this.\n");
+    const audit = auditRepository(dir);
+    expect(audit.findings.map((f) => f.code)).toEqual(["instruction-files-differ"]);
+    expect(audit.findings[0]!.detail).toContain("hold only the line @AGENTS.md");
+    expect(audit.findings[0]!.detail).not.toContain("copies");
+  });
+
   it("CLAUDE.md without AGENTS.md is recommended", () => {
     const dir = cleanFolder();
     rmSync(join(dir, "AGENTS.md"));
@@ -128,6 +145,15 @@ describe("amc harness audit findings (HL-36)", () => {
     expect(renderAudit(unknown).join("\n")).toContain("no-such-model is not in AMC's model catalog");
   });
 
+  it("exactly a quarter of the window is not over it; one byte more is", () => {
+    const dir = cleanFolder();
+    writeFileSync(join(dir, "AGENTS.md"), "a".repeat(64_000));
+    writeFileSync(join(dir, "CLAUDE.md"), "b".repeat(64_000)); // 128,000 bytes: 32,000 tokens, a quarter of gpt-4o's 128,000
+    expect(codes(dir, "gpt-4o").filter((code) => code.includes("quarter"))).toEqual([]);
+    writeFileSync(join(dir, "CLAUDE.md"), "b".repeat(64_004));
+    expect(codes(dir, "gpt-4o").filter((code) => code.includes("quarter"))).toEqual(["recommended:instructions:instructions-over-quarter-window"]);
+  });
+
   it("a command named in AGENTS.md that the tools policy does not refuse is recommended", () => {
     const dir = cleanFolder();
     writeFileSync(join(dir, "AGENTS.md"), "# Rules\n\nNever run `git push --force`.\n");
@@ -142,13 +168,17 @@ describe("amc harness audit findings (HL-36)", () => {
     const audit = auditRepository(dir);
     expect(audit.findings.map((f) => `${f.level}:${f.area}:${f.code}`)).toEqual(["recommended:scope:folder-not-trusted"]);
     expect(audit.findings[0]!.detail).toContain("not checked");
+    expect(audit.findings[0]!.detail).not.toContain("loads none of them");
   });
 
-  it("no PROGRESS.md and no docs/decisions are recommended", () => {
+  it("no PROGRESS.md and no docs/decisions are recommended; a file named docs/decisions is not the folder", () => {
     const dir = cleanFolder();
     rmSync(join(dir, "PROGRESS.md"));
     rmSync(join(dir, "docs"), { recursive: true });
     expect(codes(dir)).toEqual(["recommended:state:no-progress-file", "recommended:lifecycle:no-decisions-folder"]);
+    mkdirSync(join(dir, "docs"));
+    writeFileSync(join(dir, "docs", "decisions"), "not a folder");
+    expect(codes(dir)).toContain("recommended:lifecycle:no-decisions-folder");
   });
 
   it("a tampered tools.yaml is exit 2 and says which; an unsigned one too; a folder that cannot be read is exit 2", () => {
