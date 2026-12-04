@@ -17,7 +17,7 @@ export const isTraceQueryName = (name: string): name is TraceQueryName => (TRACE
 
 const DEFINITIONS: Readonly<Record<TraceQueryName, string>> = {
   "tool-errors-by-model": "Failed tool calls (TOOL_CALL_FAILED) over all settled tool calls (allowed, denied or failed), by the provider and model on the request header of the same session, turn and step (the header a response answered, when the step has more than one). A call with no such header, or with no recorded turn and step, is counted under not recorded. Calls a check run made are not counted.",
-  "denials-by-guard": "Denied tool calls (TOOL_CALL_DENIED) by the guard and stage that denied them. The rule id is not a field of the row, so it is not reported. A denial with no guard name is counted under not recorded.",
+  "denials-by-guard": "Denied tool calls (TOOL_CALL_DENIED) by the guard and stage that denied them. The rule id is not a field of the row, so it is not reported. A denial with no guard name is counted under not recorded. Calls a check run made are counted here.",
   "repeat-calls-by-tool": "Settled tool calls by tool; a repeat is a call with the same tool name and arguments digest (argsSha256) as an earlier failed call (TOOL_CALL_FAILED) in the same session, including one before the window. This is AMC's definition of a retry. A call whose arguments digest is not on a tool/call row is counted under not recorded. Calls a check run made are not counted.",
   "edit-refusals-by-kind": "Tool calls refused with an edit refusal kind (editRefusal), by kind. A failed fs.edit call with no kind is counted under not recorded."
 };
@@ -27,7 +27,16 @@ export function traceQueryHelp(): string {
   return ["", "Queries:", ...TRACE_QUERY_NAMES.map((name) => `  ${name}: ${DEFINITIONS[name]}`)].join("\n");
 }
 
-interface QueryBucket { readonly key: string; readonly n: number; readonly matched: number | null }
+/** `key` is the name as printed: escaped and cut to NAME_MAX characters; `truncated` marks a cut name. */
+interface QueryBucket { readonly key: string; readonly n: number; readonly matched: number | null; readonly truncated?: true }
+
+/** Longest name from a row that is printed, before escaping. */
+const NAME_MAX = 256;
+/** `oneLineText` leaves U+2028 and U+2029 as they are (JSON.stringify does not escape them); they break a line, so escape them here. */
+const LINE_SEPARATORS = /[\u2028\u2029]/g;
+function shownName(raw: string): { readonly text: string; readonly truncated: boolean } {
+  return { text: oneLineText(raw, NAME_MAX).replace(LINE_SEPARATORS, (c) => `\\u${c.charCodeAt(0).toString(16)}`), truncated: raw.length > NAME_MAX };
+}
 
 export interface TraceQueryResult {
   readonly schema: "amc.trace-query/v1";
@@ -104,7 +113,8 @@ export function foldTraceQuery(name: TraceQueryName, rows: readonly EvidenceEven
   const { calls, modelCalls, allModelCalls, args, models, excluded } = collect(rows, options);
   // Named buckets live in their own map key space; the not-recorded bucket uses a key no row value can reach.
   const tally = new Tally();
-  const named = (key: string): string => `=${key}`;
+  // A named bucket's key holds its raw name parts; they are escaped only when the result is built.
+  const named = (...parts: readonly string[]): string => `=${JSON.stringify(parts)}`;
   if (name === "tool-errors-by-model") {
     for (const call of modelCalls) {
       const step = call.meta.ownerStep as { turn?: unknown; step?: unknown } | undefined;
@@ -114,7 +124,7 @@ export function foldTraceQuery(name: TraceQueryName, rows: readonly EvidenceEven
   } else if (name === "denials-by-guard") {
     for (const call of calls.filter((entry) => entry.denied)) {
       const guard = text(call.meta.denialGuard);
-      tally.add(guard === null ? NOT_RECORDED : named(`${guard} (stage ${text(call.meta.denialStage) ?? NOT_RECORDED})`), false);
+      tally.add(guard === null ? NOT_RECORDED : named(guard, text(call.meta.denialStage) ?? NOT_RECORDED), false);
     }
   } else if (name === "repeat-calls-by-tool") {
     const failedBefore = new Set<string>();
@@ -135,13 +145,19 @@ export function foldTraceQuery(name: TraceQueryName, rows: readonly EvidenceEven
   }
   const { buckets, notRecorded } = tally.read(name === "tool-errors-by-model" || name === "repeat-calls-by-tool");
   return { schema: "amc.trace-query/v1", query: name, definition: DEFINITIONS[name], window: { since: options.since, until: options.until }, agentId: options.agentId ?? null,
-    verification, buckets: buckets.map((bucket) => ({ ...bucket, key: bucket.key.slice(1) })),
+    verification, buckets: buckets.map((bucket) => ({ ...bucket, ...displayKey(name, JSON.parse(bucket.key.slice(1)) as string[]) })),
     notRecorded: name === "repeat-calls-by-tool" ? { ...notRecorded, matched: null } : notRecorded, excluded: { calls: excluded, reason: "case-execution" } };
 }
 
+function displayKey(name: TraceQueryName, parts: readonly string[]): { key: string; truncated?: true } {
+  const shown = parts.map(shownName);
+  const key = name === "denials-by-guard" ? `${shown[0]!.text} (stage ${shown[1]!.text})` : shown[0]!.text;
+  return shown.some((part) => part.truncated) ? { key, truncated: true } : { key };
+}
+
 /** Read every native row through the verified reader (fails closed with `BudgetEvidenceIntegrityError`), then fold. */
-export function runTraceQuery(options: QueryOptions & { readonly workspace: string; readonly name: TraceQueryName }): TraceQueryResult {
-  const { rows, verification } = readVerifiedNativeRows(options.workspace);
+export function runTraceQuery(options: QueryOptions & { readonly workspace: string; readonly name: TraceQueryName; readonly expectedMonitorFingerprint?: string }): TraceQueryResult {
+  const { rows, verification } = readVerifiedNativeRows(options.workspace, options.expectedMonitorFingerprint);
   return foldTraceQuery(options.name, rows, options, verification);
 }
 
@@ -159,9 +175,9 @@ export function renderTraceQuery(result: TraceQueryResult): string {
   const lines = [`Trace query ${result.query} from ${new Date(result.window.since).toISOString()} to ${new Date(result.window.until).toISOString()}`
     + `${result.agentId === null ? "" : ` for agent ${oneLineText(result.agentId)}`} (${result.verification})`, `  ${result.definition}`];
   if (result.buckets.length === 0) lines.push("  no named bucket in this window");
-  for (const bucket of result.buckets) lines.push(`  ${oneLineText(bucket.key)}: ${phrase(result.query, bucket, false)}`);
+  for (const bucket of result.buckets) lines.push(`  ${bucket.key}${bucket.truncated ? " (name cut)" : ""}: ${phrase(result.query, bucket, false)}`);
   lines.push(`  ${NOT_RECORDED}: ${phrase(result.query, result.notRecorded, true)}`);
   const left = result.excluded.calls;
-  if (left > 0) lines.push(`  Left out ${plural(left, "tool call")} from sessions stamped as case executions (caseExecution); --include-eval counts ${left === 1 ? "it" : "them"}.`);
+  if (left > 0) lines.push(`  Left out ${plural(left, "tool call")} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts ${left === 1 ? "it" : "them"}.`);
   return lines.join("\n");
 }

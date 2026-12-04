@@ -1,5 +1,6 @@
 /** HL-16: `amc trace query <name>` over verified native rows: four fixed queries, an n per bucket, a "not recorded" bucket. */
 import Database from "better-sqlite3";
+import { statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,9 @@ import { foldTraceQuery, renderTraceQuery, runTraceQuery, TRACE_QUERY_NAMES, tra
 import { freezeNativeValidationPlan } from "../../src/agent/nativeValidation.js";
 import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { registerTraceCommands } from "../../src/cli-trace-commands.js";
+import { registerUsageCommand } from "../../src/cli-usage-commands.js";
+import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { allEvents, removeWorkspace, runPlainStubSession, runStubSession, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
 
@@ -53,6 +57,9 @@ describe("trace query on a built store with known counts", () => {
     expect(result.buckets).toEqual([{ key: "stub/amc-stub-1", n: 9, matched: 5 }]);
     expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: 0 });
     expect(result.excluded).toEqual({ calls: 1, reason: "case-execution" });
+    // The left-out count covers only the window: a window that ends before the stamped session counts none.
+    const stampedOpen = rows.filter((row) => row.event_type === "session/open").at(-1)!;
+    expect(foldTraceQuery("tool-errors-by-model", rows, { since: 0, until: stampedOpen.ts - 1 }, "signed-rows (unanchored)").excluded.calls).toBe(0);
     const all = foldTraceQuery("tool-errors-by-model", rows, { ...ALL, includeEval: true }, "signed-rows (unanchored)");
     expect(all.buckets[0]!.n).toBe(10);
     expect(all.excluded.calls).toBe(0);
@@ -61,6 +68,7 @@ describe("trace query on a built store with known counts", () => {
 
   it("denials-by-guard: denials by guard and stage, with no rule id", () => {
     const result = foldTraceQuery("denials-by-guard", rows, ALL, "signed-rows (unanchored)");
+    expect(result.definition).toContain("Calls a check run made are counted here.");
     expect(result.buckets).toEqual([{ key: "tool-allowlist (stage guard)", n: 1, matched: null }]);
     expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: null });
     expect(result.definition).toContain("The rule id is not a field of the row, so it is not reported.");
@@ -108,7 +116,16 @@ describe("trace query on a built store with known counts", () => {
     await cli.run(["tool-errors-by-model", "--include-eval", "--since", "1h"]);
     expect(cli.logs.join("\n")).toContain("stub/amc-stub-1: 6 failed of 10 settled calls");
     await cli.run(["tool-errors-by-model"]);
-    expect(cli.logs.join("\n")).toContain("Left out 1 tool call from sessions stamped as case executions (caseExecution); --include-eval counts it.");
+    expect(cli.logs.join("\n")).toContain("Left out 1 tool call from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts it.");
+    await cli.run(["tool-errors-by-model", "--agent", "nobody", "--json"]);
+    expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).buckets).toEqual([]);
+    await cli.run(["tool-errors-by-model", "--agent", "default", "--json"]);
+    expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).buckets).toEqual([{ key: "stub/amc-stub-1", n: 9, matched: 5 }]);
+    // --since is read and refused as amc usage reads and refuses it.
+    await cli.run(["tool-errors-by-model", "--since", "2099-01-01"]);
+    expect(process.exitCode).toBe(1);
+    expect(cli.logs).toEqual([]);
+    expect(cli.errors.join("\n")).toContain("--since must not be after --until.");
     await cli.run(["no-such-query"]);
     expect(process.exitCode).toBe(1);
     expect(cli.logs).toEqual([]);
@@ -167,6 +184,9 @@ describe("trace query edges", () => {
     const index = rows.indexOf(header);
     const edited = [...rows.slice(0, index), unanswered, ...rows.slice(index)];
     expect(foldTraceQuery("tool-errors-by-model", edited, ALL, "signed-rows (unanchored)").buckets.map((b) => b.key)).toEqual(["stub/amc-stub-1"]);
+    // The unanswered header after the answered one changes nothing either.
+    const after = [...rows.slice(0, index + 1), unanswered, ...rows.slice(index + 1)];
+    expect(foldTraceQuery("tool-errors-by-model", after, ALL, "signed-rows (unanchored)").buckets.map((b) => b.key)).toEqual(["stub/amc-stub-1"]);
   });
 
   it("a real check run's bash call (a TOOL_CALL row on the turn's step) is not counted as a model call", async () => {
@@ -228,5 +248,102 @@ describe("trace query edges", () => {
     expect(process.exitCode).toBe(2);
     expect(cli.logs).toEqual([]);
     expect(cli.errors.join("\n")).toContain("did not verify");
+  });
+});
+
+describe("fix round: names in both outputs, unreadable and tampered stores, the monitor pin", () => {
+  const ch = (...codes: number[]) => String.fromCharCode(...codes);
+  // Each class: C0 (BEL, ESC, newline), DEL, C1 (NEL), bidi embeddings and overrides, bidi isolates, line and paragraph separators.
+  const CLASSES = [ch(7), ch(27), ch(10), ch(127), ch(0x85), ch(0x202a), ch(0x202b), ch(0x202c), ch(0x202d), ch(0x202e), ch(0x2066), ch(0x2067), ch(0x2068), ch(0x2069), ch(0x2028), ch(0x2029)];
+  const RAW = new RegExp(`[${CLASSES.join("")}]`);
+  // The table's own line breaks are not from a name; a name's newline must not add a line.
+  const RAW_TEXT = new RegExp(`[${CLASSES.filter((c) => c !== ch(10)).join("")}]`);
+  let ws: string;
+  beforeAll(async () => { ws = stubWorkspace("amc-trace-names-"); await runPlainStubSession(ws, [MISSING, MISSING], { tools: "workspace" }); });
+  afterAll(() => { removeWorkspace(ws); });
+  const renamed = (name: string) => { let calls = 0; return readBudgetEvents(ws).map((row) => {
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    // The first call becomes a denial, so every query has a named bucket.
+    if (row.event_type === "audit" && String(meta.auditType).startsWith("TOOL_CALL")) return { ...row, meta_json: JSON.stringify({ ...meta, toolName: name, denialGuard: name, editRefusal: name, denialStage: "guard",
+      ...(calls++ === 0 ? { auditType: "TOOL_CALL_DENIED" } : {}) }) };
+    if (row.event_type === "tool/call") return { ...row, meta_json: JSON.stringify({ ...meta, toolName: name }) };
+    if (row.event_type === "request/header") { const { physicalRoute: _r, routingDecision: _d, modelMetadata: _m, requestIdentityDigest: _i, ...rest } = meta; return { ...row, meta_json: JSON.stringify({ ...rest, model: name }) }; }
+    return row;
+  }); };
+
+  it.each(CLASSES.map((c) => [c.charCodeAt(0).toString(16), c]))("U+%s in a tool, model, guard or kind name is escaped in the table and in --json", (_code, c) => {
+    for (const name of TRACE_QUERY_NAMES) {
+      const result = foldTraceQuery(name, renamed(`a${c}b`), ALL, "signed-rows (unanchored)");
+      expect(result.buckets.length, name).toBeGreaterThan(0);
+      expect(JSON.stringify(result), name).not.toMatch(RAW);
+      const text = renderTraceQuery(result);
+      expect(text, name).not.toMatch(RAW_TEXT);
+      expect(text.split("\n").length, name).toBe(renderTraceQuery(foldTraceQuery(name, renamed("ab"), ALL, "signed-rows (unanchored)")).split("\n").length);
+      expect(result.buckets.every((b) => b.truncated === undefined), name).toBe(true);
+    }
+  });
+
+  it("a 1 MB name is cut to 256 characters before escaping and marked truncated in --json; both outputs stay small and quick", () => {
+    const huge = `${"y".repeat(300)}${ch(0x202e)}${"z".repeat(1024 * 1024)}`;
+    for (const name of TRACE_QUERY_NAMES) {
+      const started = performance.now();
+      const result = foldTraceQuery(name, renamed(huge), ALL, "signed-rows (unanchored)");
+      const json = JSON.stringify(result), text = renderTraceQuery(result);
+      const elapsed = performance.now() - started;
+      expect(elapsed, `${name}: ${elapsed.toFixed(0)} ms`).toBeLessThan(2_000);
+      expect(result.buckets[0]!.truncated, name).toBe(true);
+      expect(result.buckets[0]!.key, name).toContain("y".repeat(200));
+      expect(json.length, name).toBeLessThan(5_000);
+      expect(text.length, name).toBeLessThan(5_000);
+      expect(text, name).toContain("(name cut)");
+      expect(json, name).not.toMatch(RAW);
+      expect(text, name).not.toMatch(RAW_TEXT);
+    }
+  });
+
+  it("an unreadable (truncated) store exits 1 and a store whose rows do not verify (a flipped timestamp, a deleted row) exits 2, as amc usage does; no numbers either way", async () => {
+    for (const damage of ["truncate", "flip", "delete"] as const) {
+      const own = stubWorkspace(`amc-trace-${damage}-`);
+      try {
+        await runPlainStubSession(own, [MISSING, MISSING], { tools: "workspace" });
+        const file = join(own, ".amc", "evidence.sqlite");
+        if (damage === "truncate") {
+          const db = new Database(file); db.pragma("wal_checkpoint(TRUNCATE)"); db.close();
+          truncateSync(file, Math.floor(statSync(file).size / 2));
+        }
+        else {
+          const target = allEvents(own).filter((row) => row.event_type === "audit")[1]!;
+          const db = new Database(file);
+          for (const trigger of ["protect_evidence_immutable", "no_delete_evidence", "no_update_evidence"]) db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+          if (damage === "flip") db.prepare("UPDATE evidence_events SET ts = ts + 1 WHERE id = ?").run(target.id);
+          else db.prepare("DELETE FROM evidence_events WHERE id = ?").run(target.id);
+          db.close();
+        }
+        const cli = traceProgram(own);
+        await cli.run(["denials-by-guard"]);
+        const usage = new Command(); registerUsageCommand(usage);
+        const traceCode = process.exitCode;
+        cli.logs.length = 0; process.exitCode = undefined;
+        await usage.parseAsync(["usage"], { from: "user" });
+        expect(traceCode, damage).toBe(damage === "truncate" ? 1 : 2);
+        expect(process.exitCode, `amc usage, ${damage}`).toBe(traceCode);
+        expect(cli.logs, damage).toEqual([]);
+      } finally { process.exitCode = undefined; removeWorkspace(own); }
+    }
+  });
+
+  it("--expect-monitor pins the monitor key as on amc usage: the store's own key is anchored, another workspace's key is refused, no pin is unanchored", async () => {
+    const other = stubWorkspace("amc-trace-other-key-");
+    try {
+      const cli = traceProgram(ws);
+      await cli.run(["denials-by-guard", "--json", "--expect-monitor", sha256Hex(getPublicKeyPem(ws, "monitor"))]);
+      expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).verification).toBe("signed-rows (anchored)");
+      await cli.run(["denials-by-guard", "--json"]);
+      expect((JSON.parse(cli.logs.join("\n")) as TraceQueryResult).verification).toBe("signed-rows (unanchored)");
+      await cli.run(["denials-by-guard", "--expect-monitor", sha256Hex(getPublicKeyPem(other, "monitor"))]);
+      expect(process.exitCode).toBe(1);
+      expect(cli.logs).toEqual([]);
+      expect(cli.errors.join("\n")).toContain("monitor key did not verify against the pin");
+    } finally { removeWorkspace(other); }
   });
 });

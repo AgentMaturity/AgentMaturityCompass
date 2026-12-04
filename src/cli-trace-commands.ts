@@ -249,15 +249,16 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--since <when>", "window start: 7d, 12h, 30m or an ISO timestamp", "7d")
     .option("--agent <agentId>", "only sessions opened for this agent (default: all agents)")
     .option("--include-eval", "also count tool calls from sessions stamped as case executions (caseExecution)")
+    .option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified")
     .option("--json", "Output as JSON (schema amc.trace-query/v1)")
     .addHelpText("after", traceQueryHelp())
-    .action(async (name: string, opts: { since: string; agent?: string; includeEval?: boolean; json?: boolean }) => {
-      const { reportVerifiedReadError, parseSince } = await import("./cli-usage-commands.js");
+    .action(async (name: string, opts: { since: string; agent?: string; includeEval?: boolean; expectMonitor?: string; json?: boolean }) => {
+      const { reportVerifiedReadError, readWindow } = await import("./cli-usage-commands.js");
       try {
         if (!isTraceQueryName(name)) throw new Error(`Unknown query "${oneLineText(name, 64)}". Known queries: ${TRACE_QUERY_NAMES.join(", ")}.`);
         const { renderTraceQuery, runTraceQuery } = await import("./observability/queryPack.js");
-        const until = Date.now();
-        const result = runTraceQuery({ workspace: process.cwd(), name, since: parseSince(opts.since, until), until, includeEval: opts.includeEval === true,
+        const result = runTraceQuery({ workspace: process.cwd(), name, ...readWindow({ since: opts.since }, Date.now()), includeEval: opts.includeEval === true,
+          ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
           ...(opts.agent === undefined ? {} : { agentId: opts.agent }) });
         console.log(opts.json ? JSON.stringify(result, null, 2) : renderTraceQuery(result));
       } catch (error) {
