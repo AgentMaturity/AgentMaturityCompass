@@ -4,7 +4,6 @@ import type {
   DiagnosticReport,
   LayerName,
   LayerScore,
-  MetricValidationCiGate,
   MetricValidationConfidenceInterval,
   SharedMetricValidationEvidence,
   MetricValidationContinualLearningSignal,
@@ -60,7 +59,8 @@ import type {
 } from "../types.js";
 import { computeScoreStability, type ScoreObservation } from "./predictiveValidity.js";
 import { sha256Hex } from "../utils/hash.js";
-import { collectObservabilityMetricProof, type ObservabilityMetricEvidence } from "./observabilityMetricProof.js";
+import type { ObservabilityMetricEvidence } from "./observabilityMetricProof.js";
+import { applyObservabilityMetricProof, buildMetricValidationCiGate } from "./metricValidationGate.js";
 import { canonicalize } from "../utils/json.js";
 
 export interface MetricValidationQuestionRef {
@@ -14450,33 +14450,6 @@ function buildMetricValidationEvalPack(params: {
   };
 }
 
-function buildMetricValidationCiGate(
-  rows: MetricValidationRow[],
-  mode: "ci" | "lifecycle",
-  evalPackReplayable: boolean
-): MetricValidationCiGate {
-  const rowFailedMetricIds = rows.filter((row) => row.status === "fail").map((row) => row.metricId);
-  const failedMetricIds = evalPackReplayable
-    ? rowFailedMetricIds
-    : [...new Set([...rowFailedMetricIds, ...rows.map((row) => row.metricId)])];
-  const attentionMetricIds = rows.filter((row) => row.status === "attention").map((row) => row.metricId);
-  const failClosed = failedMetricIds.length > 0;
-  return {
-    mode,
-    passed: !failClosed,
-    failClosed,
-    failedMetricIds,
-    attentionMetricIds,
-    summary: failClosed
-      ? evalPackReplayable
-        ? `${failedMetricIds.length} metric validation gate(s) failed closed`
-        : `${failedMetricIds.length} metric validation gate(s) failed closed because the eval pack is not replayable`
-      : attentionMetricIds.length > 0
-        ? `${attentionMetricIds.length} metric validation gate(s) need attention`
-        : "all metric validation gates passed"
-  };
-}
-
 export function buildMetricValidationReport(
   input: BuildMetricValidationInput,
   priorReports: DiagnosticReport[] = [],
@@ -16854,27 +16827,11 @@ export function buildMetricValidationReport(
     }));
   }
 
-  const evidence = input.observabilityEvaluationEvidence;
-  const proof = evidence ? collectObservabilityMetricProof(evidence.events, input.agentId, evidence.verifyRow, evidence.reader) : [];
-  const proofRefs: QuestionScoreSignedEvidenceRef[] = [];
-  for (const row of rows) {
-    const claims = proof.filter(claim => claim.metricId === row.metricId);
-    if (!claims.length && !(input.requireObservabilityEvaluationProof && row.metricId === "overall_maturity_score")) continue;
-    const claim = claims.length === 1 ? claims[0] : undefined;
-    const missing = claim ? [...claim.missingSignals] : [claims.length ? "ambiguousMetricClaim" : "signedMetricClaim"];
-    row.observabilityEvaluationCoverage = claim?.coverage ?? 0;
-    row.observabilityEvaluationSampleSize = claim?.sampleSize ?? 0;
-    if (row.observabilityEvaluationSampleSize < thresholds.minSampleSize) missing.push("minimumSampleSize");
-    row.observabilityEvaluationMissingSignals = missing;
-    if (row.observabilityEvaluationCoverage < 1 || missing.length > 0) {
-      row.status = "fail";
-      row.warnings.push(`observability evaluation proof incomplete: ${missing.join(", ")}`);
-    }
-    if (claim) {
-      proofRefs.push(...claim.refs);
-      row.evidenceRefs = [...new Set([...row.evidenceRefs, ...claim.refs.map(ref => ref.evidenceId)])].sort();
-    }
-  }
+  const proofRefs = applyObservabilityMetricProof(rows, input.agentId, {
+    evidence: input.observabilityEvaluationEvidence,
+    required: input.requireObservabilityEvaluationProof,
+    minSampleSize: thresholds.minSampleSize
+  });
 
   const warnings = [
     ...new Set(rows.flatMap((row) => row.warnings.map((warning) => `${row.metricId}: ${warning}`)))

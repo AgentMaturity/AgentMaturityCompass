@@ -1,4 +1,5 @@
 import * as experimentStats from "../src/experiments/stats.js";
+import * as metricValidationGate from "../src/score/metricValidationGate.js";
 import * as predictiveValidity from "../src/score/predictiveValidity.js";
 import * as hashUtils from "../src/utils/hash.js";
 import * as jsonUtils from "../src/utils/json.js";
@@ -116,7 +117,7 @@ const projectionMap = JSON.parse(readFileSync(resolve(process.cwd(), projectionA
   summaries: Array<{ name: string; signalField: string; fields: string[]; outputFields: string[] }>;
 };
 
-function loadProjectionSummaries(source: string): Record<string, ProjectionSummary> {
+function loadProjectionSummaries(source: string, revision: "original" | "current"): Record<string, ProjectionSummary> {
   // Execute the full actual module with its explicitly admitted runtime dependencies.
   const compiled = ts.transpileModule(source + projectionMap.summaries.map(row =>
     "\nexports." + row.name + " = " + row.name + ";").join(""), {
@@ -128,8 +129,9 @@ function loadProjectionSummaries(source: string): Record<string, ProjectionSumma
     "./predictiveValidity.js": predictiveValidity, "../utils/hash.js": hashUtils, "../utils/json.js": jsonUtils,
     "../experiments/stats.js": experimentStats
   };
+  if (revision === "current") dependencies["./metricValidationGate.js"] = metricValidationGate;
   runInNewContext(compiled.outputText, { exports, require: (name: string) => {
-    if (!(name in dependencies)) throw new Error("Unexpected metric dependency: " + name);
+    if (!Object.hasOwn(dependencies, name)) throw new Error("Unexpected metric dependency: " + name);
     return dependencies[name];
   } }, { timeout: 1_000 });
   return exports;
@@ -140,8 +142,8 @@ const projectionOriginalBytes = readFileSync(resolve(process.cwd(), projectionOr
 if (createHash("sha256").update(projectionOriginalBytes).digest("hex") !== projectionOriginalRow.sha256) {
   throw new Error("Original metric projection source changed");
 }
-const projectionOriginal = loadProjectionSummaries(projectionOriginalBytes.toString("utf8"));
-const projectionCurrent = loadProjectionSummaries(readFileSync(resolve(process.cwd(), "src/score/metricValidity.ts"), "utf8"));
+const projectionOriginal = loadProjectionSummaries(projectionOriginalBytes.toString("utf8"), "original");
+const projectionCurrent = loadProjectionSummaries(readFileSync(resolve(process.cwd(), "src/score/metricValidity.ts"), "utf8"), "current");
 const projectionCases = [
   { name: "absent fields", value: undefined }, { name: "null fields", value: null },
   { name: "empty fields", value: [] },

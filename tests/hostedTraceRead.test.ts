@@ -257,6 +257,10 @@ it("requires both live host and workspace sessions plus an exact signed host gra
       headers: { cookie: session.hostCookie },
     });
     expect(logout.status).toBe(200);
+    expect(logout.headers.getSetCookie()).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^amc_host_session=;.*Max-Age=0/),
+      expect.stringMatching(/^amc_session=;.*Max-Age=0/),
+    ]));
     expect((await get(list)).status).toBe(403);
     session = await signIn();
     let started!: () => void;

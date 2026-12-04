@@ -33,7 +33,7 @@ import {
   packRegistryServeCli,
   packRegistryInitCli
 } from "./packs/packCli.js";
-import { registerObservabilityCommands, registerCorrectionCommands } from "./cli-observability-commands.js";
+import { registerObservabilityCommands, registerCorrectionCommands, registerCostCommands } from "./cli-observability-commands.js";
 import { registerTraceCommands, registerAlertCommands } from "./cli-trace-commands.js";
 import { registerNeutralImportCommands } from "./cli-import-commands.js";
 import { registerStrategyCommands } from "./cli-strategy-commands.js";
@@ -1234,51 +1234,7 @@ export function registerLateStageCliCommands({
       await new Promise(() => {});
     });
 
-  const costsCmd = program.command("costs").description("Track and analyze agent costs from imported observability traces (for native sessions use `amc usage`)");
-
-  costsCmd
-    .command("show")
-    .description("Show cost report for an agent")
-    .option("--agent <agentId>", "Agent ID")
-    .option("--window <days>", "Analysis window in days", "30")
-    .option("--json", "Output as JSON")
-    .action(async (opts: { agent?: string; window: string; json?: boolean }) => {
-      const { createCostTracker } = await import("./observability/costTracker.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
-      const tracker = createCostTracker({ workspace: process.cwd(), agentId });
-      const report = tracker.generateReport(parseInt(opts.window, 10));
-      if (opts.json) {
-        console.log(JSON.stringify(report, null, 2));
-      } else {
-        console.log(chalk.cyan(`\n💰 Cost Report — ${agentId} (last ${opts.window} days)\n`));
-        console.log(`Total Cost:       $${report.totalCostUsd.toFixed(4)}`);
-        console.log(`Total Tokens:     ${report.totalTokens.toLocaleString()}`);
-        console.log(`Total Calls:      ${report.totalCalls}`);
-        if (!report.tokenUsageComplete && report.totalCalls) console.log(`Token subtotal:   ${report.callsWithUnknownTokens} calls lack complete usage`);
-        if (report.unresolvedHistoricalCalls) console.log(`Unresolved historical rows: ${report.unresolvedHistoricalCalls} ($${report.unresolvedHistoricalUsd.toFixed(4)} excluded from subtotal)`);
-        if (report.avgCostPerCall === null || report.projectedMonthlyCostUsd === null) {
-          console.log(`Unpriced calls:   ${report.unpricedCalls} (dollar amounts shown are known subtotals)`);
-        } else {
-          console.log(`Avg Cost/Call:    $${report.avgCostPerCall.toFixed(6)}`);
-          console.log(`Projected/Month:  $${report.projectedMonthlyCostUsd.toFixed(2)}`);
-        }
-        console.log(`Error Rate:       ${report.errorRate === null ? "not measured" : `${(report.errorRate * 100).toFixed(1)}%`}`);
-        if (Object.keys(report.costByModel).length > 0) {
-          console.log(chalk.cyan("\nBy Model:"));
-          for (const [model, data] of Object.entries(report.costByModel)) {
-            console.log(`  ${model}: $${data.costUsd.toFixed(4)} (${data.pctOfTotal.toFixed(1)}%, ${data.calls} calls)`);
-          }
-        }
-        if (report.recommendations.length > 0) {
-          console.log(chalk.yellow("\nRecommendations:"));
-          for (const rec of report.recommendations) console.log(`  💡 ${rec}`);
-        }
-        if (report.anomalies.length > 0) {
-          console.log(chalk.red("\nAnomalies:"));
-          for (const a of report.anomalies) console.log(`  ⚠️ [${a.severity}] ${a.message}`);
-        }
-      }
-    });
+  registerCostCommands(program);
 
   const guideCmd = program.command("framework-guide").description("Framework-specific governance guidance");
 

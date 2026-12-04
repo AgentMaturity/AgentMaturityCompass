@@ -72,11 +72,7 @@ import { readRunReportBytes, runReportFilesIn } from "./runReportResolution.js";
 export { loadRunReport, resolveRunReport, type ResolvedRunReport } from "./runReportResolution.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { getPublicMethodologyManifest } from "../methodology/publicMethodology.js";
-import { hasObservabilityMetricClaim, type ObservabilityMetricEvidence } from "../score/observabilityMetricProof.js";
-import { verifyHexDigestAny } from "../crypto/keys.js";
-import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
-import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
-import { boundProviderKey } from "../keys/keyset.js";
+import { diagnosticObservabilityEvidence } from "./metricValidationEvidence.js";
 import { buildMetricValidationReport } from "../score/metricValidity.js";
 import { buildDiagnosticMethodologyVersioningReceipt } from "./methodologyVersioning.js";
 import {
@@ -95,7 +91,7 @@ import {
 } from "./confidenceControls.js";
 import { buildQuestionExplainabilityReport, type QuestionExplainabilityInputRow } from "./questionScoreExplainability.js";
 import { evaluateDiagnosticEvidenceReadiness, recordedActivityOf } from "./evidenceReadiness.js";
-import { markdownCell, markdownHeatmap } from "./reportMarkdown.js";
+import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./reportMarkdown.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 
@@ -1280,25 +1276,10 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     });
     const methodology = getPublicMethodologyManifest(selectedQuestionSet.info);
     const methodologyVersioning = buildDiagnosticMethodologyVersioningReceipt(methodology);
-    let observabilityEvaluationEvidence: ObservabilityMetricEvidence | undefined;
-    if (events.some(hasObservabilityMetricClaim)) {
-      // The whole ledger must have passed issuance verification. Recheck selected immutable preimages
-      // against the current row authority, including any provider delegation, before reading their payloads.
-      let verifyRow: ObservabilityMetricEvidence["verifyRow"] = () => false;
-      if (verification.ok && !unsignedStore && !trustBoundary.violated) {
-        try {
-          const delegated = boundProviderKey(workspace, "ledger-row") !== null;
-          const authority = delegated ? createOperationalEvidenceVerifier(workspace, {ledger}) : null;
-          const keys = authority ? [] : legacyLedgerRowKeys(workspace);
-          verifyRow = event => {
-            const errors: string[] = [];
-            if (recomputeEventHash(workspace, event, errors) !== event.event_hash || errors.length) return false;
-            return authority ? authority([event]).length === 0 : verifyHexDigestAny(event.event_hash, event.writer_sig, keys);
-          };
-        } catch { /* Unavailable signing authority leaves the gate closed. */ }
-      }
-      observabilityEvaluationEvidence = {events, verifyRow, reader};
-    }
+    const observabilityEvaluationEvidence = diagnosticObservabilityEvidence({
+      workspace, ledger, events, reader,
+      verifiedLedger: verification.ok && !unsignedStore && !trustBoundary.violated
+    });
     const metricValidation = buildMetricValidationReport(
       {
         agentId,
@@ -1519,25 +1500,6 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
   const domainPackWeightingLine = weighting
     ? `${weighting.applied ? "applied" : "not applied"} (${weighting.message})`
     : "not requested";
-  const metricValidation = report.metricValidation;
-  const metricEvalPack = metricValidation?.evalPack;
-  const metricCiGate = metricValidation?.ciGate;
-  const metricValidationSection = metricValidation
-    ? [
-        `- Fail Closed: ${metricValidation.failClosed ? "YES" : "NO"}`,
-        `- Thresholds: minSampleSize=${metricValidation.thresholdPolicy.minSampleSize}, minConstructValidity=${metricValidation.thresholdPolicy.minConstructValidity}, minCounterfactualResponsiveness=${metricValidation.thresholdPolicy.minCounterfactualResponsiveness}, minValidationFacetCoverage=${metricValidation.thresholdPolicy.minValidationFacetCoverage}, minConfounderControlCoverage=${metricValidation.thresholdPolicy.minConfounderControlCoverage}, maxCIWidth=${metricValidation.thresholdPolicy.maxConfidenceIntervalWidth}`,
-        `- Eval Pack Hash: ${metricEvalPack?.manifestHash ?? "unavailable"}`,
-        `- Eval Pack Replayable: ${metricEvalPack?.replayable ? "YES" : "NO"}`,
-        `- CI Gate: ${metricCiGate ? (metricCiGate.passed ? "PASS" : "FAIL") : "unavailable"}${metricCiGate ? ` (${metricCiGate.summary})` : ""}`,
-        "",
-        "| Metric | Owner | Sample | Construct Validity | Counterfactual | Facet Coverage | Confounder Control | Inter-Rater | Test-Retest | 95% CI | Status | Warnings |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|",
-        ...metricValidation.rows.map((row) => {
-          const interval = row.confidenceInterval;
-          return `| ${row.metricId} | ${row.owner} | ${row.sampleSize} | ${row.constructValidity === null ? "not evaluated" : row.constructValidity.toFixed(2)} | ${row.counterfactualResponsiveness === null ? "-" : `${row.counterfactualResponsiveness.toFixed(2)} (${row.counterfactualSampleSize})`} | ${row.validationFacetCoverage === null ? "-" : `${row.validationFacetCoverage.toFixed(2)} (${row.validationFacetSampleSize})`} | ${row.confounderControlCoverage === null ? "-" : `${row.confounderControlCoverage.toFixed(2)} (${row.confounderControlSampleSize})`} | ${row.interRaterAgreement === null ? "-" : row.interRaterAgreement.toFixed(2)} | ${row.testRetestStability === null ? "-" : row.testRetestStability.toFixed(2)} | ${interval === null ? "not evaluated" : `${interval.lower.toFixed(1)}-${interval.upper.toFixed(1)}`} | ${row.status} | ${row.warnings.join("; ") || "-"} |`;
-        })
-      ].join("\n")
-    : "- Metric validation table unavailable in this report.";
   const methodologyVersioning = report.methodologyVersioning;
   const methodologyVersioningSection = methodologyVersioning
     ? [
@@ -1785,7 +1747,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
     dimensionSection,
     "",
     "## Metric Validity and Reliability",
-    metricValidationSection,
+    markdownMetricValidation(report.metricValidation),
     "",
     "## Methodology Versioning Assurance",
     methodologyVersioningSection,

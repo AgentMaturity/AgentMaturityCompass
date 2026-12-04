@@ -962,12 +962,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           cookieHeader: req.headers.cookie,
           clearCookie: () => clearIdentityCookieHeader({
             config: identityConfig,
-            setHeader: (name, value) => {
-              const existing = res.getHeader(name);
-              if (!existing) res.setHeader(name, value);
-              else if (Array.isArray(existing)) res.setHeader(name, [...existing, value]);
-              else res.setHeader(name, [String(existing), value]);
-            }
+            setHeader: (name, value) => res.appendHeader(name, value)
           })
         });
         json(res, 200, { ok: true });

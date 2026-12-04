@@ -19,7 +19,15 @@ import { sha256Hex } from "../utils/hash.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { MonitoringEvent } from "./continuousMonitor.js";
-import { attributeUsage, normalizeSpanUsage, buildTrace } from "./observabilityUsage.js";
+import { mergeTraceRevision } from "./traceRevision.js";
+import {
+  classifySpanKind,
+  normalizeJaegerTrace,
+  normalizeOTLP,
+  type JaegerTrace,
+  type OTLPResourceSpan,
+} from "./traceQueryNormalization.js";
+import { normalizeSpanUsage, buildTrace } from "./observabilityUsage.js";
 
 export { estimateCost } from "./observabilityUsage.js";
 
@@ -142,7 +150,7 @@ export class OTLPAdapter implements ProviderAdapter {
         limit: String(limit),
       });
       const data = JSON.parse(body) as { resourceSpans?: OTLPResourceSpan[] };
-      return this.normalizeOTLP(data.resourceSpans ?? []);
+      return normalizeOTLP(data.resourceSpans ?? []);
     } catch {
       // Many OTLP backends use different query APIs — try Jaeger-style
       return this.fetchTracesJaegerCompat(since, limit);
@@ -162,9 +170,9 @@ export class OTLPAdapter implements ProviderAdapter {
       const data = JSON.parse(body);
       if (Array.isArray(data.data)) {
         const match = (data.data as JaegerTrace[]).find(trace => trace.traceID === traceId);
-        return match ? this.normalizeJaegerTrace(match) : null;
+        return match ? normalizeJaegerTrace(match) : null;
       }
-      return this.normalizeOTLP(data.resourceSpans ?? [data]).find(trace => trace.traceId === traceId) ?? null;
+      return normalizeOTLP(data.resourceSpans ?? [data]).find(trace => trace.traceId === traceId) ?? null;
     } catch {
       return null;
     }
@@ -184,7 +192,7 @@ export class OTLPAdapter implements ProviderAdapter {
         lookback: "1h",
       });
       const data = JSON.parse(body) as { data?: JaegerTrace[] };
-      return (data.data ?? []).map((t) => this.normalizeJaegerTrace(t));
+      return (data.data ?? []).map(normalizeJaegerTrace);
     } catch {
       return [];
     }
@@ -198,69 +206,6 @@ export class OTLPAdapter implements ProviderAdapter {
     } catch {
       // Many backends don't have a root endpoint, that's fine
     }
-  }
-
-  private normalizeOTLP(resourceSpans: OTLPResourceSpan[]): NormalizedTrace[] {
-    const traceMap = new Map<string, NormalizedSpan[]>();
-
-    for (const rs of resourceSpans) {
-      for (const scopeSpan of rs.scopeSpans ?? []) {
-        for (const span of scopeSpan.spans ?? []) {
-          const traceId = span.traceId;
-          if (!traceMap.has(traceId)) traceMap.set(traceId, []);
-          traceMap.get(traceId)!.push(this.normalizeOTLPSpan(span));
-        }
-      }
-    }
-
-    return Array.from(traceMap.entries()).map(([traceId, spans]) => buildTrace(traceId, spans));
-  }
-
-  private normalizeOTLPSpan(span: OTLPSpan): NormalizedSpan {
-    const attrs = attrMap(span.attributes ?? []);
-    const startNano = Number(span.startTimeUnixNano ?? 0);
-    const endNano = Number(span.endTimeUnixNano ?? 0);
-    const startMs = startNano / 1_000_000, endMs = endNano / 1_000_000;
-
-    const status: TraceStatus = span.status?.code === 2 ? "error"
-      : span.status?.code === 1 ? "ok"
-      : "unknown";
-
-    return {
-      spanId: span.spanId,
-      traceId: span.traceId,
-      parentSpanId: span.parentSpanId || undefined,
-      name: span.name,
-      ...traceQueryFields(span.name, attrs),
-      startTimeMs: startMs,
-      endTimeMs: endMs,
-      durationMs: endMs - startMs,
-      status,
-      error: status === "error" ? { type: span.status?.message ?? "error", message: attrs["exception.message"] ?? span.status?.message ?? "unknown" } : undefined,
-      toolSuccess: attrs["tool.success"] !== undefined ? attrs["tool.success"] === "true" : undefined,
-      metadata: Object.keys(attrs).length > 0 ? attrs : undefined,
-    };
-  }
-
-  private normalizeJaegerTrace(jaeger: JaegerTrace): NormalizedTrace {
-    const spans: NormalizedSpan[] = (jaeger.spans ?? []).map((s) => {
-      const tags = tagMap(s.tags ?? []);
-      const startMs = s.startTime / 1000;
-      const endMs = (s.startTime + s.duration) / 1000;
-
-      return {
-        spanId: s.spanID,
-        traceId: s.traceID,
-        parentSpanId: s.references?.[0]?.spanID,
-        name: s.operationName,
-        ...traceQueryFields(s.operationName, tags),
-        startTimeMs: startMs,
-        endTimeMs: endMs,
-        durationMs: endMs - startMs,
-        status: tags["otel.status_code"] === "ERROR" ? "error" as TraceStatus : "ok" as TraceStatus,
-      };
-    });
-    return buildTrace(jaeger.traceID, spans);
   }
 }
 
@@ -613,62 +558,6 @@ export interface ObservabilityBridgeConfig {
   maxTraceBuffer?: number;
 }
 
-/** Keep known components when a provider sends a sparse later revision of the same scoped trace. */
-function updatedTrace(previous: NormalizedTrace | undefined, next: NormalizedTrace): NormalizedTrace {
-  if (!previous) return next;
-  if (canonicalize(previous) === canonicalize(next)) return previous;
-  const cost =
-    next.costUsageComplete || (!previous.costUsageComplete && next.totalCostUsd >= previous.totalCostUsd)
-      ? next
-      : previous;
-  const tokens =
-    next.tokenUsageComplete || (!previous.tokenUsageComplete && next.totalTokens >= previous.totalTokens)
-      ? next
-      : previous;
-  if (!previous.spans.length && !next.spans.length)
-    return {
-      ...next,
-      totalCostUsd: cost.totalCostUsd,
-      costUsageComplete: cost.costUsageComplete,
-      totalTokens: tokens.totalTokens,
-      tokenUsageComplete: tokens.tokenUsageComplete,
-    };
-  const bySpan = new Map(previous.spans.map((span) => [span.spanId, span]));
-  for (const span of next.spans) {
-    const old = bySpan.get(span.spanId);
-    if (!old) {
-      bySpan.set(span.spanId, span);
-      continue;
-    }
-    const retainPrice =
-      old.costUsd !== undefined &&
-      (span.costUsd === undefined || (old.costSource === "reported" && span.costSource === "estimated"));
-    bySpan.set(span.spanId, {
-      ...old,
-      ...span,
-      model: span.model ?? old.model,
-      provider: span.provider ?? old.provider,
-      parentSpanId: span.parentSpanId ?? old.parentSpanId,
-      status: old.status === "error" ? "error" : span.status,
-      tokenUsage: span.tokenUsage ?? old.tokenUsage,
-      reportedTotalTokens: span.reportedTotalTokens ?? old.reportedTotalTokens,
-      costUsd: retainPrice ? old.costUsd : span.costUsd,
-      costSource: retainPrice ? old.costSource : span.costSource,
-    });
-  }
-  const spans = [...bySpan.values()];
-  const summary = buildTrace(next.traceId, spans, next.sessionId, next.name);
-  if (!spans.some((span) => span.costUsd !== undefined)) {
-    summary.totalCostUsd = cost.totalCostUsd;
-    summary.costUsageComplete = cost.costUsageComplete;
-  }
-  if (!spans.some((span) => span.tokenUsage !== undefined || span.reportedTotalTokens !== undefined)) {
-    summary.totalTokens = tokens.totalTokens;
-    summary.tokenUsageComplete = tokens.tokenUsageComplete;
-  }
-  return { ...previous, ...next, ...summary };
-}
-
 export class ObservabilityBridge extends EventEmitter {
   private config: Required<ObservabilityBridgeConfig>;
   private adapters: Map<string, ProviderAdapter> = new Map();
@@ -893,7 +782,7 @@ export class ObservabilityBridge extends EventEmitter {
           const scopedKey = billingTraceKey(this.config.agentId, incoming);
           const index = positions.get(scopedKey);
           const previous = staged.get(scopedKey) ?? (index === undefined ? undefined : this.traces[index]);
-          const trace = updatedTrace(previous, incoming);
+          const trace = mergeTraceRevision(previous, incoming);
           if (previous && canonicalize(previous) === canonicalize(trace)) continue;
           try {
             tracker?.recordTrace(trace);
@@ -1032,69 +921,6 @@ export function createObservabilityBridge(config: ObservabilityBridgeConfig): Ob
 
 /* ── Helpers ─────────────────────────────────────────────────────── */
 
-const openInferenceKinds = new Map<string, NormalizedSpan["kind"]>([
-  ["LLM", "llm_call"], ["CHAIN", "chain"], ["TOOL", "tool_call"], ["RETRIEVER", "retrieval"],
-  ["RERANKER", "rerank"], ["EMBEDDING", "embedding"], ["AGENT", "agent_step"], ["GUARDRAIL", "guard"],
-  ["EVALUATOR", "evaluation"], ["PROMPT", "prompt"], ["DECISION", "decision"], ["UNKNOWN", "unknown"],
-]);
-
-const modelKeys = ["gen_ai.request.model", "llm.model_name", "llm.model", "ai.model"];
-const providerKeys = ["gen_ai.provider.name", "gen_ai.system", "llm.provider"];
-const toolKeys = ["tool.name", "gen_ai.tool.name"];
-const textKeys = new Set([...modelKeys, ...providerKeys, ...toolKeys, "openinference.span.kind", "gen_ai.operation.name"]);
-
-function traceQueryFields(name: string, attrs: Record<string, string | undefined>) {
-  const firstText = (keys: string[]) => keys.map(key => attrs[key]).find(Boolean);
-  const model = firstText(modelKeys);
-  return {
-    kind: openInferenceKinds.get(attrs["openinference.span.kind"] ?? "") ?? classifySpanKind(name, attrs),
-    model,
-    provider: firstText(providerKeys),
-    toolName: firstText(toolKeys),
-    ...attributeUsage(model, attrs),
-  };
-}
-
-function classifySpanKind(name: string, attrs: Record<string, string | undefined>): NormalizedSpan["kind"] {
-  const n = name.toLowerCase();
-  if (attrs["gen_ai.operation.name"] === "chat" || n.includes("chat.completion") || n.includes("messages.create") || n.includes("generate_content")) return "llm_call";
-  if (n.includes("embed") || attrs["gen_ai.operation.name"] === "embeddings") return "embedding";
-  if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"] || attrs["gen_ai.tool.name"]) return "tool_call";
-  if (n.includes("retriev") || n.includes("search") || n.includes("rag")) return "retrieval";
-  if (n.includes("rerank")) return "rerank";
-  if (n.includes("guard") || n.includes("shield") || n.includes("safety")) return "guard";
-  if (n.includes("chain") || n.includes("sequence") || n.includes("pipeline")) return "chain";
-  if (n.includes("agent") || n.includes("step")) return "agent_step";
-  if (attrs["gen_ai.provider.name"] || attrs["gen_ai.system"] || attrs["llm.provider"]) return "llm_call";
-  return "unknown";
-}
-
-function queryAttribute(key: string, value: unknown, isText: boolean): string | undefined {
-  if (textKeys.has(key)) return isText && typeof value === "string" ? value.trim() || undefined : undefined;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
-  return undefined;
-}
-
-function attrMap(attrs: Array<{ key: string; value: { stringValue?: string; intValue?: number; doubleValue?: number; boolValue?: boolean } }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = Object.create(null);
-  for (const { key, value } of attrs) {
-    if (!value) continue;
-    const raw = value.stringValue ?? value.intValue ?? value.doubleValue ?? value.boolValue;
-    const parsed = queryAttribute(key, raw, typeof value.stringValue === "string");
-    if (parsed !== undefined) map[key] = parsed;
-  }
-  return map;
-}
-
-function tagMap(tags: Array<{ key: string; value: unknown; type?: string }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = Object.create(null);
-  for (const { key, value, type } of tags) {
-    const parsed = queryAttribute(key, value, type === undefined || type === "string");
-    if (parsed !== undefined) map[key] = parsed;
-  }
-  return map;
-}
-
 function guessProvider(model: string): string {
   const m = model.toLowerCase();
   if (m.includes("gpt") || m.includes("o1") || m.includes("o3") || m.includes("davinci")) return "openai";
@@ -1156,38 +982,6 @@ function httpFetch(
 }
 
 /* ── External type shapes (minimal for parsing) ──────────────────── */
-
-interface OTLPResourceSpan {
-  scopeSpans?: Array<{
-    spans?: OTLPSpan[];
-  }>;
-}
-
-interface OTLPSpan {
-  traceId: string;
-  spanId: string;
-  parentSpanId?: string;
-  name: string;
-  startTimeUnixNano?: string | number;
-  endTimeUnixNano?: string | number;
-  attributes?: Array<{ key: string; value: { stringValue?: string; intValue?: number; doubleValue?: number; boolValue?: boolean } }>;
-  status?: { code?: number; message?: string };
-}
-
-interface JaegerTrace {
-  traceID: string;
-  spans?: JaegerSpan[];
-}
-
-interface JaegerSpan {
-  traceID: string;
-  spanID: string;
-  operationName: string;
-  startTime: number; // microseconds
-  duration: number; // microseconds
-  tags?: Array<{ key: string; value: unknown; type?: string }>;
-  references?: Array<{ refType: string; traceID: string; spanID: string }>;
-}
 
 interface LangfuseTrace {
   id: string;

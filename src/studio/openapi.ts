@@ -8,15 +8,13 @@
  *   HTTP:  GET /openapi.yaml from Studio server
  */
 import { experimentRunEndpoints } from "./trialCoordinationOpenapi.js";
-import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
-import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
-import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
+import { studioExtensionPaths, studioExtensionSchemas } from "./openapiExtensions.js";
 import { generateBridgeOpenApiSpec, type OpenApiSpec } from "../setup/integrationScaffold.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import YAML from "yaml";
 import type { OpenApiOperation } from "./openapiTypes.js";
-import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
+import { nativeTaskEndpoints } from "./nativeTaskOpenapi.js";
 import { API_RESULT_ROUTES, claimOpenApiSchemas, withClaimResponses } from "../api/resultRouteRegistry.js";
 import { STUDIO_RESULT_ROUTES } from "./studioClaimOutput.js";
 const nativeMutationParameters = nativeTaskEndpoints()["/api/v1/native-tasks"]!.post!.parameters!.filter(parameter => parameter.in === "header");
@@ -2125,16 +2123,12 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
     ...studioEndpoints(),
     ...experimentRunEndpoints(),
     ...gatewayEndpoints(),
-    ...nativeTaskEndpoints(),
-    ...projectTraceEndpoints(),
-    ...a4Endpoints(), ...operatorEndpoints(),
+    ...studioExtensionPaths(),
   };
   const allSchemas = {
     ...bridgeSpec.components.schemas,
     ...studioSchemas(),
-    ...nativeTaskSchemas(),
-    ...projectTraceSchemas(),
-    ...a4Schemas(), ...operatorSchemas(),
+    ...studioExtensionSchemas(),
     ...claimOpenApiSchemas(),
   };
   return {

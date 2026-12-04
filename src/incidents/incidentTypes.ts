@@ -1,4 +1,12 @@
 import type { Domain } from "../domains/domainRegistry.js";
+import type { EvidenceEventType } from "../types.js";
+
+export interface IncidentLinkCandidate {
+  eventId: string;
+  eventType: EvidenceEventType;
+  meta: Record<string, unknown>;
+  ts: number;
+}
 
 export type IncidentSeverity = "INFO" | "WARN" | "CRITICAL";
 

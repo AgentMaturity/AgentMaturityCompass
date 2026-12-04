@@ -36,7 +36,7 @@ import { loadBlobPlaintext, storeEncryptedBlob } from "../storage/blobs/blobStor
 import type { SqliteConnectionLease } from "../storage/sqlitePool.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
 import { runLedgerDetectors } from "../incidents/incidentDetectors.js";
-import type { Incident, CausalRelationship } from "../incidents/incidentTypes.js";
+import type { Incident, CausalRelationship, IncidentLinkCandidate } from "../incidents/incidentTypes.js";
 import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
@@ -404,12 +404,7 @@ export class Ledger {
       );
   }
 
-  private autoLinkEvidenceToOpenIncidents(params: {
-    eventId: string;
-    eventType: EvidenceEventType;
-    meta: Record<string, unknown>;
-    ts: number;
-  }): void {
+  private autoLinkEvidenceToOpenIncidents(params: IncidentLinkCandidate): void {
     const context = contextFromEvidenceMeta(params.meta);
     if (!context.agentId) return;
     runLedgerDetectors(this.workspace, this.db, context.agentId, params, (digest) => this.signMonitorDigest(digest));
@@ -626,12 +621,7 @@ export class Ledger {
     }
     const autoLink = options.autoLink ?? true;
     const results: AppendEvidenceResult[] = [];
-    const autoLinkRows: Array<{
-      eventId: string;
-      eventType: EvidenceEventType;
-      meta: Record<string, unknown>;
-      ts: number;
-    }> = [];
+    const autoLinkRows: IncidentLinkCandidate[] = [];
     const insert = this.db.prepare(EVIDENCE_EVENT_INSERT_SQL);
     const spanRows: EvidenceEvent[] = [];
     const policy = this.getOpsPolicy();
