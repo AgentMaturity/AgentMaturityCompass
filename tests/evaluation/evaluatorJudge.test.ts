@@ -10,7 +10,7 @@ const items = (spec: Array<[number, "pass" | "fail", "pass" | "fail" | "error"]>
 describe("judge reply grammar", () => {
   const shown = "The answer is forty-two.\nIt says  VERDICT in passing.";
   const ev = (quote: string) => `EVIDENCE ${nonce} ${quote}`;
-  const parse = (text: string, seen = shown) => parseJudgeReply(text, nonce, seen);
+  const parse = (text: string, seen: Parameters<typeof parseJudgeReply>[2] = shown) => parseJudgeReply(text, nonce, seen);
 
   it("takes a final verdict line with an EVIDENCE line before it whose quote is in the shown text", () => {
     expect(parse(`fine\n${ev("forty-two")}\nVERDICT ${nonce} PASS`)).toEqual({ verdict: "pass", evidence: { quote: "forty-two", offset: 14 }, problem: null });
