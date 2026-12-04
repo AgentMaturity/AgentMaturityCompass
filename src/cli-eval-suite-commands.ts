@@ -14,9 +14,19 @@ import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
-interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean }
+
+/**
+ * HL-48: what a stopped run prints. A provider-side failure: the message and the resume command, exit 3 (a partial run
+ * is never a signed result). A credential that could not be used (R2): the message only, exit 1. Otherwise null.
+ */
+export function interruptionReport(error: unknown, suitePath: string, opts: RunOptions): { lines: string[]; exitCode: number } | null {
+  if (!(error instanceof Error) || error.name !== "EvalRunInterrupted") return null;
+  if ((error as { credential?: unknown }).credential !== null) return { lines: [chalk.red(t(error.message))], exitCode: 1 };
+  return { lines: [chalk.yellow(t(error.message)), `to resume, run the same command again: ${t(resumeCommand(suitePath, opts))}`], exitCode: 3 };
+}
 
 /** HL-48: the command that resumes an interrupted run: the same suite and options, without --fresh. */
 function resumeCommand(suitePath: string, opts: RunOptions): string {
@@ -125,19 +135,8 @@ function registerRun(suite: Command): void {
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
       try { await runAction(suitePath, opts); } catch (error) {
-        if (error instanceof Error && error.name === "EvalRunInterrupted" && (error as { credential?: unknown }).credential !== null) {
-          // R2: a credential that could not be used is a local setup problem: no resume line, exit 1.
-          console.error(chalk.red(t(error.message)));
-          process.exitCode = 1;
-          return;
-        }
-        if (error instanceof Error && error.name === "EvalRunInterrupted") {
-          // HL-48: a partial run is never a signed result; the settled attempts wait for the same command.
-          console.error(chalk.yellow(t(error.message)));
-          console.error(`to resume, run the same command again: ${t(resumeCommand(suitePath, opts))}`);
-          process.exitCode = 3;
-          return;
-        }
+        const stop = interruptionReport(error, suitePath, opts);
+        if (stop !== null) { for (const line of stop.lines) console.error(line); process.exitCode = stop.exitCode; return; }
         console.error(chalk.red(`eval suite run failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
