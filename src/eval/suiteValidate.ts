@@ -2,14 +2,15 @@
  * HL-14: `amc eval suite validate`, a lint over a suite's own answers. Per task it grades two states with the
  * evaluator's own check functions (runCheck), in a scratch folder outside the workspace:
  *
- * - bare: the fixture alone and no final text. A task whose runnable required checks all pass here "passes without work".
+ * - bare: the fixture alone and an empty final text (an attempt that says nothing). A task whose runnable required
+ *   checks all pass here "passes without work".
  * - reference: the fixture with the task's `referenceSolution` folder laid over it, and its `finalText`. Every runnable
- *   required check must pass.
+ *   required check must pass. A task with no reference solution is checked on the bare state only.
  *
- * Checks that need a session (`evidence`) or a calibrated judge session (`llm_judge`) are not checked, and a command
- * check the sandbox refused is not checked either: none of them is ever counted as passed. A task left with no
- * runnable required check, or with no reference solution, cannot be validated. Nothing is written to the workspace:
- * no ledger row, no results file, no kept input.
+ * Checks that need a session (`evidence`) or a calibrated judge session (`llm_judge`) are not checked and do not block.
+ * A required command check the sandbox refused leaves the task unvalidated. A task left with no runnable required check
+ * cannot be validated. Only required checks decide. Nothing is written to the workspace: no ledger row, no results
+ * file, no kept input.
  */
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,6 +29,8 @@ interface TaskValidation {
   readonly reasons: readonly string[];
   readonly bare: readonly CheckOutcome[];
   readonly reference: readonly CheckOutcome[];
+  /** Whether the reference state was graded, or the task names no reference solution. */
+  readonly referenceState: "graded" | "not provided";
   readonly notChecked: readonly NotChecked[];
 }
 export interface SuiteValidation { readonly suiteId: string; readonly ok: boolean; readonly tasks: readonly TaskValidation[] }
@@ -75,19 +78,19 @@ async function validateTask(loaded: LoadedSuite, task: EvalTask, options: Valida
     .filter(({ check }) => NEEDS_SESSION[check.type] !== undefined).map(({ criterion, index, check }) => ({ criterion, index, type: check.type, why: NEEDS_SESSION[check.type]! }));
   const gradable = required.filter(({ check }) => NEEDS_SESSION[check.type] === undefined);
   const reference = loaded.referenceSolutions.get(task.id);
-  const bareAll = await gradeState(loaded, task, gradable, [], null, options);
+  const bareAll = await gradeState(loaded, task, gradable, [], "", options);
   const refAll = task.referenceSolution === undefined ? [] : await gradeState(loaded, task, gradable, reference ?? [], task.referenceSolution.finalText ?? null, options);
-  // A command the sandbox refused graded nothing: it is listed as not checked, never as a pass or a fail.
+  // A command the sandbox refused graded nothing: it is listed as not checked, never as a pass or a fail, and the task is not validated.
   const refused = new Set([...bareAll, ...refAll].filter((check) => check.reason === "grader-not-confined").map(name));
   for (const check of bareAll) if (refused.has(name(check))) notChecked.push({ criterion: check.criterion, index: check.index, type: check.type, why: REFUSED });
   const bare = bareAll.filter((check) => !refused.has(name(check))), ref = refAll.filter((check) => !refused.has(name(check)));
   const fails: string[] = [], cannot: string[] = [];
   if (bare.length > 0 && bare.every((check) => check.status === "pass")) fails.push(`passes without work: every runnable required check passes on the fixture alone`);
-  if (task.referenceSolution === undefined) cannot.push("no referenceSolution to grade");
-  else for (const check of ref) if (check.status !== "pass") fails.push(`reference: ${name(check)} ${check.status}: ${check.detail}`);
+  for (const check of bareAll) if (refused.has(name(check))) cannot.push(`${name(check)} could not run: ${REFUSED}`);
+  if (task.referenceSolution !== undefined) for (const check of ref) if (check.status !== "pass") fails.push(`reference: ${name(check)} ${check.status}: ${check.detail}`);
   if (bare.length === 0) cannot.push("no runnable required check (evidence and judge checks need a session; a refused command ran nothing)");
   const status = fails.length > 0 ? "fails" : cannot.length > 0 ? "cannot-be-validated" : "holds";
-  return { taskId: task.id, status, reasons: [...fails, ...cannot], bare, reference: ref, notChecked };
+  return { taskId: task.id, status, reasons: [...fails, ...cannot], bare, reference: ref, referenceState: task.referenceSolution === undefined ? "not provided" : "graded", notChecked };
 }
 
 export interface ValidateOptions { readonly workspace: string; readonly allowUnconfined: boolean }

@@ -60,7 +60,7 @@ function snapshotFile(root: string, rel: string, size: number, budget: { left: n
   return { relativePath: rel, bytes: read.bytes, sha256: sha256Hex(read.bytes), mode: read.mode };
 }
 
-function snapshotDir(root: string, budget: { left: number; entries: number }): FixtureFile[] {
+function snapshotDir(root: string, budget: { left: number; entries: number }, special?: string): FixtureFile[] {
   const out: FixtureFile[] = [];
   const walk = (dir: string): void => {
     const listed: Dirent[] = [];
@@ -76,7 +76,8 @@ function snapshotDir(root: string, budget: { left: number; entries: number }): F
       const rel = relative(root, full).split(sep).join("/");
       if (entry.isSymbolicLink()) throw new Error(`fixture ${rel} is a symlink; fixtures hold plain files only`);
       if (entry.isDirectory()) { walk(full); continue; }
-      if (!entry.isFile()) continue;
+      // Fixtures skip a pipe or device as before (known-kept); a reference folder refuses one, naming it.
+      if (!entry.isFile()) { if (special !== undefined) throw new Error(`${special} file ${rel} is not a plain file or folder`); continue; }
       out.push(snapshotFile(root, rel, lstatSync(full).size, budget));
     }
   };
@@ -153,9 +154,9 @@ export function loadEvalSuite(path: string): LoadedSuite {
   }
   refuseVisiblePrivates(visible, privates);
   const budget = { left: MAX_FIXTURE_BYTES, entries: MAX_FIXTURE_ENTRIES };
-  const snap = (dirs: Map<string, string>) => new Map([...dirs].map(([taskId, dir]) => [taskId, snapshotDir(dir, budget)] as const));
+  const snap = (dirs: Map<string, string>, special?: string) => new Map([...dirs].map(([taskId, dir]) => [taskId, snapshotDir(dir, budget, special)] as const));
   return { path: absolute, suite: result.data, suiteSha256: sha256Hex(raw), fixtures: snap(fixtureDirs), graderFixtures: snap(graderDirs),
-    referenceSolutions: snap(referenceDirs), labelSets };
+    referenceSolutions: snap(referenceDirs, "reference solution"), labelSets };
 }
 
 /** Pinned digests of everything a run depends on, for the results file; recomputed from the snapshot bytes, never the stored digest. */

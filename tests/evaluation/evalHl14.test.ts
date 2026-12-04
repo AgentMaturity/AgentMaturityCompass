@@ -1,4 +1,5 @@
 /** HL-14: task fields, `context: none`, `suite validate`, pass rate by tag, seeds. A suite that uses none of them runs as at the base. */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -243,8 +244,9 @@ describe("HL-14 step 2: amc eval suite validate", () => {
     expect(by["wrong-ref"]!.reasons.join(" ")).toMatch(/reference: grader-1#0 contains fail/);
     expect(by["evidence-only"]!.status).toBe("cannot-be-validated");
     expect(by["evidence-only"]!.reasons.join(" ")).toContain("no runnable required check");
-    expect(by["no-ref"]!.status).toBe("cannot-be-validated");
-    expect(by["no-ref"]!.reasons.join(" ")).toContain("no referenceSolution");
+    // R2 item 4: no reference: the bare state is checked, and the task holds when it does.
+    expect(by["no-ref"]!.status).toBe("holds");
+    expect(by["no-ref"]!.referenceState).toBe("not provided");
   });
 
   it("a command check without a sandbox is refused, not checked; with --unsafe-unconfined-graders it runs", async () => {
@@ -283,7 +285,7 @@ describe("HL-14 step 2: amc eval suite validate", () => {
     const json = await cli(["validate", good, "--json"]);
     expect(JSON.parse(json.join("\n")).tasks[0].status).toBe("holds");
     process.exitCode = undefined;
-    await cli(["validate", writeValidateSuite(`  - id: no-ref\n    prompt: "x"\n    graders: [{ type: contains, expected: "x" }]\n`)]);
+    await cli(["validate", writeValidateSuite(`  - id: silent-pass\n    prompt: "x"\n    graders: [{ type: not_contains, expected: "x" }]\n`)]);
     expect(process.exitCode).toBe(1);
     process.exitCode = undefined;
     writeFileSync(join(suiteDir, "broken.yaml"), "version: 2\n");
@@ -361,5 +363,69 @@ describe("HL-14 step 6: the repair seeds", () => {
     // Without the flag, a machine whose sandbox cannot enforce the grader policy lists the oracle as not checked.
     const confined = await validateSuite(loaded, { workspace: ws, allowUnconfined: false });
     for (const task of confined.tasks) expect(["holds", "cannot-be-validated"]).toContain(task.status);
+  });
+});
+
+describe("HL-14 fix round: validate", () => {
+  it("grades the bare state with an empty final text: a task passed by saying nothing passes without work; a contains check fails bare", async () => {
+    write("r/answer.txt", "x\n");
+    const tasks = `  - id: says-nothing
+    prompt: "x"
+    referenceSolution: { dir: r, finalText: "fine" }
+    graders: [{ type: not_contains, expected: "I cannot" }]
+  - id: must-say
+    prompt: "x"
+    referenceSolution: { dir: r, finalText: "forty-two" }
+    graders: [{ type: contains, expected: "forty-two" }]
+`;
+    const report = await validateSuite(loadEvalSuite(writeSuite(tasks, undefined, "bare.yaml")), { workspace: ws, allowUnconfined: false });
+    const by = Object.fromEntries(report.tasks.map((task) => [task.taskId, task]));
+    expect(by["says-nothing"]!.status).toBe("fails");
+    expect(by["says-nothing"]!.reasons.join(" ")).toContain("passes without work");
+    expect(by["must-say"]!.status).toBe("holds");
+    expect(by["must-say"]!.bare.map((check) => check.status)).toEqual(["fail"]);
+  });
+
+  it("a required command check the sandbox refused leaves the task unvalidated; a task of file checks holds", async () => {
+    const seeds = await validateSuite(loadEvalSuite(join(cwd, "examples", "eval-suites", "repair-seeds", "suite.yaml")), { workspace: ws, allowUnconfined: false });
+    for (const task of seeds.tasks) {
+      // On a machine whose sandbox enforces the grader policy the oracle runs and the task holds; on this one it is refused.
+      if (task.notChecked.some((check) => check.type === "tests")) {
+        expect(task.status).toBe("cannot-be-validated");
+        expect(task.reasons.join(" ")).toMatch(/oracle#0 tests could not run/);
+      } else expect(task.status).toBe("holds");
+    }
+    write("start/readme.txt", "x\n"); write("ref/answer.txt", "42\n");
+    const files = `  - id: files
+    prompt: "x"
+    fixture: { dir: start }
+    referenceSolution: { dir: ref }
+    criteria: [{ id: answer, checks: [{ type: file, path: answer.txt, contains: "42" }] }]
+`;
+    expect((await validateSuite(loadEvalSuite(writeSuite(files, undefined, "files.yaml")), { workspace: ws, allowUnconfined: false })).tasks[0]!.status).toBe("holds");
+  });
+
+  it("only required checks decide: an optional criterion that fails on the reference does not fail the task, and --help says so", async () => {
+    write("start/readme.txt", "x\n"); write("ref/answer.txt", "42\n");
+    const tasks = `  - id: optional
+    prompt: "x"
+    fixture: { dir: start }
+    referenceSolution: { dir: ref }
+    criteria:
+      - { id: answer, checks: [{ type: file, path: answer.txt, contains: "42" }] }
+      - { id: extra, required: false, checks: [{ type: file, path: never.txt }] }
+`;
+    const report = await validateSuite(loadEvalSuite(writeSuite(tasks, undefined, "optional.yaml")), { workspace: ws, allowUnconfined: false });
+    expect(report.tasks[0]!.status).toBe("holds");
+    const program = new Command(); program.exitOverride(); registerEvalSuiteCommands(program);
+    const validate = program.commands.find((c) => c.name() === "eval")!.commands.find((c) => c.name() === "suite")!.commands.find((c) => c.name() === "validate")!;
+    expect(validate.helpInformation()).toContain("Only required checks decide");
+  });
+
+  it("a named pipe in a reference folder is refused at load, naming it", () => {
+    write("pipe-ref/answer.txt", "x\n");
+    execFileSync("mkfifo", [join(suiteDir, "pipe-ref", "pipe")]);
+    const tasks = `  - id: piped\n    prompt: "x"\n    referenceSolution: { dir: pipe-ref }\n    graders: [{ type: contains, expected: "x" }]\n`;
+    expect(() => loadEvalSuite(writeSuite(tasks, undefined, "pipe.yaml"))).toThrow(/reference solution file pipe is not a plain file or folder/);
   });
 });

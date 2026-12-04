@@ -16,6 +16,7 @@ function printValidation(report: SuiteValidation): void {
     const colour = task.status === "holds" ? chalk.green : task.status === "fails" ? chalk.red : chalk.yellow;
     console.log(colour(`  task ${t(task.taskId)}: ${task.status === "cannot-be-validated" ? "cannot be validated" : task.status}`));
     for (const reason of task.reasons) console.log(`    - ${t(reason)}`);
+    if (task.referenceState === "not provided") console.log(chalk.gray("    reference: not provided"));
     for (const check of task.notChecked) console.log(chalk.gray(`    not checked: ${t(check.criterion)} ${check.type}, ${check.why}`));
   }
 }
@@ -37,7 +38,7 @@ async function validateAction(suitePath: string, opts: { json?: boolean; unsafeU
 export function registerValidate(suite: Command): void {
   suite
     .command("validate")
-    .description("Grade each task's bare fixture and its reference solution: a task must not pass without work, and its reference must pass")
+    .description("Grade each task's bare fixture and its reference solution: a task must not pass without work, and its reference must pass. Only required checks decide.")
     .argument("<suite>", "suite YAML (amc.eval-suite/v1)")
     .option("--unsafe-unconfined-graders", "run script/tests checks WITHOUT an OS sandbox when none is available")
     .option("--json", "Output as JSON")
