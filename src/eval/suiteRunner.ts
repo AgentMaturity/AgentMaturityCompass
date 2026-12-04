@@ -27,7 +27,7 @@ import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict, runCost } from "./resultsDerivation.js";
-import { EvalRunInterrupted, loadSettled, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
+import { EvalRunInterrupted, loadSettled, refuseRecordedRun, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
@@ -345,6 +345,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const store = options.resume === true ? openRunStore(options.workspace, runKeyInputs(options, selected), options.fresh === true) : null;
   const runId = store?.runId ?? randomUUID().replace(/-/g, "").slice(0, 16);
   const ledger = store === null ? null : settledLedger(options.workspace);
+  if (store !== null && ledger !== null) refuseRecordedRun(store, ledger);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.

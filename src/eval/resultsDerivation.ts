@@ -50,7 +50,8 @@ interface StoredAttempt {
   readonly reason: string | null;
   readonly verdict: "pass" | "fail" | "error";
   readonly graders: ReadonlyArray<{ readonly status: CriterionVerdict["status"] }>;
-  readonly criteria: readonly CriterionVerdict[];
+  /** Absent in files from before HP-36. */
+  readonly criteria?: readonly CriterionVerdict[];
   readonly durationMs: number;
   readonly cost: { readonly status: string; readonly attributedUsd: number | null; readonly unknownRequests: number } | null;
   readonly claim?: AttemptClaim;
@@ -69,7 +70,7 @@ const NEVER_STARTED = "the attempt never started its turn: ";
 function storedVerdict(attempt: StoredAttempt): "pass" | "fail" | "error" {
   const ok = attempt.outcome === "completed";
   return attemptVerdict({ ok, turnStarted: attempt.turnStarted ?? !(attempt.reason ?? "").startsWith(NEVER_STARTED), failureCode: attempt.failureCode ?? null,
-    simulated: ok && attempt.reason !== null, criteriaTask: attempt.criteria.length > attempt.graders.length, criteria: attempt.criteria, graders: attempt.graders });
+    simulated: ok && attempt.reason !== null, criteriaTask: (attempt.criteria ?? []).length > attempt.graders.length, criteria: attempt.criteria ?? [], graders: attempt.graders });
 }
 
 /** HL-12's claim outcome from the stored claim and verdict (src/eval/completionClaim.ts); `no-text` is kept as recorded. */
@@ -101,7 +102,7 @@ export function deriveRun(results: StoredResults): string[] {
   for (const task of results.tasks) {
     for (const attempt of task.attempts) {
       const at = `tasks.${task.taskId}.attempts.${attempt.attempt}`;
-      for (const criterion of attempt.criteria) {
+      for (const criterion of attempt.criteria ?? []) {
         differ(`${at}.criteria.${criterion.id}`, criterion, combineChecks(criterion.id, criterion.advisory ? undefined : criterion.required, criterion.checks));
       }
       differ(`${at}.verdict`, attempt.verdict, storedVerdict(attempt));

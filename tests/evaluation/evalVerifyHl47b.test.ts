@@ -136,3 +136,14 @@ describe("HL-47 (b): the ledger recount", () => {
     expect(recountRuns(forged, sealed, verdictsDigest)[0]).toMatchObject({ status: "mismatch", detail: "differs: verdictsSha256" });
   });
 });
+
+describe("HL-47 (b): a results file from before the evaluator (no criteria key)", () => {
+  it("re-derives its verdicts from the graders alone", async () => {
+    const { results } = await run();
+    const old = JSON.parse(JSON.stringify(results)) as Json;
+    old.tasks = old.tasks.filter((task: Json) => task.taskId === "reply");
+    for (const attempt of old.tasks[0].attempts) { delete attempt.criteria; delete attempt.claim; }
+    const differences = deriveRun(old as EvalResults);
+    expect(differences.filter((field) => field.startsWith("tasks."))).toEqual([]);
+  });
+});

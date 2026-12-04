@@ -4,19 +4,23 @@
  * every stored results file and recounts every sealed run from its signed rows alone; a run with no stored file is
  * listed as not stored, which is not a failure.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sealedSessionIds } from "./evalAudit.js";
 import { verdictsDigest, verifyEvaluatedResults } from "./evaluatorRecord.js";
 import { deriveRun, recountRuns, type LedgerRun } from "./resultsDerivation.js";
+import { readNoFollow } from "./resumableRun.js";
+
+/** Results files are read without following a link, at most this many bytes. */
+const MAX_RESULTS_BYTES = 64 * 1024 * 1024;
 
 export interface FileCheck { readonly path: string; readonly runId: string | null; readonly problems: readonly string[] }
 
 /** Signature and digest problems, then every field that does not re-derive (`derived:<field>`). */
 export function verifyResultsFile(workspace: string, path: string): FileCheck {
   let json: string, parsed: { runId?: unknown };
-  try { json = readFileSync(path, "utf8"); parsed = JSON.parse(json) as { runId?: unknown }; } catch (error) {
+  try { json = readNoFollow(path, MAX_RESULTS_BYTES) ?? ""; parsed = JSON.parse(json) as { runId?: unknown }; } catch (error) {
     return { path, runId: null, problems: [`unreadable: ${error instanceof Error ? error.message : String(error)}`] };
   }
   const runId = typeof parsed.runId === "string" ? parsed.runId : null;

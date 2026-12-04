@@ -1,5 +1,5 @@
 /** HL-47 (a) and HL-49 eval part: what each attempt record keeps, and the verdict a provider failure or a refusal gives. */
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +61,15 @@ describe("HL-47 (a): the attempt record", () => {
     // A task whose graders read only the reply keeps an empty input list.
     expect(attemptOf(results, "reply").inputs).toEqual({ files: {} });
     expect(verifyEvaluatedResults(ws, json)).toEqual({ ok: true, legacy: false, problems: [] });
+  });
+
+  it("a file planted at an input's store name with other bytes is replaced by the real bytes", async () => {
+    const digest = sha256Hex('{"answer":42}');
+    mkdirSync(join(ws, ".amc", "eval", "inputs"), { recursive: true });
+    writeFileSync(join(ws, ".amc", "eval", "inputs", digest), "planted");
+    await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1, provider: STUB, taskIds: ["write"] });
+    expect(readFileSync(join(ws, ".amc", "eval", "inputs", digest), "utf8")).toBe('{"answer":42}');
+    expect(statSync(join(ws, ".amc", "eval", "inputs", digest)).mode & 0o777).toBe(0o600);
   });
 
   it.each([

@@ -253,3 +253,29 @@ describe("HL-48: the run store refuses a planted run record or link", () => {
     expect(allEvents(ws).filter((row) => row.event_type === "turn/start").length - before).toBe(3);
   });
 });
+
+describe("HL-48: the agent's own timeout and a lost results file", () => {
+  it("a task timeout during a slow request is not a provider failure: fail, no stop", async () => {
+    writeFileSync(join(suiteDir, "suite.yaml"), `version: 1
+suiteId: timeout-suite
+defaults: { tools: none, maxSteps: 4, allowedActionClasses: [READ_ONLY], timeoutMs: 1000 }
+tasks:
+  - id: slow
+    prompt: "Take your time."
+    graders: [{ type: contains, expected: "forty" }]
+`);
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "suite.yaml")), attempts: 1, provider: STUB, resume: true,
+      stubTransport: stubProviderTransport({ thinkMs: 5000 }) });
+    const attempt = results.tasks[0]!.attempts[0]!;
+    expect(attempt.outcome).toBe("unavailable");
+    expect(attempt.failureCode === null || !["TIMEOUT", "TRANSPORT"].includes(attempt.failureCode)).toBe(true);
+    expect(attempt.verdict).toBe("fail");
+  });
+
+  it("a completed run whose results.json was lost is still refused as completed, naming --fresh (decided from the sealed run row)", async () => {
+    const { results } = await runEvalSuite(options({ attempts: 1 }));
+    const keyDir = readdirSync(runsDir()).map((name) => join(runsDir(), name))[0]!;
+    rmSync(join(keyDir, "results.json"));
+    await expect(runEvalSuite(options({ attempts: 1 }))).rejects.toThrow(new RegExp(`run ${results.runId}\\) already completed; add --fresh`));
+  });
+});

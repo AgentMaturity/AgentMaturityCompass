@@ -54,7 +54,7 @@ function refuseLink(path: string): void {
 }
 
 /** A regular file read without following a link, at most `max` bytes; null when absent; throws on a link, a non-file or an oversize file. */
-function readNoFollow(path: string, max: number): string | null {
+export function readNoFollow(path: string, max: number): string | null {
   if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false }) === undefined) return null;
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -121,6 +121,7 @@ export function openRunStore(workspace: string, inputs: Record<string, unknown>,
     if (lstatSync(aside, { throwIfNoEntry: false }) !== undefined) throw new Error(`${aside} already exists; move it before --fresh`);
     renameSync(dir, aside);
   }
+  refuseLink(join(dir, "attempts"));
   mkdirSync(join(dir, "attempts"), { recursive: true, mode: 0o700 });
   const store = { key, dir, runId: newRunId(), createdAt: Date.now() };
   writeFileAtomic(join(dir, "run.json"), JSON.stringify({ schema: RUN_SCHEMA, runId: store.runId, createdAt: store.createdAt, key, keyInputs: inputs }, null, 2), 0o600);
@@ -135,6 +136,13 @@ export function settleAttempt<R extends DoneFacts, E, C>(workspace: string, stor
   writeFileAtomic(attemptPath(store, taskId, attempt), bytes, 0o600);
   appendSealedEvalAudit(workspace, settleSessionId(store.runId, taskId, attempt, recordSha256), suiteSha256,
     { trustTier: "OBSERVED", auditType: EVAL_ATTEMPT_SETTLED_AUDIT, runId: store.runId, taskId, attempt, recordSha256 });
+}
+
+/** A key whose run row is already recorded (sealed `eval-suite-<runId>`) completed, even if its results.json was lost. */
+export function refuseRecordedRun(store: RunStore, ledger: ReturnType<typeof settledLedger>): void {
+  if (ledger.sealed.has(`eval-suite-${store.runId}`)) {
+    throw new Error(`this run (key ${store.key.slice(0, 16)}…, run ${store.runId}) already completed; add --fresh to run it again from the start`);
+  }
 }
 
 /** The verified ledger facts a rerun checks, read once. */

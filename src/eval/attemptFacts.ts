@@ -7,10 +7,12 @@
  *   content-addressed at `.amc/eval/inputs/<sha256>` (mode 0600), outside the agent's reach.
  * - `failureCode`: the code of the request failure that ended the attempt (see failureCodeOf).
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import type { EvidenceEvent } from "../types.js";
+import { writeFileAtomic } from "../utils/fs.js";
+import { sha256Hex } from "../utils/hash.js";
 import { readAttemptFile, type AttemptEvidence } from "./evaluatorChecks.js";
 import type { EvalTask } from "./suiteSchema.js";
 
@@ -57,10 +59,16 @@ export function snapshotInputs(workspace: string, task: EvalTask, attemptDir: st
     const read = readAttemptFile(attemptDir, path, MAX_INPUT_BYTES, attemptRoot);
     if (read.kind === "absent") { files[path] = { absent: true }; continue; }
     if (read.kind === "error") { files[path] = { refused: read.reason }; continue; }
+    if (lstatSync(store, { throwIfNoEntry: false })?.isSymbolicLink() === true) throw new Error(`${store} is a symbolic link; grader inputs are not kept through links`);
     mkdirSync(store, { recursive: true, mode: 0o700 });
     const target = join(store, read.sha256);
     // Content-addressed: a file already kept has these bytes, so it is not written again.
-    try { writeFileSync(target, read.bytes, { mode: 0o600, flag: "wx" }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    try { writeFileSync(target, read.bytes, { mode: 0o600, flag: "wx" }); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      // A file already at this name is kept only when it is a regular file holding these bytes; otherwise it is replaced.
+      const kept = lstatSync(target);
+      if (!kept.isFile() || sha256Hex(readFileSync(target)) !== read.sha256) writeFileAtomic(target, read.bytes, 0o600);
+    }
     chmodSync(target, 0o600);
     files[path] = { sha256: read.sha256, mode: read.mode, size: read.bytes.length };
   }

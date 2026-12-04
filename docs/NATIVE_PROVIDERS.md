@@ -132,7 +132,7 @@ Every pinned route carries a model-metadata snapshot (`modelMetadata` in the hea
 
 ## Listing a provider's models
 
-`amc models list --provider <id>` prints the models the provider's own list endpoint reports, for `openai`, `openai-responses` and `deepseek` (`--protocol`, `--base-url`, `--credential`, `--credentials-home`, `--json`). The result is advisory: it is labelled `trust advisory, model support not-probed`, and nothing is pinned, routed or added to the catalog. `--json` prints the result as it is. Any other provider is refused before a request is sent.
+`amc models list --provider <id>` prints the models the provider's own list endpoint reports, for `openai`, `openai-responses` and `deepseek` (`--protocol`, `--base-url`, `--credential`, `--credentials-home`, `--json`). The result is advisory: it is labelled `trust advisory, model support not-probed`, and nothing is pinned, routed or added to the catalog. `--json` prints the result as it is. Another provider, such as `anthropic`, is refused before a request is sent.
 
 ## Structured output and token counting
 
