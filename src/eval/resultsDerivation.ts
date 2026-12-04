@@ -7,7 +7,7 @@ import { canonicalize } from "../utils/json.js";
 import type { AttemptClaim } from "./completionClaim.js";
 import { combineChecks, NO_TEXT_AFTER_PUSHBACK, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
 import { sha256Hex } from "../utils/hash.js";
-import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TagSummary, type TaskScore } from "./suiteScoring.js";
+import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TaskScore } from "./suiteScoring.js";
 import { variantSectionHolds } from "./variantFile.js";
 import { addJudgeUsage, type JudgeUsage } from "./judgeUsage.js";
 
@@ -65,7 +65,7 @@ interface StoredAttempt {
   readonly answer?: { readonly sha256: string | null };
 }
 interface StoredResults {
-  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore }>;
+  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore; readonly tags?: readonly string[] }>;
   readonly summary: object;
   /** HL-14a: absent on a run without `--variant` (its role reads as unknown). */
   readonly variant?: unknown;
@@ -146,7 +146,10 @@ export function deriveRun(results: StoredResults): string[] {
   differ("summary.cost", stored.cost, runCost(all));
   const judge = judgeUsageOf(all);
   if (stored.judge !== undefined || judge !== null) differ("summary.judge", stored.judge, judge);
-  if (stored.byTag !== undefined) differ("summary.byTag", stored.byTag, byTagFromStored(stored.byTag as readonly TagSummary[], scores));
+  // HL-14: the tag rows from each task entry's own tags; a file with a tagged task must hold them.
+  const tagged = results.tasks.some((task) => (task.tags ?? []).length > 0);
+  const byTag = tagged ? summarizeByTag(results.tasks.map((task) => ({ taskId: task.taskId, tags: task.tags ?? [] })), scores) : undefined;
+  if (stored.byTag !== undefined || byTag !== undefined) differ("summary.byTag", stored.byTag, byTag);
   if (results.variant !== undefined && !variantSectionHolds(results.variant)) differences.push("variant");
   return differences;
 }
@@ -155,13 +158,6 @@ export function deriveRun(results: StoredResults): string[] {
 export function judgeUsageOf(attempts: ReadonlyArray<{ readonly criteria?: ReadonlyArray<{ readonly checks: ReadonlyArray<{ readonly usage?: JudgeUsage }> }> }>): JudgeUsage | null {
   const used = attempts.flatMap((attempt) => (attempt.criteria ?? []).flatMap((criterion) => criterion.checks.flatMap((check) => check.usage === undefined ? [] : [check.usage])));
   return used.length === 0 ? null : used.reduce(addJudgeUsage);
-}
-
-/** HL-14: the tag rows again from each row's task ids and the derived task scores; a task id the file does not hold makes the rows differ. */
-function byTagFromStored(rows: readonly TagSummary[], scores: readonly TaskScore[]): TagSummary[] {
-  const tags = new Map<string, string[]>();
-  for (const row of rows) for (const id of row.tasks) tags.set(id, [...(tags.get(id) ?? []), row.tag]);
-  return summarizeByTag(scores.map((score) => ({ taskId: score.taskId, tags: tags.get(score.taskId) ?? [] })), scores);
 }
 
 export interface LedgerRun { readonly runId: string; readonly status: "ok" | "legacy" | "mismatch"; readonly detail: string }

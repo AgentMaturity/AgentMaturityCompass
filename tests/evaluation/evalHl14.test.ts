@@ -7,7 +7,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
-import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
+import { attemptHarness, verifyEvaluatedResults } from "../../src/eval/evaluatorRecord.js";
 import { runKey } from "../../src/eval/resumableRun.js";
 import { validateSuite } from "../../src/eval/suiteValidate.js";
 import { deriveRun } from "../../src/eval/resultsDerivation.js";
@@ -427,5 +427,36 @@ describe("HL-14 fix round: validate", () => {
     execFileSync("mkfifo", [join(suiteDir, "pipe-ref", "pipe")]);
     const tasks = `  - id: piped\n    prompt: "x"\n    referenceSolution: { dir: pipe-ref }\n    graders: [{ type: contains, expected: "x" }]\n`;
     expect(() => loadEvalSuite(writeSuite(tasks, undefined, "pipe.yaml"))).toThrow(/reference solution file pipe is not a plain file or folder/);
+  });
+});
+
+describe("HL-14 fix round: verify derives byTag from each task's tags", () => {
+  const tagged = PLAIN_TASK + `    tags: [ordinary]\n  - id: hard\n    prompt: "The answer is forty-one."\n    graders: [{ type: contains, expected: "nowhere" }]\n    tags: [hard]\n`;
+
+  it("records each tagged task's tags and refuses swapped, renamed or deleted tag rows", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(tagged)), attempts: 1, provider: STUB });
+    expect(results.tasks.map((task) => task.tags)).toEqual([["ordinary"], ["hard"]]);
+    expect(deriveRun(results)).toEqual([]);
+    const rows = results.summary.byTag!;
+    const swapped = [{ ...rows[0]!, tasks: ["hard"], graded: 1, passes: 0, passRate: 0, wilson95: rows[1]!.wilson95 }, { ...rows[1]!, tasks: ["reply"], graded: 1, passes: 1, passRate: 1, wilson95: rows[0]!.wilson95 }];
+    const renamed = [{ ...rows[0]!, tag: "easy" }, rows[1]];
+    for (const byTag of [swapped, renamed, undefined]) {
+      expect(deriveRun({ ...results, summary: { ...results.summary, byTag } } as never)).toContain("summary.byTag");
+    }
+    // An untagged file stores neither tags nor rows.
+    const plain = (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(PLAIN_TASK, undefined, "plain.yaml")), attempts: 1, provider: STUB })).results;
+    expect(Object.keys(plain.tasks[0]!)).not.toContain("tags");
+  });
+
+  it("the tags themselves are bound by the recorded results digest, not by the re-derivation", async () => {
+    const { results, json } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(tagged)), attempts: 1, provider: STUB });
+    const forged = structuredClone(results);
+    (forged.tasks[0] as { tags?: string[] }).tags = ["hard"];
+    (forged.tasks[1] as { tags?: string[] }).tags = ["ordinary"];
+    const reTagged = summarizeByTag(forged.tasks.map((task) => ({ taskId: task.taskId, tags: task.tags ?? [] })), forged.tasks.map((task) => task.score));
+    const consistent = { ...forged, summary: { ...forged.summary, byTag: reTagged } };
+    expect(deriveRun(consistent)).toEqual([]);
+    expect(verifyEvaluatedResults(ws, JSON.stringify(consistent, null, 2)).problems).toContain("results-not-recorded");
+    expect(verifyEvaluatedResults(ws, json).ok).toBe(true);
   });
 });

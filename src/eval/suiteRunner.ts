@@ -98,7 +98,8 @@ export interface EvalResults {
   /** The `--tasks` selection this run was limited to, or null for the whole suite (a subset run cannot gate the suite). */
   readonly taskSelection: readonly string[] | null;
   readonly graderMode: "confined-or-refused" | "unsafe-unconfined-allowed";
-  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly EvalAttemptRecord[]; readonly score: TaskScore }>;
+  /** HL-14: `tags` only on a task that has tags (absent on older files). */
+  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly EvalAttemptRecord[]; readonly score: TaskScore; readonly tags?: readonly string[] }>;
   readonly summary: SuiteSummary & { readonly claims: ClaimSummary; readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number };
     /** HL-14: pass rate by tag; present only when a selected task has a tag. */
     readonly byTag?: readonly TagSummary[];
@@ -453,7 +454,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.
   const runRoot = join(options.workspace, "workspace", "output", "amc-eval", runId);
   const startedAt = store?.createdAt ?? Date.now();
-  const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
+  const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore; tags?: readonly string[] }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
   const variant = variantSection(options);
@@ -467,7 +468,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
         records.push(record);
         evaluations.push(evaluation);
       }
-      tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)) });
+      tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)), ...(task.tags.length === 0 ? {} : { tags: task.tags }) });
     }
   }, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });
   const summary = summarizeSuite(tasks.map((task) => task.score), durations);
