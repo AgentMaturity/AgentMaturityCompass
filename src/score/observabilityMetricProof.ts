@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ParsedEvidenceEvent } from "../diagnostic/gates.js";
 import type { MetricValidationReport, QuestionScoreSignedEvidenceRef } from "../types.js";
-import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
 const id = z.string().trim().min(1);
@@ -86,12 +86,15 @@ export function collectObservabilityMetricProof(
     if (
       duplicateIds.has(event.id) ||
       event.meta.agentId !== agentId ||
-      event.trustTier === "SELF_REPORTED" ||
+      !["OBSERVED", "OBSERVED_HARDENED", "ATTESTED"].includes(event.trustTier) ||
       !event.writer_sig
     )
       return false;
     try {
-      return verifyRow(event);
+      // The parsed view supplied by an SDK caller must describe the metadata committed by the ledger writer.
+      const signedMeta: unknown = JSON.parse(event.meta_json);
+      assertNoDuplicateJsonKeys(event.meta_json);
+      return canonicalize(signedMeta) === canonicalize(event.meta) && verifyRow(event);
     } catch {
       return false;
     }

@@ -257,6 +257,12 @@ describe("observability evaluation evidence in scored reports", () => {
       expect(result.ciGate.failedMetricIds).toContain(metricId);
       expect(result.rows[0]?.observabilityEvaluationMissingSignals).toContain("primarySource");
     }
+    const original = rows[0]!;
+    const anotherAgent = { ...original, meta_json: JSON.stringify({ ...original.meta, agentId: "other-agent" }) };
+    anotherAgent.event_hash = recomputeEventHash(null, anotherAgent, []);
+    anotherAgent.writer_sig = sign(null, Buffer.from(anotherAgent.event_hash, "hex"), privateKey).toString("base64");
+    expect(verifyRow(anotherAgent)).toBe(true);
+    expect(report([anotherAgent, ...rows.slice(1)]).rows[0]?.status).toBe("fail");
     const replaced = event("primarySource", { sourceRef: "other", retrievedAt: "2026-12-01T12:00:00Z" });
     expect(report([replaced, ...rows.slice(1)]).rows[0]?.status).toBe("fail");
   });
