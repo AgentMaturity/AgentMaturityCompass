@@ -90,7 +90,14 @@ output = publishBlock(output, "SCHEMAS", schema30(a4Schemas()), 4, insertSchemas
 output = publishBlock(output, "PATHS", a4Paths, 2, appendPaths, "A4");
 output = publishBlock(output, "SCHEMAS", schema30(projectTraceSchemas()), 4, insertSchemas, "PROJECT TRACE");
 output = publishBlock(output, "PATHS", projectTracePaths, 2, appendPaths, "PROJECT TRACE");
-output = publishBlock(output, "PATHS", publicPaths(experimentRunEndpoints()), 2, appendPaths, "EXPERIMENT RUN");
+// Studio serves this legacy submission route at its origin root. Most published endpoints use /api.
+const experimentServers = document.servers.map(server => {
+  if (!server.url.endsWith("/api")) throw new Error("Review the Studio experiment route base URL");
+  return { ...server, url: server.url.slice(0, -4) };
+});
+const experimentPaths = publicPaths(experimentRunEndpoints());
+for (const item of Object.values(experimentPaths)) item.servers = experimentServers;
+output = publishBlock(output, "PATHS", experimentPaths, 2, appendPaths, "EXPERIMENT RUN");
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
 // published as claim-labelled stubs (claimResultOperation); this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;
