@@ -162,7 +162,7 @@ also list `session.spill_read` (read-only), which reads back output a session ke
 points to `amc tools checks suggest`, and an Escalate section), `PROGRESS.md`, `docs/decisions/0000-template.md`,
 `docs/decisions/declined/.gitkeep` and `docs/CLEAN_STATE.md`. Each is written only where no file is: an existing file
 is reported `kept` and left as it is. A symbolic link at one of these paths or at `docs`, `docs/decisions` or
-`docs/decisions/declined`, or a directory where a file goes, refuses the kit and nothing is written. The files are not
+`docs/decisions/declined`, or a directory where a file goes, refuses the kit. When a write fails part way, it stops and lists the files it wrote, the one that failed and those it did not try. The files are not
 signed. `--kit` is refused without `--coding`. In a folder that already has the coding setup, init changes nothing
 there and writes the kit; like the move below, that needs you at your own terminal. The templates hold no command in
 a code span and no rule word, so `amc harness show` reports zero listed sentences for the new `AGENTS.md` and

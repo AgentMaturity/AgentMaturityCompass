@@ -100,7 +100,11 @@ const KIT: ReadonlyArray<{ readonly path: string; readonly dirs: readonly string
 
 export interface StarterKitFile { readonly path: string; readonly outcome: "wrote" | "kept" }
 
-const refuse = (message: string): never => { throw new Error(`${escapeTerminalControls(message)} Nothing was written.`); };
+const refuse = (message: string): never => { throw new Error(`${escapeTerminalControls(message)} The starter kit files were not written.`); };
+const fail = (message: string): never => { throw new Error(escapeTerminalControls(message)); };
+const PLAIN: Readonly<Record<string, string>> = { EACCES: "permission denied", EPERM: "not permitted", ENOSPC: "the disk is full", EROFS: "the file system is read-only",
+  EEXIST: "something appeared at that path", ELOOP: "a symbolic link appeared at that path" };
+const plain = (error: unknown): string => { const code = (error as NodeJS.ErrnoException).code; return code === undefined ? "it could not be written" : PLAIN[code] ?? `it could not be written (${code})`; };
 const lstatOrNull = (path: string): Stats | null => {
   try { return lstatSync(path); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
@@ -129,10 +133,10 @@ function ensureDirs(root: string, dirs: readonly string[]): void {
     try { mkdirSync(join(root, dir)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     const stat = lstatSync(join(root, dir));
-    if (stat.isSymbolicLink() || !stat.isDirectory()) refuse(`${dir} changed while the starter kit was written.`);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) fail(`${dir} changed while the starter kit was written.`);
   }
   const last = dirs.at(-1);
-  if (last !== undefined && !realpathSync(join(root, last)).startsWith(`${root}${sep}`)) refuse(`${last} leads outside this folder.`);
+  if (last !== undefined && !realpathSync(join(root, last)).startsWith(`${root}${sep}`)) fail(`${last} leads outside this folder.`);
 }
 
 /** Exclusive create, no link followed; a file that appeared since the preflight is kept. */
@@ -154,11 +158,20 @@ export function runStarterKit(workspace: string, log: (line: string) => void): S
   const existing = preflight(root);
   // ponytail: a folder swapped for a link between the preflight and the write is caught by the lstat after each mkdir
   // and by O_NOFOLLOW on the file, not for a parent swapped higher up mid-run; an openat-style walk is the upgrade.
-  const files = KIT.map((file): StarterKitFile => {
-    if (existing.has(file.path)) return { path: file.path, outcome: "kept" };
-    ensureDirs(root, file.dirs);
-    return { path: file.path, outcome: writeNew(root, file.path, file.text) };
-  });
+  const files: StarterKitFile[] = [];
+  for (const [index, file] of KIT.entries()) {
+    try {
+      if (existing.has(file.path)) { files.push({ path: file.path, outcome: "kept" }); continue; }
+      ensureDirs(root, file.dirs);
+      files.push({ path: file.path, outcome: writeNew(root, file.path, file.text) });
+    } catch (error) {
+      // Stop at the first failure and say what is on disk: what was written or kept, what failed, what was not tried.
+      for (const done of files) log(`${done.outcome} ${done.path}`);
+      log(`failed ${file.path}: ${error instanceof Error && (error as NodeJS.ErrnoException).code === undefined ? error.message : plain(error)}`);
+      for (const rest of KIT.slice(index + 1)) log(`not attempted ${rest.path}`);
+      throw new Error(`The starter kit stopped at ${file.path}.`);
+    }
+  }
   for (const file of files) log(`${file.outcome} ${file.path}`);
   log("These files are not signed; edit them as you like.");
   log("Next: amc tools checks suggest");

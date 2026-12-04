@@ -123,7 +123,7 @@ describe("amc init --coding --kit (HL-35)", () => {
     const outside = temp("amc-kit-outside-");
     mkdirSync(join(dir, link, ".."), { recursive: true });
     symlinkSync(outside, join(dir, link));
-    expect(() => kit(dir)).toThrow(/is a symbolic link.*Nothing was written/);
+    expect(() => kit(dir)).toThrow(/is a symbolic link.*The starter kit files were not written\./);
     expect(readdirSync(outside)).toEqual([]);
     for (const path of KIT) if (!path.startsWith(`${link}/`) && path !== link) expect(existsSync(join(dir, path)), path).toBe(false);
   });
@@ -131,12 +131,24 @@ describe("amc init --coding --kit (HL-35)", () => {
   it("refuses a directory where a file goes, and a file where a directory goes", () => {
     const dir = codingFolder();
     mkdirSync(join(dir, "PROGRESS.md"));
-    expect(() => kit(dir)).toThrow("PROGRESS.md is a directory, not a file. Nothing was written.");
+    expect(() => kit(dir)).toThrow("PROGRESS.md is a directory, not a file. The starter kit files were not written.");
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
     rmSync(join(dir, "PROGRESS.md"), { recursive: true });
     writeFileSync(join(dir, "docs"), "a file");
-    expect(() => kit(dir)).toThrow("docs is not a directory. Nothing was written.");
+    expect(() => kit(dir)).toThrow("docs is not a directory. The starter kit files were not written.");
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
+  });
+
+  it("stops at the first failed write and says what was written, what failed and what was not attempted", () => {
+    const dir = codingFolder();
+    mkdirSync(join(dir, "docs"));
+    chmodSync(join(dir, "docs"), 0o555);
+    const lines: string[] = [];
+    try { expect(() => runStarterKit(dir, (line) => lines.push(line))).toThrow("The starter kit stopped at docs/decisions/0000-template.md."); }
+    finally { chmodSync(join(dir, "docs"), 0o755); }
+    expect(lines).toEqual(["wrote AGENTS.md", "wrote PROGRESS.md", "failed docs/decisions/0000-template.md: permission denied",
+      "not attempted docs/decisions/declined/.gitkeep", "not attempted docs/CLEAN_STATE.md"]);
+    expect(lines.join("\n")).not.toContain(dir);
   });
 
   it("refuses a folder without the coding setup", () => {
@@ -205,6 +217,17 @@ describe("the CLI (HL-35)", () => {
     expect(r.stderr).toContain("--kit adds files to a coding setup; use it with --coding.");
     expect(readdirSync(dir)).toEqual([]);
   });
+
+  it("a kit refused in a new folder says the coding setup in .amc was written", () => {
+    const dir = temp("amc-kit-cli-");
+    symlinkSync(join(temp("amc-kit-out-"), "x.md"), join(dir, "AGENTS.md"));
+    const r = run(dir, ["init", "--coding", "--kit"], { AMC_BOOTSTRAP_OWNER_USERNAME: OWNER.username, AMC_BOOTSTRAP_OWNER_PASSWORD: OWNER.password,
+      AMC_VAULT_PASSPHRASE: PASSPHRASE, AMC_HOME: process.env.AMC_HOME, AMC_CONTROL_CHECKPOINT_DIR: process.env.AMC_CONTROL_CHECKPOINT_DIR });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("AGENTS.md is a symbolic link");
+    expect(r.stderr).toContain("The coding setup in .amc was written before the starter kit stopped.");
+    expect(r.stderr).not.toContain("Nothing was written");
+  }, 60_000);
 
   it("init --coding --kit in a new folder prints a line per file, the unsigned line and the next command", () => {
     const dir = temp("amc-kit-cli-");
