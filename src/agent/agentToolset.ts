@@ -26,6 +26,7 @@ import { todoTool } from "../tools/builtin/todoTool.js";
 import { goalTool } from "../autonomy/goalTool.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
+import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { composeToolsetSkills } from "./toolsetSkills.js";
@@ -191,6 +192,7 @@ export interface AgentToolsetOptions {
     /** HP-06: keeps a file's prior bytes as an encrypted spill object; absent, the file tools keep none. */
     retainFileCheckpoint?: FileCheckpointWriter["retainFileCheckpoint"];
     readEvents?: FileCheckpointWriter["readEvents"];
+    retainOversizeInput?: FullCaptureWriter["retainOversizeInput"]; // HL-20: bash keeps a call's whole output past the cap; absent, none
   };
 }
 
@@ -482,9 +484,10 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       optInSource: shell.optInSource, sessionId: options.sessionId });
     unconfinedEnabledRecorded = true;
   };
+  const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues,
+    scrubValues, fullCapture,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -512,7 +515,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   }));
   if (shell.decision === "unconfined-opt-in") {
     process.stderr.write(`${shell.reason}\n`);
-    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun });
+    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture });
     registry.define({ ...unconfined, body: execution => {
       // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
       const floor = managedUnconfinedShellRefusal(loadManagedState());

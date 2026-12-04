@@ -42,6 +42,28 @@ holds a key-shaped secret, switch on the content guard (`contentGuard` in the
 signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
 and names up to three secret types with their lines, never the value.
 
+## The full output of a long shell call
+
+A `bash` call keeps at most 64,000 bytes of each stream in its result: the head
+and the tail, with the middle dropped. When bytes were dropped and the session
+writer can keep spill objects, AMC also keeps the whole output, stdout and
+stderr in one object in the order they arrived, up to 8,388,608 bytes. It
+passes this same filter before it is stored, and the shell's scrubbed values
+are already removed, so a secret printed in the dropped middle is a
+placeholder in the kept copy too. The copy is an encrypted spill object behind
+a signed `tool/spill-commitment` row with subject `tool/full-capture`. The
+result names it on its first and its last line:
+
+    [amc: full output kept, locator=<locator>, <N> bytes; read with session.spill_read]
+
+Past 8,388,608 bytes the line reads `first 8388608 of <N> bytes kept`. When the
+copy cannot be kept, the dropped-output notice says why, for example
+`full output not kept (object not published)`. Until it is stored the output
+sits in a scratch file in the session's spill folder; no scratch file is left
+after the call, whether the copy was stored or not. Nothing is kept in
+protected-data mode, for a shell a background job runs, or when the output fit.
+A recorded session that kept a copy still replays.
+
 ## Limits
 
 - Pattern-based. A secret that no pattern recognises (a random password, an

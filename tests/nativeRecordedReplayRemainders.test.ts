@@ -185,6 +185,19 @@ describe("spilled tool results", () => {
     expect(recorded.run.events().filter(row => row.event_type === "tool/spill-commitment").map(row => JSON.parse(row.meta_json).subject)).toEqual(["user/attachment"]);
     expect(await replayNativeSession(recorded.input)).toMatchObject({ result: "cannot replay", reason: "unsupported-spill" });
   });
+
+  it("reproduces a session that kept a full shell capture (HL-20): the capture commitment is not a result spill", async () => {
+    const holder: { session?: ReturnType<typeof loopHarness>["session"] } = {};
+    const tools = new StubToolSeam({ large_result: async () => {
+      holder.session!.retainOversizeInput("A full shell capture", Buffer.from("z".repeat(200_000)), 8 * 1024 * 1024, { subject: "tool/full-capture", callId: "call-1" });
+      return ok(big);
+    } });
+    const recorded = await record({ tools, scripts: [toolStepMulti([{ name: "large_result", id: "call-1", args: "{}" }]), textStep("done")],
+      beforeRun: (run) => { holder.session = run.session; } });
+    expect(recorded.run.events().filter(row => row.event_type === "tool/spill-commitment").map(row => JSON.parse(row.meta_json).subject ?? null))
+      .toEqual(["tool/full-capture", null]);
+    expect(await replayNativeSession(recorded.input)).toMatchObject({ result: "reproduced", reason: null, calls: 1 });
+  });
 });
 
 describe("same-route retries", () => {

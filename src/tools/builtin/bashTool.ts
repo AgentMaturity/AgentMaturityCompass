@@ -8,6 +8,7 @@ import { DefiniteFailureError, type ToolBodyResult, type ToolDefinition, type To
 import type { SandboxOutcome } from "../../sandbox/sandboxTypes.js";
 import type { ShellProcessCleanup } from "../../exec/processTypes.js";
 import { insideWorkspace } from "./fsTools.js";
+import { droppedNotice, withLocatorEdges, type FullCapture } from "./fullCapture.js";
 
 /**
  * The one-shot shell tool (P4.3).
@@ -57,7 +58,10 @@ export interface BashToolDeps {
   /** Values removed from output before anyone sees them, e.g. a live lease. */
   readonly scrubValues?: readonly string[];
   /** Native Linux composition supplies a fail-closed, receipt-recording launcher. */
-  readonly runConfined?: (execution: ToolExecution, command: string, timeoutMs: number, cwd: string) => Promise<SandboxOutcome>;
+  /** `onOutput`, when given, receives the confined command's already-scrubbed output as it arrives (HL-20). */
+  readonly runConfined?: (execution: ToolExecution, command: string, timeoutMs: number, cwd: string, onOutput?: (text: string) => void) => Promise<SandboxOutcome>;
+  /** HL-20: a sink for the whole output of one call, or null to keep none (src/tools/builtin/fullCapture.ts). */
+  readonly fullCapture?: (execution: ToolExecution) => FullCapture | null;
   readonly onRun?: (execution: ToolExecution, result: Promise<ToolBodyResult>) => void;
   readonly recordCleanup?: (execution: ToolExecution, cleanup: ShellProcessCleanup, groupExitProven: boolean) => void;
 }
@@ -94,7 +98,10 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
         return { ok: true, output: `SIMULATE bash in ${cwd}${args.description ? ` (${args.description})` : ""}: ${args.command}`, exitCode: null };
       }
 
-      const result = deps.runConfined ? runConfinedBash(deps.runConfined, execution, args, cwd) : runHostBash(deps, execution, args, cwd);
+      const capture = deps.fullCapture?.(execution) ?? null;
+      const ran = deps.runConfined ? runConfinedBash(deps.runConfined, execution, args, cwd, capture) : runHostBash(deps, execution, args, cwd, capture);
+      // The scratch descriptor closes on every exit path, a thrown body included.
+      const result = ran.finally(() => capture?.close());
       deps.onRun?.(execution, result);
       return result;
     }
@@ -102,14 +109,17 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
 }
 
 async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, execution: ToolExecution,
-  args: z.output<typeof bashArgs>, cwd: string): Promise<ToolBodyResult> {
-  const outcome = await run(execution, args.command, args.timeoutMs, cwd);
+  args: z.output<typeof bashArgs>, cwd: string, capture: FullCapture | null): Promise<ToolBodyResult> {
+  const outcome = await run(execution, args.command, args.timeoutMs, cwd, capture === null ? undefined : text => capture.write(text));
   const sections = [outcome.stdout, outcome.stderr].filter(Boolean);
-  if (outcome.droppedBytes) sections.push(`[amc: ${outcome.droppedBytes} bytes of output not shown; head and tail retained]`);
+  // The confined backends cap each stream at the same 64,000 bytes as the host shell.
+  const kept = outcome.droppedBytes ? capture?.keep() ?? null : null;
+  if (outcome.droppedBytes) sections.push(droppedNotice(outcome.droppedBytes, MAX_OUTPUT_BYTES, kept));
   if (outcome.timedOut) sections.push(`[amc: ${outcome.treeExitProven === true ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
   if (outcome.cancelled) sections.push("[amc: shell cancelled]");
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
   appendCleanupNotice(sections, outcome);
+  withLocatorEdges(sections, kept);
   // No trustworthy command exit exists on refusal, cancellation or
   // incomplete cleanup. Proven command exits retain their orthogonal
   // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
@@ -120,7 +130,7 @@ async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, ex
 }
 
 async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
-  args: z.output<typeof bashArgs>, cwd: string): Promise<ToolBodyResult> {
+  args: z.output<typeof bashArgs>, cwd: string, capture: FullCapture | null): Promise<ToolBodyResult> {
   const running = runProcess({
     argv: ["/bin/sh", "-c", args.command],
     cwd,
@@ -136,7 +146,8 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
     graceMs: GRACE_MS,
     reapOnExit: true,
     timeoutMs: args.timeoutMs,
-    ...(execution.signal ? { signal: execution.signal } : {})
+    ...(execution.signal ? { signal: execution.signal } : {}),
+    ...(capture === null ? {} : { onOutput: (_stream: "stdout" | "stderr", text: string) => capture.write(text) })
   });
 
   const outcome = await running.done;
@@ -145,9 +156,8 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
   if (outcome.stdout.text.length > 0) sections.push(outcome.stdout.text);
   if (outcome.stderr.text.length > 0) sections.push(outcome.stderr.text);
   const dropped = outcome.stdout.droppedBytes + outcome.stderr.droppedBytes;
-  if (dropped > 0) {
-    sections.push(`[amc: ${dropped} bytes of output not shown; head and tail retained; the cap is ${MAX_OUTPUT_BYTES} per stream]`);
-  }
+  const kept = dropped > 0 ? capture?.keep() ?? null : null;
+  if (dropped > 0) sections.push(droppedNotice(dropped, MAX_OUTPUT_BYTES, kept));
   const timedOut = outcome.terminatedBy === "timeout";
   const cancelled = outcome.terminatedBy === "cancel";
   if (timedOut) sections.push(`[amc: ${outcome.treeExitProven ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
@@ -155,6 +165,7 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
   // The status reaches the model in the text too, not only in the error flag.
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
   appendCleanupNotice(sections, outcome);
+  withLocatorEdges(sections, kept);
   if (outcome.leftoverCleanup && !outcome.treeExitProven) {
     throw new Error(["Shell process-group cleanup could not be confirmed.", ...sections].join("\n"));
   }

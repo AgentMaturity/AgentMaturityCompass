@@ -11,7 +11,7 @@ import type { EvidenceEvent } from "../types.js";
 import { readContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { SPILL_SUBJECT_META_KEY } from "../session/spill/spillInput.js";
+import { SPILL_FULL_CAPTURE_SUBJECT, SPILL_SUBJECT_META_KEY } from "../session/spill/spillInput.js";
 import { spillPreview } from "../session/spill/spillPolicy.js";
 import { readSpilled } from "../session/spill/spillStore.js";
 import { extractSpillRef, parseSpillLocator, resolveSpillPolicyConfig, SPILL_META_KEY } from "../session/spill/spillTypes.js";
@@ -39,6 +39,14 @@ function metaOf(row: EvidenceEvent): Record<string, unknown> {
 export function isToolResultSpillCommitment(row: EvidenceEvent): boolean {
   const meta = metaOf(row);
   return typeof meta.toolCallId === "string" && !Object.hasOwn(meta, SPILL_SUBJECT_META_KEY);
+}
+
+/**
+ * HL-20: a kept full shell capture. Replay feeds the recorded tool string (which names the capture) and runs no shell,
+ * so the row is history only: it pairs with no result and is not read.
+ */
+export function isFullCaptureCommitment(row: EvidenceEvent): boolean {
+  return metaOf(row)[SPILL_SUBJECT_META_KEY] === SPILL_FULL_CAPTURE_SUBJECT;
 }
 
 const refusal = (reason: string): SpilledResultCheck => ({ status: "refused", reason });

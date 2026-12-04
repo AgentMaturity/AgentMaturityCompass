@@ -174,7 +174,7 @@ export interface ComposedToolSession {
   readonly sessionId: string;
   readonly recordProjectedEvidence: SessionService["recordProjectedEvidence"];
   readonly assertWritable: SessionService["assertWritable"];
-  readonly retainFileCheckpoint: SessionService["retainFileCheckpoint"];
+  readonly retainFileCheckpoint: SessionService["retainFileCheckpoint"]; readonly retainOversizeInput: SessionService["retainOversizeInput"]; // HL-20
   readonly readEvents: SessionService["readEvents"];
 }
 
@@ -497,7 +497,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       sessionId,
       recordProjectedEvidence: (row) => session.recordProjectedEvidence(row),
       assertWritable: () => session.assertWritable(),
-      retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents()
+      retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents(),
+      retainOversizeInput: (what, bytes, cap, subject) => session.retainOversizeInput(what, bytes, cap, subject)
     };
     options.bindToolSession?.(toolSession);
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
