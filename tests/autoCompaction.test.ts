@@ -322,6 +322,26 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
     });
   });
 
+  it("HL-18: under the smaller-of rule a 200000-token route compacts on the ratio, and the unmodified validator accepts the receipt", async () => {
+    await withFixture({ scripts: scriptsForThreeTools(183616), tools: syntheticTools(threeOutputs) }, async f => {
+      const reviewed = createModelMetadataSnapshot("anthropic", "anthropic-messages", "claude-sonnet-4-20250514")!;
+      const { digest: _oldDigest, ...facts } = reviewed;
+      const identity = { ...facts, model: LOOP_MODEL, canonicalModel: LOOP_MODEL };
+      const selected = { ...f.h.llm.pin({ providerId: LOOP_PROVIDER, model: LOOP_MODEL }),
+        modelMetadata: { ...identity, digest: digest(canonicalize(identity)) } };
+      const driver = new AgentDriver({ session: f.h.session, llm: f.h.llm, tools: f.h.tools, systemPromptEventId: f.h.systemPromptEventId, compactionRule: "smaller-of",
+        route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 }, pinned: selected } });
+      driver.followup("Keep this user input verbatim.");
+      await driver.whenIdle();
+      expect(driver.status).toBe("idle");
+      const rows = f.h.events();
+      expect(compactRows(rows)).toHaveLength(1);
+      const receipt = compactionReceipt(compactRows(rows)[0]!);
+      expect(receipt.v === 2 && receipt.trigger.kind === "automatic" ? [receipt.trigger.reserveTokens, receipt.trigger.ratio >= 0.8] : null).toEqual([undefined, true]);
+      await verifyRecorded(f, 4);
+    });
+  });
+
   it.each([8499, 8500])("uses the exact token reserve boundary at %i", async prompt => {
     await withFixture({ scripts: scriptsForThreeTools(prompt), tools: syntheticTools(threeOutputs),
       config: { compaction: compaction({ reserveTokens: 1500 }) } }, async f => {

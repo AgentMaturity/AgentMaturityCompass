@@ -79,7 +79,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       compositionDigest: sha256Hex(canonicalize({ surface: "experiment-trial", configDigest, providerId: options.route.providerId,
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
-      tools, ...(switches.length === 0 ? {} : { switches }),
+      tools, ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,

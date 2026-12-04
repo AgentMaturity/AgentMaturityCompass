@@ -4,6 +4,7 @@ import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
 import type { HarnessSwitchName } from "./harnessSwitches.js";
+import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
@@ -144,6 +145,8 @@ export interface AgentSessionInit {
    * `--variant` file; not a run setting, not a preset field.
    */
   readonly switches?: readonly HarnessSwitchName[];
+  /** HL-18: set only by the eval trial runner from the `compaction-smaller-of` switch. */
+  readonly compactionRule?: CompactionRule;
 }
 
 export interface AgentPromptOptions {
@@ -383,6 +386,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         driver: {
           ...(init.validation === undefined ? {} : { validation: init.validation }),
           ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
+          ...(init.compactionRule === undefined ? {} : { compactionRule: init.compactionRule }),
           config: { ...(init.maxSteps === undefined ? {} : { maxStepsPerTurn: init.maxSteps }), ...(compaction === undefined ? {} : { compaction }) }
         }
       });
