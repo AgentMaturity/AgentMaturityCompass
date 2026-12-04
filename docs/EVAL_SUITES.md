@@ -70,6 +70,10 @@ Eval sessions are OBSERVED native rows like any other session; they run under th
 
 Use the results file from `run --out` for baseline and comparison. The `--json` command output adds the claim label and status dimensions outside the recorded artifact.
 
+## Interrupted runs
+
+`amc eval suite run` keeps each run under `.amc/eval/runs/<key>/`, where the key is the digest of what decides the attempts: the suite and fixture digests, the provider route, step limit, agent, grader mode, attempts per task, task selection, judge route and the evaluator digest. Each attempt is written there when it settles, with a sealed `EVAL_ATTEMPT_SETTLED` row binding its digest. When an attempt ends on a provider-side failure (for example a `QUOTA` reply), the run stops: it prints the failure and the command to run again, writes no results file (also not `--out`) and no `EVAL_SUITE_RUN` row, and exits 3. Running the same command again reuses the run id and every settled attempt whose sealed row, record digest and sealed agent session check, and runs the rest. Running a run that completed again is refused and names `--fresh`; `--fresh` keeps the old folder as `<key>.<old run id>` and starts over. The run's results file is also kept as `.amc/eval/runs/<key>/results.json`. `amc evolve` does not resume.
+
 ## Baselines and gates
 
 `baseline` reduces a results file to per-task counts plus its fixture digests and records the baseline digest in a signed `EVAL_SUITE_BASELINE` row. It refuses a results file whose digest is not a recorded `EVAL_SUITE_RUN` of this workspace, so an edited results file cannot be laundered into a baseline every later run is gated against. Running it again on the same results file is idempotent. `compare` returns `pass` (exit 0), `fail` (1) or `inconclusive` (2). It is inconclusive, never a pass, when:

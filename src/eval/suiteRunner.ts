@@ -27,6 +27,8 @@ import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict } from "./resultsDerivation.js";
+import { EvalRunInterrupted, loadSettled, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
+import { evaluatorDigest } from "./evaluatorIdentity.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
@@ -118,6 +120,13 @@ interface RunEvalSuiteOptions {
   readonly persona?: string;
   /** `amc evolve`: attempt folders and labels carry an opaque name, never the task id. */
   readonly opaqueAttemptDirs?: boolean;
+  /**
+   * HL-48: keep settled attempts under `.amc/eval/runs/<key>/` and resume an interrupted run of the same key; stop on
+   * the first provider-side failure. `amc eval suite run` sets it; `amc evolve` passes false (it never repeats a stage).
+   */
+  readonly resume?: boolean;
+  /** HL-48: with `resume`, start a completed or interrupted key over (the old folder is kept under its run id). */
+  readonly fresh?: boolean;
 }
 
 /**
@@ -229,8 +238,12 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
   const durationMs = Date.now() - began;
   // Everything graded comes from verified rows carrying this attempt's exact stamp, never from the runner's word.
   const receipt = collectTrialReceipts(options.workspace, stamp);
-  const rows = readBudgetEvents(options.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
-  return { result, durationMs, sessionId: sessionId ?? receipt.sessions[0]?.sessionId ?? null, rows, session: receipt.sessions[0] ?? null };
+  // HL-48: a resumed attempt reuses its stamp, so rows and receipt are also selected by this attempt's own session.
+  const own = sessionId as string | null;
+  const rows = readBudgetEvents(options.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution)
+    && (own === null || row.session_id === own));
+  const session = own === null ? receipt.sessions[0] ?? null : receipt.sessions.find((candidate) => candidate.sessionId === own) ?? null;
+  return { result, durationMs, sessionId: own ?? session?.sessionId ?? null, rows, session };
 }
 
 /** The digest of what an attempt is composed from apart from its folder: persona template and effective settings. */
@@ -246,6 +259,21 @@ function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
   // `fail` would blame the agent for what the workspace's policy decided (docs/GOVERNOR.md "Reaching EXECUTE").
   const simulatedWrites = rows.filter((row) => { const meta = budgetMeta(row); return row.event_type === "audit" && meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY"; }).length;
   return simulatedWrites > 0 ? `${simulatedWrites} governed write call(s) ran in SIMULATE under the workspace Action Policy, so the attempt produced no gradable output; grant EXECUTE for the task's action classes (docs/GOVERNOR.md "Reaching EXECUTE")` : null;
+}
+
+/**
+ * HL-48: with a run store, an attempt settled earlier is reused; a new one is settled when done, and one that ended on a
+ * provider-side failure stops the run before anything is recorded for it.
+ */
+async function settledOrRun(store: RunStore | null, ledger: ReturnType<typeof settledLedger> | null, plan: AttemptPlan): Promise<AttemptRun> {
+  if (store === null || ledger === null) return runAttempt(plan);
+  const reused = loadSettled<EvalAttemptRecord, AttemptEvaluation, AttemptRun["cost"]>(store, plan.task.id, plan.attempt, ledger);
+  if (reused !== null) { plan.options.onProgress?.(`eval ${plan.options.loaded.suite.suiteId}/${plan.task.id}#${plan.attempt} settled earlier, not run again`); return reused; }
+  const run = await runAttempt(plan);
+  const providerFailure = providerFailureOf(run.record);
+  if (providerFailure !== null) throw new EvalRunInterrupted(store.runId, store.key, providerFailure, plan.task.id, plan.attempt);
+  settleAttempt(plan.options.workspace, store, plan.options.loaded.suiteSha256, plan.task.id, plan.attempt, run);
+  return run;
 }
 
 /** One attempt; its folder is removed afterwards, on failure as well as success, unless `keepDirs`. */
@@ -295,6 +323,16 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   return { record, evaluation, cost };
 }
 
+/** HL-48: everything that decides a run's attempts, the inputs of its resume key. */
+export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, unknown> {
+  const route = (provider: TrialProviderSelection | undefined) => provider === undefined ? null
+    : { providerId: provider.providerId, model: provider.model ?? null, baseUrl: provider.baseUrl ?? null, maxSteps: provider.maxSteps ?? null };
+  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
+    provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
+    attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
+    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest() };
+}
+
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
   // The audit row and the receipts need signed rows: no-sign mode cannot produce a traceable run.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize eval suite runs: their signed sessions and audit row cannot be produced");
@@ -304,12 +342,14 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
   const agentId = options.agentId ?? DEFAULT_EVAL_AGENT_ID;
-  const runId = randomUUID().replace(/-/g, "").slice(0, 16);
+  const store = options.resume === true ? openRunStore(options.workspace, runKeyInputs(options, selected), options.fresh === true) : null;
+  const runId = store?.runId ?? randomUUID().replace(/-/g, "").slice(0, 16);
+  const ledger = store === null ? null : settledLedger(options.workspace);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.
   const runRoot = join(options.workspace, "workspace", "output", "amc-eval", runId);
-  const startedAt = Date.now();
+  const startedAt = store?.createdAt ?? Date.now();
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
@@ -319,7 +359,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
-        const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId });
+        const { record, evaluation, cost } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
         if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
         unknownCostRequests += cost?.unknownRequests ?? 0;
@@ -341,5 +381,6 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);
   recordRun(options.workspace, results, resultsSha256);
+  if (store !== null) writeRunResults(store, json);
   return { results, resultsSha256, json };
 }

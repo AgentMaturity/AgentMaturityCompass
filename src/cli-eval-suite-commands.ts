@@ -16,7 +16,18 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
-  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
+  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean }
+
+/** HL-48: the command that resumes an interrupted run: the same suite and options, without --fresh. */
+function resumeCommand(suitePath: string, opts: RunOptions): string {
+  const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
+    ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
+    ["--attempts", opts.attempts], ["--out", opts.out], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+  const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
+  const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
+  return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
+    ...flags.flatMap(([flag, on]) => on === true ? [flag] : [])].join(" ");
+}
 
 /** A whole number within bounds, or a thrown error naming the flag: a typo must never run (and sign) a suite of crashed attempts. */
 function parseBounded(flag: string, raw: string, min: number, max: number): number {
@@ -56,7 +67,7 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
-    allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
+    allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, resume: true, fresh: opts.fresh === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
 function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined): void {
@@ -110,9 +121,17 @@ function registerRun(suite: Command): void {
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
     .option("--unsafe-unconfined-graders", "run script/tests graders WITHOUT an OS sandbox when none is available (recorded as confined:false)")
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
+    .option("--fresh", "start this run over even if the same run completed or was interrupted (the old one is kept under .amc/eval/runs)")
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
       try { await runAction(suitePath, opts); } catch (error) {
+        if (error instanceof Error && error.name === "EvalRunInterrupted") {
+          // HL-48: a partial run is never a signed result; the settled attempts wait for the same command.
+          console.error(chalk.yellow(t(error.message)));
+          console.error(`to resume, run the same command again: ${t(resumeCommand(suitePath, opts))}`);
+          process.exitCode = 3;
+          return;
+        }
         console.error(chalk.red(`eval suite run failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
