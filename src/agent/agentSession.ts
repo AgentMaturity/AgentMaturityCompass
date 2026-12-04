@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
+import type { HarnessSwitchName } from "./harnessSwitches.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
@@ -138,6 +139,11 @@ export interface AgentSessionInit {
   readonly bindTools?: (context: { readonly session: SessionService; readonly toolset: AgentToolset | null }) => AgentToolSeam;
   /** Merged over every row of a new session (an experiment trial's case execution identity, GAP-WP04); refused on resume. */
   readonly rowStamp?: Readonly<Record<string, unknown>>;
+  /**
+   * HL-14a: harness switches for measurement (src/agent/harnessSwitches.ts). Set only by the eval trial runner from a
+   * `--variant` file; not a run setting, not a preset field.
+   */
+  readonly switches?: readonly HarnessSwitchName[];
 }
 
 export interface AgentPromptOptions {

@@ -1,12 +1,22 @@
 /** HL-14a, HL-18, HL-31, HL-32: the `--variant` carrier and its switches. With no variant, every input is the base's. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvedTrialRoute } from "../../src/experiments/nativeTrialRunner.js";
+import type { HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { registerAgentCommands } from "../../src/cli-agent-commands.js";
+import { interruptionReport, registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
+import { deriveRun } from "../../src/eval/resultsDerivation.js";
+import { EvalRunInterrupted, runKey } from "../../src/eval/resumableRun.js";
+import { loadVariantFile } from "../../src/eval/variantFile.js";
+import { RUN_SETTING_NAMES } from "../../src/harness/harnessRecord.js";
+import { savePresets } from "../../src/presets/agentPresets.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
-import { runEvalSuite, runKeyInputs } from "../../src/eval/suiteRunner.js";
+import { runEvalSuite, runKeyInputs, type EvalResults } from "../../src/eval/suiteRunner.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
@@ -61,5 +71,143 @@ describe("no --variant: the inputs are the base's", () => {
     const inputs = sha256Hex(canonicalize({ template, providerId: "stub", model: null, maxSteps: 4, tools: "none", allowedActionClasses: ["READ_ONLY"] }));
     expect(attempt.variantDigest).not.toBeNull();
     expect(attemptHarness(rows, inputs).variantDigest).toBe(attempt.variantDigest);
+  });
+});
+
+const vfile = (name: string, body: string): string => { const path = join(suiteDir, name); writeFileSync(path, body); return path; };
+
+describe("HL-14a: the variant file", () => {
+  it("reads YAML or JSON, sorts switches, reads the persona beside the file and records its digest", () => {
+    writeFileSync(join(suiteDir, "persona.md"), "Be terse.");
+    const yaml = loadVariantFile(vfile("t.yaml", "id: treat-1\nrole: treatment\npersonaFile: persona.md\nswitches: [tool-routing-descriptions, compaction-smaller-of]\n"));
+    expect(yaml).toEqual({ id: "treat-1", role: "treatment", switches: ["compaction-smaller-of", "tool-routing-descriptions"], persona: "Be terse.", personaSha256: sha256Hex("Be terse.") });
+    expect(loadVariantFile(vfile("b.json", JSON.stringify({ id: "base", role: "baseline" })))).toEqual({ id: "base", role: "baseline", switches: [], personaSha256: null });
+  });
+
+  it.each([
+    ["an unknown key", "id: a\nrole: treatment\nextra: 1\n", /extra/],
+    ["an unknown switch", "id: a\nrole: treatment\nswitches: [prompt-verification]\n", /prompt-verification|switches/],
+    ["a duplicate switch", "id: a\nrole: treatment\nswitches: [prompt-act, prompt-act]\n", /duplicate switch prompt-act/],
+    ["a control that lists a switch", "id: a\nrole: control\nswitches: [prompt-act]\n", /control variant a lists the switch prompt-act/],
+    ["an id that is not a short safe token", "id: ../x\nrole: treatment\n", /id/],
+    ["an unknown role", "id: a\nrole: candidate\n", /role/],
+    ["a duplicate key", "id: a\nid: b\nrole: treatment\n", /not valid YAML or JSON/]
+  ])("refuses %s before any attempt", (_label, body, message) => {
+    expect(() => loadVariantFile(vfile("v.yaml", body))).toThrow(message);
+  });
+
+  it("refuses a control whose persona holds a switch keyword (case-insensitive, whole words), and allows the same letters inside a word", () => {
+    writeFileSync(join(suiteDir, "hint.md"), "Use GREP before reading.");
+    expect(() => loadVariantFile(vfile("c.yaml", "id: ctl\nrole: control\npersonaFile: hint.md\n"))).toThrow(/control variant ctl: its persona contains "grep", a keyword of the switch prompt-search-first/);
+    writeFileSync(join(suiteDir, "hint.md"), "Try grepping and globbing, then decide.");
+    expect(loadVariantFile(vfile("c.yaml", "id: ctl\nrole: control\npersonaFile: hint.md\n")).role).toBe("control");
+  });
+
+  it("refuses a persona path outside the variant's folder, a linked persona, a missing one and oversized files", () => {
+    const outside = mkdtempSync(join(tmpdir(), "amc-variant-out-"));
+    try {
+      writeFileSync(join(outside, "p.md"), "Be terse.");
+      expect(() => loadVariantFile(vfile("v.yaml", `id: a\nrole: treatment\npersonaFile: ../${basename(outside)}/p.md\n`))).toThrow(/leaves the variant file's folder/);
+      symlinkSync(join(outside, "p.md"), join(suiteDir, "link.md"));
+      expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: link.md\n"))).toThrow(/ELOOP|link/);
+      symlinkSync(outside, join(suiteDir, "dir"));
+      expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: dir/p.md\n"))).toThrow(/leaves the variant file's folder/);
+      expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: none.md\n"))).toThrow(/not found/);
+      symlinkSync(vfile("real.yaml", "id: a\nrole: treatment\n"), join(suiteDir, "linked.yaml"));
+      expect(() => loadVariantFile(join(suiteDir, "linked.yaml"))).toThrow(/ELOOP|link/);
+      writeFileSync(join(suiteDir, "big.md"), "x".repeat(64 * 1024 + 1));
+      expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: big.md\n"))).toThrow(/larger than 65536 bytes/);
+      expect(() => loadVariantFile(vfile("v.yaml", `id: a\nrole: treatment\n#${"x".repeat(16 * 1024)}\n`))).toThrow(/larger than 16384 bytes/);
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  });
+});
+
+const variantOf = (switches: HarnessSwitchName[], id = "arm", role: "control" | "treatment" | "baseline" = "treatment") => ({ id, role, switches, personaSha256: null });
+
+describe("HL-14a: switches enter the variant digest, the trial digests and the run key", () => {
+  it("two runs that differ only in a switch differ in run key, variant digest and session digests, and neither resumes the other", async () => {
+    const loaded = loadEvalSuite(writeSuite());
+    const key = (switches: HarnessSwitchName[]) => runKey(runKeyInputs({ workspace: ws, loaded, attempts: 1, provider: STUB, variant: variantOf(switches) }, loaded.suite.tasks));
+    expect(key(["compaction-smaller-of"])).not.toBe(key([]));
+    expect(key(["compaction-smaller-of", "tool-routing-descriptions"])).toBe(runKey(runKeyInputs({ workspace: ws, loaded, attempts: 1, provider: STUB,
+      variant: variantOf(["tool-routing-descriptions", "compaction-smaller-of"]) }, loaded.suite.tasks)));
+    const lines: string[] = [];
+    const run = (switches: HarnessSwitchName[]) => runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, resume: true, variant: variantOf(switches), onProgress: (line) => lines.push(line) });
+    const plain = (await run([])).results;
+    const switched = (await run(["compaction-smaller-of"])).results;
+    expect(lines.some((line) => line.includes("settled earlier"))).toBe(false);
+    expect(switched.runId).not.toBe(plain.runId);
+    const [a, b] = [plain, switched].map((results) => results.tasks[0]!.attempts[0]!);
+    expect(a!.variantDigest).not.toBeNull();
+    expect(b!.variantDigest).not.toBe(a!.variantDigest);
+    const open = (sessionId: string | null) => rowMeta(allEvents(ws).find((row) => row.session_id === sessionId && row.event_type === "session/open")!);
+    expect(open(b!.sessionId).compositionDigest).not.toBe(open(a!.sessionId).compositionDigest);
+    expect(open(b!.sessionId).policyDigest).not.toBe(open(a!.sessionId).policyDigest);
+    expect(switched.variant).toEqual({ id: "arm", role: "treatment", switches: ["compaction-smaller-of"], personaSha256: null,
+      route: { providerId: "stub", model: resolvedTrialRoute(STUB).model, baseUrl: resolvedTrialRoute(STUB).baseUrl, maxSteps: 4 }, judge: null });
+    expect(readdirSync(join(ws, ".amc", "eval", "runs")).filter((name) => !name.endsWith(".lock")).length).toBe(2);
+  });
+
+  it("the CLI reads --variant, and the resume line repeats it", async () => {
+    writeFileSync(join(suiteDir, "persona.md"), "Answer plainly.");
+    const variant = vfile("arm.yaml", "id: arm\nrole: treatment\npersonaFile: persona.md\nswitches: [compaction-smaller-of]\n");
+    const out = join(suiteDir, "out.json");
+    const program = new Command(); program.exitOverride(); registerEvalSuiteCommands(program);
+    vi.spyOn(console, "log").mockImplementation(() => undefined); vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await program.parseAsync(["node", "amc", "eval", "suite", "run", writeSuite(), "--variant", variant, "--out", out]);
+    const results = JSON.parse(readFileSync(out, "utf8")) as EvalResults;
+    expect(results.variant).toMatchObject({ id: "arm", role: "treatment", switches: ["compaction-smaller-of"], personaSha256: sha256Hex("Answer plainly.") });
+    const stop = interruptionReport(new EvalRunInterrupted("r", "k", "QUOTA", "reply", 1), "suite.yaml", { variant: "arm.yaml" });
+    expect(stop!.lines[1]).toContain("--variant arm.yaml");
+  });
+
+  it("a variant file that is refused stops the CLI before any session opens", async () => {
+    const variant = vfile("bad.yaml", "id: ctl\nrole: control\nswitches: [prompt-act]\n");
+    const program = new Command(); program.exitOverride(); registerEvalSuiteCommands(program);
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => { errors.push(String(line)); });
+    await program.parseAsync(["node", "amc", "eval", "suite", "run", writeSuite(), "--variant", variant]);
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/control variant ctl lists the switch prompt-act/);
+    expect(allEvents(ws).filter((row) => row.event_type === "session/open")).toHaveLength(0);
+  });
+});
+
+describe("HL-14a: verify reads the variant section", () => {
+  it("a well-formed section re-derives; a control with a switch, an unknown switch or an unsorted list does not; a file without one is unaffected", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite()), attempts: 1, provider: STUB, variant: variantOf([]) });
+    expect(deriveRun(results)).toEqual([]);
+    const route = results.variant!.route;
+    for (const variant of [{ ...variantOf(["compaction-smaller-of"], "c", "control"), route, judge: null }, { ...variantOf(["nope" as HarnessSwitchName]), route, judge: null },
+      { ...variantOf(["tool-routing-descriptions", "compaction-smaller-of"]), route, judge: null }, { id: "x" }]) {
+      expect(deriveRun({ ...results, variant } as never)).toContain("variant");
+    }
+    const { variant: _dropped, ...plain } = results;
+    expect(deriveRun(plain)).toEqual([]);
+  });
+});
+
+describe("HL-14a: only the trial runner sets switches", () => {
+  it("switches and the compaction rule are not run settings, not preset fields and not read from the environment", () => {
+    expect(RUN_SETTING_NAMES as readonly string[]).not.toContain("switches");
+    expect(RUN_SETTING_NAMES as readonly string[]).not.toContain("compactionRule");
+    const preset = { id: "p", description: "d", model: "m", providerId: "stub" };
+    expect(() => savePresets(ws, [{ ...preset, switches: ["prompt-act"] }])).toThrow(/switches/);
+    expect(() => savePresets(ws, [{ ...preset, compaction: { rule: "smaller-of" } }])).toThrow(/rule|compaction/);
+    for (const file of ["src/agent/harnessSwitches.ts", "src/eval/variantFile.ts"]) expect(readFileSync(join(cwd, file), "utf8"), file).not.toMatch(/process\.env|\benv\b/);
+  });
+
+  it("no source file outside the variant path names the carrier, and agent-loop run has no flag for it", () => {
+    const allowed = new Set(["src/agent/harnessSwitches.ts", "src/agent/agentSession.ts", "src/experiments/nativeTrialRunner.ts", "src/eval/suiteRunner.ts", "src/eval/variantFile.ts",
+      "src/eval/variantRanking.ts", "src/eval/resultsDerivation.ts", "src/cli-eval-suite-commands.ts", "src/cli-eval-suite-evaluator-commands.ts", "src/prompt/agentPromptProfile.ts",
+      "src/agent/agentDriver.ts", "src/agent/nativeAgentComposition.ts", "src/agent/compaction/promptPressure.ts", "src/tools/toolRegistry.ts"]);
+    const named = execFileSync("git", ["grep", "-l", "-E", "harnessSwitches|compactionRule|HarnessSwitchName|\\.switches\\b|switches\\?:"], { cwd, encoding: "utf8" })
+      .split("\n").filter((file) => file.startsWith("src/"));
+    expect(named.filter((file) => !allowed.has(file))).toEqual([]);
+    const program = new Command(); registerAgentCommands(program);
+    const run = program.commands.find((c) => c.name() === "agent-loop")?.commands.find((c) => c.name() === "run");
+    expect(run).toBeDefined();
+    expect(run!.options.map((option) => option.long)).not.toEqual(expect.arrayContaining(["--variant"]));
+    expect(run!.options.some((option) => /switch|variant/.test(option.long ?? ""))).toBe(false);
   });
 });

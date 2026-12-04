@@ -16,6 +16,7 @@ import type { SessionService } from "../session/sessionService.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ExecutorCaseView, TrialRunner } from "./trialExecutor.js";
+import { switchDigestInputs, type HarnessSwitchName } from "../agent/harnessSwitches.js";
 
 /** Label of the guard that confines a trial's tool calls to its case's allowed action classes. */
 const CASE_SCOPE_GUARD = "experiment-case-scope";
@@ -41,6 +42,8 @@ export interface NativeTrialRunnerOptions {
   readonly fileBoundary?: FileBoundary;
   /** HP-36 third review: no runtime context (time, instruction files, skills) beside the system prompt (the eval judge). */
   readonly fixedContext?: boolean;
+  /** HL-14a: an eval `--variant` arm's harness switches (src/agent/harnessSwitches.ts); in the trial's digests when any is set. */
+  readonly switches?: readonly HarnessSwitchName[];
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -61,6 +64,8 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
  */
 export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
   const tools = options.tools ?? "workspace";
+  const switches = options.switches ?? [];
+  const switched = switches.length === 0 ? {} : { switches: switchDigestInputs(switches) };
   return async ({ view, config, stamp, signal }) => {
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
@@ -72,9 +77,9 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       systemPrompt: config.toString("utf8"),
       harnessVersion: options.harnessVersion,
       compositionDigest: sha256Hex(canonicalize({ surface: "experiment-trial", configDigest, providerId: options.route.providerId,
-        model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
-      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
-      tools,
+        model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched })),
+      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
+      tools, ...(switches.length === 0 ? {} : { switches }),
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
@@ -143,7 +148,7 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
