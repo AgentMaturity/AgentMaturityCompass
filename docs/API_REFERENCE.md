@@ -8568,6 +8568,7 @@ Print the public AMC scoring methodology manifest and hash
 |--------|-------------|
 | `--json` | - |
 | `--reproducibility` | - |
+| `--inspect-manifest <file>` | - |
 | `--sample-dataset` | - |
 | `--format <format>` | - |
 | `--out <path>` | - |
@@ -10631,6 +10632,7 @@ Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + 
 
 | Option | Description |
 |--------|-------------|
+| `--require-observability-evaluation-proof` | - |
 | `--window <window>` | - |
 | `--fail-below <grade>` | - |
 | `--ci` | - |

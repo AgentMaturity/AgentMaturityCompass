@@ -5567,7 +5567,8 @@ components:
                 - points
             maxCostIncreaseRatio:
               type: number
-              exclusiveMinimum: 0
+              exclusiveMinimum: true
+              minimum: 0
             denyIfRegression:
               type: boolean
             minPairedCases:
@@ -5614,6 +5615,67 @@ components:
         - decision
         - status
         - reasons
+      additionalProperties: false
+    DecisionReadComparisonUpload:
+      type: object
+      properties:
+        manifest:
+          type: string
+          minLength: 1
+          maxLength: 262144
+        packets:
+          minItems: 2
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+                pattern: ^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,120}\.json$
+              content:
+                type: string
+                minLength: 1
+                maxLength: 8388608
+            required:
+              - name
+              - content
+            additionalProperties: false
+      required:
+        - manifest
+        - packets
+      additionalProperties: false
+    DecisionReadComparisonReview:
+      type: object
+      properties:
+        schema:
+          type: string
+          enum:
+            - amc.studio-experiment-comparison/v1
+        manifestSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        arms:
+          type: integer
+          minimum: 2
+          maximum: 16
+        verifiedPackets:
+          type: integer
+          minimum: 2
+          maximum: 64
+        html:
+          type: string
+        sessionIds:
+          type: array
+          items:
+            type: string
+      required:
+        - schema
+        - manifestSha256
+        - arms
+        - verifiedPackets
+        - html
+        - sessionIds
       additionalProperties: false
     ProjectTraceSpan:
       type: object
@@ -20461,7 +20523,7 @@ paths:
       tags:
         - Decision reads
       security:
-        - amcSessionCookie: []
+        - amcSessionCookie: &a1 []
       parameters:
         - name: Origin
           in: header
@@ -20547,6 +20609,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectTraceError"
+  /v1/decision-reads/comparison:
+    post:
+      summary: Compare a declared multi-arm manifest and its signed local packets as the current workspace owner.
+      tags:
+        - Decision reads
+      security:
+        - amcSessionCookie: *a1
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionReadComparisonUpload"
+      responses:
+        "200":
+          description: Verified offline report and signed session references.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionReadComparisonReview"
+        "400":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "403":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "405":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "413":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "415":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "422":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+        "503":
+          description: Request refused or resource unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTraceError"
+      description: Upload UTF-8 file contents within an 8 MiB request. The current workspace artifact key verifies
+        each decision and historical report. Null manifest attempts remain unavailable.
   /v1/trace-projections/spans:
     get:
       summary: List scoped trace projections
@@ -20558,7 +20700,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: &a1 []
+        - amcSessionCookie: &a2 []
       parameters:
         - name: agent
           in: query
@@ -20702,7 +20844,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: *a1
+        - amcSessionCookie: *a2
       parameters:
         - name: agent
           in: query
@@ -20790,7 +20932,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: *a1
+        - amcSessionCookie: *a2
       parameters:
         - name: agent
           in: query
@@ -20939,7 +21081,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: *a1
+        - amcSessionCookie: *a2
       parameters:
         - name: agent
           in: query
@@ -21053,7 +21195,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: *a1
+        - amcSessionCookie: *a2
       parameters:
         - name: agent
           in: query
@@ -21130,7 +21272,7 @@ paths:
       tags:
         - Studio
       security:
-        - amcSessionCookie: *a1
+        - amcSessionCookie: *a2
       parameters:
         - name: Origin
           in: header
@@ -21205,3 +21347,170 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectTraceError"
   # END GENERATED PROJECT TRACE PATHS
+  # BEGIN GENERATED EXPERIMENT RUN PATHS
+  /experiments/{experimentId}/run:
+    post:
+      summary: Run an experiment on its workspace's Studio server.
+      description: With executeTrials.resumeKey, named local owners and operators submit the same signed trial plan
+        to one coordinator. Send Origin, x-amc-native-intent and the session's x-amc-native-csrf. Legacy window
+        runs and unkeyed native runs retain their existing role checks.
+      tags:
+        - Experiments
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      parameters:
+        - name: experimentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for coordinated trial runs.
+        - name: x-amc-native-intent
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for coordinated trial runs.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for coordinated trial runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              not:
+                required:
+                  - resumeKey
+              oneOf:
+                - type: object
+                  properties:
+                    agentId:
+                      type: string
+                      minLength: 1
+                      maxLength: 128
+                    mode:
+                      type: string
+                      enum:
+                        - supervise
+                        - sandbox
+                    executeTrials:
+                      type: object
+                      properties:
+                        resumeKey:
+                          type: string
+                          pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$
+                        providerId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                        model:
+                          type: string
+                          minLength: 1
+                          maxLength: 256
+                        maxSteps:
+                          type: integer
+                          exclusiveMinimum: true
+                          maximum: 9007199254740991
+                          minimum: 0
+                        limits:
+                          type: object
+                          properties:
+                            maxExecutions:
+                              type: integer
+                              exclusiveMinimum: true
+                              maximum: 9007199254740991
+                              minimum: 0
+                            concurrency:
+                              type: integer
+                              minimum: 1
+                              maximum: 8
+                            trialTimeoutMs:
+                              type: integer
+                              exclusiveMinimum: true
+                              maximum: 9007199254740991
+                              minimum: 0
+                          additionalProperties: false
+                        budget:
+                          type: object
+                          properties:
+                            maxCostUsd:
+                              type: number
+                              minimum: 0
+                            maxRequestsPerExecution:
+                              type: object
+                              properties:
+                                baseline:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 9007199254740991
+                                candidate:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 9007199254740991
+                              required:
+                                - baseline
+                                - candidate
+                              additionalProperties: false
+                          required:
+                            - maxCostUsd
+                            - maxRequestsPerExecution
+                          additionalProperties: false
+                      required:
+                        - resumeKey
+                        - providerId
+                      additionalProperties: false
+                  required:
+                    - executeTrials
+                  additionalProperties: false
+                - type: object
+                  required:
+                    - candidateWindow
+                  properties:
+                    candidateWindow:
+                      type: string
+                  not:
+                    required:
+                      - executeTrials
+                - type: object
+                  required:
+                    - executeTrials
+                  properties:
+                    executeTrials:
+                      type: object
+                      required:
+                        - providerId
+                      not:
+                        required:
+                          - resumeKey
+      responses:
+        "200":
+          description: Original signed run and optional budget receipt.
+        "400":
+          description: Invalid request or inadmissible experiment.
+        "403":
+          description: Current session, role or same-origin proof refused.
+        "409":
+          description: Busy coordinator, conflicting inputs, unresolved dispatch or unrepeatable tool lease.
+        "503":
+          description: Trial evidence or publication unavailable.
+    servers:
+      - url: http://localhost:3000
+        description: Local AMC Studio instance
+      - url: https://{host}
+        description: Self-hosted AMC API behind your ingress, load balancer, or API gateway
+        variables:
+          host:
+            default: amc.example.com
+            description: DNS name for your self-hosted AMC deployment
+  # END GENERATED EXPERIMENT RUN PATHS

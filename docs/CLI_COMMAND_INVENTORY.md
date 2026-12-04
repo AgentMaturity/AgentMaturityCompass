@@ -870,7 +870,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc memory-extract` | Extract lessons from verified effective corrections | `--agent <agentId>`<br>`--min-effectiveness <n>`<br>`--provenance <file>` | - |
 | `amc memory-report` | Generate correction memory report | `--agent <agentId>`<br>`--window <window>` | - |
 | `amc meta-confidence` | Report confidence in the maturity score itself | `--agent <id>`<br>`--run <runId>` | - |
-| `amc methodology` | Print the public AMC scoring methodology manifest and hash | `--json`<br>`--reproducibility`<br>`--sample-dataset`<br>`--format <format>`<br>`--out <path>` | - |
+| `amc methodology` | Print the public AMC scoring methodology manifest and hash | `--json`<br>`--reproducibility`<br>`--inspect-manifest <file>`<br>`--sample-dataset`<br>`--format <format>`<br>`--out <path>` | - |
 | `amc metrics` | Prometheus metrics endpoint helpers | - | - |
 | `amc metrics status` | Show configured metrics endpoint bind/port | - | - |
 | `amc micro-canary-alerts` | Show active micro-canary alerts | `--ack-all` | - |
@@ -1155,7 +1155,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc rollback-create` | Create a rollback pack from the current policy file | `--agent <agentId>`<br>`--reason <reason>`<br>`--policy-file <path>` | - |
 | `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs | - | - |
 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) | `--json` | - |
-| `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command | `--window <window>`<br>`--fail-below <grade>`<br>`--ci`<br>`--score-only`<br>`--question-set <version>`<br>`--industry-pack-weights`<br>`--json`<br>`--fix` | - |
+| `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command | `--require-observability-evaluation-proof`<br>`--window <window>`<br>`--fail-below <grade>`<br>`--ci`<br>`--score-only`<br>`--question-set <version>`<br>`--industry-pack-weights`<br>`--json`<br>`--fix` | - |
 | `amc run-alias` | Name diagnostic runs for report and history workflows | - | `run-name` |
 | `amc run-alias list` | List diagnostic run aliases for the active agent | - | `run-name list` |
 | `amc run-alias remove` | Remove a diagnostic run alias | - | `rm`, `run-name remove` |
