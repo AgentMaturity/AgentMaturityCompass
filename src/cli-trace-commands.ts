@@ -5,6 +5,7 @@
  */
 
 import type { Command } from "commander";
+import { registerHostedTraceReads } from "./identity/hostedTraceReadCommands.js";
 import chalk from "chalk";
 import { registerProjectTraceMetricCommands } from "./observability/projectTraceMetricCommands.js";
 import { registerTraceCaseCommands } from "./casebooks/traceCaseCommands.js";
@@ -15,6 +16,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .command("trace")
     .description("Trace explorer — inspect agent execution traces, sessions, and tool calls");
 
+  registerHostedTraceReads(trace);
   registerTraceCaseCommands(trace);
   registerProjectTraceMetricCommands(trace);
 

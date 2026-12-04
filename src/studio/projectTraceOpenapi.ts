@@ -43,7 +43,7 @@ const json = (description: string, schema: Record<string, unknown>) => ({
 const error = (description: string) => json(description, ref("Error"));
 const session = [{ sessionCookie: [] }];
 const scope =
-  "Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current signed grant for this exact project and agent. Access is rechecked before returning data.";
+  "Require a tracked local human workspace OWNER, or a VIEWER, AUDITOR or OPERATOR with a current signed grant for this exact project and agent. A host reader needs a current workspace membership, its matching live host and workspace sessions and a separate expiring host identity grant for the exact scope. Access is rechecked before returning data.";
 const grantScope = {
   subjectUserId: { ...string, maxLength: 255 },
   projectId: project,
@@ -94,7 +94,23 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
       }),
     },
   });
+  const citation = object({ projectId: project, agentId: string, leaseId: string, eventId: string, eventHash: digest, traceId, spanId });
+  const citations = { type: "array", maxItems: 5, items: citation };
+  const finding = { oneOf: [
+    object({ kind, errorObservations: integer, citations }),
+    object({ kind, count: integer, state: { type: "string", enum: ["observed","unresolved","absent_in_window"] }, citations }),
+  ] };
+  const research = object({
+    tool: { type: "string", const: "amc.trace.research/v1" }, workspaceId: string, projectId: project, agentId: string,
+    job: { type: "string", enum: ["triage","coverage"] }, disposition: { type: "string", const: "read-only" },
+    clock: { type: "string", const: "receipt" }, traffic: { type: "string", enum: ["synthetic_example","unclassified"] },
+    fromMs: integer, untilMs: integer, maxReceipts: { ...integer, maximum: 256 }, externalCostUsd: { type: "number", const: 0 },
+    examined: integer, state: { type: "string", enum: ["complete","incomplete","budget_exhausted","cancelled"] },
+    findings: { type: "array", maxItems: 12, items: finding },
+  });
   return {
+    ProjectTraceResearch: { ...research, properties: { ...research.properties, unavailable: integer, excluded: integer, retained: integer,
+      limit: { type: "string", const: "workspace_chain" } } },
     ProjectTraceMetricDefinition: {
       ...object({
         agentId: string,
@@ -218,6 +234,7 @@ function read(name: "spans" | "span" | "export"): OpenApiOperation {
     ref(detail ? "Span" : "Page")
   );
   const headers: Record<string, unknown> = {
+    "X-AMC-Workspace-Id": { schema: string },
     "Cache-Control": { schema: { type: "string", const: "private, no-store" } },
   };
   if (name === "export")
@@ -258,6 +275,19 @@ export function projectTraceEndpoints(): Record<string, Record<string, OpenApiOp
     [base + "spans"]: { get: read("spans") },
     [base + "span"]: { get: read("span") },
     [base + "export"]: { get: read("export") },
+    [base + "research"]: { get: {
+      summary: "Run a scoped triage or coverage read", description: scope + " Reads one receipt window of up to seven days. Only one research read can run at once per workspace. Coverage requires expectedKinds.",
+      tags: ["Studio"], security: session,
+      parameters: [...scopeParams, parameter("job",{type:"string",enum:["triage","coverage"]},"Research operation.",true),
+        parameter("from",integer,"Inclusive receipt time in UTC milliseconds.",true),
+        parameter("until",integer,"Exclusive receipt time in UTC milliseconds.",true),
+        parameter("maxReceipts",{...integer,maximum:256},"Maximum eligible receipts.",true),
+        parameter("traffic",{type:"string",enum:["synthetic_example","unclassified"]},"Exact traffic class.",true),
+        parameter("expectedKinds",string,"Comma-separated expected semantic kinds for coverage.")],
+      responses: { "200": json("Read-only report with bounded evidence citations.",ref("Research")),
+        "400":error("Invalid scope or research window."), "403":error("Current identity or grant missing."),
+        "405":error("Use GET."), "429":error("Another research read is running."), "503":error("Verified evidence unavailable or workspace pilot bound exceeded.") },
+    } },
     [base + "metric"]: {
       get: {
         summary: "Sample a scoped trace metric revision",

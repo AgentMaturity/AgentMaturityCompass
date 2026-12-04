@@ -1,3 +1,4 @@
+import { isHostedTraceRead } from "./projectTraceReadPaths.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { SessionPayload } from "../auth/sessionTokens.js";
@@ -65,7 +66,7 @@ export function isNativeApprovalMutationPath(pathname: string, method: string): 
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
-  return isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method);
+  return isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method);
 }
 
 function sameProof(actual: string | undefined, expected: string | null): boolean {

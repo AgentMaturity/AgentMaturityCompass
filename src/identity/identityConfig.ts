@@ -278,7 +278,7 @@ export function saveIdentityConfig(hostDir: string, config: IdentityConfig): {
   };
 }
 
-export function verifyIdentityConfigSignature(hostDir: string): {
+export function verifyIdentityConfigSignature(hostDir: string, captured?: Buffer): {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
@@ -315,7 +315,7 @@ export function verifyIdentityConfigSignature(hostDir: string): {
         sigPath: paths.sigPath
       };
     }
-    const payloadBytes = Buffer.from(readUtf8(paths.path), "utf8");
+    const payloadBytes = captured ?? Buffer.from(readUtf8(paths.path), "utf8");
     const digest = sha256Hex(payloadBytes);
     if (digest !== raw.digestSha256) {
       return {
@@ -354,6 +354,15 @@ export function verifyIdentityConfigSignature(hostDir: string): {
       sigPath: paths.sigPath
     };
   }
+}
+
+/** Parse the exact bytes authenticated by the host signature. */
+export function readVerifiedIdentityConfig(hostDir: string): IdentityConfig | null {
+  const path = identityConfigPaths(hostDir).path;
+  if (!pathExists(path)) return null;
+  const bytes = Buffer.from(readUtf8(path), "utf8");
+  if (!verifyIdentityConfigSignature(hostDir, bytes).valid) return null;
+  return identityConfigSchema.parse(YAML.parse(bytes.toString("utf8")));
 }
 
 export function resolveIdentitySecretRef(hostDir: string, ref: string): string {
