@@ -77,7 +77,7 @@ function readRunRecord(path: string): { runId: string; createdAt: number } | nul
 }
 
 /** Done: completed, or ended on something other than a provider failure or a harness that never started the turn. */
-export function attemptDone(record: DoneFacts): boolean {
+function attemptDone(record: DoneFacts): boolean {
   if (record.outcome === "completed") return true;
   const code = record.failureCode ?? null;
   if (code !== null) return !PROVIDER_FAILURE_CODES.includes(code);

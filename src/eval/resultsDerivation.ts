@@ -59,7 +59,7 @@ interface StoredAttempt {
 }
 interface StoredResults {
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore }>;
-  readonly summary: Record<string, unknown>;
+  readonly summary: object;
 }
 
 /** The fixed reason prefix the runner gives an attempt whose turn never started (results files from before HL-47 lack `turnStarted`). */
@@ -113,9 +113,10 @@ export function deriveRun(results: StoredResults): string[] {
     scores.push(score);
   }
   const summary = summarizeSuite(scores, all.map((attempt) => attempt.durationMs));
-  for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, results.summary[key], value);
-  if (results.summary.claims !== undefined) differ("summary.claims", results.summary.claims, summarizeClaims(all));
-  differ("summary.cost", results.summary.cost, runCost(all));
+  const stored = results.summary as Record<string, unknown>;
+  for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, stored[key], value);
+  if (stored.claims !== undefined) differ("summary.claims", stored.claims, summarizeClaims(all));
+  differ("summary.cost", stored.cost, runCost(all));
   return differences;
 }
 

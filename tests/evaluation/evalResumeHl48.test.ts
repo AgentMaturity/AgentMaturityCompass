@@ -96,6 +96,9 @@ describe("HL-48: interruption and resume", () => {
     // Attempt 2 ran again under the same stamp; its rows are its own session's, not the dead one's.
     expect(deadSessions.has(attempts[1]!.sessionId!)).toBe(false);
     expect(attempts[1]!.failureCode).toBeNull();
+    // Its harness digest is read from its own session's rows alone (two sessions' harness rows would give null).
+    expect(attempts[1]!.harnessDigest).not.toBeNull();
+    expect(attempts[1]!.harnessDigest).toBe(attempts[0]!.harnessDigest);
     expect(verifyEvaluatedResults(ws, json)).toEqual({ ok: true, legacy: false, problems: [] });
     expect(readFileSync(join(keyDir, "results.json"), "utf8")).toBe(json);
     // Attempt 1 was not run again: one agent session per attempt beside the dead one.
@@ -131,7 +134,7 @@ describe("HL-48: interruption and resume", () => {
 
 describe("HL-48: an attempt is reused only when its sealed row, record digest and sealed agent session all check and it is done", () => {
   async function interruptedAtTwo(): Promise<{ key: string; runId: string; file: (n: number) => string; settled: string }> {
-    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).catch((error: unknown) => error as EvalRunInterrupted);
+    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).then(() => { throw new Error("expected an interruption"); }, (error: unknown) => error as EvalRunInterrupted);
     const keyDir = join(runsDir(), stopped.key);
     const settled = readdirSync(join(keyDir, "attempts"))[0]!;
     const file = (n: number) => join(keyDir, "attempts", `${sha256Hex(`reply\0${n}`).slice(0, 16)}.json`);
@@ -241,7 +244,7 @@ describe("HL-48: the run store refuses a planted run record or link", () => {
   });
 
   it("run.json is not bound to a sealed row: edited to another valid runId, every settled attempt fails its check and runs again", async () => {
-    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).catch((error: unknown) => error as EvalRunInterrupted);
+    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).then(() => { throw new Error("expected an interruption"); }, (error: unknown) => error as EvalRunInterrupted);
     const path = join(runsDir(), stopped.key, "run.json");
     writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), runId: "0123456789abcdef" }));
     const before = allEvents(ws).filter((row) => row.event_type === "turn/start").length;

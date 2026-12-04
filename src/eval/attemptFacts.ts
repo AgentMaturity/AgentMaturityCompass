@@ -17,7 +17,7 @@ import type { EvalTask } from "./suiteSchema.js";
 /** The graders' own cap for staged outputs (src/eval/suiteGraders.ts). */
 const MAX_INPUT_BYTES = 50 * 1024 * 1024;
 
-export type AttemptInput = { readonly sha256: string; readonly mode: number; readonly size: number } | { readonly absent: true } | { readonly refused: string };
+type AttemptInput = { readonly sha256: string; readonly mode: number; readonly size: number } | { readonly absent: true } | { readonly refused: string };
 export interface AttemptInputs { readonly files: Readonly<Record<string, AttemptInput>> }
 export interface AttemptAnswer { readonly ref: string | null; readonly sha256: string | null }
 
