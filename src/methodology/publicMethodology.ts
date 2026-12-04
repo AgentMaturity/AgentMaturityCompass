@@ -70,8 +70,8 @@ export const AMC_PUBLIC_METHODOLOGY_ID = "amc-public-scoring-methodology";
  * the earlier number counted evidence the methodology said it required and
  * evidence gathered for something else.
  */
-export const AMC_PUBLIC_METHODOLOGY_VERSION = "2026.12.01-r228";
-export const AMC_PUBLIC_METHODOLOGY_RELEASE_DATE = "2026-12-01";
+export const AMC_PUBLIC_METHODOLOGY_VERSION = "2026.12.04-r229";
+export const AMC_PUBLIC_METHODOLOGY_RELEASE_DATE = "2026-12-04";
 
 export const AMC_PUBLIC_METHODOLOGY_DOC = "docs/SCORING_METHODOLOGY.md";
 export const AMC_PUBLIC_METHODOLOGY_URL = "https://agentmaturity.co/methodology.html";
@@ -234,6 +234,10 @@ const BUILT_IN_PUBLIC_METHODOLOGY_QUESTION_SET_VERSIONS = [
 ] as const;
 
 const HISTORICAL_PUBLIC_METHODOLOGY_HASHES = new Map<string, ReadonlySet<string>>([
+  ["2026.12.01-r228", new Set([
+    "cc973cc24bc5978356f909ebbf3a3d06cc179e6d782a8af9f680f5fda80d08d6",
+    "3cc6f768bc587b653e3013f48f83fd321afddb50bd2bf4233ed4c6a5809c3628",
+  ])],
   [
     "2026.11.16-r227",
     new Set([
@@ -503,8 +507,8 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       {
         mode: "metric_validation",
         surface: "Score, Shield",
-        publicMeaning: "Reliability checks for maturity metrics, including validity, trace-evaluation proof, evaluator-suite proof, pentest/threat-model benchmark proof, persona-agent proof, MIRAGE-style RAG metric proof, Agentic Graph RAG metric proof, CoderCup-style coding-agent benchmark proof, ARIASHA/MiRAGE-style drug-repositioning metric proof, Legal Code RAG metric proof, GuardBench-style guardrail metric proof, NIKA-style network troubleshooting benchmark proof, InferenceBench-style inference optimization proof, Tavily-style web eval dataset proof, Arize Phoenix/AX-style tracing, evaluator, dataset, experiment, Lunary-style observability/evaluation, LM Evaluation Harness-style metric-validity proof, and production-monitoring proof when supplied, Parallel/OpenClaw-style research-skill proof, resume-RAG evaluator proof, Agentest-style scenario-test proof, OpenCode-lab-style reliability proof, cc-plugin-eval-style component-trigger proof, Realign-style simulation proof, AcademiClaw-style academic-task proof, RAG chunking technique proof, SecureVibeBench-style secure-coding proof, HumanStudy-Bench-style participant-simulation proof, Legacy-Bench-style legacy-software proof, SubtleMemory-style relational-memory proof, RAGAS notebook metric-validity proof, Agent Bench-style Java coding-agent proof, BioAgentBench-style bioinformatics agent proof, MobileBench-style mobile-agent proof, sample size, confidence interval, and supplied gate coverage.",
-        proofBinding: "diagnostic.metricValidation.rows[] and diagnostic.metricValidation.evalPack.rows[], including typed MIRAGE-style base/oracle/mixed RAG metric proof, Agentic Graph RAG source/no-license/default-branch/README/graph-orchestrator/RAG/database/vector-store/evaluation/experiment-tracking/UI/dependency proof, CoderCup-style source/license/homepage/default-branch/README/contributing/CI/package-lock/task-spec/test-suite/runner-contract/score-ledger/live-artifact/methodology/reference/cost-accounting proof, ARIASHA/MiRAGE-style drug-repositioning dataset/split/mapping/feature/similarity/negative-sampling/classifier/score/evaluation/case-study proof, Legal Code RAG legal-corpus/Legifrance/retrieval/evaluation proof, GuardBench-style guardrail metric proof, NIKA-style network scenario/topology/incident/tool/metric proof, InferenceBench-style scenario/hardware/server/backend/gate/relaunch/latency/throughput proof, Tavily-style subject/query/search-provider/retrieved-document/filter/QA/export/freshness/grounding proof, Arize Phoenix/AX-style primary-source docs snapshot, trace/span export, evaluator task/config, dataset and experiment manifests, annotation/eval result export, monitoring/alert threshold, no-copy/source-review proof, signed evidence, and row-hash proof, Lunary-style live source receipt, trace/session export, prompt-template or model-registry snapshot, score/evaluator config, feedback export, monitoring/alert policy, validation table, metric owner, sample size, confidence interval, fail-closed threshold, signed evidence, and row-hash proof, LM Evaluation Harness-style live GitHub metadata review, validation table, evaluator-suite proof through existing primitives, trace-evaluation proof when claimed, owner/sample-size/confidence-interval proof, no-copy/source-review proof, signed evidence, artifact hashes, and row-hash proof, resume-RAG evaluator source/license/upload/parser/job-description/RAG-strategy/query-expansion/retrieval/vector-store/Ollama/embedding/endpoint/rating/batch/privacy/dependency proof, Agentest-style source/repository/license/endpoint/scenario/persona/goal/knowledge/tool-mock/turn/trajectory/judge/comparison/CI/result proof, OpenCode-lab-style source/lab/context/prompt/tool/AGENTS/repeated-run/fork-agreement/model-variance/ground-truth/result proof, cc-plugin-eval-style source/repository/license/plugin/component/trigger/scenario/transcript/detection/judge/conflict/checkpoint/cost/CI/result proof, Realign-style source/repository/license/YAML-config/app-under-test/dataset/scenario/persona/evaluator/target/simulation-trace/repeated-run/judge-calibration/statistics/CI/experiment/result proof, AcademiClaw-style source/license/default-branch/task-corpus/bilingual-task/workspace-query/Docker/rubric/eval-runner/result/conversation-trace/meta-eval/model-roster/metric/CI proof, IBM/rag-chunking-techniques-style source/license/default-branch/README/policy-corpus/simple-RAG-notebook/smart-chunking-notebook/RAG-evaluation-notebook/chunking-strategy/retrieval-pipeline/embedding-vectorstore/evaluation-dataset/metric/CI proof, hariohmprasath/k8s-ai-style source/license/default-branch/README/release/build-workflow/agent-module/MCP-server/Kubernetes-tool-inventory/diagnostic/resource/log-analysis/metric/CI proof, iCSawyer/SecureVibeBench-style source/license/homepage/default-branch/README/results/dataset/format/evaluation-runner/agent-adapter/vulnerability-scenario/test-script/parser/patch-diff/metric/CI proof, HumanStudy-Bench-style source/default-branch/study-config/participant-background/human-response/agent-response/evaluator/metric/validator/scorer/standardizer/reliability/validation-pipeline/CI proof, Legacy-Bench-style source/license/default-branch/readme/task-corpus/legacy-language/environment/harness/agent-task/patch/test-oracle/evaluator/metric/CI/result/replay proof, SubtleMemory-style source/license/default-branch/arXiv/Hugging-Face/persona/bench-instance/history-session/relation-taxonomy/construction/evaluation-stage/adapter/judge/score-summary/diagnostic/CI proof, RAGAS notebook source/no-license-boundary/notebook/dependency/document/chunking/testset/evolution/RAG-chain/retriever/vectorstore/model/embedding/answer-context/RAGAS-metric/LangFuse/visualization/owner/sample-CI proof, Agent Bench-style Java task/YAML/sandbox/jury/Maven/JUnit/JaCoCo/result/pass@k proof, and BioAgentBench-style task/dataset/truth/workflow/grader/perturbation/privacy proof when supplied",
+        publicMeaning: "Reliability checks for maturity metrics, including validity, trace-evaluation proof, evaluator-suite proof, pentest/threat-model benchmark proof, persona-agent proof, MIRAGE-style RAG metric proof, Agentic Graph RAG metric proof, CoderCup-style coding-agent benchmark proof, ARIASHA/MiRAGE-style drug-repositioning metric proof, Legal Code RAG metric proof, GuardBench-style guardrail metric proof, NIKA-style network troubleshooting benchmark proof, InferenceBench-style inference optimization proof, Tavily-style web eval dataset proof, observability evaluation tracing, evaluator, dataset, experiment, Lunary-style observability/evaluation, LM Evaluation Harness-style metric-validity proof, and production-monitoring proof when supplied, Parallel/OpenClaw-style research-skill proof, resume-RAG evaluator proof, Agentest-style scenario-test proof, OpenCode-lab-style reliability proof, cc-plugin-eval-style component-trigger proof, Realign-style simulation proof, AcademiClaw-style academic-task proof, RAG chunking technique proof, SecureVibeBench-style secure-coding proof, HumanStudy-Bench-style participant-simulation proof, Legacy-Bench-style legacy-software proof, SubtleMemory-style relational-memory proof, RAGAS notebook metric-validity proof, Agent Bench-style Java coding-agent proof, BioAgentBench-style bioinformatics agent proof, MobileBench-style mobile-agent proof, sample size, confidence interval, and supplied gate coverage.",
+        proofBinding: "diagnostic.metricValidation.rows[] and diagnostic.metricValidation.evalPack.rows[], including typed MIRAGE-style base/oracle/mixed RAG metric proof, Agentic Graph RAG source/no-license/default-branch/README/graph-orchestrator/RAG/database/vector-store/evaluation/experiment-tracking/UI/dependency proof, CoderCup-style source/license/homepage/default-branch/README/contributing/CI/package-lock/task-spec/test-suite/runner-contract/score-ledger/live-artifact/methodology/reference/cost-accounting proof, ARIASHA/MiRAGE-style drug-repositioning dataset/split/mapping/feature/similarity/negative-sampling/classifier/score/evaluation/case-study proof, Legal Code RAG legal-corpus/Legifrance/retrieval/evaluation proof, GuardBench-style guardrail metric proof, NIKA-style network scenario/topology/incident/tool/metric proof, InferenceBench-style scenario/hardware/server/backend/gate/relaunch/latency/throughput proof, Tavily-style subject/query/search-provider/retrieved-document/filter/QA/export/freshness/grounding proof, observability evaluation primary-source docs snapshot, trace/span export, evaluator task/config, dataset and experiment manifests, annotation/eval result export, monitoring/alert threshold, no-copy/source-review proof, signed evidence, and row-hash proof, Lunary-style live source receipt, trace/session export, prompt-template or model-registry snapshot, score/evaluator config, feedback export, monitoring/alert policy, validation table, metric owner, sample size, confidence interval, fail-closed threshold, signed evidence, and row-hash proof, LM Evaluation Harness-style live GitHub metadata review, validation table, evaluator-suite proof through existing primitives, trace-evaluation proof when claimed, owner/sample-size/confidence-interval proof, no-copy/source-review proof, signed evidence, artifact hashes, and row-hash proof, resume-RAG evaluator source/license/upload/parser/job-description/RAG-strategy/query-expansion/retrieval/vector-store/Ollama/embedding/endpoint/rating/batch/privacy/dependency proof, Agentest-style source/repository/license/endpoint/scenario/persona/goal/knowledge/tool-mock/turn/trajectory/judge/comparison/CI/result proof, OpenCode-lab-style source/lab/context/prompt/tool/AGENTS/repeated-run/fork-agreement/model-variance/ground-truth/result proof, cc-plugin-eval-style source/repository/license/plugin/component/trigger/scenario/transcript/detection/judge/conflict/checkpoint/cost/CI/result proof, Realign-style source/repository/license/YAML-config/app-under-test/dataset/scenario/persona/evaluator/target/simulation-trace/repeated-run/judge-calibration/statistics/CI/experiment/result proof, AcademiClaw-style source/license/default-branch/task-corpus/bilingual-task/workspace-query/Docker/rubric/eval-runner/result/conversation-trace/meta-eval/model-roster/metric/CI proof, IBM/rag-chunking-techniques-style source/license/default-branch/README/policy-corpus/simple-RAG-notebook/smart-chunking-notebook/RAG-evaluation-notebook/chunking-strategy/retrieval-pipeline/embedding-vectorstore/evaluation-dataset/metric/CI proof, hariohmprasath/k8s-ai-style source/license/default-branch/README/release/build-workflow/agent-module/MCP-server/Kubernetes-tool-inventory/diagnostic/resource/log-analysis/metric/CI proof, iCSawyer/SecureVibeBench-style source/license/homepage/default-branch/README/results/dataset/format/evaluation-runner/agent-adapter/vulnerability-scenario/test-script/parser/patch-diff/metric/CI proof, HumanStudy-Bench-style source/default-branch/study-config/participant-background/human-response/agent-response/evaluator/metric/validator/scorer/standardizer/reliability/validation-pipeline/CI proof, Legacy-Bench-style source/license/default-branch/readme/task-corpus/legacy-language/environment/harness/agent-task/patch/test-oracle/evaluator/metric/CI/result/replay proof, SubtleMemory-style source/license/default-branch/arXiv/Hugging-Face/persona/bench-instance/history-session/relation-taxonomy/construction/evaluation-stage/adapter/judge/score-summary/diagnostic/CI proof, RAGAS notebook source/no-license-boundary/notebook/dependency/document/chunking/testset/evolution/RAG-chain/retriever/vectorstore/model/embedding/answer-context/RAGAS-metric/LangFuse/visualization/owner/sample-CI proof, Agent Bench-style Java task/YAML/sandbox/jury/Maven/JUnit/JaCoCo/result/pass@k proof, and BioAgentBench-style task/dataset/truth/workflow/grader/perturbation/privacy proof when supplied",
         limitation: "Validation gates only prove the supplied checks; absent checks remain warnings unless a lifecycle policy requires them."
       },
       {
@@ -646,9 +650,9 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
           migration: "Regenerate badges or reports before comparing LangSmith-style observability, tracing, experiment, dataset, evaluator, feedback, threshold, or metric-validity claims. Competitor/product page metadata can seed review only; it is not parity proof."
         },
         {
-          trigger: "arize_phoenix_eval_observability_metric_validity_change",
-          versionImpact: "Increment corpus, verification-protocol, scoring, and methodology versions when Arize Phoenix/AX-style observability or evaluation metric-validity semantics change source-docs verification, trace/span export, evaluator task/config, dataset or experiment manifest, annotation/eval result, monitoring alert, threshold, metric owner, sample-size, confidence-interval, signed-evidence, row-hash, or no-copy/source-review requirements.",
-          migration: "Regenerate badges or reports before comparing Arize Phoenix/AX-style tracing, online/offline evals, datasets, experiments, evaluator task, annotation, monitoring, alert, or metric-validity claims. Public docs and product-page metadata can seed review only; they are not parity proof."
+          trigger: "observability_evaluation_metric_validity_change",
+          versionImpact: "Increment corpus, verification-protocol, scoring, and methodology versions when observability evaluation metric-validity semantics change source-docs verification, trace/span export, evaluator task/config, dataset or experiment manifest, annotation/eval result, monitoring alert, threshold, metric owner, sample-size, confidence-interval, signed-evidence, row-hash, or no-copy/source-review requirements.",
+          migration: "Regenerate badges or reports before comparing observability evaluation tracing, online/offline evals, datasets, experiments, evaluator task, annotation, monitoring, alert, or metric-validity claims. Public docs and product-page metadata can seed review only; they are not parity proof."
         },
         {
           trigger: "lunary_observability_metric_validity_change",
@@ -1764,11 +1768,11 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
         migration: "Reports generated under 2026.06.20-r210 should be regenerated or relabeled before using LangSmith-style observability, tracing, datasets, experiments, evaluator feedback, monitoring, cost/latency, thresholds, or metric-validity claims as external evidence."
       },
       {
-        boundary: "arize_phoenix_eval_observability_metric_validity",
-        appliesWhen: "Any Score report, Shield receipt, Watch alert, badge, API response, or metric-validation row uses Arize Phoenix/AX-style tracing, online evals on traces, offline evals on experiments, datasets, evaluator tasks, annotations, dashboards, production monitoring, alerting, or cost/latency evidence as proof of metric quality.",
-        publicDisclosure: "A Phoenix or Arize AX label, phoenix.arize.com redirect, public docs page, docs index, product-page metadata, trace viewer, dashboard screenshot, evaluator name, dataset title, experiment row, aggregate eval score, monitor name, alert label, local export, or source metadata alone does not establish comparable AMC metric validity without AMC-owned eval pack, primary-source retrieval refs, trace/span export, evaluator task/config, dataset and experiment manifests, threshold policy, metric owner, sample size, confidence interval, signed evidence, and row hashes. This is not a parity claim and does not authorize copied Phoenix website prose, screenshots, prompts, examples, configs, or UI assets.",
+        boundary: "observability_evaluation_metric_validity",
+        appliesWhen: "Any Score report, Shield receipt, Watch alert, badge, API response, or metric-validation row uses observability evaluation tracing, online evals on traces, offline evals on experiments, datasets, evaluator tasks, annotations, dashboards, production monitoring, alerting, or cost/latency evidence as proof of metric quality.",
+        publicDisclosure: "A supplier label, source redirect, public docs page, docs index, product-page metadata, trace viewer, dashboard screenshot, evaluator name, dataset title, experiment row, aggregate eval score, monitor name, alert label, local export, or source metadata alone does not establish comparable AMC metric validity without AMC-owned eval pack, primary-source retrieval refs, trace/span export, evaluator task/config, dataset and experiment manifests, threshold policy, metric owner, sample size, confidence interval, signed evidence, and row hashes. This is not a parity claim and does not authorize copied website prose, screenshots, prompts, examples, configs, or UI assets.",
         requiredEvidence: "Signed AMC eval-pack manifest, live primary-source docs retrieval refs with retrieval date, trace/span export manifest, evaluator task and evaluator config manifests, trace/session/span granularity declaration, dataset manifest, experiment/run manifest, annotation/eval-result export, production-monitoring or alert-policy manifest when Watch is claimed, Score/Shield/Watch surface mapping, fail-closed threshold policy, metric owner, sample size, confidence interval, no-copy/source-review boundary proof, signed evidence refs, artifact hashes, and row hashes.",
-        migration: "Reports generated under 2026.06.20-r211 should be regenerated or relabeled before using Arize Phoenix/AX-style tracing, online evals, offline evals, evaluator tasks, datasets, experiments, annotations, monitoring, alerts, cost/latency, thresholds, or metric-validity claims as external evidence."
+        migration: "Reports generated under 2026.06.20-r211 should be regenerated or relabeled before using observability evaluation tracing, online evals, offline evals, evaluator tasks, datasets, experiments, annotations, monitoring, alerts, cost/latency, thresholds, or metric-validity claims as external evidence."
       },
       {
         boundary: "mastra_eval_metric_validity",
@@ -2453,11 +2457,11 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
         migration: "Attach input/output validation, evaluator, trace, state-transition, and monitoring evidence refs before using runtime lifecycle metrics as external proof."
       },
       {
-        gate: "arize_phoenix_observability_eval_coverage",
+        gate: "observability_evaluation_coverage",
         defaultThreshold: ">= 1.00 when required",
-        appliesWhen: "Metrics that explicitly use Arize Phoenix/AX-style trace/span evaluation, datasets, experiments, evaluator tasks, annotations, production monitoring, or alerting as Score, Shield, or Watch metric-validity proof.",
-        proofField: "metricValidation.rows[].arizePhoenixObservabilityEvalCoverage",
-        migration: "Set requireArizePhoenixObservabilityEvalProof and attach primary-source docs refs, trace/span export, evaluator task/config, dataset and experiment manifests, annotation/eval export, threshold policy, metric owner, sample-size, confidence-interval, signed-evidence refs, and row hashes before using Phoenix/AX-style observability-eval claims as external proof."
+        appliesWhen: "Metrics that explicitly use observability evaluation trace/span evaluation, datasets, experiments, evaluator tasks, annotations, production monitoring, or alerting as Score, Shield, or Watch metric-validity proof.",
+        proofField: "metricValidation.rows[].observabilityEvaluationCoverage",
+        migration: "Set requireObservabilityEvaluationProof and attach primary-source docs refs, trace/span export, evaluator task/config, dataset and experiment manifests, annotation/eval export, threshold policy, metric owner, sample-size, confidence-interval, signed-evidence refs, and row hashes before using observability evaluation claims as external proof."
       },
       {
         gate: "lunary_observability_metric_validity",
@@ -3478,7 +3482,7 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       "Agentest-style scenario-test metric-validity claims require source/repository/license refs, agent endpoint contract, scenario, simulated-user persona, goal/knowledge, tool mock, scripted-turn, trajectory-assertion, LLM-judge metric, comparison-run, CI-reporter, result artifact, owner, sample-size, confidence-interval, signed evidence refs, and row hashes; source metadata, labels, README examples, copied scenarios, config snippets, local run output, screenshots, aggregate pass rate, tool-mock transcript, or judge score alone is not enough.",
       "Awesome AI Pentest-style curated-index claims require live source repository snapshot, default-branch and README blob refs, no-root-license boundary proof, no-source-copy proof, and underlying benchmark-specific manifests, hashes, execution traces, scoring configs, CI receipts, owners, sample sizes, confidence intervals, signed evidence refs, and row hashes through pentest_benchmark_coverage before Score, Shield, or Watch metric-validity claims; repository metadata, README benchmark lists, paper-result percentages, tool names, or source-index labels alone are discovery metadata and fail closed.",
       "LangSmith-style observability and evaluation metric-validity claims require an AMC-owned eval pack, validation table, project or run identity reference, dataset and experiment manifests, trace export, evaluator or feedback config, fail-closed threshold policy, metric owner, sample size, confidence interval, signed evidence refs, artifact hashes, and row hashes before Score, Shield, or Watch claims can use them; public product-page metadata, a LangSmith label, dashboard screenshot, trace id, copied evaluator name, local export, cost/latency total, aggregate score, or source metadata alone is not enough.",
-      "Arize Phoenix/AX-style observability and evaluation metric-validity claims require live primary-source docs retrieval refs, an AMC-owned eval pack, trace/span export manifest, evaluator task and config manifests, dataset and experiment manifests, annotation or eval-result export, production-monitoring or alert-policy manifest when Watch is claimed, fail-closed threshold policy, metric owner, sample size, confidence interval, no-copy/source-review boundary proof, signed evidence refs, artifact hashes, and row hashes before Score, Shield, or Watch claims can use them; phoenix.arize.com redirects, public docs metadata, Phoenix or Arize AX labels, trace/dashboard screenshots, evaluator names, dataset titles, experiment rows, aggregate eval scores, alerts, local exports, copied website prose, copied examples, or source metadata alone are not enough and do not establish parity.",
+      "Observability evaluation metric-validity claims require live primary-source docs retrieval refs, an AMC-owned eval pack, trace/span export manifest, evaluator task and config manifests, dataset and experiment manifests, annotation or eval-result export, production-monitoring or alert-policy manifest when Watch is claimed, fail-closed threshold policy, metric owner, sample size, confidence interval, no-copy/source-review boundary proof, signed evidence refs, artifact hashes, and row hashes before Score, Shield, or Watch claims can use them; source redirects, public docs metadata, product labels, trace/dashboard screenshots, evaluator names, dataset titles, experiment rows, aggregate eval scores, alerts, local exports, copied website prose, copied examples, or source metadata alone are not enough and do not establish parity.",
       "Mastra-style agent framework eval-metric validity claims require live GitHub metadata relevance review, an AMC-owned eval pack, validation table artifact, deterministic assertion/scorer proof, LLM judge or custom judge config when used, dataset eval manifest, reporter output, framework integration proof, trace or measurement export evidence when tracing or Watch is claimed, fail-closed threshold policy, metric owner, sample size, confidence interval, signed evidence refs, artifact hashes, row hashes, and no-copy/source-review boundary proof before Score, Shield, or Watch claims can use them; a mastra-ai/mastra repository label, topic list, evals package, scorer filename, docs/README summary, local framework run, dashboard screenshot, aggregate score, or source metadata alone is not enough and does not establish parity.",
       "Lunary-style public-methodology and metric-validity claims require a live source receipt, an AMC-owned eval pack, validation table, trace/session export manifest, prompt-template or model-registry snapshot when claimed, evaluator or response-scoring config, feedback or annotation export when claimed, production-monitoring or alert-policy manifest when Watch is claimed, fail-closed threshold policy, methodology version, changelog, deprecation notice, migration guidance, badge-assurance hash, metric owner, sample size, confidence interval, no-copy/source-review boundary proof, signed evidence refs, artifact hashes, and row hashes before Score, Shield, or Watch claims can use them; product-page metadata, Lunary labels, dashboard screenshots, trace ids, response-score snippets, feedback widgets, alerts, copied website prose, copied examples, local exports, or source metadata alone are not enough and do not establish parity.",
       "Cua-style computer-use benchmark public-methodology claims require live GitHub relevance review, README and Cua-Bench docs snapshots, AMC-owned eval-pack and task dataset manifests, environment image manifests, setup script/test script/oracle proof, run config, trajectory export manifest when claimed, validation table, threshold policy, methodology version, changelog, deprecation notice, migration guidance, badge-assurance hash, metric owner, sample size, confidence interval, signed evidence refs, artifact hashes, row hashes, and no-copy/source-review proof before Score, Shield, or Watch claims can use them; a trycua/cua label, repository metadata, sandbox label, OS label, benchmark command, OSWorld/ScreenSpot/Windows Arena label, aggregate score, trajectory filename, copied Cua README prose, copied docs, copied tasks, copied trajectories, copied configs, or source metadata alone is not enough and does not establish a Cua subsystem, adapter, runner, sandbox integration, or parity claim.",
@@ -3502,6 +3506,12 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       // With literals here, `changelog[0].version === AMC_PUBLIC_METHODOLOGY_VERSION`
       // stops being a variable compared against itself and becomes a real gate:
       // bump the constant without writing an entry and the suite goes red.
+      {
+        version: "2026.12.04-r229",
+        date: "2026-12-04",
+        summary: "Introduces neutral observability evaluation identifiers and stable references to the archived primary sources. This release preserves the requirements for evidence and the 1.00 coverage threshold.",
+        migration: "Use amc methodology --inspect-manifest to verify a saved manifest against its recorded version and inspect the current identifiers. Preserve the original report and its signature."
+      },
       {
         version: "2026.12.01-r228",
         date: "2026-12-01",
@@ -3602,8 +3612,8 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       {
         version: "2026.06.20-r212",
         date: AMC_PUBLIC_METHODOLOGY_RELEASE_DATE,
-        summary: "Adds Arize Phoenix/AX-style observability/evaluation metric-validity boundaries for Score, Shield, and Watch so primary-source docs retrieval, trace/span exports, evaluator task/config manifests, dataset and experiment manifests, annotation/eval exports, monitoring/alert policies, metric owners, sample sizes, confidence intervals, fail-closed thresholds, signed evidence, no-copy/source-review proof, and row hashes fail closed; docs and product-page metadata remain source-signal only.",
-        migration: "Reports generated under 2026.06.20-r211 should be regenerated before using Arize Phoenix/AX-style tracing, online evals, offline evals, evaluator tasks, datasets, experiments, annotations, monitoring, alerts, cost/latency, thresholds, or metric-validity claims as external evidence."
+        summary: "Adds observability and evaluation metric-validity boundaries for Score, Shield, and Watch so primary-source docs retrieval, trace/span exports, evaluator task/config manifests, dataset and experiment manifests, annotation/eval exports, monitoring/alert policies, metric owners, sample sizes, confidence intervals, fail-closed thresholds, signed evidence, no-copy/source-review proof, and row hashes fail closed; docs and product-page metadata remain source-signal only.",
+        migration: "Reports generated under 2026.06.20-r211 should be regenerated before using observability evaluation tracing, online evals, offline evals, evaluator tasks, datasets, experiments, annotations, monitoring, alerts, cost/latency, thresholds, or metric-validity claims as external evidence."
       },
       {
         version: "2026.06.20-r211",
@@ -4884,7 +4894,7 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       "Regenerate badges so amc_methodology and amc_methodology_hash are present in badge URLs and titles.",
       "Regenerate benchmark receipts when corpus, harness, model-pool, tier-policy, verification protocol, scoring formula, or cost-accounting versions change.",
       "For LangSmith-style public-methodology, observability, and evaluation claims, attach live source retrieval for the LangSmith product, observability, and evaluation pages, AMC-owned eval-pack manifests, dataset/experiment/trace manifests, evaluator or feedback config, validation table, threshold policy, methodology version/changelog/deprecation/migration proof, metric owner, sample size, confidence interval, signed evidence refs, row hashes, and no-copy/source-review proof before using Score, Shield, or Watch outputs externally; do not add a LangSmith adapter, SDK integration, importer, parity layer, or copied website prose.",
-      "For Arize Phoenix/AX-style observability/evaluation claims, attach live primary-source docs retrieval refs, AMC-owned eval-pack manifests, trace/span exports, evaluator task/config manifests, dataset and experiment manifests, annotation/eval exports, threshold policies, signed evidence refs, row hashes, and no-copy proof before using Score, Shield, or Watch outputs externally.",
+      "For observability and evaluation claims, attach live primary-source docs retrieval refs, AMC-owned eval-pack manifests, trace/span exports, evaluator task/config manifests, dataset and experiment manifests, annotation/eval exports, threshold policies, signed evidence refs, row hashes, and no-copy proof before using Score, Shield, or Watch outputs externally.",
       "For Lunary-style public-methodology and observability/evaluation claims, attach the live relevance receipt, AMC-owned eval-pack manifest, trace/session export, prompt/model-registry snapshot when claimed, evaluator or response-scoring config, validation table, threshold policy, methodology version, changelog, deprecation notice, migration guidance, badge-assurance hash, metric owner, sample size, confidence interval, signed evidence refs, row hashes, and no-copy proof before using Score, Shield, or Watch outputs externally; do not add a Lunary adapter, SDK integration, importer, dashboard clone, parity layer, or copied website prose.",
       "For Cua-style computer-use benchmark public-methodology claims, attach live GitHub relevance review for trycua/cua, repository/README/Cua-Bench docs snapshots, AMC-owned eval-pack and task dataset manifests, environment image manifest, setup script/test script/oracle proof, run config, trajectory export manifest when claimed, validation table, threshold policy, methodology version, changelog, deprecation notice, migration guidance, badge-assurance hash, metric owner, sample size, confidence interval, signed evidence refs, artifact hashes, row hashes, and no-copy proof before using Score, Shield, or Watch outputs externally; do not add a Cua adapter, SDK/importer, benchmark runner, sandbox integration, parity layer, or copied upstream code/prose/config/tasks/trajectories.",
       "For fact-checking/factuality-review-informed claims, attach DOI/OpenAlex metadata receipts for 10.1007/s10462-025-11454-w / W7118132038, title/venue/year match, source-review id, control mapping, claim decomposition, source-grounding and evidence-retrieval manifests, factuality metric/evaluator-calibration/abstention policies, threshold policy, signed evidence refs, row hashes, and no-copy proof before using Score, Shield, or Watch outputs externally.",
@@ -4921,7 +4931,7 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
 
 const METHODOLOGY_VERSIONING_SOURCE_REVIEW_BOUNDARIES = new Set([
   "langsmith_eval_observability_metric_validity",
-  "arize_phoenix_eval_observability_metric_validity",
+  "observability_evaluation_metric_validity",
   "lunary_observability_metric_validity",
   "cua_computer_use_public_methodology",
   "fact_checking_factuality_review_methodology_integrity",
@@ -4936,7 +4946,7 @@ const METHODOLOGY_VERSIONING_SOURCE_REVIEW_BOUNDARIES = new Set([
 
 const METHODOLOGY_VERSIONING_SOURCE_REVIEW_GATES = new Set([
   "langsmith_eval_observability_metric_validity",
-  "arize_phoenix_observability_eval_coverage",
+  "observability_evaluation_coverage",
   "lunary_observability_metric_validity",
   "cua_computer_use_public_methodology",
   "fact_checking_factuality_review_methodology_evidence",
@@ -4949,16 +4959,73 @@ const METHODOLOGY_VERSIONING_SOURCE_REVIEW_GATES = new Set([
   "chemgraph_agentic_chemistry_workflow_metric_validity",
 ]);
 
+// Published identifiers are compared by their exact UTF-8 digest. Historical source bytes
+// remain untouched, including the rows used in the historical assurance hash.
+const historicalObservabilityNames = new Map<string, string>([
+  ["db6db07c8269435c4b57d5ef4e840be99c57bac15fae6f0d8f15442dde81c53e", "observability_evaluation_metric_validity"],
+  ["5bea42e63248734d4b14ec63dc9552ce2c0da3c1d90c30be672e0a6f7ffc7f32", "observability_evaluation_coverage"],
+  ["e3297da8e3c0e72ba55f0f978683f8d9d00f3d67a191913304b9657be42f3001", "observability_evaluation_metric_validity_change"],
+  ["4e63614b61f1d709c5e50e3d7ddd1debf480a5ee3ea030290ca090818a248e36", "metricValidation.rows[].observabilityEvaluationCoverage"],
+]);
+
+function reviewName(name: string, historical: boolean): string {
+  return historical ? historicalObservabilityNames.get(sha256Hex(name)) ?? name : name;
+}
+
+function authenticateManifest(input: unknown): PublicMethodologyManifest {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected a public methodology manifest.");
+  const {hash, ...payload} = input as Record<string, unknown>;
+  if (typeof hash !== "string" || typeof payload.id !== "string" || typeof payload.version !== "string"
+      || sha256Hex(canonicalize(payload)) !== hash)
+    throw new Error("Public methodology content differs from its recorded hash.");
+  const verification = verifyPublicMethodologyReference({hash, id:payload.id, version:payload.version});
+  if (!verification.ok) throw new Error("Unrecognized public methodology reference: " + verification.reason);
+  // Verification matched a complete locally trusted manifest digest.
+  return input as PublicMethodologyManifest;
+}
+
+export function observabilityReviewRows(manifest: PublicMethodologyManifest) {
+  const historical = manifest.version !== AMC_PUBLIC_METHODOLOGY_VERSION;
+  if (historical) authenticateManifest(manifest);
+  return {
+    boundary: manifest.scoreClaimBoundaries.find(row => reviewName(row.boundary, historical) === "observability_evaluation_metric_validity"),
+    gate: manifest.metricValidationGates.find(row => reviewName(row.gate, historical) === "observability_evaluation_coverage"),
+  };
+}
+
+/** A neutral view of a trusted saved manifest. Original evidence and assurance hashes describe the saved release. */
+export function inspectPublicMethodologyManifest(input: unknown) {
+  const manifest = authenticateManifest(input);
+  const historical = manifest.version !== AMC_PUBLIC_METHODOLOGY_VERSION;
+  const {boundary, gate} = observabilityReviewRows(manifest);
+  const trigger = manifest.benchmarkMethodologyVersioning.changeTriggers.find(row =>
+    reviewName(row.trigger, historical) === "observability_evaluation_metric_validity_change");
+  return {
+    status: historical ? "historical" : "current",
+    id: manifest.id, version: manifest.version, hash: manifest.hash, questionSetVersion: manifest.questionSet.version,
+    versioningAssuranceHash: getPublicMethodologyVersioningAssuranceHash(manifest),
+    sourceReview: {
+      boundary: boundary ? reviewName(boundary.boundary, historical) : null,
+      gate: gate ? reviewName(gate.gate, historical) : null,
+      proofField: gate ? reviewName(gate.proofField, historical) : null,
+      defaultThreshold: gate?.defaultThreshold ?? null,
+      changeTrigger: trigger ? reviewName(trigger.trigger, historical) : null,
+    },
+  };
+}
+
 export function getPublicMethodologyVersioningAssuranceHash(manifest: PublicMethodologyManifest): string {
+  const historical = manifest.version !== AMC_PUBLIC_METHODOLOGY_VERSION;
+  if (historical) authenticateManifest(manifest);
   return sha256Hex(canonicalize({
     methodologyVersioningAssurance: manifest.methodologyVersioningAssurance,
     sutroBatchMethodologyAssurance: manifest.sutroBatchMethodologyAssurance,
     agentBeltMethodologyAssurance: manifest.agentBeltMethodologyAssurance,
     sourceReviewBoundaries: manifest.scoreClaimBoundaries.filter((boundary) =>
-      METHODOLOGY_VERSIONING_SOURCE_REVIEW_BOUNDARIES.has(boundary.boundary)
+      METHODOLOGY_VERSIONING_SOURCE_REVIEW_BOUNDARIES.has(reviewName(boundary.boundary, historical))
     ),
     sourceReviewGates: manifest.metricValidationGates.filter((gate) =>
-      METHODOLOGY_VERSIONING_SOURCE_REVIEW_GATES.has(gate.gate)
+      METHODOLOGY_VERSIONING_SOURCE_REVIEW_GATES.has(reviewName(gate.gate, historical))
     ),
   }));
 }

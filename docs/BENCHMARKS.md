@@ -900,8 +900,8 @@ DB context enrichment rows can carry benchmark/source identity, repository snaps
 
 This closes replay-corpus gaps identified from live source review of evaluation and agent-safety sources:
 
-- Phoenix positions itself around AI observability and evaluation: https://phoenix.arize.com/
-- Phoenix documentation describes datasets and experiments as a way to run tasks against dataset examples and compare experiment results: https://arize.com/docs/phoenix/datasets-and-experiments/how-to-experiments
+- Phoenix positions itself around AI observability and evaluation: source:OBS-001
+- Phoenix documentation describes datasets and experiments as a way to run tasks against dataset examples and compare experiment results: source:OBS-008
 - The arXiv paper "Unsafer in Many Turns" highlights multi-turn, tool-using agent safety risk and attack-success-rate deltas as benchmark signals: https://arxiv.org/abs/2602.13379
 - The related ToolShield repository is treated as a source signal only; AMC does not copy its code, prompts, fixtures, or generated safety experiences: https://github.com/CHATS-lab/ToolShield
 - EvalGPT is a code-interpreter-style public repository and is treated as a runtime/artifact-replay signal only; AMC does not copy its code, prompts, examples, architecture prose, or generated outputs: https://github.com/index-labs/evalgpt
@@ -960,7 +960,7 @@ Input file:
   "corpusVersion": "2026.06.13",
   "baselineRunId": "run-baseline",
   "candidateRunId": "run-candidate",
-  "sourceRefs": ["https://arize.com/docs/phoenix/datasets-and-experiments/how-to-experiments"],
+  "sourceRefs": ["source:OBS-008"],
   "gateMode": "ci",
   "rows": [
     {

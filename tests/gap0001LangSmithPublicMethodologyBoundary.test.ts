@@ -35,11 +35,11 @@ describe("GAP-0001 LangSmith public methodology boundary", () => {
     const manifest = getPublicMethodologyManifest();
     const receipt = buildDiagnosticMethodologyVersioningReceipt(manifest);
 
-    expect(AMC_PUBLIC_METHODOLOGY_VERSION).toBe("2026.12.01-r228");
-    expect(manifest.changelog[8]?.summary).toContain("Cua-style computer-use benchmark public-methodology");
-    expect(manifest.changelog[9]?.summary).toContain("Lunary-style public-methodology");
-    expect(manifest.changelog[10]?.summary).toContain("LangSmith-style public-methodology");
-    expect(manifest.changelog[10]?.migration).toContain("Reports generated under 2026.06.21-r217");
+    expect(AMC_PUBLIC_METHODOLOGY_VERSION).toBe("2026.12.04-r229");
+    expect(manifest.changelog[9]?.summary).toContain("Cua-style computer-use benchmark public-methodology");
+    expect(manifest.changelog[10]?.summary).toContain("Lunary-style public-methodology");
+    expect(manifest.changelog[11]?.summary).toContain("LangSmith-style public-methodology");
+    expect(manifest.changelog[11]?.migration).toContain("Reports generated under 2026.06.21-r217");
     expect(receipt.status).toBe("ready");
     expect(receipt.sourceRef).toContain(LANGSMITH_SOURCE_REVIEW_REF);
     expect(receipt.requiredAuditFields).toContain("langSmithLiveSourceReceipt");

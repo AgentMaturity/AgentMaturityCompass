@@ -21,7 +21,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 | Category | Key Players | Market Stage | AMC Overlap |
 |----------|------------|-------------|-------------|
 | **LLM Evaluation Frameworks** | Promptfoo, DeepEval, Ragas, Braintrust | Growth | HIGH |
-| **AI Observability/Monitoring** | LangSmith, Langfuse, Arize Phoenix, MLflow, Helicone | Mature | MEDIUM |
+| **AI Observability/Monitoring** | LangSmith, Langfuse, observability reference platform, MLflow, Helicone | Mature | MEDIUM |
 | **AI Security Testing/Red Teaming** | Promptfoo, Garak (NVIDIA), CalypsoAI, Protect AI | Growth | HIGH |
 | **AI Governance/Compliance** | Credo AI, Holistic AI | Growth | HIGH |
 | **AI Trust & Safety** | Patronus AI, Lakera, Lasso Security | Growth | MEDIUM |
@@ -37,7 +37,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 | **Ragas** | 🟢 Active | Popular OSS | Yes | Free + Consulting |
 | **LangSmith** | 🟢 Market leader | Part of LangChain ecosystem | No | $0-$39/seat + usage |
 | **Langfuse** | 🟢 Active | OSS community | Yes | Free + Cloud |
-| **Arize / Phoenix** | 🟢 Active | 1T+ spans, VC-backed | Yes (Phoenix) | Free + Enterprise |
+| **Observability reference platform** | 🟢 Active | 1T+ spans, VC-backed | Yes (Phoenix) | Free + Enterprise |
 | **Braintrust** | 🟢 Active | SOC2, HIPAA | No | Usage-based |
 | **Garak (NVIDIA)** | 🟢 Active | NVIDIA-backed | Yes (Apache 2.0) | Free |
 | **CalypsoAI** | 🟡 Acquired by F5 | F5 acquisition (Sep 2025) | No | Enterprise custom |
@@ -204,7 +204,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 
 ---
 
-### 2.6 Arize AI (AX + Phoenix)
+### 2.6 Production monitoring reference
 
 **What it is:** Enterprise AI engineering platform. Observability + evaluation. Phoenix is their OSS tool.
 
@@ -232,7 +232,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 - Compliance mapping
 - Maturity scoring
 
-**Positioning overlap:** LOW — Arize is production monitoring, AMC is pre/post assessment
+**Positioning overlap:** LOW — the reference product is production monitoring, AMC is pre/post assessment
 
 ---
 
@@ -538,7 +538,7 @@ Legend: ✅ = Has feature | ✅✅ = Industry-leading | ⚠️ = Partial/basic |
 |---|-----|-----------|--------|--------|
 | C1 | **No red teaming / security testing** | Promptfoo, Garak, CalypsoAI, Protect AI, DeepEval | AMC cannot address the #1 enterprise concern (AI security). Promptfoo's 50+ attack plugins make us look like we don't take security seriously. | HIGH |
 | C2 | **No CI/CD integration** | Promptfoo, DeepEval, LangSmith | Developers can't run AMC assessments in their build pipeline. This is table stakes for developer adoption. | MEDIUM |
-| C3 | **No production monitoring / observability** | LangSmith, Arize, Braintrust, AgentOps | AMC is point-in-time only. Can't detect drift, degradation, or attacks in production. Enterprise buyers expect continuous. | HIGH |
+| C3 | **No production monitoring / observability** | LangSmith, the monitoring reference, Braintrust, AgentOps | AMC is point-in-time only. Can't detect drift, degradation, or attacks in production. Enterprise buyers expect continuous. | HIGH |
 | C4 | **No LLM-as-judge evaluation metrics** | DeepEval (50+), Ragas, LangSmith | Modern eval uses LLM judges for nuanced quality assessment. AMC's test methodology doesn't include this approach. | MEDIUM |
 
 ### 🟠 HIGH Gaps (significant competitive disadvantage)
@@ -550,7 +550,7 @@ Legend: ✅ = Has feature | ✅✅ = Industry-leading | ⚠️ = Partial/basic |
 | H3 | **No synthetic dataset generation** | DeepEval, Promptfoo, Ragas | Teams can't auto-generate test cases. Manual test creation doesn't scale. | MEDIUM |
 | H4 | **No prompt injection / jailbreak testing** | Promptfoo (50+ types), Garak, CalypsoAI | The most visible AI security concern — and AMC has no specific tooling for it. | HIGH |
 | H5 | **No agent tracing / execution visibility** | LangSmith, AgentOps, DeepEval | Can't see what agents actually did step-by-step. Gateway captures I/O but not internal reasoning. | HIGH |
-| H6 | **No cloud/SaaS offering** | LangSmith, Arize, Braintrust, Credo AI | Enterprise teams want managed dashboards, not just CLI. | HIGH |
+| H6 | **No cloud/SaaS offering** | LangSmith, the monitoring reference, Braintrust, Credo AI | Enterprise teams want managed dashboards, not just CLI. | HIGH |
 
 ### 🟡 MEDIUM Gaps (nice-to-have, strengthen positioning)
 

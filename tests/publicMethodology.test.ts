@@ -7,6 +7,7 @@ import {
   AMC_PUBLIC_METHODOLOGY_VERSION,
   AMC_PUBLIC_METHODOLOGY_RELEASE_DATE,
   getPublicMethodologyManifest,
+  inspectPublicMethodologyManifest,
   verifyPublicMethodologyReference,
   getPublicMethodologyReference,
   renderPublicMethodologyMarkdown
@@ -47,6 +48,19 @@ afterEach(() => {
 });
 
 describe("public methodology manifest", () => {
+  test("checks the original manifest before showing current neutral identifiers", () => {
+    const original = getPublicMethodologyManifest();
+    const result = inspectPublicMethodologyManifest(original);
+    expect(result).toMatchObject({status:"current", hash:original.hash, sourceReview:{
+      boundary:"observability_evaluation_metric_validity", gate:"observability_evaluation_coverage",
+      proofField:"metricValidation.rows[].observabilityEvaluationCoverage", changeTrigger:"observability_evaluation_metric_validity_change"
+    }});
+    expect(original.metricValidationGates.filter(g => g.gate === "trace_evaluation_coverage")).toHaveLength(1);
+    expect(original.metricValidationGates.filter(g => g.gate === result.sourceReview.gate)).toHaveLength(1);
+    expect(() => inspectPublicMethodologyManifest({...original, metricValidationGates:[]})).toThrow("recorded hash");
+    for (const hash of ["cc973cc24bc5978356f909ebbf3a3d06cc179e6d782a8af9f680f5fda80d08d6","3cc6f768bc587b653e3013f48f83fd321afddb50bd2bf4233ed4c6a5809c3628"])
+      expect(verifyPublicMethodologyReference({id:original.id, version:"2026.12.01-r228", hash})).toMatchObject({status:"historical",ok:true});
+  });
   test("publishes a deterministic public methodology id, version, and hash", () => {
     const first = getPublicMethodologyManifest();
     const second = getPublicMethodologyManifest();
@@ -61,53 +75,55 @@ describe("public methodology manifest", () => {
     // itself. Bumping the version without writing an entry turns it red.
     expect(first.changelog[0]?.version).toBe(AMC_PUBLIC_METHODOLOGY_VERSION);
     expect(first.changelog[0]?.date).toBe(AMC_PUBLIC_METHODOLOGY_RELEASE_DATE);
-    expect(first.releaseDate).toBe("2026-12-01");
-    expect(first.changelog[0]).toMatchObject({ version: "2026.12.01-r228", date: "2026-12-01" });
-    expect(first.changelog[0]?.summary).toContain("AMC-5.29 can reach L3");
+    expect(first.releaseDate).toBe("2026-12-04");
+    expect(first.changelog[0]).toMatchObject({ version: "2026.12.04-r229", date: "2026-12-04" });
+    expect(first.changelog[0]?.summary).toContain("neutral observability evaluation identifiers");
+    expect(first.changelog[1]).toMatchObject({ version: "2026.12.01-r228", date: "2026-12-01" });
+    expect(first.changelog[1]?.summary).toContain("AMC-5.29 can reach L3");
     // r227 (lane score): applicability, the 2025 OWASP list, a range and the reach of each level.
-    expect(first.changelog[1]).toMatchObject({ version: "2026.11.16-r227", date: "2026-11-16" });
-    expect(first.changelog[1]?.summary).toContain("not applying to one agent");
-    expect(first.changelog[1]?.migration).toContain("2026.10.08-r226");
+    expect(first.changelog[2]).toMatchObject({ version: "2026.11.16-r227", date: "2026-11-16" });
+    expect(first.changelog[2]?.summary).toContain("not applying to one agent");
+    expect(first.changelog[2]?.migration).toContain("2026.10.08-r226");
     // r226 (P1-07): cumulative levels from registered emitters; scores drop where seeded or unregistered evidence counted.
-    expect(first.changelog[2]).toMatchObject({ version: "2026.10.08-r226", date: "2026-10-08" });
-    expect(first.changelog[2]?.summary).toContain("levels cumulative");
-    expect(first.changelog[2]?.summary).toContain("STRICT_EVIDENCE_BINDING opt-out is removed");
-    expect(first.changelog[2]?.migration).toContain("2026.08.27-r225");
-    expect(first.changelog[2]?.migration).toContain("Scores DROP");
-    expect(first.changelog[2]?.migration).toContain("P1-35 relabel notice");
-    expect(first.changelog[3]).toMatchObject({ version: "2026.08.27-r225", date: "2026-08-27" });
-    expect(first.changelog[3]?.summary).toContain("trust tier");
-    expect(first.changelog[3]?.migration).toContain("2026.08.25-r224");
+    expect(first.changelog[3]).toMatchObject({ version: "2026.10.08-r226", date: "2026-10-08" });
+    expect(first.changelog[3]?.summary).toContain("levels cumulative");
+    expect(first.changelog[3]?.summary).toContain("STRICT_EVIDENCE_BINDING opt-out is removed");
+    expect(first.changelog[3]?.migration).toContain("2026.08.27-r225");
+    expect(first.changelog[3]?.migration).toContain("Scores DROP");
+    expect(first.changelog[3]?.migration).toContain("P1-35 relabel notice");
+    expect(first.changelog[4]).toMatchObject({ version: "2026.08.27-r225", date: "2026-08-27" });
+    expect(first.changelog[4]?.summary).toContain("trust tier");
+    expect(first.changelog[4]?.migration).toContain("2026.08.25-r224");
     // r225 is the first entry whose corrections do not all push one way, so the
     // migration text must say so in both directions rather than inheriting
     // r224's "may score LOWER" framing.
-    expect(first.changelog[3]?.migration).toContain("may score HIGHER");
-    expect(first.changelog[3]?.migration).toContain("score LOWER");
-    expect(first.changelog[4]).toMatchObject({ version: "2026.08.25-r224", date: "2026-08-25" });
-    expect(first.changelog[4]?.summary).toContain("requiredEvidenceTypes");
-    expect(first.changelog[4]?.migration).toContain("2026.07.29-r223");
-    expect(first.changelog[4]?.migration).toContain("may score LOWER");
-    expect(first.changelog[5]).toMatchObject({ version: "2026.07.29-r223", date: "2026-07-29" });
-    expect(first.changelog[5]?.summary).toContain("public badge methodology assurance hash");
-    expect(first.changelog[5]?.migration).toContain("2026.07.10-r222");
-    expect(first.changelog[5]?.migration).toContain("amc_methodology_assurance");
-    expect(first.changelog[6]).toMatchObject({ version: "2026.07.10-r222", date: "2026-07-10" });
-    expect(first.changelog[6]?.summary).toContain("canonical L0-L5 maturity taxonomy");
-    expect(first.changelog[6]?.migration).toContain("Reports generated under 2026.07.10-r221");
-    expect(first.changelog[7]?.summary).toContain("artifact validity from evidence readiness");
-    expect(first.changelog[7]?.migration).toContain("Reports generated under 2026.06.25-r220");
-    expect(first.changelog[8]?.summary).toContain("Cua-style computer-use benchmark public-methodology");
-    expect(first.changelog[8]?.migration).toContain("Reports generated under 2026.06.25-r219");
-    expect(first.changelog[9]?.summary).toContain("Lunary-style public-methodology");
-    expect(first.changelog[9]?.migration).toContain("Reports generated under 2026.06.25-r218");
+    expect(first.changelog[4]?.migration).toContain("may score HIGHER");
+    expect(first.changelog[4]?.migration).toContain("score LOWER");
+    expect(first.changelog[5]).toMatchObject({ version: "2026.08.25-r224", date: "2026-08-25" });
+    expect(first.changelog[5]?.summary).toContain("requiredEvidenceTypes");
+    expect(first.changelog[5]?.migration).toContain("2026.07.29-r223");
+    expect(first.changelog[5]?.migration).toContain("may score LOWER");
+    expect(first.changelog[6]).toMatchObject({ version: "2026.07.29-r223", date: "2026-07-29" });
+    expect(first.changelog[6]?.summary).toContain("public badge methodology assurance hash");
+    expect(first.changelog[6]?.migration).toContain("2026.07.10-r222");
+    expect(first.changelog[6]?.migration).toContain("amc_methodology_assurance");
+    expect(first.changelog[7]).toMatchObject({ version: "2026.07.10-r222", date: "2026-07-10" });
+    expect(first.changelog[7]?.summary).toContain("canonical L0-L5 maturity taxonomy");
+    expect(first.changelog[7]?.migration).toContain("Reports generated under 2026.07.10-r221");
+    expect(first.changelog[8]?.summary).toContain("artifact validity from evidence readiness");
+    expect(first.changelog[8]?.migration).toContain("Reports generated under 2026.06.25-r220");
+    expect(first.changelog[9]?.summary).toContain("Cua-style computer-use benchmark public-methodology");
+    expect(first.changelog[9]?.migration).toContain("Reports generated under 2026.06.25-r219");
+    expect(first.changelog[10]?.summary).toContain("Lunary-style public-methodology");
+    expect(first.changelog[10]?.migration).toContain("Reports generated under 2026.06.25-r218");
 
-    expect(first.changelog[10]?.summary).toContain("LangSmith-style public-methodology");
-    expect(first.changelog[11]?.summary).toContain("PocketFlow-style public-methodology source-review boundaries");
-    expect(first.changelog[12]?.summary).toContain("ChemGraph-style agentic computational chemistry workflow");
-    expect(first.changelog[12]?.summary).toContain("LM Evaluation Harness-style metric-validity source-review boundaries");
-    expect(first.changelog[13]?.summary).toContain("OpenAI Evals-style public-methodology source-review boundaries");
-    expect(first.changelog[14]?.summary).toContain("fact-checking and factuality-evaluation review methodology boundaries");
-    expect(first.changelog[14]?.summary).toContain("Google ADK-style agent-toolkit evaluation metric-validity boundaries");
+    expect(first.changelog[11]?.summary).toContain("LangSmith-style public-methodology");
+    expect(first.changelog[12]?.summary).toContain("PocketFlow-style public-methodology source-review boundaries");
+    expect(first.changelog[13]?.summary).toContain("ChemGraph-style agentic computational chemistry workflow");
+    expect(first.changelog[13]?.summary).toContain("LM Evaluation Harness-style metric-validity source-review boundaries");
+    expect(first.changelog[14]?.summary).toContain("OpenAI Evals-style public-methodology source-review boundaries");
+    expect(first.changelog[15]?.summary).toContain("fact-checking and factuality-evaluation review methodology boundaries");
+    expect(first.changelog[15]?.summary).toContain("Google ADK-style agent-toolkit evaluation metric-validity boundaries");
     expect(first.changelog.find((entry) => entry.version === "2026.06.21-r217")?.date).toBe("2026-06-21");
     expect(first.changelog.find((entry) => entry.version === "2026.06.20-r216")?.date).toBe("2026-06-20");
     for (const previousVersion of [
@@ -429,7 +445,7 @@ describe("public methodology manifest", () => {
     expect(first.scoreClaimBoundaries.map((boundary) => boundary.boundary)).toContain("strands_benchmark_harness_live_drift_integrity");
     expect(first.scoreClaimBoundaries.map((boundary) => boundary.boundary)).toContain("costnav_physical_navigation_replay_integrity");
     expect(first.scoreClaimBoundaries.map((boundary) => boundary.boundary)).toContain("terminalworld_replay_integrity");
-    expect(first.scoreClaimBoundaries.map((boundary) => boundary.boundary)).toContain("arize_phoenix_eval_observability_metric_validity");
+    expect(first.scoreClaimBoundaries.map((boundary) => boundary.boundary)).toContain("observability_evaluation_metric_validity");
     expect(first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "divergent_trajectory_reasoning")?.requiredEvidence).toContain("off-path attempts");
     expect(first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "social_simulation_realism")?.requiredEvidence).toContain("harm prevalence");
     expect(first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "persona_policy_realism")?.requiredEvidence).toContain("task-goal preservation");
@@ -1170,22 +1186,22 @@ describe("public methodology manifest", () => {
     expect(langSmithBoundary?.requiredEvidence).toContain("sample size");
     expect(langSmithBoundary?.requiredEvidence).toContain("confidence interval");
     expect(langSmithBoundary?.publicDisclosure).toContain("source metadata alone");
-    const arizePhoenixBoundary = first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "arize_phoenix_eval_observability_metric_validity");
-    expect(arizePhoenixBoundary?.appliesWhen).toContain("Score report");
-    expect(arizePhoenixBoundary?.appliesWhen).toContain("Shield receipt");
-    expect(arizePhoenixBoundary?.appliesWhen).toContain("Watch alert");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("live primary-source docs retrieval refs");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("trace/span export manifest");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("evaluator task and evaluator config manifests");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("dataset manifest");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("fail-closed threshold policy");
-    expect(arizePhoenixBoundary?.requiredEvidence).toContain("signed evidence refs");
-    expect(arizePhoenixBoundary?.publicDisclosure).toContain("source metadata alone");
-    expect(arizePhoenixBoundary?.publicDisclosure).toContain("not a parity claim");
-    expect(arizePhoenixBoundary?.publicDisclosure).toContain("does not authorize copied Phoenix website prose");
-    const arizePhoenixGate = first.metricValidationGates.find((gate) => gate.gate === "arize_phoenix_observability_eval_coverage");
-    expect(arizePhoenixGate?.defaultThreshold).toContain(">= 1.00 when required");
-    expect(arizePhoenixGate?.migration).toContain("signed-evidence refs");
+    const observabilityEvaluationBoundary = first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "observability_evaluation_metric_validity");
+    expect(observabilityEvaluationBoundary?.appliesWhen).toContain("Score report");
+    expect(observabilityEvaluationBoundary?.appliesWhen).toContain("Shield receipt");
+    expect(observabilityEvaluationBoundary?.appliesWhen).toContain("Watch alert");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("live primary-source docs retrieval refs");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("trace/span export manifest");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("evaluator task and evaluator config manifests");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("dataset manifest");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("fail-closed threshold policy");
+    expect(observabilityEvaluationBoundary?.requiredEvidence).toContain("signed evidence refs");
+    expect(observabilityEvaluationBoundary?.publicDisclosure).toContain("source metadata alone");
+    expect(observabilityEvaluationBoundary?.publicDisclosure).toContain("not a parity claim");
+    expect(observabilityEvaluationBoundary?.publicDisclosure).toContain("does not authorize copied website prose");
+    const observabilityEvaluationGate = first.metricValidationGates.find((gate) => gate.gate === "observability_evaluation_coverage");
+    expect(observabilityEvaluationGate?.defaultThreshold).toContain(">= 1.00 when required");
+    expect(observabilityEvaluationGate?.migration).toContain("signed-evidence refs");
     const googleAdkBoundary = first.scoreClaimBoundaries.find((boundary) => boundary.boundary === "google_adk_eval_metric_validity");
     expect(googleAdkBoundary?.appliesWhen).toContain("Score report");
     expect(googleAdkBoundary?.appliesWhen).toContain("Shield receipt");
@@ -1426,7 +1442,7 @@ describe("public methodology manifest", () => {
       "safety_utility_coverage",
       "modality_transformation_coverage",
       "lifecycle_observability_coverage",
-      "arize_phoenix_observability_eval_coverage",
+      "observability_evaluation_coverage",
       "lunary_observability_metric_validity",
       "cua_computer_use_public_methodology",
       "google_adk_eval_metric_validity",
@@ -2033,21 +2049,21 @@ describe("public methodology manifest", () => {
     expect(report.methodologyVersioning?.sourceRef).toContain("github:sutro-sh/sutro");
     expect(report.methodologyVersioning?.sourceRef).toContain("github:jfrog/agent-belt");
     expect(report.methodologyVersioning?.sourceRef).toContain("https://www.langchain.com/langsmith");
-    expect(report.methodologyVersioning?.sourceRef).toContain("https://phoenix.arize.com");
+    expect(report.methodologyVersioning?.sourceRef).toContain("source:OBS-001");
     expect(report.methodologyVersioning?.sourceRef).toContain("github:google/adk-python");
     expect(report.methodologyVersioning?.receiptHash).toMatch(/^[a-f0-9]{64}$/);
     expect(report.methodologyVersioning?.badgeQueryParams).toContain("amc_methodology_assurance");
     expect(report.methodologyVersioning?.requiredAuditFields).toContain("langSmithMethodologyVersionProof");
-    expect(report.methodologyVersioning?.requiredAuditFields).toContain("arizePhoenixThresholdPolicy");
+    expect(report.methodologyVersioning?.requiredAuditFields).toContain("observabilityEvaluationThresholdPolicy");
     expect(report.methodologyVersioning?.requiredAuditFields).toContain("googleAdkValidationTable");
     expect(report.methodologyVersioning?.presentAuditFields).toContain("sourceReview.langSmith.metricGate");
-    expect(report.methodologyVersioning?.presentAuditFields).toContain("sourceReview.arizePhoenix.metricGate");
+    expect(report.methodologyVersioning?.presentAuditFields).toContain("sourceReview.observabilityEvaluation.metricGate");
     expect(report.methodologyVersioning?.presentAuditFields).toContain("sourceReview.googleAdk.metricGate");
     expect(report.methodologyVersioning?.evidenceRefs).toContain("amc:langsmith-source-review-boundary");
-    expect(report.methodologyVersioning?.evidenceRefs).toContain("amc:arize-phoenix-source-review-boundary");
+    expect(report.methodologyVersioning?.evidenceRefs).toContain("amc:observability-evaluation-source-review-boundary");
     expect(report.methodologyVersioning?.evidenceRefs).toContain("amc:google-adk-source-review-boundary");
     expect(report.methodologyVersioning?.rejectedEvidenceRefs).toContain("metadata-only:langchain.com/langsmith");
-    expect(report.methodologyVersioning?.rejectedEvidenceRefs).toContain("metadata-only:phoenix.arize.com");
+    expect(report.methodologyVersioning?.rejectedEvidenceRefs).toContain("metadata-only:OBS-001");
     expect(report.methodologyVersioning?.rejectedEvidenceRefs).toContain("metadata-only:google/adk-python");
     expect(report.methodologyVersioning?.batchMethodologyProof?.dryRunCostEstimateRequired).toBe(true);
     expect(report.methodologyVersioning?.batchMethodologyProof?.resultExportRequired).toBe(true);
@@ -2085,7 +2101,7 @@ describe("the release a bump supersedes stays verifiable", () => {
     // test pins the part a bump is responsible for, rather than pretending to
     // cover history it does not.
     const manifest = getPublicMethodologyManifest();
-    const previous = manifest.changelog[2]?.version;
+    const previous = manifest.changelog[1]?.version;
     expect(previous, "there is a superseded release to check").toBeTruthy();
 
     const result = verifyPublicMethodologyReference({
