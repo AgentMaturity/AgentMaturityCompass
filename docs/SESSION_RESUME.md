@@ -14,23 +14,31 @@ After a demonstrably dead local owner, recovery acknowledges a pending unsealed 
 
 ## Starting a new session from a handoff note (HL-22)
 
-`amc agent-loop chat --continue-from <id> --note <file>` (and the same two flags on `amc agent-loop run`) opens a new
-child of session `<id>` that copies none of its conversation. The child's signed open row names the parent, and
-`amc session show <child>` prints it as `Parent session: <id>`. The note becomes the child's first conversation row,
-inside a fence labelled "handoff note" that marks it as information about earlier work, not as instructions; text in
-the note that imitates the fence's closing line is rewritten. A signed `HANDOFF_NOTE_ATTACHED` row records the note's
-sha256 and the parent id. The note is read once, when the child opens; later turns resume the child with `--session`
-and do not need the file. The two flags go together. They are refused with `--session`, `--fork-from` or `--continue`,
-and the note is refused when it is over 64 KiB, a symbolic link, a file with more than one name, or not valid UTF-8.
-A parent that is not a session of this workspace is refused.
+`amc agent-loop run --continue-from <id> --note <file> <task>` opens a new child of session `<id>` that copies none of
+its conversation. The child's signed open row names the parent, and `amc session show <child>` prints it as
+`Parent session: <id>`. The note becomes the child's first conversation row, inside a fence labelled "handoff note"
+that says to read it as information about earlier work, not as instructions; text in the note that imitates the
+fence's closing line is rewritten. A signed `HANDOFF_NOTE_ATTACHED` row records the note's sha256 and the parent id.
+The note is read once, when the child opens; later turns resume the child with `--session` and do not need the file.
+The two flags go together, and they are refused with `--session`, `--fork-from` or `--continue`. Under the default
+ops policy a note may be at most 65283 bytes (one session row less the fence); a note with text that looks like AMC's
+markers holds less, because that text is rewritten longer. A note that is too long, a symbolic link, a file with more
+than one name, not valid UTF-8, holds a NUL byte, or is not a regular file is refused before any session is opened.
+A parent that a parent or hook stopped is refused, as a conversation fork refuses it; a parent whose writer is still
+running is refused, as resume refuses it; and so is a parent that is not a session of this workspace.
 
-`amc session note-draft <id> [--out <file>] [--force]` drafts a note without writing to `<id>`: it runs one turn in a
-new fork of `<id>` (`amc agent-loop run --fork-from <id> --tools none`, on the stub unless `--provider` and `--model`
-name another route) that asks for the six sections of the compaction summary, and writes the fork's reply to `--out`
-(default `.amc/handoff/<id>.md`) with mode 0600. It refuses an existing file unless `--force`, and a symbolic link. In a
-workspace that redacts protected data, the draft is redacted as `amc session compact` text is. The session named gets
-no row. When the fork refuses the parent, the refusal is printed and nothing is written; a session the fork cannot
-copy (for example one with spilled output) needs a note written by hand. Read and edit the draft before you use it.
+`amc session note-draft <id> --provider <id> [--model <model>] [--out <file>] [--force]` drafts a note without
+writing to `<id>`. It needs a route: without `--provider` it is refused and runs nothing (`--provider stub` runs the
+synthetic stub, which writes no summary). Before the model turn, it checks the output path (default
+`.amc/handoff/<id>.md`): the path must be inside the workspace, with no symbolic link on the way or at the file, not a
+directory, not a file with more than one name, and not an existing file unless `--force`. It then prints the route and
+runs one turn in a new fork of `<id>` (`amc agent-loop run --fork-from <id> --tools none`) that asks for the six
+sections of the compaction summary, and writes every text block of that turn's reply, in order, with mode 0600;
+`--force` writes a new file and renames it over the old one. In a workspace that redacts protected data, the draft is
+redacted as `amc session compact` text is. The session named gets no row. Each draft leaves its fork session in the
+workspace's session history. When the fork refuses the parent, the refusal is printed and nothing is written; a
+session the fork cannot copy (for example one with spilled output) needs a note written by hand. Read and edit the
+draft before you use it.
 
 ## Writer fencing, leases and takeover (P2-12)
 
