@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTaskOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
+import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
 import { API_RESULT_ROUTES, claimResultOperation, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
 
@@ -89,6 +90,7 @@ output = publishBlock(output, "SCHEMAS", schema30(a4Schemas()), 4, insertSchemas
 output = publishBlock(output, "PATHS", a4Paths, 2, appendPaths, "A4");
 output = publishBlock(output, "SCHEMAS", schema30(projectTraceSchemas()), 4, insertSchemas, "PROJECT TRACE");
 output = publishBlock(output, "PATHS", projectTracePaths, 2, appendPaths, "PROJECT TRACE");
+output = publishBlock(output, "PATHS", publicPaths(experimentRunEndpoints()), 2, appendPaths, "EXPERIMENT RUN");
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
 // published as claim-labelled stubs (claimResultOperation); this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;
