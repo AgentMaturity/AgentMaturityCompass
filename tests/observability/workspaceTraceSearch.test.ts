@@ -124,6 +124,18 @@ it("reads independent authorized snapshots without coalescing identical IDs or p
     output.mockRestore();
   }
 });
+it("refuses a source identity paired with a different payload digest", async () => {
+  const fetchPage = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
+    const response = await fetchPage(...args);
+    const page = await response.json() as {spans: Array<{payloadSha256:string}>};
+    page.spans[0]!.payloadSha256 = "f".repeat(64);
+    return new Response(JSON.stringify(page), {status:response.status, headers:response.headers});
+  });
+  try {
+    await expect(searchWorkspaceTraces([east.profile], {fromMs,untilMs:Date.now(),maxPages:2})).rejects.toThrow("differs from its requested scope");
+  } finally { fetchSpy.mockRestore(); }
+});
 it("requires the responding workspace header on empty results and live authority for every server", async () => {
   const wrong = join(root, "wrong.json"),
     profile = JSON.parse(readFileSync(east.profile, "utf8"));

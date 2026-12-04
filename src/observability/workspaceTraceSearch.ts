@@ -90,13 +90,14 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown, works
       for (let pages = 1; pages <= q.maxPages; pages++) {
         const page = pageShape.parse(await client.list({ ...filter, limit: 25, cursor }));
         for (const item of page.spans) {
-          const suffix = item.eventId.slice(projectPrefix(s.workspaceId, s).length);
+          const scope = projectPrefix(s.workspaceId, s);
+          const identity = sha256Hex(canonicalize([item.leaseId, item.traceId, item.spanId]));
+          const expectedId = scope + identity + "_" + item.payloadSha256;
           if (
             item.workspaceId !== s.workspaceId ||
             item.agentId !== s.agentId ||
             item.projectId !== s.projectId ||
-            !item.eventId.startsWith(projectPrefix(s.workspaceId, s)) ||
-            !/^[a-f0-9]{64}_[a-f0-9]{64}$/.test(suffix) ||
+            item.eventId !== expectedId ||
             item.observedMs < q.fromMs ||
             item.observedMs >= q.untilMs ||
             (q.kind && item.kind !== q.kind) ||
