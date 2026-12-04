@@ -87,6 +87,14 @@ describe("HL-49 LLMApiClient classification and retry", () => {
     expect([broken.code, broken.attempts, thrown.mock.calls.length]).toEqual(["TRANSPORT", 2, 2]);
   }, 10_000);
 
+  // R2 item 10: a timed-out fetch is TIMEOUT (retried), not TRANSPORT.
+  it("a fetch that times out is TIMEOUT and is retried", async () => {
+    const timedOut = vi.fn(async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); });
+    vi.stubGlobal("fetch", timedOut);
+    const error = await failureOf(retrying("openai", 1).request(request));
+    expect([error.code, error.attempts, timedOut.mock.calls.length]).toEqual(["TIMEOUT", 2, 2]);
+  }, 10_000);
+
   it("a reply that is not JSON is not retried", async () => {
     const transport = vi.fn(async () => new Response("not json"));
     vi.stubGlobal("fetch", transport);

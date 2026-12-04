@@ -1,5 +1,5 @@
 /** HL-47 (a) and HL-49 eval part: what each attempt record keeps, and the verdict a provider failure or a refusal gives. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,6 +71,15 @@ describe("HL-47 (a): the attempt record", () => {
     await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1, provider: STUB, taskIds: ["write"] });
     expect(readFileSync(join(ws, ".amc", "eval", "inputs", digest), "utf8")).toBe('{"answer":42}');
     expect(statSync(join(ws, ".amc", "eval", "inputs", digest)).mode & 0o777).toBe(0o600);
+  });
+
+  // R2 item 10: the input store is not written through a link.
+  it("a linked .amc/eval/inputs is refused and nothing is written through it", async () => {
+    const elsewhere = join(suiteDir, "elsewhere-inputs"); mkdirSync(elsewhere, { recursive: true });
+    mkdirSync(join(ws, ".amc", "eval"), { recursive: true }); symlinkSync(elsewhere, join(ws, ".amc", "eval", "inputs"));
+    await expect(runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1, provider: STUB, taskIds: ["write"] }))
+      .rejects.toThrow(/inputs is a symbolic link; grader inputs are not kept through links/);
+    expect(readdirSync(elsewhere)).toEqual([]);
   });
 
   it.each([

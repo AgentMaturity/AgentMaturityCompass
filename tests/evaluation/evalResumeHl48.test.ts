@@ -254,6 +254,15 @@ describe("HL-48: the run store refuses a planted run record or link", () => {
     expect(outside()).toEqual([]);
   });
 
+  // R2 item 10: a new store does not make attempts/ through a link.
+  it("a new store whose folder holds a linked attempts/ is refused, and nothing is written through it", async () => {
+    const dir = keyDir(); mkdirSync(dir, { recursive: true });
+    const elsewhere = join(suiteDir, "elsewhere-attempts"); mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, join(dir, "attempts"));
+    await expect(runEvalSuite(options())).rejects.toThrow(/attempts is a symbolic link/);
+    expect(readdirSync(elsewhere)).toEqual([]);
+  });
+
   it("--fresh does not follow a linked run folder", async () => {
     bad.find(([what]) => what.includes("folder"))![1]();
     await expect(runEvalSuite(options({ fresh: true }))).rejects.toThrow(/link/);
