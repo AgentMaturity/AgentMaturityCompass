@@ -10,7 +10,7 @@ import { TOOL_GUIDANCE_ORDER, type PromptSection } from "../prompt/assembly/prom
 export const HARNESS_SWITCH_NAMES = ["compaction-smaller-of", "prompt-act", "prompt-search-first", "prompt-search-ask-act", "tool-routing-descriptions"] as const;
 export type HarnessSwitchName = typeof HARNESS_SWITCH_NAMES[number];
 
-export interface HarnessSwitch {
+interface HarnessSwitch {
   readonly name: HarnessSwitchName;
   /** Matched in a control persona case-insensitively as whole words (see {@link switchKeywordIn}). */
   readonly keywords: readonly string[];
@@ -24,7 +24,7 @@ export interface HarnessSwitch {
   readonly requiresTools?: readonly string[];
 }
 
-export const HARNESS_SWITCHES: readonly HarnessSwitch[] = Object.freeze([
+const HARNESS_SWITCHES: readonly HarnessSwitch[] = Object.freeze([
   { name: "compaction-smaller-of", keywords: ["compaction", "compact", "context window"],
     changes: "Catalogued routes keep the 16,384-token reserve only when it fires before the threshold ratio; otherwise the ratio decides when to compact." },
   { name: "prompt-act", keywords: ["fs.edit", "fs.write"], changes: "Adds a prompt section: make a change with the file tools instead of describing it.",

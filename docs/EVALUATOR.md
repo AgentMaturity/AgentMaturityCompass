@@ -216,7 +216,8 @@ files `rank` also refuses a different resolved model, base URL, step limit or ju
 and switches may differ. Tools and allowed action classes come from the suite file, so the suite digest covers them. A
 file with a variant section and one without are refused (`route-not-recorded`). Each line names the arm's variant id
 and role, or says "no variant file (role unknown)". `rank` does not check which roles are present: two `control` arms,
-or no `control` or `baseline` arm, are ranked like any others.
+or no `control` or `baseline` arm, are ranked like any others. The switches a variant file can list exist for measurement and are off
+unless a variant file lists them; docs/EVAL_SUITES.md names them and the two that are not built.
 
 A task's `systemPrompt` may name `{{taskDir}}`, which is replaced with the attempt folder, as in the prompt. Each
 variant is identified by a variant digest per task: the harness record with the realized system prompt and the
