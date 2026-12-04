@@ -279,6 +279,11 @@ describe("HL-14a: only the trial runner sets switches", () => {
     }
   });
 
+  it("the public openers refuse instructionFiles: only an eval suite's context: none leaves instruction files out", () => {
+    expect(() => sdkOpen({ workspace: ws, instructionFiles: false } as never)).toThrow(/instructionFiles is not a session option/);
+    expect(() => sdkResume({ workspace: ws, sessionId: "s", claimant: {}, instructionFiles: false } as never)).toThrow(/instructionFiles is not a session option/);
+  });
+
   it("R2 1: a session opened through the SDK sends the base's prompt and tool descriptions", async () => {
     const bodies: string[] = [];
     const stub = stubProviderTransport({});

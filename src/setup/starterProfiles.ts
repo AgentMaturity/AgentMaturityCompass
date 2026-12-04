@@ -93,7 +93,7 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
  * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
  * (ask_user, todo, plan) stay off in both profiles.
  */
-function starterTools(webHosts: readonly string[] = []): string {
+function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
   const defaults = defaultToolsConfig().tools;
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const files = (name: string): ToolDefinition => ({ ...tool(name), allow: { ...tool(name).allow, paths: ["./**"] },
@@ -101,7 +101,7 @@ function starterTools(webHosts: readonly string[] = []): string {
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [files("fs.read"), files("fs.write"), files("fs.edit"),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
-    { name: "session.spill_read", actionClass: "READ_ONLY" }, // HL-35: reads back output this session kept
+    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
@@ -169,7 +169,7 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
   // Never over an existing users.yaml: it would replace every user and their roles.
   if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
-  writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts), 0o644);
+  writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644);
   signToolsConfig(workspace);
   const firewallMode = kind === "coding" ? "warn" : "block";
   writeRuntimeFirewallPolicy({ workspace, mode: firewallMode });
@@ -220,7 +220,7 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
   if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   try {
-    phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts), 0o644); completed.push(phase);
+    phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644); completed.push(phase);
     phase = "tools-signature"; signToolsConfig(workspace); completed.push(phase);
     const kept = options.keepFirewall === true ? loadRuntimeFirewallPolicy(workspace)?.mode : undefined;
     const firewallMode: RuntimeFirewallMode = kept ?? (kind === "coding" ? "warn" : "block");

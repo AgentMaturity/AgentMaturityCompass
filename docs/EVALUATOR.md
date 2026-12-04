@@ -341,7 +341,7 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything. A criterion that has a code check beside an
   uncalibrated judge is decided by its code checks alone.
-- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip).
+- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip). A calibration recorded under the earlier contract is not found for the new judge key, so a judge check reads `judge-uncalibrated` until the judge is calibrated again.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
   ranking, and the suite refuses `required: true` on it. A calibrated judge next to a deterministic check in one
   criterion can fail that criterion; it can never pass it alone.

@@ -87,7 +87,6 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
       tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
-      ...(options.instructionFiles === false ? { instructionFiles: false as const } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
@@ -100,7 +99,8 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         if (options.extraGuard !== undefined) toolset.registry.guard(options.extraGuard.label, options.extraGuard.guard);
         return toolset.seam;
       }
-    }, { ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}) });
+    }, { ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
+      ...(options.instructionFiles === false ? { instructionFiles: false as const } : {}) });
     options.onSession?.(session.sessionId);
     const cancel = (): void => { session.cancel({ kind: "hook", reason: "experiment trial aborted" }, "experiment-executor"); };
     signal.addEventListener("abort", cancel, { once: true });
