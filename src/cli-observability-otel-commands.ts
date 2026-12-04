@@ -35,13 +35,14 @@ function registerOtelSetup(observe: Command): void {
   setup.command("collector-config").description("Print a loopback trace pipeline for Collector core 0.143.0")
     .action(async () => { const { traceCollectorConfig } = await import("./watch/otlpSetup.js"); process.stdout.write(traceCollectorConfig(process.cwd())); });
   withScope(setup.command("lease-file")).requiredOption("--out <path>", "exclusive new private credential file")
+    .option("--error-categories", "allow finite producer-declared categories on error spans")
     .option("--structured-retrieval-ranks", "allow bounded scores from structured or indexed documents on explicit retrieval operations")
     .option("--retrieval-ranks", "allow bounded document positions and numerical scores on retriever spans")
     .option("--synthetic", "mark this credential's records as synthetic examples")
     .description("Write a ten-minute project-scoped trace credential into a new owner-only file")
-    .action(async (opts: SetupScopeOptions & { out: string; synthetic?: boolean; retrievalRanks?: boolean; structuredRetrievalRanks?: boolean }) => {
+    .action(async (opts: SetupScopeOptions & { out: string; synthetic?: boolean; retrievalRanks?: boolean; structuredRetrievalRanks?: boolean; errorCategories?: boolean }) => {
       const { writeTraceLease } = await import("./watch/otlpSetup.js");
-      writeTraceLease({...scope(opts), retrievalRanks: opts.structuredRetrievalRanks ? "structured" : opts.retrievalRanks}, opts.out, opts.synthetic === true);
+      writeTraceLease({...scope(opts), errorCategories: opts.errorCategories, retrievalRanks: opts.structuredRetrievalRanks ? "structured" : opts.retrievalRanks}, opts.out, opts.synthetic === true);
       output({ status: "credential-written", expiresInSeconds: 600, signal: "traces", scope: "hook:observe", project: opts.project, agent: opts.agent, region: opts.region });
     });
   withScope(setup.command("probe")).option("--trace-id <id>", "reuse this synthetic probe's trace ID")

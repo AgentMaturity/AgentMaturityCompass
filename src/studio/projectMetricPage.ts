@@ -118,7 +118,7 @@ export function metricDashboard(
             event: e.eventId,
           }) +
           '">' +
-          esc(issue.kind) +
+          esc(issue.kind) + (issue.errorCause ? " · " + esc(issue.errorCause.category) : "") +
           " · " +
           esc(e.spanId) +
           "</a></li>"

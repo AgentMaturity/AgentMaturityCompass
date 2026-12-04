@@ -1,3 +1,4 @@
+import { traceErrorCategories, traceErrorPolicy } from "../watch/traceErrorCategory.js";
 import { decisionReadComponents, decisionReadEndpoints } from "./decisionReadOpenapi.js";
 import { retrievalRankPolicy, structuredRetrievalRankPolicy } from "../watch/retrievalRanks.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
@@ -83,6 +84,7 @@ export function projectTraceSchemas(): Record<string, Record<string, unknown>> {
     ...object(required),
     properties: {
       ...required,
+      errorCause: object({category:{type:"string", enum:traceErrorCategories}, policySha256:{type:"string", const:traceErrorPolicy}}),
       retrieval: object({
         policySha256: {type: "string", enum: [retrievalRankPolicy, structuredRetrievalRankPolicy]},
         truncated: {type: "boolean"},
