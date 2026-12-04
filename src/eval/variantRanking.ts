@@ -14,7 +14,8 @@
  * criteria or more passed optional criteria. (A variant with one failed required criterion can still outrank one whose
  * attempts all failed or errored: attempts passed come first.) Times are checked as finite, safe, non-negative
  * durations; anything else is unknown. Variants must have run the same suite (suite, fixture and grader-file digests, task selection and
- * attempts per task); otherwise the call refuses, because their counts would not be comparable.
+ * attempts per task) on the same route (HL-14a: provider and model; with variant sections also base URL, step limit and
+ * judge route); otherwise the call refuses, because their counts would not be comparable.
  *
  * Results without recorded grading conditions (from before the HP-36 review) are never ranked: their conditions are
  * unknown. A current run records its graders as required criteria `grader-1..n`, which count like any other. Variants
@@ -23,6 +24,7 @@
 import { canonicalize } from "../utils/json.js";
 import { scoredTimeMs, validDuration, type RunTiming } from "./runTiming.js";
 import { admitGrading, gradingDifferences, type GradingAdmission, type GradingManifest } from "./gradingManifest.js";
+import { variantSectionHolds, type VariantSection } from "./variantFile.js";
 
 export const TIE_TOLERANCE = { absoluteMs: 50, relative: 0.05 } as const;
 export const RANKING_RULE = "attempts passed, then required criteria passed, then optional criteria passed; only then model+tool time (approval wait excluded), ties within max(50 ms, 5%); an unknown time ranks below every known one";
@@ -45,6 +47,10 @@ export interface RankableResults {
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly AttemptView[] }>;
   /** The grading conditions as stored (absent, older or incomplete: unknown, never comparable). */
   readonly grading?: unknown;
+  /** The provider and model as given (every results file has them). */
+  readonly provider?: { readonly providerId: string; readonly model: string | null };
+  /** HL-14a: a `--variant` run's arm and resolved route; absent, the role is unknown. */
+  readonly variant?: unknown;
 }
 
 export interface VariantInput {
@@ -69,14 +75,20 @@ export interface RankedVariant {
   readonly timeMs: number | null;
   /** Why this variant shares the rank of the one above it, or null. */
   readonly tie: "same-score-time-within-tolerance" | "same-score-time-unknown" | null;
+  /** HL-14a: the arm's variant id and role; null and "unknown" for a results file without a variant section. */
+  readonly variantId: string | null;
+  readonly role: VariantSection["role"] | "unknown";
 }
 
+const sectionOf = (results: RankableResults): VariantSection | null => variantSectionHolds(results.variant) ? results.variant as VariantSection : null;
+
 function measure(input: VariantInput): Omit<RankedVariant, "rank" | "tie"> {
+  const section = sectionOf(input.results);
   const attempts = input.results.tasks.flatMap((task) => task.attempts);
   const criteria = attempts.flatMap((attempt) => attempt.criteria ?? []);
   const times = attempts.map((attempt) => attempt.timing === undefined ? null : scoredTimeMs(attempt.timing));
   const recorded = new Set(attempts.map((attempt) => attempt.variantDigest ?? attempt.harnessDigest ?? "unknown"));
-  return { id: input.id, harnessDigest: input.harnessDigest ?? null, recordedHarness: [...recorded].sort(), attempts: attempts.length,
+  return { id: input.id, variantId: section?.id ?? null, role: section?.role ?? "unknown", harnessDigest: input.harnessDigest ?? null, recordedHarness: [...recorded].sort(), attempts: attempts.length,
     attemptsPassed: attempts.filter((attempt) => attempt.verdict === "pass").length,
     requiredPassed: criteria.filter((criterion) => criterion.required && criterion.status === "pass").length,
     requiredTotal: criteria.filter((criterion) => criterion.required).length,
@@ -87,6 +99,22 @@ function measure(input: VariantInput): Omit<RankedVariant, "rank" | "tie"> {
 const selection = (value: unknown): unknown => Array.isArray(value) ? [...value].map(String).sort() : value ?? null;
 const sameSuite = (results: RankableResults): string => canonicalize({ suite: results.suiteSha256, fixtures: results.fixtures, graderFixtures: results.graderFixtures ?? {},
   selection: selection(results.taskSelection), attempts: results.attemptsPerTask });
+
+/**
+ * HL-14a: route fields two arms must share. Persona and switches may differ (they are what an arm varies). Tools and
+ * allowed action classes come from the suite file, so the suite digest already pins them. Base URL, step limit and the
+ * judge route are recorded only in a variant section, so an arm with one and an arm without one never compare.
+ */
+function routeDifferences(a: RankableResults, b: RankableResults): string[] {
+  const [left, right] = [sectionOf(a), sectionOf(b)];
+  if ((left === null) !== (right === null)) return ["route-not-recorded"];
+  // The model as given and, with variant sections, as it resolved: a route that ignores the model name still differs by flag.
+  const given = (results: RankableResults) => results.provider === undefined ? undefined : { providerId: results.provider.providerId, model: results.provider.model ?? null };
+  const fields: Array<readonly [string, unknown, unknown]> = [["provider", given(a)?.providerId, given(b)?.providerId], ["model", given(a)?.model, given(b)?.model]];
+  if (left !== null && right !== null) fields.push(["provider", left.route.providerId, right.route.providerId], ["model", left.route.model, right.route.model],
+    ["baseUrl", left.route.baseUrl, right.route.baseUrl], ["maxSteps", left.route.maxSteps, right.route.maxSteps], ["judge", left.judge, right.judge]);
+  return [...new Set(fields.filter(([, x, y]) => x !== undefined && y !== undefined && canonicalize(x) !== canonicalize(y)).map(([field]) => field))];
+}
 
 interface NotComparable { readonly variant: string; readonly against: string; readonly differences: readonly string[] }
 export type RankOutcome = { readonly status: "ranked"; readonly ranking: readonly RankedVariant[] } | { readonly status: "not-comparable"; readonly differences: readonly NotComparable[] };
@@ -102,7 +130,8 @@ function comparability(inputs: readonly VariantInput[]): NotComparable[] {
   if (inadmissible.length > 0) return inadmissible;
   const manifest = (index: number): GradingManifest => (admitted[index]!.admission as Extract<GradingAdmission, { status: "known" }>).manifest;
   return inputs.slice(1).flatMap((input, offset) => {
-    const differences = [...(sameSuite(input.results) === sameSuite(inputs[0]!.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(manifest(0), manifest(offset + 1))];
+    const differences = [...(sameSuite(input.results) === sameSuite(inputs[0]!.results) ? [] : ["suite-or-attempts"]), ...gradingDifferences(manifest(0), manifest(offset + 1)),
+      ...routeDifferences(inputs[0]!.results, input.results)];
     return differences.length === 0 ? [] : [{ variant: input.id, against: inputs[0]!.id, differences }];
   });
 }

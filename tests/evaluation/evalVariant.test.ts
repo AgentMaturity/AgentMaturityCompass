@@ -211,3 +211,36 @@ describe("HL-14a: only the trial runner sets switches", () => {
     expect(run!.options.some((option) => /switch|variant/.test(option.long ?? ""))).toBe(false);
   });
 });
+
+describe("HL-14a: rank across variant runs (stub)", () => {
+  async function rankCli(paths: string[]): Promise<string[]> {
+    const lines: string[] = [];
+    const program = new Command(); program.exitOverride(); registerEvalSuiteCommands(program);
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => { lines.push(String(line)); });
+    await program.parseAsync(["node", "amc", "eval", "suite", "rank", ...paths]);
+    return lines;
+  }
+  const save = (name: string, json: string) => { const path = join(suiteDir, name); writeFileSync(path, json); return path; };
+
+  it("ranks three arms and prints each id and role; refuses a model mismatch; reads a file with no variant as role unknown", async () => {
+    const loaded = loadEvalSuite(writeSuite());
+    const arm = async (name: string, variant: ReturnType<typeof variantOf> | undefined, provider: typeof STUB & { model?: string } = STUB) =>
+      save(name, (await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider, ...(variant === undefined ? {} : { variant }) })).json);
+    const control = await arm("control.json", variantOf([], "ctl", "control"));
+    const treatment = await arm("treatment.json", variantOf(["compaction-smaller-of"], "trt", "treatment"));
+    const baseline = await arm("baseline.json", variantOf(["tool-routing-descriptions"], "base", "baseline"));
+    const ranked3 = (await rankCli([control, treatment, baseline])).join("\n");
+    expect(process.exitCode ?? 0).toBe(0);
+    for (const text of ["variant ctl (control)", "variant trt (treatment)", "variant base (baseline)"]) expect(ranked3).toContain(text);
+    const other = await arm("other-model.json", variantOf([], "ctl2", "control"), { ...STUB, model: "stub-other" });
+    const refused = (await rankCli([control, other])).join("\n");
+    expect(process.exitCode).toBe(2);
+    expect(refused).toMatch(/not comparable: other-model\.json against control\.json: model/);
+    process.exitCode = undefined;
+    const plainA = await arm("plain-a.json", undefined);
+    const plainB = await arm("plain-b.json", undefined);
+    const plain = (await rankCli([plainA, plainB])).join("\n");
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(plain).toContain("no variant file (role unknown)");
+  });
+});
