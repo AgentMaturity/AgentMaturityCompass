@@ -14,6 +14,7 @@ import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js
 import { sha256Hex } from "../utils/hash.js";
 import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
+import { judgeSpend } from "./judgeUsage.js";
 import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
 import { crossVendorDecision, crossVendorRequired, providerFamily, sameFamily } from "./crossVendorReview.js";
 import { findCalibration, judgeKey, judgeRubric } from "./suiteJudgeCalibration.js";
@@ -89,7 +90,7 @@ async function judgeCheckOn(check: EvalJudgeCheck, ctx: EvaluationContext, judge
   // The quote is agent text: a secret in it is stored by type only. The offset still points into the text the judge saw.
   const evidence = judged.evidence === null ? null : { quote: redactSecrets(judged.evidence.quote, (type) => `[AMC_REDACTED:${type}]`).redacted, offset: judged.evidence.offset };
   return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, sessions.length === 0 ? null : sessions.join(" ")),
-    calibrationSha256: found.recordSha256, evidence, usage: judged.usage, durationMs: judged.durationMs };
+    calibrationSha256: found.recordSha256, evidence, ...judgeSpend(judged) };
 }
 
 /**

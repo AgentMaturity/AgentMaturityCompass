@@ -35,3 +35,16 @@ export function addJudgeUsage(a: JudgeUsage, b: JudgeUsage): JudgeUsage {
   const sum = (x: number | null, y: number | null) => x === null || y === null ? null : x + y;
   return { sessions: a.sessions + b.sessions, tokens: sum(a.tokens, b.tokens), costUsd: sum(a.costUsd, b.costUsd), complete: a.complete && b.complete };
 }
+
+/** What a judge call spent: its usage and wall time. */
+interface JudgeSpend { readonly usage: JudgeUsage; readonly durationMs: number | null }
+
+/** The spend a check keeps: nothing when no judge session opened (a check that ran no session records no usage). */
+export function judgeSpend(spend: JudgeSpend): Partial<JudgeSpend> {
+  return spend.usage.sessions === 0 ? {} : { usage: spend.usage, durationMs: spend.durationMs };
+}
+
+/** A first judge session and its retry: usage summed, and the time summed only when both are known. */
+export function retrySpend(first: JudgeSpend, second: JudgeSpend): JudgeSpend {
+  return { usage: addJudgeUsage(first.usage, second.usage), durationMs: first.durationMs === null || second.durationMs === null ? null : first.durationMs + second.durationMs };
+}

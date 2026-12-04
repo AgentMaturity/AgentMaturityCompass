@@ -25,7 +25,7 @@ import { canonicalize } from "../utils/json.js";
 import { fenceUntrusted, neutraliseAmcMarkers } from "../utils/untrustedFence.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { quoteSpans } from "./quoteMatch.js";
-import { addJudgeUsage, judgeSessionMs, judgeSessionUsage, type JudgeUsage } from "./judgeUsage.js";
+import { judgeSessionMs, judgeSessionUsage, retrySpend, type JudgeUsage } from "./judgeUsage.js";
 
 const JUDGE_AGENT_ID = "eval-judge";
 const MAX_JUDGED_CHARS = 16_384;
@@ -268,8 +268,7 @@ export async function runJudge(input: JudgeInput): Promise<JudgeVerdict> {
   if (!isRetryReason(first.problem)) return first.result;
   const second = await judgeOnce(input, first.problem);
   const retry = { sessionId: second.result.sessionId, nonce: second.result.nonce, reason: first.problem };
-  const own = { sessionId: first.result.sessionId, nonce: first.result.nonce, retry, usage: addJudgeUsage(first.result.usage, second.result.usage),
-    durationMs: first.result.durationMs === null || second.result.durationMs === null ? null : first.result.durationMs + second.result.durationMs };
+  const own = { sessionId: first.result.sessionId, nonce: first.result.nonce, retry, ...retrySpend(first.result, second.result) };
   if (isRetryReason(second.problem)) {
     return { ...second.result, ...own, verdict: null, reason: "judge-unavailable", detail: `neither the judge's reply nor its second reply could be read (${first.problem}, then ${second.problem})` };
   }

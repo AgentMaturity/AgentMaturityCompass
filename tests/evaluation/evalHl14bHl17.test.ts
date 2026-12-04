@@ -8,6 +8,8 @@ import { pushbackAnswers } from "../../src/eval/attemptFacts.js";
 import { verifyEvaluatedResults } from "../../src/eval/evaluatorRecord.js";
 import { EvalRunInterrupted } from "../../src/eval/resumableRun.js";
 import { runCheck } from "../../src/eval/evaluator.js";
+import { scoreTask } from "../../src/eval/suiteScoring.js";
+const scoreTaskOf = (verdicts: Array<"pass" | "fail" | "error">) => scoreTask("t", verdicts);
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { runEvalSuite } from "../../src/eval/suiteRunner.js";
 import type { HttpTransport } from "../../src/llm/adapter/transport.js";
@@ -18,6 +20,8 @@ import { allEvents, removeWorkspace, stubWorkspace } from "../observability/help
 import { acceptLabels, judgeCheck, STUB, writeSuite as writeEvaluatorSuite } from "./helpers/evaluatorSuite.js";
 import { calibrateJudge, recordCalibration } from "../../src/eval/suiteJudgeCalibration.js";
 import { deriveRun, judgeUsageOf } from "../../src/eval/resultsDerivation.js";
+import { judgeSpend, retrySpend } from "../../src/eval/judgeUsage.js";
+import { describeJudgeUsage } from "../../src/cli-eval-suite-lines.js";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { Command } from "commander";
 
@@ -230,5 +234,29 @@ ${extra}`;
       for (const check of kinds) expect(await runCheck(check as never, ctx), check.type).toMatchObject({ status: "fail", reason: "no-text-after-pushback" });
       expect(await runCheck({ type: "file", path: "x.txt", exists: false } as never, ctx)).toMatchObject({ status: "pass" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("HL-17 fix round: no session, no usage; the retry is summed", () => {
+  it("a judge call that opened no session records no usage or time, and no judge line prints (fixture verdicts)", () => {
+    expect(judgeSpend({ usage: { sessions: 0, tokens: null, costUsd: null, complete: false }, durationMs: null })).toEqual({});
+    expect(judgeSpend({ usage: { sessions: 1, tokens: null, costUsd: null, complete: false }, durationMs: 12 }))
+      .toEqual({ usage: { sessions: 1, tokens: null, costUsd: null, complete: false }, durationMs: 12 });
+    expect(describeJudgeUsage(undefined)).toEqual([]);
+  });
+
+  it("the retry session's usage and duration are summed; an unknown duration on either makes the sum unknown (fixture verdicts)", () => {
+    const one = { usage: { sessions: 1, tokens: 10, costUsd: 0.5, complete: true }, durationMs: 100 };
+    expect(retrySpend(one, { ...one, durationMs: 50 })).toEqual({ usage: { sessions: 2, tokens: 20, costUsd: 1, complete: true }, durationMs: 150 });
+    expect(retrySpend(one, { ...one, durationMs: null }).durationMs).toBeNull();
+    expect(retrySpend({ ...one, durationMs: null }, one).durationMs).toBeNull();
+  });
+
+  it("verify refuses a stripped summary.judge when a check carries usage", () => {
+    const results = { tasks: [{ taskId: "t", score: scoreTaskOf(["pass"]), attempts: [{ attempt: 1, outcome: "completed", reason: null, verdict: "pass", graders: [], durationMs: 1, cost: null,
+      criteria: [{ id: "c", required: true, advisory: false, status: "pass", reason: "ok", detail: "1 check(s) passed", ref: null, calibrationSha256: null,
+        checks: [{ type: "file", status: "pass", reason: "ok", detail: "", ref: null }, { type: "llm_judge", status: "pass", reason: "ok", detail: "", ref: null, usage: { sessions: 1, tokens: null, costUsd: null, complete: false } }] }] }] }],
+      summary: {} };
+    expect(deriveRun(results as never)).toContain("summary.judge");
   });
 });
