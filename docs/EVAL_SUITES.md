@@ -84,6 +84,12 @@ The switches:
 
 - `compaction-smaller-of` (keywords `compaction`, `compact`, `context window`). A catalogued route keeps its 16,384-token compaction reserve only when `W - 16384 <= threshold * W` for a context window of W tokens; otherwise no reserve is set and the threshold ratio (0.8 unless set) decides. With the default threshold that changes windows above 81,920 tokens. A reserve or threshold given explicitly is kept. The compaction receipt then records the condition that fired. The stub route has no catalogued window, so on the stub this switch changes only the digests.
 
+- `prompt-act` (keywords `fs.edit`, `fs.write`) adds a prompt section: "When the task asks for a change to files, make it with fs.edit or fs.write instead of describing it. Your final answer says which files you changed."
+- `prompt-search-first` (keywords `grep`, `glob`) adds: "Before you read files to find something, search with grep for text inside files or glob for file names. Then read only the files the search points to."
+- `prompt-search-ask-act` (keywords `grep`, `glob`, `ask_user`) adds: "Search first with grep for text inside files or glob for file names. When the results leave a choice open that the files do not settle, ask with ask_user before you change anything. Then act on the answer." An eval attempt may not call `ask_user`, so an eval run refuses this switch; it is built but cannot be measured on a suite today.
+
+A prompt section is placed in the tool-guidance band after the persona, one per switch in the order above. A run refuses, before any session, a prompt switch whose tools a selected task does not offer: tools `none`, or an action class the tools need that the task does not allow (`grep` and `glob` are READ_ONLY; `fs.edit` and `fs.write` are WRITE_LOW). A session opened with such a switch and without those tools is refused at open. `prompt-search-first` and `prompt-search-ask-act` cannot be combined. The section text is part of the switch's digest inputs. A judge session never takes a section.
+
 Two switches from the plan are not built. A verification prompt section would name checks an attempt cannot run (an eval attempt has no shell), and the delegation contract applies to a tool an attempt is not given (`delegate`).
 
 ## Verifying a results file

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
-import type { HarnessSwitchName } from "./harnessSwitches.js";
+import { switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
@@ -355,6 +355,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
+        ...(init.switches === undefined || init.switches.length === 0 ? {} : { switches: init.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
         extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
@@ -373,7 +374,13 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         ...(init.compositionSources === undefined ? {} : { compositionSources: init.compositionSources }),
         tools: () => {
           toolset = init.tools === "none" ? undefined : makeToolset();
-          return init.bindTools?.({ session, toolset: toolset ?? null }) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
+          const seam = init.bindTools?.({ session, toolset: toolset ?? null }) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
+          // HL-31: a prompt switch's section names tools; a session that does not offer them is refused here, at open.
+          // ponytail: checks the registry's offered set after bindTools; a signed tools policy that hides one of them at step time is not seen here.
+          const problem = init.switches === undefined || init.switches.length === 0 ? null
+            : switchCompositionProblem(init.switches, new Set(toolset?.registry.offered(init.agentId).keys() ?? []));
+          if (problem !== null) throw new Error(problem);
+          return seam;
         },
         cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,

@@ -44,7 +44,8 @@ import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
-import { switchDigestInputs } from "../agent/harnessSwitches.js";
+import { switchDigestInputs, switchToolNeeds } from "../agent/harnessSwitches.js";
+import { NATIVE_BUILTIN_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
 import { scoreTask, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TaskScore } from "./suiteScoring.js";
 
 export const EVAL_RESULTS_SCHEMA = "amc.eval-results/v1";
@@ -342,6 +343,21 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   return { record, evaluation, cost };
 }
 
+/** HL-31: before any session, a prompt switch whose tools a task's attempts are not offered, or may not call, is refused. */
+function assertSwitchTools(options: RunEvalSuiteOptions, task: EvalTask): void {
+  const tools = task.tools ?? options.loaded.suite.defaults.tools;
+  const classes: readonly string[] = task.allowedActionClasses ?? options.loaded.suite.defaults.allowedActionClasses;
+  for (const need of switchToolNeeds(options.variant!.switches)) {
+    const refuse = (why: string) => new Error(`task ${task.id}: the switch ${need.switch} needs ${need.tools.join(", ")}; ${why}`);
+    if (tools === "none") throw refuse("the task's tools are none");
+    for (const tool of need.tools) {
+      if (!ATTEMPT_TOOLS.has(tool)) throw refuse(`${tool} is not offered to eval attempts`);
+      const actionClass = NATIVE_BUILTIN_CAPABILITIES.find((capability) => capability.name === tool)?.actionClass;
+      if (actionClass !== undefined && !classes.includes(actionClass)) throw refuse(`${actionClass} is not an allowed action class`);
+    }
+  }
+}
+
 /**
  * R2: a credential reference the route names but the workspace cannot resolve stops the run before any attempt, with
  * the credential guidance; it is a local setup problem, not a provider-side failure.
@@ -400,6 +416,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
+  if (options.variant !== undefined) for (const task of selected) assertSwitchTools(options, task);
   if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);
   assertCredentialsResolve(options);
   if (options.resume !== true) return runEvalSuiteOnce(options, selected, null);

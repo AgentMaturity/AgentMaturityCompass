@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolvedTrialRoute } from "../../src/experiments/nativeTrialRunner.js";
-import type { HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { providerTrialRunner, resolvedTrialRoute } from "../../src/experiments/nativeTrialRunner.js";
+import { promptSwitchSections, switchDigestInputs, type HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { agentPromptProfile } from "../../src/prompt/agentPromptProfile.js";
+import { runBounded } from "../../src/experiments/trialExecutor.js";
 import { registerAgentCommands } from "../../src/cli-agent-commands.js";
 import { interruptionReport, registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
@@ -242,5 +244,68 @@ describe("HL-14a: rank across variant runs (stub)", () => {
     const plain = (await rankCli([plainA, plainB])).join("\n");
     expect(process.exitCode ?? 0).toBe(0);
     expect(plain).toContain("no variant file (role unknown)");
+  });
+});
+
+function writeToolSuite(classes = "[READ_ONLY, WRITE_LOW]"): string {
+  writeFileSync(join(suiteDir, "tools.yaml"), `version: 1
+suiteId: variant-tools
+defaults: { tools: workspace, maxSteps: 4, allowedActionClasses: ${classes}, timeoutMs: 120000 }
+tasks:
+  - id: reply
+    prompt: "The answer is forty-one."
+    graders: [{ type: contains, expected: "forty" }]
+`);
+  return join(suiteDir, "tools.yaml");
+}
+/** The digest of an attempt session's system prompt, as its signed row records it (the row keeps no text). */
+const systemPromptOf = (sessionId: string | null): string => {
+  const row = allEvents(ws).find((event) => event.session_id === sessionId && event.event_type === "system/prompt")!;
+  return String((rowMeta(row).amcSession as { surface: { part: { sha256: string } } }).surface.part.sha256);
+};
+
+describe("HL-31: prompt sections", () => {
+  it("each prompt switch adds one section at a fixed place; none without a switch; the literal judge text never takes one", () => {
+    const base = { workspace: ws, agentId: "a", persona: "P", contextPlugins: [] };
+    const plain = agentPromptProfile(base), empty = agentPromptProfile({ ...base, switches: [] });
+    expect([empty.registry, empty.sections, Object.keys(empty.variables), empty.contextPlugins]).toEqual([plain.registry, plain.sections, Object.keys(plain.variables), plain.contextPlugins]);
+    const profile = agentPromptProfile({ ...base, switches: ["prompt-search-first", "compaction-smaller-of", "prompt-act"] });
+    expect(profile.sections.map((section) => [section.name, section.order])).toEqual([["harness:switch:prompt-act", 100], ["harness:switch:prompt-search-first", 101]]);
+    for (const section of profile.sections) expect(String(section.text).split(/(?<=\.)\s+/).length, section.name).toBeLessThanOrEqual(3);
+    expect(agentPromptProfile({ ...base, literalSystemText: true, switches: ["prompt-act"] }).sections.map((section) => section.name)).toEqual(["deployment:persona"]);
+  });
+
+  it("the section text is a digest input, so changing a sentence changes the variant", () => {
+    for (const name of ["prompt-act", "prompt-search-first", "prompt-search-ask-act"] as const) {
+      const text = String(promptSwitchSections([name])[0]!.text);
+      expect(JSON.stringify(switchDigestInputs([name]))).toContain(JSON.stringify(text).slice(1, -1));
+    }
+  });
+
+  it("a search section is refused at session open when grep or glob is not offered, naming them", async () => {
+    const { runTrial } = providerTrialRunner(ws, "eval-suite", STUB, { tools: "none", switches: ["prompt-search-first"] });
+    const outcome = await runBounded(runTrial, { view: { caseId: "c", prompt: "hi", context: null, allowedActionClasses: ["READ_ONLY"] }, config: Buffer.from("P"),
+      stamp: { agentId: "eval-suite", caseExecution: { v: 1, casebookId: "c", caseId: "c", caseSha256: "0".repeat(64), trialId: "t", configDigest: "0".repeat(64) } }, mode: "supervise" }, 60_000);
+    expect(outcome).toMatchObject({ ok: false });
+    expect((outcome as { reason: string }).reason).toMatch(/prompt-search-first needs grep, glob, which this session does not offer/);
+  });
+
+  it("an eval run refuses before any session a prompt switch whose tools its tasks are not offered, and the two search switches together", async () => {
+    const run = (path: string, switches: HarnessSwitchName[]) => runEvalSuite({ workspace: ws, loaded: loadEvalSuite(path), attempts: 1, provider: STUB, variant: variantOf(switches) });
+    await expect(run(writeSuite(), ["prompt-search-first"])).rejects.toThrow(/task reply: the switch prompt-search-first needs grep, glob; the task's tools are none/);
+    await expect(run(writeToolSuite("[READ_ONLY]"), ["prompt-act"])).rejects.toThrow(/task reply: the switch prompt-act needs fs.edit, fs.write; WRITE_LOW is not an allowed action class/);
+    await expect(run(writeToolSuite(), ["prompt-search-ask-act"])).rejects.toThrow(/ask_user is not offered to eval attempts/);
+    expect(allEvents(ws).filter((row) => row.event_type === "session/open")).toHaveLength(0);
+    expect(() => loadVariantFile(vfile("both.yaml", "id: a\nrole: treatment\nswitches: [prompt-search-first, prompt-search-ask-act]\n"))).toThrow(/prompt-search-first and prompt-search-ask-act cannot be combined/);
+  });
+
+  it("an attempt under a search switch completes with another system prompt than the plain arm's", async () => {
+    const run = async (switches: HarnessSwitchName[]) => (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeToolSuite()), attempts: 1, provider: STUB, variant: variantOf(switches) })).results.tasks[0]!.attempts[0]!;
+    const switched = await run(["prompt-search-first"]);
+    expect(switched.outcome).toBe("completed");
+    const plain = await run([]);
+    expect(plain.outcome).toBe("completed");
+    expect(systemPromptOf(switched.sessionId)).not.toBe(systemPromptOf(plain.sessionId));
+    expect(readFileSync(join(cwd, "src/eval/judgeGrader.ts"), "utf8")).not.toMatch(/switches/);
   });
 });

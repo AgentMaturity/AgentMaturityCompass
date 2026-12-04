@@ -53,6 +53,7 @@ export function loadVariantFile(path: string): LoadedVariant {
   const { id, role, personaFile, switches = [] } = checked.data;
   const duplicate = switches.find((name, index) => switches.indexOf(name) !== index);
   if (duplicate !== undefined) throw new Error(`variant ${id}: duplicate switch ${duplicate}`);
+  if (switches.includes("prompt-search-first") && switches.includes("prompt-search-ask-act")) throw new Error(`variant ${id}: the switches prompt-search-first and prompt-search-ask-act cannot be combined`);
   if (role === "control" && switches.length > 0) throw new Error(`control variant ${id} lists the switch ${switches[0]}; a control runs with every switch off`);
   const persona = personaFile === undefined ? undefined : readPersona(absolute, personaFile);
   const hit = role === "control" && persona !== undefined ? switchKeywordIn(persona) : null;
