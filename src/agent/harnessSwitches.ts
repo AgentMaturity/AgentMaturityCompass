@@ -49,7 +49,35 @@ export function canonicalSwitches(names: readonly HarnessSwitchName[]): HarnessS
 /** What the listed switches change, as digest inputs: a changed sentence is a different variant. */
 export function switchDigestInputs(names: readonly HarnessSwitchName[]): unknown[] {
   return canonicalSwitches(names).map((name) => { const entry = byName(name);
-    return { name, changes: entry.changes, ...(entry.section === undefined ? {} : { section: entry.section }) }; });
+    return { name, changes: entry.changes, ...(entry.section === undefined ? {} : { section: entry.section }),
+      ...(name === "tool-routing-descriptions" ? { descriptions: Object.fromEntries(TOOL_ROUTING_GUIDANCE) } : {}) }; });
+}
+
+/**
+ * HL-32: for each tool an eval attempt may call (ATTEMPT_TOOLS in src/eval/suiteRunner.ts), when to use it, when not,
+ * and its sibling. Appended to the tool's own description, so the facts that description states are kept.
+ */
+export const TOOL_ROUTING_GUIDANCE: ReadonlyMap<string, string> = new Map([
+  ["fs.read", "Use it when you know which file to read. When you do not, search first: grep finds text inside files and glob finds files by name."],
+  ["fs.write", "Use it to create a file or to replace a whole file. To change part of a file you have read, use fs.edit instead."],
+  ["fs.edit", "Use it to change part of a file you have read. To create a file or replace all of it, use fs.write instead."],
+  ["glob", "Use it to find files by name or path pattern. To find text inside files, use grep; to read a file you found, use fs.read."],
+  ["grep", "Use it to find which files contain some text, and where. To find files by name, use glob; to read a whole file, use fs.read."],
+  ["todo", "Use it to track the items of a task with several parts. Do not use it for a one-step task; to record your approach as ordered steps, use plan."],
+  ["plan", "Use it to record your approach as a summary and ordered steps before a larger change. To track items as you finish them, use todo."],
+  ["get_goal", "Use it only in a scheduled run with a goal round; elsewhere it returns unavailable. It has no sibling tool."],
+  ["tool_search", "Use it when a tool you need is not among the tools offered. Do not use it to call a tool; call the tool by name."],
+  ["session.spill_read", "Use it to read the rest of a tool output this session retained. Do not use it for workspace files; use fs.read for those."]
+]);
+// ponytail: read-only by type; Object.freeze does not stop Map.set at run time. Use a frozen object if a caller ever needs that.
+
+/** HL-32: extends each defined attempt tool's description with its routing guidance; a tool that is not defined is skipped. */
+export function applyToolRouting(registry: { redescribe(name: string, description: string): boolean; visible(): ReadonlyMap<string, { readonly description: string }> }): void {
+  const defined = registry.visible();
+  for (const [name, guidance] of TOOL_ROUTING_GUIDANCE) {
+    const tool = defined.get(name);
+    if (tool !== undefined) registry.redescribe(name, `${tool.description} ${guidance}`);
+  }
 }
 
 /** The prompt sections the listed switches add, in canonical order from order 100 (the tool-guidance band). */

@@ -6,7 +6,9 @@ import { basename, join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { providerTrialRunner, resolvedTrialRoute } from "../../src/experiments/nativeTrialRunner.js";
-import { promptSwitchSections, switchDigestInputs, type HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { applyToolRouting, promptSwitchSections, switchDigestInputs, TOOL_ROUTING_GUIDANCE, type HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { harnessRowsOf } from "../../src/harness/harnessRows.js";
+import { ToolRegistry } from "../../src/tools/toolRegistry.js";
 import { agentPromptProfile } from "../../src/prompt/agentPromptProfile.js";
 import { runBounded } from "../../src/experiments/trialExecutor.js";
 import { registerAgentCommands } from "../../src/cli-agent-commands.js";
@@ -307,5 +309,41 @@ describe("HL-31: prompt sections", () => {
     expect(plain.outcome).toBe("completed");
     expect(systemPromptOf(switched.sessionId)).not.toBe(systemPromptOf(plain.sessionId));
     expect(readFileSync(join(cwd, "src/eval/judgeGrader.ts"), "utf8")).not.toMatch(/switches/);
+  });
+});
+
+describe("HL-32: tool-routing-descriptions", () => {
+  const ATTEMPT_TOOL_NAMES = ["fs.read", "fs.write", "fs.edit", "glob", "grep", "todo", "plan", "get_goal", "tool_search", "session.spill_read"];
+
+  it("has one entry per attempt tool, none for bash or delegate, and the entries are digest inputs", () => {
+    expect([...TOOL_ROUTING_GUIDANCE.keys()].sort()).toEqual([...ATTEMPT_TOOL_NAMES].sort());
+    const inputs = JSON.stringify(switchDigestInputs(["tool-routing-descriptions"]));
+    for (const text of TOOL_ROUTING_GUIDANCE.values()) expect(inputs).toContain(JSON.stringify(text).slice(1, -1));
+  });
+
+  it("replaces only the description of a defined tool: parameters stay byte-equal, and an undefined name is ignored", () => {
+    const registry = new ToolRegistry();
+    const tool = { name: "grep", actionClass: "READ_ONLY" as const, description: "Search.", parameters: { type: "object", properties: { pattern: { type: "string" } } }, body: () => ({ ok: true, output: "" }) };
+    registry.define(tool as never);
+    const before = registry.visible().get("grep")!;
+    applyToolRouting(registry);
+    const after = registry.visible().get("grep")!;
+    expect(after.description).toBe(`Search. ${TOOL_ROUTING_GUIDANCE.get("grep")}`);
+    expect(canonicalize(after.parameters)).toBe(canonicalize(before.parameters));
+    expect({ ...after, description: before.description }).toEqual(before);
+    expect([...registry.visible().keys()]).toEqual(["grep"]);
+  });
+
+  it("with the switch the offered tools and harness digest differ from the switch-off arm; off, they equal the plain run's", async () => {
+    const offered = async (variant: ReturnType<typeof variantOf> | undefined) => {
+      const attempt = (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeToolSuite()), attempts: 1, provider: STUB, ...(variant === undefined ? {} : { variant }) })).results.tasks[0]!.attempts[0]!;
+      const record = harnessRowsOf(allEvents(ws).filter((row) => row.session_id === attempt.sessionId))[0]!.record!;
+      return { tools: record.run!.offeredTools, harness: attempt.harnessDigest };
+    };
+    const plain = await offered(undefined), off = await offered(variantOf([])), on = await offered(variantOf(["tool-routing-descriptions"]));
+    expect(off.tools).toBe(plain.tools);
+    expect(plain.tools).not.toBeNull();
+    expect(on.tools).not.toBe(off.tools);
+    expect(on.harness).not.toBe(off.harness);
   });
 });

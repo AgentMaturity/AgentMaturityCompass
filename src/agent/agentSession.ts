@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
-import { switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
+import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
@@ -374,6 +374,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         ...(init.compositionSources === undefined ? {} : { compositionSources: init.compositionSources }),
         tools: () => {
           toolset = init.tools === "none" ? undefined : makeToolset();
+          if (toolset !== undefined && init.switches?.includes("tool-routing-descriptions") === true) applyToolRouting(toolset.registry);
           const seam = init.bindTools?.({ session, toolset: toolset ?? null }) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
           // HL-31: a prompt switch's section names tools; a session that does not offer them is refused here, at open.
           // ponytail: checks the registry's offered set after bindTools; a signed tools policy that hides one of them at step time is not seen here.
