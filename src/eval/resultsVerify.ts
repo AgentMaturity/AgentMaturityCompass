@@ -40,7 +40,7 @@ export function verifyResultsFile(workspace: string, path: string): FileCheck {
 }
 
 type StoredInput = { sha256?: string; absent?: true; refused?: string };
-interface StoredRun { readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly attempts: ReadonlyArray<{ readonly attempt: number; readonly answer?: { ref: string | null; sha256: string | null };
+interface StoredRun { readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly attempts: ReadonlyArray<{ readonly attempt: number; readonly sessionId?: string | null; readonly answer?: { ref: string | null; sha256: string | null };
   readonly inputs?: { files: Record<string, StoredInput> } | null; readonly criteria?: ReadonlyArray<{ readonly id: string; readonly checks: readonly CheckResult[] }> }> }> }
 
 /** Quote checks that ran nothing of their own, by reason and the only status that reason has: an unsealed session, a silent pushback, a check that threw. */
@@ -53,10 +53,13 @@ const QUOTE_UNGRADED: Readonly<Record<string, string>> = { "session-not-sealed":
 function quoteProblems(workspace: string, run: StoredRun): string[] {
   const problems: string[] = [];
   let rows: ReturnType<typeof readBudgetEvents> | null = null;
-  const answerText = (answer: { ref: string | null; sha256: string | null } | undefined): string | null => {
+  const answerText = (answer: { ref: string | null; sha256: string | null } | undefined, sessionId: string | null | undefined): string | null => {
     if (answer === undefined || answer.sha256 === null || answer.ref === null) return null;
-    const rowId = answer.ref.slice(answer.ref.lastIndexOf("#") + 1);
-    const row = (rows ??= readBudgetEvents(workspace)).find((event) => event.id === rowId && event.payload_sha256 === answer.sha256);
+    // The kept answer counts only when it is a row of this attempt's own session.
+    const named = /^session:(.+)#([^#]+)$/.exec(answer.ref);
+    if (named === null || sessionId == null || named[1] !== sessionId) throw new Error(`the answer ${answer.ref} is not a row of this attempt's session`);
+    const rowId = named[2]!;
+    const row = (rows ??= readBudgetEvents(workspace)).find((event) => event.id === rowId && event.session_id === sessionId && event.payload_sha256 === answer.sha256);
     const payload = row === undefined ? null : readEventPayload(workspace, row);
     if (payload === null || payload.status !== "ok" || sha256Hex(payload.bytes) !== answer.sha256) throw new Error(`the answer ${answer.ref} cannot be read as recorded`);
     return payload.bytes.toString("utf8");
@@ -77,7 +80,7 @@ function quoteProblems(workspace: string, run: StoredRun): string[] {
       if (check.quote === undefined) throw new Error("the check does not record its file, marker and minChars");
       const spec = check.quote;
       // The text reference is the answer's row; with no answer row the run named the session's row range, kept as stored.
-      const derived = quoteVerdict(spec, answerText(attempt.answer), attempt.answer?.ref ?? check.ref, () => source(attempt.inputs?.files[spec.file]));
+      const derived = quoteVerdict(spec, answerText(attempt.answer, attempt.sessionId), attempt.answer?.ref ?? check.ref, () => source(attempt.inputs?.files[spec.file]));
       const fields = (result: CheckResult) => derived.status === "error" ? { status: result.status, reason: result.reason }
         : { status: result.status, reason: result.reason, detail: result.detail, ref: result.ref, quote: result.quote };
       if (canonicalize(fields(check)) !== canonicalize(fields(derived))) problems.push(at);

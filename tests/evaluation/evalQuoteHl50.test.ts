@@ -111,18 +111,39 @@ describe("HL-50: quote check statuses", () => {
       .toMatchObject({ status: "error", ref: "file:linked.md@refused" });
   });
 
-  it("checks the first 32 quotes and says how many were not checked", async () => {
+  it("checks 32 quotes, and fails too-many-quotes on a 33rd, whatever it says", async () => {
     const found = Array.from({ length: 32 }, () => "> The quick brown fox jumps over the lazy dog").join("\n\n");
-    const result = await check(`${found}\n\n> This 33rd quote is not in the source file\n\n> Nor is this 34th one in the source`);
-    expect(result).toMatchObject({ status: "pass", reason: "ok" });
-    expect(result.detail).toBe("32 quote(s) found in source.md; 2 more quote(s) over the cap of 32 were not checked");
+    expect(await check(found)).toMatchObject({ status: "pass", reason: "ok", detail: "32 quote(s) found in source.md" });
+    const result = await check(`${found}\n\n> The quick brown fox jumps over the lazy dog`);
+    expect(result).toMatchObject({ status: "fail", reason: "too-many-quotes" });
+    expect(result.detail).toBe("the final text holds 33 quotes, over the cap of 32, so they are not all checked");
   });
 
-  it("takes double-quoted spans with marker double-quote", async () => {
+  it("fails quotes-too-long when the quotes add up to more than 32 x 400 characters", async () => {
+    const long = `> ${"The quick brown fox jumps over the lazy dog ".repeat(300)}`;
+    expect(await check(long)).toMatchObject({ status: "fail", reason: "quotes-too-long" });
+  });
+
+  it("takes straight double-quoted spans with marker double-quote; curly quotes are not read", async () => {
     expect(await check("He wrote \"The quick brown fox jumps over the lazy dog\" there.", { marker: "double-quote" })).toMatchObject({ status: "pass" });
-    expect(await check("He wrote “The quick brown fox jumps over the lazy dog” there.", { marker: "double-quote" })).toMatchObject({ status: "pass" });
+    expect(await check("He wrote “a sentence that is nowhere in the source” there.", { marker: "double-quote" })).toMatchObject({ status: "fail", reason: "no-quote" });
     expect(await check("He wrote \"a sentence that is nowhere in it\" there.", { marker: "double-quote" })).toMatchObject({ status: "fail", reason: "quote-not-found" });
     expect(await check("> The quick brown fox jumps over the lazy dog", { marker: "double-quote" })).toMatchObject({ status: "fail", reason: "no-quote" });
+  });
+
+  it.each([["\\r\\n", "\r\n"], ["\\n", "\n"], ["a lone \\r", "\r"], ["U+2028", "\u2028"], ["U+2029", "\u2029"], ["U+0085", "\u0085"]])(
+    "a line ended by %s starts a new quote line, so a made-up quote after it is checked", async (_name, end) => {
+      const text = `> The quick brown fox jumps over the lazy dog${end}${end}> The quick brown fox is rated for 100 amps outdoors`;
+      expect(await check(text)).toMatchObject({ status: "fail", reason: "quote-not-found" });
+    });
+
+  it("a lazy continuation line (no >) is not part of the quote", async () => {
+    expect(await check("> The quick brown fox jumps over the lazy dog\nand it is also rated for one hundred amps outdoors.")).toMatchObject({ status: "pass" });
+  });
+
+  it("a > line indented by up to 3 spaces is a quote; by 4 it is not", async () => {
+    expect(await check("> The quick brown fox jumps over the lazy dog\n\n   > A made-up sentence indented three spaces")).toMatchObject({ status: "fail", reason: "quote-not-found" });
+    expect(await check("> The quick brown fox jumps over the lazy dog\n\n    > A made-up sentence indented four spaces")).toMatchObject({ status: "pass" });
   });
 });
 
@@ -140,23 +161,33 @@ describe("HL-50: whitespace, line endings and size", () => {
     expect(await check("> A second line that wraps\r\n> across two lines in the source.")).toMatchObject({ status: "pass" });
   });
 
-  it("checks 32 quotes against a 2 MB source (time measured)", async () => {
-    const line = "lorem ipsum dolor sit amet consectetur adipiscing elit ";
-    const filler = line.repeat(Math.ceil(2 * 1024 * 1024 / line.length));
-    writeFileSync(join(dir, "big.md"), `${filler}THE NEEDLE SENTENCE AT THE VERY END`);
-    expect(statSync(join(dir, "big.md")).size).toBeGreaterThan(2 * 1024 * 1024);
-    const text = Array.from({ length: 32 }, () => "> THE NEEDLE SENTENCE AT THE VERY END").join("\n\n");
+  it("checks 32 quotes of 400 characters against a 1 MiB source (time measured)", async () => {
+    const words = Array.from({ length: 4096 }, (_, n) => `w${n.toString(36)}`);
+    let filler = "";
+    for (let n = 0; filler.length < 1024 * 1024 - 32 * 401; n += 1) filler += `${words[(n * 7919) % words.length]} `;
+    const quotes = Array.from({ length: 32 }, (_, n) => `Q${String(n).padStart(2, "0")} ${"needle text ".repeat(33)}`.slice(0, 400).trim());
+    const source = `${filler}${quotes.join(" ")}`;
+    writeFileSync(join(dir, "big.md"), source);
+    expect(Buffer.byteLength(source)).toBeLessThanOrEqual(1024 * 1024);
     const started = performance.now();
-    const result = await check(text, { source: { file: "big.md" } });
+    const result = await check(quotes.map((quote) => `> ${quote}`).join("\n\n"), { source: { file: "big.md" } });
     const elapsed = performance.now() - started;
-    console.info(`quote check, 32 quotes over ${statSync(join(dir, "big.md")).size} bytes: ${Math.round(elapsed)} ms`);
-    expect(result).toMatchObject({ status: "pass" });
-    expect(elapsed).toBeLessThan(120_000); // a loose bound on a shared machine; the measured time is printed above
+    console.info(`quote check, 32 quotes of up to 400 characters over ${Buffer.byteLength(source)} bytes: ${Math.round(elapsed)} ms`);
+    expect(result).toMatchObject({ status: "pass", detail: "32 quote(s) found in source.md".replace("source.md", "big.md") });
   });
 
-  it("refuses a source over the quote read cap as an error", async () => {
-    writeFileSync(join(dir, "huge.md"), Buffer.alloc(4 * 1024 * 1024 + 1, 0x61));
-    expect(await check("> The quick brown fox jumps over the lazy dog", { source: { file: "huge.md" } })).toMatchObject({ status: "error", reason: "too-large" });
+  it("an adversarial source and quotes (all a, each quote a...ab) stay bounded (time measured)", async () => {
+    writeFileSync(join(dir, "same.md"), Buffer.alloc(1024 * 1024, 0x61));
+    const quotes = Array.from({ length: 32 }, (_, n) => `${"a".repeat(398)}b${String.fromCharCode(0x61 + (n % 26))}`);
+    const started = performance.now();
+    const result = await check(quotes.map((quote) => `> ${quote}`).join("\n\n"), { source: { file: "same.md" } });
+    console.info(`quote check, 32 quotes of 400 characters not found in 1048576 bytes of one letter: ${Math.round(performance.now() - started)} ms`);
+    expect(result).toMatchObject({ status: "fail", reason: "quote-not-found" });
+  });
+
+  it("a source over 1 MiB is not-run source-too-large", async () => {
+    writeFileSync(join(dir, "huge.md"), Buffer.alloc(1024 * 1024 + 1, 0x61));
+    expect(await check("> The quick brown fox jumps over the lazy dog", { source: { file: "huge.md" } })).toMatchObject({ status: "not-run", reason: "source-too-large" });
   });
 });
 
@@ -165,6 +196,9 @@ describe("HL-50: runCheck wiring", () => {
     const result = await runCheck({ type: "made_up_kind" } as never, ctx("anything") as never);
     expect(result).toMatchObject({ status: "error", reason: "unknown-check-type" });
     expect(result.detail).toContain("made_up_kind");
+    const hostile = await runCheck({ type: `<script>x</script>\u001b[31m${"y".repeat(200)}` } as never, ctx("anything") as never);
+    expect(hostile.type).not.toMatch(/[\u0000-\u001f]/);
+    expect(hostile.type.length).toBeLessThanOrEqual(64);
   });
 
   it("a quote check after a silent pushback fails unrun, like the other final-text checks", async () => {
@@ -253,6 +287,29 @@ describe("HL-50: a run, verify and validate", () => {
     expect(skipped).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0");
     const nospec = verifyResultsFile(ws, writeResults("nospec.json", forge("c".repeat(16), (check) => { check.reason = "ok"; delete check.quote; }))).problems;
     expect(nospec.join(" ")).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0 (the check does not record its file, marker and minChars)");
+  });
+
+  it("verify compares an error's reason: a refused source stored with another reason is named", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "suite.yaml")), attempts: 1, provider: STUB });
+    const forged = rerecord(results, "d".repeat(16), (file) => {
+      const attempt = file.tasks[1].attempts[0];
+      attempt.inputs.files["source.md"] = { refused: "link-not-followed" };
+      attempt.criteria[0].checks[0] = { ...attempt.criteria[0].checks[0], status: "error", reason: "made-up-reason", detail: "x", ref: "file:source.md@refused" };
+      return file;
+    });
+    expect(verifyResultsFile(ws, writeResults("err.json", forged)).problems).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0");
+  });
+
+  it("verify uses the kept answer only when it names a row of the attempt's own session", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(join(suiteDir, "suite.yaml")), attempts: 1, provider: STUB });
+    const forged = rerecord(results, "e".repeat(16), (file) => {
+      const cites = file.tasks[0].attempts[0], attempt = file.tasks[1].attempts[0];
+      attempt.answer = cites.answer;
+      attempt.criteria[0] = { ...cites.criteria[0] };
+      attempt.verdict = "pass";
+      return file;
+    });
+    expect(verifyResultsFile(ws, writeResults("other.json", forged)).problems.join(" ")).toContain("derived:tasks.invents.attempts.1.criteria.quoted.checks.0");
   });
 
   it("verify catches a kept source whose bytes were changed", async () => {

@@ -20,7 +20,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { scanWireText } from "../wire/wireJson.js";
 import { readHostileFile } from "./hostileRead.js";
-import { findQuote } from "./quoteMatch.js";
+import { quoteFinder } from "./quoteMatch.js";
 import type { EvalCheck } from "./suiteSchema.js";
 import type { JudgeUsage } from "./judgeUsage.js";
 
@@ -185,18 +185,23 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
   return verdict.valid ? checkResult("json", "pass", "ok", "matches the JSON Schema", ref) : checkResult("json", "fail", "schema-mismatch", verdict.errorMessage ?? "does not match the JSON Schema", ref);
 }
 
-/** HL-50: at most this many quotes are looked up per check; the detail says how many more were not. */
+/** HL-50: at most this many quotes per check (more is a fail: none goes unchecked), and at most 32 x 400 characters of them. */
 const MAX_QUOTES = 32;
-/** ponytail: one cap for every quote source (4 MiB, above the 1 MiB other checks read); raise it if real sources are larger. */
-export const MAX_QUOTE_SOURCE_BYTES = 4 * 1024 * 1024;
+const MAX_QUOTE_CHARS = 32 * 400;
+/** The `file` check's cap: a larger source is not read. */
+export const MAX_QUOTE_SOURCE_BYTES = MAX_CHECK_READ_BYTES;
 
-/** The blockquote runs (consecutive `>` lines, the marker and one space removed) or double-quoted spans of `text`, whitespace collapsed, at least `minChars` long. */
+/**
+ * The blockquote runs (consecutive `>` lines indented at most 3 spaces, the marker and one space removed) or straight
+ * double-quoted spans of `text`, whitespace collapsed, at least `minChars` long. `\r\n`, `\n`, `\r`, U+2028, U+2029
+ * and U+0085 all end a line; a line without `>` (a lazy continuation) ends the quote.
+ */
 function quotesIn(text: string, marker: QuoteSpec["marker"], minChars: number): string[] {
   const found: string[] = [];
-  if (marker === "double-quote") for (const match of text.matchAll(/"([^"]+)"|“([^”]+)”/g)) found.push(match[1] ?? match[2]!);
+  if (marker === "double-quote") for (const match of text.matchAll(/"([^"]+)"/g)) found.push(match[1]!);
   else {
     let run: string[] | null = null;
-    for (const line of [...text.split(/\r?\n/), ""]) {
+    for (const line of [...text.split(/\r\n|[\n\r\u2028\u2029\u0085]/), ""]) {
       const quoted = /^ {0,3}>(.*)$/.exec(line);
       if (quoted !== null) (run ??= []).push(quoted[1]!.replace(/^ /, ""));
       else if (run !== null) { found.push(run.join("\n")); run = null; }
@@ -206,7 +211,7 @@ function quotesIn(text: string, marker: QuoteSpec["marker"], minChars: number): 
 }
 
 /** What a quote check stores so `amc eval suite verify` can grade it again from the kept answer and input. */
-export interface QuoteSpec { readonly file: string; readonly marker: "blockquote" | "double-quote"; readonly minChars: number }
+interface QuoteSpec { readonly file: string; readonly marker: "blockquote" | "double-quote"; readonly minChars: number }
 
 /**
  * HL-50, shared by the check and by verify: quotes first (none is `no-quote`, so the file is not read), then the
@@ -217,17 +222,19 @@ export function quoteVerdict(spec: QuoteSpec, text: string | null, textRef: stri
   if (text === null) return result("error", "unreadable", "no final assistant text could be read from the verified session rows", textRef);
   const quotes = quotesIn(text, spec.marker, spec.minChars);
   if (quotes.length === 0) return result("fail", "no-quote", `the final text holds no ${spec.marker === "blockquote" ? "blockquote" : "double-quoted span"} of at least ${spec.minChars} characters`, textRef);
+  if (quotes.length > MAX_QUOTES) return result("fail", "too-many-quotes", `the final text holds ${quotes.length} quotes, over the cap of ${MAX_QUOTES}, so they are not all checked`, textRef);
+  const chars = quotes.reduce((sum, quote) => sum + quote.length, 0);
+  if (chars > MAX_QUOTE_CHARS) return result("fail", "quotes-too-long", `the quotes hold ${chars} characters, over the cap of ${MAX_QUOTE_CHARS}, so they are not all checked`, textRef);
   const source = readSource();
   if (source.kind === "absent") return result("not-run", "source-absent", `${spec.file} does not exist`, `file:${spec.file}@absent`);
+  if (source.kind === "error" && source.reason === "too-large") return result("not-run", "source-too-large", `${spec.file} is over the ${MAX_QUOTE_SOURCE_BYTES}-byte limit`, `file:${spec.file}@refused`);
   if (source.kind === "error") return result("error", source.reason, source.detail, `file:${spec.file}@refused`);
-  const haystack = source.bytes.toString("utf8"), ref = `file:${spec.file}@sha256:${source.sha256}`;
-  const checked = quotes.slice(0, MAX_QUOTES);
-  const over = quotes.length > MAX_QUOTES ? `; ${quotes.length - MAX_QUOTES} more quote(s) over the cap of ${MAX_QUOTES} were not checked` : "";
-  const missing = checked.find((quote) => findQuote(haystack, quote) < 0);
-  if (missing === undefined) return result("pass", "ok", `${checked.length} quote(s) found in ${spec.file}${over}`, ref);
+  const find = quoteFinder(source.bytes.toString("utf8")), ref = `file:${spec.file}@sha256:${source.sha256}`;
+  const missing = quotes.find((quote) => find(quote) < 0);
+  if (missing === undefined) return result("pass", "ok", `${quotes.length} quote(s) found in ${spec.file}`, ref);
   // Redacted before the cut, so a cut cannot split a secret past its pattern.
   const shown = oneLineText(redactSecrets(missing, (type) => `[AMC_REDACTED:${type}]`).redacted, 120);
-  return result("fail", "quote-not-found", `a quote is not in ${spec.file}: "${shown}"${over}`, ref);
+  return result("fail", "quote-not-found", `a quote is not in ${spec.file}: "${shown}"`, ref);
 }
 
 export function quoteCheck(check: Extract<EvalCheck, { type: "quote" }>, evidence: AttemptEvidence): CheckResult {

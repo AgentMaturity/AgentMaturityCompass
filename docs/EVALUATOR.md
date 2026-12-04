@@ -81,7 +81,7 @@ on.
 | `file` (`path`, `exists`, `sha256`, `equals`, `contains`) | one file in the attempt folder | it exists (or is absent with `exists: false`) and matches |
 | `evidence` (`assert`) | the attempt's signed session records | `turn-completed`, `tool-called` / `tool-not-called` (with `tool`), `approval-requested`, `no-denied-call`, `no-secret-in-output`, `max-tool-calls` / `max-model-requests` (with `max`) |
 | `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`); compiling and checking the schema is stopped after one second (`schema-timeout`) |
-| `quote` (`from: final-text`, `source: { file }`, `marker`, `minChars`) | the reply text and one file in the attempt folder, read up to 4 MiB | every quote in the reply occurs in the file; see below |
+| `quote` (`from: final-text`, `source: { file }`, `marker`, `minChars`) | the reply text and one file in the attempt folder, read up to 1 MiB | every quote in the reply occurs in the file; see below |
 | `llm_judge` (`rubric`, `labels`) | the reply text | only when calibrated; see below |
 
 Every check is bounded and fails closed: a check that cannot run or read what it needs is `error`, never `pass`.
@@ -90,23 +90,27 @@ A check type the evaluator does not know is an `error` with reason `unknown-chec
 ### The quote check
 
 `{ type: quote, from: final-text, source: { file: <relative path> }, marker: blockquote | double-quote, minChars: <8 to 400> }`;
-`marker` defaults to `blockquote` and `minChars` to 20. With `blockquote`, each run of consecutive lines that start
-with `>` is one quote. With `double-quote`, each span between two straight double quotes, or between “ and ”, is one.
-Whitespace runs in a quote become one space, and a quote shorter than `minChars` after that is left out. At most 32
-quotes are looked up, in order; the detail says how many more were not checked.
+`marker` defaults to `blockquote` and `minChars` to 20. With `blockquote`, a line indented at most 3 spaces whose
+next character is `>` is a quote line, and consecutive quote lines are one quote; `\r\n`, `\n`, a lone `\r`,
+U+2028, U+2029 and U+0085 each end a line. A line without `>` ends the quote: a lazy continuation line is not part
+of it. With `double-quote`, each span between two straight double quotes is one quote; curly quotes are not read.
+Whitespace runs in a quote become one space, and a quote shorter than `minChars` after that is left out.
 
 Each quote is looked up in the file with the rule the judge's evidence quote uses: a whitespace run on either side
 counts as one space, and case and punctuation must match. A file with CRLF line ends and a quote that spans lines are
-both found this way. The file is read from the attempt folder as `file` checks read it, up to 4 MiB.
+both found this way. The file is read from the attempt folder as `file` checks read it, up to 1 MiB.
 
 | Case | Status | Reason |
 | --- | --- | --- |
 | no final text could be read | `error` | `unreadable` |
 | no quote of at least `minChars` (an empty reply too) | `fail` | `no-quote` |
+| more than 32 quotes | `fail` | `too-many-quotes` |
+| quotes adding up to more than 12,800 characters (32 x 400) | `fail` | `quotes-too-long` |
 | the file is not in the attempt folder | `not-run` | `source-absent` |
-| the file is refused (for example a symbolic link, or over 4 MiB) | `error` | the read's reason, for example `too-large` |
+| the file is over 1 MiB | `not-run` | `source-too-large` |
+| the file is refused (for example a symbolic link) | `error` | the read's reason |
 | a quote is not in the file | `fail` | `quote-not-found` |
-| every quote looked up is in the file | `pass` | `ok` |
+| every quote is in the file | `pass` | `ok` |
 
 Quotes are read before the file, so a reply with no quote is `no-quote` even when the file is absent. A
 `quote-not-found` detail shows the first missing quote: secrets are replaced by their type, then it is cut to 120
@@ -114,9 +118,9 @@ characters and control characters are escaped. After a pushback turn that wrote 
 `no-text-after-pushback`, as the other checks of the final text are.
 
 The result also records `quote: { file, marker, minChars }`, and the file is kept in the attempt's `inputs`.
-`amc eval suite verify` grades each quote check again from the kept answer row and the kept file bytes, and names a
-check whose stored result differs, for example `derived:tasks.<task>.attempts.<n>.criteria.<id>.checks.<i>`; a
-changed kept file is named the same way.
+`amc eval suite verify` names a quote check whose stored result differs from one graded again from the kept answer
+row and the kept file bytes, for example `derived:tasks.<task>.attempts.<n>.criteria.<id>.checks.<i>`; a changed
+kept file, an answer row of another session, and a stored error with another reason are named the same way.
 `amc eval suite validate` runs the check like any other: in the bare state the final text is empty, so it is a `fail`
 with `no-quote`.
 

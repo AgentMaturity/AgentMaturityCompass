@@ -12,6 +12,7 @@
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { checkResult, evidenceCheck, fileCheck, jsonCheck, quoteCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
 import { judgeSpend } from "./judgeUsage.js";
@@ -129,8 +130,8 @@ export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promis
       case "exact": case "contains": case "not_contains": case "regex": return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
       default: {
         // HL-50: a kind runCheck does not know is an error that names it, never a text grade.
-        const kind = String((check as { type?: unknown }).type);
-        return checkResult(kind as EvalCheck["type"], "error", "unknown-check-type", `the evaluator has no check of type ${JSON.stringify(kind)}`, sessionRef(ctx.evidence));
+        const kind = oneLineText(String((check as { type?: unknown }).type), 64).slice(0, 64);
+        return checkResult(kind as EvalCheck["type"], "error", "unknown-check-type", `the evaluator has no check of type "${kind}"`, sessionRef(ctx.evidence));
       }
     }
   } catch (error) {
