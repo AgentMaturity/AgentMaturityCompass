@@ -20,7 +20,7 @@ Revision 2026.12.04-r229 uses neutral source and evidence identifiers. Set `requ
 
 ## Read the separate archive
 
-Obtain the catalog and its SHA-256 from the records custodian. The offline reader first checks the catalog digest. It can resolve an archived URL or verify the original bytes of an archived file. Run these commands from the checkout.
+Obtain the catalog and its SHA-256 from the records custodian. The offline reader first checks the catalog digest. It can resolve an archived URL or verify the original bytes of an archived file. Run these commands from the checkout or the installed package directory. Each command reads local files.
 
 ```sh
 node scripts/read-source-archive.mjs --catalog "$CATALOG" --expect "$CATALOG_SHA256" --source source:OBS-008
