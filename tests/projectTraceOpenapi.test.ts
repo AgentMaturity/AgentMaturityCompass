@@ -218,3 +218,19 @@ describe("project trace HTTP and SDK contract parity", () => {
     }
   });
 });
+
+it("publishes both experiment submissions at their actual Studio URLs", () => {
+  const [studio, published] = apis;
+  const comparison = "/v1/decision-reads/comparison";
+  const run = "/experiments/{experimentId}/run";
+  expect(studio!.value.paths["/api" + comparison].post).toBeDefined();
+  expect(studio!.value.paths[run].post).toBeDefined();
+  expect(published!.value.paths[comparison].post.security).toContainEqual({ amcSessionCookie: [] });
+  expect(published!.value.paths[run].post.security).toContainEqual({ amcSessionCookie: [] });
+  const servers = published!.value.servers as Array<{ url: string }>;
+  const runServers = published!.value.paths[run].servers as Array<{ url: string }>;
+  expect(servers.length).toBeGreaterThan(0);
+  expect(runServers.map(server => server.url + run)).toEqual(
+    servers.map(server => server.url.replace(/\/api$/, "") + run)
+  );
+});
