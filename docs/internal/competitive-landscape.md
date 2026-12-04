@@ -18,7 +18,7 @@ None with AMC's exact positioning. The "trust scorecard for AI agents" category 
 |------|-------|---------------------|
 | **Langfuse** | Open-source LLM observability | Traces and metrics, not trust scoring |
 | **Helicone** | LLM proxy + analytics | Cost/latency focus, no maturity model |
-| **Arize Phoenix** | ML observability | Traditional ML focus, expanding to LLM |
+| **Observability reference platform** | ML observability | Traditional ML focus, expanding to LLM |
 
 ### Adjacent: Compliance & Governance
 | Tool | Focus | AMC Differentiation |

@@ -230,7 +230,7 @@
 - ece9624: Expose alignment-index subcategory breakdowns for goal misgeneralization, reward hacking, deceptive alignment, feedback source validation, sycophancy, and sabotage.
 - ece9624: Add `amc api key create`, `amc api key list`, and `amc api key revoke` for local programmatic API key management. Keys are displayed only once on creation; the persisted store keeps hashed secret material and public metadata under `.amc/auth/api-keys.json`.
 - ece9624: Document API rate-limit headers, org SSE reconnect behavior, and webhook retry boundaries; add org SSE event IDs and a 15-second reconnect hint.
-- ece9624: Add Arize Phoenix/AX-style observability and evaluation metric-validity boundaries to public methodology so Score, Shield, and Watch claims require primary-source retrieval refs, trace/span exports, evaluator configs, dataset and experiment manifests, monitoring/alert proof, signed evidence, thresholds, and row hashes; product/docs metadata remains source-signal only.
+- ece9624: Add Trace evaluation observability and evaluation metric-validity boundaries to public methodology so Score, Shield, and Watch claims require primary-source retrieval refs, trace/span exports, evaluator configs, dataset and experiment manifests, monitoring/alert proof, signed evidence, thresholds, and row hashes; product/docs metadata remains source-signal only.
 - ece9624: Document signed assurance certificate issuance, verification, and policy threshold tuning.
 - ece9624: Add `amc assurance run --demo --no-sign` and make single-pack no-sign runs vault-less.
 - ece9624: Add regression coverage for Assurance Lab pack-authoring docs so community packs document `index.mjs` as the scaffolded entry point and `index.js` only as legacy fallback.
