@@ -1,6 +1,6 @@
 /**
  * HL-18, HL-31, HL-32: harness switches for measurement. Each is off unless an `amc eval suite run --variant` file lists
- * it; the eval trial runner is the only caller that sets one (AgentSessionInit.switches). A switch has a name, the
+ * it. A switch has a name, the
  * keywords a control arm's persona may not contain (HL-14a), and what it changes. Whatever a switch adds to a session
  * is part of its digest inputs, so changing that text changes the variant digest, the trial digests and the run key.
  */
@@ -72,7 +72,7 @@ export const TOOL_ROUTING_GUIDANCE: ReadonlyMap<string, string> = new Map([
 // ponytail: read-only by type; Object.freeze does not stop Map.set at run time. Use a frozen object if a caller ever needs that.
 
 /** HL-32: extends each defined attempt tool's description with its routing guidance; a tool that is not defined is skipped. */
-export function applyToolRouting(registry: { redescribe(name: string, description: string): boolean; visible(): ReadonlyMap<string, { readonly description: string }> }): void {
+export function applyToolRouting(registry: { redescribe(name: string, description: string): boolean; visible(): ReadonlyMap<string, { readonly description: string }> }, _offered?: ReadonlySet<string>): void {
   const defined = registry.visible();
   for (const [name, guidance] of TOOL_ROUTING_GUIDANCE) {
     const tool = defined.get(name);

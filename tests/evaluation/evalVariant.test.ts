@@ -1,5 +1,4 @@
 /** HL-14a, HL-18, HL-31, HL-32: the `--variant` carrier and its switches. With no variant, every input is the base's. */
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -25,6 +24,15 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { STUB } from "./helpers/evaluatorSuite.js";
+import { openAgentSession as sdkOpen, resumeAgentSession as sdkResume } from "../../src/sdk/nativeAgentClient.js";
+import { stubProviderTransport } from "../../src/agent/stubProvider.js";
+import { nativeRouteFor, paramsFor } from "../../src/cli-agent-options.js";
+import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
+import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
+import type { HttpTransport } from "../../src/llm/adapter/transport.js";
+import { LocalCredentialsService } from "../../src/credentials/localCredentialsService.js";
+import { projectEnvAdmitted } from "../../src/security/workspaceTrust.js";
+import { resolveCompactionConfig } from "../../src/agent/compaction/promptPressure.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 let ws: string, suiteDir: string, amcHome: string;
@@ -77,6 +85,9 @@ describe("no --variant: the inputs are the base's", () => {
     expect(attemptHarness(rows, inputs).variantDigest).toBe(attempt.variantDigest);
   });
 });
+
+/** Every routing sentence, whatever shape a guidance entry has (a string, or [sentence, tools named] pairs). */
+const guidanceSentences = (): string[] => [...TOOL_ROUTING_GUIDANCE.values()].flat(2).filter((part): part is string => typeof part === "string" && part.length > 20);
 
 const vfile = (name: string, body: string): string => { const path = join(suiteDir, name); writeFileSync(path, body); return path; };
 
@@ -207,18 +218,68 @@ describe("HL-14a: only the trial runner sets switches", () => {
     for (const file of ["src/agent/harnessSwitches.ts", "src/eval/variantFile.ts"]) expect(readFileSync(join(cwd, file), "utf8"), file).not.toMatch(/process\.env|\benv\b/);
   });
 
-  it("no source file outside the variant path names the carrier, and agent-loop run has no flag for it", () => {
-    const allowed = new Set(["src/agent/harnessSwitches.ts", "src/agent/agentSession.ts", "src/experiments/nativeTrialRunner.ts", "src/eval/suiteRunner.ts", "src/eval/variantFile.ts",
-      "src/eval/variantRanking.ts", "src/eval/resultsDerivation.ts", "src/cli-eval-suite-commands.ts", "src/cli-eval-suite-evaluator-commands.ts", "src/prompt/agentPromptProfile.ts",
-      "src/agent/agentDriver.ts", "src/agent/nativeAgentComposition.ts", "src/agent/compaction/promptPressure.ts", "src/tools/toolRegistry.ts"]);
-    const named = execFileSync("git", ["grep", "-l", "-E", "harnessSwitches|compactionRule|HarnessSwitchName|\\.switches\\b|switches\\?:"], { cwd, encoding: "utf8" })
-      .split("\n").filter((file) => file.startsWith("src/"));
-    expect(named.filter((file) => !allowed.has(file))).toEqual([]);
+  it("amc agent-loop run has no flag for a switch or a variant", () => {
     const program = new Command(); registerAgentCommands(program);
     const run = program.commands.find((c) => c.name() === "agent-loop")?.commands.find((c) => c.name() === "run");
     expect(run).toBeDefined();
-    expect(run!.options.map((option) => option.long)).not.toEqual(expect.arrayContaining(["--variant"]));
     expect(run!.options.some((option) => /switch|variant/.test(option.long ?? ""))).toBe(false);
+  });
+
+  it("R2 1: the public openAgentSession and resumeAgentSession refuse switches and compactionRule with a message", () => {
+    for (const extra of [{ switches: ["prompt-act"] }, { compactionRule: "smaller-of" }]) {
+      expect(() => sdkOpen({ workspace: ws, ...extra } as never)).toThrow(/switches and compactionRule are not session options/);
+      expect(() => sdkResume({ workspace: ws, sessionId: "s", claimant: {} , ...extra } as never)).toThrow(/switches and compactionRule are not session options/);
+    }
+  });
+
+  it("R2 1: a session opened through the SDK sends the base's prompt and tool descriptions", async () => {
+    const bodies: string[] = [];
+    const stub = stubProviderTransport({});
+    const transport: HttpTransport = async (request) => { bodies.push(typeof request.body === "string" ? request.body : Buffer.from(request.body as Uint8Array).toString("utf8")); return stub(request); };
+    const route = nativeRouteFor("stub", {}, undefined);
+    const registry = new AdapterRegistry(); registry.register(route);
+    const credentials = new LocalCredentialsService({ projectDir: ws, watch: false, projectEnvAdmitted });
+    const session = sdkOpen({ workspace: ws, agentId: "sdk-user", tools: "workspace", systemPrompt: "P", harnessVersion: "t", compositionDigest: "sdk", policyDigest: "sdk",
+      makeLlm: (owner) => new LlmRuntime({ session: owner, credentials, registry, transport }), route: { providerId: route.providerId, model: route.models?.[0] ?? "", params: paramsFor("stub", 256) } });
+    await session.prompt("hi");
+    await session.close();
+    const sent = bodies.join("\n");
+    expect(sent).toContain("Search workspace file contents for a regular expression.");
+    for (const sentence of guidanceSentences()) expect(sent).not.toContain(sentence);
+    for (const name of ["prompt-act", "prompt-search-first"] as const) expect(sent).not.toContain(String(promptSwitchSections([name])[0]!.text).slice(0, 30));
+  });
+
+  it("R2 2: no public export path offers the internal opener, and each public opener refuses the keys", async () => {
+    const exportsMap = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).exports as Record<string, { types: string }>;
+    expect(Object.keys(exportsMap).length).toBeGreaterThan(0);
+    for (const [path, entry] of Object.entries(exportsMap)) {
+      const source = join(cwd, entry.types.replace(/^\.\/dist\//, "src/").replace(/\.d\.ts$/, ".ts"));
+      const module = await import(source) as Record<string, unknown>;
+      expect(Object.keys(module), path).not.toContain("openTrialAgentSession");
+      for (const name of ["openAgentSession", "resumeAgentSession"]) {
+        if (typeof module[name] !== "function") continue;
+        expect(() => (module[name] as (init: unknown) => unknown)({ workspace: ws, sessionId: "s", claimant: {}, switches: ["prompt-act"] }), `${path} ${name}`).toThrow(/not session options/);
+      }
+    }
+  });
+
+  it("R2 2: only the eval trial runner opens a session with switches; no other surface names the opener or passes switches", () => {
+    const files = (dir: string): string[] => readdirSync(join(cwd, dir), { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? files(join(dir, entry.name))
+      : entry.name.endsWith(".ts") ? [join(dir, entry.name)] : []);
+    const src = files("src").map((file) => ({ file: file.split("\\").join("/"), text: readFileSync(join(cwd, file), "utf8") }));
+    expect(src.filter(({ text }) => /\bopenTrialAgentSession\b/.test(text)).map(({ file }) => file).sort()).toEqual(["src/agent/agentSession.ts", "src/experiments/nativeTrialRunner.ts"]);
+    // Callers of the trial runner: only the suite runner hands it switches (experiments, the judge and evolve do not).
+    const trialCallers = src.filter(({ file, text }) => file !== "src/experiments/nativeTrialRunner.ts" && /\b(providerTrialRunner|nativeTrialRunner)\(/.test(text));
+    expect(trialCallers.filter(({ text }) => /\bswitches\b/.test(text)).map(({ file }) => file)).toEqual(["src/eval/suiteRunner.ts"]);
+    // Surfaces that open or compose sessions: agent-loop, Studio, evolve, experiments, delegate children, resume, judge, cross-review.
+    for (const file of ["src/cli-agent-commands.ts", "src/studio/nativeTaskService.ts", "src/evolve/evolveRuns.ts", "src/experiments/experimentCli.ts", "src/experiments/architectureCli.ts",
+      "src/agent/subagentRunner.ts", "src/acp/acpNativeSession.ts", "src/wire/workConsumer.ts", "src/eval/judgeGrader.ts", "src/eval/crossVendorReview.ts"]) {
+      const text = readFileSync(join(cwd, file), "utf8");
+      expect(text, file).not.toMatch(/openTrialAgentSession|\bswitches\b|compactionRule/);
+    }
+    // Workspace configuration and environment: the compaction policy schema (presets, flags) refuses a rule key, and the switch modules read no environment.
+    expect(() => resolveCompactionConfig({ rule: "smaller-of" } as never)).toThrow(/Automatic compaction needs/);
+    for (const file of ["src/agent/harnessSwitches.ts", "src/eval/variantFile.ts"]) expect(readFileSync(join(cwd, file), "utf8"), file).not.toMatch(/process\.env|\benv\b/);
   });
 });
 

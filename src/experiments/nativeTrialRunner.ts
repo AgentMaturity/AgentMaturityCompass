@@ -1,4 +1,4 @@
-import { openAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
+import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
@@ -69,7 +69,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
   return async ({ view, config, stamp, signal }) => {
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
-    const session = openAgentSession({
+    const session = openTrialAgentSession({
       workspace: options.workspace,
       agentId: options.agentId,
       makeLlm: options.makeLlm,
@@ -79,7 +79,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       compositionDigest: sha256Hex(canonicalize({ surface: "experiment-trial", configDigest, providerId: options.route.providerId,
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
-      tools, ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
+      tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
@@ -93,7 +93,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         if (options.extraGuard !== undefined) toolset.registry.guard(options.extraGuard.label, options.extraGuard.guard);
         return toolset.seam;
       }
-    });
+    }, { ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}) });
     options.onSession?.(session.sessionId);
     const cancel = (): void => { session.cancel({ kind: "hook", reason: "experiment trial aborted" }, "experiment-executor"); };
     signal.addEventListener("abort", cancel, { once: true });
