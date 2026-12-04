@@ -3,14 +3,14 @@
  * are made with the in-process loop harness; a "build change" (spill policy, history rule, encoder) is simulated by
  * switching a module seam on only after the recording, so the replay sees this build differ from the one that ran.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { replayNativeSession } from "../src/agent/nativeRecordedReplay.js";
 import { runSessionReplayRequest } from "../src/cli-session-replay-run.js";
 import { recordedFailedAttempts, recordedRetryConfig, RetryRefused } from "../src/agent/recordedReplayRetry.js";
-import { checkSpilledResult } from "../src/agent/recordedReplaySpill.js";
+import { checkFullCapture, checkSpilledResult } from "../src/agent/recordedReplaySpill.js";
 import { readRecordedReplayTape } from "../src/agent/recordedReplayTape.js";
 import { recordHarnessRecord } from "../src/harness/harnessEvidence.js";
 import type { RunSettingInputs } from "../src/harness/harnessSettings.js";
@@ -24,6 +24,7 @@ import { readSessionReplayReceipt } from "../src/session/sessionReplayReceipt.js
 import { resolveSpillPath } from "../src/session/spill/spillStore.js";
 import { extractSpillRef, SPILL_META_KEY } from "../src/session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../src/types.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import { LOOP_MODEL, LOOP_PROVIDER, loopHarness, ok, recordingRetryRuntime, StubToolSeam, textStep, toolStepMulti } from "./helpers/agentLoopHarness.js";
 
@@ -217,6 +218,21 @@ describe("spilled tool results", () => {
   });
 });
 
+describe("the kept-capture check's gates (before any read)", () => {
+  const row = (sessionId: string, locatorSession: string, bytes: number) => ({ id: "e", session_id: sessionId, event_type: "tool/spill-commitment",
+    meta_json: JSON.stringify({ subject: "tool/full-capture", callId: "call-1", [SPILL_META_KEY]: { v: 2, format: "amc-blob-v1", keyVersion: 1,
+      encodedBytes: bytes + 64, encodedSha256: "a".repeat(64), locator: `amc-spill:v2:${sha256Hex(locatorSession)}:${"b".repeat(32)}-call-1`,
+      contentSha256: "c".repeat(64), bytes, previewBytes: 0, maxInlineBytes: 1, retrievalHint: "fixture", unretrievable: null } }) }) as unknown as EvidenceEvent;
+  it("refuses another session's object and a 1 GiB recorded size without reading", () => {
+    const reader = vi.fn();
+    expect(checkFullCapture("/nonexistent", row("mine", "theirs", 10), reader)).toBe("inconsistent-record");
+    expect(checkFullCapture("/nonexistent", row("mine", "mine", 1024 ** 3), reader)).toBe("payload-too-large");
+    // The vault is read through the contained, capped reader first; when it cannot be, the object is never read.
+    expect(checkFullCapture("/nonexistent", row("mine", "mine", 10), reader)).toBe("payload-key-unavailable");
+    expect(reader).not.toHaveBeenCalled();
+  });
+});
+
 describe("same-route retries", () => {
   it("reproduces a retried step; the receipt with failure rows reads back; the source is untouched", async () => {
     const recorded = await record({ scripts: [textStep("after retry")], transport: failOnce() });
@@ -367,6 +383,44 @@ describe("amc session replay --run", () => {
     expect(tampered.code).toBe(1);
     expect(JSON.parse(tampered.out)).toEqual({ result: "tampered source", reason: "Source evidence was altered or failed signature verification." });
   });
+  const keptCapture = async (callId = "call-1") => {
+    const holder: { session?: ReturnType<typeof loopHarness>["session"] } = {};
+    const tools = new StubToolSeam({ large_result: async () => {
+      holder.session!.retainOversizeInput("A full shell capture", Buffer.from("z".repeat(200_000)), 8 * 1024 * 1024, { subject: "tool/full-capture", callId });
+      return ok("short result");
+    } });
+    const recorded = await record({ tools, scripts: [toolStepMulti([{ name: "large_result", id: "call-1", args: "{}" }]), textStep("done")],
+      beforeRun: (run) => { holder.session = run.session; } });
+    process.chdir(recorded.input.replayWorkspace);
+    const capture = recorded.run.events().find(row => row.event_type === "tool/spill-commitment" && JSON.parse(row.meta_json).subject === "tool/full-capture")!;
+    return { recorded, capture, path: resolveSpillPath(recorded.input.workspace, extractSpillRef(capture.meta_json)!.locator!)!,
+      opts: { run: true, json: true, sourceWorkspace: recorded.input.workspace, expectMonitor: recorded.input.expectedMonitorFingerprint } };
+  };
+
+  it("reports a symlinked capture object as tampered, through the contained reader", async () => {
+    const { recorded, path, opts } = await keptCapture();
+    const elsewhere = `${path}.elsewhere`;
+    writeFileSync(elsewhere, readFileSync(path));
+    rmSync(path);
+    symlinkSync(elsewhere, path);
+    expect(JSON.parse((await cli(recorded.input.sessionId, opts)).out)).toMatchObject({ result: "reproduced", fullCaptures: [{ callId: "call-1", status: "tampered" }] });
+  });
+
+  it("never reports a capture intact when the source vault file is over the contained reader's cap: the source is refused, the capture not checked", async () => {
+    const { recorded, opts } = await keptCapture();
+    const vault = join(recorded.input.workspace, ".amc", "vault.amcvault");
+    writeFileSync(vault, Buffer.concat([readFileSync(vault), Buffer.alloc(17 * 1024 * 1024, 32)]));
+    const shown = JSON.parse((await cli(recorded.input.sessionId, opts)).out);
+    expect(shown).toMatchObject({ result: "cannot replay", fullCaptures: [{ callId: "call-1", status: "not checked" }] });
+  });
+
+  it("says a capture was not checked when the source never reached the verified tape read", async () => {
+    const { recorded, opts } = await keptCapture("call-9");
+    const shown = JSON.parse((await cli(recorded.input.sessionId, opts)).out);
+    expect(shown).toMatchObject({ result: "cannot replay", reason: "unsupported-spill", fullCaptures: [{ callId: "call-9", status: "not checked" }] });
+    expect((await cli(recorded.input.sessionId, { ...opts, json: false })).out).toContain("The kept full output of call call-9 was not checked");
+  });
+
   it("says on a line of its own when a kept full output is altered or missing, beside a reproduced result", async () => {
     const holder: { session?: ReturnType<typeof loopHarness>["session"] } = {};
     const tools = new StubToolSeam({ large_result: async () => {

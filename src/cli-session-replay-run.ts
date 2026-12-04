@@ -32,24 +32,23 @@ export async function runSessionReplayRequest(sessionId: string, opts: ReplayReq
   const { replayNativeSession, ReplayDestinationRefused } = await import("./agent/nativeRecordedReplay.js");
   const { ReplaySourceRefused } = await import("./agent/replaySourceSnapshot.js");
   try {
-    const receipt = await replayNativeSession({ workspace: opts.sourceWorkspace, sessionId,
+    let fullCaptures: readonly { readonly callId: string; readonly status: string }[] = [];
+    const receipt = await replayNativeSession({ workspace: opts.sourceWorkspace, sessionId, onFullCaptures: found => { fullCaptures = found; },
       replayWorkspace: process.cwd(),
       ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
       ...(opts.trustList === undefined ? {} : { trustLists: opts.trustList }),
       ...(opts.trustRoot === undefined ? {} : { trustRoots: opts.trustRoot }),
       ...(opts.allowSelfReported ? { allowSelfReported: true } : {}) });
     const sourceAuthoritySelfReported = receipt.sourceAuthority?.kind === "self-reported";
-    // HL-20: replay runs no shell, so a kept full output is not part of what it reproduced; say whether each is intact.
-    const { fullCaptureObjects } = await import("./agent/recordedReplaySpill.js");
-    const { readNativeSessionEvents } = await import("./session/readNativeSessionEvents.js");
-    const fullCaptures = fullCaptureObjects(opts.sourceWorkspace, readNativeSessionEvents(opts.sourceWorkspace, sessionId));
+    // HL-20: replay runs no shell, so a kept full output is not part of what it reproduced; say what the verified read found.
     if (opts.json) console.log(JSON.stringify({ ...receipt,
       result: qualifyReplayResult(receipt.result, receipt.sourceAuthority), sourceAuthoritySelfReported, fullCaptures }, null, 2));
     else {
       console.log(escapeTerminalControls(`Replay session ${receipt.sessionId}.`));
       for (const line of renderSessionReplayReceipt(receipt)) console.log(escapeTerminalControls(line));
       for (const capture of fullCaptures.filter(entry => entry.status !== "intact")) {
-        console.log(escapeTerminalControls(`The kept full output of call ${capture.callId} is ${capture.status === "missing" ? "missing" : `not intact (${capture.status})`}; the replay result does not cover it.`));
+        console.log(escapeTerminalControls(`The kept full output of call ${capture.callId} ${capture.status === "missing" ? "is missing"
+          : capture.status === "not checked" ? "was not checked" : `is not intact (${capture.status})`}; the replay result does not cover it.`));
       }
     }
     const reproduced = isReproducedReplay(receipt.result);

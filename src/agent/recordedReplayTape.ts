@@ -23,7 +23,7 @@ import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import type { RecordedReplayResponse } from "./recordedReplayModel.js";
 import { recordedFailedAttempts, recordedRetryConfig, RetryRefused, type RecordedFailedAttempt } from "./recordedReplayRetry.js";
-import { checkSpilledResult, isFullCaptureCommitment, isToolResultSpillCommitment, type SpillDifference } from "./recordedReplaySpill.js";
+import { checkFullCapture, checkSpilledResult, isFullCaptureCommitment, isToolResultSpillCommitment, type FullCaptureStatus, type SpillDifference } from "./recordedReplaySpill.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
 
 const MAX_PAYLOAD_BYTES = 512 * 1024;
@@ -131,6 +131,8 @@ export interface RecordedReplayStep extends RecordedReplayResponse {
   readonly endingDigest: string;
   /** Request-boundary retries before the final, successful attempt, in recorded order. */
   readonly failures: readonly RecordedFailedAttempt[];
+  /** HL-20: each kept shell capture of this step and what the verified read found (replay runs no shell). */
+  readonly fullCaptures: readonly { readonly callId: string; readonly status: FullCaptureStatus }[];
 }
 
 export interface RecordedReplayTape {
@@ -262,13 +264,15 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
   if (rows.some(row => isFullCaptureCommitment(row) && !tools.some(tool => tool.id === JSON.parse(row.meta_json).callId))) {
     throw new ReplayUnavailable("unsupported-spill");
   }
+  const fullCaptures = rows.filter(isFullCaptureCommitment)
+    .map(row => ({ callId: String(JSON.parse(row.meta_json).callId), status: checkFullCapture(read.workspace, row) }));
   const u = response.usage;
   if (u.reported && u.complete) chunks.push({ type: "usage", usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens,
     ...(u.cacheReadTokens === null ? {} : { cacheReadTokens: u.cacheReadTokens }),
     ...(u.cacheWriteTokens === null ? {} : { cacheWriteTokens: u.cacheWriteTokens }),
     ...(u.reasoningTokens === null ? {} : { reasoningTokens: u.reasoningTokens }) } });
   chunks.push({ type: "finish", reason: { kind: response.finishReason } });
-  return { chunks, tools };
+  return { chunks, tools, fullCaptures };
 }
 
 function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read: Read): RecordedReplayStep {

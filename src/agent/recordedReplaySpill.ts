@@ -15,6 +15,7 @@ import { SPILL_FULL_CAPTURE_SUBJECT, SPILL_SUBJECT_META_KEY } from "../session/s
 import { spillPreview } from "../session/spill/spillPolicy.js";
 import { readSpilled } from "../session/spill/spillStore.js";
 import { extractSpillRef, parseSpillLocator, resolveSpillPolicyConfig, SPILL_META_KEY } from "../session/spill/spillTypes.js";
+import { MAX_FULL_CAPTURE_BYTES } from "../tools/builtin/captureRedaction.js";
 
 /** Largest spilled tool output replay reads back. It also counts toward the replay's 32 MiB tape bound. */
 const MAX_REPLAY_SPILL_BYTES = 16 * 1024 * 1024;
@@ -51,18 +52,33 @@ export function isFullCaptureCommitment(row: EvidenceEvent): boolean {
   return meta[SPILL_SUBJECT_META_KEY] === SPILL_FULL_CAPTURE_SUBJECT && typeof meta.callId === "string" && !Object.hasOwn(meta, "toolCallId");
 }
 
+/** What replay found for one kept capture; "not checked" when the source never reached the verified tape read. */
+export type FullCaptureStatus = "intact" | "missing" | "tampered" | "inconsistent-record" | "payload-too-large"
+  | "payload-key-unavailable" | "unsafe-payload" | "not checked";
+
 /**
- * HL-20: each kept shell capture of a session and whether its object is still there and matches its signed digest.
- * Replay does not read these objects (it runs no shell); `amc session replay` reports them beside its result.
+ * HL-20: whether a kept capture's object is still there and matches its signed digest. Called only from the verified tape
+ * read, beside `checkSpilledResult`, with the same gates in the same order: a locator naming this row's session and
+ * format, a recorded size within the smaller of the replay spill limit and the capture ceiling (refused before any read),
+ * the vault read once through the contained, size-capped reader, and the object through `readSpilled` (contained,
+ * no-follow, bounded by the signed size). `reader` is a test seam.
  */
-export function fullCaptureObjects(workspace: string, rows: readonly EvidenceEvent[]): { readonly callId: string; readonly status: string }[] {
-  return rows.filter(isFullCaptureCommitment).map(row => {
-    const ref = extractSpillRef(row.meta_json);
-    const read = ref === null ? null : readSpilled(workspace, ref);
-    read?.bytes?.fill(0);
-    const status = read === null ? "tampered" : read.status;
-    return { callId: String(metaOf(row).callId), status: status === "ok" ? "intact" : status };
-  });
+export function checkFullCapture(workspace: string, row: EvidenceEvent, reader: typeof readSpilled = readSpilled): FullCaptureStatus {
+  const ref = extractSpillRef(row.meta_json);
+  if (ref === null) return "tampered";
+  if (ref.locator === null) return "missing";
+  const locator = parseSpillLocator(ref.locator);
+  if (locator === null || locator.version !== ref.v || locator.sessionHash !== sha256Hex(row.session_id)) return "inconsistent-record";
+  if (ref.bytes > Math.min(MAX_REPLAY_SPILL_BYTES, MAX_FULL_CAPTURE_BYTES)) return "payload-too-large";
+  let vaultBytes: Buffer | undefined;
+  if (ref.v === 2 && process.env.AMC_NO_SIGN !== "1") {
+    try { vaultBytes = readContained(workspace, ".amc/vault.amcvault", 16 * 1024 * 1024); }
+    catch { return "payload-key-unavailable"; }
+  }
+  const read = reader(workspace, ref, undefined, vaultBytes);
+  read.bytes?.fill(0);
+  return read.status === "ok" ? "intact" : read.status === "missing" || read.status === "unretrievable" ? "missing"
+    : read.status === "key-unavailable" ? "payload-key-unavailable" : read.status === "invalid-locator" ? "unsafe-payload" : "tampered";
 }
 
 const refusal = (reason: string): SpilledResultCheck => ({ status: "refused", reason });
