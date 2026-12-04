@@ -6,6 +6,15 @@ import { summarizeHarnessComparison } from "./harnessComparisonReport.js";
 
 /** Integration seam: register once on the existing `bench` command. */
 export function registerHarnessComparisonCommands(bench: Command): void {
+  bench.command("harness-table").description("Recompute a local comparison table from a pinned completed report and retained trial receipts")
+    .requiredOption("--directory <path>").requiredOption("--report-sha256 <digest>").option("--tsv")
+    .action(async opts => {
+      const { verifiedHarnessTable } = await import("./verifiedHarnessTable.js");
+      const result = verifiedHarnessTable(opts.directory, opts.reportSha256);
+      if (!opts.tsv || !result.table.length) { console.log(JSON.stringify(result,null,2)); return; }
+      console.log(Object.keys(result.table[0]!).join("\t"));
+      for (const row of result.table) console.log(Object.values(row).join("\t"));
+    });
   bench.command("harness-compare")
     .description("Run pinned comparison adapters and independent oracles; exits 0 pass, 1 qualified failure/fatal error, 3 unavailable/inconclusive")
     .requiredOption("--manifest <path>", "Versioned matched-harness manifest")

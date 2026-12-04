@@ -6,6 +6,8 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
+import { registerProjectTraceMetricCommands } from "./observability/projectTraceMetricCommands.js";
+import { registerTraceCaseCommands } from "./casebooks/traceCaseCommands.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 import { isTraceQueryName, TRACE_QUERY_NAMES, traceQueryHelp } from "./observability/queryPack.js";
 import { oneLineText } from "./utils/terminalEscape.js";
@@ -14,6 +16,58 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
   const trace = program
     .command("trace")
     .description("Trace explorer — inspect agent execution traces, sessions, and tool calls");
+
+  registerTraceCaseCommands(trace);
+  registerProjectTraceMetricCommands(trace);
+
+  const scopeOptions = (cmd: Command) => cmd.requiredOption("--agent <id>").requiredOption("--project <id>");
+  const queryOptions = (cmd: Command) => scopeOptions(cmd).option("--lease <id>").option("--trace <id>")
+    .option("--kind <kind>").option("--status <status>").option("--from <ms>").option("--until <ms>")
+    .option("--limit <count>", "page size, 1–100", "25");
+  const readOptions = (opts: Record<string, string | undefined>) => ({
+    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, kind: opts.kind, status: opts.status,
+    limit: Number(opts.limit), fromMs: opts.from === undefined ? undefined : Number(opts.from),
+    untilMs: opts.until === undefined ? undefined : Number(opts.until),
+  });
+  queryOptions(trace.command("spans").description("Query locally authorized, signed project span projections")).option("--cursor <cursor>")
+    .action(async opts => {
+      const { listProjectedSpans, projectionFilters } = await import("./watch/traceProjection.js");
+      const page = listProjectedSpans(process.cwd(), projectionFilters.parse({ ...readOptions(opts), cursor: opts.cursor }));
+      console.log(JSON.stringify(page, null, 2));
+    });
+
+  const view = trace.command("view").description("Save and reopen local project investigations");
+  queryOptions(view.command("save <name>")).description("Save filter parameters in this workspace")
+    .option("--columns <list>", "ordered columns: trace,kind,status,start,duration,parent,tokens")
+    .action(async (name, opts) => {
+      const { projectionFilters } = await import("./watch/traceProjection.js");
+      const { saveTraceInvestigation, traceInvestigationPath } = await import("./watch/traceInvestigation.js");
+      const filters = projectionFilters.parse(readOptions(opts));
+      const id = saveTraceInvestigation(process.cwd(), name, filters, opts.columns?.split(",").map((value: string) => value.trim()));
+      console.log(JSON.stringify({ id, studioPath: traceInvestigationPath(filters, id) }));
+    });
+  scopeOptions(view.command("list")).description("List saved filter sets in one project and agent scope")
+    .action(async opts => {
+      const { listTraceInvestigations } = await import("./watch/traceInvestigation.js");
+      console.log(JSON.stringify(listTraceInvestigations(process.cwd(), {agentId: opts.agent, projectId: opts.project}), null, 2));
+    });
+  scopeOptions(view.command("open <id>")).description("Run the saved filter and print the permitted results")
+    .option("--cursor <cursor>").option("--html", "output an accessible offline HTML page")
+    .action(async (id, opts) => {
+      const { openTraceInvestigation, investigationHtml } = await import("./watch/traceInvestigation.js");
+      const result = openTraceInvestigation(process.cwd(), {agentId: opts.agent, projectId: opts.project}, id, opts.cursor);
+      console.log(opts.html ? investigationHtml(result.view, result.page) : JSON.stringify(result, null, 2));
+    });
+  trace.command("span").description("Resolve an exact sealed project span from this workspace")
+    .requiredOption("--agent <id>").requiredOption("--project <id>").requiredOption("--lease <id>").requiredOption("--event <id>")
+    .option("--availability", "Verify whether the exact source is live, archived or pruned from the live store")
+    .action(async opts => {
+      const { projectedSpanAvailability, resolveProjectedSpan } = await import("./watch/traceProjection.js");
+      const source = { agentId: opts.agent, projectId: opts.project, leaseId: opts.lease, eventId: opts.event };
+      const result = opts.availability ? projectedSpanAvailability(process.cwd(), source) : resolveProjectedSpan(process.cwd(), source);
+      if (!result) throw new Error("Projection unavailable.");
+      console.log(JSON.stringify(result, null, 2));
+    });
 
   /* ── trace list ────────────────────────────────────────────── */
   trace

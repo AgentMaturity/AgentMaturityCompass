@@ -20,6 +20,7 @@ export {
   type LocalChatPayload
 } from "./amcClient.js";
 export { AMCAgent, createAMCAgent } from "./amcAgent.js";
+export { createProjectTraceReader, type ProjectTraceReaderOptions } from "./projectTraceReader.js";
 export { createA4Client, type A4Client, type A4Session, type A4ApiResponse, type A4MutationResult } from "./a4Client.js";
 export {
   AMCNativeClient, AMCNativeSession, AMCNativeTurn, AMCNativeProtocolError, AMCNativeRefusedError, AMCNativeResyncRequiredError,
@@ -72,3 +73,6 @@ export type {
   FrameworkType, AdapterConfig, AdapterEvent, AdapterSession,
   AdapterCallbacks,
 } from "./frameworkAdapters.js";
+
+export { createDecisionReader } from "./decisionReadClient.js";
+export type { DecisionRead } from "./decisionReadSchemas.js";

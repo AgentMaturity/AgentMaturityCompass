@@ -5,6 +5,9 @@ import { readdirSync } from "node:fs";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { measuredUsage } from "../budgets/nativeBudgetUsage.js";
+import { collectTrialReceipts } from "../experiments/trialReceipts.js";
+import { finalAssistantText } from "../eval/evaluatorChecks.js";
+import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceEvent } from "../types.js";
 import { caseFileSha256, loadCase, loadCasebook, verifyCasebook } from "./casebookStore.js";
 
@@ -100,6 +103,29 @@ function measuredTokens(events: readonly { event: EvidenceEvent; meta: Record<st
   return tokens;
 }
 
+function judgeReviewedAnswer(ledger: Ledger, stamp: { agentId: string; caseExecution: CaseExecutionRef } | null,
+  rows: readonly EvidenceEvent[], completed: boolean, reference: string): CaseRunStatus {
+  if (!stamp || !completed) return "unavailable";
+  try {
+    const workspace = ledger.workspace;
+    const receipts = collectTrialReceipts(workspace, stamp);
+    const session = receipts.sessions[0];
+    if (receipts.receiptState !== "recorded" || receipts.sessions.length !== 1 || !session?.closed || !session.sessionId ||
+        !session.requests.some(request => request.outcome === "completed")) return "unavailable";
+    const native = rows.filter(row => row.session_id === session.sessionId);
+    if (!native.some(row => row.event_type === "session/open") || !native.some(row => row.event_type === "session/close") ||
+        native.filter(row => row.event_type === "assistant/block" && parseMeta(row)?.blockKind === "text").length !== 1 ||
+        native.filter(row => row.event_type === "turn/start").length !== 1 || native.filter(row => row.event_type === "turn/end").length !== 1) return "unavailable";
+    const answer = finalAssistantText(workspace, native);
+    if (answer.turnEndReason !== "complete" || answer.text === null || !answer.rowId) return "unavailable";
+    const proof = verifyEvidenceEventIntegrity({ ledger, eventId: answer.rowId, requireSealedSession: true });
+    if (!proof.ok || proof.payloadsNotEvaluated?.length) return "unavailable";
+    return sha256Hex(Buffer.from(answer.text, "utf8")) === reference ? "passed" : "failed";
+  } catch {
+    return "unavailable";
+  }
+}
+
 function judgeCase(params: {
   ledger: Ledger;
   mode: "supervise" | "sandbox";
@@ -110,6 +136,7 @@ function judgeCase(params: {
   correlationRatio: number | null;
   /** Bound mode: the rows are one stamped execution, so native governed-call audits and request outcomes count. */
   bound: boolean;
+  stamp: { agentId: string; caseExecution: CaseExecutionRef } | null;
 }): { status: CaseRunStatus; reasons: string[] } {
   const { kase, correlationRatio } = params;
   const failed: string[] = [];
@@ -131,6 +158,12 @@ function judgeCase(params: {
   }
   // Nothing ran: missing evidence is neither a pass nor a behavioural failure of any evidence validator.
   if (evidence.length === 0) return { status: failed.length > 0 ? "failed" : "unavailable", reasons: [...failed, "no execution evidence for case"] };
+  if (kase.validators.reviewedAnswer) {
+    const grade = judgeReviewedAnswer(params.ledger, params.stamp, evidence.map(row => row.event),
+      settled.length === 1 && settled[0]!.meta.outcome === "completed", kase.validators.reviewedAnswer.expectedSha256);
+    if (grade === "unavailable") unavailable.push("no complete, signed, attributable native answer for the frozen reference");
+    if (grade === "failed") failed.push("the signed final answer differs from the reviewed reference");
+  }
   if (kase.validators.minCorrelationRatio > 0) {
     if (correlationRatio === null) unavailable.push("correlation ratio unavailable");
     else if (kase.validators.minCorrelationRatio > correlationRatio) {
@@ -212,7 +245,8 @@ function runCasebookAtWindow(params: {
       } : null;
       // A legacy window cannot attribute rows to a case: every case sees the whole window and no case gets a cost.
       const own = ref ? evidence.filter(({ meta }) => sameExecution(meta, ref)) : evidence;
-      const judged = judgeCase({ ledger, mode: params.mode, kase, evidence: own, unattributedAudits, correlationRatio, bound: ref !== null });
+      const judged = judgeCase({ ledger, mode: params.mode, kase, evidence: own, unattributedAudits, correlationRatio, bound: ref !== null,
+        stamp: ref ? { agentId, caseExecution: ref } : null });
       return {
         caseId: kase.caseId,
         title: kase.title,

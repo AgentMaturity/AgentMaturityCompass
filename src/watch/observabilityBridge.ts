@@ -12,8 +12,11 @@ import { randomUUID } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
+import { CostTracker, billingTraceKey } from "../observability/costTracker.js";
+import { canonicalize } from "../utils/json.js";
+import { validateAgentId } from "../adapters/hookProviders/installFiles.js";
 import { sha256Hex } from "../utils/hash.js";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { MonitoringEvent } from "./continuousMonitor.js";
 import { attributeUsage, normalizeSpanUsage, buildTrace } from "./observabilityUsage.js";
@@ -29,7 +32,7 @@ export interface NormalizedSpan {
   traceId: string;
   parentSpanId?: string;
   name: string;
-  kind: "llm_call" | "tool_call" | "agent_step" | "chain" | "retrieval" | "embedding" | "rerank" | "guard" | "unknown";
+  kind: "llm_call" | "tool_call" | "agent_step" | "chain" | "retrieval" | "embedding" | "rerank" | "guard" | "evaluation" | "prompt" | "decision" | "unknown";
   startTimeMs: number;
   endTimeMs: number;
   durationMs: number;
@@ -51,6 +54,10 @@ export interface NormalizedSpan {
 }
 
 export interface NormalizedTrace {
+  /** Hash of the configured source connection, assigned by the importing bridge. */
+  sourceId?: string;
+  /** Source project when supplied by the adapter or importing operator. */
+  projectId?: string;
   traceId: string;
   sessionId?: string;
   agentId?: string;
@@ -145,7 +152,7 @@ export class OTLPAdapter implements ProviderAdapter {
   async fetchTrace(traceId: string): Promise<NormalizedTrace | null> {
     if (!this.config) throw new Error("OTLP adapter not connected");
     try {
-      const endpoint = `${this.config.endpoint}/api/traces/${traceId}`;
+      const endpoint = `${this.config.endpoint}/api/traces/${encodeURIComponent(traceId)}`;
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}),
@@ -153,8 +160,11 @@ export class OTLPAdapter implements ProviderAdapter {
       };
       const body = await httpFetch(endpoint, "GET", headers);
       const data = JSON.parse(body);
-      const traces = this.normalizeOTLP(data.resourceSpans ?? [data]);
-      return traces[0] ?? null;
+      if (Array.isArray(data.data)) {
+        const match = (data.data as JaegerTrace[]).find(trace => trace.traceID === traceId);
+        return match ? this.normalizeJaegerTrace(match) : null;
+      }
+      return this.normalizeOTLP(data.resourceSpans ?? [data]).find(trace => trace.traceId === traceId) ?? null;
     } catch {
       return null;
     }
@@ -211,9 +221,6 @@ export class OTLPAdapter implements ProviderAdapter {
     const startNano = Number(span.startTimeUnixNano ?? 0);
     const endNano = Number(span.endTimeUnixNano ?? 0);
     const startMs = startNano / 1_000_000, endMs = endNano / 1_000_000;
-    const model = attrs["gen_ai.request.model"] ?? attrs["llm.model"] ?? attrs["ai.model"];
-    const usage = attributeUsage(model, attrs);
-    const kind = classifySpanKind(span.name, attrs);
 
     const status: TraceStatus = span.status?.code === 2 ? "error"
       : span.status?.code === 1 ? "ok"
@@ -224,16 +231,12 @@ export class OTLPAdapter implements ProviderAdapter {
       traceId: span.traceId,
       parentSpanId: span.parentSpanId || undefined,
       name: span.name,
-      kind,
+      ...traceQueryFields(span.name, attrs),
       startTimeMs: startMs,
       endTimeMs: endMs,
       durationMs: endMs - startMs,
       status,
-      model,
-      provider: attrs["gen_ai.provider.name"] ?? attrs["gen_ai.system"] ?? attrs["llm.provider"],
-      ...usage,
       error: status === "error" ? { type: span.status?.message ?? "error", message: attrs["exception.message"] ?? span.status?.message ?? "unknown" } : undefined,
-      toolName: attrs["tool.name"] ?? attrs["gen_ai.tool.name"],
       toolSuccess: attrs["tool.success"] !== undefined ? attrs["tool.success"] === "true" : undefined,
       metadata: Object.keys(attrs).length > 0 ? attrs : undefined,
     };
@@ -244,21 +247,17 @@ export class OTLPAdapter implements ProviderAdapter {
       const tags = tagMap(s.tags ?? []);
       const startMs = s.startTime / 1000;
       const endMs = (s.startTime + s.duration) / 1000;
-      const model = tags["gen_ai.request.model"] ?? tags["llm.model"];
-      const usage = attributeUsage(model, tags);
 
       return {
         spanId: s.spanID,
         traceId: s.traceID,
         parentSpanId: s.references?.[0]?.spanID,
         name: s.operationName,
-        kind: classifySpanKind(s.operationName, tags),
+        ...traceQueryFields(s.operationName, tags),
         startTimeMs: startMs,
         endTimeMs: endMs,
         durationMs: endMs - startMs,
         status: tags["otel.status_code"] === "ERROR" ? "error" as TraceStatus : "ok" as TraceStatus,
-        model,
-        ...usage,
       };
     });
     return buildTrace(jaeger.traceID, spans);
@@ -323,10 +322,11 @@ export class LangfuseAdapter implements ProviderAdapter {
     const auth = Buffer.from(`${this.config.apiKey}:${secretKey}`).toString("base64");
 
     try {
-      const traceBody = await httpFetch(`${baseUrl}/api/public/traces/${traceId}`, "GET", {
+      const traceBody = await httpFetch(`${baseUrl}/api/public/traces/${encodeURIComponent(traceId)}`, "GET", {
         Authorization: `Basic ${auth}`,
       });
       const t = JSON.parse(traceBody) as LangfuseTrace;
+      if (t.id !== traceId) return null;
 
       const obsBody = await httpFetch(`${baseUrl}/api/public/observations`, "GET", {
         Authorization: `Basic ${auth}`,
@@ -423,10 +423,11 @@ export class HeliconeAdapter implements ProviderAdapter {
     const baseUrl = this.config.endpoint.replace(/\/$/, "") || "https://api.helicone.ai";
 
     try {
-      const body = await httpFetch(`${baseUrl}/v1/request/${traceId}`, "GET", {
+      const body = await httpFetch(`${baseUrl}/v1/request/${encodeURIComponent(traceId)}`, "GET", {
         Authorization: `Bearer ${this.config.apiKey}`,
       });
       const req = JSON.parse(body) as HeliconeRequest;
+      if (req.request_id !== traceId && req.helicone_session !== traceId) return null;
       const span = this.normalizeHeliconeRequest(req);
       return buildTrace(traceId, [span]);
     } catch {
@@ -517,7 +518,7 @@ export class WebhookAdapter implements ProviderAdapter {
   }
 
   async fetchTrace(traceId: string): Promise<NormalizedTrace | null> {
-    return this.buffer.find((t) => t.traceId === traceId) ?? null;
+    return this.buffer.slice().reverse().find((t) => t.traceId === traceId) ?? null;
   }
 }
 
@@ -612,25 +613,81 @@ export interface ObservabilityBridgeConfig {
   maxTraceBuffer?: number;
 }
 
+/** Keep known components when a provider sends a sparse later revision of the same scoped trace. */
+function updatedTrace(previous: NormalizedTrace | undefined, next: NormalizedTrace): NormalizedTrace {
+  if (!previous) return next;
+  if (canonicalize(previous) === canonicalize(next)) return previous;
+  const cost =
+    next.costUsageComplete || (!previous.costUsageComplete && next.totalCostUsd >= previous.totalCostUsd)
+      ? next
+      : previous;
+  const tokens =
+    next.tokenUsageComplete || (!previous.tokenUsageComplete && next.totalTokens >= previous.totalTokens)
+      ? next
+      : previous;
+  if (!previous.spans.length && !next.spans.length)
+    return {
+      ...next,
+      totalCostUsd: cost.totalCostUsd,
+      costUsageComplete: cost.costUsageComplete,
+      totalTokens: tokens.totalTokens,
+      tokenUsageComplete: tokens.tokenUsageComplete,
+    };
+  const bySpan = new Map(previous.spans.map((span) => [span.spanId, span]));
+  for (const span of next.spans) {
+    const old = bySpan.get(span.spanId);
+    if (!old) {
+      bySpan.set(span.spanId, span);
+      continue;
+    }
+    const retainPrice =
+      old.costUsd !== undefined &&
+      (span.costUsd === undefined || (old.costSource === "reported" && span.costSource === "estimated"));
+    bySpan.set(span.spanId, {
+      ...old,
+      ...span,
+      model: span.model ?? old.model,
+      provider: span.provider ?? old.provider,
+      parentSpanId: span.parentSpanId ?? old.parentSpanId,
+      status: old.status === "error" ? "error" : span.status,
+      tokenUsage: span.tokenUsage ?? old.tokenUsage,
+      reportedTotalTokens: span.reportedTotalTokens ?? old.reportedTotalTokens,
+      costUsd: retainPrice ? old.costUsd : span.costUsd,
+      costSource: retainPrice ? old.costSource : span.costSource,
+    });
+  }
+  const spans = [...bySpan.values()];
+  const summary = buildTrace(next.traceId, spans, next.sessionId, next.name);
+  if (!spans.some((span) => span.costUsd !== undefined)) {
+    summary.totalCostUsd = cost.totalCostUsd;
+    summary.costUsageComplete = cost.costUsageComplete;
+  }
+  if (!spans.some((span) => span.tokenUsage !== undefined || span.reportedTotalTokens !== undefined)) {
+    summary.totalTokens = tokens.totalTokens;
+    summary.tokenUsageComplete = tokens.tokenUsageComplete;
+  }
+  return { ...previous, ...next, ...summary };
+}
+
 export class ObservabilityBridge extends EventEmitter {
   private config: Required<ObservabilityBridgeConfig>;
   private adapters: Map<string, ProviderAdapter> = new Map();
   private traces: NormalizedTrace[] = [];
   private pollTimer: NodeJS.Timeout | null = null;
   private running = false;
-  private lastPollTs: number = 0;
+  private sources = new Map<string, { sourceId: string; projectId?: string; lastPoll: number; revisit: number }>();
+  private pollInFlight: Promise<void> | undefined;
 
   constructor(config: ObservabilityBridgeConfig) {
     super();
     this.config = {
       workspace: config.workspace,
-      agentId: config.agentId,
+      agentId: validateAgentId(config.agentId),
       providers: config.providers,
       pollIntervalMs: config.pollIntervalMs ?? 10_000,
       persistTraces: config.persistTraces ?? true,
       maxTraceBuffer: config.maxTraceBuffer ?? 5000,
     };
-    this.lastPollTs = Date.now() - 3600_000;
   }
 
   async start(): Promise<void> {
@@ -641,7 +698,17 @@ export class ObservabilityBridge extends EventEmitter {
     for (const providerConfig of this.config.providers) {
       const adapter = createProviderAdapter(providerConfig.provider);
       await adapter.connect(providerConfig);
-      const key = `${providerConfig.provider}:${providerConfig.endpoint}`;
+      const endpoint = new URL(providerConfig.endpoint);
+      const sourceId = sha256Hex(
+        canonicalize([adapter.provider, endpoint.origin, endpoint.pathname.replace(/\/+$/, "")])
+      );
+      const key = canonicalize([sourceId, providerConfig.projectId ?? null]);
+      this.sources.set(key, {
+        sourceId,
+        projectId: providerConfig.projectId,
+        lastPoll: Date.now() - 3600000,
+        revisit: 0,
+      });
       this.adapters.set(key, adapter);
       this.emit("provider_connected", { provider: providerConfig.provider, endpoint: providerConfig.endpoint });
     }
@@ -667,10 +734,12 @@ export class ObservabilityBridge extends EventEmitter {
       this.pollTimer = null;
     }
 
+    await this.pollInFlight;
     for (const adapter of this.adapters.values()) {
       await adapter.disconnect();
     }
     this.adapters.clear();
+    this.sources.clear();
     this.emit("stopped", { agentId: this.config.agentId });
   }
 
@@ -681,8 +750,18 @@ export class ObservabilityBridge extends EventEmitter {
     return result;
   }
 
-  getTrace(traceId: string): NormalizedTrace | undefined {
-    return this.traces.find((t) => t.traceId === traceId);
+  getTrace(
+    traceId: string,
+    scope?: { projectId?: string; sourceId?: string; sessionId?: string }
+  ): NormalizedTrace | undefined {
+    const matches = this.traces.filter(
+      (trace) =>
+        trace.traceId === traceId &&
+        (scope?.projectId === undefined || trace.projectId === scope.projectId) &&
+        (scope?.sourceId === undefined || trace.sourceId === scope.sourceId) &&
+        (scope?.sessionId === undefined || trace.sessionId === scope.sessionId)
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   getWebhookAdapter(): WebhookAdapter | undefined {
@@ -728,8 +807,8 @@ export class ObservabilityBridge extends EventEmitter {
       totalSpans,
       totalCostUsd: totalCost,
       totalTokens,
-      tokenUsageComplete: this.traces.length > 0 && this.traces.every(trace => trace.tokenUsageComplete === true),
-      costUsageComplete: this.traces.length > 0 && this.traces.every(trace => trace.costUsageComplete === true),
+      tokenUsageComplete: this.traces.length > 0 && this.traces.every((trace) => trace.tokenUsageComplete === true),
+      costUsageComplete: this.traces.length > 0 && this.traces.every((trace) => trace.costUsageComplete === true),
       providerCount: this.adapters.size,
       connectedProviders: connected,
       errorRate: this.traces.length > 0 ? totalErrors / this.traces.length : 0,
@@ -737,80 +816,149 @@ export class ObservabilityBridge extends EventEmitter {
     };
   }
 
-  private async pollAll(): Promise<void> {
-    const newTraces: NormalizedTrace[] = [];
+  /** A caller can wait for one complete poll; overlapping timer ticks share the same operation. */
+  pollAll(): Promise<void> {
+    if (!this.pollInFlight)
+      this.pollInFlight = this.pollSources().finally(() => {
+        this.pollInFlight = undefined;
+      });
+    return this.pollInFlight;
+  }
 
-    for (const adapter of this.adapters.values()) {
+  private async pollSources(): Promise<void> {
+    const changed: NormalizedTrace[] = [];
+    let newTraces = 0;
+    const positions = new Map(this.traces.map((trace, index) => [billingTraceKey(this.config.agentId, trace), index]));
+    for (const [key, adapter] of this.adapters) {
       if (!adapter.isConnected()) continue;
+      const source = this.sources.get(key)!;
+      const start = Date.now();
       try {
-        const batch = await adapter.fetchTraces(this.lastPollTs, this.config.maxTraceBuffer);
-        newTraces.push(...batch);
-      } catch (err) {
+        const batch = await adapter.fetchTraces(source.lastPoll, this.config.maxTraceBuffer);
+        const ids = new Set(batch.map((trace) => trace.traceId));
+        // Some providers filter by original start, so a later settlement never reappears in a time-window query.
+        const tracker = this.config.persistTraces
+          ? new CostTracker({ workspace: this.config.workspace, agentId: this.config.agentId })
+          : undefined;
+        const unsettled = [
+          ...this.traces.filter(
+            (trace) => trace.costUsageComplete !== true || trace.spans.some((span) => span.costSource === "estimated")
+          ),
+          ...(tracker
+            ?.getRecords()
+            .filter(
+              (row) =>
+                (!row.aggregateParent && !row.costCovered && row.costUsd === null) ||
+                row.costSource === "estimated" ||
+                row.costComplete === false
+            ) ?? []),
+        ];
+        const unresolved = [
+          ...new Map(
+            unsettled
+              .filter(
+                (trace) =>
+                  trace.sourceId === source.sourceId && trace.projectId === source.projectId && !ids.has(trace.traceId)
+              )
+              .map((trace) => [billingTraceKey(this.config.agentId, trace), trace])
+          ).values(),
+        ];
+        for (let i = 0; i < Math.min(4, unresolved.length); i++) {
+          const previous = unresolved[(source.revisit + i) % unresolved.length]!;
+          const refreshed = await adapter.fetchTrace(previous.traceId);
+          if (refreshed?.traceId === previous.traceId && refreshed.sessionId === previous.sessionId)
+            batch.push(refreshed);
+        }
+        source.revisit += Math.min(4, unresolved.length);
+        const staged = new Map<string, NormalizedTrace>();
+        for (const imported of batch) {
+          // Connection configuration supplies the billing namespace; payload fields never select another project or agent.
+          if (
+            (imported.projectId !== undefined && imported.projectId !== source.projectId) ||
+            (imported.agentId !== undefined && imported.agentId !== this.config.agentId) ||
+            (imported.sourceId !== undefined && imported.sourceId !== source.sourceId)
+          ) {
+            this.emit("adapter_error", {
+              provider: adapter.provider,
+              error: "Trace identity differs from the configured source, project or agent.",
+            });
+            continue;
+          }
+          const incoming = {
+            ...imported,
+            sourceId: source.sourceId,
+            projectId: source.projectId,
+            agentId: this.config.agentId,
+          };
+          const scopedKey = billingTraceKey(this.config.agentId, incoming);
+          const index = positions.get(scopedKey);
+          const previous = staged.get(scopedKey) ?? (index === undefined ? undefined : this.traces[index]);
+          const trace = updatedTrace(previous, incoming);
+          if (previous && canonicalize(previous) === canonicalize(trace)) continue;
+          try {
+            tracker?.recordTrace(trace);
+          } catch (error) {
+            this.emit("adapter_error", {
+              provider: adapter.provider,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            continue;
+          }
+          staged.set(scopedKey, trace);
+        }
+        tracker?.flush();
+        for (const [scopedKey, trace] of staged) {
+          const index = positions.get(scopedKey);
+          if (this.config.persistTraces) this.persistTrace(scopedKey, trace);
+          if (index === undefined) {
+            positions.set(scopedKey, this.traces.length);
+            this.traces.push(trace);
+            newTraces++;
+            this.emit("trace", trace);
+            this.emit("monitoring_event", {
+              type: "score",
+              ts: trace.endTimeMs,
+              agentId: this.config.agentId,
+              data: {
+                traceId: trace.traceId,
+                totalCostUsd: trace.totalCostUsd,
+                totalTokens: trace.totalTokens,
+                tokenUsageComplete: trace.tokenUsageComplete === true,
+                costUsageComplete: trace.costUsageComplete === true,
+                errorCount: trace.errorCount,
+                durationMs: trace.durationMs,
+                llmCalls: trace.llmCallCount,
+                toolCalls: trace.toolCallCount,
+              },
+            } as MonitoringEvent);
+          } else {
+            this.traces[index] = trace;
+            this.emit("trace_updated", trace);
+          }
+          changed.push(trace);
+        }
+        source.lastPoll = start;
+      } catch (error) {
         this.emit("adapter_error", {
           provider: adapter.provider,
-          error: err instanceof Error ? err.message : String(err),
+          error: error instanceof Error ? error.message : String(error),
         });
       }
     }
-
-    if (newTraces.length === 0) return;
-
-    // Deduplicate by traceId
-    const existingIds = new Set(this.traces.map((t) => t.traceId));
-    const genuinelyNew = newTraces.filter((t) => !existingIds.has(t.traceId));
-
-    if (genuinelyNew.length === 0) return;
-
-    this.traces.push(...genuinelyNew);
-    if (this.traces.length > this.config.maxTraceBuffer) {
-      this.traces = this.traces.slice(-this.config.maxTraceBuffer);
-    }
-
-    this.lastPollTs = Date.now();
-
-    // Persist to workspace if configured
-    if (this.config.persistTraces) {
-      await this.persistNewTraces(genuinelyNew);
-    }
-
-    // Record in ledger
-    await this.recordToLedger(genuinelyNew);
-
-    // Emit events for each new trace
-    for (const trace of genuinelyNew) {
-      this.emit("trace", trace);
-      this.emit("monitoring_event", {
-        type: "score" as const,
-        ts: trace.endTimeMs,
-        agentId: this.config.agentId,
-        data: {
-          traceId: trace.traceId,
-          totalCostUsd: trace.totalCostUsd,
-          totalTokens: trace.totalTokens,
-          tokenUsageComplete: trace.tokenUsageComplete === true,
-          costUsageComplete: trace.costUsageComplete === true,
-          errorCount: trace.errorCount,
-          durationMs: trace.durationMs,
-          llmCalls: trace.llmCallCount,
-          toolCalls: trace.toolCallCount,
-        },
-      } as MonitoringEvent);
-    }
-
-    this.emit("poll_complete", { newTraces: genuinelyNew.length, totalTraces: this.traces.length });
+    if (!changed.length) return;
+    if (this.traces.length > this.config.maxTraceBuffer) this.traces = this.traces.slice(-this.config.maxTraceBuffer);
+    await this.recordToLedger(changed);
+    this.emit("poll_complete", {
+      newTraces,
+      updatedTraces: changed.length - newTraces,
+      totalTraces: this.traces.length,
+    });
   }
 
-  private async persistNewTraces(traces: NormalizedTrace[]): Promise<void> {
-    const tracesDir = join(this.config.workspace, ".amc", "agents", this.config.agentId, "traces");
-    ensureDir(tracesDir);
-
-    for (const trace of traces) {
-      const filename = `${trace.traceId}.json`;
-      const filepath = join(tracesDir, filename);
-      if (!pathExists(filepath)) {
-        writeFileAtomic(filepath, JSON.stringify(trace, null, 2));
-      }
-    }
+  private persistTrace(scopedKey: string, trace: NormalizedTrace): void {
+    const dir = join(this.config.workspace, ".amc", "agents", this.config.agentId, "traces");
+    ensureDir(dir);
+    writeFileAtomic(join(dir, scopedKey + ".json"), JSON.stringify(trace, null, 2), 0o600);
   }
 
   private async recordToLedger(traces: NormalizedTrace[]): Promise<void> {
@@ -831,6 +979,8 @@ export class ObservabilityBridge extends EventEmitter {
           eventType: "metric",
           payload: JSON.stringify({
             type: "OBSERVABILITY_TRACE",
+            projectId: trace.projectId,
+            sourceId: trace.sourceId,
             traceId: trace.traceId,
             durationMs: trace.durationMs,
             totalTokens: trace.totalTokens,
@@ -846,6 +996,8 @@ export class ObservabilityBridge extends EventEmitter {
           inline: true,
           meta: {
             auditType: "OBSERVABILITY_BRIDGE_INGEST",
+            projectId: trace.projectId ?? null,
+            sourceId: trace.sourceId,
             traceId: trace.traceId,
             agentId: this.config.agentId,
             trustTier: "SELF_REPORTED", // what an outside backend reports; AMC did not see the calls
@@ -880,11 +1032,34 @@ export function createObservabilityBridge(config: ObservabilityBridgeConfig): Ob
 
 /* ── Helpers ─────────────────────────────────────────────────────── */
 
+const openInferenceKinds = new Map<string, NormalizedSpan["kind"]>([
+  ["LLM", "llm_call"], ["CHAIN", "chain"], ["TOOL", "tool_call"], ["RETRIEVER", "retrieval"],
+  ["RERANKER", "rerank"], ["EMBEDDING", "embedding"], ["AGENT", "agent_step"], ["GUARDRAIL", "guard"],
+  ["EVALUATOR", "evaluation"], ["PROMPT", "prompt"], ["DECISION", "decision"], ["UNKNOWN", "unknown"],
+]);
+
+const modelKeys = ["gen_ai.request.model", "llm.model_name", "llm.model", "ai.model"];
+const providerKeys = ["gen_ai.provider.name", "gen_ai.system", "llm.provider"];
+const toolKeys = ["tool.name", "gen_ai.tool.name"];
+const textKeys = new Set([...modelKeys, ...providerKeys, ...toolKeys, "openinference.span.kind", "gen_ai.operation.name"]);
+
+function traceQueryFields(name: string, attrs: Record<string, string | undefined>) {
+  const firstText = (keys: string[]) => keys.map(key => attrs[key]).find(Boolean);
+  const model = firstText(modelKeys);
+  return {
+    kind: openInferenceKinds.get(attrs["openinference.span.kind"] ?? "") ?? classifySpanKind(name, attrs),
+    model,
+    provider: firstText(providerKeys),
+    toolName: firstText(toolKeys),
+    ...attributeUsage(model, attrs),
+  };
+}
+
 function classifySpanKind(name: string, attrs: Record<string, string | undefined>): NormalizedSpan["kind"] {
   const n = name.toLowerCase();
   if (attrs["gen_ai.operation.name"] === "chat" || n.includes("chat.completion") || n.includes("messages.create") || n.includes("generate_content")) return "llm_call";
   if (n.includes("embed") || attrs["gen_ai.operation.name"] === "embeddings") return "embedding";
-  if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"]) return "tool_call";
+  if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"] || attrs["gen_ai.tool.name"]) return "tool_call";
   if (n.includes("retriev") || n.includes("search") || n.includes("rag")) return "retrieval";
   if (n.includes("rerank")) return "rerank";
   if (n.includes("guard") || n.includes("shield") || n.includes("safety")) return "guard";
@@ -894,18 +1069,28 @@ function classifySpanKind(name: string, attrs: Record<string, string | undefined
   return "unknown";
 }
 
+function queryAttribute(key: string, value: unknown, isText: boolean): string | undefined {
+  if (textKeys.has(key)) return isText && typeof value === "string" ? value.trim() || undefined : undefined;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  return undefined;
+}
+
 function attrMap(attrs: Array<{ key: string; value: { stringValue?: string; intValue?: number; doubleValue?: number; boolValue?: boolean } }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = {};
-  for (const attr of attrs) {
-    map[attr.key] = attr.value.stringValue ?? String(attr.value.intValue ?? attr.value.doubleValue ?? attr.value.boolValue ?? "");
+  const map: Record<string, string | undefined> = Object.create(null);
+  for (const { key, value } of attrs) {
+    if (!value) continue;
+    const raw = value.stringValue ?? value.intValue ?? value.doubleValue ?? value.boolValue;
+    const parsed = queryAttribute(key, raw, typeof value.stringValue === "string");
+    if (parsed !== undefined) map[key] = parsed;
   }
   return map;
 }
 
 function tagMap(tags: Array<{ key: string; value: unknown; type?: string }>): Record<string, string | undefined> {
-  const map: Record<string, string | undefined> = {};
-  for (const tag of tags) {
-    map[tag.key] = String(tag.value);
+  const map: Record<string, string | undefined> = Object.create(null);
+  for (const { key, value, type } of tags) {
+    const parsed = queryAttribute(key, value, type === undefined || type === "string");
+    if (parsed !== undefined) map[key] = parsed;
   }
   return map;
 }

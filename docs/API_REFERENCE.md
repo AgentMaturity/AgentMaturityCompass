@@ -2859,6 +2859,17 @@ Run pinned comparison adapters and independent oracles; exits 0 pass, 1 qualifie
 | `--allow-adapter-execution` | - |
 | `--live` | - |
 
+#### `amc bench harness-table`
+
+Recompute a local comparison table from a pinned completed report and retained trial receipts
+
+
+| Option | Description |
+|--------|-------------|
+| `--directory <path>` | - |
+| `--report-sha256 <digest>` | - |
+| `--tsv` | - |
+
 #### `amc bench import`
 
 Import one bench artifact from allowlisted registry
@@ -3351,6 +3362,19 @@ Add signed case from existing workorder
 | `--casebook <id>` | - |
 | `--from-workorder <id>` | - |
 | `--agent <agentId>` | - |
+
+#### `amc casebook freeze-reviewed`
+
+Freeze locally verified human references from a pinned dataset revision into a signed casebook
+
+
+| Option | Description |
+|--------|-------------|
+| `--dataset <name>` | - |
+| `--revision <sha256>` | - |
+| `--agent <id>` | - |
+| `--session-token-file <path>` | - |
+| `--case <ids...>` | - |
 
 #### `amc casebook init`
 
@@ -4282,6 +4306,8 @@ Add a test case to a dataset
 | `--not-expected <text>` | - |
 | `--tags <tags>` | - |
 | `--weight <n>` | - |
+| `--if-revision <digest>` | - |
+| `--splits <names>` | - |
 | `--assertion <type>` | - |
 | `--json` | - |
 
@@ -4295,14 +4321,34 @@ Create a new evaluation dataset
 | `--description <text>` | - |
 | `--category <cat>` | - |
 
+#### `amc dataset export`
+
+Export a portable revision, to standard output or a new file
+
+
+| Option | Description |
+|--------|-------------|
+| `--revision <digest>` | - |
+| `--out <file>` | - |
+
 #### `amc dataset import`
 
-Import test cases from CSV/JSON file
+-
 
 
 | Option | Description |
 |--------|-------------|
 | `--file <path>` | - |
+| `--format <format>` | - |
+| `--input-key <field>` | - |
+| `--expected-key <field>` | - |
+| `--source-id <id>` | - |
+| `--max-pages <count>` | - |
+| `--cursor <token>` | - |
+| `--create-only` | - |
+| `--if-revision <digest>` | - |
+| `--dry-run` | - |
+| `--json` | - |
 
 #### `amc dataset list`
 
@@ -4312,6 +4358,84 @@ List all evaluation datasets
 | Option | Description |
 |--------|-------------|
 | `--json` | - |
+
+#### `amc dataset pin`
+
+Print the dataset ID, selected revision and content digest for a run or handoff
+
+
+| Option | Description |
+|--------|-------------|
+| `--revision <digest>` | - |
+
+#### `amc dataset remote preview`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+
+#### `amc dataset remote register`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+
+#### `amc dataset remote run`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--confirm <digest>` | - |
+
+#### `amc dataset remote status`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--show-provider-id` | - |
+
+#### `amc dataset remove-case`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--if-revision <digest>` | - |
+
+#### `amc dataset replace-case`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--if-revision <digest>` | - |
+| `--prompt <text>` | - |
+| `--expected <text>` | - |
+| `--splits <names>` | - |
+| `--assertion <type>` | - |
+
+#### `amc dataset rollback`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--if-revision <digest>` | - |
 
 #### `amc dataset run`
 
@@ -4323,7 +4447,47 @@ Run a dataset against an agent (via gateway proxy)
 | `--agent <agentId>` | - |
 | `--endpoint <url>` | - |
 | `--model <model>` | - |
+| `--revision <digest>` | - |
 | `--json` | - |
+
+#### `amc dataset show`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--revision <digest>` | - |
+
+#### `amc dataset training export`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--agent <id>` | - |
+| `--experiment <id>` | - |
+| `--policy <path>` | - |
+| `--rights-file <path>` | - |
+| `--session-token-file <path>` | - |
+| `--confirm <digest>` | - |
+| `--out <file>` | - |
+
+#### `amc dataset training preview`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--agent <id>` | - |
+| `--experiment <id>` | - |
+| `--policy <path>` | - |
+| `--rights-file <path>` | - |
+| `--session-token-file <path>` | - |
 
 #### `amc debt-add`
 
@@ -5122,6 +5286,159 @@ Import eval outputs (LangSmith, DeepEval, Promptfoo, OpenAI Evals, W&B, Langfuse
 | `--historical` | - |
 | `--json` | - |
 
+#### `amc eval online cancel`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online create`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--spec <file>` | - |
+| `--session <token-file>` | - |
+
+#### `amc eval online grade`
+
+Grade one local metadata observation using the same evaluator as queued jobs
+
+
+| Option | Description |
+|--------|-------------|
+| `--evaluator <file>` | - |
+| `--observation <file>` | - |
+
+#### `amc eval online pause`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online preview`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--spec <file>` | - |
+| `--session <token-file>` | - |
+
+#### `amc eval online resume`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online run`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+| `--batch <count>` | - |
+
+#### `amc eval online schedule cancel`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule create`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--spec <file>` | - |
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule pause`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule preview`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--spec <file>` | - |
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule resume`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule start`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+| `--max-ticks <count>` | - |
+| `--poll-ms <ms>` | - |
+| `--supervised` | - |
+
+#### `amc eval online schedule status`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online schedule tick`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
+#### `amc eval online status`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <token-file>` | - |
+
 #### `amc eval registry`
 
 Show signed metadata for existing AMC evaluators
@@ -5718,6 +6035,28 @@ Show a governed optimizer run
 | `--agent <agentId>` | - |
 | `--json` | - |
 
+#### `amc experiment packet export`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--policy <path>` | - |
+| `--out <file>` | - |
+| `--agent <id>` | - |
+
+#### `amc experiment packet verify`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--key <pem>` | - |
+| `--report-key <pem>` | - |
+| `--ci` | - |
+
 #### `amc experiment run`
 
 Run deterministic experiment against signed casebook (exit 0 all candidate cases pass, 1 failure or error, 3 inconclusive)
@@ -5730,6 +6069,7 @@ Run deterministic experiment against signed casebook (exit 0 all candidate cases
 | `--candidate-window <window>` | - |
 | `--candidate-agent <agentId>` | - |
 | `--execute-trials` | - |
+| `--resume-key <key>` | - |
 | `--provider <id>` | - |
 | `--model <model>` | - |
 | `--max-steps <n>` | - |
@@ -7747,6 +8087,10 @@ Start the AMC MCP server (stdio transport for IDE integration)
 | Option | Description |
 |--------|-------------|
 | `--workspace <path>` | - |
+| `--research` | - |
+| `--research-agent <id>` | - |
+| `--research-project <id>` | - |
+| `--session-token-file <path>` | - |
 
 #### `amc mcp sign`
 
@@ -8140,6 +8484,7 @@ Start real-time monitoring with live assurance checks on incoming traces
 | `--agent <agentId>` | - |
 | `--provider <provider>` | - |
 | `--endpoint <url>` | - |
+| `--project <id>` | - |
 | `--api-key <key>` | - |
 | `--api-key-file <path>` | - |
 | `--secret-key-file <path>` | - |
@@ -8346,6 +8691,72 @@ Detect observability anomalies (evidence rate drops, trust regressions, score vo
 | `--agent <agentId>` | - |
 | `--json` | - |
 
+#### `amc observe model cohorts`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+
+#### `amc observe model groups file-review`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+
+#### `amc observe model groups propose`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+
+#### `amc observe model groups report`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+
+#### `amc observe model groups request`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--expires <iso-time>` | - |
+| `--agent <id>` | - |
+
+#### `amc observe model neighbors`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--anchor <id>` | - |
+| `--seed <number>` | - |
+| `--html` | - |
+| `--neighbors <count>` | - |
+| `--max-rows <count>` | - |
+
 #### `amc observe otel-preview`
 
 Print the OTLP traces and metrics a recorded native session would export (offline, GenAI span tree)
@@ -8355,6 +8766,70 @@ Print the OTLP traces and metrics a recorded native session would export (offlin
 |--------|-------------|
 | `--session <id>` | - |
 | `--json` | - |
+
+#### `amc observe otel-setup inspect`
+
+Inspect bounded manifests and registration hints without running the app
+
+
+| Option | Description |
+|--------|-------------|
+| `--app <directory>` | - |
+
+#### `amc observe otel-setup lease-file`
+
+Write a ten-minute project-scoped trace credential into a new owner-only file
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--agent <id>` | - |
+| `--region <code>` | - |
+| `--out <path>` | - |
+| `--structured-retrieval-ranks` | - |
+| `--retrieval-ranks` | - |
+| `--synthetic` | - |
+
+#### `amc observe otel-setup probe`
+
+Submit a single synthetic span to local Studio and verify the matching signed receipt
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--agent <id>` | - |
+| `--region <code>` | - |
+| `--trace-id <id>` | - |
+| `--since <UTC>` | - |
+| `--fingerprint <sha256>` | - |
+
+#### `amc observe otel-setup verify`
+
+Verify a signed retained trace from the selected project, agent and time window
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--agent <id>` | - |
+| `--region <code>` | - |
+| `--trace-id <id>` | - |
+| `--since <UTC>` | - |
+| `--span-id <id>` | - |
+| `--synthetic` | - |
+| `--fingerprint <sha256>` | - |
+
+#### `amc observe prices reconcile`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--project <id>` | - |
+| `--revision <digest>` | - |
 
 #### `amc observe timeline`
 
@@ -9357,6 +9832,83 @@ Show provider-specific enforced system prompt
 | `--agent <agentId>` | - |
 | `--provider <provider>` | - |
 | `--format <format>` | - |
+
+#### `amc prompt pack stage apply`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--stage <name>` | - |
+| `--session <token-file>` | - |
+| `--expect <event-or-empty>` | - |
+| `--snapshot <file>` | - |
+| `--rollback-to <event>` | - |
+
+#### `amc prompt pack stage file-review`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session <reviewer-token-file>` | - |
+| `--record <file>` | - |
+
+#### `amc prompt pack stage history`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--stage <name>` | - |
+| `--session <token-file>` | - |
+
+#### `amc prompt pack stage pin`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--stage <name>` | - |
+| `--session <token-file>` | - |
+
+#### `amc prompt pack stage prepare`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--stage <name>` | - |
+| `--session <token-file>` | - |
+| `--expect <event-or-empty>` | - |
+| `--snapshot <file>` | - |
+| `--rollback-to <event>` | - |
+
+#### `amc prompt pack stage request-review`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--stage <name>` | - |
+| `--session <reviewer-token-file>` | - |
+| `--requester <user-id>` | - |
+| `--expect <event-or-empty>` | - |
+| `--decision <approved-or-rejected>` | - |
+| `--reason <text>` | - |
+| `--snapshot <file>` | - |
+| `--rollback-to <event>` | - |
 
 #### `amc prompt pack verify`
 
@@ -11312,6 +11864,117 @@ Validate and sign the existing reviewed tool policy without changing its grants
 |--------|-------------|
 | `--json` | - |
 
+#### `amc trace case adjudicate`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--sequence <number>` | - |
+| `--rubric <sha256>` | - |
+| `--decision <kind>` | - |
+| `--reference-file <path>` | - |
+| `--reason <text>` | - |
+
+#### `amc trace case draft`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--lease <id>` | - |
+| `--event <id>` | - |
+| `--dataset <name>` | - |
+| `--head <sha256>` | - |
+| `--prompt-file <path>` | - |
+| `--rubric-file <path>` | - |
+| `--reviewers <ids>` | - |
+
+#### `amc trace case enroll-history`
+
+Enroll an existing signed case using its independently retained latest review
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--sequence <number>` | - |
+| `--review-digest <sha256>` | - |
+
+#### `amc trace case inbox`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--after <id>` | - |
+| `--limit <number>` | - |
+
+#### `amc trace case label`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--sequence <number>` | - |
+| `--rubric <sha256>` | - |
+| `--decision <kind>` | - |
+| `--reference-file <path>` | - |
+
+#### `amc trace case publish`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+
+#### `amc trace case reassign`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--sequence <number>` | - |
+| `--rubric <sha256>` | - |
+| `--from <userId>` | - |
+| `--to <userId>` | - |
+| `--reason <text>` | - |
+
+#### `amc trace case recuse`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+| `--sequence <number>` | - |
+| `--rubric <sha256>` | - |
+| `--reason <text>` | - |
+
+#### `amc trace case show`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--session-token-file <path>` | - |
+
 #### `amc trace failures`
 
 Show top recurring failure clusters mined from trace indexes
@@ -11323,6 +11986,102 @@ Show top recurring failure clusters mined from trace indexes
 | `--limit <n>` | - |
 | `--redacted` | - |
 | `--json` | - |
+
+#### `amc trace incident ack`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
+| `--reason <text>` | - |
+
+#### `amc trace incident configure-sink`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--sink <name>` | - |
+| `--disable` | - |
+
+#### `amc trace incident deliver`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
+| `--transition <breach-or-recovery>` | - |
+
+#### `amc trace incident link-case`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
+| `--issue <fingerprint>` | - |
+| `--dataset <name>` | - |
+| `--revision <sha256>` | - |
+| `--example <id>` | - |
+| `--decision <packet>` | - |
+
+#### `amc trace incident recurrence`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
+| `--link-sequence <number>` | - |
+| `--through <ms>` | - |
+
+#### `amc trace incident silence`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
+| `--reason <text>` | - |
+| `--until <ms>` | - |
+
+#### `amc trace incident status`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--session-token-file <path>` | - |
+| `--breach-end <ms>` | - |
 
 #### `amc trace index`
 
@@ -11360,6 +12119,128 @@ List recent agent sessions with evidence summary
 | `--since <hours>` | - |
 | `--json` | - |
 
+#### `amc trace metric issues`
+
+List recurring error kinds and their scoped evidence
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+| `--end <ms>` | - |
+
+#### `amc trace metric list`
+
+List metric revisions for an agent and project
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+
+#### `amc trace metric preview`
+
+Evaluate a definition without saving it
+
+
+| Option | Description |
+|--------|-------------|
+| `--end <ms>` | - |
+
+#### `amc trace metric sample`
+
+Read a pinned metric in a half-open receipt-time window
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+| `--end <ms>` | - |
+| `--table` | - |
+
+#### `amc trace monitor check`
+
+Evaluate one completed window and reconcile its monitor state
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+| `--end <ms>` | - |
+
+#### `amc trace monitor history`
+
+Verify and read the signed local monitor record
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+
+#### `amc trace monitor list`
+
+-
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+
+#### `amc trace research`
+
+Read cited triage, span-kind coverage, evaluator health or project cost changes
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <agent>` | - |
+| `--project <project>` | - |
+| `--from <ms>` | - |
+| `--until <ms>` | - |
+| `--max-receipts <count>` | - |
+| `--traffic <kind>` | - |
+| `--expected-kinds <list>` | - |
+| `--online-job <id>` | - |
+| `--session-token-file <path>` | - |
+| `--increase-percent <percent>` | - |
+
+#### `amc trace span`
+
+Resolve an exact sealed project span from this workspace
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--lease <id>` | - |
+| `--event <id>` | - |
+| `--availability` | - |
+
+#### `amc trace spans`
+
+Query locally authorized, signed project span projections
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--lease <id>` | - |
+| `--trace <id>` | - |
+| `--kind <kind>` | - |
+| `--status <status>` | - |
+| `--from <ms>` | - |
+| `--until <ms>` | - |
+| `--limit <count>` | - |
+| `--cursor <cursor>` | - |
+
 #### `amc trace stats`
 
 Show trace statistics — event counts by type, trust tier, tool usage
@@ -11369,6 +12250,46 @@ Show trace statistics — event counts by type, trust tier, tool usage
 |--------|-------------|
 | `--since <hours>` | - |
 | `--json` | - |
+
+#### `amc trace view list`
+
+List saved filter sets in one project and agent scope
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+
+#### `amc trace view open`
+
+Run the saved filter and print the permitted results
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--cursor <cursor>` | - |
+| `--html` | - |
+
+#### `amc trace view save`
+
+Save filter parameters in this workspace
+
+
+| Option | Description |
+|--------|-------------|
+| `--agent <id>` | - |
+| `--project <id>` | - |
+| `--lease <id>` | - |
+| `--trace <id>` | - |
+| `--kind <kind>` | - |
+| `--status <status>` | - |
+| `--from <ms>` | - |
+| `--until <ms>` | - |
+| `--limit <count>` | - |
+| `--columns <list>` | - |
 
 #### `amc transform attest`
 
@@ -12112,6 +13033,7 @@ Poll an observability backend for traces (trace-query, langfuse, helicone, datad
 | `--api-key <key>` | - |
 | `--api-key-file <path>` | - |
 | `--secret-key-file <path>` | - |
+| `--project <id>` | - |
 | `--poll-interval <ms>` | - |
 | `--agent <agentId>` | - |
 

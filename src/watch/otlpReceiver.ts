@@ -25,10 +25,14 @@ import { consumeObservedHookRateLimit } from "../bridge/hookIngress.js";
 import { OBSERVATION_LIMITS } from "../bridge/hookIntake.js";
 import { HookControlError } from "../bridge/hookProviders.js";
 import { recordLeasedObservation } from "../bridge/leasedObservation.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedger, type AppendEvidenceInput } from "../ledger/ledger.js";
+import { assertStorageAdmission } from "../residency/checkEgress.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
+import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrievalRanks.js";
+import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
 import { sha256Hex } from "../utils/hash.js";
-import { canonicalize } from "../utils/json.js";
+import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 
 type OtlpSignal = "traces" | "logs" | "metrics";
 const SIGNALS: Readonly<Record<string, OtlpSignal>> = { "/v1/traces": "traces", "/v1/logs": "logs", "/v1/metrics": "metrics" };
@@ -141,15 +145,32 @@ function records(signal: OtlpSignal, request: unknown): Array<{ record: Json; re
 }
 
 /** Why the request is over a limit (strings and depth anywhere in it, attributes per record, record count), or null. */
-function otlpLimitBreach(signal: OtlpSignal, request: unknown): string | null {
-  const stack: Array<[unknown, number]> = [[request, 0]];
-  while (stack.length > 0) {
-    const [value, depth] = stack.pop()!;
-    if (depth > OTLP_LIMITS.depth) return `nesting deeper than ${OTLP_LIMITS.depth}`;
-    if (typeof value === "string" && Buffer.byteLength(value, "utf8") > OTLP_LIMITS.stringBytes) return `a string longer than ${OTLP_LIMITS.stringBytes} bytes`;
-    if (value !== null && typeof value === "object") for (const item of Object.values(value)) stack.push([item, depth + 1]);
+function otlpLimitBreach(signal: OtlpSignal, request: unknown, structuredRanks = false): string | null {
+  const structuredRecords = structuredRanks && signal === "traces" ? records(signal, request) : null;
+  if (structuredRecords && structuredRecords.length > OTLP_LIMITS.records) return `more than ${OTLP_LIMITS.records} records`;
+  const documentValues = new WeakSet<object>();
+  for (const { record } of structuredRecords ?? []) {
+    const attributes = list(record.attributes);
+    if (attributes.length > OTLP_LIMITS.attributesPerRecord || !isStructuredRetriever(attributes)) continue;
+    for (const field of attributes) {
+      const wire = object(field.value);
+      if (field.key === structuredRetrievalAttribute && Object.keys(wire).length === 1 && Array.isArray(object(wire.arrayValue).values)) {
+        documentValues.add(wire);
+      }
+    }
   }
-  const found = records(signal, request);
+  const stack: Array<[unknown, number, number]> = [[request, 0, OTLP_LIMITS.depth]];
+  while (stack.length > 0) {
+    const [value, depth, limit] = stack.pop()!;
+    if (depth > limit) return `nesting deeper than ${limit}`;
+    if (typeof value === "string" && Buffer.byteLength(value, "utf8") > OTLP_LIMITS.stringBytes) return `a string longer than ${OTLP_LIMITS.stringBytes} bytes`;
+    if (value !== null && typeof value === "object") {
+      // Native OTLP represents one document score inside nested array, kvlist and AnyValue containers.
+      const childLimit = documentValues.has(value) ? depth + 12 : limit;
+      for (const item of Object.values(value)) stack.push([item, depth + 1, childLimit]);
+    }
+  }
+  const found = structuredRecords ?? records(signal, request);
   if (found.length > OTLP_LIMITS.records) return `more than ${OTLP_LIMITS.records} records`;
   const tooMany = found.some(({ record, resource }) => list(record.attributes).length + list(object(resource.resource).attributes).length > OTLP_LIMITS.attributesPerRecord);
   return tooMany ? `a record with more than ${OTLP_LIMITS.attributesPerRecord} attributes` : null;
@@ -177,28 +198,54 @@ function otlpRows(signal: OtlpSignal, request: unknown): OtlpRow[] {
   });
 }
 
-/** Write the rows as SELF_REPORTED evidence in one sealed ledger session; a row already recorded (an exporter retry) is skipped. */
-function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
-  const ledger = openLedger(input.workspace, process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {});
+type ReceiverRecord = Pick<AppendEvidenceInput, "ts" | "meta"> & { id: string; payload: string };
+
+function writeSealedExport(workspace: string, records: ReceiverRecord[], strictProjection: boolean): number {
+  const ledger = openLedger(workspace, process.env.AMC_NO_SIGN === "1" ? { store: "unsigned" } : {});
   try {
-    const sessionId = `otlp-receiver-${randomUUID()}`;
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
-    const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ? LIMIT 1");
-    let recorded = 0;
-    for (const item of input.rows) {
-      const id = `otlp_${sha256Hex(canonicalize([input.agentId, item.body])).slice(0, 44)}`;
-      if (exists.get(id)) continue;
-      ledger.appendEvidence({ id, ts: input.now, sessionId, runtime: "unknown", eventType: "metric", payload: JSON.stringify(item.body), payloadExt: "json", inline: true,
-        meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
-          leaseId: input.leaseId, signal: item.signal, name: item.name, reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId,
-          toolUseId: item.toolUseId, rawPayloadStored: false } });
-      recorded += 1;
-    }
-    ledger.sealSession(sessionId);
-    return { recorded, duplicates: input.rows.length - recorded };
-  } finally {
-    ledger.close();
-  }
+    let publish = () => {};
+    const recorded = ledger.db.transaction(() => {
+      const exists = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ?");
+      const byId = new Map(records.map(record => [record.id, record]));
+      const fresh = [...byId.values()].filter(record => !exists.get(record.id));
+      if (!fresh.length) return 0;
+      if (strictProjection) provisionProjectionCursorKey(workspace);
+      const sessionId = `otlp-receiver-${randomUUID()}`;
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-otlp-receiver", binarySha256: sha256Hex("amc-otlp-receiver") });
+      ledger.appendEvidenceBatch(fresh.map(record => ({
+        ...record, sessionId, runtime: "unknown", eventType: "metric", inline: true, payloadExt: "json",
+      })), { autoLink: !strictProjection, deferSpanExport: effect => { publish = effect; } });
+      ledger.sealSession(sessionId);
+      return fresh.length;
+    }).immediate();
+    publish();
+    return recorded;
+  } finally { ledger.close(); }
+}
+
+/** A retry uses the original receiver IDs. Keep the batch and its seal together under capacity pressure. */
+function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
+  const recorded = writeSealedExport(input.workspace, input.rows.map(item => ({
+    id: `otlp_${sha256Hex(canonicalize([input.agentId, item.body])).slice(0, 44)}`, ts: input.now, payload: JSON.stringify(item.body),
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
+      leaseId: input.leaseId, ...(input.claimKind ? { claimKind: input.claimKind } : {}), signal: item.signal, name: item.name,
+      reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId, toolUseId: item.toolUseId, rawPayloadStored: false },
+  })), false);
+  return { recorded, duplicates: input.rows.length - recorded };
+}
+
+/** Strict enrollment uses a sealed, scoped source row as its own rebuildable projection. */
+function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[], routingRegion?: string): number {
+  assertStorageAdmission(workspace);
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed projection storage unavailable.");
+  return writeSealedExport(workspace, spans.map(body => ({
+    id: projectionEventId(body), payload: canonicalize(body),
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
+      rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
+      projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
+      ...(body.retrieval ? { retrievalRankPolicy: body.retrieval.policySha256 } : {}),
+      ...(routingRegion === undefined ? {} : { routingRegion }), projectionPolicySha256: TRACE_PROJECTION_POLICY_SHA256 },
+  })), true);
 }
 
 function answer(res: ServerResponse, status: number, body: Json): true {
@@ -231,6 +278,14 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: `${OTLP_LEASE_ROUTE}${options.pathname}`, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(401, "Unauthorized");
   if ((req.method ?? "GET").toUpperCase() !== "POST") return refuse(405, "OTLP export is a POST; AMC's receiver answers nothing else on this path.");
+  const lease = auth.payload;
+  let enrollment: ReturnType<typeof projectionEnrollment>;
+  try { enrollment = projectionEnrollment(lease); }
+  catch { return refuse(403, "Invalid project or region binding for this lease."); }
+  const configuredRegion = process.env.AMC_OTLP_RECEIVER_REGION;
+  if (configuredRegion !== undefined && !validProjectionRegion(configuredRegion)) return refuse(503, "Receiver region configuration is invalid.");
+  if (enrollment?.region !== configuredRegion) return refuse(403, "Lease does not match this receiver's routing region.");
+  if (enrollment && signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
   const type = String(req.headers["content-type"] ?? "");
   if (!/^application\/json\b/i.test(type)) {
     return refuse(415, "AMC's OTLP receiver reads JSON only. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json in the agent's environment.");
@@ -250,15 +305,32 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     try { raw = await readBody(req, OTLP_LIMITS.bodyBytes, encoding === "gzip"); } catch { return refuse(400, "The OTLP request body is not valid gzip."); }
     if (raw === null) return refuse(413, "The OTLP request is larger than 1 MiB; lower the exporter's batch size.");
     let parsed: unknown;
-    try { parsed = JSON.parse(raw.toString("utf8")); } catch { return refuse(400, "The OTLP request body is not JSON."); }
+    const rawText = raw.toString("utf8");
+    try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
-    const breach = otlpLimitBreach(signal, parsed);
+    const structuredRanks = enrollment?.retrievalRanks === "structured";
+    if (structuredRanks) {
+      try { assertNoDuplicateJsonKeys(rawText); }
+      catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
+    }
+    const breach = otlpLimitBreach(signal, parsed, structuredRanks);
     if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
+    if (enrollment) {
+      const {projectId, region} = enrollment;
+      const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId, enrollment.retrievalRanks));
+      if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
+      const admitted = spans.filter((span): span is ProjectionBody => span !== null);
+      const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
+        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted, region));
+      res.setHeader("x-amc-otlp-submitted", admitted.length);
+      res.setHeader("x-amc-otlp-recorded", recorded);
+      res.setHeader("x-amc-otlp-duplicates", admitted.length - recorded);
+      return answer(res, 200, {});
+    }
     const rows = otlpRows(signal, parsed);
-    const { agentId, leaseId } = auth.payload;
-    // ponytail: every OTLP request of an agent shares one intake session cap (120 records a minute); per-session caps if runtimes need more.
+    const { agentId, leaseId, claimKind } = lease;
     recordLeasedObservation({ workspace, agentId, leaseId, sessionId: "otlp", provider: "otlp", count: rows.length }, "the OTLP request",
-      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, rows }) : null));
+      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, claimKind, rows }) : null));
     return answer(res, 200, {});
   } catch (error) {
     if (error instanceof HookControlError && error.statusCode === 429) {
@@ -266,7 +338,7 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
       return refuse(429, "This agent sent more telemetry than AMC records in a minute; nothing of this request was recorded. The exporter may retry later.");
     }
     if (error instanceof HookControlError) return refuse(503, error.message);
-    process.stderr.write(`[amc] OTLP receiver: ${error instanceof Error ? error.message.replace(/[^\x20-\x7e]/g, "?").slice(0, 300) : "error"}\n`);
+    process.stderr.write("[amc] OTLP receiver failed to record an observation.\n");
     return refuse(503, "AMC could not record this OTLP request; the exporter may retry.");
   }
 }

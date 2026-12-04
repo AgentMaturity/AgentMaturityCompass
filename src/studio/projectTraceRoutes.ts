@@ -1,0 +1,243 @@
+import { retrievalRankTable } from "../watch/retrievalRanks.js";
+import { readTraceInvestigation, investigationCells, investigationHeaders } from "../watch/traceInvestigation.js";
+import { metricDashboard, metricIndex } from "./projectMetricPage.js";
+import { metricScope, listProjectMetricRevisions, loadProjectMetric, sampleProjectMetric } from "../observability/projectTraceMetrics.js";
+import { traceCaseDraftCommand } from "./traceCaseHandoff.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { openLedger } from "../ledger/ledger.js";
+import { assertNativeBrowserAdmission, NativeAdmissionError } from "./nativeAdmission.js";
+import { readBoundedBody } from "../gateway/requestBody.js";
+import { changeProjectTraceGrant, hasProjectTraceGrant, TraceAccessDenied, TraceGrantInputError, traceMemberRoles } from "../watch/projectTraceGrants.js";
+import { authenticate } from "./toolhubIntentAuthority.js";
+import { projectionFilters, listProjectedSpans, resolveProjectedSpan, type ProjectionQuery, type ProjectionPage } from "../watch/traceProjection.js";
+
+import { TRACE_PLAYGROUND, playgroundFields, serveTracePromptPlayground } from "./tracePromptPlayground.js";
+
+const PAGE = "/trace-investigation";
+const METRICS = "/trace-metrics";
+const MEASUREMENT = "/api/v1/trace-projections/metric";
+const LIST = "/api/v1/trace-projections/spans";
+const DETAIL = "/api/v1/trace-projections/span";
+const EXPORT = "/api/v1/trace-projections/export";
+const GRANTS = "/api/v1/trace-projections/grants";
+const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + '</head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
+const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
+const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
+function query(url: URL, accepted = allowed) {
+  const value: Record<string, string> = {};
+  for (const [key, entry] of url.searchParams) {
+    if (!accepted.has(key) || Object.hasOwn(value, key)) throw new Error("Invalid query.");
+    value[key] = entry;
+  }
+  return value;
+}
+function pageLink(q: Record<string,string>, edit: Record<string, string | null>) {
+  const to = new URLSearchParams(q);
+  for (const [key, v] of Object.entries(edit)) { if (v === null) to.delete(key); else to.set(key, v); }
+  return "?" + esc(to.toString());
+}
+function form(q: Record<string,string>) {
+  return '<form method="get"><p><label>Agent <input required name="agent" maxlength="255" value="' + esc(q.agent ?? "") + '"></label> '
+    + '<label>Project <input required name="project" maxlength="63" value="' + esc(q.project ?? "") + '"></label> '
+    + '<label>Execution status <select name="status">' + ["", "ok", "error", "unset"].map(v => '<option value="' + v + '"' + (q.status === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("")
+    + '</select></label> <label>Trace ID <input name="trace" maxlength="32" value="' + esc(q.trace ?? "") + '"></label> '
+    + '<label>Semantic kind <select name="kind">' + ["", "AGENT","CHAIN","LLM","TOOL","RETRIEVER","RERANKER","EMBEDDING","GUARDRAIL","EVALUATOR","PROMPT","DECISION","UNKNOWN"]
+      .map(v => '<option value="' + v + '"' + (q.kind === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("") + '</select></label> '
+    + '</p><p><label>Lease ID <input name="lease" value="' + esc(q.lease ?? "") + '"></label> '
+    + '<label>From (Unix ms) <input type="number" min="0" name="from" value="' + esc(q.from ?? "") + '"></label> '
+    + '<label>Until (Unix ms) <input type="number" min="0" name="until" value="' + esc(q.until ?? "") + '"></label> '
+    + '<label>Page size <input type="number" min="1" max="100" name="limit" value="' + esc(q.limit ?? 25) + '"></label> '
+    + '<button type="submit">Find spans</button></p></form>';
+}
+
+function selectionContext(q: Record<string, string>): Record<string, string> {
+  const context = {...q};
+  delete context.event;
+  delete context.sourceLease;
+  delete context.originEvent;
+  return context;
+}
+function renderPage(q: Record<string, string>, filters: Record<string, string>, page: ProjectionPage, name?: string, columns: NonNullable<ReturnType<typeof readTraceInvestigation>["columns"]> = ["trace","kind","status","start","parent"]) {
+  const rows = page.spans.map(s => {
+    const detail = pageLink(q,{sourceLease:s.leaseId,event:s.eventId});
+    const parent = s.displayParentEventId ? '<a href="' + pageLink(q,{sourceLease:s.leaseId,event:s.displayParentEventId,originEvent:s.eventId})
+      + '">' + esc(s.displayParentSpanId) + '</a>' : esc(s.parentState);
+    return '<tr><th scope="row"><a id="span-' + esc(s.eventId) + '" href="' + detail + '">' + esc(s.spanId) + '</a></th>' + investigationCells(columns, s, parent) + '</tr>';
+  }).join("");
+  const link = (cursor: string | null, text: string) => cursor ? '<a href="' + pageLink(q, {cursor}) + '">' + text + '</a>' : "";
+  const download = 'api/v1/trace-projections/export' + pageLink(filters, {});
+  const saved = name === undefined ? "" : '<p>Saved investigation <strong>' + esc(name) + '</strong> · <a href="' + pageLink(q,{cursor:null}) + '">Open saved view from start</a></p>';
+  return shell(saved + form(filters) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th>' + investigationHeaders(columns) + '</tr></thead><tbody>'
+    + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<nav aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</nav>');
+}
+function trackedHuman(req: IncomingMessage, workspace: string, adminToken: string) {
+  const current = authenticate(req, workspace, adminToken);
+  if (!current || current.isAdmin || current.agentId !== null || current.sessionAuthSource !== "LOCAL_USER"
+      || !current.userId || current.userId === "local-demo" || current.roles.has("AGENT")) throw new TraceAccessDenied();
+  return { ...current, userId: current.userId };
+}
+
+/** Resolve the tracked session and exact scope again immediately before returning protected data. */
+export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, adminToken: string,
+  admission: { origins(): readonly string[]; readOnly(): boolean }): Promise<boolean> {
+  if (![PAGE, LIST, DETAIL, EXPORT, GRANTS, METRICS, MEASUREMENT, TRACE_PLAYGROUND].includes(url.pathname)) return false;
+  const playground = url.pathname === TRACE_PLAYGROUND;
+  const metricRoute = url.pathname === METRICS || url.pathname === MEASUREMENT;
+  const html = url.pathname === PAGE || url.pathname === METRICS;
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json");
+  const send = (n: number, data: unknown): true => { res.statusCode = n; res.end(html ? String(data) : JSON.stringify(data)); return true; };
+  let restartPage = "";
+  const problem = (n: number, message: string) => {
+    const recovery = n === 400 && restartPage ? '<a href="' + restartPage + '">Restart this investigation</a>'
+      : '<a href="trace-investigation">Start a new investigation</a>';
+    return send(n, html ? shell('<p role="alert">' + esc(message) + '</p>' + recovery) : {error: message});
+  };
+  try {
+    const principal = () => {
+      const actor = trackedHuman(req, workspace, adminToken);
+      assertNativeBrowserAdmission({req, actor, allowedOrigins: admission.origins()});
+      return actor;
+    };
+    const actor = principal();
+    if (url.pathname === GRANTS) {
+      const currentOwner = () => {
+        const current = principal();
+        if (admission.readOnly() || !current.roles.has("OWNER") || current.userId !== actor.userId) throw new TraceAccessDenied();
+        return current.userId;
+      };
+      currentOwner();
+      if (req.method !== "POST") { res.setHeader("Allow", "POST"); return problem(405, "Use POST to manage trace grants."); }
+      if (url.search) return problem(400, "Send grant fields in the JSON body.");
+      if (req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") return problem(415, "JSON is required.");
+      const bytes = await readBoundedBody(req, 4096);
+      if (bytes === null) { res.setHeader("Connection", "close"); res.once("finish", () => req.destroy()); return problem(413, "Grant body exceeds 4096 bytes."); }
+      let change: unknown;
+      try { change = JSON.parse(bytes.toString("utf8")); } catch { return problem(400, "Invalid JSON."); }
+      const result = await changeProjectTraceGrant(workspace, change, currentOwner);
+      return send(200, result);
+    }
+    if (req.method !== "GET" && !(playground && req.method === "POST")) { res.setHeader("Allow", playground ? "GET, POST" : "GET"); return problem(405, "Unsupported request method."); }
+    const q = query(url, playground ? playgroundFields : metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
+    const readAllowed = () => {
+      const current = principal();
+      if (current.userId !== actor.userId) throw new TraceAccessDenied();
+      if (current.roles.has("OWNER")) return;
+      if (playground && !current.roles.has("OPERATOR")) throw new TraceAccessDenied();
+      if (!traceMemberRoles(current.roles) || !q.project || !q.agent ||
+          !hasProjectTraceGrant(workspace, {subjectUserId: current.userId, projectId: q.project, agentId: q.agent})) throw new TraceAccessDenied();
+    };
+    readAllowed();
+    if (url.pathname === PAGE && (q.view !== undefined || q.sourceLease !== undefined || q.originEvent !== undefined) && (!q.project || !q.agent)) return problem(400,"A saved investigation or span requires an agent and project.");
+    if (url.pathname === PAGE && !q.event && (!q.agent || !q.project)) return send(200, shell(form(q)));
+    const common = { agentId: q.agent, projectId: q.project };
+    let data: unknown;
+    // The public pilot caps the entire SQLite chain that the verifier may authenticate in one synchronous read.
+    const ledger = openLedger(workspace, {readonly: true});
+    try {
+      if (ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET 5000").get()) return problem(503, "Workspace exceeds the bounded Studio pilot. Use the local trace command.");
+    } finally { ledger.close(); }
+    if (playground) {
+      if (!q.agent || !q.project || !q.lease || !q.event) return problem(400, "Select a span from its scoped investigation.");
+      return await serveTracePromptPlayground(req, res, workspace, actor.nativeCsrfToken ?? "",
+        () => resolveProjectedSpan(workspace, { agentId: q.agent!, projectId: q.project!, leaseId: q.lease!, eventId: q.event! }, 5000), readAllowed);
+    }
+    let saved: ReturnType<typeof readTraceInvestigation> | undefined;
+    if (q.view !== undefined) {
+      if (!/^[0-9a-f]{64}$/.test(q.view) || Object.keys(q).some(k => !["agent","project","view","cursor","event","sourceLease","originEvent"].includes(k)))
+        return problem(400,"Use a saved investigation ID with its project and agent. Filter changes start a new investigation.");
+      try { saved = readTraceInvestigation(workspace,metricScope.parse(common),q.view); } catch(error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return problem(404,"Saved investigation unavailable.");
+        throw error;
+      }
+    }
+    if (metricRoute) {
+      const scope=metricScope.parse(common);
+      const end=q.end === undefined && html ? Date.now() : Number(q.end);
+      if (!Number.isSafeInteger(end) || end < 0 || (q.end !== undefined && !/^\d+$/.test(q.end))) return problem(400,"Provide a valid end time in Unix milliseconds.");
+      if (q.revision === undefined && html) {
+        if (q.after !== undefined && !/^[a-f0-9]{64}$/.test(q.after)) return problem(400,"Invalid revision cursor.");
+        data=shell(metricIndex(scope,listProjectMetricRevisions(workspace,scope,"metrics",{after:q.after,limit:51}),end));
+      } else {
+        if (q.after !== undefined || !q.revision || !/^[a-f0-9]{64}$/.test(q.revision)) return problem(400,"Provide the metric revision.");
+        let definition;
+        try { definition=loadProjectMetric(workspace,scope,q.revision); } catch(error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return problem(404,"The metric revision is unavailable.");
+          throw error;
+        }
+        if (end < definition.windowMs) return problem(400,"The end must include the complete window.");
+        const sample=sampleProjectMetric(workspace,definition,end);
+        data=html ? shell(metricDashboard(scope,q.revision,definition,sample)) : sample;
+      }
+    } else if (url.pathname === DETAIL || (html && q.event)) {
+      const sourceLease = q.sourceLease ?? q.lease;
+      if (!q.agent || !q.project || !sourceLease || !q.event || (!html && Object.keys(q).some(k => !["agent","project","lease","event"].includes(k))))
+        return problem(400, "Provide agent, project, lease and event.");
+      if (q.originEvent !== undefined && (!q.sourceLease || !/^otlp_proj_[0-9a-f]{64}_[0-9a-f]{64}_[0-9a-f]{64}$/.test(q.originEvent))) return problem(400, "Invalid selection.");
+      const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: sourceLease, eventId: q.event}, 5000);
+      if (!span) return problem(404, "Trace evidence unavailable.");
+      const offerDraft = html && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
+      const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'
+        + '<form id="trace-draft" method="post" action="trace-reviews/drafts" data-csrf="' + esc(actor.nativeCsrfToken)
+        + '" data-agent="' + esc(span.agentId) + '" data-project="' + esc(span.projectId) + '" data-lease="' + esc(span.leaseId) + '" data-event="' + esc(span.eventId) + '">'
+        + '<p><label>Dataset name <input required name="datasetName" maxlength="256"></label> <label>Dataset revision <input required name="head" pattern="[a-f0-9]{64}" maxlength="64"></label></p>'
+        + '<label>Redacted test question <textarea required name="prompt" rows="3" maxlength="8192"></textarea></label>'
+        + '<fieldset><legend>Review rubric</legend><label>Answer type <select name="rubricType"><option value="reference">Reference text</option><option value="numeric">Numeric score</option><option value="categorical">Category</option></select></label>'
+        + '<fieldset data-types="numeric categorical" hidden disabled><legend>Reviewer instructions</legend><label>Rubric instruction <textarea name="instruction" required maxlength="2048" rows="2"></textarea></label></fieldset>'
+        + '<fieldset data-types="numeric" hidden disabled><legend>Score range</legend><p><label>Minimum score <input type="number" step="any" name="minimum" required></label>'
+        + '<label>Maximum score <input type="number" step="any" name="maximum" required></label><label>Score direction <select name="direction"><option value="higher-is-better">Higher is better</option><option value="lower-is-better">Lower is better</option><option value="target-value">Target value</option></select></label></p></fieldset>'
+        + '<fieldset data-types="categorical" hidden disabled><legend>Allowed categories</legend><div id="category-list"></div><button type="button" id="add-category">Add category</button> <button type="button" id="remove-category" disabled>Remove last category</button></fieldset></fieldset>'
+        + '<p><label>First reviewer ID <input required name="first" maxlength="256"></label> <label>Second reviewer ID <input required name="second" maxlength="256"></label></p>'
+        + '<button type="submit">Create draft and assign reviewers</button></form><p role="status" id="draft-status" tabindex="-1"></p>'
+        + '<p>In this AMC workspace, set <code>DATASET</code> and its current <code>REVISION</code>, '
+        + '<code>PROMPT_FILE</code> to a private file containing your redacted test question, '
+        + '<code>FIRST_REVIEWER</code> and <code>SECOND_REVIEWER</code> to distinct user IDs, and <code>OPERATOR_SESSION</code> to your session file.</p>'
+        + '<label for="draft-command">Draft command for this span</label><textarea id="draft-command" rows="10" cols="80" readonly spellcheck="false">'
+        + esc(traceCaseDraftCommand(span)) + '</textarea><p>Run the command locally to create a draft for independent review.</p>'
+        + '<a href="#source-evidence">Return to selected evidence</a></details>' : "";
+      if (offerDraft) res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+      const editor = html && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"))
+        ? '<p><a href="trace-playground' + pageLink({ agent:span.agentId, project:span.projectId, lease:span.leaseId, event:span.eventId }, {}) + '">Open prompt playground</a></p>' : "";
+      const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
+      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
+        + Object.entries(span).filter(([key]) => key !== "retrieval").map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (span.retrieval ? retrievalRankTable(span.retrieval) : ''), offerDraft) : span;
+    } else {
+      if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");
+      // A native GET form submits empty strings for unfilled optional inputs.
+      const optional = (value: string | undefined) => html && value === "" ? undefined : value;
+      const from = optional(q.from), until = optional(q.until);
+      const p: ProjectionQuery = saved ? { ...saved.filters, cursor: q.cursor } : projectionFilters.parse({
+        ...common, traceId: q.trace || undefined, leaseId: optional(q.lease), status: q.status || undefined,
+        kind: q.kind || undefined, fromMs: from === undefined ? undefined : Number(from),
+        untilMs: until === undefined ? undefined : Number(until), limit: q.limit === undefined ? 25 : Number(q.limit), cursor: q.cursor,
+      });
+      if (html && q.cursor) restartPage = pageLink(q, {cursor: null});
+      const page = listProjectedSpans(workspace, p);
+      if (html) {
+        const fields = {
+          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId,
+          from: p.fromMs, until: p.untilMs, kind: p.kind, status: p.status, limit: p.limit, cursor: p.cursor,
+        };
+        const effective = Object.fromEntries(Object.entries(fields).filter(([,value]) => value !== undefined)
+          .map(([key,value]) => [key, String(value)]));
+        data = renderPage(saved ? q : effective, effective, page, saved?.name, saved?.columns);
+      } else data = page;
+    }
+    readAllowed();
+    if (url.pathname === EXPORT) res.setHeader("Content-Disposition", 'attachment; filename="trace-page.json"');
+    return send(200, data);
+  } catch (error) {
+    if (error instanceof TraceAccessDenied || error instanceof NativeAdmissionError) return problem(403, "A current authorized local workspace session is required.");
+    if (error instanceof TraceGrantInputError) return problem(400, error.message);
+    if (error instanceof z.ZodError && url.pathname === GRANTS) return problem(400, "Invalid grant fields.");
+    if (error instanceof z.ZodError || (error instanceof Error && ["Invalid query.", "Invalid projection time range.", "Invalid or expired projection cursor."].includes(error.message))) {
+      return problem(400, "Invalid filters or expired page cursor. Start a new query.");
+    }
+    return problem(503, "Verified trace evidence is currently unavailable.");
+  }
+}

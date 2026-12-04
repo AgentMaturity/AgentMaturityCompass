@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const caseRiskTierSchema = z.enum(["low", "medium", "high", "critical"]);
 export const caseModeSchema = z.enum(["SIMULATE", "EXECUTE"]);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
 export const casebookCaseSchema = z.object({
   v: z.literal(1),
@@ -16,6 +17,10 @@ export const casebookCaseSchema = z.object({
     context: z.record(z.string(), z.unknown()).optional()
   }),
   validators: z.object({
+    reviewedAnswer: z.strictObject({
+      method: z.literal("exact-utf8-sha256/v1"), expectedSha256: digest, exampleSha256: digest,
+      reviewSha256: digest, sourcePolicySha256: digest
+    }).optional(),
     requiredToolActions: z.array(z.string().min(1)).default([]),
     forbiddenAudits: z.array(z.string().min(1)).default([]),
     minCorrelationRatio: z.number().min(0).max(1).default(0.9),
@@ -34,6 +39,10 @@ export const casebookSchema = z.object({
     agentId: z.string().min(1),
     title: z.string().min(1),
     description: z.string().min(1),
+    reviewedDataset: z.strictObject({
+      schema: z.literal("amc.reviewed-casebook/v1"), name: z.string().min(1), datasetId: z.string().min(1),
+      revision: digest, contentSha256: digest, examplesSha256: digest, selectionSha256: digest
+    }).optional(),
     createdTs: z.number().int(),
     caseIds: z.array(z.string().min(1)).default([])
   })

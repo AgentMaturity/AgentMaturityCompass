@@ -83,7 +83,7 @@ function runtimeBasePrefix() {
   return "";
 }
 
-function withBase(path) {
+export function withBase(path) {
   if (!path || typeof path !== "string") {
     return path;
   }

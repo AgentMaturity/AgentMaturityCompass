@@ -13,7 +13,9 @@ import {
 } from "./experimentRunner.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { runExecutedExperimentAsync } from "./executedExperiment.js";
-import { providerTrialRunner, type TrialProviderSelection } from "./nativeTrialRunner.js";
+import { canonicalize } from "../utils/json.js";
+import { sha256Hex } from "../utils/hash.js";
+import { providerTrialRunner, resolvedTrialRoute, type TrialProviderSelection } from "./nativeTrialRunner.js";
 import type { TrialLimits } from "./trialExecutor.js";
 import {
   listGovernedOptimizerRuns,
@@ -101,7 +103,7 @@ export function experimentRunCli(params: {
 }
 
 /** `executeTrials`: run both configurations here over the held-out cases (GAP-WP04) instead of reading a candidate window. */
-export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits> } },
+export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits>; resumeKey?: string } },
   options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof experimentRunCli>> {
   const { executeTrials, ...run } = params;
   if (executeTrials === undefined) return await runExperimentAsync(run, options);
@@ -110,8 +112,18 @@ export async function experimentRunCliAsync(params: Parameters<typeof experiment
   let runner: ReturnType<typeof providerTrialRunner>;
   try { runner = providerTrialRunner(run.workspace, agentId, executeTrials); }
   catch (error) { throw new ExperimentInputError(error instanceof Error ? error.message : String(error)); }
-  return await runExecutedExperimentAsync({ workspace: run.workspace, agentId, experimentId: run.experimentId, mode: run.mode,
-    trials: { ...runner, ...(executeTrials.limits === undefined ? {} : { limits: executeTrials.limits }) } }, options);
+  const resume = executeTrials.resumeKey === undefined ? undefined : {
+    key: executeTrials.resumeKey,
+    executorConfigSha256: sha256Hex(canonicalize({
+      route: resolvedTrialRoute(executeTrials),
+      maxSteps: executeTrials.maxSteps ?? null,
+      lease: executeTrials.leaseToken ? sha256Hex(executeTrials.leaseToken) : null,
+    })),
+  };
+  return await runExecutedExperimentAsync({
+    workspace: run.workspace, agentId, experimentId: run.experimentId, mode: run.mode,
+    trials: { ...runner, resume, limits: executeTrials.limits },
+  }, options);
 }
 
 export function experimentAnalyzeCli(params: {

@@ -326,6 +326,9 @@ import { schedulerTickAsync } from "../forecast/forecastPublication.js";
 import { verifyForecastPolicySignature } from "../forecast/forecastStore.js";
 import { renderForecastMarkdown } from "../forecast/forecastReports.js";
 import { handleBridgeRequest } from "../bridge/bridgeServer.js";
+import { handleDecisionReadRoute } from "./decisionReadRoutes.js";
+import { handleTraceReviewRoute } from "./traceReviewRoutes.js";
+import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
 import { createBridgePairingCode, redeemBridgePairingCode } from "../bridge/bridgeAuth.js";
 import { buildHealthPayload } from "../api/health.js";
@@ -1316,6 +1319,15 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         json(res, 200, buildHealthPayload(options.workspace));
         return;
       }
+
+      const traceAdmission = {
+        origins: () => nativeAllowedBrowserOrigins(options.host, (server.address() as { port?: number } | null)?.port ?? options.port,
+          [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]),
+        readOnly: () => requiresReadOnlyMode(options.workspace),
+      };
+      if (await handleDecisionReadRoute(req, res, url, options.workspace, traceAdmission.origins)) return;
+      if (await handleTraceReviewRoute(req, res, url, options.workspace, traceAdmission)) return;
+      if (await handleProjectTraceRoute(req, res, url, options.workspace, options.token, traceAdmission)) return;
 
       // ── AMC REST API v1 ─────────────────────────────────────────────
       if (pathname.startsWith("/api/v1/")) {

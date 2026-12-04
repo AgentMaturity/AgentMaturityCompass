@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { pinPromptStage, type PromptStagePin } from '../prompt/promptStages.js';
 import { MetricRegistry, type MetricGroupResult, type MetricInput } from './metricTemplates.js';
 import { LLMJudge, type JudgeResult } from './llmJudge.js';
 
@@ -45,6 +46,8 @@ export interface PlaygroundVariant {
   promptId: string;
   promptName: string;
   model: string;
+  /** Exact verified stage and immutable pack used for this execution. */
+  promptStage?: Omit<PromptStagePin, "systemMessage">;
   /** The rendered prompt that was/would be sent */
   renderedPrompt: string;
   /** The agent/model output */
@@ -122,6 +125,7 @@ export class PlaygroundExecutorMissingError extends Error {
 
 export class Playground {
   private sessions = new Map<string, PlaygroundSession>();
+  private stageBindings = new Map<string, () => PromptStagePin>();
   private metricRegistry: MetricRegistry;
   private judge: LLMJudge;
   /** Agent executor that performs the real model call. Required for runs. */
@@ -167,6 +171,23 @@ export class Playground {
     return full;
   }
 
+  /** Resolve the maintained stage once at the start of a comparison. Credentials stay outside the exported session. */
+  addStagedPrompt(
+    sessionId: string,
+    source: { workspace: string; sessionTokenFile: string; agent: string; stage: string },
+    variant: Pick<PlaygroundPrompt, "name" | "userPrompt" | "model" | "temperature">,
+  ): PlaygroundPrompt | undefined {
+    if (Object.keys(variant).some(key => !["name", "userPrompt", "model", "temperature"].includes(key))) {
+      throw Error("Unsupported staged prompt settings.");
+    }
+    const binding = { ...source };
+    const prompt = this.addPrompt(sessionId, { ...variant });
+    if (prompt) {
+      this.stageBindings.set(prompt.id, () => pinPromptStage(binding.workspace, binding.sessionTokenFile, binding.agent, binding.stage));
+    }
+    return prompt;
+  }
+
   /** Add a testcase to a session */
   addTestcase(sessionId: string, testcase: Omit<PlaygroundTestcase, 'id'>): PlaygroundTestcase | undefined {
     const session = this.sessions.get(sessionId);
@@ -190,8 +211,18 @@ export class Playground {
     const start = Date.now();
     const variants: PlaygroundVariant[] = [];
 
-    for (const prompt of session.prompts) {
-      const renderedPrompt = renderPrompt(prompt.userPrompt, testcase.variables);
+    const selected = session.prompts.map(original => {
+      const pin = this.stageBindings.get(original.id)?.();
+      if (!pin) return { prompt: original, stage: undefined, renderedPrompt: renderPrompt(original.userPrompt, testcase.variables) };
+      if (original.params !== undefined) throw Error("Unsupported staged prompt settings.");
+      const renderedPrompt = original.userPrompt.replace(/\{\{([^{}]+)\}\}/g, (_term, name: string) => {
+        if (!Object.hasOwn(testcase.variables,name)) throw Error("Missing staged prompt variable: " + name);
+        return testcase.variables[name]!;
+      });
+      const { systemMessage, ...stage } = pin;
+      return { prompt: { ...original, systemPrompt: systemMessage, userPrompt: renderedPrompt }, stage, renderedPrompt };
+    });
+    for (const { prompt, stage, renderedPrompt } of selected) {
       let output: string;
       let latencyMs: number;
       let tokens: number | undefined;
@@ -229,6 +260,7 @@ export class Playground {
       }
 
       variants.push({
+        ...(stage ? {promptStage:stage} : {}),
         promptId: prompt.id,
         promptName: prompt.name,
         model: prompt.model,

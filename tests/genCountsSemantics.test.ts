@@ -37,6 +37,22 @@ beforeEach(() => {
 describe("current CLI and adapter inventories", () => {
   const inventory = "| Command | Description |\n| `amc agent-loop guide` | Guide |\n| `amc agent-loop chat` | Chat |\n| `amc approvals login` | Login |\n";
 
+  test("updates both short homepage stat labels without touching similar prose or other pages", () => {
+    write("docs/CLI_COMMAND_INVENTORY.md", inventory);
+    const stat = (value: number, label: string) => `<span class="stat-value">${value}</span><span class="stat-label">${label}</span>`;
+    const other = stat(99, "commands today") + stat(99, "test files reviewed") + "99 commands and 99 test files"
+      + stat(99, "commands").replace('class="stat-value"', 'class="other-stat-value"')
+      + stat(99, "test files").replace('class="stat-value"', 'id="stat-value"');
+    const original = stat(99, "commands") + stat(99, "test files") + other;
+    write("website/index.html", original);
+    write("website/lite.html", original);
+    expect(run("--check").status).toBe(1);
+    expect(run("--write").status).toBe(0);
+    expect(readFileSync(join(fixture, "website/index.html"), "utf8")).toBe(stat(3, "commands") + stat(2, "test files") + other);
+    expect(readFileSync(join(fixture, "website/lite.html"), "utf8")).toBe(original);
+    expect(run("--check").status).toBe(0);
+  });
+
   test("refreshes curated CLI templates from unique inventory rows without rewriting unrelated numbers", () => {
     write("docs/CLI_COMMAND_INVENTORY.md", inventory);
     write("src/adapters/builtins/one.ts", "export {};\n");

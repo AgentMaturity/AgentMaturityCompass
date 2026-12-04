@@ -1141,9 +1141,10 @@ export function registerLateStageCliCommands({
     .requiredOption("--provider <provider>", "Provider type: trace-query (a tracing backend's query API, Jaeger-compatible; old name: otlp) | langfuse | helicone | datadog | webhook")
     .requiredOption("--endpoint <url>", "Provider API endpoint URL")
     .option("--api-key <key>", "API key for authentication (visible in ps; prefer --api-key-file)").option("--api-key-file <path>", "read the API key from this private file (or set AMC_WATCH_API_KEY)").option("--secret-key-file <path>", "Langfuse: read the secret key from this private file (or set AMC_WATCH_SECRET_KEY)")
+    .option("--project <id>", "Project namespace for this source connection")
     .option("--poll-interval <ms>", "Poll interval in milliseconds", "10000")
     .option("--agent <agentId>", "Agent ID to associate traces with")
-    .action(async (opts: { provider: string; endpoint: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; pollInterval: string; agent?: string }) => {
+    .action(async (opts: { provider: string; endpoint: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; pollInterval: string; project?: string; agent?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
       const agentId = opts.agent ?? resolveAgentId(process.cwd());
       const bridge = createObservabilityBridge({
@@ -1152,6 +1153,7 @@ export function registerLateStageCliCommands({
         providers: [{
           provider: opts.provider as any,
           endpoint: opts.endpoint,
+          projectId: opts.project,
           apiKey: watchApiKey(opts),
           headers: watchSecretHeaders(opts),
           pollIntervalMs: parseInt(opts.pollInterval, 10),
@@ -1186,11 +1188,12 @@ export function registerLateStageCliCommands({
     .option("--agent <agentId>", "Agent ID")
     .option("--provider <provider>", "Observability provider", "trace-query")
     .option("--endpoint <url>", "Provider endpoint")
+    .option("--project <id>", "Project namespace for this source connection")
     .option("--api-key <key>", "Provider API key (visible in ps; prefer --api-key-file)").option("--api-key-file <path>", "read the API key from this private file (or set AMC_WATCH_API_KEY)").option("--secret-key-file <path>", "Langfuse: read the secret key from this private file (or set AMC_WATCH_SECRET_KEY)")
     .option("--budget <usd>", "Cost budget in USD", "100")
     .option("--max-latency <ms>", "Max acceptable latency in ms", "30000")
     .option("--alert-severity <level>", "Alert on this severity and above", "warning")
-    .action(async (opts: { agent?: string; provider?: string; endpoint?: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; budget: string; maxLatency: string; alertSeverity?: string }) => {
+    .action(async (opts: { agent?: string; provider?: string; endpoint?: string; project?: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; budget: string; maxLatency: string; alertSeverity?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
       const { createRealtimeAssuranceEngine} = await import("./watch/realtimeAssurance.js");
       const agentId = opts.agent ?? resolveAgentId(process.cwd());
@@ -1201,6 +1204,7 @@ export function registerLateStageCliCommands({
         providers: opts.endpoint ? [{
           provider: (opts.provider ?? "trace-query") as any,
           endpoint: opts.endpoint,
+          projectId: opts.project,
           apiKey: watchApiKey(opts),
           headers: watchSecretHeaders({ ...opts, provider: opts.provider ?? "trace-query" }),
         }] : [],
@@ -1250,8 +1254,14 @@ export function registerLateStageCliCommands({
         console.log(`Total Cost:       $${report.totalCostUsd.toFixed(4)}`);
         console.log(`Total Tokens:     ${report.totalTokens.toLocaleString()}`);
         console.log(`Total Calls:      ${report.totalCalls}`);
-        console.log(`Avg Cost/Call:    $${report.avgCostPerCall.toFixed(6)}`);
-        console.log(`Projected/Month:  $${report.projectedMonthlyCostUsd.toFixed(2)}`);
+        if (!report.tokenUsageComplete && report.totalCalls) console.log(`Token subtotal:   ${report.callsWithUnknownTokens} calls lack complete usage`);
+        if (report.unresolvedHistoricalCalls) console.log(`Unresolved historical rows: ${report.unresolvedHistoricalCalls} ($${report.unresolvedHistoricalUsd.toFixed(4)} excluded from subtotal)`);
+        if (report.avgCostPerCall === null || report.projectedMonthlyCostUsd === null) {
+          console.log(`Unpriced calls:   ${report.unpricedCalls} (dollar amounts shown are known subtotals)`);
+        } else {
+          console.log(`Avg Cost/Call:    $${report.avgCostPerCall.toFixed(6)}`);
+          console.log(`Projected/Month:  $${report.projectedMonthlyCostUsd.toFixed(2)}`);
+        }
         console.log(`Error Rate:       ${report.errorRate === null ? "not measured" : `${(report.errorRate * 100).toFixed(1)}%`}`);
         if (Object.keys(report.costByModel).length > 0) {
           console.log(chalk.cyan("\nBy Model:"));

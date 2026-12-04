@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { canonicalize } from "../../src/utils/json.js";
 import { checkHighWater, highWaterPath, readHighWater, recordHighWater } from "../../src/keys/highWater.js";
 
 const SHA_A = "a".repeat(64);
@@ -13,6 +14,22 @@ describe("high-water parse reuse", () => {
   let home: string;
   beforeEach(() => { home = mkdtempSync(join(tmpdir(), "amc-high-water-reuse-")); });
   afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+
+  it("leaves existing checkpoints readable when a new case would exceed the file read limit", () => {
+    const options = { amcHome: home };
+    const path = highWaterPath(options), prefix = "r".repeat(505);
+    recordHighWater("retained", 1, SHA_A, options);
+    const state = JSON.parse(readFileSync(path, "utf8"));
+    const entry = state.entries.retained;
+    const recordBytes = Buffer.byteLength(canonicalize({[prefix + "000000"]: entry})) - 1;
+    const room = 8 * 1024 * 1024 - Buffer.byteLength(canonicalize(state));
+    for (let i = 0; i < Math.floor(room / recordBytes); i++) state.entries[prefix + String(i).padStart(6, "0")] = entry;
+    const retained = canonicalize(state);
+    writeFileSync(path, retained);
+    expect(() => recordHighWater(prefix + "999999", 1, SHA_B, options)).toThrow(/size limit/);
+    expect(readFileSync(path, "utf8") === retained).toBe(true);
+    expect(readHighWater("retained", options)?.sha256).toBe(SHA_A);
+  });
 
   it("reuses the parsed marks while the file's bytes are unchanged, and hands out frozen entries", () => {
     recordHighWater("trust-list:org", 7, SHA_A, { amcHome: home });

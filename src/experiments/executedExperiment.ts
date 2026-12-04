@@ -1,6 +1,10 @@
+import { withTrialResume, type ResumableTrialPlan } from "./trialResume.js";
+import { extname, join } from "node:path";
+import { listExperimentRunFiles, readExperimentRun } from "./experimentHistory.js";
+import { canonicalize } from "../utils/json.js";
 import { readFileSync } from "node:fs";
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
-import { resolveAgentId } from "../fleet/paths.js";
+import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { casebookContentSha256, loadCasebook } from "../casebooks/casebookStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { ExperimentExecution } from "../types.js";
@@ -16,6 +20,8 @@ export interface ExecutedTrialOptions {
   readonly limits?: Partial<TrialLimits>;
   /** Whole-experiment budget envelope (WP28b); absent, only the trial limits bound the run. */
   readonly budget?: TrialBudgetHook;
+  /** Optional idempotency key and digest of the model route/settings chosen by the caller. */
+  readonly resume?: {key:string; executorConfigSha256:string};
 }
 
 /** Admitted configurations of both arms: the candidate's signed digest, and the baseline file whose digest prefix is its id. */
@@ -68,22 +74,64 @@ export async function runExecutedExperimentAsync(params: {
   const casebookId = experiment.experiment.casebookId;
   const { partition, heldOut } = experimentHoldout(params.workspace, agentId, experiment);
   if (heldOut.length === 0) throw new ExperimentInputError("the casebook needs at least two cases to hold one out for executed trials");
-  const judgeIdentity = `casebook-validators:${casebookContentSha256(params.workspace, casebookId, agentId).slice(0, 16)}`;
+  const bookDigest = casebookContentSha256(params.workspace, casebookId, agentId);
+  const judgeIdentity = `casebook-validators:${bookDigest.slice(0, 16)}`;
   if (!params.trials.executorIdentity.trim() || params.trials.executorIdentity === judgeIdentity) throw new ExperimentInputError("the trial executor needs an identity distinct from the judge");
   // The signed report is refused on a ledger that is not clean, so check before any trial spends its budget; signing re-checks.
   assertLedgerCleanForIssuance(params.workspace, "An executed experiment (checked before any trial runs)");
 
-  const executed = await executeCaseTrials({ workspace: params.workspace, agentId, casebookId, caseIds: heldOut, mode: params.mode, arms,
-    runTrial: params.trials.runTrial, ...(params.trials.limits === undefined ? {} : { limits: params.trials.limits }),
-    ...(params.trials.budget === undefined ? {} : { budget: params.trials.budget }) });
-  const execution: ExperimentExecution = {
-    method: "native-trials/1", partitionDigest: partition.digest, evaluatedSplit: "validation", caseIds: [...heldOut],
-    executor: { identity: params.trials.executorIdentity }, judge: { identity: judgeIdentity },
-    limits: { ...executed.limits }, executions: executed.executions.map((row) => ({ ...row }))
+  const execute = async (resume?: ResumableTrialPlan) => {
+    const assertBound = () => {
+      if (!resume) return;
+      if (casebookContentSha256(params.workspace, casebookId, agentId) !== bookDigest ||
+          canonicalize(loadExperiment(params.workspace, agentId, params.experimentId)) !== canonicalize(experiment))
+        throw new ExperimentInputError("Pinned experiment or casebook changed during resume.");
+      admittedArms(params.workspace, experiment, params.loopCandidate);
+    };
+    assertBound();
+    if (resume) {
+      const dir = join(getAgentPaths(params.workspace, agentId).rootDir, "experiments", params.experimentId, "runs");
+      for (const file of listExperimentRunFiles(dir)) {
+        const report = readExperimentRun(params.workspace, agentId, experiment, file, false);
+        if (report.baseline?.trialId === resume.trialIds[0] && report.candidate?.trialId === resume.trialIds[1]) {
+          options.beforePublish?.(); assertBound();
+          return { report, jsonPath: file, mdPath: file.slice(0, -5) + ".md" };
+        }
+      }
+    }
+    const executed = await executeCaseTrials({ workspace: params.workspace, agentId, casebookId, caseIds: heldOut, mode: params.mode, arms,
+      runTrial: params.trials.runTrial, ...(resume ? { resume, assertBound } : {}), ...(params.trials.limits === undefined ? {} : { limits: params.trials.limits }),
+      ...(params.trials.budget === undefined ? {} : { budget: params.trials.budget }) });
+    const execution: ExperimentExecution = {
+      method: "native-trials/1", partitionDigest: partition.digest, evaluatedSplit: "validation", caseIds: [...heldOut],
+      executor: { identity: params.trials.executorIdentity }, judge: { identity: judgeIdentity },
+      limits: { ...executed.limits }, executions: executed.executions.map((row) => ({ ...row }))
+    };
+    // A minute-granular window that covers every executed row; bound mode then counts only rows stamped by these trials.
+    const candidateWindow = `${Math.ceil((Date.now() - executed.startedTs) / 60_000) + 1}m`;
+    return await runExperimentAsync({ workspace: params.workspace, agentId, experimentId: params.experimentId, mode: params.mode, candidateWindow,
+      baselineTrialId: executed.trials.baseline.trialId, candidateTrialId: executed.trials.candidate.trialId, execution,
+      ...(params.loopCandidate === undefined ? {} : { loopCandidate: params.loopCandidate }) }, {beforePublish:()=>{options.beforePublish?.();assertBound();}});
   };
-  // A minute-granular window that covers every executed row; bound mode then counts only rows stamped by these trials.
-  const candidateWindow = `${Math.ceil((Date.now() - executed.startedTs) / 60_000) + 1}m`;
-  return await runExperimentAsync({ workspace: params.workspace, agentId, experimentId: params.experimentId, mode: params.mode, candidateWindow,
-    baselineTrialId: executed.trials.baseline.trialId, candidateTrialId: executed.trials.candidate.trialId, execution,
-    ...(params.loopCandidate === undefined ? {} : { loopCandidate: params.loopCandidate }) }, options);
+  const resume = params.trials.resume;
+  if (!resume) return execute();
+  if (!/^[a-f0-9]{64}$/.test(resume.executorConfigSha256)) {
+    throw new ExperimentInputError("Resumption requires a pinned executor configuration digest.");
+  }
+  if (params.trials.budget) {
+    throw new ExperimentInputError("An aggregate experiment budget cannot be resumed until its reservations are reconciled. Native per-request budget rules still apply.");
+  }
+
+  const extension = extname(import.meta.url);
+  const implementation = ["../casebooks/casebookRunner", "./nativeTrialRunner", "./trialReceipts", "./trialExecutor"]
+    .map(module => sha256Hex(readFileSync(new URL(module + extension, import.meta.url))));
+  const binding = {
+    experiment, casebookId, casebookSha256: bookDigest, partition: partition.digest, heldOut,
+    mode: params.mode, limits: params.trials.limits ?? {}, executor: params.trials.executorIdentity,
+    executorConfigSha256: resume.executorConfigSha256, judge: judgeIdentity, implementation,
+    arms: arms.map(arm => ({ side: arm.side, digest: arm.configDigest })),
+  };
+  return withTrialResume({
+    workspace: params.workspace, agentId, experimentId: params.experimentId, resumeKey: resume.key, binding,
+  }, execute);
 }

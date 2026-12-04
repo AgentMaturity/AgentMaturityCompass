@@ -94,7 +94,9 @@ it("preserves native writer fencing and records the seal checkpoint without expo
     const verified = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) });
     expect(verified.errors).toEqual([]);
     expect(verified.sealDowngradeChecked).toBe(true);
-    expect(warnings.mock.calls.some(call => call[1] === "AmcSessionSealWarning")).toBe(false);
+    // Node accepts both the legacy string overload and an options object for the warning type.
+    const warningName = (arg: string | NodeJS.EmitWarningOptions | undefined) => typeof arg === "string" ? arg : arg?.type;
+    expect(warnings.mock.calls.some(([, arg]) => warningName(arg) === "AmcSessionSealWarning")).toBe(false);
   } finally {
     warnings.mockRestore();
     service.disposeWithoutClosing();

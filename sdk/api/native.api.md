@@ -392,6 +392,7 @@ export interface AgentSession {
     steer?(text: string, owner: SteeringOwner, revalidate?: () => boolean): Promise<SteeringResult>;
     cancel(cause: TurnCancelCause, by: string): void;
     readEvents(): readonly EvidenceEvent[];
+    readStoredEvents?(): readonly EvidenceEvent[];
     close(): void | Promise<void>;
     shutdown?(options?: {
         readonly timeoutMs?: number;

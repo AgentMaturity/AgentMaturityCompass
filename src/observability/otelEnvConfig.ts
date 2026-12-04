@@ -51,6 +51,15 @@ export function endpointHostOnly(endpoint: string): string {
   }
 }
 
+/** The application trace exporter may override the generic endpoint/protocol. Return only safe diagnostic fields. */
+export function traceExporterHints(env: NodeJS.ProcessEnv) {
+  const configured = (env.OTEL_EXPORTER_OTLP_TRACES_PROTOCOL?.trim() || env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim())?.toLowerCase();
+  const protocol = !configured ? "unspecified" : ["http/json", "http/protobuf", "grpc"].includes(configured) ? configured : "unknown";
+  const endpoint = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim() || env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
+  return { protocol, endpointHost: endpoint ? endpointHostOnly(endpoint) : null,
+    headerConfigured: Boolean(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS?.trim() || env.OTEL_EXPORTER_OTLP_HEADERS?.trim()) };
+}
+
 export function resolveOtelEnvConfig(env: NodeJS.ProcessEnv = process.env): ResolvedOtelEnv {
   const headers = parseKeyValueList(env.OTEL_EXPORTER_OTLP_HEADERS);
   const withHeaders = (target: ObservabilityExporterTarget): ObservabilityExporterTarget =>

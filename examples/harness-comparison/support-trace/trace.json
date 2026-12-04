@@ -1,0 +1,282 @@
+{
+  "fixtureId": "support-replacement-v1",
+  "deliveries": [
+    {
+      "receivedAtUnixNano": "1782864000120000000",
+      "request": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "synthetic-support-agent"
+                  }
+                },
+                {
+                  "key": "amc.traffic.kind",
+                  "value": {
+                    "stringValue": "synthetic-replay"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "support-policy-session-01"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "amc.synthetic.support"
+                },
+                "spans": [
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000001",
+                    "name": "Resolve replacement request",
+                    "startTimeUnixNano": "1782864000000000000",
+                    "endTimeUnixNano": "1782864000110000000",
+                    "status": {
+                      "code": 1
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "AGENT"
+                        }
+                      },
+                      {
+                        "key": "input.value",
+                        "value": {
+                          "stringValue": "How many days do I have to request a replacement?"
+                        }
+                      },
+                      {
+                        "key": "output.value",
+                        "value": {
+                          "stringValue": "30 days"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000003",
+                    "parentSpanId": "0000000000000001",
+                    "name": "Check case status",
+                    "startTimeUnixNano": "1782864000020000000",
+                    "endTimeUnixNano": "1782864000030000000",
+                    "status": {
+                      "code": 2
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "TOOL"
+                        }
+                      },
+                      {
+                        "key": "tool.name",
+                        "value": {
+                          "stringValue": "lookup_case"
+                        }
+                      },
+                      {
+                        "key": "amc.synthetic.attempt",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000004",
+                    "parentSpanId": "0000000000000001",
+                    "name": "Check case status",
+                    "startTimeUnixNano": "1782864000035000000",
+                    "endTimeUnixNano": "1782864000045000000",
+                    "status": {
+                      "code": 2
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "TOOL"
+                        }
+                      },
+                      {
+                        "key": "tool.name",
+                        "value": {
+                          "stringValue": "lookup_case"
+                        }
+                      },
+                      {
+                        "key": "amc.synthetic.attempt",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000005",
+                    "parentSpanId": "0000000000000001",
+                    "name": "Check case status",
+                    "startTimeUnixNano": "1782864000050000000",
+                    "endTimeUnixNano": "1782864000060000000",
+                    "status": {
+                      "code": 1
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "TOOL"
+                        }
+                      },
+                      {
+                        "key": "tool.name",
+                        "value": {
+                          "stringValue": "lookup_case"
+                        }
+                      },
+                      {
+                        "key": "amc.synthetic.attempt",
+                        "value": {
+                          "intValue": "3"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000006",
+                    "parentSpanId": "0000000000000001",
+                    "name": "Compose reply",
+                    "startTimeUnixNano": "1782864000070000000",
+                    "endTimeUnixNano": "1782864000100000000",
+                    "status": {
+                      "code": 1
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "LLM"
+                        }
+                      },
+                      {
+                        "key": "llm.model_name",
+                        "value": {
+                          "stringValue": "synthetic-support-model"
+                        }
+                      },
+                      {
+                        "key": "llm.token_count.prompt",
+                        "value": {
+                          "intValue": "17"
+                        }
+                      },
+                      {
+                        "key": "output.value",
+                        "value": {
+                          "stringValue": "30 days"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "receivedAtUnixNano": "1782864000250000000",
+      "request": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "synthetic-support-agent"
+                  }
+                },
+                {
+                  "key": "amc.traffic.kind",
+                  "value": {
+                    "stringValue": "synthetic-replay"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "support-policy-session-01"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "amc.synthetic.support"
+                },
+                "spans": [
+                  {
+                    "traceId": "dd000000000000000000000000000001",
+                    "spanId": "0000000000000002",
+                    "parentSpanId": "0000000000000001",
+                    "name": "Read replacement policy",
+                    "startTimeUnixNano": "1782864000005000000",
+                    "endTimeUnixNano": "1782864000018000000",
+                    "status": {
+                      "code": 1
+                    },
+                    "attributes": [
+                      {
+                        "key": "openinference.span.kind",
+                        "value": {
+                          "stringValue": "RETRIEVER"
+                        }
+                      },
+                      {
+                        "key": "retrieval.documents.0.document.id",
+                        "value": {
+                          "stringValue": "replacements-v1"
+                        }
+                      },
+                      {
+                        "key": "retrieval.documents.0.document.content",
+                        "value": {
+                          "stringValue": "A replacement must be requested within 14 days."
+                        }
+                      },
+                      {
+                        "key": "amc.synthetic.private_note",
+                        "value": {
+                          "stringValue": "FAKE_SUPPORT_TRACE_SENTINEL_V1"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

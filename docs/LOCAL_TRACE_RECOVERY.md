@@ -1,0 +1,45 @@
+# Local trace intake and snapshot recovery
+
+On 3 December 2026 a disposable local workspace retained all 100 distinct projected spans in a signed encrypted snapshot. It restored the same 100 receipt IDs, event hashes and payload digests into a fresh directory. One additional span submitted after the backup completed existed only in the live workspace. A query combining one restored agent with the other project returned zero rows. The fixture sends synthetic metadata to a loopback HTTP server and uses the production receiver, scope and signature checks, SQLite ledger, asynchronous backup publisher and restore implementation. [Reproducible test](../tests/qualification/otlpLocalRecovery.test.ts)
+
+## Workload and timings
+
+One local receiver and one serial HTTP client ran in the same Node 22.23.0 process on an Apple M3 Pro, ARM64, 12 logical CPUs, 18 GiB memory, macOS 27.2.1 and Darwin 27.2.0. Two agents with distinct project-bound observe leases each sent five batches of ten spans, then repeated their first batch. Both scopes used identical external trace and span IDs. One additional 121-span request exceeded the configured per-request cap and received HTTP 413. The elapsed intake interval excludes that deliberate refusal, snapshot work and later queries.
+
+| Measure | Result |
+|---|---|
+| Successful traffic before snapshot | 12 requests, 120 submitted spans, 100 distinct signed retained source rows, 20 replayed spans |
+| Known rejected traffic | 1 separately measured oversized request containing 121 spans |
+| Ingest response latency | 12 requests. Nearest-rank p50 29.88 ms, p95 42.89 ms, p99 42.89 ms |
+| Aggregate intake | 330.26 ms elapsed. 302.79 unique retained spans per second during this interval |
+| Scoped verified query latency | Six reads of 50 rows each across two projects. Nearest-rank p50 38.17 ms, p95 48.51 ms, p99 48.51 ms |
+| Snapshot | One signed encrypted backup, 278,171 bytes in 553.29 ms |
+| Single restore | 313.74 ms to restore. 402.68 ms from restore start through verification and scoped readback |
+| Recovery point | 100/100 pre-snapshot rows recovered. The one intentional post-snapshot write occurred 910 ms after the newest recovered receipt |
+
+Each query freshly derived its projection from authoritative evidence. The RTO observation ends after both authorized sets and the out-of-scope read have been checked. The recovery point reports the latest live-versus-restored receipt time. Percentiles at these sample sizes describe this run. Sustained saturation, realistic production traffic, separate machines, large retention histories, legal holds, disk exhaustion, rolling upgrades and failover still require their own qualification.
+
+## Repeat locally
+
+Use the project’s Node 22 runtime and installed dependencies. The test creates fresh private temporary directories and ephemeral loopback ports, verifies the bundle under the source workspace’s explicitly pinned keys and removes its temporary keys and payloads afterward. Its report includes denominators and timing boundaries.
+
+```sh
+AMC_REPORT_LOCAL_QUALIFICATION=1 AMC_NO_AUTO_REBUILD=1 \
+  node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache \
+  --silent=false --disableConsoleIntercept --reporter=verbose \
+  tests/qualification/otlpLocalRecovery.test.ts
+```
+
+## Capacity failure, legal holds and source expiry
+
+The local receiver now commits the evidence rows and their session seal in one SQLite transaction. A client that receives a retryable error can resend the original batch. A duplicate already present keeps its original ID. The exporter sees the newly recorded spans after commit. To reproduce the capacity check on a disposable database, run `tests/otlpReceiver.test.ts`. It uses SQLite’s actual page limit, receives HTTP 503, raises the limit and sends the same 24 records twice. A separate case forces a late seal failure and checks that the exporter received zero rows from the rejected request.
+
+A local operator with an exact receipt can check it even after the ordinary span view expires:
+
+```sh
+amc trace span --availability --project "$PROJECT" --agent "$AGENT" --lease "$LEASE" --event "$RECEIPT"
+```
+
+The result includes the event and payload digests. `available` means the live projection can be read. `archived` means the signed archive has been verified and the live payload column still exists. `live-payload-pruned` means that column has been removed and AMC verified the retained proof. The latter two responses contain the archive manifest digest. They expose no original span fields. A wrong project or lease, an invalid archive proof or a damaged ledger makes the exact source unavailable. The signed archive and its verifier material have their own retention lifecycle.
+
+The reviewed-decision test advances a synthetic workspace clock 21 days, issues a legal hold on one source session and runs the real retention writer. The held source is archived while a different session in the same workspace is pruned. Releasing the hold permits the next run to prune the held source. The same portable pass and keep-baseline packets still verify offline. This exercise covers a mapped tenant and a session-scoped hold on local SQLite. A production recovery target needs a deployment topology, retention schedule and authorized failure budget.

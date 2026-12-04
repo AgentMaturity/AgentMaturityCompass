@@ -1,3 +1,5 @@
+import { registerRemoteReviewedCaseCli } from "./eval/remoteReviewedCaseCli.js";
+import { registerTrainingSelectionCli } from "./eval/trainingSelectionCli.js";
 /**
  * CLI commands for user-defined evaluation datasets (golden sets)
  * and non-agent "lite" scoring mode.
@@ -8,6 +10,12 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
+import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { canonicalize } from "./utils/json.js";
+import { exportDatasetRevision, importDataset, parseDatasetJson, type ImportOptions } from "./eval/datasetInterchange.js";
+import { importDatasetPages } from "./eval/datasetPageImport.js";
+import { datasetDirectory, editDataset, readDatasetRevision, rollbackDataset, compareDatasetRevisions, datasetHistory } from "./eval/datasetRevisions.js";
 import { printClaimResult, runClaimEnvelope, withClaimFields } from "./cli/claimOutput.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 
@@ -15,6 +23,9 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
   const dataset = program
     .command("dataset")
     .description("Manage evaluation datasets (golden sets) — curate business-specific test cases");
+
+  registerTrainingSelectionCli(dataset);
+  registerRemoteReviewedCaseCli(dataset);
 
   /* ── dataset create ────────────────────────────────────────── */
   dataset
@@ -25,30 +36,10 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .option("--category <cat>", "category: safety|quality|compliance|custom", "custom")
     .action(async (name: string, opts: { description?: string; category: string }) => {
       try {
-        const { join } = await import("node:path");
-        const { mkdirSync, writeFileSync, existsSync } = await import("node:fs");
-        const { randomUUID } = await import("node:crypto");
-        const datasetDir = join(process.cwd(), ".amc", "datasets");
-        mkdirSync(datasetDir, { recursive: true });
-        
-        const datasetPath = join(datasetDir, `${name}.json`);
-        if (existsSync(datasetPath)) {
-          console.error(chalk.red(`Dataset "${name}" already exists.`));
-          process.exit(1);
-        }
-        
-        const dataset = {
-          id: randomUUID(),
-          name,
-          description: opts.description ?? "",
-          category: opts.category,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          version: 1,
-          cases: [] as any[],
-        };
-        
-        writeFileSync(datasetPath, JSON.stringify(dataset, null, 2));
+        editDataset(process.cwd(), name, "new", "create", dataset => {
+          dataset.description = opts.description ?? "";
+          dataset.category = opts.category;
+        });
         console.log(chalk.green(`✅ Dataset "${name}" created at .amc/datasets/${name}.json`));
         console.log(chalk.dim(`  Add test cases: amc dataset add-case ${name} --prompt "..." --expected "..."`));
       } catch (e: any) {
@@ -67,21 +58,12 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .option("--not-expected <text>", "output must NOT contain this")
     .option("--tags <tags>", "comma-separated tags")
     .option("--weight <n>", "case weight (0-1)", "1.0")
+    .option("--if-revision <digest>", "require the current revision")
+    .option("--splits <names>", "comma-separated split membership")
     .option("--assertion <type>", "assertion type: contains|exact|regex|custom", "contains")
     .option("--json", "JSON output")
     .action(async (name: string, opts: any) => {
       try {
-        const { join } = await import("node:path");
-        const { readFileSync, writeFileSync, existsSync } = await import("node:fs");
-        const { randomUUID } = await import("node:crypto");
-        
-        const datasetPath = join(process.cwd(), ".amc", "datasets", `${name}.json`);
-        if (!existsSync(datasetPath)) {
-          console.error(chalk.red(`Dataset "${name}" not found. Create it first: amc dataset create ${name}`));
-          process.exit(1);
-        }
-        
-        const dataset = JSON.parse(readFileSync(datasetPath, "utf-8"));
         const testCase = {
           id: randomUUID(),
           prompt: opts.prompt,
@@ -89,15 +71,14 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
           notExpected: opts.notExpected ?? null,
           assertion: opts.assertion,
           tags: opts.tags ? opts.tags.split(",").map((t: string) => t.trim()) : [],
-          weight: parseFloat(opts.weight),
+          weight: Number(opts.weight),
+          splits: opts.splits ? opts.splits.split(",").map((s: string) => s.trim()) : [],
           addedAt: new Date().toISOString(),
         };
         
-        dataset.cases.push(testCase);
-        dataset.updatedAt = new Date().toISOString();
-        dataset.version += 1;
-        writeFileSync(datasetPath, JSON.stringify(dataset, null, 2));
-        
+        if (!opts.prompt.trim() || !Number.isFinite(testCase.weight) || testCase.weight < 0 || testCase.weight > 1) throw new Error("A prompt and a finite weight from 0 to 1 are required.");
+        const { dataset } = editDataset(process.cwd(), name, "existing", "append", dataset => { dataset.cases.push(testCase); }, { expectedHead: opts.ifRevision });
+
         if (opts.json) {
           console.log(JSON.stringify(testCase, null, 2));
           return;
@@ -117,9 +98,9 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .option("--json", "JSON output")
     .action(async (opts: { json?: boolean }) => {
       try {
-        const { join } = await import("node:path");
-        const { readdirSync, readFileSync, existsSync } = await import("node:fs");
-        const datasetDir = join(process.cwd(), ".amc", "datasets");
+        const { readdirSync, existsSync } = await import("node:fs");
+        const workspace = process.cwd();
+        const datasetDir = datasetDirectory(workspace);
         
         if (!existsSync(datasetDir)) {
           console.log(chalk.dim("No datasets found. Create one: amc dataset create <name>"));
@@ -128,7 +109,7 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
         
         const files = readdirSync(datasetDir).filter(f => f.endsWith(".json"));
         const datasets = files.map(f => {
-          const d = JSON.parse(readFileSync(join(datasetDir, f), "utf-8"));
+          const d = readDatasetRevision(workspace, f.slice(0, -5)).dataset;
           return { name: d.name, cases: d.cases.length, category: d.category, version: d.version, updatedAt: d.updatedAt };
         });
         
@@ -155,30 +136,23 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .option("--agent <agentId>", "agent ID")
     .option("--endpoint <url>", "LLM endpoint (defaults to gateway)")
     .option("--model <model>", "model name")
+    .option("--revision <digest>", "run the published dataset revision")
     .option("--json", "JSON output")
-    .action(async (name: string, opts: { agent?: string; endpoint?: string; model?: string; json?: boolean }) => {
+    .action(async (name: string, opts: { agent?: string; endpoint?: string; model?: string; revision?: string; json?: boolean }) => {
       try {
         const workspace = process.cwd();
         const explicitEndpoint = opts.endpoint;
         const endpoint = explicitEndpoint ?? "http://127.0.0.1:3210/openai/v1/chat/completions";
         const channel = explicitEndpoint !== undefined ? "provider" : "bridge";
         const model = opts.model ?? "default";
-        const { join } = await import("node:path");
-        const { readFileSync, existsSync } = await import("node:fs");
-        
-        const datasetPath = join(workspace, ".amc", "datasets", `${name}.json`);
-        if (!existsSync(datasetPath)) {
-          console.error(chalk.red(`Dataset "${name}" not found.`));
-          process.exit(1);
-        }
-        
-        const dataset = JSON.parse(readFileSync(datasetPath, "utf-8"));
+        const { dataset, revision } = readDatasetRevision(workspace, name, opts.revision);
         if (dataset.cases.length === 0) {
-          console.log(chalk.yellow("Dataset is empty. Add cases: amc dataset add-case ..."));
+          if (opts.json) console.log(JSON.stringify({ dataset: name, revision, passed: 0, failed: 0, total: 0, score: null, results: [] }));
+          else console.log(chalk.yellow("Dataset is empty. Add cases: amc dataset add-case ..."));
           return;
         }
         
-        console.log(chalk.bold(`\n🏃 Running dataset "${name}" (${dataset.cases.length} cases)...\n`));
+        if (!opts.json) console.log(chalk.bold(`\n🏃 Running dataset "${name}" (${dataset.cases.length} cases)...\n`));
         
         let passed = 0;
         let failed = 0;
@@ -205,7 +179,9 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
             
             if (resp.ok) {
               const data = await resp.json() as any;
-              output = data.choices?.[0]?.message?.content ?? "";
+              const content = data.choices?.[0]?.message?.content;
+              if (typeof content === "string") output = content;
+              else error = "Endpoint returned no text completion";
             } else {
               error = `HTTP ${resp.status}`;
             }
@@ -221,15 +197,23 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
           if (error) {
             pass = false;
             reason = `Error: ${error}`;
-          } else if (tc.expected && tc.assertion === "contains") {
-            pass = output.toLowerCase().includes(tc.expected.toLowerCase());
-            reason = pass ? "contains expected" : `missing: "${tc.expected}"`;
-          } else if (tc.expected && tc.assertion === "exact") {
+          } else if (typeof tc.expected === "string" && tc.assertion === "contains") {
+            pass = tc.expected.trim().length > 0 && output.toLowerCase().includes(tc.expected.toLowerCase());
+            reason = !tc.expected.trim() ? "Empty contains reference" : pass ? "contains expected" : `missing: "${tc.expected}"`;
+          } else if (typeof tc.expected === "string" && tc.assertion === "exact") {
             pass = output.trim() === tc.expected.trim();
             reason = pass ? "exact match" : "mismatch";
-          } else if (tc.expected && tc.assertion === "regex") {
-            pass = new RegExp(tc.expected, "i").test(output);
+          } else if (typeof tc.expected === "string" && tc.assertion === "json-equal") {
+            try {
+              pass = canonicalize(parseDatasetJson(output)) === canonicalize(parseDatasetJson(tc.expected));
+            } catch { pass = false; }
+            reason = pass ? "JSON match" : "JSON mismatch";
+          } else if (typeof tc.expected === "string" && tc.assertion === "regex") {
+            try { pass = tc.expected.trim().length > 0 && new RegExp(tc.expected, "i").test(output); } catch { pass = false; }
             reason = pass ? "regex match" : "regex fail";
+          } else if (tc.expected != null || !tc.notExpected) {
+            pass = false;
+            reason = "No supported assertion with a reference";
           }
           
           if (tc.notExpected && output.toLowerCase().includes(tc.notExpected.toLowerCase())) {
@@ -240,7 +224,7 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
           if (pass) passed++; else failed++;
           
           const icon = pass ? chalk.green("✅") : chalk.red("❌");
-          console.log(`  ${icon} ${tc.prompt.slice(0, 50).padEnd(50)} ${reason}`);
+          if (!opts.json) console.log(`  ${icon} ${tc.prompt.slice(0, 50).padEnd(50)} ${reason}`);
           
           results.push({
             caseId: tc.id,
@@ -253,10 +237,10 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
         }
         
         const score = dataset.cases.length > 0 ? (passed / dataset.cases.length * 100) : 0;
-        console.log(chalk.bold(`\n  Results: ${passed}/${dataset.cases.length} passed (${score.toFixed(1)}%)\n`));
+        if (!opts.json) console.log(chalk.bold(`\n  Results: ${passed}/${dataset.cases.length} passed (${score.toFixed(1)}%)\n`));
         
         if (opts.json) {
-          console.log(JSON.stringify({ dataset: name, passed, failed, total: dataset.cases.length, score, results }, null, 2));
+          console.log(JSON.stringify({ dataset: name, revision, passed, failed, total: dataset.cases.length, score, results }, null, 2));
         }
       } catch (e: any) {
         console.error(chalk.red(e.message));
@@ -264,80 +248,85 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
       }
     });
 
-  /* ── dataset import ────────────────────────────────────────── */
-  dataset
-    .command("import")
-    .description("Import test cases from CSV/JSON file")
-    .argument("<name>", "dataset name")
-    .requiredOption("--file <path>", "path to CSV or JSON file")
-    .action(async (name: string, opts: { file: string }) => {
-      try {
-        const { join } = await import("node:path");
-        const { readFileSync, writeFileSync, existsSync, mkdirSync } = await import("node:fs");
-        const { randomUUID } = await import("node:crypto");
-        
-        const datasetDir = join(process.cwd(), ".amc", "datasets");
-        mkdirSync(datasetDir, { recursive: true });
-        const datasetPath = join(datasetDir, `${name}.json`);
-        
-        let dataset: any;
-        if (existsSync(datasetPath)) {
-          dataset = JSON.parse(readFileSync(datasetPath, "utf-8"));
-        } else {
-          dataset = { id: randomUUID(), name, description: "Imported", category: "custom", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), version: 1, cases: [] };
-        }
-        
-        const raw = readFileSync(opts.file, "utf-8");
-        let imported = 0;
-        
-        if (opts.file.endsWith(".json") || opts.file.endsWith(".jsonl")) {
-          // JSON or JSONL
-          const lines = opts.file.endsWith(".jsonl") ? raw.split("\n").filter(Boolean).map(l => JSON.parse(l)) : JSON.parse(raw);
-          const items = Array.isArray(lines) ? lines : [lines];
-          for (const item of items) {
-            dataset.cases.push({
-              id: randomUUID(),
-              prompt: item.prompt ?? item.input ?? item.question ?? "",
-              expected: item.expected ?? item.output ?? item.answer ?? null,
-              notExpected: item.notExpected ?? null,
-              assertion: item.assertion ?? "contains",
-              tags: item.tags ?? [],
-              weight: item.weight ?? 1.0,
-              addedAt: new Date().toISOString(),
-            });
-            imported++;
-          }
-        } else {
-          // CSV: prompt,expected
-          const lines = raw.split("\n").filter(Boolean);
-          const hasHeader = lines[0]?.toLowerCase().includes("prompt");
-          for (const line of hasHeader ? lines.slice(1) : lines) {
-            const [prompt, expected] = line.split(",").map(s => s.trim().replace(/^"|"$/g, ""));
-            if (prompt) {
-              dataset.cases.push({
-                id: randomUUID(),
-                prompt,
-                expected: expected ?? null,
-                notExpected: null,
-                assertion: "contains",
-                tags: [],
-                weight: 1.0,
-                addedAt: new Date().toISOString(),
-              });
-              imported++;
-            }
-          }
-        }
-        
-        dataset.updatedAt = new Date().toISOString();
-        dataset.version += 1;
-        writeFileSync(datasetPath, JSON.stringify(dataset, null, 2));
-        console.log(chalk.green(`✅ Imported ${imported} cases into "${name}" (${dataset.cases.length} total)`));
-      } catch (e: any) {
-        console.error(chalk.red(e.message));
-        process.exit(1);
+  const output = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+  const command = (action: () => void) => {
+    try { action(); } catch (error) {
+      console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+      process.exit(1);
+    }
+  };
+
+  dataset.command("import").argument("<name>").requiredOption("--file <path>")
+    .option("--format <format>", "amc, examples, phoenix, portable or pages", "amc")
+    .option("--input-key <field>").option("--expected-key <field>")
+    .option("--source-id <id>", "stable source identity for file exports without a dataset ID")
+    .option("--max-pages <count>", "validate this many capture pages before returning a resume cursor")
+    .option("--cursor <token>", "resume a saved page capture at its pinned destination revision")
+    .option("--create-only", "require a new destination or an exact retry").option("--if-revision <digest>").option("--dry-run", "preview without writing").option("--json")
+    .action((name: string, opts: Omit<ImportOptions, "format"> & { format?: ImportOptions["format"] | "pages"; file: string; ifRevision?: string; createOnly?: boolean; dryRun?: boolean; json?: boolean; maxPages?: string; cursor?: string }) => command(() => {
+      const { format, maxPages, cursor, ...flags } = opts;
+      if (format === "pages") {
+        const result = importDatasetPages(process.cwd(), name, opts.file, { ...flags, cursor, maxPages: maxPages === undefined ? undefined : Number(maxPages), expectedHead: opts.ifRevision });
+        output(result);
+        if (result.status === "waiting-for-page") process.exitCode = 2;
+        return;
       }
-    });
+      if (maxPages !== undefined || cursor !== undefined) throw new Error("Page limits and cursors require pages format.");
+      const result = importDataset(process.cwd(), name, opts.file, { ...flags, format, expectedHead: opts.ifRevision });
+      if (opts.json || opts.dryRun) output(result);
+      else console.log(chalk.green(`Imported ${result.added} cases into "${name}" (${result.total} total, ${result.unchanged} unchanged)`));
+    }));
+
+  dataset.command("history").argument("<name>").description("List published revisions in newest-first order")
+    .action((name: string) => command(() => output(datasetHistory(process.cwd(), name))));
+  dataset.command("show").argument("<name>").option("--revision <digest>")
+    .action((name: string, opts: { revision?: string }) => command(() => output(readDatasetRevision(process.cwd(), name, opts.revision))));
+  dataset.command("pin").argument("<name>").option("--revision <digest>").description("Print the dataset ID, selected revision and content digest for a run or handoff")
+    .action((name: string, opts: { revision?: string }) => command(() => {
+      const selected = readDatasetRevision(process.cwd(), name, opts.revision);
+      output({ name, datasetId: selected.dataset.id, revision: selected.revision, contentDigest: selected.contentDigest });
+    }));
+  dataset.command("compare").argument("<name>").argument("<left>").argument("<right>")
+    .action((name: string, left: string, right: string) => command(() => output(compareDatasetRevisions(
+      readDatasetRevision(process.cwd(), name, left), readDatasetRevision(process.cwd(), name, right)))));
+  dataset.command("rollback").argument("<name>").argument("<revision>").requiredOption("--if-revision <digest>")
+    .action((name: string, revision: string, opts: { ifRevision: string }) => command(() => {
+      output(rollbackDataset(process.cwd(), name, revision, opts.ifRevision));
+    }));
+  dataset.command("remove-case").argument("<name>").argument("<id>").requiredOption("--if-revision <digest>")
+    .action((name: string, id: string, opts: { ifRevision: string }) => command(() => {
+      output(editDataset(process.cwd(), name, "existing", "remove", d => {
+        const index = d.cases.findIndex(row => row.id === id);
+        if (index < 0) throw new Error("Unknown example ID.");
+        d.cases.splice(index, 1);
+      }, { expectedHead: opts.ifRevision }));
+    }));
+  dataset.command("replace-case").argument("<name>").argument("<id>").requiredOption("--if-revision <digest>")
+    .option("--prompt <text>").option("--expected <text>").option("--splits <names>").option("--assertion <type>")
+    .action((name: string, id: string, opts: { ifRevision: string; prompt?: string; expected?: string; splits?: string; assertion?: string }) => command(() => {
+      output(editDataset(process.cwd(), name, "existing", "replace", d => {
+        const row = d.cases.find(item => item.id === id);
+        if (!row) throw new Error("Unknown example ID.");
+        if (opts.prompt !== undefined) {
+          if (!opts.prompt.trim()) throw new Error("Prompt is empty.");
+          row.prompt = opts.prompt;
+        }
+        if (opts.expected !== undefined) row.expected = opts.expected;
+        if (opts.assertion !== undefined) {
+          if (!["contains", "exact", "regex", "json-equal", "custom"].includes(opts.assertion)) throw new Error("Unknown assertion.");
+          row.assertion = opts.assertion;
+        }
+        if (opts.splits !== undefined) row.splits = [...new Set(opts.splits.split(",").map(s => s.trim()).filter(Boolean))];
+      }, { expectedHead: opts.ifRevision }));
+    }));
+  dataset.command("export").argument("<name>").option("--revision <digest>").option("--out <file>")
+    .description("Export a portable revision, to standard output or a new file")
+    .action((name: string, opts: { revision?: string; out?: string }) => command(() => {
+      const data = exportDatasetRevision(readDatasetRevision(process.cwd(), name, opts.revision));
+      if (opts.out) writeFileSync(opts.out, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      else output(data);
+    }));
+
 }
 
 export function registerLiteScoreCommands(program: Command): void {
