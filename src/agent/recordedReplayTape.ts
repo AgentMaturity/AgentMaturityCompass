@@ -258,6 +258,10 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
   if (commitments.some(row => !tools.some(tool => tool.id === JSON.parse(row.meta_json).toolCallId))) {
     throw new ReplayUnavailable("inconsistent-record");
   }
+  // HL-20: a kept shell capture is history only when it names a call of this step; any other is refused as before.
+  if (rows.some(row => isFullCaptureCommitment(row) && !tools.some(tool => tool.id === JSON.parse(row.meta_json).callId))) {
+    throw new ReplayUnavailable("unsupported-spill");
+  }
   const u = response.usage;
   if (u.reported && u.complete) chunks.push({ type: "usage", usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens,
     ...(u.cacheReadTokens === null ? {} : { cacheReadTokens: u.cacheReadTokens }),

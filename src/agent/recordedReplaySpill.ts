@@ -46,7 +46,23 @@ export function isToolResultSpillCommitment(row: EvidenceEvent): boolean {
  * so the row is history only: it pairs with no result and is not read.
  */
 export function isFullCaptureCommitment(row: EvidenceEvent): boolean {
-  return metaOf(row)[SPILL_SUBJECT_META_KEY] === SPILL_FULL_CAPTURE_SUBJECT;
+  if (row.event_type !== "tool/spill-commitment") return false;
+  const meta = metaOf(row);
+  return meta[SPILL_SUBJECT_META_KEY] === SPILL_FULL_CAPTURE_SUBJECT && typeof meta.callId === "string" && !Object.hasOwn(meta, "toolCallId");
+}
+
+/**
+ * HL-20: each kept shell capture of a session and whether its object is still there and matches its signed digest.
+ * Replay does not read these objects (it runs no shell); `amc session replay` reports them beside its result.
+ */
+export function fullCaptureObjects(workspace: string, rows: readonly EvidenceEvent[]): { readonly callId: string; readonly status: string }[] {
+  return rows.filter(isFullCaptureCommitment).map(row => {
+    const ref = extractSpillRef(row.meta_json);
+    const read = ref === null ? null : readSpilled(workspace, ref);
+    read?.bytes?.fill(0);
+    const status = read === null ? "tampered" : read.status;
+    return { callId: String(metaOf(row).callId), status: status === "ok" ? "intact" : status };
+  });
 }
 
 const refusal = (reason: string): SpilledResultCheck => ({ status: "refused", reason });

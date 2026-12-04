@@ -39,11 +39,18 @@ export async function runSessionReplayRequest(sessionId: string, opts: ReplayReq
       ...(opts.trustRoot === undefined ? {} : { trustRoots: opts.trustRoot }),
       ...(opts.allowSelfReported ? { allowSelfReported: true } : {}) });
     const sourceAuthoritySelfReported = receipt.sourceAuthority?.kind === "self-reported";
+    // HL-20: replay runs no shell, so a kept full output is not part of what it reproduced; say whether each is intact.
+    const { fullCaptureObjects } = await import("./agent/recordedReplaySpill.js");
+    const { readNativeSessionEvents } = await import("./session/readNativeSessionEvents.js");
+    const fullCaptures = fullCaptureObjects(opts.sourceWorkspace, readNativeSessionEvents(opts.sourceWorkspace, sessionId));
     if (opts.json) console.log(JSON.stringify({ ...receipt,
-      result: qualifyReplayResult(receipt.result, receipt.sourceAuthority), sourceAuthoritySelfReported }, null, 2));
+      result: qualifyReplayResult(receipt.result, receipt.sourceAuthority), sourceAuthoritySelfReported, fullCaptures }, null, 2));
     else {
       console.log(escapeTerminalControls(`Replay session ${receipt.sessionId}.`));
       for (const line of renderSessionReplayReceipt(receipt)) console.log(escapeTerminalControls(line));
+      for (const capture of fullCaptures.filter(entry => entry.status !== "intact")) {
+        console.log(escapeTerminalControls(`The kept full output of call ${capture.callId} is ${capture.status === "missing" ? "missing" : `not intact (${capture.status})`}; the replay result does not cover it.`));
+      }
     }
     const reproduced = isReproducedReplay(receipt.result);
     if (sourceAuthoritySelfReported) process.exitCode = reproduced ? 2 : 3;

@@ -198,6 +198,23 @@ describe("spilled tool results", () => {
       .toEqual(["tool/full-capture", null]);
     expect(await replayNativeSession(recorded.input)).toMatchObject({ result: "reproduced", reason: null, calls: 1 });
   });
+
+  const keeping = (subject: { subject: "tool/full-capture" | "file/checkpoint"; callId: string }) => {
+    const holder: { session?: ReturnType<typeof loopHarness>["session"] } = {};
+    const tools = new StubToolSeam({ large_result: async () => {
+      holder.session!.retainOversizeInput("A kept output", Buffer.from("z".repeat(200_000)), 8 * 1024 * 1024, subject);
+      return ok(big);
+    } });
+    return record({ tools, scripts: [toolStepMulti([{ name: "large_result", id: "call-1", args: "{}" }]), textStep("done")],
+      beforeRun: (run) => { holder.session = run.session; } });
+  };
+
+  it("refuses as unsupported-spill a capture row that names no call of its step, and a row with another subject", async () => {
+    expect(await replayNativeSession((await keeping({ subject: "tool/full-capture", callId: "call-9" })).input))
+      .toMatchObject({ result: "cannot replay", reason: "unsupported-spill" });
+    expect(await replayNativeSession((await keeping({ subject: "file/checkpoint", callId: "call-1" })).input))
+      .toMatchObject({ result: "cannot replay", reason: "unsupported-spill" });
+  });
 });
 
 describe("same-route retries", () => {
@@ -349,5 +366,30 @@ describe("amc session replay --run", () => {
     const tampered = await cli(changed.input.sessionId, { run: true, json: true, sourceWorkspace: changed.input.workspace, expectMonitor: changed.input.expectedMonitorFingerprint });
     expect(tampered.code).toBe(1);
     expect(JSON.parse(tampered.out)).toEqual({ result: "tampered source", reason: "Source evidence was altered or failed signature verification." });
+  });
+  it("says on a line of its own when a kept full output is altered or missing, beside a reproduced result", async () => {
+    const holder: { session?: ReturnType<typeof loopHarness>["session"] } = {};
+    const tools = new StubToolSeam({ large_result: async () => {
+      holder.session!.retainOversizeInput("A full shell capture", Buffer.from("z".repeat(200_000)), 8 * 1024 * 1024, { subject: "tool/full-capture", callId: "call-1" });
+      return ok("x".repeat(40_000));
+    } });
+    const recorded = await record({ tools, scripts: [toolStepMulti([{ name: "large_result", id: "call-1", args: "{}" }]), textStep("done")],
+      beforeRun: (run) => { holder.session = run.session; } });
+    process.chdir(recorded.input.replayWorkspace);
+    const opts = { run: true, sourceWorkspace: recorded.input.workspace, expectMonitor: recorded.input.expectedMonitorFingerprint };
+    const intact = await cli(recorded.input.sessionId, { ...opts, json: true });
+    expect(JSON.parse(intact.out)).toMatchObject({ result: "reproduced", fullCaptures: [{ callId: "call-1", status: "intact" }] });
+    const capture = recorded.run.events().find(row => row.event_type === "tool/spill-commitment" && JSON.parse(row.meta_json).subject === "tool/full-capture")!;
+    const path = resolveSpillPath(recorded.input.workspace, extractSpillRef(capture.meta_json)!.locator!)!;
+    const bytes = readFileSync(path);
+    bytes[bytes.length - 1] = bytes.at(-1)! ^ 1;
+    writeFileSync(path, bytes);
+    const altered = await cli(recorded.input.sessionId, opts);
+    expect(altered.out).toMatch(/Recorded replay of session \S+ reproduced\./);
+    expect(altered.out).toContain("The kept full output of call call-1 is not intact (tampered); the replay result does not cover it.");
+    rmSync(path);
+    const missing = await cli(recorded.input.sessionId, { ...opts, json: true });
+    expect(JSON.parse(missing.out)).toMatchObject({ result: "reproduced", fullCaptures: [{ callId: "call-1", status: "missing" }] });
+    expect((await cli(recorded.input.sessionId, opts)).out).toContain("The kept full output of call call-1 is missing; the replay result does not cover it.");
   });
 });
