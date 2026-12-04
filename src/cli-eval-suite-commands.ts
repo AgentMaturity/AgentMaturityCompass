@@ -3,11 +3,12 @@
  * pass@k, baselines and gates. Exit codes for compare: 0 pass, 1 fail, 2 inconclusive.
  */
 import type { Command } from "commander";
-import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
+import { renderClaimLabel } from "./claims/eligibility/render.js";
 import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
 import type { LoadedVariant } from "./eval/variantFile.js";
@@ -17,7 +18,7 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
@@ -35,7 +36,7 @@ export function interruptionReport(error: unknown, suitePath: string, opts: RunO
 function resumeCommand(suitePath: string, opts: RunOptions): string {
   const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
     ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
-    ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+    ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
   const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
   const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
   return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
@@ -104,7 +105,29 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
 }
 
+/**
+ * HL-52 (c): `--html` is refused before any attempt runs when it names a directory, a symbolic link or the `--out`
+ * path. `--out` itself may name any path, so no location is refused beyond that.
+ */
+function htmlPathRefusal(opts: RunOptions): string | null {
+  if (opts.html === undefined) return null;
+  const path = resolve(opts.html);
+  if (opts.out !== undefined && resolve(opts.out) === path) return `--html ${t(opts.html)} must differ from --out`;
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink() === true) return `--html ${t(opts.html)} is a symbolic link`;
+  if (stat?.isDirectory() === true) return `--html ${t(opts.html)} is a directory`;
+  return null;
+}
+
+/** Writes the page without following a link planted after the check. */
+function writeHtml(path: string, html: string): void {
+  const fd = openSync(resolve(path), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+  try { writeFileSync(fd, html); } finally { closeSync(fd); }
+}
+
 async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
+  const refused = htmlPathRefusal(opts);
+  if (refused !== null) throw new Error(refused);
   const { loadEvalSuite } = await import("./eval/suiteLoader.js");
   const { runEvalSuite } = await import("./eval/suiteRunner.js");
   const attempts = parseBounded("--attempts", opts.attempts ?? "1", 1, 10);
@@ -113,9 +136,15 @@ async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
   const variant = opts.variant === undefined ? undefined : (await import("./eval/variantFile.js")).loadVariantFile(opts.variant);
   const { results, json, resultsSha256 } = await runEvalSuite(runSelection(opts, loaded, attempts, maxSteps, variant));
   if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
+  const claim = suiteClaim("eval-suite:run", results.provider.providerId);
+  if (opts.html !== undefined) {
+    const { renderResultsHtml } = await import("./eval/resultsHtml.js");
+    writeHtml(opts.html, renderResultsHtml(results, renderClaimLabel(claim).line));
+  }
   const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
-  if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
+  if (emitClaimResult(title, results, claim, opts)) return;
   printRun(results, loaded, resultsSha256, opts.out, judgeSelection(opts));
+  if (opts.html !== undefined) console.log(chalk.gray(`  HTML page written to ${t(resolve(opts.html))}`));
 }
 
 function registerRun(suite: Command): void {
@@ -134,6 +163,7 @@ function registerRun(suite: Command): void {
     .option("--attempts <n>", "attempts per task (1-10); pass@1..n are reported", "1")
     .option("--variant <file>", "run as one arm of a comparison: YAML or JSON { id, role, personaFile?, switches? } (docs/EVAL_SUITES.md)")
     .option("--out <path>", "write the results JSON here (amc.eval-results/v1)")
+    .option("--html <path>", "also write a self-contained HTML page of the results here (not a directory, a link or the --out path)")
     .option("--tasks <ids>", "comma-separated task ids to run")
     .option("--agent <agentId>", "agent id the eval sessions run under", "eval-suite")
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
