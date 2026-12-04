@@ -87,9 +87,14 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
     let endStream!: () => void, sawRequest!: () => void, sawClose!: () => void, requestBody = "";
     let received = new Promise<void>(resolve => { sawRequest=resolve; });
     const model = "managed-preview";
+    let cloudDisabled = true, remoteAlias = false, chats = 0;
     const provider = createServer(async (req,res) => {
       const chunks=[]; for await (const data of req) chunks.push(Buffer.from(data));
-      requestBody=Buffer.concat(chunks).toString("utf8");
+      const payload=Buffer.concat(chunks).toString("utf8");
+      if(req.url==="/api/status"){expect(payload).toBe("");res.end(JSON.stringify({cloud:{disabled:cloudDisabled}}));return;}
+      if(req.url==="/api/show"){expect(JSON.parse(payload)).toEqual({model});
+        res.end(JSON.stringify({details:{format:"gguf"},...(remoteAlias ? {remote_model:"other",remote_host:"https://upstream.invalid"}:{})}));return;}
+      chats++; requestBody=payload;
       expect(req.url).toBe("/api/chat");
       res.setHeader("content-type","application/x-ndjson");
       const frame=(content:string,done:boolean)=>JSON.stringify({model,created_at:new Date().toISOString(),message:{role:"assistant",content},done,
@@ -107,6 +112,13 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
       const start=(event:string,signal?:AbortSignal)=>fetch(url,{method:"POST",signal,headers:{"content-type":"application/json","origin":studio.url,
         "x-amc-native-intent":"task-workspace-v1","x-amc-native-csrf":proof,cookie:"amc_session="+token},
         body:JSON.stringify({action:"stream",event,prompt:"Explain this test.",maxTokens:64})});
+      cloudDisabled=false;
+      expect(await (await start(event1)).text()).toContain('"state":"failed"');
+      expect(chats).toBe(0);
+      cloudDisabled=true; remoteAlias=true;
+      expect(await (await start(event1)).text()).toContain('"state":"failed"');
+      expect(chats).toBe(0);
+      remoteAlias=false;
       const response=await start(event1);
       expect(response.headers.get("content-type")).toContain("ndjson");
       const body=response.text();
