@@ -1,3 +1,4 @@
+import { currentReviewPrincipal, type TraceReviewCredential } from "../casebooks/traceReviewIdentity.js";
 import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
@@ -43,6 +44,7 @@ const dir = ".amc/prompt/stages";
 const folder = (agent: string, stage: string) => dir + "/" + id.parse(agent) + "/" + id.parse(stage);
 const archive = (sha: string) => dir + "/objects/" + digest.parse(sha) + ".amcprompt";
 const maxBytes = 16 * 1024 * 1024;
+export const managedSnapshotName = /^(?:[0-9]+|edited-[a-f0-9]{64})\.amcprompt$/;
 const signatureKind = "lifecycle-artifact";
 export interface StageInput {
   agent: string;
@@ -79,8 +81,8 @@ export type PromptStagePin = {
   packId: string;
   systemMessage: string;
 };
-function operator(workspace: string, token: string) {
-  const actor = localObservabilityPrincipal(workspace, token);
+export function promptStageOperator(workspace: string, token: TraceReviewCredential) {
+  const actor = currentReviewPrincipal(workspace, token);
   if (actor.roles.includes("AGENT") || (!actor.roles.includes("OWNER") && !actor.roles.includes("OPERATOR")))
     throw Error("A tracked workspace operator is required.");
   return actor.userId;
@@ -139,7 +141,7 @@ function readHistory(workspace: string, agent: string, stage: string): StageEven
   if (mark) compareHighWater(key, mark, events.length, previous ?? "");
   return events;
 }
-function checkedPack(workspace: string, agent: string, bytes: Buffer) {
+export function checkedStagePack(workspace: string, agent: string, bytes: Buffer) {
   const temp = mkdtempSync(join(tmpdir(), "amc-prompt-stage-"));
   try {
     const file = join(temp, "selected.amcprompt");
@@ -170,15 +172,15 @@ function candidateBytes(workspace: string, input: StageInput, history: StageEven
   }
   const p = resolve(workspace, input.candidate!),
     snapshot = relative(promptSnapshotsDir(workspace, input.agent), p);
-  if (snapshot !== basename(snapshot) || !/^\d+\.amcprompt$/.test(snapshot))
+  if (snapshot !== basename(snapshot) || !managedSnapshotName.test(snapshot))
     throw Error("Select a managed snapshot of the requested agent.");
   return readContained(workspace, relative(workspace, p), maxBytes);
 }
-function prepare(workspace: string, session: string, input: StageInput, reviewRequester?: string) {
+function prepare(workspace: string, session: TraceReviewCredential, input: StageInput, reviewRequester?: string) {
   let requester: string;
-  if (reviewRequester === undefined) requester = operator(workspace, session);
+  if (reviewRequester === undefined) requester = promptStageOperator(workspace, session);
   else {
-    const actor = localObservabilityPrincipal(workspace, session),
+    const actor = currentReviewPrincipal(workspace, session),
       member = activeUserRecord(workspace, reviewRequester);
     if (
       actor.roles.includes("AGENT") ||
@@ -196,7 +198,7 @@ function prepare(workspace: string, session: string, input: StageInput, reviewRe
   if ((current?.event ?? null) !== input.expected)
     throw Error("Prompt stage changed. Review the current transition.");
   const bytes = candidateBytes(workspace, input, history),
-    pack = checkedPack(workspace, input.agent, bytes);
+    pack = checkedStagePack(workspace, input.agent, bytes);
   const transition: Transition = {
     schema: "amc.prompt-stage-transition/v1",
     scope: workspaceIdFromDirectory(workspace),
@@ -214,15 +216,15 @@ function prepare(workspace: string, session: string, input: StageInput, reviewRe
   const subject = { kind: "compiled-plan" as const, id: "prompt-stage-" + currentSha256, currentSha256 };
   return { transition, subject, bytes, pack, sequence: history.length };
 }
-export function preparePromptStage(workspace: string, session: string, input: StageInput) {
+export function preparePromptStage(workspace: string, session: TraceReviewCredential, input: StageInput) {
   const { transition, subject, pack } = prepare(workspace, session, input);
-  let base: ReturnType<typeof checkedPack> | undefined;
+  let base: ReturnType<typeof checkedStagePack> | undefined;
   if (transition.fromPack) {
     const bytes = readContained(workspace, archive(transition.fromPack), maxBytes);
     if (sha256Hex(bytes) !== transition.fromPack) throw Error("Archived prompt pack changed.");
-    base = checkedPack(workspace, input.agent, bytes);
+    base = checkedStagePack(workspace, input.agent, bytes);
   }
-  const describe = (data: ReturnType<typeof checkedPack>) => ({
+  const describe = (data: ReturnType<typeof checkedStagePack>) => ({
     templateId: data.pack.templateId,
     bindings: data.pack.bindings,
     ...data.providerFiles,
@@ -273,14 +275,15 @@ export async function filePromptStageReview(workspace: string, session: string, 
   return fileReviewRecord(workspace, draft, record.approval);
 }
 
-export async function applyPromptStage(workspace: string, session: string, input: StageInput) {
-  operator(workspace, session);
+export async function applyPromptStage(workspace: string, session: TraceReviewCredential, input: StageInput, previewedSubject?: string) {
+  promptStageOperator(workspace, session);
   const location = folder(input.agent, input.stage);
   return withControlFileLockAsync({
     root: ensureContainedDir(workspace, location),
     name: "publish",
     operation: async () => {
       const { transition, subject, bytes, sequence } = prepare(workspace, session, input);
+      if (previewedSubject !== undefined && subject.currentSha256 !== previewedSubject) throw Error("The previewed stage transition changed.");
       const check = () => {
         const now = Date.now();
         const reviewed = verifiedReviewRecords(workspace).some(
@@ -294,7 +297,7 @@ export async function applyPromptStage(workspace: string, session: string, input
             (review.expiresAt === null || Date.parse(review.expiresAt) > now)
         );
         if (
-          operator(workspace, session) !== transition.requester ||
+          promptStageOperator(workspace, session) !== transition.requester ||
           !reviewed ||
           reviewStatusFor(workspace, subject, now) !== "approved"
         )
@@ -312,7 +315,7 @@ export async function applyPromptStage(workspace: string, session: string, input
       const existing = readContainedOrNull(workspace, archive(transition.packSha256), maxBytes);
       if (existing && sha256Hex(existing) !== transition.packSha256) throw Error("Archived prompt pack changed.");
       if (!existing) writeContained(workspace, archive(transition.packSha256), bytes, 0o600);
-      checkedPack(workspace, input.agent, bytes);
+      checkedStagePack(workspace, input.agent, bytes);
       check();
       if (sequence >= 1000) throw Error("Stage history exceeds its bound.");
       const committed = readHistory(workspace, input.agent, input.stage);
@@ -333,18 +336,18 @@ export async function applyPromptStage(workspace: string, session: string, input
     },
   });
 }
-export function promptStageHistory(workspace: string, session: string, agent: string, stage: string) {
-  operator(workspace, session);
+export function promptStageHistory(workspace: string, session: TraceReviewCredential, agent: string, stage: string) {
+  promptStageOperator(workspace, session);
   return readHistory(workspace, agent, stage);
 }
-export function pinPromptStage(workspace: string, session: string, agent: string, stage: string): PromptStagePin {
+export function pinPromptStage(workspace: string, session: TraceReviewCredential, agent: string, stage: string): PromptStagePin {
   const current = promptStageHistory(workspace, session, agent, stage).at(-1);
   if (!current) throw Error("Prompt stage is empty.");
   const { packSha256, packId } = current.transition;
   const bytes = readContained(workspace, archive(packSha256), maxBytes);
   if (sha256Hex(bytes) !== packSha256) throw Error("Archived prompt pack changed.");
-  const data = checkedPack(workspace, agent, bytes);
-  operator(workspace, session);
+  const data = checkedStagePack(workspace, agent, bytes);
+  promptStageOperator(workspace, session);
   return Object.freeze({
     event: current.event,
     agent,

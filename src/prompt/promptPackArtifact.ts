@@ -14,6 +14,8 @@ import { promptArchiveBytes } from "./promptArchive.js";
 import { capturePromptFiles, publishPromptFiles } from "./promptPublication.js";
 import { compilePromptPack } from "./promptCompiler.js";
 import {
+  authoredPromptSchema,
+  type AuthoredPrompt,
   promptLintSchema,
   promptPackSchema,
   promptPackSignatureSchema,
@@ -160,6 +162,7 @@ export function promptPackContentSha256(bytes: Buffer): string {
 }
 
 export function inspectPromptPackArtifact(file: string): {
+  authoring?: AuthoredPrompt;
   pack: PromptPack;
   signature: PromptPackSignature;
   lint: PromptLintReport | null;
@@ -175,6 +178,11 @@ export function inspectPromptPackArtifact(file: string): {
     tarExtract(bundle, temp);
     const root = resolvePromptRoot(temp);
     const pack = promptPackSchema.parse(JSON.parse(readUtf8(join(root, "pack.json"))) as unknown);
+    const authorFile = join(root, "meta", "authoring.json");
+    const authoring = pathExists(authorFile) ? authoredPromptSchema.parse(JSON.parse(readUtf8(authorFile))) : undefined;
+    if (pack.packId.startsWith("pp_edit_") || authoring) {
+      if (!authoring || pack.packId !== "pp_edit_" + sha256Hex(canonicalize(authoring))) throw Error("Edited prompt provenance differs from the signed manifest.");
+    }
     const signature = promptPackSignatureSchema.parse(JSON.parse(readUtf8(join(root, "pack.sig"))) as unknown);
     const lintPath = join(root, "lint", "lint.json");
     const lintSigPath = join(root, "lint", "lint.sig");
@@ -184,6 +192,7 @@ export function inspectPromptPackArtifact(file: string): {
     const providerFiles = parseProviderFiles(root);
     const signerPub = readUtf8(join(root, "signer.pub"));
     return {
+      ...(authoring ? { authoring } : {}),
       pack,
       signature,
       lint,

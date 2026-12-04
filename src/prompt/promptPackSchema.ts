@@ -108,6 +108,15 @@ export const promptPackSchema = z.object({
   })
 });
 
+/** The signed packId of an edited snapshot commits to this archive member. */
+export const authoredPromptSchema = z.strictObject({
+  schema: z.literal("amc.prompt-pack-edit/v1"),
+  parentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  author: z.string().min(1).max(256),
+  instructions: z.string().min(1).max(16384),
+});
+export type AuthoredPrompt = z.infer<typeof authoredPromptSchema>;
+
 export const promptPackSignatureSchema = z.object({
   digestSha256: z.string().length(64),
   signature: z.string().min(1),
