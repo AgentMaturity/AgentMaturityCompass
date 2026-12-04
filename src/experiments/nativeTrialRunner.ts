@@ -44,6 +44,8 @@ export interface NativeTrialRunnerOptions {
   readonly fixedContext?: boolean;
   /** HL-14a: an eval `--variant` arm's harness switches (src/agent/harnessSwitches.ts); in the trial's digests when any is set. */
   readonly switches?: readonly HarnessSwitchName[];
+  /** HL-14a R2: an eval `--variant` arm's persona digest; in the trial's digests when given. */
+  readonly personaSha256?: string;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -65,7 +67,7 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
 export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
   const tools = options.tools ?? "workspace";
   const switches = options.switches ?? [];
-  const switched = switches.length === 0 ? {} : { switches: switchDigestInputs(switches) };
+  const switched = { ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }), ...(options.personaSha256 === undefined ? {} : { personaSha256: options.personaSha256 }) };
   return async ({ view, config, stamp, signal }) => {
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
@@ -148,7 +150,7 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);

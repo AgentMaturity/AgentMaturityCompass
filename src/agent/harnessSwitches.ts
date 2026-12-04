@@ -7,7 +7,7 @@
 
 import { TOOL_GUIDANCE_ORDER, type PromptSection } from "../prompt/assembly/promptTypes.js";
 
-export const HARNESS_SWITCH_NAMES = ["compaction-smaller-of", "prompt-act", "prompt-search-first", "prompt-search-ask-act", "tool-routing-descriptions"] as const;
+export const HARNESS_SWITCH_NAMES = ["compaction-smaller-of", "prompt-act", "prompt-search-first", "tool-routing-descriptions"] as const;
 export type HarnessSwitchName = typeof HARNESS_SWITCH_NAMES[number];
 
 interface HarnessSwitch {
@@ -32,9 +32,6 @@ const HARNESS_SWITCHES: readonly HarnessSwitch[] = Object.freeze([
     section: "When the task asks for a change to files, make it with fs.edit or fs.write instead of describing it. Your final answer says which files you changed." },
   { name: "prompt-search-first", keywords: ["grep", "glob"], changes: "Adds a prompt section: search with grep or glob before reading files.", requiresTools: ["grep", "glob"],
     section: "Before you read files to find something, search with grep for text inside files or glob for file names. Then read only the files the search points to." },
-  { name: "prompt-search-ask-act", keywords: ["grep", "glob", "ask_user"], changes: "Adds a prompt section: search, ask with ask_user when the files leave a choice open, then act.",
-    requiresTools: ["grep", "glob", "ask_user"],
-    section: "Search first with grep for text inside files or glob for file names. When the results leave a choice open that the files do not settle, ask with ask_user before you change anything. Then act on the answer." },
   { name: "tool-routing-descriptions", keywords: ["when to use", "when not to use"], changes: "Extends the attempt tools' descriptions with when to use each, when not to, and its sibling tool." }
 ].map((entry: Omit<HarnessSwitch, "name"> & { name: string }) => Object.freeze({ ...entry, keywords: Object.freeze([...entry.keywords]),
   ...(entry.requiresTools === undefined ? {} : { requiresTools: Object.freeze([...entry.requiresTools]) }) })) as HarnessSwitch[]);
@@ -53,30 +50,36 @@ export function switchDigestInputs(names: readonly HarnessSwitchName[]): unknown
       ...(name === "tool-routing-descriptions" ? { descriptions: Object.fromEntries(TOOL_ROUTING_GUIDANCE) } : {}) }; });
 }
 
-/**
- * HL-32: for each tool an eval attempt may call (ATTEMPT_TOOLS in src/eval/suiteRunner.ts), when to use it, when not,
- * and its sibling. Appended to the tool's own description, so the facts that description states are kept.
- */
-export const TOOL_ROUTING_GUIDANCE: ReadonlyMap<string, string> = new Map([
-  ["fs.read", "Use it when you know which file to read. When you do not, search first: grep finds text inside files and glob finds files by name."],
-  ["fs.write", "Use it to create a file or to replace a whole file. To change part of a file you have read, use fs.edit instead."],
-  ["fs.edit", "Use it to change part of a file you have read. To create a file or replace all of it, use fs.write instead."],
-  ["glob", "Use it to find files by name or path pattern. To find text inside files, use grep; to read a file you found, use fs.read."],
-  ["grep", "Use it to find which files contain some text, and where. To find files by name, use glob; to read a whole file, use fs.read."],
-  ["todo", "Use it to track the items of a task with several parts. Do not use it for a one-step task; to record your approach as ordered steps, use plan."],
-  ["plan", "Use it to record your approach as a summary and ordered steps before a larger change. To track items as you finish them, use todo."],
-  ["get_goal", "Use it only in a scheduled run with a goal round; elsewhere it returns unavailable. It has no sibling tool."],
-  ["tool_search", "Use it when a tool you need is not among the tools offered. Do not use it to call a tool; call the tool by name."],
-  ["session.spill_read", "Use it to read the rest of a tool output this session retained. Do not use it for workspace files; use fs.read for those."]
-]);
-// ponytail: read-only by type; Object.freeze does not stop Map.set at run time. Use a frozen object if a caller ever needs that.
+/** One routing sentence and the other tools it names (it is added only when every one of them is offered). */
+type RoutingSentence = readonly [sentence: string, names: readonly string[]];
 
-/** HL-32: extends each defined attempt tool's description with its routing guidance; a tool that is not defined is skipped. */
-export function applyToolRouting(registry: { redescribe(name: string, description: string): boolean; visible(): ReadonlyMap<string, { readonly description: string }> }, _offered?: ReadonlySet<string>): void {
+/**
+ * HL-32: for each tool an eval attempt is offered under the suite's default action classes (READ_ONLY, WRITE_LOW), when
+ * to use it, when not, and its sibling. Appended to the tool's own description, so the facts that description states
+ * are kept. `ls` and `apply_patch` are offered there but refused by the attempt guard, and their entries say so.
+ */
+export const TOOL_ROUTING_GUIDANCE: ReadonlyMap<string, readonly RoutingSentence[]> = new Map<string, readonly RoutingSentence[]>([
+  ["fs.read", [["Use it when you know which file to read.", []], ["When you do not, search first: grep finds text inside files and glob finds files by name.", ["grep", "glob"]]]],
+  ["fs.write", [["Use it to create a file or to replace a whole file.", []], ["To change part of a file you have read, use fs.edit instead.", ["fs.edit"]]]],
+  ["fs.edit", [["Use it to change part of a file you have read.", []], ["To create a file or replace all of it, use fs.write instead.", ["fs.write"]]]],
+  ["glob", [["Use it to find files by name or path pattern.", []], ["To find text inside files, use grep.", ["grep"]], ["To read a file you found, use fs.read.", ["fs.read"]]]],
+  ["grep", [["Use it to find which files contain some text, and where.", []], ["To find files by name, use glob.", ["glob"]], ["To read a whole file, use fs.read.", ["fs.read"]]]],
+  ["ls", [["An eval attempt refuses calls to this tool.", []], ["To list files, use glob.", ["glob"]]]],
+  ["apply_patch", [["An eval attempt refuses calls to this tool.", []], ["To change a file, use fs.edit, or fs.write to write a whole file.", ["fs.edit", "fs.write"]]]]
+]);
+// ponytail: read-only by type; Map.set is not blocked at run time. Use a frozen object if a caller ever needs that.
+
+/**
+ * HL-32: extends each offered tool's description with its routing guidance. A sentence that names another tool is added
+ * only when that tool is offered too; a tool that is not offered is skipped.
+ */
+export function applyToolRouting(registry: { redescribe(name: string, description: string): boolean; visible(): ReadonlyMap<string, { readonly description: string }> }, offered: ReadonlySet<string>): void {
   const defined = registry.visible();
   for (const [name, guidance] of TOOL_ROUTING_GUIDANCE) {
     const tool = defined.get(name);
-    if (tool !== undefined) registry.redescribe(name, `${tool.description} ${guidance}`);
+    if (tool === undefined || !offered.has(name)) continue;
+    const sentences = guidance.filter(([, names]) => names.every((other) => offered.has(other))).map(([sentence]) => sentence);
+    registry.redescribe(name, `${tool.description} ${sentences.join(" ")}`);
   }
 }
 
@@ -91,9 +94,8 @@ export function switchToolNeeds(names: readonly HarnessSwitchName[]): ReadonlyAr
   return canonicalSwitches(names).flatMap((name) => { const tools = byName(name).requiresTools; return tools === undefined ? [] : [{ switch: name, tools }]; });
 }
 
-/** Why the listed switches cannot compose with these offered tools, or null: two search sections, or a needed tool missing. */
+/** Why the listed switches cannot compose with these offered tools (a needed tool missing), or null. */
 export function switchCompositionProblem(names: readonly HarnessSwitchName[], offered: ReadonlySet<string>): string | null {
-  if (names.includes("prompt-search-first") && names.includes("prompt-search-ask-act")) return "the switches prompt-search-first and prompt-search-ask-act cannot be combined";
   for (const need of switchToolNeeds(names)) {
     const missing = need.tools.filter((tool) => !offered.has(tool));
     if (missing.length > 0) return `the switch ${need.switch} needs ${need.tools.join(", ")}, which this session does not offer (missing ${missing.join(", ")})`;
@@ -104,12 +106,21 @@ export function switchCompositionProblem(names: readonly HarnessSwitchName[], of
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The first switch keyword in `text`, or null. A keyword matches case-insensitively when no letter, digit or underscore
- * touches it on either side, so `grep` matches "Use GREP." and not "grepping"; a phrase must appear with single spaces.
+ * R2: NFKC, then zero-width characters and soft hyphens removed, case folded, and every run of whitespace, hyphens
+ * (ASCII and Unicode dashes) and underscores turned into one space. Persona and keywords are both normalised this way.
+ */
+const normalise = (text: string): string => text.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/gu, "").toLowerCase()
+  .replace(/[\s\-_\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]+/gu, " ");
+
+/**
+ * The first switch keyword in `text`, or null, after both are normalised. A match needs no letter or digit of any script
+ * touching it on either side, so `grep` matches "Use GREP." and not "grepping". A lint against accidents, not a
+ * guarantee: a look-alike letter that NFKC does not fold (Cyrillic е in "grеp") is not caught.
  */
 export function switchKeywordIn(text: string): { switch: HarnessSwitchName; keyword: string } | null {
+  const normalised = normalise(text);
   for (const entry of HARNESS_SWITCHES) for (const keyword of entry.keywords) {
-    if (new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(keyword)}(?![A-Za-z0-9_])`, "i").test(text)) return { switch: entry.name, keyword };
+    if (new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(normalise(keyword))}(?![\\p{L}\\p{N}])`, "u").test(normalised)) return { switch: entry.name, keyword };
   }
   return null;
 }

@@ -131,12 +131,18 @@ describe("HL-14a: arms of a variant comparison", () => {
       .toEqual({ status: "not-comparable", differences: [{ variant: "b", against: "a", differences: [field] }] });
   });
 
-  it("files without a variant rank as before with role unknown, but refuse a model or provider difference, and never mix with a variant arm", () => {
-    const plain = (model: string | null) => results([pass(1)], { provider: { providerId: "stub", model } } as Partial<RankableResults>);
-    const ranking = ranked(rankVariants([{ id: "a", results: plain(null) }, { id: "b", results: plain(null) }]));
-    expect(ranking.map((variant) => [variant.variantId, variant.role])).toEqual([[null, "unknown"], [null, "unknown"]]);
-    expect(rankVariants([{ id: "a", results: plain(null) }, { id: "b", results: plain("other") }])).toMatchObject({ status: "not-comparable", differences: [{ differences: ["model"] }] });
-    expect(rankVariants([{ id: "a", results: arm("x", "control") }, { id: "b", results: results([pass(1)], { provider: { providerId: "openai", model: "m1" } } as Partial<RankableResults>) }]))
+  it("files without a variant rank as at the base: no route refusal, no variant fields; a file with a section and one without never compare", () => {
+    const plain = (providerId: string, model: string | null) => results([pass(1)], { provider: { providerId, model } } as Partial<RankableResults>);
+    const ranking = ranked(rankVariants([{ id: "a", results: plain("stub", null) }, { id: "b", results: plain("stub", "other") }, { id: "c", results: plain("openai", "m") }]));
+    expect(ranking.map((variant) => Object.keys(variant).filter((key) => key === "variantId" || key === "role"))).toEqual([[], [], []]);
+    expect(rankVariants([{ id: "a", results: arm("x", "control") }, { id: "b", results: plain("openai", "m1") }]))
       .toMatchObject({ status: "not-comparable", differences: [{ variant: "b", differences: ["route-not-recorded"] }] });
+  });
+
+  it.each([
+    ["role", { role: "candidate" }], ["switches", { switches: ["prompt-act", "compaction-smaller-of"] }], ["route", { route: { ...route, maxSteps: "8" } }], ["extra", { extra: 1 }]
+  ])("R2 5: refuses a malformed section, naming the field (%s)", (field, patch) => {
+    expect(rankVariants([{ id: "a", results: arm("x", "treatment", patch) }])).toEqual({ status: "not-comparable",
+      differences: [{ variant: "a", against: "a", differences: [`variant-section-invalid: ${field}`] }] });
   });
 });

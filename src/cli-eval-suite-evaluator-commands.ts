@@ -146,8 +146,8 @@ function rankInputs(paths: readonly string[], verify: (json: string) => { ok: bo
 
 function printRanking(ranking: readonly RankedVariant[], rule: string): void {
   for (const variant of ranking) {
-    const arm = variant.variantId === null ? "no variant file (role unknown)" : `variant ${text(variant.variantId)} (${variant.role})`;
-    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}; ${arm}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
+    const arm = variant.variantId === undefined ? "" : `; variant ${text(variant.variantId)} (${variant.role})`;
+    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${arm}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
     console.log(chalk.gray(`      variant digests (persona template and settings, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
   console.log(chalk.gray(`  rule: ${rule}`));

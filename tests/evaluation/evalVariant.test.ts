@@ -1,11 +1,11 @@
 /** HL-14a, HL-18, HL-31, HL-32: the `--variant` carrier and its switches. With no variant, every input is the base's. */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { providerTrialRunner, resolvedTrialRoute } from "../../src/experiments/nativeTrialRunner.js";
-import { applyToolRouting, promptSwitchSections, switchDigestInputs, TOOL_ROUTING_GUIDANCE, type HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
+import { applyToolRouting, promptSwitchSections, switchDigestInputs, switchKeywordIn, TOOL_ROUTING_GUIDANCE, type HarnessSwitchName } from "../../src/agent/harnessSwitches.js";
 import { harnessRowsOf } from "../../src/harness/harnessRows.js";
 import { ToolRegistry } from "../../src/tools/toolRegistry.js";
 import { agentPromptProfile } from "../../src/prompt/agentPromptProfile.js";
@@ -16,6 +16,8 @@ import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
 import { deriveRun } from "../../src/eval/resultsDerivation.js";
 import { EvalRunInterrupted, runKey } from "../../src/eval/resumableRun.js";
 import { loadVariantFile } from "../../src/eval/variantFile.js";
+import { rankVariants } from "../../src/eval/variantRanking.js";
+import { verifyResultsFile } from "../../src/eval/resultsVerify.js";
 import { RUN_SETTING_NAMES } from "../../src/harness/harnessRecord.js";
 import { savePresets } from "../../src/presets/agentPresets.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
@@ -102,6 +104,7 @@ describe("HL-14a: the variant file", () => {
   it.each([
     ["an unknown key", "id: a\nrole: treatment\nextra: 1\n", /extra/],
     ["an unknown switch", "id: a\nrole: treatment\nswitches: [prompt-verification]\n", /prompt-verification|switches/],
+    ["the dropped switch prompt-search-ask-act (R2 10)", "id: a\nrole: treatment\nswitches: [prompt-search-ask-act]\n", /switches/],
     ["a duplicate switch", "id: a\nrole: treatment\nswitches: [prompt-act, prompt-act]\n", /duplicate switch prompt-act/],
     ["a control that lists a switch", "id: a\nrole: control\nswitches: [prompt-act]\n", /control variant a lists the switch prompt-act/],
     ["an id that is not a short safe token", "id: ../x\nrole: treatment\n", /id/],
@@ -133,7 +136,18 @@ describe("HL-14a: the variant file", () => {
       writeFileSync(join(suiteDir, "big.md"), "x".repeat(64 * 1024 + 1));
       expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: big.md\n"))).toThrow(/larger than 65536 bytes/);
       expect(() => loadVariantFile(vfile("v.yaml", `id: a\nrole: treatment\n#${"x".repeat(16 * 1024)}\n`))).toThrow(/larger than 16384 bytes/);
+      // R2 9: a hard link (link count above 1) is refused, persona and variant file alike.
+      linkSync(join(outside, "p.md"), join(suiteDir, "hard.md"));
+      expect(() => loadVariantFile(vfile("v.yaml", "id: a\nrole: treatment\npersonaFile: hard.md\n"))).toThrow(/hard link/);
+      linkSync(vfile("one.yaml", "id: a\nrole: treatment\n"), join(outside, "two.yaml"));
+      expect(() => loadVariantFile(join(suiteDir, "one.yaml"))).toThrow(/hard link/);
     } finally { rmSync(outside, { recursive: true, force: true }); }
+  });
+
+  it("R2 8: the control check normalises first and catches the listed spellings; a Cyrillic look-alike NFKC does not fold is not caught", () => {
+    const caught = ["\uFF27rep first", "gre\u200Bp first", "context\nwindow", "context  window", "context\u2010window", "when\u2013to\u2013use", "when-to-use", "Grep_x", "gr\u00ADep"];
+    for (const text of caught) expect(switchKeywordIn(text), JSON.stringify(text)).not.toBeNull();
+    for (const text of ["Try grepping.", "\u00E9grep", "grep\u00E9", "1grep", "gr\u0435p"]) expect(switchKeywordIn(text), JSON.stringify(text)).toBeNull();
   });
 });
 
@@ -169,6 +183,35 @@ describe("HL-14a: switches enter the variant digest, the trial digests and the r
     expect(readdirSync(join(ws, ".amc", "eval", "runs")).filter((name) => !name.endsWith(".lock")).length).toBe(2);
   });
 
+  it("R2 6: the judge route is written into the section; the run key moves with id and with role", async () => {
+    const loaded = loadEvalSuite(writeSuite());
+    const judge = { providerId: "stub", model: "judge-m" };
+    const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, judgeProvider: judge, variant: variantOf([]) });
+    const resolved = resolvedTrialRoute(judge);
+    expect(results.variant!.judge).toEqual({ providerId: resolved.providerId, model: resolved.model, baseUrl: resolved.baseUrl });
+    const key = (id: string, role: "control" | "treatment") => runKey(runKeyInputs({ workspace: ws, loaded, attempts: 1, provider: STUB, variant: variantOf([], id, role) }, loaded.suite.tasks));
+    expect(key("a", "treatment")).not.toBe(key("b", "treatment"));
+    expect(key("a", "treatment")).not.toBe(key("a", "control"));
+  });
+
+  it("R2 7: persona and switches move the variant, policy and run digests; id and role move the run key only", async () => {
+    const loaded = loadEvalSuite(writeSuite());
+    const arm = async (persona: string, switches: HarnessSwitchName[], id: string, role: "control" | "treatment") => {
+      const variant = { id, role, switches, personaSha256: sha256Hex(persona) };
+      const options = { workspace: ws, loaded, attempts: 1, provider: STUB, persona, variant };
+      const attempt = (await runEvalSuite(options)).results.tasks[0]!.attempts[0]!;
+      const open = rowMeta(allEvents(ws).find((row) => row.session_id === attempt.sessionId && row.event_type === "session/open")!);
+      return { variant: attempt.variantDigest, policy: open.policyDigest, key: runKey(runKeyInputs(options, loaded.suite.tasks)) };
+    };
+    const base = await arm("Persona one.", [], "a", "treatment");
+    for (const [label, other, moves] of [["persona", await arm("Persona two.", [], "a", "treatment"), true], ["switch", await arm("Persona one.", ["compaction-smaller-of"], "a", "treatment"), true],
+      ["id", await arm("Persona one.", [], "b", "treatment"), false], ["role", await arm("Persona one.", [], "a", "control"), false]] as const) {
+      expect(other.key === base.key, `${label} run key`).toBe(false);
+      expect(other.variant === base.variant, `${label} variant digest`).toBe(!moves);
+      expect(other.policy === base.policy, `${label} policy digest`).toBe(!moves);
+    }
+  });
+
   it("the CLI reads --variant, and the resume line repeats it", async () => {
     writeFileSync(join(suiteDir, "persona.md"), "Answer plainly.");
     const variant = vfile("arm.yaml", "id: arm\nrole: treatment\npersonaFile: persona.md\nswitches: [compaction-smaller-of]\n");
@@ -178,6 +221,10 @@ describe("HL-14a: switches enter the variant digest, the trial digests and the r
     await program.parseAsync(["node", "amc", "eval", "suite", "run", writeSuite(), "--variant", variant, "--out", out]);
     const results = JSON.parse(readFileSync(out, "utf8")) as EvalResults;
     expect(results.variant).toMatchObject({ id: "arm", role: "treatment", switches: ["compaction-smaller-of"], personaSha256: sha256Hex("Answer plainly.") });
+    // R2 3: the persona reached the attempt: the stamp's config digest is the digest of the system prompt text it ran under.
+    const attempt = results.tasks[0]!.attempts[0]!;
+    const stamp = rowMeta(allEvents(ws).find((row) => row.session_id === attempt.sessionId)!).caseExecution as { configDigest: string };
+    expect(stamp.configDigest).toBe(sha256Hex(`Answer plainly.\n\nWork only inside workspace/output/amc-eval/${results.runId}/reply/1.`));
     const stop = interruptionReport(new EvalRunInterrupted("r", "k", "QUOTA", "reply", 1), "suite.yaml", { variant: "arm.yaml" });
     expect(stop!.lines[1]).toContain("--variant arm.yaml");
   });
@@ -293,7 +340,7 @@ describe("HL-14a: rank across variant runs (stub)", () => {
   }
   const save = (name: string, json: string) => { const path = join(suiteDir, name); writeFileSync(path, json); return path; };
 
-  it("ranks three arms and prints each id and role; refuses a model mismatch; reads a file with no variant as role unknown", async () => {
+  it("ranks three arms and prints each id and role; refuses a model mismatch; ranks plain files as at the base; refuses mixing", async () => {
     const loaded = loadEvalSuite(writeSuite());
     const arm = async (name: string, variant: ReturnType<typeof variantOf> | undefined, provider: typeof STUB & { model?: string } = STUB) =>
       save(name, (await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider, ...(variant === undefined ? {} : { variant }) })).json);
@@ -308,11 +355,26 @@ describe("HL-14a: rank across variant runs (stub)", () => {
     expect(process.exitCode).toBe(2);
     expect(refused).toMatch(/not comparable: other-model\.json against control\.json: model/);
     process.exitCode = undefined;
+    // R2 4: plain files (no section) differing in --model, also a --model equal to the stub's default, rank as at the base.
     const plainA = await arm("plain-a.json", undefined);
-    const plainB = await arm("plain-b.json", undefined);
-    const plain = (await rankCli([plainA, plainB])).join("\n");
-    expect(process.exitCode ?? 0).toBe(0);
-    expect(plain).toContain("no variant file (role unknown)");
+    for (const model of ["stub-other", resolvedTrialRoute(STUB).model]) {
+      const plainB = await arm(`plain-${model}.json`, undefined, { ...STUB, model });
+      const plain = (await rankCli([plainA, plainB])).join("\n");
+      expect(process.exitCode ?? 0, model).toBe(0);
+      expect(plain).not.toMatch(/; variant |not comparable|role/);
+    }
+    const mixed = (await rankCli([control, plainA])).join("\n");
+    expect(process.exitCode).toBe(2);
+    expect(mixed).toMatch(/route-not-recorded/);
+  });
+
+  it("R2 5: rank takes an edited but well-formed section as given; verify refuses the file", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite()), attempts: 1, provider: STUB, variant: variantOf([], "ctl", "control") });
+    const edited = { ...results, variant: { ...results.variant!, id: "renamed" } };
+    const outcome = rankVariants([{ id: "edited", results: edited }]);
+    expect(outcome.status).toBe("ranked");
+    const path = save("edited.json", JSON.stringify(edited, null, 2));
+    expect(verifyResultsFile(ws, path).problems).toContain("results-not-recorded");
   });
 });
 
@@ -345,7 +407,7 @@ describe("HL-31: prompt sections", () => {
   });
 
   it("the section text is a digest input, so changing a sentence changes the variant", () => {
-    for (const name of ["prompt-act", "prompt-search-first", "prompt-search-ask-act"] as const) {
+    for (const name of ["prompt-act", "prompt-search-first"] as const) {
       const text = String(promptSwitchSections([name])[0]!.text);
       expect(JSON.stringify(switchDigestInputs([name]))).toContain(JSON.stringify(text).slice(1, -1));
     }
@@ -359,13 +421,11 @@ describe("HL-31: prompt sections", () => {
     expect((outcome as { reason: string }).reason).toMatch(/prompt-search-first needs grep, glob, which this session does not offer/);
   });
 
-  it("an eval run refuses before any session a prompt switch whose tools its tasks are not offered, and the two search switches together", async () => {
+  it("an eval run refuses before any session a prompt switch whose tools its tasks are not offered", async () => {
     const run = (path: string, switches: HarnessSwitchName[]) => runEvalSuite({ workspace: ws, loaded: loadEvalSuite(path), attempts: 1, provider: STUB, variant: variantOf(switches) });
     await expect(run(writeSuite(), ["prompt-search-first"])).rejects.toThrow(/task reply: the switch prompt-search-first needs grep, glob; the task's tools are none/);
     await expect(run(writeToolSuite("[READ_ONLY]"), ["prompt-act"])).rejects.toThrow(/task reply: the switch prompt-act needs fs.edit, fs.write; WRITE_LOW is not an allowed action class/);
-    await expect(run(writeToolSuite(), ["prompt-search-ask-act"])).rejects.toThrow(/ask_user is not offered to eval attempts/);
     expect(allEvents(ws).filter((row) => row.event_type === "session/open")).toHaveLength(0);
-    expect(() => loadVariantFile(vfile("both.yaml", "id: a\nrole: treatment\nswitches: [prompt-search-first, prompt-search-ask-act]\n"))).toThrow(/prompt-search-first and prompt-search-ask-act cannot be combined/);
   });
 
   it("an attempt under a search switch completes with another system prompt than the plain arm's", async () => {
@@ -380,37 +440,70 @@ describe("HL-31: prompt sections", () => {
 });
 
 describe("HL-32: tool-routing-descriptions", () => {
-  const ATTEMPT_TOOL_NAMES = ["fs.read", "fs.write", "fs.edit", "glob", "grep", "todo", "plan", "get_goal", "tool_search", "session.spill_read"];
+  /** The tool names and descriptions each request offered, from a transport that wraps the stub. */
+  function capturing(): { transport: HttpTransport; tools: Map<string, string> } {
+    const stub = stubProviderTransport({});
+    const tools = new Map<string, string>();
+    const transport: HttpTransport = async (request) => {
+      const body = JSON.parse(typeof request.body === "string" ? request.body : Buffer.from(request.body as Uint8Array).toString("utf8")) as { tools?: Array<{ name?: string; description?: string; function?: { name: string; description: string } }> };
+      for (const tool of body.tools ?? []) tools.set(tool.name ?? tool.function!.name, tool.description ?? tool.function!.description);
+      return stub(request);
+    };
+    return { transport, tools };
+  }
+  const offeredIn = async (path: string, switches: HarnessSwitchName[]) => {
+    const { transport, tools } = capturing();
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(path), attempts: 1, provider: STUB, variant: variantOf(switches), stubTransport: transport });
+    const attempt = results.tasks[0]!.attempts[0]!;
+    const record = harnessRowsOf(allEvents(ws).filter((row) => row.session_id === attempt.sessionId))[0]!.record!;
+    return { tools, offeredTools: record.run!.offeredTools, harness: attempt.harnessDigest };
+  };
 
-  it("has one entry per attempt tool, none for bash or delegate, and the entries are digest inputs", () => {
-    expect([...TOOL_ROUTING_GUIDANCE.keys()].sort()).toEqual([...ATTEMPT_TOOL_NAMES].sort());
+  it("R2 11: has an entry for exactly the tools an attempt is offered under the default action classes, and the entries are digest inputs", async () => {
+    const { tools } = await offeredIn(writeToolSuite(), []);
+    expect([...TOOL_ROUTING_GUIDANCE.keys()].sort()).toEqual([...tools.keys()].sort());
     const inputs = JSON.stringify(switchDigestInputs(["tool-routing-descriptions"]));
-    for (const text of TOOL_ROUTING_GUIDANCE.values()) expect(inputs).toContain(JSON.stringify(text).slice(1, -1));
+    for (const sentence of guidanceSentences()) expect(inputs).toContain(JSON.stringify(sentence).slice(1, -1));
   });
 
-  it("replaces only the description of a defined tool: parameters stay byte-equal, and an undefined name is ignored", () => {
+  it("replaces only the description of a defined tool, in the global layer and in a scope; parameters stay byte-equal; an undefined name is ignored", () => {
     const registry = new ToolRegistry();
     const tool = { name: "grep", actionClass: "READ_ONLY" as const, description: "Search.", parameters: { type: "object", properties: { pattern: { type: "string" } } }, body: () => ({ ok: true, output: "" }) };
     registry.define(tool as never);
+    registry.define({ ...tool, name: "glob", description: "Find." } as never, "agent-a");
     const before = registry.visible().get("grep")!;
-    applyToolRouting(registry);
+    applyToolRouting(registry, new Set(["grep", "glob", "fs.read"]));
     const after = registry.visible().get("grep")!;
-    expect(after.description).toBe(`Search. ${TOOL_ROUTING_GUIDANCE.get("grep")}`);
+    expect(after.description.startsWith("Search. ")).toBe(true);
     expect(canonicalize(after.parameters)).toBe(canonicalize(before.parameters));
     expect({ ...after, description: before.description }).toEqual(before);
-    expect([...registry.visible().keys()]).toEqual(["grep"]);
+    expect(registry.redescribe("glob", "Scoped.")).toBe(true);
+    expect(registry.visible("agent-a").get("glob")!.description).toBe("Scoped.");
+    expect(registry.redescribe("missing", "x")).toBe(false);
   });
 
-  it("with the switch the offered tools and harness digest differ from the switch-off arm; off, they equal the plain run's", async () => {
-    const offered = async (variant: ReturnType<typeof variantOf> | undefined) => {
-      const attempt = (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeToolSuite()), attempts: 1, provider: STUB, ...(variant === undefined ? {} : { variant }) })).results.tasks[0]!.attempts[0]!;
-      const record = harnessRowsOf(allEvents(ws).filter((row) => row.session_id === attempt.sessionId))[0]!.record!;
-      return { tools: record.run!.offeredTools, harness: attempt.harnessDigest };
-    };
-    const plain = await offered(undefined), off = await offered(variantOf([])), on = await offered(variantOf(["tool-routing-descriptions"]));
-    expect(off.tools).toBe(plain.tools);
-    expect(plain.tools).not.toBeNull();
-    expect(on.tools).not.toBe(off.tools);
-    expect(on.harness).not.toBe(off.harness);
+  it("R2 11: a sentence that names a sibling is added only when the sibling is offered", () => {
+    const registry = new ToolRegistry();
+    registry.define({ name: "fs.read", actionClass: "READ_ONLY", description: "Read.", parameters: { type: "object", properties: {} }, body: () => ({ ok: true, output: "" }) } as never);
+    applyToolRouting(registry, new Set(["fs.read"]));
+    const description = registry.visible().get("fs.read")!.description;
+    expect(description).not.toMatch(/grep|glob/);
+    expect(description.length).toBeGreaterThan("Read.".length);
+  });
+
+  it("R2 11: with tools none nothing is offered either way; with READ_ONLY every added sentence names only offered tools", async () => {
+    const none = await offeredIn(writeSuite(), ["tool-routing-descriptions"]);
+    expect(none.tools.size).toBe(0);
+    expect(none.offeredTools).toBe((await offeredIn(writeSuite(), [])).offeredTools);
+    const narrow = await offeredIn(writeToolSuite("[READ_ONLY]"), ["tool-routing-descriptions"]);
+    const plain = await offeredIn(writeToolSuite("[READ_ONLY]"), []);
+    expect([...narrow.tools.keys()].sort()).toEqual([...plain.tools.keys()].sort());
+    const all = [...TOOL_ROUTING_GUIDANCE.keys()];
+    for (const [name, text] of narrow.tools) {
+      const added = text.slice(plain.tools.get(name)!.length);
+      expect(added.length, name).toBeGreaterThan(0);
+      for (const other of all) if (other !== name && !narrow.tools.has(other)) expect(added, `${name} names ${other}`).not.toMatch(new RegExp(`(?<![\\w.])${other.replace(".", "\\.")}(?![\\w])`));
+    }
+    expect(narrow.harness).not.toBe(plain.harness);
   });
 });

@@ -243,6 +243,7 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
       fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
       ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
+      ...(options.variant?.personaSha256 == null ? {} : { personaSha256: options.variant.personaSha256 }),
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
@@ -351,7 +352,6 @@ function assertSwitchTools(options: RunEvalSuiteOptions, task: EvalTask): void {
     const refuse = (why: string) => new Error(`task ${task.id}: the switch ${need.switch} needs ${need.tools.join(", ")}; ${why}`);
     if (tools === "none") throw refuse("the task's tools are none");
     for (const tool of need.tools) {
-      if (!ATTEMPT_TOOLS.has(tool)) throw refuse(`${tool} is not offered to eval attempts`);
       const actionClass = NATIVE_BUILTIN_CAPABILITIES.find((capability) => capability.name === tool)?.actionClass;
       if (actionClass !== undefined && !classes.includes(actionClass)) throw refuse(`${actionClass} is not an allowed action class`);
     }
