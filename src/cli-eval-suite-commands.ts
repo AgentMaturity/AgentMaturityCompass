@@ -3,7 +3,8 @@
  * pass@k, baselines and gates. Exit codes for compare: 0 pass, 1 fail, 2 inconclusive.
  */
 import type { Command } from "commander";
-import { closeSync, constants, lstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { htmlPathRefusal, writeHtmlPage } from "./cli-eval-suite-html.js";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
@@ -105,28 +106,8 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
 }
 
-/**
- * HL-52 (c): `--html` is refused before any attempt runs when it names a directory, a symbolic link or the `--out`
- * path. `--out` itself may name any path, so no location is refused beyond that.
- */
-function htmlPathRefusal(opts: RunOptions): string | null {
-  if (opts.html === undefined) return null;
-  const path = resolve(opts.html);
-  if (opts.out !== undefined && resolve(opts.out) === path) return `--html ${t(opts.html)} must differ from --out`;
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat?.isSymbolicLink() === true) return `--html ${t(opts.html)} is a symbolic link`;
-  if (stat?.isDirectory() === true) return `--html ${t(opts.html)} is a directory`;
-  return null;
-}
-
-/** Writes the page without following a link planted after the check. */
-function writeHtml(path: string, html: string): void {
-  const fd = openSync(resolve(path), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
-  try { writeFileSync(fd, html); } finally { closeSync(fd); }
-}
-
 async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
-  const refused = htmlPathRefusal(opts);
+  const refused = htmlPathRefusal(opts.html, opts.out);
   if (refused !== null) throw new Error(refused);
   const { loadEvalSuite } = await import("./eval/suiteLoader.js");
   const { runEvalSuite } = await import("./eval/suiteRunner.js");
@@ -139,7 +120,7 @@ async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
   const claim = suiteClaim("eval-suite:run", results.provider.providerId);
   if (opts.html !== undefined) {
     const { renderResultsHtml } = await import("./eval/resultsHtml.js");
-    writeHtml(opts.html, renderResultsHtml(results, renderClaimLabel(claim).line));
+    writeHtmlPage(opts.html, opts.out, renderResultsHtml(results, renderClaimLabel(claim).line));
   }
   const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
   if (emitClaimResult(title, results, claim, opts)) return;
@@ -163,7 +144,7 @@ function registerRun(suite: Command): void {
     .option("--attempts <n>", "attempts per task (1-10); pass@1..n are reported", "1")
     .option("--variant <file>", "run as one arm of a comparison: YAML or JSON { id, role, personaFile?, switches? } (docs/EVAL_SUITES.md)")
     .option("--out <path>", "write the results JSON here (amc.eval-results/v1)")
-    .option("--html <path>", "also write a self-contained HTML page of the results here (not a directory, a link or the --out path)")
+    .option("--html <path>", "also write a self-contained HTML page of the results to a new file (its folder must exist; an existing path or the --out file is refused before the run)")
     .option("--tasks <ids>", "comma-separated task ids to run")
     .option("--agent <agentId>", "agent id the eval sessions run under", "eval-suite")
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")

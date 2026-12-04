@@ -23,7 +23,7 @@ export function renderResultsHtml(results: EvalResults, claimLine: string): stri
   });
   return [
     "<!doctype html>",
-    `<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+    `<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta charset="utf-8">`,
     `<title>${esc(`Eval suite ${results.suiteId} run ${results.runId}`)}</title><style>${STYLE}</style></head><body>`,
     `<h1>${esc(`Eval suite ${results.suiteId}`)}</h1>`,
     `<p class="claim">${esc(claimLine)}</p>`,

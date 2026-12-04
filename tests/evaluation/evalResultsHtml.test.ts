@@ -1,5 +1,5 @@
 /** HL-52 (c): `amc eval suite run --html <path>` writes one self-contained HTML file: no script, every string escaped. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -8,7 +8,7 @@ import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js"
 import { evaluatorModules } from "../../src/eval/evaluatorIdentity.js";
 import { renderResultsHtml } from "../../src/eval/resultsHtml.js";
 import type { EvalResults } from "../../src/eval/suiteRunner.js";
-import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 import { writeRecordSuite } from "./helpers/evaluatorSuite.js";
 
 vi.setConfig({ testTimeout: 300_000 });
@@ -43,6 +43,12 @@ describe("HL-52 (c): the HTML renderer", () => {
     expect(html).not.toMatch(/https?:\/\//);
     const tags = [...html.matchAll(/<\/?([a-zA-Z0-9!]+)/g)].map((match) => match[1]!.toLowerCase());
     for (const tag of tags) expect(["!doctype", "html", "head", "meta", "title", "style", "body", "h1", "h2", "p", "table", "thead", "tbody", "tr", "th", "td", "code"]).toContain(tag);
+  });
+
+  it("puts the CSP meta first in head, before the charset", () => {
+    const head = html.slice(html.indexOf("<head>") + "<head>".length);
+    expect(head.startsWith(`<meta http-equiv="Content-Security-Policy"`)).toBe(true);
+    expect(head.indexOf("Content-Security-Policy")).toBeLessThan(head.indexOf("charset"));
   });
 
   it("carries the claim line, escaped", () => {
@@ -81,18 +87,35 @@ describe("HL-52 (c): --html on eval suite run", () => {
     expect(html).toContain(claim.replaceAll("&", "&amp;"));
     expect(html).toContain("record-suite");
     expect(out).toContain("report.html");
+    expect(statSync(join(ws, "report.html")).mode & 0o777).toBe(0o600);
   });
 
+  const caseInsensitive = () => existsSync(join(ws, "PROBE-CASE")) || (writeFileSync(join(ws, "probe-case"), ""), existsSync(join(ws, "PROBE-CASE")));
   it.each([
-    ["a directory", () => { mkdirSync(join(ws, "dir.html")); return ["--html", "dir.html"]; }, "is a directory"],
-    ["the --out path", () => ["--out", "same.json", "--html", "./same.json"], "must differ from --out"],
-    ["a symbolic link", () => { writeFileSync(join(ws, "target.html"), "keep"); symlinkSync(join(ws, "target.html"), join(ws, "link.html")); return ["--html", "link.html"]; }, "is a symbolic link"]
-  ])("refuses %s before any attempt runs", async (_what, setup, message) => {
+    ["an existing file", () => { writeFileSync(join(ws, "keep.html"), "precious"); return ["--html", "keep.html"]; }, "already exists; remove it first", "keep.html"],
+    ["a directory", () => { mkdirSync(join(ws, "dir.html")); return ["--html", "dir.html"]; }, "already exists; remove it first", null],
+    ["a symbolic link", () => { writeFileSync(join(ws, "target.html"), "precious"); symlinkSync(join(ws, "target.html"), join(ws, "link.html")); return ["--html", "link.html"]; }, "already exists; remove it first", "target.html"],
+    ["a hard link to the --out file", () => { writeFileSync(join(ws, "hl.json"), "precious"); linkSync(join(ws, "hl.json"), join(ws, "hl.html")); return ["--out", "hl.json", "--html", "hl.html"]; }, "already exists; remove it first", "hl.json"],
+    ["the --out path spelled another way", () => ["--out", "same.json", "--html", "./same.json"], "names the same file as --out", null],
+    ["the --out path through a linked folder", () => { mkdirSync(join(ws, "real")); symlinkSync(join(ws, "real"), join(ws, "lnk")); return ["--out", "real/p.json", "--html", "lnk/p.json"]; }, "names the same file as --out", null],
+    ["a missing folder", () => ["--html", "nodir/x.html"], "its folder does not exist", null],
+    ["a folder that is a file", () => { writeFileSync(join(ws, "afile"), "x"); return ["--html", "afile/x.html"]; }, "its folder does not exist", null]
+  ])("refuses %s before any attempt runs", async (_what, setup, message, kept) => {
     const args = setup();
+    const rows = allEvents(ws).length;
     const out = await cli()("run", writeRecordSuite(suiteDir), ...args);
     expect(process.exitCode).toBe(1);
     expect(out).toContain(message);
     expect(existsSync(join(ws, ".amc", "eval", "runs"))).toBe(false);
-    if (existsSync(join(ws, "target.html"))) expect(readFileSync(join(ws, "target.html"), "utf8")).toBe("keep");
+    expect(allEvents(ws).length).toBe(rows);
+    if (kept !== null) expect(readFileSync(join(ws, kept), "utf8")).toBe("precious");
+  });
+
+  it("refuses CASE.JSON against --out case.json on a case-insensitive volume", async () => {
+    if (!caseInsensitive()) return; // this volume tells the two names apart, so they are two files
+    const out = await cli()("run", writeRecordSuite(suiteDir), "--out", "case.json", "--html", "CASE.JSON");
+    expect(process.exitCode).toBe(1);
+    expect(out).toContain("names the same file as --out");
+    expect(existsSync(join(ws, ".amc", "eval", "runs"))).toBe(false);
   });
 });

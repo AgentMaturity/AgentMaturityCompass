@@ -122,7 +122,7 @@ Three switches from the plan are not built. A verification prompt section would 
 
 ## An HTML page of a run
 
-`amc eval suite run <suite.yaml> --html <path>` also writes one self-contained HTML page of the results: per task, each attempt's verdict and each check's status, reason and detail, with the run's claim line. The page has a Content-Security-Policy of `default-src 'none'; style-src 'unsafe-inline'`, no script, no link or image, and every string from the results is escaped into text. A path that is a directory, a symbolic link or the same path as `--out` is refused before any attempt runs.
+`amc eval suite run <suite.yaml> --html <path>` also writes one self-contained HTML page of the results: per task, each attempt's verdict and each check's status, reason and detail, with the run's claim line. The page has, as the first element of its head, a Content-Security-Policy of `default-src 'none'; style-src 'unsafe-inline'`, no script, no link or image, and every string from the results is escaped into text. The page is written to a new file with mode 0600. Before the first attempt runs, the command refuses a path whose folder does not exist or is not a folder, a path where anything already exists (a file, a folder, a link; remove it first), and a path that names the `--out` file: the same real folder and name, compared without case on a case-insensitive volume.
 
 ## Published results
 
