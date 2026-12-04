@@ -13470,16 +13470,18 @@ experiment
   .option("--candidate-agent <agentId>", "candidate agent, if different from the baseline")
   .option("--execute-trials", "execute the baseline and admitted candidate here over the held-out cases (native agent path)")
   .option("--resume-key <key>", "Resume these native trial slots after interruption")
+  .option("--trial-budget-file <path>", "Pin the cumulative native trial budget across restarts")
   .option("--provider <id>", "trial provider for --execute-trials").option("--model <model>", "trial model").option("--max-steps <n>", "steps per trial", Number)
   .option("--max-executions <n>", "trial executions bound", Number).option("--trial-timeout-ms <ms>", "time per trial", Number).option("--concurrency <n>", "concurrent trials", Number)
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
-  .action(async (opts: { experiment: string; mode: string; agent?: string; candidateWindow?: string; candidateAgent?: string; executeTrials?: boolean; resumeKey?: string; provider?: string; model?: string; maxSteps?: number; maxExecutions?: number; trialTimeoutMs?: number; concurrency?: number }) => {
+  .action(async (opts: { experiment: string; mode: string; agent?: string; candidateWindow?: string; candidateAgent?: string; executeTrials?: boolean; resumeKey?: string; trialBudgetFile?: string; provider?: string; model?: string; maxSteps?: number; maxExecutions?: number; trialTimeoutMs?: number; concurrency?: number }) => {
     const limits = { ...(opts.maxExecutions === undefined ? {} : { maxExecutions: opts.maxExecutions }), ...(opts.trialTimeoutMs === undefined ? {} : { trialTimeoutMs: opts.trialTimeoutMs }), ...(opts.concurrency === undefined ? {} : { concurrency: opts.concurrency }) };
+    if (opts.trialBudgetFile !== undefined && !opts.executeTrials) throw new Error("--trial-budget-file requires --execute-trials");
     if (opts.resumeKey !== undefined && !opts.executeTrials) throw new Error("--resume-key requires --execute-trials");
     if (opts.executeTrials && !opts.provider) throw new Error("--execute-trials requires --provider");
     await experimentRunCommandCli({ workspace: process.cwd(), agentId: opts.agent ?? activeAgent(program), experimentId: opts.experiment,
       mode: opts.mode as "supervise" | "sandbox", /* the runner refuses any other mode; never coerced */ candidateWindow: opts.candidateWindow, candidateAgentId: opts.candidateAgent,
-      ...(opts.executeTrials ? { executeTrials: { providerId: opts.provider!, ...(opts.resumeKey === undefined ? {} : {resumeKey: opts.resumeKey}), ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.maxSteps === undefined ? {} : { maxSteps: opts.maxSteps }), limits } } : {})
+      ...(opts.executeTrials ? { executeTrials: { providerId: opts.provider!, ...(opts.trialBudgetFile === undefined ? {} : { budgetFile: opts.trialBudgetFile }), ...(opts.resumeKey === undefined ? {} : {resumeKey: opts.resumeKey}), ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.maxSteps === undefined ? {} : { maxSteps: opts.maxSteps }), limits } } : {})
     }, normalizeCliErrorMessage);
   });
 

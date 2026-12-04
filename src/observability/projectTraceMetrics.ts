@@ -101,18 +101,23 @@ function issues(workspaceId: string, scope: ProjectionScope, rows: ProjectedSpan
 }
 
 /** A bounded project window is fully scanned in one DB snapshot. Any unavailable candidate suppresses every metric. */
-export function sampleProjectMetric(workspace: string, def: MetricDefinition, endMs: number) {
+export function sampleProjectMetric(workspace: string, def: MetricDefinition, endMs: number, budget?: { maxReceipts: number; maxLedgerRows: number }) {
   const d = metricDefinition.parse(def);
   if (!Number.isSafeInteger(endMs) || endMs < d.windowMs) throw new Error("Invalid metric window end.");
+  const maxReceipts = budget ? z.number().int().min(1).max(4096).parse(budget.maxReceipts) : 256;
+  const maxLedgerRows = budget ? z.number().int().min(1).max(16384).parse(budget.maxLedgerRows) : undefined;
   const startMs = endMs - d.windowMs;
   const workspaceId = workspaceIdFromDirectory(workspace);
   const prefix = projectPrefix(workspaceId, d);
   const ledger = openLedger(workspace, {readonly: true});
   try {
     return withProjectionRead(ledger, () => {
-      const events = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id GLOB ? AND ts >= ? AND ts < ? ORDER BY ts, rowid LIMIT 257")
-        .all(prefix + "*", startMs, endMs) as Array<EvidenceEvent & { row_id: number }>;
-      if (events.length > 256) throw new Error("Window exceeds 256 candidate receipts. Shorten the window before evaluating it.");
+      if (maxLedgerRows !== undefined && ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET ?").get(maxLedgerRows)) {
+        throw new Error("Workspace exceeds the ledger verification budget.");
+      }
+      const events = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id GLOB ? AND ts >= ? AND ts < ? ORDER BY ts, rowid LIMIT ?")
+        .all(prefix + "*", startMs, endMs, maxReceipts + 1) as Array<EvidenceEvent & { row_id: number }>;
+      if (events.length > maxReceipts) throw new Error(`Window exceeds ${maxReceipts} candidate receipts. Shorten the window before evaluating it.`);
       const buckets = new Map<string, ProjectedSpan[]>();
       const evidence: Array<{ eventId: string; eventHash: string; payloadSha256: string }> = [];
       let unavailable = 0;
