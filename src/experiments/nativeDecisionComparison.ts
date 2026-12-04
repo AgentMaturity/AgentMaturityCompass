@@ -381,6 +381,23 @@ export function compareDecisionPackets(
   const path = resolve(manifestPath),
     root = realpathSync(dirname(path));
   const bytes = readContained(root, basename(path), 256 * 1024);
+  return compareDecisionPacketSources(
+    bytes,
+    (name, limit) => readContained(root, name, limit),
+    key,
+    reportKey
+  );
+}
+
+/** Applies the same manifest, signatures and limits to files selected in Studio or on the CLI. */
+export function compareDecisionPacketSources(
+  bytes: Buffer,
+  readPacket: (name: string, maxBytes: number) => Buffer,
+  key: string,
+  reportKey = key
+) {
+  if (bytes.length > 256 * 1024)
+    throw new Error("Comparison manifest exceeds 256 KiB.");
   const input = new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     parsed: unknown = JSON.parse(input);
   assertNoDuplicateJsonKeys(input);
@@ -404,11 +421,10 @@ export function compareDecisionPackets(
       arm.candidateConfigDigest,
       arm.attempts.map((ref) => {
         if (!ref) return null;
-        const file = readContained(
-          root,
-          ref.file,
-          Math.min(32 * 1024 * 1024, 64 * 1024 * 1024 - total)
-        );
+        const limit = Math.min(32 * 1024 * 1024, 64 * 1024 * 1024 - total);
+        const file = readPacket(ref.file, limit);
+        if (file.length > limit)
+          throw new Error("Comparison packet exceeds its byte limit.");
         total += file.length;
         const a = attemptEvidence(
           plan,

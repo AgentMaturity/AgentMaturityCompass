@@ -80,10 +80,22 @@ export function nativeComparisonHtml(
             escape(record.gate.status) +
             " · " +
             record.gate.pairedCases +
-            " gate pairs</summary><p>Run " +
+            " gate pairs</summary><p>Decision " +
+            escape(record.gate.decision) +
+            "</p>" +
+            (record.gate.reasons.length
+              ? "<ul>" +
+                record.gate.reasons
+                  .map((reason) => "<li>" + escape(reason) + "</li>")
+                  .join("") +
+                "</ul>"
+              : "") +
+            "<p>Run " +
             escape(record.runId) +
             " · Packet <code>" +
             escape(record.packetSha256) +
+            "</code> · Report <code>" +
+            escape(record.reportSha256) +
             "</code></p><table><thead><tr><th>Held-out case</th><th>Baseline</th><th>Candidate</th></tr></thead><tbody>" +
             cells +
             "</tbody></table></details></li>"
@@ -158,6 +170,10 @@ export function nativeComparisonHtml(
     escape(result.partitionDigest) +
     "</code>. Baseline <code>" +
     escape(result.baselineConfigDigest) +
+    "</code>. Manifest <code>" +
+    escape(result.manifestSha256) +
+    "</code>. Casebook <code>" +
+    escape(result.casebookSha256) +
     "</code>.</p><p>" +
     escape(result.intervalMethod) +
     ". Duration percentiles use nearest rank. Independent judge agreement and raw model response text are unavailable in historical gate packets. Release decisions remain those recorded by the individual gates.</p>" +

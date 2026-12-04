@@ -76,8 +76,23 @@
         <div id="ucBanner" class="card banner muted">Starting AMC…</div>
         <p id="status" class="muted"></p>
         <div id="app"></div>
+        <section class="card" aria-labelledby="comparison-title">
+          <h2 id="comparison-title">Compare signed experiments</h2>
+          <p>As a workspace owner, select the comparison manifest and its signed decision packets. Each candidate uses the held-out cases and repetitions declared in the manifest.</p>
+          <form id="experiment-comparison">
+            <p><label>Comparison manifest <input required type="file" name="manifest" accept=".json,application/json"></label></p>
+            <p><label>Signed decision packets <input required multiple type="file" name="packets" accept=".json,application/json"></label></p>
+            <button type="submit">Compare candidates</button>
+          </form>
+          <p id="comparison-status" role="status" aria-live="polite"></p>
+          <div id="comparison-output" hidden>
+            <iframe id="comparison-report" title="Verified candidate comparison" sandbox="" style="width:100%;height:36rem"></iframe>
+            <details id="comparison-sessions" hidden><summary>Export signed session evidence</summary><ul></ul></details>
+          </div>
+        </section>
       </main>
     </div>
+    <script type="module" src="./assets/experimentComparisonUpload.js"></script>
     <script type="module" src="./assets/app.js?v=20261126a"></script>
   </body>
 </html>
