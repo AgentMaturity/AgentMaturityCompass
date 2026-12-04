@@ -39,6 +39,8 @@ export function experimentRunEndpoints(): Record<
           content: {
             "application/json": {
               schema: {
+                type: "object",
+                not: { required: ["resumeKey"] },
                 oneOf: [
                   coordinated,
                   {
