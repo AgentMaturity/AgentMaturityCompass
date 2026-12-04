@@ -61,6 +61,19 @@ describe("public methodology manifest", () => {
     for (const hash of ["cc973cc24bc5978356f909ebbf3a3d06cc179e6d782a8af9f680f5fda80d08d6","3cc6f768bc587b653e3013f48f83fd321afddb50bd2bf4233ed4c6a5809c3628"])
       expect(verifyPublicMethodologyReference({id:original.id, version:"2026.12.01-r228", hash})).toMatchObject({status:"historical",ok:true});
   });
+  test("preserves the distinct public assurance result issued under r221 and r222", () => {
+    const id = AMC_PUBLIC_METHODOLOGY_ID;
+    for (const [version,hash] of [
+      ["2026.07.10-r221","7eb7fd5bd9e0fc9952fca8dc935647988e6a2d6c5fdf786cd70160a0290fba8f"],
+      ["2026.07.10-r221","9e7b02210379835ecfe1d5d5a06018c78c944197c12f3bac6ffa725c44c13c0d"],
+      ["2026.07.10-r222","9c8f098a6f91b09db9350f034a06daa51580ea223ed4decab34556c964fa030e"],
+      ["2026.07.10-r222","f6760ef9fc525003e8f6cf1bc306fd7c462cf22b2bc01a19dd5aaf9d9a35664b"],
+    ] as const) {
+      expect(verifyPublicMethodologyReference({id,version,hash}).historicalPublicAssuranceHash)
+        .toBe("0598e239e4f66207d9f2f43dcd29e6d8db2f05a733d720ae12db08e61f78e255");
+      expect(verifyPublicMethodologyReference({id,version,hash:"0".repeat(64)})).not.toHaveProperty("historicalPublicAssuranceHash");
+    }
+  });
   test("publishes a deterministic public methodology id, version, and hash", () => {
     const first = getPublicMethodologyManifest();
     const second = getPublicMethodologyManifest();
