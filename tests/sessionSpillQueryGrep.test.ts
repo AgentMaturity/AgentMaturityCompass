@@ -75,7 +75,6 @@ describe("session.spill_query grep", () => {
       expect(elapsed).toBeGreaterThanOrEqual(1_900);
       expect(elapsed).toBeLessThan(15_000);
       expect(ticks, "the decrypted text is never regex-scanned on the main thread").toBeGreaterThan(10);
-      console.log(`catastrophic pattern stopped after ${elapsed} ms (deadline 2000 ms; this machine, under load)`);
     } finally { clearInterval(timer); }
   }, 30_000);
 });

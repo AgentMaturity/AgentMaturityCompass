@@ -7,6 +7,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { retrieveSpilledContent } from "../src/session/spill/spillEvidence.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
 import { spillPreview } from "../src/session/spill/spillPolicy.js";
 import { sessionSpillDirName, spillRoot } from "../src/session/spill/spillStore.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "../src/session/spill/spillTypes.js";
@@ -92,6 +93,15 @@ describe.skipIf(process.platform === "win32")("full capture of a host bash call"
       arguments: { locator, offset: 99_000, limit: 4_096 } });
     expect(read.output).toContain("MIDDLE-MARK");
     expect(scratch(), "no scratch file is left after success").toEqual([]);
+    // What the model reads is the recorded spill preview of this string: the locator is on its first and last line too.
+    service.recordToolCall({ toolCallId: "long-bash", toolName: "bash", args: "{}", dispatch: "native", parentToken: null });
+    const recorded = service.recordToolResult({ toolCallId: "long-bash", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: outcome.output });
+    const row = readNativeSessionEvents(workspace, SESSION).find(event => event.id === recorded.eventId)!;
+    const payload = readEventPayload(workspace, row);
+    expect(payload.status).toBe("ok");
+    const previewLines = (payload as { bytes: Buffer }).bytes.toString("utf8").split("\n");
+    expect(previewLines[0]).toMatch(LINE);
+    expect(previewLines.at(-1)).toMatch(LINE);
   });
 
   it("stops at the ceiling past 8 MiB, says so, and bounds the stored object", async () => {
@@ -127,6 +137,13 @@ describe.skipIf(process.platform === "win32")("full capture of a host bash call"
     expect(outcome.output).not.toContain("full output kept,");
     expect(captures()).toEqual([]);
     expect(scratch()).toEqual([]);
+  });
+
+  it("keeps nothing when the secret filter withholds a JSON output it cannot verify", async () => {
+    // A JSON object with a duplicate key: the filter returns one placeholder for the whole text, so there is no copy to keep.
+    const outcome = await run(`printf '{"a":1,"a":2,"pad":"'; head -c 200000 /dev/zero | tr '\\0' x; printf '"}'`);
+    expect(outcome.output).toContain("full output not kept (the secret filter withheld it)");
+    expect(captures()).toEqual([]);
   });
 
   it("keeps no full capture in protected-data mode, and says so", async () => {

@@ -17,13 +17,15 @@ import { createHash } from "node:crypto";
 import { openUnlinkedSessionScratch } from "../../session/spill/spillStore.js";
 import { SPILL_FULL_CAPTURE_SUBJECT, type SpillCommitmentSubject } from "../../session/spill/spillInput.js";
 import type { SpillRef } from "../../session/spill/spillTypes.js";
-import { secretRedactionFilter } from "../../shield/redaction/toolOutputRedaction.js";
+import { REDACTION_PLACEHOLDER_PREFIX, secretRedactionFilter } from "../../shield/redaction/toolOutputRedaction.js";
 import type { ToolExecution } from "../toolTypes.js";
 
 /** The most a full capture keeps of one call's output. */
 export const MAX_FULL_CAPTURE_BYTES = 8 * 1024 * 1024;
 /** Held in memory before any scratch file exists: the per-stream cap, which a stream must pass before bytes drop. */
 const IN_MEMORY_BYTES = 64_000;
+/** What the secret filter returns when it cannot verify a JSON result: nothing of the output is left to keep. */
+const WITHHELD = `${REDACTION_PLACEHOLDER_PREFIX}output_withheld]`;
 
 /** The session writer's spill entry point (SessionService and its redacting proxy have it). */
 export interface FullCaptureWriter {
@@ -34,7 +36,7 @@ type Kept = { readonly kept: true; readonly line: string } | { readonly kept: fa
 
 /** The closed reasons a store failure is named by; the error text itself never reaches the model. */
 const STAGE_REASON: Readonly<Record<string, string>> = {
-  prepare: "no encryption key", commit: "commitment not recorded", persist: "object not published", "protected-data": "protected-data mode"
+  prepare: "the encrypted store could not prepare it", commit: "commitment not recorded", persist: "object not published", "protected-data": "protected-data mode"
 };
 
 /** Keep only complete UTF-8 characters within `limit` bytes. */
@@ -88,8 +90,10 @@ export class FullCapture {
     let stored: Buffer;
     try {
       if (createHash("sha256").update(raw).digest("hex") !== this.hash.copy().digest("hex")) return { kept: false, reason: "the scratch file changed" };
+      const redacted = this.options.redact(raw.toString("utf8"));
+      if (redacted === WITHHELD) return { kept: false, reason: "the secret filter withheld it" };
       // Redaction can lengthen text; the stored object stays within the ceiling.
-      stored = Buffer.from(utf8Head(Buffer.from(this.options.redact(raw.toString("utf8")), "utf8"), MAX_FULL_CAPTURE_BYTES));
+      stored = Buffer.from(utf8Head(Buffer.from(redacted, "utf8"), MAX_FULL_CAPTURE_BYTES));
     } catch {
       return { kept: false, reason: "redaction failed" };
     } finally { raw.fill(0); }

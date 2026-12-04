@@ -62,7 +62,8 @@ copy cannot be kept, the dropped-output notice says why, for example
 `full output not kept (object not published)`. Until it is stored the output
 sits in a scratch file in the session's spill folder; no scratch file is left
 after the call, whether the copy was stored or not. Nothing is kept in
-protected-data mode, for a shell a background job runs, or when the output fit.
+protected-data mode, when the secret filter withholds the whole output (a JSON
+output it cannot verify), or when the output fit.
 A recorded session that kept a copy still replays.
 
 ## Reading retained output
