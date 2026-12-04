@@ -24,7 +24,9 @@ import { amcVersion } from "../version.js";
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
-import { evaluateAttempt, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
+import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
+import { attemptVerdict } from "./resultsDerivation.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
@@ -59,6 +61,11 @@ interface EvalAttemptRecord {
   readonly variantDigest: string | null;
   /** HL-12: the claim of done in the final text and its outcome against the verdict. */
   readonly claim: AttemptClaim;
+  /** HL-47 (a): the final text's row and digest, the grader input files (null when the session did not seal), and HL-49's failure code. */
+  readonly answer: AttemptAnswer;
+  readonly inputs: AttemptInputs | null;
+  readonly turnStarted: boolean;
+  readonly failureCode: string | null;
 }
 
 export interface EvalResults {
@@ -259,29 +266,31 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
+  // HL-47 (a): what the graders are about to read, kept before any of them runs and before the folder is removed.
+  const inputs = sealed ? snapshotInputs(options.workspace, task, attemptDir, attemptRoot) : null;
   const graders = sealed ? await gradeLegacy(plan, attemptDir, attemptRoot, text, result.ok)
     : task.graders.map((grader): GraderResult => ({ type: grader.type, status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }));
   const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
+  const finalTextRef = rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}`;
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider,
     ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
     label: `${options.loaded.suite.suiteId}:${task.id}`, evidence: { workspace: options.workspace, sessionId, attemptDir, attemptRoot, rows, finalText: result.ok ? text : null,
-      finalTextRef: rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}` },
+      finalTextRef },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
-  // The rule before HP-36 holds for every task: a run that did not end ok is `fail` (or `error` when its turn never
-  // started), whatever the criteria say. Criteria can only turn an ok run into a fail or an error, never the reverse.
-  const verdict: EvalAttemptRecord["verdict"] = !result.ok ? (turnStarted ? "fail" : "error")
-    : simulatedReason !== null ? "error" : task.criteria.length > 0 ? verdictFromCriteria(criteria)
-      : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
+  // HL-49: a provider-side failure is `error` and a refusal `fail`; otherwise the rule before (src/eval/resultsDerivation.ts).
+  const failureCode = result.ok ? null : failureCodeOf(rows);
+  const verdict = attemptVerdict({ ok: result.ok, turnStarted, failureCode, simulated: simulatedReason !== null, criteriaTask: task.criteria.length > 0, criteria, graders });
+  const facts = { answer: answerOf(rows, rowId, finalTextRef), inputs, turnStarted, failureCode };
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
   const claim = attemptClaim(text, verdict, result.ok, projectTurnChecks(rows).at(-1)?.status ?? null);
-  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing, claim };
+  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing, claim, ...facts };
   const record: EvalAttemptRecord = { attempt, sessionId, outcome: result.ok ? "completed" : "unavailable",
     reason: result.ok ? simulatedReason : turnStarted ? result.reason : `the attempt never started its turn: ${result.reason}`, verdict, graders, durationMs,
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
-    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest, claim };
+    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest, claim, ...facts };
   options.onProgress?.(`${label} ${verdict}${result.ok ? (simulatedReason === null ? "" : " (simulated)") : ` (${result.reason})`}`);
   return { record, evaluation, cost };
 }
