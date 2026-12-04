@@ -1,15 +1,39 @@
 import { spawn } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import {
   activeUserRecord,
+  addUser,
+  initUsersConfig,
   createSession,
   verifyTrackedSessionToken,
 } from "../../src/auth/authApi.js";
 import { nativeCsrfTokenForSession } from "../../src/studio/nativeAdmission.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
-import { loginAs } from "../governor/governanceFixture.js";
+function trialUser(
+  workspace: string,
+  username: string,
+  roles: ("OWNER" | "OPERATOR" | "AUDITOR")[]
+) {
+  if (!existsSync(join(workspace, ".amc", "users.yaml")))
+    initUsersConfig({
+      workspace,
+      username: "test-coordinator-initial-owner",
+      password: "test-initial-owner-password",
+    });
+  const user = addUser({
+    workspace,
+    username,
+    roles,
+    password: "test-" + username + "-password",
+  });
+  return {
+    userId: user.userId,
+    token: createSession({ workspace, user }).token,
+  };
+}
 
 // Request credentials are delivered through stdin. Each client owns a different process and socket.
 async function client(
@@ -19,11 +43,7 @@ async function client(
 ) {
   const child = spawn(
     process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      'let input=""; for await(const part of process.stdin) input+=part; const r=JSON.parse(input);const out=await fetch(r.url,{method:"POST",headers:r.headers,body:JSON.stringify(r.body)});process.stdout.write(JSON.stringify({status:out.status,value:await out.json()}));',
-    ],
+    [fileURLToPath(new URL("./studioTrialClient.mjs", import.meta.url))],
     { stdio: ["pipe", "pipe", "pipe"] }
   );
   let output = "",
@@ -56,11 +76,11 @@ export async function qualifyTrialClients(input: {
   dispatches: () => number;
 }) {
   const { workspace } = input;
-  const owner = loginAs(workspace, "trial-coordinate-owner", ["OWNER"]);
-  const operator = loginAs(workspace, "trial-coordinate-operator", [
+  const owner = trialUser(workspace, "trial-coordinate-owner", ["OWNER"]);
+  const operator = trialUser(workspace, "trial-coordinate-operator", [
     "OPERATOR",
   ]);
-  const auditor = loginAs(workspace, "trial-coordinate-auditor", ["AUDITOR"]);
+  const auditor = trialUser(workspace, "trial-coordinate-auditor", ["AUDITOR"]);
   const server = await startStudioApiServer({
     workspace,
     port: 0,
@@ -71,10 +91,7 @@ export async function qualifyTrialClients(input: {
     workspace,
     user: activeUserRecord(workspace, owner.userId)!,
   }).token;
-  function headers(
-    user: typeof owner,
-    token = readFileSync(user.tokenFile, "utf8")
-  ) {
+  function headers(user: typeof owner, token = user.token) {
     const verified = verifyTrackedSessionToken({ workspace, token });
     if (!verified.payload) throw Error("Invalid fixture session");
     return {
@@ -192,8 +209,8 @@ export async function qualifyRevokedTrial(
   check: (run: () => Promise<Response>, revoke: () => void) => Promise<void>
 ) {
   const { revokeSessionByToken } = await import("../../src/auth/authApi.js");
-  const owner = loginAs(workspace, "trial-midstep-owner", ["OWNER"]);
-  const token = readFileSync(owner.tokenFile, "utf8");
+  const owner = trialUser(workspace, "trial-midstep-owner", ["OWNER"]);
+  const token = owner.token;
   const payload = verifyTrackedSessionToken({ workspace, token }).payload!;
   const server = await startStudioApiServer({
     workspace,
