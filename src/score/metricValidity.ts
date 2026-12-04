@@ -16855,7 +16855,7 @@ export function buildMetricValidationReport(
   }
 
   const evidence = input.observabilityEvaluationEvidence;
-  const proof = evidence ? collectObservabilityMetricProof(evidence.events, input.agentId, evidence.verifyRow) : [];
+  const proof = evidence ? collectObservabilityMetricProof(evidence.events, input.agentId, evidence.verifyRow, evidence.reader) : [];
   const proofRefs: QuestionScoreSignedEvidenceRef[] = [];
   for (const row of rows) {
     const claims = proof.filter(claim => claim.metricId === row.metricId);

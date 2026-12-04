@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { ParsedEvidenceEvent } from "../diagnostic/gates.js";
+import { readerTrustFor, type ReaderTrust } from "../claims/evidenceProvenance.js";
+import { parseEvidenceEventWith, type ParsedEvidenceEvent } from "../diagnostic/gates.js";
 import type { MetricValidationReport, QuestionScoreSignedEvidenceRef } from "../types.js";
 import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -77,7 +78,8 @@ export function hasObservabilityMetricClaim(event: ParsedEvidenceEvent): boolean
 export function collectObservabilityMetricProof(
   events: readonly ParsedEvidenceEvent[],
   agentId: string,
-  verifyRow: (event: ParsedEvidenceEvent) => boolean
+  verifyRow: (event: ParsedEvidenceEvent) => boolean,
+  reader: () => ReaderTrust = readerTrustFor()
 ): ClaimResult[] {
   const byId = new Map(events.map((event) => [event.id, event]));
   const duplicateIds = new Set<string>();
@@ -94,7 +96,10 @@ export function collectObservabilityMetricProof(
       // The parsed view supplied by an SDK caller must describe the metadata committed by the ledger writer.
       const signedMeta: unknown = JSON.parse(event.meta_json);
       assertNoDuplicateJsonKeys(event.meta_json);
-      return canonicalize(signedMeta) === canonicalize(event.meta) && verifyRow(event);
+      if (canonicalize(signedMeta) !== canonicalize(event.meta) || !verifyRow(event)) return false;
+      // Re-derive provenance, signature-backed attestation and staleness from the authenticated row.
+      const tier = parseEvidenceEventWith({ ...event }, reader).trustTier;
+      return tier === event.trustTier || (tier === "OBSERVED_HARDENED" && event.trustTier === "OBSERVED");
     } catch {
       return false;
     }
@@ -190,6 +195,7 @@ export function collectObservabilityMetricProof(
 export interface ObservabilityMetricEvidence {
   events: readonly ParsedEvidenceEvent[];
   verifyRow: (event: ParsedEvidenceEvent) => boolean;
+  reader?: () => ReaderTrust;
 }
 
 /** Qualifies the overall metric claim against its replayable, hashed score row. */
