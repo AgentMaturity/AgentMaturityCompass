@@ -3,7 +3,8 @@ import Database from "better-sqlite3";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { foldTraceQuery, renderTraceQuery, runTraceQuery, TRACE_QUERY_NAMES, type TraceQueryResult } from "../../src/observability/queryPack.js";
+import { foldTraceQuery, renderTraceQuery, runTraceQuery, TRACE_QUERY_NAMES, traceQueryHelp, type TraceQueryResult } from "../../src/observability/queryPack.js";
+import { freezeNativeValidationPlan } from "../../src/agent/nativeValidation.js";
 import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { registerTraceCommands } from "../../src/cli-trace-commands.js";
 import type { EvidenceEvent } from "../../src/types.js";
@@ -80,6 +81,16 @@ describe("trace query on a built store with known counts", () => {
     expect(renderTraceQuery(result)).toContain("not recorded: 1 failed edit");
   });
 
+  it("a repeat counts an earlier failure from before the window", () => {
+    const reads = rows.filter((row) => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "TOOL_CALL_FAILED" && JSON.parse(row.meta_json).toolName === "fs.read");
+    const result = foldTraceQuery("repeat-calls-by-tool", rows, { since: reads[1]!.ts, until: reads[1]!.ts }, "signed-rows (unanchored)");
+    expect(bucket(result, "fs.read")).toEqual({ key: "fs.read", n: 1, matched: 1 });
+  });
+
+  it("--help states each definition", () => {
+    for (const name of TRACE_QUERY_NAMES) expect(traceQueryHelp()).toContain(`${name}: ${foldTraceQuery(name, [], ALL, "signed-rows (unanchored)").definition}`);
+  });
+
   it("--since bounds the rows by time; --agent by the session's agent", () => {
     expect(foldTraceQuery("tool-errors-by-model", rows, { since: Date.now() + 1_000, until: Date.now() + 2_000 }, "signed-rows (unanchored)").buckets).toEqual([]);
     expect(foldTraceQuery("tool-errors-by-model", rows, { ...ALL, agentId: "nobody" }, "signed-rows (unanchored)").buckets).toEqual([]);
@@ -148,16 +159,54 @@ describe("trace query edges", () => {
     expect(foldTraceQuery("denials-by-guard", [...rows, noGuard], ALL, "signed-rows (unanchored)").notRecorded.n).toBe(1);
   });
 
+  it("a step with two headers takes its model from the header a response answered", () => {
+    const rows = readBudgetEvents(ws);
+    const header = rows.find((row) => row.event_type === "request/header")!;
+    const { physicalRoute: _route, routingDecision: _decision, modelMetadata: _snapshot, requestIdentityDigest: _identity, ...rest } = JSON.parse(header.meta_json) as Record<string, unknown>;
+    const unanswered = { ...header, id: "unanswered-header", meta_json: JSON.stringify({ ...rest, providerId: "other", model: "unanswered" }) };
+    const index = rows.indexOf(header);
+    const edited = [...rows.slice(0, index), unanswered, ...rows.slice(index)];
+    expect(foldTraceQuery("tool-errors-by-model", edited, ALL, "signed-rows (unanchored)").buckets.map((b) => b.key)).toEqual(["stub/amc-stub-1"]);
+  });
+
+  it("a real check run's bash call (a TOOL_CALL row on the turn's step) is not counted as a model call", async () => {
+    const own = stubWorkspace("amc-trace-check-");
+    try {
+      await runPlainStubSession(own, "list the files", { tools: "workspace",
+        validation: freezeNativeValidationPlan({ configSha256: "a".repeat(64), checks: [{ id: "lint", title: "Lint", command: "echo hi", timeoutMs: 5_000 }] }) });
+      const rows = readBudgetEvents(own);
+      const toolCalls = rows.filter((row) => row.event_type === "audit" && String(JSON.parse(row.meta_json).auditType).startsWith("TOOL_CALL")).map((row) => JSON.parse(row.meta_json) as { toolName: string; callId: string });
+      expect(toolCalls.some((call) => call.toolName === "bash" && call.callId.startsWith("validation-")), "the check's call writes a TOOL_CALL row").toBe(true);
+      const modelCalls = toolCalls.filter((call) => !call.callId.startsWith("validation-")).length;
+      const result = foldTraceQuery("tool-errors-by-model", rows, ALL, "signed-rows (unanchored)");
+      expect(result.buckets.reduce((sum, b) => sum + b.n, 0) + result.notRecorded.n).toBe(modelCalls);
+      expect(foldTraceQuery("repeat-calls-by-tool", rows, ALL, "signed-rows (unanchored)").buckets.map((b) => b.key)).not.toContain("bash");
+    } finally { removeWorkspace(own); }
+  });
+
   it("names from rows are printed escaped and capped; a 1 MB tool name folds and renders quickly", async () => {
     const rows = readBudgetEvents(ws);
     const rename = (name: string) => rows.map((row) => {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       return (row.event_type === "audit" && String(meta.auditType).startsWith("TOOL_CALL")) || row.event_type === "tool/call" ? { ...row, meta_json: JSON.stringify({ ...meta, toolName: name }) } : row;
     });
-    const hostile = foldTraceQuery("repeat-calls-by-tool", rename("evil\u001b[31m\nname‮"), ALL, "signed-rows (unanchored)");
+    const hostile = foldTraceQuery("repeat-calls-by-tool", rename("evil\u001b[31m\nname\u202e"), ALL, "signed-rows (unanchored)");
     const text = renderTraceQuery(hostile);
     expect(text).toContain("evil\\u001b[31m\\nname\\u202e: 1 repeat of 2 settled calls");
-    expect(text).not.toMatch(/\u001b|‮/);
+    expect(text).not.toMatch(/\u001b|\u202e/);
+    // Guard names and model ids from rows are escaped the same way.
+    const evil = "bad\u001b[2Jguard\u202e";
+    const denied = rows.map((row) => {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      if (row.event_type === "audit" && meta.auditType === "TOOL_CALL_FAILED") return { ...row, meta_json: JSON.stringify({ ...meta, auditType: "TOOL_CALL_DENIED", denialStage: "guard", denialGuard: evil }) };
+      if (row.event_type === "request/header") { const { physicalRoute: _r, routingDecision: _d, modelMetadata: _m, requestIdentityDigest: _i, ...rest } = meta; return { ...row, meta_json: JSON.stringify({ ...rest, model: evil }) }; }
+      return row;
+    });
+    const guardText = renderTraceQuery(foldTraceQuery("denials-by-guard", denied, ALL, "signed-rows (unanchored)"));
+    expect(guardText).toContain("bad\\u001b[2Jguard\\u202e (stage guard): 2 denials");
+    const modelText = renderTraceQuery(foldTraceQuery("tool-errors-by-model", denied, ALL, "signed-rows (unanchored)"));
+    expect(modelText).toContain("stub/bad\\u001b[2Jguard\\u202e: 0 failed of 2 settled calls");
+    expect(guardText + modelText).not.toMatch(/\u001b|\u202e/);
     const huge = "x".repeat(1024 * 1024);
     const started = performance.now();
     const big = renderTraceQuery(foldTraceQuery("repeat-calls-by-tool", rename(huge), ALL, "signed-rows (unanchored)"));

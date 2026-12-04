@@ -16,6 +16,7 @@ import { nativeRouteFor, paramsFor } from "../../../src/cli-agent-options.js";
 import { LocalCredentialsService } from "../../../src/credentials/localCredentialsService.js";
 import { AdapterRegistry } from "../../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../../src/llm/adapter/llmRuntime.js";
+import type { NativeValidationPlan } from "../../../src/agent/nativeValidation.js";
 
 const TEST_PASSPHRASE = "sh-obs-test-passphrase";
 
@@ -47,7 +48,7 @@ export function sessionEvents(ws: string, sessionId: string): EvidenceEvent[] {
 }
 
 /** One ordinary governed stub session with no `caseExecution` stamp (what `amc usage` counts by default): one turn per prompt. Returns the session id. */
-export async function runPlainStubSession(ws: string, prompt: string | readonly string[], options: { tools?: "none" | "workspace"; agentId?: string } = {}): Promise<string> {
+export async function runPlainStubSession(ws: string, prompt: string | readonly string[], options: { tools?: "none" | "workspace"; agentId?: string; validation?: NativeValidationPlan } = {}): Promise<string> {
   const route = nativeRouteFor(STUB_PROVIDER_ID, {}, STUB_PROVIDER_MODEL);
   const registry = new AdapterRegistry();
   registry.register(route);
@@ -55,7 +56,8 @@ export async function runPlainStubSession(ws: string, prompt: string | readonly 
   const session = openAgentSession({ workspace: ws, agentId: options.agentId ?? "default", harnessVersion: "test", tools: options.tools ?? "none", maxSteps: 4,
     makeLlm: (s) => new LlmRuntime({ session: s, credentials, registry, transport: stubProviderTransport({}) }),
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: paramsFor(STUB_PROVIDER_ID, 256) },
-    systemPrompt: "You are an AMC-governed agent.", compositionDigest: "0".repeat(64), policyDigest: "0".repeat(64) });
+    systemPrompt: "You are an AMC-governed agent.", compositionDigest: "0".repeat(64), policyDigest: "0".repeat(64),
+    ...(options.validation === undefined ? {} : { validation: options.validation }) });
   try { for (const text of typeof prompt === "string" ? [prompt] : prompt) await session.prompt(text); } finally { await session.close(); }
   return session.sessionId;
 }
