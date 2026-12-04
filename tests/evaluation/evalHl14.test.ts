@@ -342,3 +342,24 @@ describe("HL-14 step 3: pass rate by tag", () => {
     expect((await cli(["rank", plainOut, plainOut2])).join("\n")).not.toContain("ordinary");
   });
 });
+
+describe("HL-14 step 6: the repair seeds", () => {
+  const seeds = join(cwd, "examples", "eval-suites", "repair-seeds", "suite.yaml");
+
+  it("loads three constructed tasks with a hidden oracle and a reference each, and validate holds on them (unconfined graders)", async () => {
+    const loaded = loadEvalSuite(seeds);
+    expect(loaded.suite.tasks.map((task) => task.id)).toEqual(["ranges", "quoted-csv", "dependency-order"]);
+    for (const task of loaded.suite.tasks) {
+      expect(task.tags).toContain("constructed");
+      expect(loaded.graderFixtures.get(task.id)!.map((file) => file.relativePath)).toEqual(["check.mjs"]);
+      expect(loaded.referenceSolutions.get(task.id)!.map((file) => file.relativePath)).toEqual(["solution.mjs"]);
+      expect(loaded.fixtures.get(task.id)!.map((file) => file.relativePath)).toEqual(["solution.mjs"]);
+    }
+    const report = await validateSuite(loaded, { workspace: ws, allowUnconfined: true });
+    expect(report.tasks.map((task) => [task.taskId, task.status])).toEqual([["ranges", "holds"], ["quoted-csv", "holds"], ["dependency-order", "holds"]]);
+    for (const task of report.tasks) expect(task.bare.map((check) => check.status)).toEqual(["fail"]);
+    // Without the flag, a machine whose sandbox cannot enforce the grader policy lists the oracle as not checked.
+    const confined = await validateSuite(loaded, { workspace: ws, allowUnconfined: false });
+    for (const task of confined.tasks) expect(["holds", "cannot-be-validated"]).toContain(task.status);
+  });
+});
