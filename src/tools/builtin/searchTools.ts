@@ -65,7 +65,8 @@ function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["
   catch (error) { return { ok: false, output: `[amc: the confined search did not complete (${error instanceof Error ? error.message : String(error)}); no results]` }; }
 }
 
-function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): Promise<SearchResult> {
+/** Every search runs here: in a worker with no environment, under a memory cap and the caller's deadline. */
+export function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): Promise<SearchResult> {
   const cancelled = (): SearchResult => ({ ok: false, output: "[amc: search cancelled; results incomplete]" });
   if (signal?.aborted) return Promise.resolve(cancelled());
   const worker = new Worker(new URL("./grepWorker.js", import.meta.url), {

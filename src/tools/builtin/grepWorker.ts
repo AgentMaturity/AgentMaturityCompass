@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { MAX_FILES_WALKED, scanGrep, type GrepArgs, type ScanResult } from "./grepScan.js";
+import { clip, MAX_FILES_WALKED, matchingLines, scanGrep, type GrepArgs, type ScanResult } from "./grepScan.js";
 import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
 interface GrepWorkerInput {
@@ -21,7 +21,14 @@ interface GlobWorkerInput {
   };
 }
 
-export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput;
+/** HL-21: one decrypted spill text, scanned here so its regex never runs on the main thread. */
+interface TextWorkerInput {
+  readonly kind: "text";
+  readonly text: string;
+  readonly args: { readonly pattern: string; readonly flags: string; readonly maxMatches: number; readonly timeoutMs: number };
+}
+
+export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput | TextWorkerInput;
 
 export type SearchResult = ScanResult;
 
@@ -48,7 +55,20 @@ export function scanGlob({ workspace, args }: GlobWorkerInput, io: SearchIo = WO
   return { ok: true, output: lines.join("\n") };
 }
 
+/** HL-21: a spill query's grep over one text: matching lines as `line:text`, at most `maxMatches` (no file-size skip). */
+export function scanText({ text, args }: TextWorkerInput): SearchResult {
+  let pattern: RegExp;
+  try { pattern = new RegExp(args.pattern, args.flags); } catch (error: unknown) {
+    return { ok: false, output: `invalid search pattern: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const lines = text.split("\n");
+  const hits = matchingLines(pattern, lines, text, false);
+  return { ok: true, output: JSON.stringify({ lines: hits.slice(0, args.maxMatches).map(index => `${index + 1}:${clip(lines[index]!)}`),
+    matches: Math.min(hits.length, args.maxMatches), truncated: hits.length > args.maxMatches }) };
+}
+
 if (parentPort !== null) {
   const input = workerData as SearchWorkerInput;
-  parentPort.postMessage(input.kind === "glob" ? scanGlob(input) : scanGrep(input.workspace, input.args));
+  if (input.kind === "text") parentPort.postMessage(scanText(input));
+  else parentPort.postMessage(input.kind === "glob" ? scanGlob(input) : scanGrep(input.workspace, input.args));
 }
