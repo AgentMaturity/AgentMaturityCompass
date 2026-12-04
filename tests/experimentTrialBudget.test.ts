@@ -7,6 +7,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { reserveNativeModelBudget } from "../src/budgets/nativeBudgetAdmission.js";
+import { withTrialResume } from "../src/experiments/trialResume.js";
 import * as envelope from "../src/budgets/experimentBudget.js";
 
 let workspace: string;
@@ -25,9 +26,9 @@ function policy(cap = 0.1, destinationWorkspace = workspace) {
     source: "auditor-attested test ceiling", expiresAt: new Date(Date.now() + 3600000).toISOString() }];
   writeFileSync(budgetsPath(destinationWorkspace), YAML.stringify(config)); signBudgetsConfig(destinationWorkspace);
 }
-function request(cost?: number | "estimate", agentId = "default", destinationWorkspace = workspace, leaveOpen = false, partial = false) {
+function request(cost?: number | "estimate", agentId = "default", destinationWorkspace = workspace, leaveOpen = false, partial = false, trialStamp = stamp) {
   const session = new SessionService(destinationWorkspace);
-  session.stampEveryRow({ ...stamp, agentId });
+  session.stampEveryRow({ ...trialStamp, agentId });
   session.open({ agentId, harnessVersion: "test", compositionDigest: "test", policyDigest: "test" });
   sessions.push(session);
   const body = Buffer.from(JSON.stringify({ model: "gpt-4o", messages: [{ role: "user", content: "hi" }], max_tokens: 20 }));
@@ -185,4 +186,28 @@ describe("whole native experiment USD envelope", () => {
     resume();
     await expect(delayed).rejects.toThrow(/closed/);
   });
+
+it("restores a signed reported charge and retains the full reservation for unknown spend", async () => {
+  const makeBudget = () => make(0.2, 0);
+  const first = makeBudget();
+  const input = { workspace, agentId: "default", experimentId: "fixture", resumeKey: "durable", binding: "test",
+    budgetDigest: envelope.resumeBudgetDigest(first, workspace, "default") };
+  const hydrate = (budget: ReturnType<typeof make>, create: boolean) => withTrialResume(input, async signed => {
+    envelope.bindResumedBudget(budget, workspace, "default", signed);
+    const arms = plan.arms.map((arm,i) => ({...arm,trialId:signed.trialIds[i]!}));
+    budget.admit({...plan, arms});
+    const slots = arms.map(arm => ({ stamp: { ...stamp, caseExecution: {...stamp.caseExecution, configDigest:arm.configDigest,trialId:arm.trialId}},
+      side:arm.side, claimed:!create, completed:!create }));
+    envelope.restoreTrialBudget(budget, slots);
+    if (create) for (const slot of slots) {
+      await envelope.withTrialBudget(budget,slot.stamp,async () => request(slot.side === "baseline" ? 0.04 : undefined, "default", workspace, false, false, slot.stamp));
+      budget.settle({side:slot.side, trialId:slot.stamp.caseExecution.trialId, caseId:"case_1", outcome:"completed",reason:null,durationMs:1});
+    }
+  });
+  await hydrate(first,true);
+  const restarted = makeBudget();
+  await hydrate(restarted,false);
+  expect(restarted.snapshot()).toEqual(first.snapshot());
+  expect(restarted.snapshot()).toMatchObject({reservedCostUsd:0.2,measuredCostUsd:0.04,measuredRequests:1,settlementComplete:false});
+});
 });

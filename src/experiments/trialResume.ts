@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { z } from "zod";
 import type { EvidenceEvent } from "../types.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -22,13 +23,23 @@ const kind = "runtime-state-checkpoint";
 export interface ResumableTrialPlan {
   id: string;
   binding: string;
+  budgetDigest?: string;
   startedTs: number;
   trialIds: [string, string];
 }
 
+const lockedPlans = new WeakMap<ResumableTrialPlan, { workspace: string; agentId: string }>();
+
+export function assertLockedBudgetPlan(plan: ResumableTrialPlan, digest: string, workspace: string, agentId: string) {
+  const owner = lockedPlans.get(plan);
+  if (!owner || owner.workspace !== realpathSync(workspace) || owner.agentId !== agentId || plan.budgetDigest !== digest) {
+    throw new Error("Budget restoration requires a locked signed plan with the same aggregate and native budget policy.");
+  }
+}
+
 /** Keep a single worker in the billing region from the first slot claim through publication. */
 export function withTrialResume<T>(
-  input: { workspace: string; agentId: string; experimentId: string; resumeKey: string; binding: unknown },
+  input: { workspace: string; agentId: string; experimentId: string; resumeKey: string; binding: unknown; budgetDigest?: string },
   action: (plan: ResumableTrialPlan) => Promise<T>
 ) {
   const { workspace } = input,
@@ -54,6 +65,7 @@ export function withTrialResume<T>(
           !plan ||
           plan.id !== id ||
           plan.binding !== binding ||
+          plan.budgetDigest !== input.budgetDigest ||
           !verifyArtifactBytesSignature({
             workspace,
             artifactKind: kind,
@@ -67,6 +79,7 @@ export function withTrialResume<T>(
         plan = {
           id,
           binding,
+          ...(input.budgetDigest ? { budgetDigest: input.budgetDigest } : {}),
           startedTs: Date.now(),
           trialIds: ["trial_" + hash([id, "baseline"]), "trial_" + hash([id, "candidate"])],
         };
@@ -77,7 +90,11 @@ export function withTrialResume<T>(
         });
         writeContained(workspace, path, canonicalize({ plan, signature }), 0o600);
       }
-      return action(plan);
+      Object.freeze(plan.trialIds);
+      Object.freeze(plan);
+      lockedPlans.set(plan, { workspace: realpathSync(workspace), agentId: input.agentId });
+      try { return await action(plan); }
+      finally { lockedPlans.delete(plan); }
     },
   });
 }
