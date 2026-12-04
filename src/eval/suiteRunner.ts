@@ -11,7 +11,11 @@ import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:f
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
-import { providerTrialRunner, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { providerTrialRunner, resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { credentialRef } from "../credentials/credentialRef.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
+import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { runBounded } from "../experiments/trialExecutor.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { ToolGuard } from "../tools/toolTypes.js";
@@ -28,7 +32,7 @@ import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type Attem
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict, runCost } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
-import { EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
+import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
 import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
@@ -273,7 +277,10 @@ async function settledOrRun(store: RunStore | null, ledger: ReturnType<typeof se
   if (reused !== null) { plan.options.onProgress?.(`eval ${plan.options.loaded.suite.suiteId}/${plan.task.id}#${plan.attempt} settled earlier, not run again`); return reused; }
   const run = await runAttempt(plan);
   const providerFailure = providerFailureOf(run.record);
-  if (providerFailure !== null) throw new EvalRunInterrupted(store.runId, store.key, providerFailure, plan.task.id, plan.attempt);
+  if (providerFailure !== null) {
+    const credential = CREDENTIAL_FAILURE_CODES.includes(providerFailure) ? resolvedTrialRoute(plan.options.provider).credential ?? "(none)" : null;
+    throw new EvalRunInterrupted(store.runId, store.key, providerFailure, plan.task.id, plan.attempt, credential);
+  }
   settleAttempt(plan.options.workspace, store, plan.options.loaded.suiteSha256, plan.task.id, plan.attempt, run);
   return run;
 }
@@ -325,6 +332,21 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   return { record, evaluation, cost };
 }
 
+/**
+ * R2: a credential reference the route names but the workspace cannot resolve stops the run before any attempt, with
+ * the credential guidance; it is a local setup problem, not a provider-side failure.
+ */
+function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
+  const credentials = new LocalCredentialsService({ projectDir: options.workspace, watch: false, projectEnvAdmitted });
+  for (const selection of [options.provider, options.judgeProvider]) {
+    if (selection === undefined) continue;
+    const ref = resolvedTrialRoute(selection).credential;
+    if (ref === null || credentials.resolve(credentialRef(ref)) !== null) continue;
+    const guidance = nativeFailureGuidance("MISSING_CREDENTIAL");
+    throw new Error(`the credential ${ref} for provider ${selection.providerId} could not be resolved, so no attempt was run. ${guidance.summary} ${guidance.nextAction}`);
+  }
+}
+
 /** HL-48: everything that decides a run's attempts, the inputs of its resume key. */
 export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, unknown> {
   const route = (provider: TrialProviderSelection | undefined) => provider === undefined ? null
@@ -358,6 +380,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
+  assertCredentialsResolve(options);
   if (options.resume !== true) return runEvalSuiteOnce(options, selected, null);
   // HL-48: one run per key at a time; the lock is taken before the store is opened (opening may move a folder aside).
   const inputs = runKeyInputs(options, selected);

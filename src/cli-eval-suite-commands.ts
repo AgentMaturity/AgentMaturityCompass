@@ -125,6 +125,12 @@ function registerRun(suite: Command): void {
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
       try { await runAction(suitePath, opts); } catch (error) {
+        if (error instanceof Error && error.name === "EvalRunInterrupted" && (error as { credential?: unknown }).credential !== null) {
+          // R2: a credential that could not be used is a local setup problem: no resume line, exit 1.
+          console.error(chalk.red(t(error.message)));
+          process.exitCode = 1;
+          return;
+        }
         if (error instanceof Error && error.name === "EvalRunInterrupted") {
           // HL-48: a partial run is never a signed result; the settled attempts wait for the same command.
           console.error(chalk.yellow(t(error.message)));

@@ -399,3 +399,29 @@ describe("HL-48: a calibration changes the run key", () => {
     expect(lines.filter((line) => line.includes(`an unfinished run ${stopped.runId} of this suite under other settings stays at`))).toHaveLength(1);
   });
 });
+
+// R2 item 7: a missing or unusable credential is not a provider-side failure.
+describe("HL-48: a credential that cannot be resolved", () => {
+  it("stops amc eval suite run before any attempt with the credential guidance, exit 1, and no resume line", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+    const rows = allEvents(ws).length;
+    const program = new Command(); program.command("eval"); registerEvalSuiteCommands(program);
+    await program.parseAsync(["eval", "suite", "run", writeSuite(), "--provider", "anthropic", "--model", "claude-fixture", "--base-url", "http://127.0.0.1:4482",
+      "--credential", "AMC_R2_UNSET_KEY"], { from: "user" });
+    const shown = logs.join("\n");
+    expect(process.exitCode, shown).toBe(1);
+    expect(shown).toContain("AMC_R2_UNSET_KEY");
+    expect(shown).toContain("The selected credential reference could not be resolved.");
+    expect(shown).not.toContain("run the same command again");
+    expect(allEvents(ws).length).toBe(rows);
+  });
+
+  it("inside an attempt, the stop names the credential and is not a provider-side failure", () => {
+    const stop = new EvalRunInterrupted("0123456789abcdef", "k".repeat(64), "MISSING_CREDENTIAL", "reply", 1, "AMC_R2_UNSET_KEY");
+    expect(stop.credential).toBe("AMC_R2_UNSET_KEY");
+    expect(stop.message).toContain("credential AMC_R2_UNSET_KEY");
+    expect(stop.message).not.toContain("provider-side");
+  });
+});

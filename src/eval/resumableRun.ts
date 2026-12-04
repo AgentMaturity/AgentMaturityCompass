@@ -31,13 +31,21 @@ interface DoneFacts { readonly outcome: string; readonly failureCode?: string | 
 
 export interface RunStore { readonly key: string; readonly dir: string; readonly runId: string; readonly createdAt: number }
 
-/** The run stopped on a provider-side failure; the attempts settled so far are kept for a rerun of the same command. */
+/**
+ * The run stopped on a provider-side failure (the attempts settled so far are kept for a rerun of the same command), or
+ * on a credential that could not be used (`credential` set: the same command fails again until it is fixed).
+ */
 export class EvalRunInterrupted extends Error {
-  constructor(readonly runId: string, readonly key: string, readonly failureCode: string, readonly taskId: string, readonly attempt: number) {
-    super(`eval run ${runId} stopped at ${taskId}#${attempt} on a provider-side failure (${failureCode}); no results were written`);
+  constructor(readonly runId: string, readonly key: string, readonly failureCode: string, readonly taskId: string, readonly attempt: number,
+    readonly credential: string | null = null) {
+    super(credential === null ? `eval run ${runId} stopped at ${taskId}#${attempt} on a provider-side failure (${failureCode}); no results were written`
+      : `eval run ${runId} stopped at ${taskId}#${attempt}: the credential ${credential} could not be used (${failureCode}); no results were written. Set up the credential, then run the command again`);
     this.name = "EvalRunInterrupted";
   }
 }
+
+/** Codes that mean a local credential could not be used, not a failure on the provider's side. */
+export const CREDENTIAL_FAILURE_CODES: readonly string[] = Object.freeze(["MISSING_CREDENTIAL", "INVALID_CREDENTIAL"]);
 
 export const runKey = (inputs: Record<string, unknown>): string => sha256Hex(canonicalize(inputs));
 
