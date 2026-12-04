@@ -134,9 +134,24 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
       expect((await start(event1)).status).toBe(409);
       received=new Promise(resolve=>{sawRequest=resolve;});
       const closed=new Promise<void>(resolve=>{sawClose=resolve;});
-      const stop=new AbortController(), next=await start(event2,stop.signal);
-      expect(next.ok).toBe(true);
-      await received; stop.abort(); await closed;
+      if (browser) {
+        const context=await browser.newContext();
+        await context.addCookies([{name:"amc_session",value:token,url:studio.url}]);
+        const page=await context.newPage();
+        await page.goto(url);
+        await page.getByText("Preview the current stage locally",{exact:true}).click();
+        await page.getByLabel("Test prompt",{exact:true}).fill("Explain the updated stage.");
+        await page.getByRole("button",{name:"Start local preview"}).press("Enter");
+        await received;
+        await page.getByRole("status").filter({hasText:"Streaming signed revision "+second.sha256}).waitFor();
+        await page.getByRole("button",{name:"Stop preview"}).press("Enter");
+        await page.getByRole("status").filter({hasText:"Local preview stopped."}).waitFor();
+        await closed; await context.close();
+      } else {
+        const stop=new AbortController(), next=await start(event2,stop.signal);
+        expect(next.ok).toBe(true);
+        await received; stop.abort(); await closed;
+      }
       expect(JSON.parse(requestBody).messages[0].content).toBe(updated.systemMessage);
     } finally {
       provider.closeAllConnections();
