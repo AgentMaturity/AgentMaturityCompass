@@ -42,7 +42,7 @@ An empty casebook, or a run in which no case is determinate on both sides, is re
 
 The programmatic `trials.budget` seam accepts `createExperimentBudget` from `src/budgets/experimentBudget.ts`. Set `maxCostUsd`, baseline/candidate `maxRequestsPerExecution`, and whole-experiment `auxiliaryRequests` for proposer/judge work. Admission multiplies the full request plan by the largest valid auditor-signed `nativeUsdBounds` ceiling and refuses an unaffordable plan before any trial. Every native dispatch rechecks the exact request bytes, route, output bound and admitted bound digest. Catalog prices never authorize spend. Auxiliary model work must run through `budget.runStage("proposer", callback)` or `budget.runStage("judge", callback)` in the same process. Ordinary signed daily budgets continue to apply.
 
-This envelope covers native requests in the current process. Completed callbacks without admitted native requests are refused; external transports and subprocess billing have no spend attestation. Reservations remain conservative after settlement, and only final provider-reported costs from closed verified sessions become measured spend. `budget.snapshot()` exposes per-stage and per-role costs with estimates separate and missing amounts left `null`.
+Each native request is admitted in the process that dispatches it. A retry on the same Studio coordinator restores prior reservations from its signed plan and verified case receipts before new work. See [Native trial resume](NATIVE_TRIAL_RESUME.md). Completed callbacks without admitted native requests are refused, and external transports and subprocess billing have no spend attestation. Reservations remain conservative after settlement, and only final provider-reported costs from closed verified sessions become measured spend. `budget.snapshot()` exposes per-stage and per-role costs with estimates separate and missing amounts left `null`.
 
 Each executed trial's `resources` and `roleCosts` persist in the signed settlement and report. Receipts bind the exact case execution to recorded provider/model, encoder/adapter versions, parameter/catalog digests, actual system/tool commitments and dispatch state. Request-level signed stage reservations keep proposer, executor and judge costs separate, including mixed roles in one session. Endpoint identity remains explicitly unavailable; `configurationComplete` concerns system/tool commitments only. A prepared header does not establish dispatch or remote model identity.
 
@@ -110,3 +110,23 @@ The offline review verifies both signatures and replays every recorded gate. Att
 Expand an attempt in the HTML to see each case's signed label, native outcome, reason, observation IDs and resource coverage. Candidate latency p50 and p95 use nearest rank across every recorded execution, including timed-out executions. Reported USD requires complete measured spend for that case attempt. Estimated subtotals are shown separately. Missing prices and a zero-success denominator withhold reported cost per success. Raw response text and independent judge labels are unavailable in these packets.
 
 The review reports the original gate's pair count alongside the number of cases with determinate outcomes on both sides. For value points it averages the observed paired repetitions within each held-out case, then gives equal weight to each such case. The deterministic 95% percentile bootstrap resamples those case means. Fewer than two distinct paired cases yields an insufficient interval. Inspect the missing attempts, score coverage and within-case label disagreements when interpreting the observed difference. Each packet retains its historical release decision.
+
+### Retry a Studio trial after a lost connection
+
+Send the same request to `POST /experiments/{experimentId}/run` on one Studio server. Sign in as a local workspace owner or operator. Obtain the current session's `data.nativeCsrfToken` from `GET /api/v1/native-tasks/options`. Include the workspace session cookie, the configured Studio `Origin`, `Content-Type: application/json`, `x-amc-native-intent: task-workspace-v1` and `x-amc-native-csrf`.
+
+```json
+{
+  "agentId": "default",
+  "mode": "supervise",
+  "executeTrials": {
+    "providerId": "stub",
+    "resumeKey": "support-validation-1",
+    "limits": { "maxExecutions": 12, "concurrency": 1, "trialTimeoutMs": 30000 }
+  }
+}
+```
+
+Two clients signed in as the same operator may submit or retry this request. A disconnected client can reconnect with the same key. The coordinator checks the current operator before each native provider transmission and workspace tool action. The coordinator retains the signed plan, case receipts and report. A busy coordinator returns HTTP 409 with `Retry-After`. Reuse the original request after that delay. A different operator, route, casebook, input or budget conflicts with the existing plan. An unresolved provider dispatch requires reconciliation. An optional inline `executeTrials.budget` uses the CLI budget object's `maxCostUsd` and `maxRequestsPerExecution` fields. The response includes the budget receipt when supplied.
+
+Keep the writable workspace on one machine. The resume lock checks local process liveness. The coordinator binds a claimed plan to that host and workspace directory. Moving or copying a claimed workspace requires reconciliation. Copies made before the first claim have independent ledgers and cannot coordinate billing. Route other clients to the original Studio server. Profiles that issue a fresh delegated tool lease per request refuse keyed Studio runs because the native plan pins the original lease. Existing CLI and unkeyed runs remain available.

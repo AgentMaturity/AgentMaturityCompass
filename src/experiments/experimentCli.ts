@@ -112,7 +112,7 @@ export function experimentRunCli(params: {
   return runExperiment(params);
 }
 
-const trialBudgetSpec = z.strictObject({
+export const trialBudgetSpec = z.strictObject({
   maxCostUsd: z.number().nonnegative().finite(),
   maxRequestsPerExecution: z.strictObject({
     baseline: z.number().int().safe().nonnegative(),
@@ -129,8 +129,8 @@ function budgetFromFile(workspace: string, agentId: string, file: string) {
 }
 
 /** `executeTrials`: run both configurations here over the held-out cases (GAP-WP04) instead of reading a candidate window. */
-export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits>; resumeKey?: string; budgetFile?: string } },
-  options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof experimentRunCli> & { nativeBudget?: ReturnType<ReturnType<typeof createExperimentBudget>["snapshot"]> }> {
+export async function experimentRunCliAsync(params: Parameters<typeof experimentRunCli>[0] & { executeTrials?: TrialProviderSelection & { limits?: Partial<TrialLimits>; resumeKey?: string; budgetFile?: string; budget?: z.infer<typeof trialBudgetSpec> } },
+  options: { beforePublish?: () => void; coordination?: {binding:string;assertCurrent:()=>void} } = {}): Promise<ReturnType<typeof experimentRunCli> & { nativeBudget?: ReturnType<ReturnType<typeof createExperimentBudget>["snapshot"]> }> {
   const { executeTrials, ...run } = params;
   if (executeTrials === undefined) return await runExperimentAsync(run, options);
   if (run.candidateWindow !== undefined || run.candidateAgentId !== undefined) throw new ExperimentInputError("executed trials read their own evidence; omit the candidate window and agent");
@@ -138,11 +138,14 @@ export async function experimentRunCliAsync(params: Parameters<typeof experiment
   let runner: ReturnType<typeof providerTrialRunner>;
   try { runner = providerTrialRunner(run.workspace, agentId, executeTrials); }
   catch (error) { throw new ExperimentInputError(error instanceof Error ? error.message : String(error)); }
-  const budget = executeTrials.budgetFile === undefined ? undefined : budgetFromFile(run.workspace, agentId, executeTrials.budgetFile);
+  if (executeTrials.budget && executeTrials.budgetFile) throw new ExperimentInputError("Supply one trial budget.");
+  const budget = executeTrials.budget ? createExperimentBudget({workspace:run.workspace,agentId,...trialBudgetSpec.parse(executeTrials.budget)})
+    : executeTrials.budgetFile === undefined ? undefined : budgetFromFile(run.workspace, agentId, executeTrials.budgetFile);
   const resume = executeTrials.resumeKey === undefined ? undefined : {
     key: executeTrials.resumeKey,
     executorConfigSha256: sha256Hex(canonicalize({
       route: resolvedTrialRoute(executeTrials),
+      ...(options.coordination ? {studioCoordinator:options.coordination.binding} : {}),
       maxSteps: executeTrials.maxSteps ?? null,
       lease: executeTrials.leaseToken ? sha256Hex(executeTrials.leaseToken) : null,
     })),
@@ -150,7 +153,7 @@ export async function experimentRunCliAsync(params: Parameters<typeof experiment
   const result = await runExecutedExperimentAsync({
     workspace: run.workspace, agentId, experimentId: run.experimentId, mode: run.mode,
     trials: { ...runner, resume, budget, limits: executeTrials.limits },
-  }, options);
+  }, { beforePublish:options.beforePublish, beforeResumeSlot:options.coordination?.assertCurrent });
   return budget ? { ...result, nativeBudget: budget.snapshot() } : result;
 }
 

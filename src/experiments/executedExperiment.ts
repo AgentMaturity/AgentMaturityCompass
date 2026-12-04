@@ -67,7 +67,7 @@ export async function runExecutedExperimentAsync(params: {
   trials: ExecutedTrialOptions;
   /** Set only by the improvement loop, from its verified journal; never from a request. */
   loopCandidate?: LoopCandidateBinding;
-}, options: { beforePublish?: () => void } = {}): ReturnType<typeof runExperimentAsync> {
+}, options: { beforePublish?: () => void; beforeResumeSlot?: () => void } = {}): ReturnType<typeof runExperimentAsync> {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   if (params.mode !== "supervise" && params.mode !== "sandbox") throw new ExperimentInputError(`invalid experiment mode '${String(params.mode)}'; expected supervise or sandbox`);
   const experiment = loadExperiment(params.workspace, agentId, params.experimentId);
@@ -78,12 +78,12 @@ export async function runExecutedExperimentAsync(params: {
   const bookDigest = casebookContentSha256(params.workspace, casebookId, agentId);
   const judgeIdentity = `casebook-validators:${bookDigest.slice(0, 16)}`;
   if (!params.trials.executorIdentity.trim() || params.trials.executorIdentity === judgeIdentity) throw new ExperimentInputError("the trial executor needs an identity distinct from the judge");
-  // The signed report is refused on a ledger that is not clean, so check before any trial spends its budget; signing re-checks.
-  assertLedgerCleanForIssuance(params.workspace, "An executed experiment (checked before any trial runs)");
-
+  const assertIssuance = () => assertLedgerCleanForIssuance(params.workspace, "An executed experiment (checked before any trial runs)");
   const execute = async (resume?: ResumableTrialPlan) => {
+    if (!resume) assertIssuance();
     const assertBound = () => {
       if (!resume) return;
+      options.beforeResumeSlot?.();
       if (casebookContentSha256(params.workspace, casebookId, agentId) !== bookDigest ||
           canonicalize(loadExperiment(params.workspace, agentId, params.experimentId)) !== canonicalize(experiment))
         throw new ExperimentInputError("Pinned experiment or casebook changed during resume.");
@@ -134,6 +134,7 @@ export async function runExecutedExperimentAsync(params: {
     arms: arms.map(arm => ({ side: arm.side, digest: arm.configDigest })),
   };
   return withTrialResume({
-    workspace: params.workspace, agentId, experimentId: params.experimentId, resumeKey: resume.key, binding, ...(budgetDigest ? {budgetDigest} : {}),
+    workspace: params.workspace, agentId, experimentId: params.experimentId, resumeKey: resume.key, binding,
+    beforePlan:()=>{options.beforeResumeSlot?.();assertIssuance();}, ...(budgetDigest ? {budgetDigest} : {}),
   }, execute);
 }

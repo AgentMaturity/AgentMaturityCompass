@@ -98,7 +98,7 @@ function writeCasebook(allowedActionClasses: string[] = ["READ_ONLY"]): void {
 }
 
 /** The fixture model reads the note only when its persona says USE-TOOL; it records every request body it was sent. */
-function fixtureRunner(): TrialRunner {
+function fixtureRunner(afterTransport?:()=>void): TrialRunner {
   let body = "";
   const adapter: LlmAdapter = {
     id: "trial-fixture", version: 1, encoderId: "anthropic-messages", encoderVersion: 1, capabilities: ANTHROPIC_CAPABILITIES,
@@ -114,7 +114,7 @@ function fixtureRunner(): TrialRunner {
   registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL], adapter });
   return nativeTrialRunner({ workspace: ws, agentId: "default", harnessVersion: "fixture", maxSteps: 4,
     route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
-    makeLlm: (session) => new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: silentTransport }) });
+    makeLlm: (session) => new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: async request=>{const response=await silentTransport(request);afterTransport?.();return response;} }) });
 }
 
 function experimentFixture(): { experimentId: string; candidateFile: string } {
@@ -461,3 +461,37 @@ test("the CLI restores and shows the signed native budget for an already publish
     expect(run).toHaveBeenCalledTimes(6);
   } finally { transport.mockRestore(); }
 });
+
+test("two independent Studio clients share one signed trial claim across a disconnect, replay and input conflict", async () => {
+  const {experimentId}=experimentFixture();
+  const {qualifyTrialClients}=await import("./qualification/studioTrialCoordination.js");
+  const {withResolvers}=await import("../src/agent/agentDriverSupport.js");
+  const started=withResolvers(), release=withResolvers();
+  const native=fixtureRunner();
+  const run=vi.fn<TrialRunner>(async input=>{started.resolve();await release.promise;return native(input);});
+  const runner=vi.spyOn(nativeRunner,"providerTrialRunner").mockReturnValue({executorIdentity:"native:scripted",runTrial:run});
+  try {await qualifyTrialClients({workspace:ws,experimentId,started:started.promise,release:release.resolve,dispatches:()=>run.mock.calls.length});}
+  finally {release.resolve();runner.mockRestore();}
+},120_000);
+
+test("revoking the Studio user after a native response denies its tool and the following provider transmission", async () => {
+  const {experimentId}=experimentFixture();
+  const baseline=join(ws,"baseline-read.txt");writeFileSync(baseline,"USE-TOOL");setExperimentBaseline({workspace:ws,agentId:"default",experimentId,config:{path:baseline}});
+  const {qualifyRevokedTrial}=await import("./qualification/studioTrialCoordination.js");
+  await qualifyRevokedTrial(ws,experimentId,async (withRequest,revoke)=>{
+    const io=vi.fn(revoke);
+    const runner=vi.spyOn(nativeRunner,"providerTrialRunner").mockReturnValue({executorIdentity:"native:scripted",runTrial:fixtureRunner(io)});
+    try {
+      expect((await withRequest()).status).toBe(403);
+      expect(io).toHaveBeenCalledTimes(1);
+      const ledger=openLedger(ws,{readonly:true});
+      try {
+        const reads=(ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type='audit'").all() as {meta_json:string}[]).map(x=>JSON.parse(x.meta_json)).filter(x=>x.toolName==="fs.read");
+        const refused=(ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type='request/failure'").all() as {meta_json:string}[]).map(x=>JSON.parse(x.meta_json));
+        expect(refused).toEqual(expect.arrayContaining([expect.objectContaining({dispatchAttempted:false,failure:expect.objectContaining({code:"AMC_TRIAL_AUTHORITY_REFUSED"}),policy:expect.objectContaining({retryable:false})})]));
+        expect(reads.some(x=>x.auditType==="TOOL_CALL_DENIED")).toBe(true);
+        expect(reads.some(x=>x.auditType==="TOOL_CALL_ALLOWED" || x.auditType==="TOOL_CALL_EXECUTED")).toBe(false);
+      } finally {ledger.close();}
+    } finally {runner.mockRestore();}
+  });
+},120_000);
