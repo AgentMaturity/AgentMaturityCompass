@@ -228,6 +228,11 @@ const DECISIONS: Record<string, Decision> = {
   "src/domains/deep/wealth.ts": provenance("a regulation source was read"),
   "src/domains/operatingProfiles/operatingProfileSources.ts": provenance("a source was read"),
   "src/enforce/formalVerification.ts": provenance("a formal property check result"),
+  "src/experiments/verifyDecisionPacket.ts": {
+    decision: "verifies a historical experiment decision",
+    reason: "checks the signed packet and sealed report against supplied keys and replays the recorded gate policy",
+    mustContain: 'scope: "historical-decision"',
+  },
   "src/incidents/regulatoryClocksTable.ts": provenance("a regulation source was read"),
   "src/integrations/source/sourceIntakeCli.ts": provenance("an intake policy signature verified"),
   "src/leases/regulatedProfile.ts": provenance("a lease profile signature verified"),
