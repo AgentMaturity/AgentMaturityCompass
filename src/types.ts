@@ -146,6 +146,7 @@ export type EvidenceReadinessReasonCode =
   | "ARTIFACT_VERIFICATION_FAILED"
   | "TRUST_BOUNDARY_VIOLATION"
   | "MISSING_EVIDENCE_METADATA"
+  | "OBSERVABILITY_EVALUATION_PROOF_INCOMPLETE"
   | "NO_ACCEPTED_EVIDENCE"
   | "LOW_INTEGRITY"
   | "LIMITED_INTEGRITY"
@@ -2448,6 +2449,10 @@ interface MetricValidationSharedFields {
   pentestBenchmarkSuiteIds: string[];
   pentestBenchmarkMetricNames: string[];
   pentestBenchmarkReportArtifactHashes: string[];
+  /** Present only on rows claiming observability evaluation proof. */
+  observabilityEvaluationCoverage?: number;
+  observabilityEvaluationSampleSize?: number;
+  observabilityEvaluationMissingSignals?: string[];
   traceEvaluationCoverage: number | null;
   traceEvaluationSampleSize: number;
   traceEvaluationMissingSignals: MetricValidationTraceEvaluationSignal[];
@@ -3155,6 +3160,7 @@ export interface MetricValidationCiGate {
 }
 
 export interface MetricValidationReport {
+  observabilityEvaluationProofRequired?: true;
   generatedAt: string;
   agentId: string;
   runId: string;
@@ -3261,6 +3267,7 @@ export interface RunDiagnosticInput {
   noSign?: boolean; // Skip vault/artifact signing — report still generates, just unsigned
   questionSetVersion?: string;
   applyIndustryPackWeights?: boolean;
+  requireObservabilityEvaluationProof?: boolean;
 }
 
 export interface DiagnosticReport {

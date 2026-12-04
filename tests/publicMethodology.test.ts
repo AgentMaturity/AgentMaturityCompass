@@ -8,6 +8,7 @@ import {
   AMC_PUBLIC_METHODOLOGY_RELEASE_DATE,
   getPublicMethodologyManifest,
   inspectPublicMethodologyManifest,
+  originalPublicAssuranceHash,
   verifyPublicMethodologyReference,
   getPublicMethodologyReference,
   renderPublicMethodologyMarkdown
@@ -69,9 +70,9 @@ describe("public methodology manifest", () => {
       ["2026.07.10-r222","9c8f098a6f91b09db9350f034a06daa51580ea223ed4decab34556c964fa030e"],
       ["2026.07.10-r222","f6760ef9fc525003e8f6cf1bc306fd7c462cf22b2bc01a19dd5aaf9d9a35664b"],
     ] as const) {
-      expect(verifyPublicMethodologyReference({id,version,hash}).historicalPublicAssuranceHash)
+      expect(originalPublicAssuranceHash({id,version,hash}))
         .toBe("0598e239e4f66207d9f2f43dcd29e6d8db2f05a733d720ae12db08e61f78e255");
-      expect(verifyPublicMethodologyReference({id,version,hash:"0".repeat(64)})).not.toHaveProperty("historicalPublicAssuranceHash");
+      expect(originalPublicAssuranceHash({id,version,hash:"0".repeat(64)})).toBeNull();
     }
   });
   test("publishes a deterministic public methodology id, version, and hash", () => {

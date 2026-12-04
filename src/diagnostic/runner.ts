@@ -72,6 +72,11 @@ import { readRunReportBytes, runReportFilesIn } from "./runReportResolution.js";
 export { loadRunReport, resolveRunReport, type ResolvedRunReport } from "./runReportResolution.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { getPublicMethodologyManifest } from "../methodology/publicMethodology.js";
+import { hasObservabilityMetricClaim, type ObservabilityMetricEvidence } from "../score/observabilityMetricProof.js";
+import { verifyHexDigestAny } from "../crypto/keys.js";
+import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { boundProviderKey } from "../keys/keyset.js";
 import { buildMetricValidationReport } from "../score/metricValidity.js";
 import { buildDiagnosticMethodologyVersioningReceipt } from "./methodologyVersioning.js";
 import {
@@ -1275,6 +1280,25 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     });
     const methodology = getPublicMethodologyManifest(selectedQuestionSet.info);
     const methodologyVersioning = buildDiagnosticMethodologyVersioningReceipt(methodology);
+    let observabilityEvaluationEvidence: ObservabilityMetricEvidence | undefined;
+    if (events.some(hasObservabilityMetricClaim)) {
+      // The whole ledger must have passed issuance verification. Recheck selected immutable preimages
+      // against the current row authority, including any provider delegation, before reading their payloads.
+      let verifyRow: ObservabilityMetricEvidence["verifyRow"] = () => false;
+      if (verification.ok && !unsignedStore && !trustBoundary.violated) {
+        try {
+          const delegated = boundProviderKey(workspace, "ledger-row") !== null;
+          const authority = delegated ? createOperationalEvidenceVerifier(workspace, {ledger}) : null;
+          const keys = authority ? [] : legacyLedgerRowKeys(workspace);
+          verifyRow = event => {
+            const errors: string[] = [];
+            if (recomputeEventHash(workspace, event, errors) !== event.event_hash || errors.length) return false;
+            return authority ? authority([event]).length === 0 : verifyHexDigestAny(event.event_hash, event.writer_sig, keys);
+          };
+        } catch { /* Unavailable signing authority leaves the gate closed. */ }
+      }
+      observabilityEvaluationEvidence = {events, verifyRow};
+    }
     const metricValidation = buildMetricValidationReport(
       {
         agentId,
@@ -1293,6 +1317,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
           layerName: question.layerName
         })),
         signedEvidenceRefs: questionExplainability.rows.flatMap((row) => row.signedEvidenceRefs),
+        requireObservabilityEvaluationProof: input.requireObservabilityEvaluationProof,
+        observabilityEvaluationEvidence,
         sourceRefs: ["amc:diagnostic-ledger", "amc:public-methodology"],
         gateMode: "ci"
       },

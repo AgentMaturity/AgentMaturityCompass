@@ -117,6 +117,7 @@ import { listDecisionReceipts, loadDecisionReceipt, observeDecisionOutcomes, wri
 import { exportFindingProofs, listFindingProofs, loadFindingProof, writeFindingProofs } from "./lifecycle/findingProof.js";
 import { exportLifecycleChangeReceipts, listLifecycleChangeReceipts, loadLifecycleChangeReceipt, writeLifecycleChangeReceipts } from "./lifecycle/changeReceipt.js";
 import { exportLifecycleRunArtifact, listLifecycleRunArtifacts, loadLifecycleRunArtifact, writeLifecycleRunArtifact } from "./lifecycle/lifecycleRunArtifact.js";
+import { observabilityProofVerdict } from "./score/observabilityMetricProof.js";
 import { listObservabilityLaneRecords, loadObservabilityLaneRecord, writeObservabilityLaneRecord } from "./lifecycle/observabilityLane.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest } from "./crypto/keys.js";
 import { computeIncidentHash, createIncidentStore, incidentListLimit, withUnsignedIncidents } from "./incidents/incidentStore.js";
@@ -5272,6 +5273,7 @@ monitor
 program
   .command("run")
   .description("Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command")
+  .option("--require-observability-evaluation-proof", "Require signed trace evaluation artifacts for the overall metric", false)
   .option("--window <window>", "evidence window", "14d")
   .option("--fail-below <grade>", "exit non-zero if overall grade is below this (A+/A/A-/B+/B/B-/C+/C/C-/D+/D/D-/F)")
   .option("--ci", "output GitHub Actions annotations", false)
@@ -5286,6 +5288,7 @@ program
       failBelow?: string;
       ci: boolean;
       scoreOnly: boolean;
+      requireObservabilityEvaluationProof: boolean;
       questionSet?: string;
       industryPackWeights: boolean;
       json: boolean;
@@ -5317,10 +5320,14 @@ program
             agentId,
             noSign: state.vault.noSign,
             questionSetVersion: opts.questionSet,
+            requireObservabilityEvaluationProof: opts.requireObservabilityEvaluationProof,
             applyIndustryPackWeights: opts.industryPackWeights
           }
         );
+        const proof = opts.requireObservabilityEvaluationProof ? observabilityProofVerdict(report.metricValidation) : undefined;
+        if (proof && !proof.passed) process.exitCode = 1;
         const statusExplanation = explainDiagnosticReportStatus(report);
+        const claimEligible = statusExplanation.strongClaimsAllowed && (!proof || proof.passed);
         const claim = runClaimEnvelope(report, workspace);
         const resourceManifest = writeEnforceResourceManifest({ workspace, agentId });
         const resourceRef = enforceResourceManifestRef(resourceManifest);
@@ -5386,7 +5393,8 @@ program
             artifactStatus: report.status,
             evidenceStatus: statusExplanation.evidenceStatus,
             artifactVerificationPassed: report.verificationPassed,
-            claimEligible: statusExplanation.strongClaimsAllowed,
+            claimEligible,
+            ...(proof ? {observabilityEvaluationProof:proof} : {}),
             claimBoundary: statusExplanation.claimBoundary,
             nextEvidenceStep: statusExplanation.nextStep,
             evidenceReadiness: report.evidenceReadiness,
@@ -5407,7 +5415,8 @@ program
           }, claim), null, 2));
           return;
         }
-        console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
+        console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
+        if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
         printClaimResult(claim, opts);
         console.log(`IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})`);
         if (!statusExplanation.strongClaimsAllowed) {
@@ -5432,12 +5441,16 @@ program
         ci: opts.ci,
         noSign: state.vault.noSign,
         questionSetVersion: opts.questionSet,
+        requireObservabilityEvaluationProof: opts.requireObservabilityEvaluationProof,
         applyIndustryPackWeights: opts.industryPackWeights,
         createdWorkspace: state.createdWorkspace,
         createdAgentContext: state.createdAgentContext,
         vaultReason: state.vault.reason,
       });
 
+      const proof = result.observabilityEvaluationProof;
+      if (proof && !proof.passed) process.exitCode = 1;
+      if (proof && !opts.json) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
       // Render output. The grade combines workspace inspections AMC does not verify, so it is self-reported.
       const claim = unverifiedClaim("unified:run", result.surfaceCoverage.evaluated);
       if (opts.json) {

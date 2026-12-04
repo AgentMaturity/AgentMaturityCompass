@@ -60,6 +60,7 @@ import type {
 } from "../types.js";
 import { computeScoreStability, type ScoreObservation } from "./predictiveValidity.js";
 import { sha256Hex } from "../utils/hash.js";
+import { collectObservabilityMetricProof, type ObservabilityMetricEvidence } from "./observabilityMetricProof.js";
 import { canonicalize } from "../utils/json.js";
 
 export interface MetricValidationQuestionRef {
@@ -257,6 +258,8 @@ export interface BuildMetricValidationInput {
   requirePentestBenchmarkProof?: boolean;
   traceEvaluationChecks?: MetricValidationTraceEvaluationCheck[];
   requireTraceEvaluationProof?: boolean;
+  requireObservabilityEvaluationProof?: boolean;
+  observabilityEvaluationEvidence?: ObservabilityMetricEvidence;
   livingEnvironmentChecks?: MetricValidationLivingEnvironmentCheck[];
   requireLivingEnvironmentProof?: boolean;
   mobileAgentChecks?: MetricValidationMobileAgentCheck[];
@@ -13723,6 +13726,11 @@ function buildEvalPackRow(params: {
     pentestBenchmarkSuiteIds: params.row.pentestBenchmarkSuiteIds,
     pentestBenchmarkMetricNames: params.row.pentestBenchmarkMetricNames,
     pentestBenchmarkReportArtifactHashes: params.row.pentestBenchmarkReportArtifactHashes,
+    ...(params.row.observabilityEvaluationCoverage === undefined ? {} : {
+      observabilityEvaluationCoverage: params.row.observabilityEvaluationCoverage,
+      observabilityEvaluationSampleSize: params.row.observabilityEvaluationSampleSize,
+      observabilityEvaluationMissingSignals: params.row.observabilityEvaluationMissingSignals,
+    }),
     traceEvaluationCoverage: params.row.traceEvaluationCoverage,
     traceEvaluationSampleSize: params.row.traceEvaluationSampleSize,
     traceEvaluationMissingSignals: params.row.traceEvaluationMissingSignals,
@@ -16846,6 +16854,28 @@ export function buildMetricValidationReport(
     }));
   }
 
+  const evidence = input.observabilityEvaluationEvidence;
+  const proof = evidence ? collectObservabilityMetricProof(evidence.events, input.agentId, evidence.verifyRow) : [];
+  const proofRefs: QuestionScoreSignedEvidenceRef[] = [];
+  for (const row of rows) {
+    const claims = proof.filter(claim => claim.metricId === row.metricId);
+    if (!claims.length && !(input.requireObservabilityEvaluationProof && row.metricId === "overall_maturity_score")) continue;
+    const claim = claims.length === 1 ? claims[0] : undefined;
+    const missing = claim ? [...claim.missingSignals] : [claims.length ? "ambiguousMetricClaim" : "signedMetricClaim"];
+    row.observabilityEvaluationCoverage = claim?.coverage ?? 0;
+    row.observabilityEvaluationSampleSize = claim?.sampleSize ?? 0;
+    if (row.observabilityEvaluationSampleSize < thresholds.minSampleSize) missing.push("minimumSampleSize");
+    row.observabilityEvaluationMissingSignals = missing;
+    if (row.observabilityEvaluationCoverage < 1 || missing.length > 0) {
+      row.status = "fail";
+      row.warnings.push(`observability evaluation proof incomplete: ${missing.join(", ")}`);
+    }
+    if (claim) {
+      proofRefs.push(...claim.refs);
+      row.evidenceRefs = [...new Set([...row.evidenceRefs, ...claim.refs.map(ref => ref.evidenceId)])].sort();
+    }
+  }
+
   const warnings = [
     ...new Set(rows.flatMap((row) => row.warnings.map((warning) => `${row.metricId}: ${warning}`)))
   ];
@@ -16856,7 +16886,7 @@ export function buildMetricValidationReport(
     runId: input.runId,
     generatedAt,
     rows,
-    signedEvidenceRefs: input.signedEvidenceRefs ?? [],
+    signedEvidenceRefs: [...(input.signedEvidenceRefs ?? []), ...proofRefs],
     sourceRefs: input.sourceRefs ?? ["amc:diagnostic-metric-validation"],
     datasetHash: input.datasetHash
   });
@@ -16871,6 +16901,7 @@ export function buildMetricValidationReport(
     agentId: input.agentId,
     runId: input.runId,
     thresholdPolicy: thresholds,
+    ...(input.requireObservabilityEvaluationProof ? {observabilityEvaluationProofRequired: true as const} : {}),
     failClosed,
     rows,
     warnings,

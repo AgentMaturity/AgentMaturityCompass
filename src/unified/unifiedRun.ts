@@ -1,3 +1,4 @@
+import { observabilityProofVerdict } from "../score/observabilityMetricProof.js";
 /**
  * Unified Run — `amc run`
  *
@@ -65,6 +66,7 @@ export interface UnifiedRunResult {
   topFixes: Array<{ action: string; impact: string; command?: string }>;
   reportPath?: string;
   diagnosticRunId?: string;
+  observabilityEvaluationProof?: ReturnType<typeof observabilityProofVerdict>;
   episodeRecordPath?: string;
   findingProofsPath?: string;
   lifecycleReceiptsPath?: string;
@@ -184,6 +186,7 @@ async function runScoreModule(params: {
   noSign?: boolean;
   questionSetVersion?: string;
   applyIndustryPackWeights?: boolean;
+  requireObservabilityEvaluationProof?: boolean;
 }): Promise<ScoreModuleOutput> {
   try {
     const report: DiagnosticReport = await runDiagnostic({
@@ -195,8 +198,14 @@ async function runScoreModule(params: {
       noSign: params.noSign,
       questionSetVersion: params.questionSetVersion,
       applyIndustryPackWeights: params.applyIndustryPackWeights,
+      requireObservabilityEvaluationProof: params.requireObservabilityEvaluationProof,
     });
 
+    const proof = params.requireObservabilityEvaluationProof ? observabilityProofVerdict(report.metricValidation) : undefined;
+    if (proof && !proof.passed) {
+      return {report, module:{name:"Score", icon:"①", status:"failed", grade:"F", score:0,
+        summary:"Required observability evaluation proof failed", issues:proof.missingSignals}};
+    }
     const avgLevel = report.layerScores.length > 0
       ? report.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / report.layerScores.length
       : 0;
@@ -375,6 +384,7 @@ export interface UnifiedRunInput {
   noSign?: boolean;
   questionSetVersion?: string;
   applyIndustryPackWeights?: boolean;
+  requireObservabilityEvaluationProof?: boolean;
   createdWorkspace?: boolean;
   createdAgentContext?: boolean;
   vaultReason?: string | null;
@@ -394,6 +404,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
       noSign: Boolean(input.noSign),
       questionSetVersion: input.questionSetVersion,
       applyIndustryPackWeights: input.applyIndustryPackWeights,
+      requireObservabilityEvaluationProof: input.requireObservabilityEvaluationProof,
     }),
     runShieldModule(workspace, agentId),
   ]);
@@ -520,6 +531,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
     surfaceCoverage,
     topFixes,
   };
+  if (input.requireObservabilityEvaluationProof) result.observabilityEvaluationProof = observabilityProofVerdict(scoreOutput.report?.metricValidation);
   if (scoreOutput.report?.evidenceCoverage === 0) {
     result.nothingToAssess = true;
   }
