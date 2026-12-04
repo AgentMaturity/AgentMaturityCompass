@@ -15,6 +15,7 @@ import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 import { describeExpected } from "./cli-eval-suite-lines.js";
+import { registerValidate } from "./cli-eval-suite-validate.js";
 
 export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
@@ -233,6 +234,7 @@ export function registerEvalSuiteCommands(program: Command): void {
   registerBaseline(suite);
   registerCompare(suite);
   registerVerify(suite);
+  registerValidate(suite);
 }
 
 /** HL-47 (b): 0 when everything checked re-derives, 1 on any difference or signature problem, 2 when nothing was verifiable. */

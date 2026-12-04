@@ -106,7 +106,8 @@ function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
   return decision.ok ? null : `the signed hosts file asks for a cross-vendor suite judge, and ${decision.reason}`;
 }
 
-async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
+/** One check of any kind against the context; also `amc eval suite validate`'s grader (src/eval/suiteValidate.ts). */
+export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
   try {
     switch (check.type) {
       case "file": return fileCheck(check, ctx.evidence);

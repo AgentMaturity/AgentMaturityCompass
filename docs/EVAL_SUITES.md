@@ -8,6 +8,7 @@ amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
 amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
 amc eval suite rank <results.json> [<results.json> ...] [--json]
+amc eval suite validate <suite.yaml> [--unsafe-unconfined-graders] [--json]
 ```
 
 Every attempt is graded afterwards by the evaluator, which also takes named `criteria` with file, evidence, JSON and
@@ -57,6 +58,15 @@ but is refused (a link, a named pipe, a hard link, an unsafe name) makes the che
 - `referenceSolution: { dir, finalText? }` on a task names a folder of files that, laid over the fixture, solve the task, and the final text a solved attempt would give. The folder is snapshotted when the suite loads, like `graderFixture`. A suite whose reference folder overlaps a folder copied into attempts is refused, and no reference file is copied into an attempt folder. `amc eval suite validate` grades it (below).
 - `expectedDurationMs` (1000 to 3600000) on a task is printed beside the task's median attempt time, marked "information, not scored". It does not change a verdict, a score or the summary.
 - `defaults.context` is `workspace` (the default) or `none`. With `none`, attempts are not sent the workspace's instruction files, such as `AGENTS.md`; the harness identity, the governance section and the other runtime context stay, so the time context still follows the clock. `none` enters the variant digest and the run key; `workspace`, written or left out, leaves both as they were.
+
+### Checking a suite: `amc eval suite validate`
+
+`amc eval suite validate <suite.yaml>` grades each task twice, with the evaluator's own checks, in a scratch folder outside the workspace:
+
+- bare: the fixture alone, with no final text. A task whose runnable required checks all pass here is reported as "passes without work".
+- reference: the fixture with the `referenceSolution` folder laid over it, and its `finalText`. Every runnable required check must pass.
+
+Required checks are the task's graders and the checks of its required criteria. `evidence` and `llm_judge` checks are listed as not checked: they need a session. A `script` or `tests` check follows the same sandbox rule as in a run; when the sandbox refuses it, it is listed as not checked, and `--unsafe-unconfined-graders` runs it unconfined. A task with no runnable required check, or with no `referenceSolution`, cannot be validated. The command exits 0 when every task holds, 1 when a task fails or cannot be validated, and 2 when the suite does not load. It writes no ledger row and no results file.
 
 ## What an attempt is
 
