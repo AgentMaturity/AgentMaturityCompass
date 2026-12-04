@@ -11,6 +11,25 @@ import {
 } from "./promptStages.js";
 export function registerPromptStageCommands(pack: Command) {
   const stage = pack.command("stage").description("Manage prompt pack approvals and pin a pack digest to a release stage");
+  stage.command("preview").description("Stream one reviewed stage through an explicitly selected loopback Ollama model")
+    .requiredOption("--agent <id>").requiredOption("--stage <name>").requiredOption("--expect <stage-event>")
+    .requiredOption("--session <operator-token-file>").requiredOption("--model <local-model>").requiredOption("--prompt-file <file>")
+    .requiredOption("--max-tokens <count>").option("--port <number>", "Loopback provider port", "11434")
+    .option("--timeout-ms <ms>", "Stop the run at this deadline", "30000").action(async opts => {
+      const { previewPromptStage } = await import("./promptStagePreview.js");
+      const { readFileBounded } = await import("../utils/boundedRead.js");
+      const prompt = new TextDecoder("utf-8", {fatal:true}).decode(readFileBounded(opts.promptFile, 16384));
+      const abort = new AbortController();
+      const stop = () => abort.abort();
+      process.once("SIGINT", stop);
+      try {
+        const report = await previewPromptStage(process.cwd(), opts.session, opts.agent, opts.stage, {event: opts.expect,
+          prompt, model: opts.model, maxTokens: Number(opts.maxTokens), port: Number(opts.port), timeoutMs: Number(opts.timeoutMs)},
+        abort.signal, frame => { console.log(JSON.stringify(frame)); });
+        console.log(JSON.stringify(report));
+        if (report.state !== "completed") process.exitCode = report.state === "stopped" ? 130 : 1;
+      } finally { process.removeListener("SIGINT", stop); }
+    });
   for (const verb of ["prepare", "apply", "history", "pin"] as const) {
     const cmd = stage
       .command(verb)

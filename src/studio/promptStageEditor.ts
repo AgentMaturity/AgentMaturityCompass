@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { localPreviewModel, streamStagePreview } from "./stagePreviewStream.js";
 import { z } from "zod";
 import { BrowserReviewSession } from "../casebooks/traceReviewIdentity.js";
 import { readBoundedBody } from "../gateway/requestBody.js";
@@ -14,6 +15,7 @@ const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/), sha = z.stri
 const selection = z.string().min(1).max(96);
 const transition = z.strictObject({ expected: sha.nullable(), target: selection });
 const actions = z.discriminatedUnion("action", [
+  z.strictObject({action:z.literal("stream"),event:sha,prompt:z.string().min(1).max(4096),maxTokens:z.number().int().min(1).max(512)}),
   z.strictObject({ action: z.literal("open"), snapshot: selection }),
   z.strictObject({ action: z.literal("save"), snapshot: selection, parentSha256: sha, instructions: z.string().min(1).max(16384) }),
   transition.extend({ action: z.literal("prepare") }), transition.extend({ action: z.literal("apply"), subject: sha }),
@@ -57,7 +59,12 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
       + '<button value="save" disabled>Save signed revision</button>'
       + '<p>Preview a managed snapshot to promote it, or a prior event to roll back. An independent reviewer must approve this exact transition.</p>'
       + '<button value="prepare">Preview stage change</button> <button value="apply" disabled>Apply approved change</button>'
-      + '</form><p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre></main></body></html>';
+      + '</form>'
+      + (head && !locked && localPreviewModel() ? '<details><summary>Preview the current stage locally</summary><form id="stage-stream"><p>Local model <strong>'
+        + esc(localPreviewModel()) + '</strong>. The native session records the test prompt and model response.</p><label>Test prompt <textarea name="prompt" required maxlength="4096"></textarea></label>'
+        + '<label>Maximum output tokens <input name="tokens" type="number" required min="1" max="512" value="64"></label><button>Start local preview</button> '
+        + '<button type="button" id="stop-preview" disabled>Stop preview</button></form><pre id="live-output" aria-label="Provisional model text"></pre></details>' : '')
+      + '<p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre></main></body></html>';
     check();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
@@ -73,8 +80,10 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
   const parsed = actions.safeParse(value);
   if (!parsed.success) return reply(400, {error:"Invalid stage request."});
   const op = parsed.data;
-  write = op.action === "save" || op.action === "apply";
+  write = op.action === "save" || op.action === "apply" || op.action === "stream";
   session.current(workspace);
+  if (op.action === "stream") return await streamStagePreview(res,workspace,session,scope.agent,scope.stage,
+    {event:op.event,prompt:op.prompt,maxTokens:op.maxTokens});
   try {
     let result: unknown;
     if (op.action === "open") result = readStageSnapshot(workspace, session, scope.agent, scope.stage, op.snapshot);

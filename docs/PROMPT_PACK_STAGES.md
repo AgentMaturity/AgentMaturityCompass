@@ -51,3 +51,17 @@ From **Open prompt playground**, choose **Manage prompt stages for this agent**.
 **Save signed revision** replaces that instruction section across all six provider variants. It preserves each provider’s compiled message and settings, checks native persona rules and the signed workspace lint policy, and stores an immutable candidate snapshot. A retry with the same parent, instructions and author opens the same candidate. The latest pack and release stage keep their own publication steps.
 
 **Preview stage change** displays the candidate path, requester, expected predecessor, exact review subject and changed provider fields. Give these to an independent reviewer for the existing request, quorum and filing commands above. **Apply approved change** checks the preview digest, the signed filed approval, the current stage event, the operator’s grant and signing authority before committing the move. For rollback, choose a prior event, preview it, obtain a review for that specific rollback and apply. A stale tab must reopen the stage. A separate provider run and a separate deployment are required to expose traffic.
+
+## Stream a local stage preview
+
+Start Studio with `AMC_PROMPT_PREVIEW_LOCAL_MODEL` set to an installed Ollama model. The provider must serve native chat on `127.0.0.1`. The default port is 11434. To select another local port, set `AMC_PROMPT_PREVIEW_LOCAL_PORT`. This configuration enables **Preview the current stage locally** on the managed stage page. Enter a test prompt and a token cap, then choose **Start local preview**. **Stop preview** cancels the provider request. Disconnecting the browser also stops it.
+
+The native session pins the current event and signed pack digest before sending the request. It runs one tool-free step, accepts at most 512 output tokens in the request and limits provider data to 256 KiB. Studio sets a 30-second deadline. Streamed text is provisional. The terminal record identifies the outcome and native session. The workspace’s native session log retains the test input and provider response under its normal data policy. Select a local model served by your own deployment.
+
+To run the same preview from the workspace terminal, pass the current event from `amc prompt pack stage history`, a tracked operator session file and a UTF-8 test prompt file. The command writes newline-delimited JSON. Ctrl-C stops it.
+
+```sh
+amc prompt pack stage preview --agent support-bot --stage canary --expect "$STAGE_EVENT" \
+  --model "$LOCAL_MODEL" --max-tokens 64 --timeout-ms 30000 \
+  --session "$OPERATOR_SESSION" --prompt-file "$TEST_PROMPT"
+```

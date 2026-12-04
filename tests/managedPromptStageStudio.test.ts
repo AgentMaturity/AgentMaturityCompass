@@ -1,6 +1,8 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { changeProjectTraceGrant } from "../src/watch/projectTraceGrants.js";
 import { verifyTrackedSessionToken } from "../src/auth/authApi.js";
 import { nativeCsrfTokenForSession } from "../src/studio/nativeAdmission.js";
@@ -82,7 +84,52 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
     const second = await ok({...edit,snapshot:"event:" + event1,parentSha256:first.sha256,instructions:"Confirm the return window."});
     const updated = await ok({action:"open",snapshot:second.snapshot});
     expect(updated.systemMessage).toBe(original.systemMessage + "\n\nOperator instructions\nConfirm the return window.");
-    const event2 = await move(second.snapshot,event1);
+    let endStream!: () => void, sawRequest!: () => void, sawClose!: () => void, requestBody = "";
+    let received = new Promise<void>(resolve => { sawRequest=resolve; });
+    const model = "managed-preview";
+    const provider = createServer(async (req,res) => {
+      const chunks=[]; for await (const data of req) chunks.push(Buffer.from(data));
+      requestBody=Buffer.concat(chunks).toString("utf8");
+      expect(req.url).toBe("/api/chat");
+      res.setHeader("content-type","application/x-ndjson");
+      const frame=(content:string,done:boolean)=>JSON.stringify({model,created_at:new Date().toISOString(),message:{role:"assistant",content},done,
+        ...(done ? {done_reason:"stop",prompt_eval_count:20,eval_count:20} : {})})+"\n";
+      res.write(frame("The local check is in progress. ".repeat(75),false));
+      endStream=()=>res.end(frame("Complete.",true));
+      res.once("close",()=>sawClose?.());
+      sawRequest();
+    });
+    provider.listen(0,"127.0.0.1");await once(provider,"listening");
+    const address=provider.address(); if (!address || typeof address==="string") throw Error("Expected a local test server.");
+    vi.stubEnv("AMC_PROMPT_PREVIEW_LOCAL_PORT",String(address.port));vi.stubEnv("AMC_PROMPT_PREVIEW_LOCAL_MODEL",model);
+    let event2: string;
+    try {
+      const start=(event:string,signal?:AbortSignal)=>fetch(url,{method:"POST",signal,headers:{"content-type":"application/json","origin":studio.url,
+        "x-amc-native-intent":"task-workspace-v1","x-amc-native-csrf":proof,cookie:"amc_session="+token},
+        body:JSON.stringify({action:"stream",event,prompt:"Explain this test.",maxTokens:64})});
+      const response=await start(event1);
+      expect(response.headers.get("content-type")).toContain("ndjson");
+      const body=response.text();
+      await Promise.race([received,body.then(text=>{ throw Error("Preview ended before local dispatch: "+text); })]);
+      expect(JSON.parse(requestBody)).toMatchObject({model,options:{num_predict:64}});
+      expect(JSON.parse(requestBody).messages[0].content).toBe(loaded.systemMessage);
+      event2=await move(second.snapshot,event1);
+      endStream();
+      const frames=(await body).trim().split("\n").map(line=>JSON.parse(line));
+      expect(frames[0].pin).toMatchObject({event:event1,packSha256:first.sha256});
+      expect(frames.some(f=>f.kind==="text")).toBe(true);
+      expect(frames.at(-1)).toMatchObject({kind:"result",state:"completed",event:event1,packSha256:first.sha256});
+      expect((await start(event1)).status).toBe(409);
+      received=new Promise(resolve=>{sawRequest=resolve;});
+      const closed=new Promise<void>(resolve=>{sawClose=resolve;});
+      const stop=new AbortController(), next=await start(event2,stop.signal);
+      expect(next.ok).toBe(true);
+      await received; stop.abort(); await closed;
+      expect(JSON.parse(requestBody).messages[0].content).toBe(updated.systemMessage);
+    } finally {
+      provider.closeAllConnections();
+      await new Promise<void>(resolve=>provider.close(()=>resolve()));
+    }
     await move("event:"+event1,event2);
     expect(pinPromptStage(workspace,operator.tokenFile,AGENT,"canary").systemMessage).toBe(loaded.systemMessage);
     expect(promptStageHistory(workspace,operator.tokenFile,AGENT,"canary")).toHaveLength(3);
