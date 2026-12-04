@@ -96,9 +96,9 @@ describe("HL-48: interruption and resume", () => {
     // Attempt 2 ran again under the same stamp; its rows are its own session's, not the dead one's.
     expect(deadSessions.has(attempts[1]!.sessionId!)).toBe(false);
     expect(attempts[1]!.failureCode).toBeNull();
-    // Its harness digest is read from its own session's rows alone (two sessions' harness rows would give null).
+    // Its harness record is read from its own session's rows alone (two sessions' harness rows give null digests).
     expect(attempts[1]!.harnessDigest).not.toBeNull();
-    expect(attempts[1]!.harnessDigest).toBe(attempts[0]!.harnessDigest);
+    expect(attempts[1]!.variantDigest).toBe(attempts[0]!.variantDigest);
     expect(verifyEvaluatedResults(ws, json)).toEqual({ ok: true, legacy: false, problems: [] });
     expect(readFileSync(join(keyDir, "results.json"), "utf8")).toBe(json);
     // Attempt 1 was not run again: one agent session per attempt beside the dead one.
