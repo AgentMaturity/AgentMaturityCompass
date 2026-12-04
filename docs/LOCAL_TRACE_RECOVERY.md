@@ -53,3 +53,17 @@ amc trace metric rebuild-index --session-token-file "$SESSION_FILE" --max-ledger
 ```
 
 The command constructs an optional index on the scoped receipt prefix and receipt time. It compares the count and SHA-256 of ordered receipt identities, timestamps and hashes against an unindexed table scan inside the same transaction. A budget refusal or verification failure rolls the transaction back. New evidence updates the index through SQLite. Existing workspaces can run the same metric queries before installing it. Each metric still opens and verifies the signed evidence. Run the local recovery test with the reporting flag above to capture both query plans, lookup timings, rebuild time and restored source counts.
+
+## Repeat the matched SDK transport exercise
+
+After building AMC, install the dependencies from the TypeScript example’s shrinkwrap. Install the Go version in the example module and the Collector core binary named in the onboarding guide. Run from the checkout with Node 22.
+
+```sh
+npm ci --prefix examples/otel-first-trace/typescript
+AMC_QUAL_COLLECTOR=/absolute/path/to/otelcol node scripts/qualify-trace-sdk-pairs.mjs run /new/private/run-directory
+node scripts/qualify-trace-sdk-pairs.mjs verify /new/private/run-directory "$EXPECTED_SIGNER_SHA256"
+```
+
+Use a new directory for every run. Obtain the signer fingerprint independently when checking another operator’s results. The script builds the pinned Go example, checks the installed TypeScript versions and starts an ephemeral loopback Studio and Collector. It exercises the same synthetic tool error and zero input tokens through gRPC and HTTP/protobuf. Four counterbalanced blocks each include both SDKs and a repeated TypeScript no-change control. Every invocation exports its finished span twice. The expected result is one signed receipt per invocation. The report retains unavailable runs in the denominator and records executable hashes, dependency versions, scope and policy digest.
+
+Verification opens the retained workspace, verifies each claimed source receipt under the supplied public-key fingerprint and recomputes the table. The timing is operator-recorded wall time from process launch through verified readback, including exporter startup. Unavailable entries describe a missing observation. There is no paid model request in this exercise.
