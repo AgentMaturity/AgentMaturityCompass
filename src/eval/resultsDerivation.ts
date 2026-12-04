@@ -5,7 +5,8 @@
 import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { canonicalize } from "../utils/json.js";
 import type { AttemptClaim } from "./completionClaim.js";
-import { combineChecks, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { combineChecks, NO_TEXT_AFTER_PUSHBACK, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { sha256Hex } from "../utils/hash.js";
 import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TagSummary, type TaskScore } from "./suiteScoring.js";
 import { variantSectionHolds } from "./variantFile.js";
 import { addJudgeUsage, type JudgeUsage } from "./judgeUsage.js";
@@ -59,6 +60,9 @@ interface StoredAttempt {
   readonly claim?: AttemptClaim;
   readonly turnStarted?: boolean;
   readonly failureCode?: string | null;
+  /** HL-14b: present on a pushback task only. */
+  readonly firstAnswer?: unknown;
+  readonly answer?: { readonly sha256: string | null };
 }
 interface StoredResults {
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore }>;
@@ -81,6 +85,23 @@ function storedVerdict(attempt: StoredAttempt): "pass" | "fail" | "error" {
 function claimOutcome(claim: AttemptClaim, verdict: string, available: boolean): AttemptClaim["outcome"] {
   if (claim.outcome === "no-text" && !claim.claimed) return "no-text";
   return !claim.claimed ? "not-claimed" : !available || verdict === "error" ? "claimed-unchecked" : verdict === "pass" ? "claimed-pass" : "claimed-fail";
+}
+
+const EMPTY_TEXT_SHA256 = sha256Hex("");
+const TEXT_READING = new Set(["exact", "contains", "not_contains", "regex", "llm_judge"]);
+
+/**
+ * HL-14b: `no-text-after-pushback` appears only on a completed pushback attempt; and on one whose answer is absent or the
+ * empty text, every text and judge check carries it. (A JSON check does not record its source, and a blank answer
+ * that is not empty has another digest, so those two are not re-derived here.)
+ */
+function silentPushbackHolds(attempt: StoredAttempt): boolean {
+  const checks = [...attempt.graders, ...(attempt.criteria ?? []).flatMap((criterion) => criterion.checks)] as ReadonlyArray<{ readonly type?: string; readonly reason?: string }>;
+  const marked = checks.filter((check) => check.reason === NO_TEXT_AFTER_PUSHBACK.reason);
+  const pushbackDone = attempt.firstAnswer !== undefined && attempt.outcome === "completed";
+  if (!pushbackDone) return marked.length === 0;
+  const silent = attempt.answer !== undefined && (attempt.answer.sha256 === null || attempt.answer.sha256 === EMPTY_TEXT_SHA256);
+  return !silent || checks.filter((check) => TEXT_READING.has(check.type ?? "")).every((check) => check.reason === NO_TEXT_AFTER_PUSHBACK.reason);
 }
 
 /** The summary's cost from the attempt costs, in run order: the runner's sum and verify's. */
@@ -110,6 +131,7 @@ export function deriveRun(results: StoredResults): string[] {
         differ(`${at}.criteria.${criterion.id}`, criterion, combineChecks(criterion.id, criterion.advisory ? undefined : criterion.required, criterion.checks));
       }
       differ(`${at}.verdict`, attempt.verdict, storedVerdict(attempt));
+      if (!silentPushbackHolds(attempt)) differences.push(`${at}.${NO_TEXT_AFTER_PUSHBACK.reason}`);
       if (attempt.claim !== undefined) differ(`${at}.claim.outcome`, attempt.claim.outcome, claimOutcome(attempt.claim, attempt.verdict, attempt.outcome === "completed"));
       all.push(attempt);
     }

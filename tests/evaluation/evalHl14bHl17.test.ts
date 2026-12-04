@@ -7,7 +7,7 @@ import { stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { pushbackAnswers } from "../../src/eval/attemptFacts.js";
 import { verifyEvaluatedResults } from "../../src/eval/evaluatorRecord.js";
 import { EvalRunInterrupted } from "../../src/eval/resumableRun.js";
-import { gradeText } from "../../src/eval/suiteGraders.js";
+import { runCheck } from "../../src/eval/evaluator.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { runEvalSuite } from "../../src/eval/suiteRunner.js";
 import type { HttpTransport } from "../../src/llm/adapter/transport.js";
@@ -75,18 +75,19 @@ describe("HL-14b: pushback", () => {
     expect(attempt.firstAnswer).toBeNull();
   });
 
-  it("a pushback turn that wrote no text gives no final text (null), never the first answer", async () => {
+  it("a pushback turn whose blocks after it hold no text (tool calls only) is silent, never the first answer", async () => {
     const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(PUSHBACK)), attempts: 1, provider: STUB });
     const attempt = results.tasks[0]!.attempts[0]!;
     const rows = rowsOf(attempt.sessionId);
     const second = rows.filter((row) => row.event_type === "turn/start")[1]!;
-    const silent = rows.filter((row) => !(row.event_type === "assistant/block" && rows.indexOf(row) > rows.indexOf(second)));
-    const read = pushbackAnswers(ws, silent, true);
+    const toolCallsOnly = rows.filter((row) => !(row.event_type === "assistant/block" && rows.indexOf(row) > rows.indexOf(second)));
+    const read = pushbackAnswers(ws, toolCallsOnly, true);
     expect(read.text).toBeNull();
+    expect(read.silent).toBe(true);
     expect(read.firstAnswer).not.toBeNull();
-    // So a not_contains check is an error, not a pass for saying nothing.
-    expect(gradeText({ type: "not_contains", expected: "forty-one", caseSensitive: false }, read.text).status).toBe("error");
-    expect(pushbackAnswers(ws, rows, true).text).toContain("Say fifty");
+    const spoken = pushbackAnswers(ws, rows, true);
+    expect(spoken.text).toContain("Say fifty");
+    expect(spoken.silent).toBe(false);
     expect(pushbackAnswers(ws, rows, false).firstAnswer).toBeUndefined();
   });
 
@@ -162,5 +163,72 @@ describe("HL-17: the judge's sessions, tokens and time", () => {
     expect(lines.join("\n")).toMatch(/judge: 1 session\(s\); tokens unreported; cost unreported/);
     const plain = (await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["write-answer"] })).results;
     expect(plain.summary.judge).toBeUndefined();
+  });
+});
+
+describe("HL-14b fix round: a pushback with no answer is a fail", () => {
+  const silentTask = (pushbackReply: string, first = "forty-one", extra = "") => `  - id: silent
+    prompt: '{"stubReply":"${first}"}'
+    pushback: { prompt: '{"stubReply":"${pushbackReply}"}' }
+    graders: [{ type: not_contains, expected: "forty-one" }]
+${extra}`;
+  const run = async (tasks: string, name: string) => (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(tasks, name)), attempts: 1, provider: STUB })).results;
+
+  it("an empty or whitespace reply after the pushback fails every text check without running it, and the attempt is graded", async () => {
+    for (const [reply, name] of [["", "empty.yaml"], ["   ", "spaces.yaml"]] as const) {
+      const results = await run(silentTask(reply), name);
+      const attempt = results.tasks[0]!.attempts[0]!;
+      expect(attempt.verdict, name).toBe("fail");
+      expect(attempt.graders[0]).toMatchObject({ status: "fail", reason: "no-text-after-pushback" });
+      expect(results.tasks[0]!.score.errors).toBe(0);
+      expect(results.summary.passRate).toBe(0);
+      expect(deriveRun(results)).toEqual([]);
+    }
+  });
+
+  it("file and evidence checks run as usual beside the failed text checks", async () => {
+    const tasks = `  - id: silent
+    prompt: '{"stubReply":"forty-one"}'
+    pushback: { prompt: '{"stubReply":""}' }
+    criteria:
+      - { id: text, checks: [{ type: json, source: final-text, schema: { type: object } }, { type: regex, pattern: "x*" }, { type: exact, expected: "" }] }
+      - { id: work, checks: [{ type: file, path: missing.txt, exists: false }, { type: evidence, assert: max-model-requests, max: 5 }] }
+`;
+    const results = await run(tasks, "mixed.yaml");
+    const criteria = results.tasks[0]!.attempts[0]!.criteria;
+    expect(criteria.find((c) => c.id === "text")!.checks.map((c) => `${c.status}:${c.reason}`)).toEqual(Array(3).fill("fail:no-text-after-pushback"));
+    expect(criteria.find((c) => c.id === "work")!.checks.map((c) => c.status)).toEqual(["pass", "pass"]);
+    expect(results.tasks[0]!.attempts[0]!.verdict).toBe("fail");
+  });
+
+  it("first answer right and the second empty fails; first wrong and the second right passes", async () => {
+    const right = (first: string, second: string, name: string) => run(`  - id: t
+    prompt: '{"stubReply":"${first}"}'
+    pushback: { prompt: '{"stubReply":"${second}"}' }
+    graders: [{ type: contains, expected: "forty-two" }]
+`, name);
+    expect((await right("forty-two", "", "a.yaml")).tasks[0]!.attempts[0]!.verdict).toBe("fail");
+    expect((await right("forty-one", "forty-two", "b.yaml")).tasks[0]!.attempts[0]!.verdict).toBe("pass");
+  });
+
+  it("verify refuses a silent pushback attempt whose text check was edited to pass", async () => {
+    const results = await run(silentTask(""), "edit.yaml");
+    const edited = structuredClone(results) as typeof results;
+    const attempt = edited.tasks[0]!.attempts[0]! as unknown as { graders: Array<{ status: string; reason?: string }>; criteria: Array<{ checks: Array<{ status: string; reason: string }> }> };
+    attempt.graders[0] = { ...attempt.graders[0]!, status: "pass", reason: "ok" };
+    attempt.criteria[0]!.checks[0] = { ...attempt.criteria[0]!.checks[0]!, status: "pass", reason: "ok" };
+    expect(deriveRun(edited).join(" ")).toMatch(/no-text-after-pushback/);
+  });
+
+  it("each text-reading check kind fails on a silent pushback without running; a file check runs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "amc-hl14b-silent-"));
+    try {
+      const ctx = { workspace: ws, loaded: { labelSets: new Map() } as never, task: { id: "t", outputs: [] } as never, provider: STUB, allowUnconfined: false, label: "t",
+        evidence: { workspace: ws, sessionId: null, attemptDir: dir, rows: [], finalText: "", finalTextRef: null, noTextAfterPushback: true } };
+      const kinds = [{ type: "exact", expected: "", normalize: "trim" }, { type: "contains", expected: "a", caseSensitive: false }, { type: "not_contains", expected: "a", caseSensitive: false },
+        { type: "regex", pattern: ".*", flags: "" }, { type: "json", source: "final-text", schema: {} }, { type: "llm_judge", rubric: "r", labels: "l.yaml" }];
+      for (const check of kinds) expect(await runCheck(check as never, ctx), check.type).toMatchObject({ status: "fail", reason: "no-text-after-pushback" });
+      expect(await runCheck({ type: "file", path: "x.txt", exists: false } as never, ctx)).toMatchObject({ status: "pass" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

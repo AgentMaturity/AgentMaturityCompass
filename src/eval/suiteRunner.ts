@@ -29,7 +29,7 @@ import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, pushbackAnswers, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
-import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
+import { evaluateAttempt, NO_TEXT_AFTER_PUSHBACK, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict, judgeUsageOf, runCost } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
 import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
@@ -221,14 +221,14 @@ function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot
 }
 
 /** The task's graders, exactly as before HP-36. */
-async function gradeLegacy(plan: AttemptPlan, attemptDir: string, attemptRoot: AttemptRoot, text: string | null, ok: boolean): Promise<GraderResult[]> {
+async function gradeLegacy(plan: AttemptPlan, attemptDir: string, attemptRoot: AttemptRoot, text: string | null, ok: boolean, silent = false): Promise<GraderResult[]> {
   const graders: GraderResult[] = [];
   for (const grader of plan.task.graders) {
     if (grader.type === "llm_judge") graders.push({ type: grader.type, status: "error", detail: "llm_judge graders are deferred (D-12)" });
     else if (grader.type === "script" || grader.type === "tests") {
       graders.push(await gradeCommand(grader, { fixture: plan.options.loaded.fixtures.get(plan.task.id) ?? [], graderFixture: plan.options.loaded.graderFixtures.get(plan.task.id) ?? [],
         attemptDir, attemptRoot, outputs: plan.task.outputs, allowUnconfined: plan.options.allowUnconfinedGraders === true, workspace: plan.options.workspace }));
-    } else graders.push(gradeText(grader, ok ? text : null));
+    } else graders.push(silent ? { type: grader.type, status: "fail", ...NO_TEXT_AFTER_PUSHBACK } : gradeText(grader, ok ? text : null));
   }
   return graders;
 }
@@ -317,13 +317,14 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   const label = options.opaqueAttemptDirs === true ? `eval attempt ${basename(attemptDir)}` : `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
   const template = systemPromptTemplate(task, options.persona);
   const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, { attemptDir, attemptRoot }, relDir, label, template.replaceAll(TASK_DIR, relDir));
-  const { text, rowId, firstAnswer } = pushbackAnswers(options.workspace, rows, task.pushback !== undefined);
+  const { text, rowId, firstAnswer, silent: noAnswer } = pushbackAnswers(options.workspace, rows, task.pushback !== undefined);
+  const silent = result.ok && noAnswer === true;
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
   // HL-47 (a): what the graders are about to read, kept before any of them runs and before the folder is removed.
   const inputs = sealed ? snapshotInputs(options.workspace, task, attemptDir, attemptRoot) : null;
-  const graders = sealed ? await gradeLegacy(plan, attemptDir, attemptRoot, text, result.ok)
+  const graders = sealed ? await gradeLegacy(plan, attemptDir, attemptRoot, text, result.ok, silent)
     : task.graders.map((grader): GraderResult => ({ type: grader.type, status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }));
   const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
@@ -332,7 +333,7 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider,
     ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
     label: `${options.loaded.suite.suiteId}:${task.id}`, evidence: { workspace: options.workspace, sessionId, attemptDir, attemptRoot, rows, finalText: result.ok ? text : null,
-      finalTextRef },
+      finalTextRef, ...(silent ? { noTextAfterPushback: true } : {}) },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
   // HL-49: a provider-side failure is `error` and a refusal `fail`; otherwise the rule before (src/eval/resultsDerivation.ts).
   const failureCode = result.ok ? null : failureCodeOf(rows, sessionId);

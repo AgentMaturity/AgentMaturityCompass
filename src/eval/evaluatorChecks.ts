@@ -59,6 +59,8 @@ export interface AttemptEvidence {
   readonly finalTextRef?: string | null;
   /** The attempt folder's device and inode as saved when it was made (HP-36 third review): reads enter only that folder. */
   readonly attemptRoot?: { readonly dev: bigint; readonly ino: bigint };
+  /** HL-14b: the pushback turn ended ok with no text (or only blank text): every check that reads the final text fails unrun. */
+  readonly noTextAfterPushback?: boolean;
 }
 
 const clip = (text: string): string => text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;

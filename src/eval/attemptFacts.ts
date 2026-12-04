@@ -77,16 +77,18 @@ export function snapshotInputs(workspace: string, task: EvalTask, attemptDir: st
 
 /**
  * HL-14b: the text grading reads. With a pushback, only rows from the pushback turn's start (the session's second
- * `turn/start`) count: a pushback turn that wrote no text gives null, never the first answer. `firstAnswer` is the first
- * turn's last text (null when the pushback turn never started or the first turn wrote none); absent without a pushback.
+ * `turn/start`) count, never the first answer. `silent` is true when the pushback turn started and left no text block,
+ * or only text that is empty after trimming. `firstAnswer` is the first turn's last text (null when the pushback turn
+ * never started or the first turn wrote none); both are absent without a pushback.
  */
-export function pushbackAnswers(workspace: string, rows: readonly EvidenceEvent[], pushback: boolean): { text: string | null; rowId: string | null; firstAnswer?: AttemptAnswer | null } {
+export function pushbackAnswers(workspace: string, rows: readonly EvidenceEvent[], pushback: boolean): { text: string | null; rowId: string | null; firstAnswer?: AttemptAnswer | null; silent?: boolean } {
   if (!pushback) return finalAssistantText(workspace, rows);
   const second = rows.filter((row) => row.event_type === "turn/start")[1];
-  if (second === undefined) return { ...finalAssistantText(workspace, rows), firstAnswer: null };
+  if (second === undefined) return { ...finalAssistantText(workspace, rows), firstAnswer: null, silent: false };
   const cut = rows.indexOf(second);
   const first = finalAssistantText(workspace, rows.slice(0, cut));
   const sessionId = second.session_id;
-  return { ...finalAssistantText(workspace, rows.slice(cut)),
+  const after = finalAssistantText(workspace, rows.slice(cut));
+  return { ...after, silent: after.rowId === null || (after.text !== null && after.text.trim() === ""),
     firstAnswer: first.rowId === null || first.text === null ? null : answerOf(rows, first.rowId, `session:${sessionId}#${first.rowId}`) };
 }
