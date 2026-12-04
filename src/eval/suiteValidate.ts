@@ -20,9 +20,9 @@ import type { CheckStatus } from "./evaluatorChecks.js";
 import type { FixtureFile, LoadedSuite } from "./suiteLoader.js";
 import type { EvalCheck, EvalTask } from "./suiteSchema.js";
 
-export interface CheckOutcome { readonly criterion: string; readonly index: number; readonly type: string; readonly status: CheckStatus; readonly reason: string; readonly detail: string }
-export interface NotChecked { readonly criterion: string; readonly index: number; readonly type: string; readonly why: string }
-export interface TaskValidation {
+interface CheckOutcome { readonly criterion: string; readonly index: number; readonly type: string; readonly status: CheckStatus; readonly reason: string; readonly detail: string }
+interface NotChecked { readonly criterion: string; readonly index: number; readonly type: string; readonly why: string }
+interface TaskValidation {
   readonly taskId: string;
   readonly status: "holds" | "fails" | "cannot-be-validated";
   readonly reasons: readonly string[];
