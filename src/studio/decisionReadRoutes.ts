@@ -19,12 +19,18 @@ import {
   NativeAdmissionError,
 } from "./nativeAdmission.js";
 
+import {
+  comparisonUploadLimit,
+  reviewUploadedComparison,
+} from "./decisionComparisonUpload.js";
+
 const base = "/api/v1/decision-reads/";
 const routes = new Set([
   "dataset-revision",
   "annotations",
   "annotation",
   "packet",
+  "comparison",
 ]);
 const pageQuery = z.strictObject({ after: decisionDigest.optional() });
 const idQuery = z.strictObject({ case: decisionDigest });
@@ -79,7 +85,8 @@ export async function handleDecisionReadRoute(
     return true;
   };
   const fail = (code: number, error: string) => send(code, { error });
-  const ownerOnly = route === "dataset-revision" || route === "packet";
+  const upload = route === "packet" || route === "comparison";
+  const ownerOnly = route === "dataset-revision" || upload;
   try {
     function admit() {
       const { ok, payload, authSource } = sessionFromRequest({
@@ -124,7 +131,7 @@ export async function handleDecisionReadRoute(
           "The session changed."
         );
     }
-    const method = route === "packet" ? "POST" : "GET";
+    const method = upload ? "POST" : "GET";
     if (req.method !== method) {
       res.setHeader("Allow", method);
       return fail(405, "Unsupported method.");
@@ -152,7 +159,7 @@ export async function handleDecisionReadRoute(
         sourceDigest: d.sourceDigest ?? null,
         exampleCount: d.dataset.cases.length,
       });
-    } else if (route === "packet") {
+    } else if (upload) {
       if (url.search)
         return fail(400, "No packet query parameters are accepted.");
       if (
@@ -160,14 +167,34 @@ export async function handleDecisionReadRoute(
         "application/json"
       )
         return fail(415, "Send a JSON packet.");
-      const bytes = await readBoundedBody(req, decisionPacketByteLimit);
+      const bytes = await readBoundedBody(
+        req,
+        route === "comparison" ? comparisonUploadLimit : decisionPacketByteLimit
+      );
       if (bytes === null) {
         res.setHeader("Connection", "close");
         res.once("finish", () => req.destroy());
-        return fail(413, "Packet exceeds 32 MiB.");
+        return fail(
+          413,
+          route === "comparison"
+            ? "Comparison exceeds 8 MiB."
+            : "Packet exceeds 32 MiB."
+        );
       }
       recheck();
       const key = getSigningPublicKeyPem(workspace, "artifact-seal");
+      if (route === "comparison") {
+        try {
+          body = reviewUploadedComparison(bytes, key);
+        } catch {
+          return fail(
+            422,
+            "Comparison refused. Check filenames, manifest, packet signatures and shared experiment scope."
+          );
+        }
+        recheck();
+        return send(200, body);
+      }
       try {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const packet = JSON.parse(text);

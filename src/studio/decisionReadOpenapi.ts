@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { decisionPayloadSchema } from "../experiments/verifyDecisionPacket.js";
 import { decisionReadSchemas } from "../sdk/decisionReadSchemas.js";
+import {
+  comparisonUpload,
+  comparisonReview,
+} from "./decisionComparisonUpload.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 export function decisionReadComponents(): Record<
@@ -11,6 +15,8 @@ export function decisionReadComponents(): Record<
   for (const [name, schema] of Object.entries({
     ...decisionReadSchemas,
     PacketPayload: decisionPayloadSchema,
+    ComparisonUpload: comparisonUpload,
+    ComparisonReview: comparisonReview,
   })) {
     const { $schema: _dialect, ...body } = z.toJSONSchema(schema, {
       override: ({ zodSchema, jsonSchema }) => {
@@ -138,5 +144,32 @@ export function decisionReadEndpoints(): Record<
     })),
     true
   );
+  const packetPost = operations[base + "packet"]!.post!;
+  operations[base + "comparison"] = {
+    post: {
+      ...packetPost,
+      summary:
+        "Compare a declared multi-arm manifest and its signed local packets as the current workspace owner.",
+      description:
+        "Upload UTF-8 file contents within an 8 MiB request. The current workspace artifact key verifies each decision and historical report. Null manifest attempts remain unavailable.",
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              $ref: "#/components/schemas/DecisionReadComparisonUpload",
+            },
+          },
+        },
+      },
+      responses: {
+        ...packetPost.responses,
+        "200": response(
+          "Verified offline report and signed session references.",
+          { $ref: "#/components/schemas/DecisionReadComparisonReview" }
+        ),
+      },
+    },
+  };
   return operations;
 }

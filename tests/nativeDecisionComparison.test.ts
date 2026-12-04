@@ -5,9 +5,12 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { sha256Hex } from "../src/utils/hash.js";
-import { canonicalize } from "../src/utils/json.js";
-import { signHexDigest } from "../src/crypto/keys.js";
-import { evaluateExperimentGate } from "../src/experiments/experimentGatePolicy.js";
+import {
+  alpha,
+  beta,
+  comparisonFixture,
+  ids,
+} from "./helpers/nativeComparisonFixture.js";
 import { registerDecisionPacketCommands } from "../src/experiments/decisionPacketCli.js";
 import { compareDecisionPackets } from "../src/experiments/nativeDecisionComparison.js";
 
@@ -15,168 +18,15 @@ const keys = generateKeyPairSync("ed25519", {
   publicKeyEncoding: { type: "spki", format: "pem" },
   privateKeyEncoding: { type: "pkcs8", format: "pem" },
 });
-const ids = ["refund", "<case & trace>"],
-  baseline = sha256Hex("control"),
-  book = sha256Hex("book"),
-  split = sha256Hex("split");
-const alpha = sha256Hex("alpha"),
-  beta = sha256Hex("beta");
-const hash = (v: unknown) => sha256Hex(canonicalize(v));
 let root: string;
+let packet: ReturnType<typeof comparisonFixture>["packet"];
+let manifest: ReturnType<typeof comparisonFixture>["manifest"];
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "amc-gate-comparison-"));
   writeFileSync(join(root, "key.pem"), keys.publicKey);
+  ({ packet, manifest } = comparisonFixture(root, keys.privateKey));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-function packet(
-  n: number,
-  arm: string,
-  duration: number,
-  opts: {
-    negative?: boolean;
-    missing?: boolean;
-    scope?: string;
-    noProof?: boolean;
-  } = {}
-) {
-  const baseId = "base-" + n,
-    candidateId = "cand-" + n;
-  const policy = {
-    minUpliftSuccessRate: 0,
-    minUpliftValuePoints: 0,
-    valueUnit: "points" as const,
-    denyIfRegression: false,
-    minPairedCases: 2,
-  };
-  const cases = ids.map((caseId, i) => {
-    const proof = (trialId: string, configDigest: string) => ({
-      trialId,
-      configDigest,
-      caseSha256: hash(caseId),
-      eventIds: opts.noProof ? [] : [caseId + "-event"],
-    });
-    return {
-      caseId,
-      baselineStatus: "passed",
-      candidateStatus: opts.negative
-        ? "failed"
-        : opts.missing && i === 1
-        ? "unavailable"
-        : "passed",
-      paired: true,
-      baselineValuePoints: 60,
-      candidateValuePoints: opts.negative ? 0 : 75,
-      baselineExecution: proof(baseId, baseline),
-      candidateExecution: proof(candidateId, arm),
-    };
-  });
-  const executions = ids.flatMap((caseId, i) =>
-    ["baseline", "candidate"].map((side) => ({
-      side,
-      caseId,
-      trialId: side === "baseline" ? baseId : candidateId,
-      outcome:
-        opts.missing && i === 1 && side === "candidate"
-          ? "unavailable"
-          : "completed",
-      reason: opts.missing ? "empty model response" : null,
-      durationMs: duration,
-      resources: {
-        receiptState: "recorded",
-        costComplete: !opts.missing,
-        reportedCostUsd: opts.missing ? null : 0,
-        sessions: [
-          { sessionId: "native-" + n, cost: { estimatedSubtotalUsd: null } },
-        ],
-      },
-    }))
-  );
-  const body = {
-    schemaVersion: 2,
-    methodVersion: "test",
-    agentId: "dev",
-    experimentId: "exp",
-    runId: "run-" + n,
-    casebookId: opts.scope ?? "test",
-    casebookSha256: book,
-    mode: "supervise",
-    pairing: "paired-cases",
-    valueUnit: "points",
-    costUnit: "tokens",
-    candidateConfigDigest: arm,
-    baseline: { agentId: "dev", trialId: baseId, configDigest: baseline },
-    candidate: { agentId: "dev", trialId: candidateId, configDigest: arm },
-    execution: {
-      method: "native-trials/1",
-      evaluatedSplit: "validation",
-      partitionDigest: split,
-      executor: { identity: "native:test" },
-      judge: { identity: "rubric:test" },
-      limits: { maxExecutions: 4, trialTimeoutMs: 5000, concurrency: 1 },
-      caseIds: ids,
-      executions,
-    },
-    cases,
-    counts: { pairedCases: 2 },
-    upliftSuccessRate: 0,
-    upliftValuePoints: 0,
-  };
-  const seal = hash(body),
-    report = {
-      ...body,
-      reportJsonSha256: seal,
-      reportSealSig: signHexDigest(seal, keys.privateKey),
-    };
-  const gate = evaluateExperimentGate(report, {
-    ...policy,
-    candidateConfigDigest: arm,
-  });
-  const payload = {
-    schema: "amc.experiment-decision/v1",
-    algorithm: "paired-case-gate/v1",
-    policy,
-    report,
-    admission: [],
-    candidateConfigDigest: arm,
-    decision:
-      gate.status === "pass"
-        ? "promote-candidate"
-        : gate.status === "fail"
-        ? "keep-baseline"
-        : "abstain",
-    ...gate,
-  };
-  const sha256 = hash(payload),
-    file = "packet-" + n + ".json";
-  writeFileSync(
-    join(root, file),
-    canonicalize({
-      payload,
-      sha256,
-      signature: signHexDigest(sha256, keys.privateKey),
-    })
-  );
-  return { file, sha256 };
-}
-type Slot = ReturnType<typeof packet> | null;
-function manifest(a: Slot[], b: Slot[] = []) {
-  const path = join(root, "plan.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      schema: "amc.native-comparison/v1",
-      baselineConfigDigest: baseline,
-      casebookSha256: book,
-      partitionDigest: split,
-      caseIds: ids,
-      arms: [
-        { candidateConfigDigest: alpha, attempts: a },
-        ...(b.length ? [{ candidateConfigDigest: beta, attempts: b }] : []),
-      ],
-    })
-  );
-  return path;
-}
 it("applies every declared repetition with explicit missing values and renders the same evidence through the CLI", async () => {
   const path = manifest(
     [
@@ -251,7 +101,7 @@ it("keeps sparse pairs insufficient and refuses repeated attempts, foreign scope
   expect(() => compareDecisionPackets(path, keys.publicKey)).toThrow(
     /scope differs/
   );
-  path = manifest([{ ...one, sha256: hash("bad") }, null]);
+  path = manifest([{ ...one, sha256: sha256Hex("bad") }, null]);
   expect(() => compareDecisionPackets(path, keys.publicKey)).toThrow(
     /declared digest/
   );
