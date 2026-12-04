@@ -36,6 +36,14 @@ describe("HL-52 (a): README quotes of recorded runs", () => {
     }
   });
 
+  it("the domain assess run is quoted from its record, exit code included", () => {
+    const cited = paragraphs.find((p) => p.files.some((file) => file.endsWith("/domain-assess-health.txt")));
+    expect(cited?.text).toContain("`# exit 1`");
+    expect(cited?.text).toContain("`Industry Packs are locked.`");
+    expect(readme).not.toMatch(/domain assess[^\n]*needs no licence/);
+    expect(readme).not.toMatch(/`amc init` workspace it exited 0/);
+  });
+
   it("no count marker sits in a paragraph that quotes a recorded run", () => {
     for (const { text } of paragraphs) expect(text).not.toMatch(/<!-- amc:count:/);
   });
