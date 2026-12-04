@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { readFileBounded } from "./utils/boundedRead.js";
+import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
@@ -29,6 +31,7 @@ import {
 import type { AssurancePackResult, AssuranceReport, AssuranceScenarioResult, DiagnosticReport } from "./types.js";
 import {
   getPublicMethodologyManifest,
+  inspectPublicMethodologyManifest,
   getPublicMethodologyCaseStudyDataset,
   getPublicMethodologyReproducibilityPacket,
   renderPublicMethodologyCaseStudyDatasetMarkdown,
@@ -2054,10 +2057,11 @@ program
   .description("Print the public AMC scoring methodology manifest and hash")
   .option("--json", "Output the manifest as JSON", false)
   .option("--reproducibility", "Output a reproducibility packet with the public question bank, source paths, hashes, and commands", false)
+  .option("--inspect-manifest <file>", "Verify a saved public manifest and show its current observability identifiers as JSON")
   .option("--sample-dataset", "Output a public synthetic L0-L5 sample case-study dataset", false)
   .option("--format <format>", "Output format: markdown | json")
   .option("--out <path>", "Write output to a file")
-  .action((opts: { json?: boolean; reproducibility?: boolean; sampleDataset?: boolean; format?: string; out?: string }) => {
+  .action((opts: { json?: boolean; reproducibility?: boolean; sampleDataset?: boolean; inspectManifest?: string; format?: string; out?: string }) => {
     const requestedFormat = opts.json ? "json" : opts.format ?? (opts.out?.endsWith(".json") ? "json" : "markdown");
     if (requestedFormat !== "json" && requestedFormat !== "markdown") {
       console.error(chalk.red("--format must be markdown or json."));
@@ -2069,7 +2073,14 @@ program
     }
 
     let body: string;
-    if (opts.sampleDataset) {
+    if (opts.inspectManifest !== undefined) {
+      if (opts.sampleDataset || opts.reproducibility || opts.format === "markdown")
+        throw new Error("--inspect-manifest produces a JSON verification result and must be used separately.");
+      const text = new TextDecoder("utf-8", {fatal:true}).decode(readFileBounded(opts.inspectManifest, 4 * 1024 * 1024));
+      const manifest: unknown = JSON.parse(text);
+      assertNoDuplicateJsonKeys(text);
+      body = JSON.stringify(inspectPublicMethodologyManifest(manifest), null, 2) + "\n";
+    } else if (opts.sampleDataset) {
       body = requestedFormat === "json"
         ? `${JSON.stringify(getPublicMethodologyCaseStudyDataset(), null, 2)}\n`
         : renderPublicMethodologyCaseStudyDatasetMarkdown();
