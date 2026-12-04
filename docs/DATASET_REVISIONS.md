@@ -70,3 +70,15 @@ A cursor binds the manifest bytes, workspace, destination name and starting revi
 Each capture accepts up to 64 pages, 16 MiB of page content in total and 10,000 examples. An empty source version can be represented by one page with an empty examples array. For a single response, the existing `examples` import is still available. This path reads local files and makes zero provider or network requests.
 
 A local source CLI qualification on Apple Silicon with Node 22.23.0 imported 10,000 synthetic examples across ten pages (1,098,790 bytes). The preview and final import produced the same 10,000 example IDs. Preview took 2.221 seconds, validating the first three pages took 1.685 seconds, and the final atomic import took 1.774 seconds including CLI startup and JSON output. Retrying the final cursor returned the same revision, with zero additions and all 10,000 examples unchanged. Each duration describes one local run.
+
+## Retrieve pinned pages from an authenticated source
+
+```sh
+amc dataset pull support --manifest-url https://exports.example.org/versions/v2/index.json \
+  --manifest-sha256 "$EXPECTED_MANIFEST_DIGEST" --bearer-file /private/reader.token \
+  --input-key question --expected-key answer --max-pages 4 --create-only --dry-run
+```
+
+Obtain the manifest digest through the approved source owner. Supply an owner-private bearer file when the endpoint requires authentication. The command fetches the same manifest and page schema described above. Each page must occupy a plain filename in the manifest directory. Remote sources use HTTPS. A literal loopback address also accepts HTTP for local qualification. Each request goes through the workspace storage egress policy. Redirects are refused.
+
+Use the printed cursor with the same options to continue. Omit `--dry-run` to publish. A withdrawn or temporarily unavailable page returns a resumable waiting result (exit 2). Transport interruptions can be retried with the original cursor or explicit destination revision. The final call fetches and verifies the entire pinned capture within its 16 MiB envelope, even when earlier calls visited some pages. All calls have a one-minute transport deadline. Temporary downloads stay in memory. The published revision contains approved mapped examples and the manifest and page digests.

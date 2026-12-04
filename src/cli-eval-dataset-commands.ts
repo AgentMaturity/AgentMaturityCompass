@@ -1,3 +1,4 @@
+import { registerRemoteDatasetPull } from "./eval/remoteDatasetPages.js";
 import { registerRemoteReviewedCaseCli } from "./eval/remoteReviewedCaseCli.js";
 import { registerTrainingSelectionCli } from "./eval/trainingSelectionCli.js";
 /**
@@ -25,6 +26,7 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
     .description("Manage evaluation datasets (golden sets) — curate business-specific test cases");
 
   registerTrainingSelectionCli(dataset);
+  registerRemoteDatasetPull(dataset);
   registerRemoteReviewedCaseCli(dataset);
 
   /* ── dataset create ────────────────────────────────────────── */
