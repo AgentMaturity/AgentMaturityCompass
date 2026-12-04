@@ -8,7 +8,7 @@
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { SUMMARY_SECTIONS } from "../agent/compaction/summaryPrompt.js";
 import { redactCompactionReplacement } from "../dataflow/redactingSession.js";
@@ -98,7 +98,7 @@ export function writeHandoffDraft(workspace: string, parentSessionId: string,
   for (const folder of target.missing) mkdirSync(folder, { mode: 0o700 });
   const temp = target.exists ? join(dirname(target.path), `.${randomBytes(6).toString("hex")}.note-draft`) : target.path;
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try { fchmodSync(fd, 0o600); writeFileSync(fd, text.endsWith("\n") ? text : `${text}\n`); }
+  try { writeFileSync(fd, text.endsWith("\n") ? text : `${text}\n`); } // created 0600: the umask can only narrow it
   catch (error) { closeSync(fd); rmSync(temp, { force: true }); throw error; }
   closeSync(fd);
   if (temp !== target.path) renameSync(temp, target.path); // --force: a new inode, never a write through the old one
