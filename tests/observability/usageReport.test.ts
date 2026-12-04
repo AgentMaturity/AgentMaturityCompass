@@ -10,6 +10,8 @@ import type { EvidenceEvent } from "../../src/types.js";
 import { allEvents, removeWorkspace, runPlainStubSession, runStubSession, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
 import { budgetUsageSnapshot } from "../../src/budgets/budgets.js";
 import { buildFleetInventory } from "../../src/fleet/inventory.js";
+import { renderFleetInventoryText } from "../../src/fleet/inventoryRender.js";
+import { runEditor } from "../../src/evolve/evolveEditor.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 let ws: string;
@@ -157,7 +159,7 @@ describe("HL-17: case-execution sessions out of usage", () => {
     // The agent filter and the window apply before the count: a stamped request they drop is not "left out".
     expect(foldUsageReport(rows, { ...window, agentId: "default" }, "signed-rows (unanchored)").excluded.requests).toBe(1);
     expect(foldUsageReport(rows, { ...window, until: 1 }, "signed-rows (unanchored)").excluded.requests).toBe(0);
-    expect(renderUsageReport(plain)).toContain("Left out 2 requests from sessions stamped as case executions (caseExecution); --include-eval counts them.");
+    expect(renderUsageReport(plain)).toContain("Left out 2 requests from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.");
     expect(renderUsageReport(all)).not.toContain("Left out");
   });
 
@@ -181,6 +183,14 @@ describe("HL-17: case-execution sessions out of usage", () => {
     expect(cli.errors).toEqual([]);
   });
 
+  it("the kinds the left-out line names are stamped: the evolve editor here (eval suite attempts: evalSuite.test.ts; judge sessions: evaluatorReview3Ledger.test.ts; experiment trials: experimentExecutedTrials.test.ts and runStubSession)", async () => {
+    const edit = await runEditor({ workspace: ws, provider: { providerId: "stub" }, view: { persona: "P.", tasks: [{ prompt: "t", criteria: ["pass"] }] }, loopId: "loop-1" });
+    expect(edit.sessionId).not.toBeNull();
+    const open = readBudgetEvents(ws).find((row) => row.session_id === edit.sessionId && row.event_type === "session/open")!;
+    expect(String((JSON.parse(open.meta_json) as { caseExecution?: { casebookId?: string } }).caseExecution?.casebookId)).toBe("evolve-editor:loop-1");
+    expect(buildUsageReport({ workspace: ws, since: 0, until: Date.now() + 1_000, by: "day" }).totals.requests).toBe(0);
+  });
+
   it("budgets keep counting stamped requests: the filter lives in the usage fold, not in readBudgetEvents", async () => {
     await runStubSession(ws, "stamped");
     const rows = readBudgetEvents(ws);
@@ -188,8 +198,9 @@ describe("HL-17: case-execution sessions out of usage", () => {
     expect(stamped).toHaveLength(1);
     expect(budgetUsageSnapshot(ws, "default").daily.llmPreparedRequests).toBe(1);
     expect(buildUsageReport({ workspace: ws, since: 0, until: Date.now() + 1_000, by: "day" }).excluded.requests).toBe(1);
-    // The fleet page's per-agent spend reads the same fold with case executions counted, as budgets do.
+    // The fleet page's per-agent spend reads the same fold with case executions counted, as budgets do, and says so.
     const fleet = await buildFleetInventory(ws);
     expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost?.calls).toBe(1);
+    expect(renderFleetInventoryText(fleet)).toContain("Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.");
   });
 });

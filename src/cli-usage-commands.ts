@@ -19,6 +19,14 @@ export function parseSince(value: string, now: number): number {
   return parsed;
 }
 
+/** The window `amc usage` and `amc trace query` read: `--since` (default 7d) to `--until` (default now), refused when reversed. */
+export function readWindow(opts: { readonly since?: string; readonly until?: string }, now: number): { since: number; until: number } {
+  const until = opts.until === undefined ? now : parseSince(opts.until, now);
+  const since = parseSince(opts.since ?? "7d", now);
+  if (since > until) throw new Error("--since must not be after --until.");
+  return { since, until };
+}
+
 export function registerUsageCommand(program: Command): void {
   program
     .command("usage")
@@ -36,10 +44,7 @@ export function registerUsageCommand(program: Command): void {
       try {
         const by = opts.by ?? "day";
         if (!["day", "session", "model", "provider", "agent"].includes(by)) throw new Error(`--by must be day, session, model, provider or agent (got ${by}).`);
-        const now = Date.now();
-        const until = opts.until === undefined ? now : parseSince(opts.until, now);
-        const since = parseSince(opts.since ?? "7d", now);
-        if (since > until) throw new Error("--since must not be after --until.");
+        const { since, until } = readWindow(opts, Date.now());
         const explicitAgent = opts.agent;
         const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true, includeEval: opts.includeEval === true,
           ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),

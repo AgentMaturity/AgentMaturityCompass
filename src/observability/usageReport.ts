@@ -168,7 +168,7 @@ export function renderUsageReport(report: UsageReport): string {
   for (const bucket of report.buckets) render(bucket);
   lines.push("  ---");
   render(report.totals);
-  if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from sessions stamped as case executions (caseExecution); --include-eval counts them.`);
+  if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.`);
   lines.push("  Unreported counts are not zero; catalog estimates are indicative, not billing; failed requests keep their reported usage when the provider reported it.");
   return lines.join("\n");
 }
