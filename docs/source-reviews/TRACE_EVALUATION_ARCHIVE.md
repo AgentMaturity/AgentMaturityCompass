@@ -1,6 +1,6 @@
 # Trace evaluation sources and historical records
 
-Revision 2026.12.04-r229 uses neutral source and evidence identifiers. Set `requireTraceEvaluationProof` for the trace evaluation gate. The metric gate is `trace_evaluation_coverage`, the claim boundary is `trace_evaluation_metric_validity`, and the row field is `traceEvaluationCoverage`. Historical signed records retain their original bytes and can be checked against their original digest and trust root. The archive preserves the source names, addresses, previous artifact paths and original bytes separately from the current presentation.
+Revision 2026.12.04-r229 uses neutral source and evidence identifiers. Set `requireObservabilityEvaluationProof` for the trace evaluation gate. The metric gate is `observability_evaluation_coverage`, the claim boundary is `observability_evaluation_metric_validity`, and the row field is `observabilityEvaluationCoverage`. Historical signed records retain their original bytes and can be checked against their original digest and trust root. The archive preserves the source names, addresses, previous artifact paths and original bytes separately from the current presentation.
 
 | Identifier | Archived source |
 |---|---|
