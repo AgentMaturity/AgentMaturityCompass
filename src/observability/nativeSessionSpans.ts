@@ -43,7 +43,7 @@ const TOKEN_METRICS = [["inputTokens", "input_tokens"], ["outputTokens", "output
   ["cacheWriteTokens", "cache_creation.input_tokens"], ["reasoningTokens", "reasoning.output_tokens"]] as const;
 const TOKEN_TYPES: Partial<Record<typeof TOKEN_METRICS[number][0], string>> = { inputTokens: "input", outputTokens: "output" };
 /** The audit kinds whose `check-start` and `check-result` rows record one check run (nativeValidation.ts, verifyOnStop.ts, goalChecks.ts). */
-const CHECK_KINDS = new Set(["native-validation", "native-verify-baseline", "native-goal-check"]);
+export const CHECK_KINDS: ReadonlySet<string> = new Set(["native-validation", "native-verify-baseline", "native-goal-check"]);
 
 function meta(event: EvidenceEvent): Record<string, unknown> {
   try { const parsed: unknown = JSON.parse(event.meta_json); return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {}; } catch { return {}; }

@@ -46,8 +46,8 @@ export function sessionEvents(ws: string, sessionId: string): EvidenceEvent[] {
   return allEvents(ws).filter((event) => event.session_id === sessionId);
 }
 
-/** One ordinary governed stub session with no `caseExecution` stamp (what `amc usage` counts by default). Returns the session id. */
-export async function runPlainStubSession(ws: string, prompt: string, options: { tools?: "none" | "workspace"; agentId?: string } = {}): Promise<string> {
+/** One ordinary governed stub session with no `caseExecution` stamp (what `amc usage` counts by default): one turn per prompt. Returns the session id. */
+export async function runPlainStubSession(ws: string, prompt: string | readonly string[], options: { tools?: "none" | "workspace"; agentId?: string } = {}): Promise<string> {
   const route = nativeRouteFor(STUB_PROVIDER_ID, {}, STUB_PROVIDER_MODEL);
   const registry = new AdapterRegistry();
   registry.register(route);
@@ -56,7 +56,7 @@ export async function runPlainStubSession(ws: string, prompt: string, options: {
     makeLlm: (s) => new LlmRuntime({ session: s, credentials, registry, transport: stubProviderTransport({}) }),
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: paramsFor(STUB_PROVIDER_ID, 256) },
     systemPrompt: "You are an AMC-governed agent.", compositionDigest: "0".repeat(64), policyDigest: "0".repeat(64) });
-  try { await session.prompt(prompt); } finally { await session.close(); }
+  try { for (const text of typeof prompt === "string" ? [prompt] : prompt) await session.prompt(text); } finally { await session.close(); }
   return session.sessionId;
 }
 

@@ -100,6 +100,19 @@ Requests from sessions stamped as case executions (their rows carry `caseExecuti
 
 Limit: the report scans every row (the verified path); an indexed path is deferred (D-05).
 
+## `amc trace query`: fixed questions over session rows
+
+```
+amc trace query <name> [--since 7d|12h|30m|<iso>] [--agent <id>] [--include-eval] [--json]
+```
+
+Reads rows through the same verified reader as `amc usage`; if the evidence does not verify the command exits 2 and prints no numbers. There is no free-form filter. An unknown name is refused with the list of names. Each query prints its definition, every bucket with its n, and a separate `not recorded` bucket (n 0 when empty, never left out). A share is printed only for a bucket whose n is above 0. Tool names, model ids and guard names come from the rows and are printed escaped and cut to one line. Settled tool calls from sessions stamped as case executions are left out as in `amc usage` (the same predicate), with the count in one line, unless `--include-eval` is given. `--json` emits `amc.trace-query/v1` with `buckets`, `notRecorded` and `excluded: { calls, reason }`.
+
+- `tool-errors-by-model`: failed tool calls (`TOOL_CALL_FAILED`) over all settled tool calls (allowed, denied or failed), by the provider and model on the `request/header` of the same session, turn and step. A call with no such header, or with no recorded turn and step, is counted under not recorded. Calls a check run made (its call id is on a `check-start` row) are not counted.
+- `denials-by-guard`: denied tool calls (`TOOL_CALL_DENIED`) by the guard and stage that denied them. The rule id is not a field of the row, so it is not reported. A denial with no guard name is counted under not recorded.
+- `repeat-calls-by-tool`: settled tool calls by tool; a repeat is a call with the same tool name and arguments digest (`argsSha256`, from its `tool/call` row) as an earlier failed call in the same session. This is AMC's definition of a retry. A call with no `tool/call` digest is counted under not recorded. Calls a check run made are not counted.
+- `edit-refusals-by-kind`: tool calls refused with an edit refusal kind (`editRefusal`), by kind. A failed `fs.edit` call with no kind is counted under not recorded.
+
 ## `amc session export`: a readable, verifiable session file
 
 ```

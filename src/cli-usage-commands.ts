@@ -33,7 +33,6 @@ export function registerUsageCommand(program: Command): void {
     .option("--json", "Output as JSON (schema amc.usage-report/v2)")
     .action(async (opts: UsageOptions) => {
       const { buildUsageReport, renderUsageReport } = await import("./observability/usageReport.js");
-      const { BudgetEvidenceIntegrityError } = await import("./budgets/nativeBudgetUsage.js");
       try {
         const by = opts.by ?? "day";
         if (!["day", "session", "model", "provider", "agent"].includes(by)) throw new Error(`--by must be day, session, model, provider or agent (got ${by}).`);
@@ -47,14 +46,20 @@ export function registerUsageCommand(program: Command): void {
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
         console.log(opts.json ? JSON.stringify(report, null, 2) : renderUsageReport(report));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (error instanceof BudgetEvidenceIntegrityError) {
-          console.error(chalk.red(`Usage unavailable: the evidence did not verify. ${message}`));
-          process.exitCode = 2;
-          return;
-        }
-        console.error(chalk.red(`Usage unavailable: ${message}`));
-        process.exitCode = 1;
+        await reportVerifiedReadError("Usage", error);
       }
     });
+}
+
+/** Exit 2 when the evidence did not verify (no partial numbers), 1 on any other error. Shared with `amc trace query`. */
+export async function reportVerifiedReadError(what: string, error: unknown): Promise<void> {
+  const { BudgetEvidenceIntegrityError } = await import("./budgets/nativeBudgetUsage.js");
+  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof BudgetEvidenceIntegrityError) {
+    console.error(chalk.red(`${what} unavailable: the evidence did not verify. ${message}`));
+    process.exitCode = 2;
+    return;
+  }
+  console.error(chalk.red(`${what} unavailable: ${message}`));
+  process.exitCode = 1;
 }

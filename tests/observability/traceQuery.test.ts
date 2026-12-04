@@ -1,0 +1,183 @@
+/** HL-16: `amc trace query <name>` over verified native rows: four fixed queries, an n per bucket, a "not recorded" bucket. */
+import Database from "better-sqlite3";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { foldTraceQuery, renderTraceQuery, runTraceQuery, TRACE_QUERY_NAMES, type TraceQueryResult } from "../../src/observability/queryPack.js";
+import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
+import { registerTraceCommands } from "../../src/cli-trace-commands.js";
+import type { EvidenceEvent } from "../../src/types.js";
+import { allEvents, removeWorkspace, runPlainStubSession, runStubSession, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
+
+vi.setConfig({ testTimeout: 180_000 });
+const cwd = process.cwd();
+const call = (tool: string, args: Record<string, unknown>) => JSON.stringify({ tool, arguments: args });
+const MISSING = call("fs.read", { path: "workspace/missing.txt" });
+const ALL = { since: 0, until: Date.now() + 86_400_000 };
+const bucket = (result: TraceQueryResult, key: string) => result.buckets.find((b) => b.key === key);
+
+/** A program with `amc trace`, console captured, cwd the workspace. */
+function traceProgram(ws: string): { run: (args: string[]) => Promise<void>; logs: string[]; errors: string[] } {
+  const program = new Command();
+  registerTraceCommands(program, () => undefined);
+  const logs: string[] = [], errors: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { errors.push(args.join(" ")); });
+  process.chdir(ws);
+  return { run: async (args) => { logs.length = 0; errors.length = 0; process.exitCode = undefined; await program.parseAsync(["trace", "query", ...args], { from: "user" }); }, logs, errors };
+}
+afterEach(() => { process.chdir(cwd); process.exitCode = undefined; vi.restoreAllMocks(); });
+
+describe("trace query on a built store with known counts", () => {
+  let ws: string;
+  let rows: EvidenceEvent[];
+  beforeAll(async () => {
+    ws = stubWorkspace("amc-trace-query-");
+    // Session 1: read a missing file twice (two failures, the second a repeat), write, read, a no-match edit (failed, no
+    // kind), an ambiguous edit (refused ambiguous-canonical), a read outside the allowlist (denied), a bash call.
+    await runPlainStubSession(ws, [MISSING, MISSING, call("fs.write", { path: "workspace/output/a.txt", content: "a \nb\na  \nb\n" }),
+      call("fs.read", { path: "workspace/output/a.txt" }), call("fs.edit", { path: "workspace/output/a.txt", find: "nothere", replace: "y" }),
+      call("fs.edit", { path: "workspace/output/a.txt", find: "a\nb", replace: "y" }), call("fs.read", { path: "../../../etc/hosts" }),
+      call("bash", { command: "echo hi" })], { tools: "workspace" });
+    // Session 2: the same failing read once: not a repeat, since the earlier failure is in another session.
+    await runPlainStubSession(ws, MISSING, { tools: "workspace" });
+    // A case-execution session: left out unless includeEval.
+    await runStubSession(ws, MISSING, { tools: "workspace" });
+    rows = readBudgetEvents(ws);
+  });
+  afterAll(() => { removeWorkspace(ws); });
+
+  it("tool-errors-by-model: failed over settled calls by the request header's model; eval rows left out unless asked for", () => {
+    const result = foldTraceQuery("tool-errors-by-model", rows, ALL, "signed-rows (unanchored)");
+    expect(result.buckets).toEqual([{ key: "stub/amc-stub-1", n: 9, matched: 5 }]);
+    expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: 0 });
+    expect(result.excluded).toEqual({ calls: 1, reason: "case-execution" });
+    const all = foldTraceQuery("tool-errors-by-model", rows, { ...ALL, includeEval: true }, "signed-rows (unanchored)");
+    expect(all.buckets[0]!.n).toBe(10);
+    expect(all.excluded.calls).toBe(0);
+    expect(renderTraceQuery(result)).toContain("stub/amc-stub-1: 5 failed of 9 settled calls (55.6%)");
+  });
+
+  it("denials-by-guard: denials by guard and stage, with no rule id", () => {
+    const result = foldTraceQuery("denials-by-guard", rows, ALL, "signed-rows (unanchored)");
+    expect(result.buckets).toEqual([{ key: "tool-allowlist (stage guard)", n: 1, matched: null }]);
+    expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: null });
+    expect(result.definition).toContain("The rule id is not a field of the row, so it is not reported.");
+  });
+
+  it("repeat-calls-by-tool: same tool and argsSha256 as an earlier failed call in the same session, called AMC's definition of a retry", () => {
+    const result = foldTraceQuery("repeat-calls-by-tool", rows, ALL, "signed-rows (unanchored)");
+    expect(result.buckets).toEqual([
+      { key: "bash", n: 1, matched: 0 }, { key: "fs.edit", n: 2, matched: 0 }, { key: "fs.read", n: 5, matched: 1 }, { key: "fs.write", n: 1, matched: 0 }]);
+    expect(result.notRecorded.n).toBe(0);
+    expect(renderTraceQuery(result)).toContain("This is AMC's definition of a retry");
+  });
+
+  it("edit-refusals-by-kind: refusal kinds, and a failed edit with no kind in its own not-recorded bucket", () => {
+    const result = foldTraceQuery("edit-refusals-by-kind", rows, ALL, "signed-rows (unanchored)");
+    expect(result.buckets).toEqual([{ key: "ambiguous-canonical", n: 1, matched: null }]);
+    expect(result.notRecorded).toEqual({ key: "not recorded", n: 1, matched: null });
+    expect(renderTraceQuery(result)).toContain("not recorded: 1 failed edit");
+  });
+
+  it("--since bounds the rows by time; --agent by the session's agent", () => {
+    expect(foldTraceQuery("tool-errors-by-model", rows, { since: Date.now() + 1_000, until: Date.now() + 2_000 }, "signed-rows (unanchored)").buckets).toEqual([]);
+    expect(foldTraceQuery("tool-errors-by-model", rows, { ...ALL, agentId: "nobody" }, "signed-rows (unanchored)").buckets).toEqual([]);
+    const session2Start = rows.filter((row) => row.event_type === "session/open")[1]!.ts;
+    expect(foldTraceQuery("tool-errors-by-model", rows, { since: session2Start, until: ALL.until }, "signed-rows (unanchored)").buckets).toEqual([{ key: "stub/amc-stub-1", n: 1, matched: 1 }]);
+  });
+
+  it("the CLI reads through the verified reader: --json, --include-eval, --since; an unknown name is refused with the list", async () => {
+    const cli = traceProgram(ws);
+    await cli.run(["repeat-calls-by-tool", "--json"]);
+    const report = JSON.parse(cli.logs.join("\n")) as TraceQueryResult;
+    expect(report.schema).toBe("amc.trace-query/v1");
+    expect(report.verification).toBe("signed-rows (unanchored)");
+    expect(bucket(report, "fs.read")).toEqual({ key: "fs.read", n: 5, matched: 1 });
+    await cli.run(["tool-errors-by-model", "--include-eval", "--since", "1h"]);
+    expect(cli.logs.join("\n")).toContain("stub/amc-stub-1: 6 failed of 10 settled calls");
+    await cli.run(["tool-errors-by-model"]);
+    expect(cli.logs.join("\n")).toContain("Left out 1 tool call from sessions stamped as case executions (caseExecution); --include-eval counts it.");
+    await cli.run(["no-such-query"]);
+    expect(process.exitCode).toBe(1);
+    expect(cli.logs).toEqual([]);
+    expect(cli.errors.join("\n")).toContain(`Unknown query "no-such-query". Known queries: ${TRACE_QUERY_NAMES.join(", ")}.`);
+  });
+});
+
+describe("trace query edges", () => {
+  let ws: string;
+  beforeAll(() => { ws = stubWorkspace("amc-trace-edge-"); });
+  afterAll(() => { removeWorkspace(ws); });
+
+  it("an empty store gives empty buckets, n 0 in not recorded and no percentage", async () => {
+    const result = runTraceQuery({ workspace: ws, name: "tool-errors-by-model", ...ALL });
+    expect(result.buckets).toEqual([]);
+    expect(result.notRecorded).toEqual({ key: "not recorded", n: 0, matched: 0 });
+    const text = renderTraceQuery(result);
+    expect(text).toContain("not recorded: 0 failed of 0 settled calls");
+    expect(text).not.toContain("%");
+  });
+
+  it("a call with no ownerStep or no header on its turn and step is not recorded, never zero; check runs' calls are not counted as model calls", async () => {
+    await runPlainStubSession(ws, [MISSING, MISSING], { tools: "workspace" });
+    const rows = readBudgetEvents(ws);
+    const audits = rows.filter((row) => row.event_type === "audit" && String(JSON.parse(row.meta_json).auditType).startsWith("TOOL_CALL"));
+    expect(audits).toHaveLength(2);
+    const edited = rows.map((row) => {
+      if (row.id === audits[0]!.id) { const { ownerStep: _owner, ...rest } = JSON.parse(row.meta_json) as Record<string, unknown>; return { ...row, meta_json: JSON.stringify(rest) }; }
+      if (row.id === audits[1]!.id) { const meta = JSON.parse(row.meta_json) as Record<string, unknown>; return { ...row, meta_json: JSON.stringify({ ...meta, ownerStep: { ...(meta.ownerStep as object), step: 99 } }) }; }
+      return row;
+    });
+    const result = foldTraceQuery("tool-errors-by-model", edited, ALL, "signed-rows (unanchored)");
+    expect(result.buckets).toEqual([]);
+    expect(result.notRecorded).toEqual({ key: "not recorded", n: 2, matched: 2 });
+    expect(renderTraceQuery(result)).toContain("not recorded: 2 failed of 2 settled calls (100.0%)");
+
+    // A check run's own call (its call id on a check-start row) is not a model call: left out of tool errors and
+    // repeats, still counted as a denial.
+    const sessionId = audits[0]!.session_id;
+    const checkStart = { ...audits[0]!, id: "check-start-row", meta_json: JSON.stringify({ kind: "native-validation", phase: "check-start", checkId: "lint", callId: "validation-1", turn: 1 }) };
+    const checkCall = { ...audits[1]!, id: "check-call-row", meta_json: JSON.stringify({ auditType: "TOOL_CALL_DENIED", toolName: "bash", callId: "validation-1", denialStage: "guard", denialGuard: "tool-allowlist", ownerStep: { sessionId, turn: 1, step: 1, callId: "validation-1" } }) };
+    const withCheck = [...rows, checkStart, checkCall];
+    expect(foldTraceQuery("tool-errors-by-model", withCheck, ALL, "signed-rows (unanchored)").buckets).toEqual([{ key: "stub/amc-stub-1", n: 2, matched: 2 }]);
+    expect(foldTraceQuery("repeat-calls-by-tool", withCheck, ALL, "signed-rows (unanchored)").buckets.map((b) => b.key)).toEqual(["fs.read"]);
+    expect(foldTraceQuery("denials-by-guard", withCheck, ALL, "signed-rows (unanchored)").buckets).toEqual([{ key: "tool-allowlist (stage guard)", n: 1, matched: null }]);
+    // A denial with no guard name is its own bucket.
+    const noGuard = { ...checkCall, id: "no-guard-row", meta_json: JSON.stringify({ auditType: "TOOL_CALL_DENIED", toolName: "bash", callId: "c9", denialStage: "authorization" }) };
+    expect(foldTraceQuery("denials-by-guard", [...rows, noGuard], ALL, "signed-rows (unanchored)").notRecorded.n).toBe(1);
+  });
+
+  it("names from rows are printed escaped and capped; a 1 MB tool name folds and renders quickly", async () => {
+    const rows = readBudgetEvents(ws);
+    const rename = (name: string) => rows.map((row) => {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      return (row.event_type === "audit" && String(meta.auditType).startsWith("TOOL_CALL")) || row.event_type === "tool/call" ? { ...row, meta_json: JSON.stringify({ ...meta, toolName: name }) } : row;
+    });
+    const hostile = foldTraceQuery("repeat-calls-by-tool", rename("evil\u001b[31m\nname‮"), ALL, "signed-rows (unanchored)");
+    const text = renderTraceQuery(hostile);
+    expect(text).toContain("evil\\u001b[31m\\nname\\u202e: 1 repeat of 2 settled calls");
+    expect(text).not.toMatch(/\u001b|‮/);
+    const huge = "x".repeat(1024 * 1024);
+    const started = performance.now();
+    const big = renderTraceQuery(foldTraceQuery("repeat-calls-by-tool", rename(huge), ALL, "signed-rows (unanchored)"));
+    const elapsed = performance.now() - started;
+    expect(elapsed, `1 MB name took ${elapsed.toFixed(0)} ms`).toBeLessThan(2_000);
+    expect(big.split("\n").every((line) => line.length < 1_000)).toBe(true);
+  });
+
+  it("a tampered store gives no numbers: exit 2", async () => {
+    const cli = traceProgram(ws);
+    await cli.run(["denials-by-guard"]);
+    expect(process.exitCode).toBeUndefined();
+    const target = allEvents(ws).find((row) => row.event_type === "audit")!;
+    const db = new Database(join(ws, ".amc", "evidence.sqlite"));
+    for (const trigger of ["protect_evidence_immutable", "no_delete_evidence", "no_update_evidence"]) db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+    db.prepare("UPDATE evidence_events SET writer_sig = 'forged' WHERE id = ?").run(target.id);
+    db.close();
+    await cli.run(["denials-by-guard"]);
+    expect(process.exitCode).toBe(2);
+    expect(cli.logs).toEqual([]);
+    expect(cli.errors.join("\n")).toContain("did not verify");
+  });
+});

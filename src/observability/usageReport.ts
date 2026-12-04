@@ -139,11 +139,17 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
  * `BudgetEvidenceIntegrityError`), pin the monitor key when a fingerprint is given, then fold.
  */
 export function buildUsageReport(options: UsageReportOptions): UsageReport {
-  const rows = readBudgetEvents(options.workspace);
+  const { rows, verification } = readVerifiedNativeRows(options.workspace, options.expectedMonitorFingerprint);
+  return foldUsageReport(rows, options, verification);
+}
+
+/** The verified read `amc usage` and `amc trace query` share: every row checked by the budget reader, then the monitor pin. */
+export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerprint?: string): { rows: EvidenceEvent[]; verification: UsageReport["verification"] } {
+  const rows = readBudgetEvents(workspace);
   const errors: string[] = [];
-  const root = verifyMonitorTrustRoot(options.workspace, options.expectedMonitorFingerprint ?? null, errors);
+  const root = verifyMonitorTrustRoot(workspace, expectedMonitorFingerprint ?? null, errors);
   if (errors.length > 0) throw new Error(`monitor key did not verify against the pin: ${errors.join("; ")}`);
-  return foldUsageReport(rows, options, root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)");
+  return { rows, verification: root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)" };
 }
 
 const usd = (value: number | null): string => value === null ? "unavailable" : `$${value.toFixed(6)}`;

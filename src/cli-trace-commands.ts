@@ -7,6 +7,8 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
+import { isTraceQueryName, TRACE_QUERY_NAMES, traceQueryHelp } from "./observability/queryPack.js";
+import { oneLineText } from "./utils/terminalEscape.js";
 
 export function registerTraceCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const trace = program
@@ -237,6 +239,29 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
       } catch (e: any) {
         console.error(chalk.red(e.message));
         process.exit(1);
+      }
+    });
+
+  /* ── trace query (HL-16) ───────────────────────────────────── */
+  trace
+    .command("query <name>")
+    .description(`One fixed query over verified native session rows: ${TRACE_QUERY_NAMES.join(", ")}`)
+    .option("--since <when>", "window start: 7d, 12h, 30m or an ISO timestamp", "7d")
+    .option("--agent <agentId>", "only sessions opened for this agent (default: all agents)")
+    .option("--include-eval", "also count tool calls from sessions stamped as case executions (caseExecution)")
+    .option("--json", "Output as JSON (schema amc.trace-query/v1)")
+    .addHelpText("after", traceQueryHelp())
+    .action(async (name: string, opts: { since: string; agent?: string; includeEval?: boolean; json?: boolean }) => {
+      const { reportVerifiedReadError, parseSince } = await import("./cli-usage-commands.js");
+      try {
+        if (!isTraceQueryName(name)) throw new Error(`Unknown query "${oneLineText(name, 64)}". Known queries: ${TRACE_QUERY_NAMES.join(", ")}.`);
+        const { renderTraceQuery, runTraceQuery } = await import("./observability/queryPack.js");
+        const until = Date.now();
+        const result = runTraceQuery({ workspace: process.cwd(), name, since: parseSince(opts.since, until), until, includeEval: opts.includeEval === true,
+          ...(opts.agent === undefined ? {} : { agentId: opts.agent }) });
+        console.log(opts.json ? JSON.stringify(result, null, 2) : renderTraceQuery(result));
+      } catch (error) {
+        await reportVerifiedReadError("Trace query", error);
       }
     });
 }
