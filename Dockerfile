@@ -30,7 +30,9 @@ COPY qualification/2026-11-16-P1-23-watch/claude-code-conformance.json qualifica
 # Non-dist entries of package.json "files": npm pack silently omits any that are not in the context.
 COPY catalog/ catalog/
 COPY deploy/apparmor/ deploy/apparmor/
-COPY docs/NATIVE_SANDBOX_UBUNTU.md docs/
+COPY docs/NATIVE_SANDBOX_UBUNTU.md docs/ONLINE_SPAN_EVALUATION.md docs/
+COPY docs/source-reviews/TRACE_EVALUATION_ARCHIVE.md docs/source-reviews/
+COPY examples/online-evaluation-worker/supervisord.conf examples/online-evaluation-worker/
 # V8 sizes its default heap from the builder's memory; below 16 GB that is too small for tsc here (a 6 GB builder
 # aborted with "heap out of memory"). 4096 MB is the default a 16 GB+ host gets; the builder needs that much free.
 RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm run build
