@@ -59,6 +59,10 @@ but is refused (a link, a named pipe, a hard link, an unsafe name) makes the che
 - `expectedDurationMs` (1000 to 3600000) on a task is printed beside the task's median attempt time, marked "information, not scored". It does not change a verdict, a score or the summary.
 - `defaults.context` is `workspace` (the default) or `none`. With `none`, attempts are not sent the workspace's instruction files, such as `AGENTS.md`; the harness identity, the governance section and the other runtime context stay, so the time context still follows the clock. `none` enters the variant digest and the run key; `workspace`, written or left out, leaves both as they were.
 
+### Pushback
+
+`pushback: { prompt }` on a task (at most 8000 characters; `{{taskDir}}` is filled in as in the prompt) is sent in the same session after the first turn ends ok; after a first turn that did not end ok, it is not sent. Text checks, judge checks and the claim read only the text written after the pushback turn started. When that turn wrote no text, the final text is null, as for any turn with no text: a text check is then an `error`, not the first answer graded again. `evidence` checks read the whole session, both turns: `max-model-requests: 1` fails on a pushback task that made one request per turn. The pushback text enters the task-checks digest in the grading manifest. With a run store, an attempt interrupted between the two turns is not settled, so the resumed run runs it again from its first turn.
+
 ### Checking a suite: `amc eval suite validate`
 
 `amc eval suite validate <suite.yaml>` grades each task twice, with the evaluator's own checks, in a scratch folder outside the workspace:

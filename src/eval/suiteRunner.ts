@@ -28,7 +28,7 @@ import { amcVersion } from "../version.js";
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
-import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
+import { answerOf, failureCodeOf, pushbackAnswers, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict, runCost } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
@@ -36,7 +36,6 @@ import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, 
 import { evaluatorDigest } from "./evaluatorIdentity.js";
 import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { assertJudgeRoute } from "./judgeGrader.js";
-import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
@@ -78,6 +77,8 @@ interface EvalAttemptRecord {
   readonly inputs: AttemptInputs | null;
   readonly turnStarted: boolean;
   readonly failureCode: string | null;
+  /** HL-14b: present on a task with a pushback. */
+  readonly firstAnswer?: AttemptAnswer | null;
 }
 
 export interface EvalResults {
@@ -245,7 +246,7 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
       fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
       ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
-      ...(suite.defaults.context === "none" ? { instructionFiles: false as const } : {}),
+      ...(suite.defaults.context === "none" ? { instructionFiles: false as const } : {}), ...(task.pushback === undefined ? {} : { followUp: task.pushback.prompt.replaceAll(TASK_DIR, relDir) }),
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
@@ -313,7 +314,7 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   const label = options.opaqueAttemptDirs === true ? `eval attempt ${basename(attemptDir)}` : `eval ${options.loaded.suite.suiteId}/${task.id}#${attempt}`;
   const template = systemPromptTemplate(task, options.persona);
   const { result, durationMs, sessionId, rows, session } = await runAgentTrial(plan, { attemptDir, attemptRoot }, relDir, label, template.replaceAll(TASK_DIR, relDir));
-  const { text, rowId } = finalAssistantText(options.workspace, rows);
+  const { text, rowId, firstAnswer } = pushbackAnswers(options.workspace, rows, task.pushback !== undefined);
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
@@ -333,7 +334,7 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   // HL-49: a provider-side failure is `error` and a refusal `fail`; otherwise the rule before (src/eval/resultsDerivation.ts).
   const failureCode = result.ok ? null : failureCodeOf(rows, sessionId);
   const verdict = attemptVerdict({ ok: result.ok, turnStarted, failureCode, simulated: simulatedReason !== null, criteriaTask: task.criteria.length > 0, criteria, graders });
-  const facts = { answer: answerOf(rows, rowId, finalTextRef), inputs, turnStarted, failureCode };
+  const facts = { answer: answerOf(rows, rowId, finalTextRef), inputs, turnStarted, failureCode, ...(firstAnswer === undefined ? {} : { firstAnswer }) };
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
   const claim = attemptClaim(text, verdict, result.ok, projectTurnChecks(rows).at(-1)?.status ?? null);

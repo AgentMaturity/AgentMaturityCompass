@@ -139,6 +139,9 @@ Each attempt in the results file and in its signed verdict row also records (HL-
 - `turnStarted`, and `failureCode`: when the attempt did not end normally and the attempt session's last request settled
   as a failure, that failure's code; otherwise null (a failure a later request got past, such as a retried rate limit,
   gives null).
+- `firstAnswer`, on a task with a `pushback` only: `{ ref, sha256 }` of the first turn's last text, or null when the
+  pushback was not sent or the first turn wrote no text. It is part of the signed verdict row, so an edited one does
+  not verify.
 
 Verification compares these with the signed row, so an edited value is refused. A results file written before these
 fields existed has none of them and still verifies.

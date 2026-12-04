@@ -46,6 +46,8 @@ export interface NativeTrialRunnerOptions {
   readonly switches?: readonly HarnessSwitchName[];
   /** HL-14: false leaves the workspace instruction files out of the session's prompt (an eval suite's `context: none`). */
   readonly instructionFiles?: false;
+  /** HL-14b: a second prompt sent in the same session only when the first turn ended ok (an eval task's `pushback`). */
+  readonly followUp?: string;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -103,6 +105,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
       outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
+      if (outcome.ok && options.followUp !== undefined) outcome = signal.aborted ? { ok: false, reason: "trial aborted before its follow-up" } : outcomeOf(await session.prompt(options.followUp));
     } catch (error) {
       outcome = { ok: false, reason: `trial crashed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
@@ -151,7 +154,7 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "instructionFiles"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "instructionFiles" | "followUp"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);

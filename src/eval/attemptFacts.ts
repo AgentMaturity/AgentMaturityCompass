@@ -13,7 +13,7 @@ import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import type { EvidenceEvent } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { readAttemptFile, type AttemptEvidence } from "./evaluatorChecks.js";
+import { finalAssistantText, readAttemptFile, type AttemptEvidence } from "./evaluatorChecks.js";
 import type { EvalTask } from "./suiteSchema.js";
 
 /** The graders' own cap for staged outputs (src/eval/suiteGraders.ts). */
@@ -73,4 +73,20 @@ export function snapshotInputs(workspace: string, task: EvalTask, attemptDir: st
     files[path] = { sha256: read.sha256, mode: read.mode, size: read.bytes.length };
   }
   return { files };
+}
+
+/**
+ * HL-14b: the text grading reads. With a pushback, only rows from the pushback turn's start (the session's second
+ * `turn/start`) count: a pushback turn that wrote no text gives null, never the first answer. `firstAnswer` is the first
+ * turn's last text (null when the pushback turn never started or the first turn wrote none); absent without a pushback.
+ */
+export function pushbackAnswers(workspace: string, rows: readonly EvidenceEvent[], pushback: boolean): { text: string | null; rowId: string | null; firstAnswer?: AttemptAnswer | null } {
+  if (!pushback) return finalAssistantText(workspace, rows);
+  const second = rows.filter((row) => row.event_type === "turn/start")[1];
+  if (second === undefined) return { ...finalAssistantText(workspace, rows), firstAnswer: null };
+  const cut = rows.indexOf(second);
+  const first = finalAssistantText(workspace, rows.slice(0, cut));
+  const sessionId = second.session_id;
+  return { ...finalAssistantText(workspace, rows.slice(cut)),
+    firstAnswer: first.rowId === null || first.text === null ? null : answerOf(rows, first.rowId, `session:${sessionId}#${first.rowId}`) };
 }
