@@ -3,7 +3,7 @@
  * pass@k, baselines and gates. Exit codes for compare: 0 pass, 1 fail, 2 inconclusive.
  */
 import type { Command } from "commander";
-import { readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
@@ -235,7 +235,16 @@ export function registerEvalSuiteCommands(program: Command): void {
 async function verifyAction(paths: readonly string[], opts: { all?: boolean }): Promise<void> {
   const { ledgerRuns, storedResultFiles, verifyResultsFile } = await import("./eval/resultsVerify.js");
   const workspace = process.cwd();
-  const files = [...paths.map((path) => resolve(path)), ...(opts.all === true ? storedResultFiles(workspace) : [])];
+  // R2: an argument that is a symbolic link is refused (exit 2); --all skips and names links at every level.
+  const linked = paths.map((path) => resolve(path)).filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true);
+  if (linked.length > 0) {
+    for (const path of linked) console.error(`${t(relative(workspace, path) || path)} is a symbolic link; verify reads results files only directly`);
+    process.exitCode = 2;
+    return;
+  }
+  const walk = opts.all === true ? storedResultFiles(workspace) : { files: [], skipped: [] };
+  for (const path of walk.skipped) console.log(`${t(relative(workspace, path) || path)}: skipped, a symbolic link`);
+  const files = [...paths.map((path) => resolve(path)), ...walk.files];
   const checks = [...new Set(files)].map((path) => verifyResultsFile(workspace, path));
   let failed = false;
   for (const check of checks) {

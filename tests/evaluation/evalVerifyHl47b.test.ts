@@ -1,5 +1,5 @@
 /** HL-47 (b): `amc eval suite verify` re-derives every number of a results file from what its attempts store. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -145,5 +145,35 @@ describe("HL-47 (b): a results file from before the evaluator (no criteria key)"
     for (const attempt of old.tasks[0].attempts) { delete attempt.criteria; delete attempt.claim; }
     const differences = deriveRun(old as EvalResults);
     expect(differences.filter((field) => field.startsWith("tasks."))).toEqual([]);
+  });
+});
+
+// R2 item 8: links are skipped by --all at every level and refused as arguments.
+describe("HL-47 (b): verify and symbolic links", () => {
+  it("--all skips and names a linked run folder, results file, evolve folder and validation file", async () => {
+    const { json } = await run();
+    const elsewhere = join(suiteDir, "elsewhere"); mkdirSync(join(elsewhere, "k"), { recursive: true });
+    writeFileSync(join(elsewhere, "k", "results.json"), json); writeFileSync(join(elsewhere, "r.json"), json);
+    const runs = join(ws, ".amc", "eval", "runs"); mkdirSync(join(runs, "b".repeat(64)), { recursive: true });
+    symlinkSync(join(elsewhere, "k"), join(runs, "a".repeat(64)));
+    symlinkSync(join(elsewhere, "r.json"), join(runs, "b".repeat(64), "results.json"));
+    mkdirSync(join(ws, ".amc", "evolve", "loop1"), { recursive: true }); symlinkSync(elsewhere, join(ws, ".amc", "evolve", "loop1", "runs"));
+    mkdirSync(join(ws, ".amc", "validation", "suite-results"), { recursive: true }); symlinkSync(join(elsewhere, "r.json"), join(ws, ".amc", "validation", "suite-results", "v.json"));
+    const { run: verify } = cli();
+    const shown = await verify("verify", "--all");
+    for (const name of [`.amc/eval/runs/${"a".repeat(64)}`, `.amc/eval/runs/${"b".repeat(64)}/results.json`, ".amc/evolve/loop1/runs", ".amc/validation/suite-results/v.json"]) {
+      expect(shown).toContain(`${name}: skipped, a symbolic link`);
+    }
+    expect(shown).not.toMatch(/elsewhere|re-derives/);
+  });
+
+  it("an explicit argument that is a symbolic link is refused with exit 2", async () => {
+    const { json } = await run();
+    writeFileSync(join(suiteDir, "real.json"), json); symlinkSync(join(suiteDir, "real.json"), join(ws, "linked.json"));
+    const { run: verify } = cli();
+    const shown = await verify("verify", join(ws, "linked.json"));
+    expect(process.exitCode).toBe(2);
+    expect(shown).toContain("linked.json is a symbolic link; verify reads results files only directly");
+    expect(shown).not.toContain("ELOOP");
   });
 });

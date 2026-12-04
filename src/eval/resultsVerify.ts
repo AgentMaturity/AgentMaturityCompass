@@ -4,7 +4,7 @@
  * every stored results file and recounts every sealed run from its signed rows alone; a run with no stored file is
  * listed as not stored, which is not a failure.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sealedSessionIds } from "./evalAudit.js";
@@ -12,7 +12,6 @@ import { verdictsDigest, verifyEvaluatedResults } from "./evaluatorRecord.js";
 import { deriveRun, recountRuns, type LedgerRun } from "./resultsDerivation.js";
 import { readNoFollow } from "./resumableRun.js";
 
-/** Results files are read without following a link, at most this many bytes. */
 const MAX_RESULTS_BYTES = 64 * 1024 * 1024;
 
 export interface FileCheck { readonly path: string; readonly runId: string | null; readonly problems: readonly string[] }
@@ -32,17 +31,30 @@ export function verifyResultsFile(workspace: string, path: string): FileCheck {
   return { path, runId, problems };
 }
 
-const jsonFiles = (dir: string): string[] => existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")).sort().map((name) => join(dir, name)) : [];
+/** R2: what a walk found: an entry that is a symbolic link is skipped and named, at every level. */
+interface Walk { readonly files: string[]; readonly skipped: string[] }
+const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+/** The entries of a real folder (not a link), or none; links among them are kept for the caller to skip. */
+function entries(dir: string, walk: Walk): string[] {
+  if (isLink(dir)) { walk.skipped.push(dir); return []; }
+  return lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true ? readdirSync(dir).sort().map((name) => join(dir, name)) : [];
+}
+/** A results file that exists and is not a link is kept; a link is skipped and named. */
+function keep(path: string, walk: Walk): void {
+  if (isLink(path)) walk.skipped.push(path);
+  else if (lstatSync(path, { throwIfNoEntry: false })?.isFile() === true) walk.files.push(path);
+}
 
 /** The results files AMC keeps: `.amc/eval/runs/<key>/results.json`, evolve runs and placed validation results. */
-export function storedResultFiles(workspace: string): string[] {
+export function storedResultFiles(workspace: string): Walk {
   const amc = join(workspace, ".amc");
-  const runs = join(amc, "eval", "runs"), evolve = join(amc, "evolve");
-  return [
-    ...(existsSync(runs) ? readdirSync(runs).sort().map((key) => join(runs, key, "results.json")).filter((path) => existsSync(path)) : []),
-    ...(existsSync(evolve) ? readdirSync(evolve).sort().flatMap((loop) => jsonFiles(join(evolve, loop, "runs"))) : []),
-    ...jsonFiles(join(amc, "validation", "suite-results"))
-  ];
+  const walk: Walk = { files: [], skipped: [] };
+  for (const dir of entries(join(amc, "eval", "runs"), walk)) {
+    if (isLink(dir)) walk.skipped.push(dir); else keep(join(dir, "results.json"), walk);
+  }
+  for (const loop of entries(join(amc, "evolve"), walk)) for (const file of entries(join(loop, "runs"), walk)) if (file.endsWith(".json")) keep(file, walk);
+  for (const file of entries(join(amc, "validation", "suite-results"), walk)) if (file.endsWith(".json")) keep(file, walk);
+  return walk;
 }
 
 /** Every sealed run recounted from the verified ledger's signed rows. */
