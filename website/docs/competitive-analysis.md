@@ -37,7 +37,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 | **Ragas** | 🟢 Active | Popular OSS | Yes | Free + Consulting |
 | **LangSmith** | 🟢 Market leader | Part of LangChain ecosystem | No | $0-$39/seat + usage |
 | **Langfuse** | 🟢 Active | OSS community | Yes | Free + Cloud |
-| **Observability reference platform** | 🟢 Active | 1T+ spans, VC-backed | Yes (Phoenix) | Free + Enterprise |
+| **Observability reference platform** | 🟢 Active | 1T+ spans, VC-backed | Yes (local evaluation tool) | Free + Enterprise |
 | **Braintrust** | 🟢 Active | SOC2, HIPAA | No | Usage-based |
 | **Garak (NVIDIA)** | 🟢 Active | NVIDIA-backed | Yes (Apache 2.0) | Free |
 | **CalypsoAI** | 🟡 Acquired by F5 | F5 acquisition (Sep 2025) | No | Enterprise custom |
@@ -206,7 +206,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 
 ### 2.6 Production monitoring reference
 
-**What it is:** Enterprise AI engineering platform. Observability + evaluation. Phoenix is their OSS tool.
+**What it is:** Enterprise AI engineering platform. Observability + evaluation. The project also distributes a local open-source tool.
 
 **Key Stats:**
 - 1 Trillion+ spans processed
@@ -215,7 +215,7 @@ The AI evaluation, security, and governance landscape has exploded into a fragme
 
 **Key Features:**
 - Production observability at massive scale
-- Open-source Phoenix for local dev
+- An open-source tool for local development
 - OpenTelemetry-native (OpenInference)
 - Eval library (open source)
 - No vendor lock-in philosophy
