@@ -549,6 +549,13 @@
       "sha256": "cbae38554491659d7d71828c21c6d919a1433458f3bd84174e65fb9d0420935c"
     },
     {
+      "path": "src/identity/identityConfig.ts",
+      "issue": "OBSERVABILITY-22",
+      "baseCommit": "c7ec6dd3e8152c80cb5033aa0ee30ecb8a72749c",
+      "archivePath": "unused-code/plan-edits/OBSERVABILITY-22/src/identity/identityConfig.ts.landed",
+      "sha256": "0ffce36a3bf6c7ed6ea81b4f3024314ec6f1ecbd10058bf73e16a3888820659c"
+    },
+    {
       "path": "src/importers/dshSessionImport.ts",
       "issue": "P1-24",
       "baseCommit": "e263c5718df833f7e35d63012a9999faa949f607",
