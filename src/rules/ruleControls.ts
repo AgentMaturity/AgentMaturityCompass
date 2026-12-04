@@ -55,7 +55,7 @@ const BOTH: readonly Judged[] = ["command", "host"];
 export const CANNOT: Readonly<Record<string, readonly Judged[]>> = {
   "fs.read": BOTH, "fs.write": BOTH, "fs.edit": BOTH, apply_patch: BOTH, grep: BOTH, glob: BOTH, ls: BOTH,
   web_fetch: ["command"], web_search: ["command"], "http.fetch": ["command"], "git.status": BOTH,
-  "session.spill_read": BOTH, "skill.load": BOTH,
+  "session.spill_read": BOTH, "session.spill_inspect": BOTH, "session.spill_query": BOTH, "skill.load": BOTH,
   tool_search: BOTH, ask_user: BOTH, todo: BOTH, plan: BOTH, plan_exit: BOTH, get_goal: BOTH, job_list: BOTH, job_output: BOTH,
   job_kill: BOTH, terminal_open: BOTH, terminal_list: BOTH, terminal_read: BOTH, terminal_resize: BOTH, terminal_signal: BOTH,
   terminal_close: BOTH, acp_delegate_permission: BOTH
