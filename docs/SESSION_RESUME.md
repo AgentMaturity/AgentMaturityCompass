@@ -12,6 +12,26 @@ After a demonstrably dead local owner, recovery acknowledges a pending unsealed 
 
 `force` and a zero staleness window can bypass the recovery age wait; they cannot bypass a live or unknown owner. Dropping a service/database handle, including the test helper `simulateCrash()`, is not proof that its process died. A foreign-host owner and an owner whose local liveness cannot be established are refused unless an operator takes the session over explicitly (below). PID reuse may conservatively require waiting for that process to exit.
 
+## Starting a new session from a handoff note (HL-22)
+
+`amc agent-loop chat --continue-from <id> --note <file>` (and the same two flags on `amc agent-loop run`) opens a new
+child of session `<id>` that copies none of its conversation. The child's signed open row names the parent, and
+`amc session show <child>` prints it as `Parent session: <id>`. The note becomes the child's first conversation row,
+inside a fence labelled "handoff note" that marks it as information about earlier work, not as instructions; text in
+the note that imitates the fence's closing line is rewritten. A signed `HANDOFF_NOTE_ATTACHED` row records the note's
+sha256 and the parent id. The note is read once, when the child opens; later turns resume the child with `--session`
+and do not need the file. The two flags go together. They are refused with `--session`, `--fork-from` or `--continue`,
+and the note is refused when it is over 64 KiB, a symbolic link, a file with more than one name, or not valid UTF-8.
+A parent that is not a session of this workspace is refused.
+
+`amc session note-draft <id> [--out <file>] [--force]` drafts a note without writing to `<id>`: it runs one turn in a
+new fork of `<id>` (`amc agent-loop run --fork-from <id> --tools none`, on the stub unless `--provider` and `--model`
+name another route) that asks for the six sections of the compaction summary, and writes the fork's reply to `--out`
+(default `.amc/handoff/<id>.md`) with mode 0600. It refuses an existing file unless `--force`, and a symbolic link. In a
+workspace that redacts protected data, the draft is redacted as `amc session compact` text is. The session named gets
+no row. When the fork refuses the parent, the refusal is printed and nothing is written; a session the fork cannot
+copy (for example one with spilled output) needs a note written by hand. Read and edit the draft before you use it.
+
 ## Writer fencing, leases and takeover (P2-12)
 
 Every native row's signed writer meta is version 2: `{ v: 2, token, pid, hostId, state, epoch, leaseMs }`. It is the session's fencing token, signed with the row by the workspace `ledger-row` key and chained to the head it follows.

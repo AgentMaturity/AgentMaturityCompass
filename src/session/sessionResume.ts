@@ -42,6 +42,7 @@ import { hasUnsettledCompaction, settleInterruptedCompactions } from "./compacti
 import { FORK_TOKEN_COUNTS_AUDIT, sessionTokenCounts } from "./sessionTokenCounts.js";
 import { recoverSession, type RecoveryClaimant, type RecoveryReport } from "./sessionRecovery.js";
 import { SessionService } from "./sessionService.js";
+import { recordHandoffNote } from "./handoffNote.js";
 import { startNativeSessionService } from "./nativeSessionService.js";
 import type { SessionLineage } from "./sessionApiTypes.js";
 import { assertSessionOwnerAvailable, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
@@ -115,6 +116,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly forkTurn?: number;
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
+  /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
+  readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
   readonly store?: SessionEventStore;
 }
@@ -403,6 +406,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
     if (params.store !== undefined) service.open(opening);
     if (prepared.rewind !== null) recordForkAfterRewind(service, prepared.rewind);
     copyForkConversation(redactingSessionFor(service), prepared.parts);
+    if (params.handoffNote !== undefined) {
+      if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
+      recordHandoffNote(redactingSessionFor(service), params.handoffNote, prepared.parent.sessionId);
+    }
     if (prepared.tokenCounts !== null) {
       const inherited = { auditType: FORK_TOKEN_COUNTS_AUDIT, version: 1, parentSessionId: prepared.parent.sessionId, counts: prepared.tokenCounts };
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(inherited), meta: inherited });

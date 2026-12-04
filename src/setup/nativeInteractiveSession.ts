@@ -49,6 +49,7 @@ import { createChatDisplay } from "./nativeChatDisplay.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines, renderCostLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
+import { handoffFlags } from "../session/handoffNote.js";
 
 export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly validationConfig?: string;
@@ -87,6 +88,9 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly autoCompact?: boolean;
   readonly session?: string;
   readonly forkFrom?: string;
+  /** HL-22: open a lineage-only child of this session on the first task, starting from `note`. */
+  readonly continueFrom?: string;
+  readonly note?: string;
   /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
   readonly plan?: boolean;
 }
@@ -119,6 +123,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
   }
+  try { handoffFlags(options); } catch (error) { io.error(error instanceof Error ? error.message : String(error)); io.fail(); return; } // HL-22: refused before any task
   const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
     columns: () => process.stdout.columns ?? null, spinner: process.env.TERM !== "dumb" });
   const plainIo = io;
@@ -304,7 +309,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   });
 
   let sessionId = options.session ?? null;
-  let forkFrom = options.forkFrom ?? null;
+  let forkFrom = options.forkFrom ?? options.continueFrom ?? null, handoffFrom = options.continueFrom ?? null;
   let previousSummary: NativeChatChildSummary | null = null;
   let unresolvedOutcome = false;
   let selectedHistory: NativeInteractiveSessionSummary | null = null;
@@ -707,7 +712,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const outcome = await execute(["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
         ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
         "--keep-open", "--json", "--stream",
-        ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
+        ...(forkFrom !== null ? (forkFrom === handoffFrom ? ["--continue-from", forkFrom, "--note", options.note!] : ["--fork-from", forkFrom]) : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
         { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: prompt });
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
@@ -722,7 +727,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const freshEndings = summary.endings.slice(previous?.endings.length ?? 0);
       sessionId = summary.sessionId;
       selectedHistory = null;
-      forkFrom = null;
+      forkFrom = null; handoffFrom = null; // HL-22: the note was recorded once; later tasks resume the child
       saveChatSettings(cwd, sessionId, chatSettings());
       for (const line of renderNativeInteractiveToolResults(cwd, sessionId)) io.log(line);
       // The live text already shown is the reply when it matches the recorded one; otherwise the recorded reply is shown.

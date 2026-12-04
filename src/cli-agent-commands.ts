@@ -639,7 +639,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
-          ...(opts.forkFrom === undefined ? {} : { forkFrom: { parentSessionId: opts.forkFrom, claimant } }),
+          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
           ...(opts.keepOpen ? { keepOpen: true } : {}),
           ...(continuity.planMode ? { planMode: { withheldTools: workspaceToolset?.planModeWithheld ?? [] } } : {}),
           ...(continuity.runLimits === undefined ? {} : { runLimits: continuity.runLimits }),
