@@ -1,0 +1,48 @@
+/**
+ * HL-52 (a): a README paragraph that cites a recorded run (`qualification/<record>/runs/<file>.txt`) quotes that run's
+ * own output. Every code span in such a paragraph must occur in a run file the paragraph links, and no count marker may
+ * sit in it: `gen-counts` rewrites a marker to today's count, which would make a dated quote say what the run never printed.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = resolve(process.cwd());
+const RUN_LINK = /\]\((qualification\/[^)\s]+\/runs\/[^)\s]+\.txt)\)/g;
+
+/** README paragraphs (blank-line separated) that link at least one run file, with the files they link. */
+function citingParagraphs(readme: string): Array<{ text: string; files: string[] }> {
+  return readme.split(/\n\s*\n/).map((text) => ({ text, files: [...text.matchAll(RUN_LINK)].map((match) => match[1]!) })).filter((p) => p.files.length > 0);
+}
+
+describe("HL-52 (a): README quotes of recorded runs", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const paragraphs = citingParagraphs(readme);
+
+  it("the README cites at least one recorded run file", () => {
+    expect(paragraphs.length).toBeGreaterThan(0);
+  });
+
+  it("every linked run file exists", () => {
+    for (const file of paragraphs.flatMap((p) => p.files)) expect(existsSync(join(root, file)), file).toBe(true);
+  });
+
+  it("every code span in a citing paragraph occurs in a run file it links", () => {
+    for (const { text, files } of paragraphs) {
+      const outputs = files.filter((file) => existsSync(join(root, file))).map((file) => readFileSync(join(root, file), "utf8"));
+      const spans = [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+      expect(spans.length, text).toBeGreaterThan(0);
+      for (const span of spans) expect(outputs.some((output) => output.includes(span)), `${span} is not in ${files.join(", ")}`).toBe(true);
+    }
+  });
+
+  it("no count marker sits in a paragraph that quotes a recorded run", () => {
+    for (const { text } of paragraphs) expect(text).not.toMatch(/<!-- amc:count:/);
+  });
+
+  it("each citing paragraph also links the record's runs folder", () => {
+    for (const { text, files } of paragraphs) {
+      for (const folder of new Set(files.map((file) => `${dirname(file)}/`))) expect(text).toContain(`](${folder})`);
+    }
+  });
+});
