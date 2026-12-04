@@ -281,8 +281,7 @@ function runSuite(context, index, stage, save, text, model, summary) {
   const resultPath = join(stage, resultName);
   summary.push(`### Suite ${text(context.suites[index])}\n\n`);
   const args = ["eval", "suite", "run", path, "--provider", context.provider, "--agent", context.agent,
-    // HL-48: each gate run is a complete new run, never a resumed or refused repeat of an earlier one in this workspace.
-    "--attempts", context.attempts, "--out", resultPath, "--json", "--fresh"];
+    "--attempts", context.attempts, "--out", resultPath, "--json"];
   if (context.provider !== "stub") args.push("--model", model, "--credential", "AMC_CI_PROVIDER_KEY");
   requireSuccess(runCli(context, args), "AMC could not run the suite. Check its format and workspace setup.");
   const resultBytes = readBounded(resultPath);

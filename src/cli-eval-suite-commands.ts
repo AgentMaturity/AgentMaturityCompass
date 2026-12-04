@@ -121,7 +121,7 @@ function registerRun(suite: Command): void {
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
     .option("--unsafe-unconfined-graders", "run script/tests graders WITHOUT an OS sandbox when none is available (recorded as confined:false)")
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
-    .option("--fresh", "start this run over even if the same run completed or was interrupted (the old one is kept under .amc/eval/runs)")
+    .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
       try { await runAction(suitePath, opts); } catch (error) {

@@ -27,8 +27,10 @@ import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
 import { attemptVerdict, runCost } from "./resultsDerivation.js";
-import { EvalRunInterrupted, loadSettled, refuseRecordedRun, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
+import { sealedSessionIds } from "./evalAudit.js";
+import { EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
+import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
@@ -330,7 +332,22 @@ export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly Ev
   return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
     provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
     attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
-    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest() };
+    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected) };
+}
+
+/** R2: per judge key the selected tasks' judge checks resolve to, the digest of the calibration record in force, or null. */
+function calibrationsInForce(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const check of selected.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks))) {
+    if (check.type !== "llm_judge") continue;
+    const labels = options.loaded.labelSets.get(check.labels);
+    if (labels === undefined) continue;
+    const snapshot = { ...labels, sha256: sha256Hex(labels.bytes) };
+    const key = judgeKey(options.judgeProvider ?? options.provider, check, snapshot.sha256);
+    const found = findCalibration(options.workspace, key, snapshot);
+    out[sha256Hex(canonicalize(key))] = found.status === "calibrated" ? found.recordSha256 : null;
+  }
+  return out;
 }
 
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
@@ -341,11 +358,23 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
+  if (options.resume !== true) return runEvalSuiteOnce(options, selected, null);
+  // HL-48: one run per key at a time; the lock is taken before the store is opened (opening may move a folder aside).
+  const inputs = runKeyInputs(options, selected);
+  const release = lockRunKey(options.workspace, inputs);
+  try {
+    const sealed = sealedSessionIds(options.workspace);
+    const store = openRunStore(options.workspace, inputs, options.fresh === true, (runId) => sealed.has(`eval-suite-${runId}`));
+    for (const note of store.notes) options.onProgress?.(note);
+    return await runEvalSuiteOnce(options, selected, store);
+  } finally { release(); }
+}
+
+async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly EvalTask[], store: RunStore | null): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
+  const { suite } = options.loaded;
   const agentId = options.agentId ?? DEFAULT_EVAL_AGENT_ID;
-  const store = options.resume === true ? openRunStore(options.workspace, runKeyInputs(options, selected), options.fresh === true) : null;
   const runId = store?.runId ?? randomUUID().replace(/-/g, "").slice(0, 16);
   const ledger = store === null ? null : settledLedger(options.workspace);
-  if (store !== null && ledger !== null) refuseRecordedRun(store, ledger);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.

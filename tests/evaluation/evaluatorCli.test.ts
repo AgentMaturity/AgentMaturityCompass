@@ -102,8 +102,7 @@ describe("eval suite evaluator commands: calibration and refusals", () => {
     const calibrated = await run("calibrate", DEMO);
     expect(process.exitCode, calibrated.join("\n")).toBeUndefined();
     expect(calibrated.join("\n")).toMatch(/say-answer\/style: calibrated, agreement 48\/50 = 0\.960 \(95% interval 0\.86\d to 0\.98\d\), kappa 0\.92/);
-    // HL-48: the same run completed above, so running it again (now calibrated) needs --fresh.
-    const runAfter = await run("run", DEMO, "--tasks", "say-answer", "--fresh", "--out", after);
+    const runAfter = await run("run", DEMO, "--tasks", "say-answer", "--out", after);
     expect(runAfter.join("\n")).toContain("style pass: ok (advisory, not counted)");
     const notComparable = await run("rank", before, after);
     expect(process.exitCode).toBe(2);

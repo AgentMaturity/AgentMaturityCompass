@@ -13,7 +13,7 @@
  * file, evaluator session or run row is written, so a partial run is never a signed result.
  */
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, renameSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -65,15 +65,51 @@ export function readNoFollow(path: string, max: number): string | null {
   } finally { closeSync(fd); }
 }
 
-/** run.json: `{ runId, createdAt }` checked strictly, or null when absent; a bad or unreadable file throws its reason. */
-function readRunRecord(path: string): { runId: string; createdAt: number } | null {
+/** run.json: `{ runId, createdAt, key }` checked strictly against the folder's key, or null when absent; a bad file throws its reason. */
+function readRunRecord(path: string, key: string): { runId: string; createdAt: number; suiteSha256: unknown } | null {
   const text = readNoFollow(path, MAX_RUN_JSON_BYTES);
   if (text === null) return null;
-  const parsed = JSON.parse(text) as { runId?: unknown; createdAt?: unknown } | null;
+  const parsed = JSON.parse(text) as { runId?: unknown; createdAt?: unknown; key?: unknown; keyInputs?: { suiteSha256?: unknown } } | null;
   const runId = parsed?.runId, createdAt = parsed?.createdAt;
   if (typeof runId !== "string" || !RUN_ID.test(runId)) throw new Error("runId is not 16 lowercase hex digits");
   if (typeof createdAt !== "number" || !Number.isSafeInteger(createdAt) || createdAt < 0) throw new Error("createdAt is not a non-negative integer");
-  return { runId, createdAt };
+  if (parsed?.key !== key) throw new Error(`its key ${typeof parsed?.key === "string" ? parsed.key.slice(0, 16).replace(/[^0-9a-f]/g, "?") : "(none)"}… is not this folder's key`);
+  return { runId, createdAt, suiteSha256: parsed?.keyInputs?.suiteSha256 };
+}
+
+/** The run key's lock file: `<runs>/<key>.lock`, beside the folder (which a new run may move aside). */
+const lockPath = (workspace: string, key: string): string => join(workspace, ".amc", "eval", "runs", `${key}.lock`);
+
+function processAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/**
+ * Takes the run key's lock (an `O_EXCL` file holding this PID and its start time) or refuses, naming the key and the
+ * holder. A lock whose process is not alive is stale and is taken over. Returns the release function.
+ */
+export function lockRunKey(workspace: string, inputs: Record<string, unknown>): () => void {
+  const key = runKey(inputs);
+  const root = join(workspace, ".amc", "eval", "runs");
+  refuseLink(root);
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const path = lockPath(workspace, key);
+  const mine = JSON.stringify({ pid: process.pid, startedAt: Date.now() });
+  for (let tries = 0; tries < 2; tries += 1) {
+    try {
+      const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try { writeSync(fd, mine); } finally { closeSync(fd); }
+      return () => { try { if (readNoFollow(path, MAX_RUN_JSON_BYTES) === mine) unlinkSync(path); } catch { /* released already */ } };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    let holder: number | null = null;
+    try { const held = JSON.parse(readNoFollow(path, MAX_RUN_JSON_BYTES) ?? "null") as { pid?: unknown } | null; holder = typeof held?.pid === "number" ? held.pid : null; } catch { holder = null; }
+    if (holder !== null && processAlive(holder)) throw new Error(`eval run key ${key.slice(0, 16)}… is held by process ${holder} (${path}); wait for that run to end`);
+    unlinkSync(path); // stale: its process is gone (or the file names none)
+  }
+  throw new Error(`eval run key ${key.slice(0, 16)}…: could not take the lock ${path}`);
 }
 
 /** Done: completed, or ended on something other than a provider failure or a harness that never started the turn. */
@@ -95,10 +131,12 @@ const attemptPath = (store: RunStore, taskId: string, attempt: number): string =
 const resultsPath = (store: RunStore): string => join(store.dir, "results.json");
 
 /**
- * The key's folder, made with a new random run id, or the one an earlier run of the same key left. A key whose run
- * completed is refused unless `fresh`; `fresh` keeps the old folder as `<key>.<oldRunId>` and starts over.
+ * The key's folder, made with a new random run id, or the unfinished one an earlier run of the same key left. A
+ * completed run (results.json, or a sealed run row per `completed`) is kept aside under `<key>.<id made now>` and a new
+ * run starts; `fresh` does the same with an unfinished run. Returns lines for the person (what was kept aside, and an
+ * unfinished run of the same suite under another key that is not resumed).
  */
-export function openRunStore(workspace: string, inputs: Record<string, unknown>, fresh: boolean): RunStore {
+export function openRunStore(workspace: string, inputs: Record<string, unknown>, fresh: boolean, completed: (runId: string) => boolean = () => false): RunStore & { readonly notes: readonly string[] } {
   const key = runKey(inputs);
   if (!KEY.test(key)) throw new Error("internal: eval run key is not a sha256 digest");
   const root = join(workspace, ".amc", "eval", "runs");
@@ -106,43 +144,54 @@ export function openRunStore(workspace: string, inputs: Record<string, unknown>,
   refuseLink(root);
   refuseLink(dir);
   const recordPath = join(dir, "run.json");
-  let existing: { runId: string; createdAt: number } | null, bad: string | null = null;
-  try { existing = readRunRecord(recordPath); } catch (error) { existing = null; bad = error instanceof Error ? error.message : String(error); }
+  let existing: { runId: string; createdAt: number; suiteSha256: unknown } | null, bad: string | null = null;
+  try { existing = readRunRecord(recordPath, key); } catch (error) { existing = null; bad = error instanceof Error ? error.message : String(error); }
   if (bad !== null && !fresh) throw new Error(`${recordPath} is not a valid eval run record (${bad}); add --fresh to start this run over (the folder is kept aside)`);
-  if (existing !== null && !fresh) {
-    const store = { key, dir, runId: existing.runId, createdAt: existing.createdAt };
+  const notes: string[] = [];
+  const finished = existing !== null && (existsSync(join(dir, "results.json")) || completed(existing.runId));
+  if (existing !== null && !fresh && !finished) {
     refuseLink(join(dir, "attempts"));
-    if (existsSync(resultsPath(store))) throw new Error(`this run (key ${key.slice(0, 16)}…, run ${existing.runId}) already completed; add --fresh to run it again from the start`);
-    return store;
+    return { key, dir, runId: existing.runId, createdAt: existing.createdAt, notes };
   }
   if (existing !== null || bad !== null) {
-    // A bad record names nothing read from it: the folder is kept aside under a name made now, beside it in the runs folder.
-    const aside = join(root, `${key}.${existing?.runId ?? newRunId()}`);
-    if (lstatSync(aside, { throwIfNoEntry: false }) !== undefined) throw new Error(`${aside} already exists; move it before --fresh`);
+    // Kept aside, never deleted, under a name made now (nothing read from the file names it), beside it in the runs folder.
+    const aside = join(root, `${key}.${newRunId()}`);
+    if (lstatSync(aside, { throwIfNoEntry: false }) !== undefined) throw new Error(`${aside} already exists; move it aside first`);
     renameSync(dir, aside);
+    notes.push(finished ? `the completed run ${existing!.runId} of this key was kept as ${aside}; a new run starts`
+      : `the earlier unfinished run of this key${existing === null ? "" : ` (${existing.runId})`} was kept as ${aside}; a new run starts`);
   }
+  notes.push(...unfinishedSiblings(root, key, inputs.suiteSha256));
   refuseLink(join(dir, "attempts"));
   mkdirSync(join(dir, "attempts"), { recursive: true, mode: 0o700 });
   const store = { key, dir, runId: newRunId(), createdAt: Date.now() };
   writeFileAtomic(join(dir, "run.json"), JSON.stringify({ schema: RUN_SCHEMA, runId: store.runId, createdAt: store.createdAt, key, keyInputs: inputs }, null, 2), 0o600);
-  return store;
+  return { ...store, notes };
+}
+
+/** Unfinished runs of the same suite under another key (for example made before a judge was calibrated): named, not resumed. */
+function unfinishedSiblings(root: string, key: string, suiteSha256: unknown): string[] {
+  const names = readdirSync(root).filter((name) => KEY.test(name) && name !== key);
+  return names.flatMap((name) => {
+    const dir = join(root, name);
+    try {
+      if (lstatSync(dir).isSymbolicLink() || existsSync(join(dir, "results.json"))) return [];
+      const record = readRunRecord(join(dir, "run.json"), name);
+      return record !== null && record.suiteSha256 === suiteSha256
+        ? [`an unfinished run ${record.runId} of this suite under other settings stays at ${dir}; it is not resumed, since its key differs`] : [];
+    } catch { return []; }
+  });
 }
 
 /** Writes a done attempt's record, then the sealed row binding its digest. An attempt that is not done is not settled. */
 export function settleAttempt<R extends DoneFacts, E, C>(workspace: string, store: RunStore, suiteSha256: string, taskId: string, attempt: number, run: SettledAttempt<R, E, C>): void {
   if (!attemptDone(run.record)) return;
-  const bytes = JSON.stringify(run);
+  // R2: the record and its sealed row both name the run key, so a record is reused only under the key it ran under.
+  const bytes = JSON.stringify({ key: store.key, ...run });
   const recordSha256 = sha256Hex(bytes);
   writeFileAtomic(attemptPath(store, taskId, attempt), bytes, 0o600);
   appendSealedEvalAudit(workspace, settleSessionId(store.runId, taskId, attempt, recordSha256), suiteSha256,
-    { trustTier: "OBSERVED", auditType: EVAL_ATTEMPT_SETTLED_AUDIT, runId: store.runId, taskId, attempt, recordSha256 });
-}
-
-/** A key whose run row is already recorded (sealed `eval-suite-<runId>`) completed, even if its results.json was lost. */
-export function refuseRecordedRun(store: RunStore, ledger: ReturnType<typeof settledLedger>): void {
-  if (ledger.sealed.has(`eval-suite-${store.runId}`)) {
-    throw new Error(`this run (key ${store.key.slice(0, 16)}…, run ${store.runId}) already completed; add --fresh to run it again from the start`);
-  }
+    { trustTier: "OBSERVED", auditType: EVAL_ATTEMPT_SETTLED_AUDIT, runId: store.runId, key: store.key, taskId, attempt, recordSha256 });
 }
 
 /** The verified ledger facts a rerun checks, read once. */
@@ -161,10 +210,11 @@ export function loadSettled<R extends DoneFacts & { readonly sessionId: string |
   const bound = ledger.sealed.has(session) && ledger.rows.some((row) => {
     if (row.session_id !== session || row.event_type !== "audit") return false;
     const meta = budgetMeta(row);
-    return meta.auditType === EVAL_ATTEMPT_SETTLED_AUDIT && meta.runId === store.runId && meta.taskId === taskId && meta.attempt === attempt && meta.recordSha256 === recordSha256;
+    return meta.auditType === EVAL_ATTEMPT_SETTLED_AUDIT && meta.runId === store.runId && meta.key === store.key && meta.taskId === taskId && meta.attempt === attempt && meta.recordSha256 === recordSha256;
   });
   if (!bound) return null;
-  const run = JSON.parse(bytes) as SettledAttempt<R, E, C>;
+  const { key, ...run } = JSON.parse(bytes) as SettledAttempt<R, E, C> & { key?: unknown };
+  if (key !== store.key) return null;
   return run.record.sessionId !== null && ledger.sealed.has(run.record.sessionId) && attemptDone(run.record) ? run : null;
 }
 

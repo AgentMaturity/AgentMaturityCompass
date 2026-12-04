@@ -1,5 +1,6 @@
 /** HL-48: a run that can be resumed. Interruptions are driven by a stub transport's quota reply and by a thrown progress callback. */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +18,8 @@ import type { HttpTransport } from "../../src/llm/adapter/transport.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { errorResponse } from "../helpers/llmStubUpstream.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
-import { STUB } from "./helpers/evaluatorSuite.js";
+import { acceptLabels, judgeCheck, STUB, writeSuite as writeEvaluatorSuite } from "./helpers/evaluatorSuite.js";
+import { calibrateJudge, recordCalibration } from "../../src/eval/suiteJudgeCalibration.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 let ws: string, suiteDir: string, amcHome: string;
@@ -115,14 +117,28 @@ describe("HL-48: interruption and resume", () => {
     expect(results.tasks[0]!.attempts[0]!.sessionId).toBe(first[0]);
   });
 
-  it("a completed key is refused and names --fresh; --fresh keeps the old folder under the old run id and starts a new run", async () => {
+  // R2 item 4: a completed key is not refused; the finished store is kept aside under a name made now and a new run starts.
+  it("running a completed key again keeps the finished store aside, says where, and starts a new run", async () => {
     const { results } = await runEvalSuite(options({ attempts: 1 }));
-    await expect(runEvalSuite(options({ attempts: 1 }))).rejects.toThrow(/already completed; add --fresh/);
-    const again = await runEvalSuite(options({ attempts: 1, fresh: true }));
+    const lines: string[] = [];
+    const again = await runEvalSuite(options({ attempts: 1, onProgress: (line: string) => lines.push(line) }));
     expect(again.results.runId).not.toBe(results.runId);
-    const names = readdirSync(runsDir());
-    expect(names.some((name) => name.endsWith(`.${results.runId}`))).toBe(true);
+    const names = readdirSync(runsDir()).filter((name) => !name.endsWith(".lock"));
+    const kept = names.find((name) => name.includes("."))!;
+    expect(kept).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{16}$/);
+    expect(kept.endsWith(results.runId)).toBe(false);
+    expect(readFileSync(join(runsDir(), kept, "run.json"), "utf8")).toContain(results.runId);
+    expect(lines.join("\n")).toContain(`completed run ${results.runId} of this key was kept as`);
     expect(names.filter((name) => !name.includes("."))).toHaveLength(1);
+  });
+
+  it("--fresh keeps an unfinished run's settled attempts aside and runs every attempt again", async () => {
+    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).then(() => { throw new Error("expected an interruption"); }, (error: unknown) => error as EvalRunInterrupted);
+    const before = allEvents(ws).filter((row) => row.event_type === "turn/start").length;
+    const { results } = await runEvalSuite(options({ fresh: true }));
+    expect(results.runId).not.toBe(stopped.runId);
+    expect(allEvents(ws).filter((row) => row.event_type === "turn/start").length - before).toBe(3);
+    expect(readdirSync(runsDir()).filter((name) => /^[0-9a-f]{64}\.[0-9a-f]{16}$/.test(name))).toHaveLength(1);
   });
 
   it("without resume nothing is kept and a second identical run is not refused (as amc evolve runs)", async () => {
@@ -272,10 +288,114 @@ tasks:
     expect(attempt.verdict).toBe("fail");
   });
 
-  it("a completed run whose results.json was lost is still refused as completed, naming --fresh (decided from the sealed run row)", async () => {
+  it("a completed run whose results.json was lost still counts as completed (from its sealed run row): kept aside, a new run starts", async () => {
     const { results } = await runEvalSuite(options({ attempts: 1 }));
-    const keyDir = readdirSync(runsDir()).map((name) => join(runsDir(), name))[0]!;
+    const keyDir = readdirSync(runsDir()).filter((name) => !name.endsWith(".lock")).map((name) => join(runsDir(), name))[0]!;
     rmSync(join(keyDir, "results.json"));
-    await expect(runEvalSuite(options({ attempts: 1 }))).rejects.toThrow(new RegExp(`run ${results.runId}\\) already completed; add --fresh`));
+    const again = await runEvalSuite(options({ attempts: 1 }));
+    expect(again.results.runId).not.toBe(results.runId);
+  });
+});
+
+// R2 item 1: a settled attempt belongs to one run key.
+describe("HL-48: settled attempts are bound to their run key", () => {
+  function otherSuite(): string {
+    const dir = join(suiteDir, "other"); mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "suite.yaml"), readFileSync(writeSuite(), "utf8").replace('expected: "forty"', 'expected: "NEVER-IN-REPLY"'));
+    return join(dir, "suite.yaml");
+  }
+  const variants: Array<[string, () => Record<string, unknown>]> = [
+    ["a changed suite", () => ({ loaded: loadEvalSuite(otherSuite()) })],
+    ["another model", () => ({ provider: { ...STUB, model: "other-model" } })],
+    ["another judge route", () => ({ judgeProvider: { providerId: "stub", model: "judge-model" } })]
+  ];
+  async function interruptedThenCopied(extra: Record<string, unknown>, rewriteKey: boolean): Promise<string> {
+    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).then(() => { throw new Error("expected an interruption"); }, (error: unknown) => error as EvalRunInterrupted);
+    const next = options(extra) as Parameters<typeof runKeyInputs>[0];
+    const key = runKey(runKeyInputs(next, next.loaded.suite.tasks));
+    cpSync(join(runsDir(), stopped.key), join(runsDir(), key), { recursive: true });
+    if (rewriteKey) {
+      const path = join(runsDir(), key, "run.json");
+      writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), key }));
+    }
+    return key;
+  }
+
+  it.each(variants)("a store copied to the key of %s (run.json rewritten to match) reruns every attempt and the result verifies", async (_what, extra) => {
+    await interruptedThenCopied(extra(), true);
+    const before = allEvents(ws).filter((row) => row.event_type === "turn/start").length;
+    const lines: string[] = [];
+    const { json } = await runEvalSuite(options({ ...extra(), onProgress: (line: string) => lines.push(line) }));
+    expect(allEvents(ws).filter((row) => row.event_type === "turn/start").length - before).toBe(3);
+    expect(lines.join("\n")).not.toContain("settled earlier");
+    expect(verifyEvaluatedResults(ws, json)).toEqual({ ok: true, legacy: false, problems: [] });
+  });
+
+  it("a store whose run.json key differs from its folder's key is refused", async () => {
+    await interruptedThenCopied(variants[1]![1](), false);
+    await expect(runEvalSuite(options(variants[1]![1]()))).rejects.toThrow(/run\.json is not a valid eval run record \(its key .* is not this folder's key/);
+  });
+});
+
+// R2 item 3: one run per key at a time.
+describe("HL-48: a run key is locked for the life of the run", () => {
+  const lockOf = () => {
+    const loaded = loadEvalSuite(writeSuite());
+    return join(runsDir(), `${runKey(runKeyInputs({ workspace: ws, loaded, attempts: 1, provider: STUB } as Parameters<typeof runKeyInputs>[0], loaded.suite.tasks))}.lock`);
+  };
+  it("a live holder in another process refuses the run, naming the key and the holder's PID; no row is written", async () => {
+    const lock = lockOf(); mkdirSync(runsDir(), { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: process.ppid, startedAt: Date.now() }));
+    const rows = allEvents(ws).length;
+    await expect(runEvalSuite(options({ attempts: 1 }))).rejects.toThrow(new RegExp(`is held by process ${process.ppid}`));
+    expect(allEvents(ws).length).toBe(rows);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("two runs of one key in one process: the second is refused by the lock, not a database error", async () => {
+    const outcomes = await Promise.allSettled([runEvalSuite(options({ attempts: 1 })), runEvalSuite(options({ attempts: 1 }))]);
+    const refused = outcomes.filter((outcome) => outcome.status === "rejected") as PromiseRejectedResult[];
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect(String(refused[0]!.reason)).toMatch(new RegExp(`is held by process ${process.pid}`));
+    expect(existsSync(lockOf())).toBe(false);
+  });
+
+  it("a lock whose process is gone is stale: the run takes it and removes it at the end", async () => {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
+    const lock = lockOf(); mkdirSync(runsDir(), { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: dead, startedAt: 1 }));
+    await runEvalSuite(options({ attempts: 1 }));
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("amc eval suite run exits 1 with the holder's PID and writes no row", async () => {
+    const lock = lockOf(); mkdirSync(runsDir(), { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: process.ppid, startedAt: Date.now() }));
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+    const rows = allEvents(ws).length;
+    const program = new Command(); program.command("eval"); registerEvalSuiteCommands(program);
+    await program.parseAsync(["eval", "suite", "run", writeSuite()], { from: "user" });
+    expect(process.exitCode).toBe(1);
+    expect(logs.join("\n")).toContain(`is held by process ${process.ppid}`);
+    expect(allEvents(ws).length).toBe(rows);
+  });
+});
+
+// R2 item 5: the judge calibration in force is part of the run key.
+describe("HL-48: a calibration changes the run key", () => {
+  it("an interrupted run that is then calibrated starts over under a new key; the old partial store stays and one line names it", async () => {
+    const loaded = loadEvalSuite(writeEvaluatorSuite(suiteDir));
+    const run = (extra: Record<string, unknown>) => runEvalSuite({ workspace: ws, loaded, attempts: 2, provider: STUB, taskIds: ["control"], resume: true, ...extra });
+    const stopped = await run({ stubTransport: quotaAfter(1) }).then(() => { throw new Error("expected an interruption"); }, (error: unknown) => error as EvalRunInterrupted);
+    await acceptLabels(loaded, ws);
+    recordCalibration(ws, await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: loaded.labelSets.get("labels.yaml")!, label: "t" }));
+    const lines: string[] = [];
+    const { results } = await run({ onProgress: (line: string) => lines.push(line) });
+    expect(results.runId).not.toBe(stopped.runId);
+    expect(existsSync(join(runsDir(), stopped.key, "run.json"))).toBe(true);
+    expect(lines.filter((line) => line.includes(`an unfinished run ${stopped.runId} of this suite under other settings stays at`))).toHaveLength(1);
   });
 });
