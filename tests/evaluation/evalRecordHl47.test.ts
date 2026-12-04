@@ -1,5 +1,5 @@
 /** HL-47 (a) and HL-49 eval part: what each attempt record keeps, and the verdict a provider failure or a refusal gives. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ import type { EvidenceEvent } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { errorResponse } from "../helpers/llmStubUpstream.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
-import { STUB } from "./helpers/evaluatorSuite.js";
+import { STUB, writeRecordSuite } from "./helpers/evaluatorSuite.js";
 
 vi.setConfig({ testTimeout: 300_000 });
 let ws: string, suiteDir: string, amcHome: string;
@@ -29,29 +29,6 @@ beforeEach(() => {
   ws = stubWorkspace("amc-record-"); suiteDir = mkdtempSync(join(tmpdir(), "amc-record-suite-")); process.chdir(ws);
 });
 afterEach(() => { process.chdir(cwd); vi.unstubAllEnvs(); removeWorkspace(ws); rmSync(suiteDir, { recursive: true, force: true }); rmSync(amcHome, { recursive: true, force: true }); });
-
-/** One task that writes answer.json (graded from the file), one graded from the reply only. */
-export function writeRecordSuite(dir: string): string {
-  mkdirSync(join(dir, "visible"), { recursive: true });
-  writeFileSync(join(dir, "visible", "readme.txt"), "write your answer\n");
-  writeFileSync(join(dir, "suite.yaml"), `version: 1
-suiteId: record-suite
-defaults: { tools: none, maxSteps: 4, allowedActionClasses: [READ_ONLY, WRITE_LOW], timeoutMs: 120000 }
-tasks:
-  - id: write
-    prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.json","content":"{\\"answer\\":42}"}}'
-    tools: workspace
-    fixture: { dir: visible }
-    outputs: [answer.json]
-    criteria:
-      - { id: wrote, checks: [{ type: file, path: answer.json, contains: "42" }, { type: file, path: missing.txt, exists: false }] }
-      - { id: shape, checks: [{ type: json, source: { file: answer.json }, schema: { type: object } }, { type: file, path: readme.txt }] }
-  - id: reply
-    prompt: "The answer is forty-one."
-    graders: [{ type: contains, expected: "forty" }]
-`);
-  return join(dir, "suite.yaml");
-}
 
 const attemptOf = (results: EvalResults, taskId: string) => results.tasks.find((task) => task.taskId === taskId)!.attempts[0]! as unknown as Record<string, unknown>;
 const signedRows = (results: EvalResults): AttemptEvaluation[] => allEvents(ws)

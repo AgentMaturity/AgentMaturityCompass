@@ -78,7 +78,7 @@ export function attemptHarness(rows: readonly EvidenceEvent[], inputsSha256: str
 }
 
 /** Over the JSON form, so the digest made at write time equals the one recomputed from the parsed row or file. */
-const verdictsDigest = (evaluations: readonly AttemptEvaluation[]): string => sha256Hex(canonicalize(JSON.parse(JSON.stringify(evaluations)) as unknown));
+export const verdictsDigest = (evaluations: readonly unknown[]): string => sha256Hex(canonicalize(JSON.parse(JSON.stringify(evaluations)) as unknown));
 
 /** Writes the evaluator session; returns the section the results file carries. */
 export function recordEvaluation(workspace: string, runId: string, suiteSha256: string, evaluations: readonly AttemptEvaluation[]): EvaluatorSection {

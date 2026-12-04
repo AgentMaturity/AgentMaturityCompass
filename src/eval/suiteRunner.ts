@@ -26,7 +26,7 @@ import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
-import { attemptVerdict } from "./resultsDerivation.js";
+import { attemptVerdict, runCost } from "./resultsDerivation.js";
 import { EvalRunInterrupted, loadSettled, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
@@ -353,16 +353,13 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
-  let costUsd = 0, costComplete = true, unknownCostRequests = 0;
 
   await withCleanup(async () => {
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
-        const { record, evaluation, cost } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
+        const { record, evaluation } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
-        if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
-        unknownCostRequests += cost?.unknownRequests ?? 0;
         records.push(record);
         evaluations.push(evaluation);
       }
@@ -374,7 +371,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
-    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
+    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };

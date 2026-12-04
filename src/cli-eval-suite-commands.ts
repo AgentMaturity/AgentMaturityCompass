@@ -4,7 +4,7 @@
  */
 import type { Command } from "commander";
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
@@ -222,4 +222,40 @@ export function registerEvalSuiteCommands(program: Command): void {
   registerEvalSuiteEvaluatorCommands(suite, suiteClaim);
   registerBaseline(suite);
   registerCompare(suite);
+  registerVerify(suite);
+}
+
+/** HL-47 (b): 0 when everything checked re-derives, 1 on any difference or signature problem, 2 when nothing was verifiable. */
+async function verifyAction(paths: readonly string[], opts: { all?: boolean }): Promise<void> {
+  const { ledgerRuns, storedResultFiles, verifyResultsFile } = await import("./eval/resultsVerify.js");
+  const workspace = process.cwd();
+  const files = [...paths.map((path) => resolve(path)), ...(opts.all === true ? storedResultFiles(workspace) : [])];
+  const checks = [...new Set(files)].map((path) => verifyResultsFile(workspace, path));
+  let failed = false;
+  for (const check of checks) {
+    failed ||= check.problems.length > 0;
+    console.log(`${t(relative(workspace, check.path) || check.path)}: ${check.problems.length === 0 ? "re-derives" : `does not verify: ${t(check.problems.join(", "))}`}`);
+  }
+  const runs = opts.all === true ? ledgerRuns(workspace) : [];
+  const stored = new Set(checks.map((check) => check.runId));
+  for (const run of runs) {
+    failed ||= run.status === "mismatch";
+    console.log(`run ${t(run.runId)}: ${t(run.detail)}${run.status === "mismatch" ? "" : stored.has(run.runId) ? "" : "; results file not stored"}`);
+  }
+  if (checks.length === 0 && runs.length === 0) { console.error("nothing to verify: no results file given and no recorded eval suite run"); process.exitCode = 2; return; }
+  if (failed) process.exitCode = 1;
+}
+
+function registerVerify(suite: Command): void {
+  suite
+    .command("verify")
+    .description("Re-derive every verdict, score and summary number of results files and check their signed rows")
+    .argument("[results...]", "results JSON files (amc.eval-results/v1)")
+    .option("--all", "also every stored results file and every recorded run, recounted from its signed rows")
+    .action(async (paths: string[], opts: { all?: boolean }) => {
+      try { await verifyAction(paths, opts); } catch (error) {
+        console.error(chalk.red(`eval suite verify failed: ${t(error instanceof Error ? error.message : String(error))}`));
+        process.exitCode = 1;
+      }
+    });
 }

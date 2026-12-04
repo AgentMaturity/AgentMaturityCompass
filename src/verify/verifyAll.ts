@@ -6,7 +6,7 @@ import { verifyPluginWorkspace } from "../plugins/pluginApi.js";
 import { transparencyLogPath, transparencySealPath, transparencySealSigPath, verifiedTransparencyLog } from "../transparency/logChain.js";
 import { A4_PROJECT_CREATED, FORECAST_SCHEDULER_CONFIGURED, PASSPORT_POLICY_WITNESSES, PROMPT_PACK_CREATED, PROMPT_SCHEDULER_CONFIGURED, WITNESS_GROUPS, WITNESSING_ENABLED } from "../transparency/configWitness.js";
 import { verifyTransparencyMerkle } from "../transparency/merkleIndexStore.js";
-import { verifyLedgerIntegrity } from "../ledger/ledger.js";
+import { verifyLedgerIntegrity, type Ledger } from "../ledger/ledger.js";
 import { LEDGER_UNANCHORED_MESSAGE } from "../ledger/ledgerVerification.js";
 import { describeOpenSessions } from "../ledger/sessionLiveness.js";
 import { describePayloadsNotEvaluated } from "./payloadsNotEvaluated.js";
@@ -44,6 +44,16 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
+import { verdictsDigest } from "../eval/evaluatorRecord.js";
+import { recountRuns, type LedgerRun } from "../eval/resultsDerivation.js";
+
+/** Eval suite runs recounted from the audit rows of the already verified ledger handle. */
+function evalRunsOn(handle: Ledger): LedgerRun[] {
+  const rows = handle.db.prepare("SELECT session_id, meta_json FROM evidence_events WHERE event_type = 'audit' AND (meta_json LIKE '%EVAL_SUITE_RUN%' OR meta_json LIKE '%EVAL_EVALUATION%' OR meta_json LIKE '%EVAL_VERDICT%') ORDER BY rowid")
+    .all() as Array<{ session_id: string; meta_json: string }>;
+  const sealed = new Set(handle.getAllSessions().filter((session) => Boolean(session.session_seal_sig) && Boolean(session.session_final_event_hash)).map((session) => session.session_id));
+  return recountRuns(rows.map((row) => ({ sessionId: row.session_id, meta: JSON.parse(row.meta_json) as Record<string, unknown> })), sealed, verdictsDigest);
+}
 import { ESIGN_REQUIRED_MISSING, esignVerifyCheck } from "../esign/esignManifest.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, VERIFIED_WITH_QUARANTINE, type QuarantineVerification } from "../session/sessionOrphanDisposition.js";
 import type { SessionSealDowngradeStatus } from "../session/sessionSealVerification.js";
@@ -171,6 +181,7 @@ export async function verifyAll(params: {
   }
   let ledger: Awaited<ReturnType<typeof verifyLedgerIntegrity>> | null = null, ledgerError: string | null = null;
   const a4: { rows: ReturnType<typeof verifyA4Projects> | null } = { rows: null };
+  const evalRuns: { runs: LedgerRun[] | null; error: string | null } = { runs: null, error: null };
   try {
     // The witness rows come from the rows this verification checked, on its one ledger handle; the file is never reopened.
     // The A4 projects are read on that same verified handle before it closes (a4-projects below).
@@ -181,6 +192,11 @@ export async function verifyAll(params: {
         a4.rows = verifyA4Projects(handle, params.trust);
       } catch (error) {
         a4.rows = [{ status: "FAIL", details: [String(error)] }];
+      }
+      try {
+        evalRuns.runs = evalRunsOn(handle);
+      } catch (error) {
+        evalRuns.error = String(error);
       }
     } });
   } catch (error) {
@@ -495,6 +511,16 @@ export async function verifyAll(params: {
     }
   } catch (error) {
     checks.push(fail("a4-projects", true, [String(error)]));
+  }
+
+  // HL-47 (b): every sealed eval suite run recounted from its signed rows on the verified handle (no file reads).
+  if (evalRuns.runs === null) checks.push(evalRuns.error === null ? skip("eval-results", false, ["no verified evidence ledger: eval suite runs were not recounted"])
+    : fail("eval-results", false, [evalRuns.error]));
+  else if (evalRuns.runs.length === 0) checks.push(notConfigured("eval-results", false, ["no recorded eval suite run (EVAL_SUITE_RUN)"]));
+  else {
+    const mismatched = evalRuns.runs.filter((run) => run.status === "mismatch");
+    checks.push(mismatched.length > 0 ? fail("eval-results", false, mismatched.map((run) => `run ${run.runId}: ${run.detail}`))
+      : pass("eval-results", false, [`${evalRuns.runs.length} eval suite run(s) recount from their signed verdict rows`]));
   }
 
   const forecast = verifyForecastWorkspaceArtifacts(workspace);
