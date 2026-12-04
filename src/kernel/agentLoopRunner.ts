@@ -214,7 +214,7 @@ export interface ComposedTurnOptions {
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
-  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant };
+  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string };
   /**
    * Leave the session unsealed at exit so another process can resume it. The
    * turn is still sealed; only the session-level seal is deferred. Default

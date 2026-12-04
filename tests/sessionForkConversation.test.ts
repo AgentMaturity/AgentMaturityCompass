@@ -48,7 +48,7 @@ function open(root: string, smallSpill = false): SessionService {
   const service = new SessionService(root, undefined, smallSpill ? { maxInlineBytes: 256, previewHeadBytes: 32, previewTailBytes: 16 } : {});
   services.push(service); service.open(identity); return service;
 }
-function fork(root: string, parentSessionId: string, options: { forkTurn?: number; inheritConversation?: boolean } = {}) {
+function fork(root: string, parentSessionId: string, options: { forkTurn?: number; inheritConversation?: boolean; handoffNote?: string } = {}) {
   const result = forkSession({ workspace: root, parentSessionId, claimant, ...identity, ...options });
   services.push(result.service); return result;
 }
@@ -281,5 +281,18 @@ describe("a conversation fork keeps the controls resume enforces (secsweep 2026-
     expect(refusal).toBeInstanceOf(SessionResumeRefused);
     expect((refusal as SessionResumeRefused).code).toBe("STOP_CONTROL");
     expect(() => fork(root, parent.sessionId, { inheritConversation: false })).not.toThrow();
+    // HL-22: a lineage-only fork that starts from a handoff note carries the parent's work on, so it is refused the same way.
+    let noted: unknown;
+    try { fork(root, parent.sessionId, { inheritConversation: false, handoffNote: "carry on" }); } catch (error) { noted = error; }
+    expect((noted as SessionResumeRefused).code).toBe("STOP_CONTROL");
+  });
+
+  test("a handoff note from a parent whose writer is still live is refused as resume refuses it (HL-22)", () => {
+    const root = workspace("sqlite"), parent = open(root);
+    textTurn(parent, "still running");
+    let refusal: unknown;
+    try { fork(root, parent.sessionId, { inheritConversation: false, handoffNote: "carry on" }); } catch (error) { refusal = error; }
+    expect(refusal).toBeInstanceOf(SessionResumeRefused);
+    expect((refusal as SessionResumeRefused).code).toBe("LIVE_WRITER");
   });
 });

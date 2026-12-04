@@ -2196,12 +2196,19 @@ program
   .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn (P1-40)")
   .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan (P1-40)")
   .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable (P2-13)", (v: string, p: string[] = []) => [...p, v])
-  .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[] }) => {
+  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist (HL-35)")
+  .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[]; kit?: boolean }) => {
     const { starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys } = await import("./setup/starterProfiles.js");
     try {
       adoptVaultPassphraseFile(); // AMC_VAULT_PASSPHRASE_FILE seals the new vault as AMC_VAULT_PASSPHRASE does
       const starter = starterProfileFlag(opts); if (opts.force) refuseForceOverCommittedKeys(process.cwd()); // UX-29: before .amc is deleted
-      if (starter) { await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost); return; }
+      if (starter) {
+        const hadAmc = existsSync(join(process.cwd(), ".amc"));
+        await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost);
+        try { if (opts.kit) (await import("./setup/starterKit.js")).runStarterKit(process.cwd(), (line) => console.log(line)); } // HL-35
+        catch (error) { if (!hadAmc) console.error("The coding setup in .amc was written before the starter kit stopped."); throw error; }
+        return;
+      }
     } catch (error) { console.error(chalk.red(toErrorMessage(error))); process.exit(1); }
     const skip = opts.skipVault && !opts.minimal ? skipVaultPassphrase() : { generated: null }; // LIVE-VAULT-04: refused before any write
     if ("refused" in skip) { console.error(chalk.red(skip.refused)); process.exit(1); }

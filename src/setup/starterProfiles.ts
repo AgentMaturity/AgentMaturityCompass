@@ -72,8 +72,9 @@ const passphraseRefusal = (kind: StarterProfileKind): string =>
 
 /** The starter the init flags select, or null; throws the refusal before anything is written. */
 export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean; minimal?: boolean; skipVault?: boolean;
-  trustBoundary?: string; webAllowHost?: readonly string[] }): StarterProfileKind | null {
+  trustBoundary?: string; webAllowHost?: readonly string[]; kit?: boolean }): StarterProfileKind | null {
   if (opts.coding && opts.regulated) throw new Error("--coding and --regulated are mutually exclusive.");
+  if (opts.kit && !opts.coding) throw new Error("--kit adds files to a coding setup; use it with --coding."); // HL-35
   if (opts.webAllowHost?.length && !opts.coding) throw new Error("--web-allow-host enables web_fetch and web_search in --coding only; --regulated keeps them off.");
   for (const host of opts.webAllowHost ?? []) {
     if (originForEntry(host) === null) throw new Error(`--web-allow-host ${JSON.stringify(host)} is not a hostname or an http(s) origin; nothing was written.`);
@@ -100,6 +101,7 @@ function starterTools(webHosts: readonly string[] = []): string {
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [files("fs.read"), files("fs.write"), files("fs.edit"),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    { name: "session.spill_read", actionClass: "READ_ONLY" }, // HL-35: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
