@@ -46,7 +46,8 @@ describe("evidenceProducer", () => {
     [{ source: "constructor" }, "unknown-source"],
     [{ source: "some_new_importer" }, "unknown-source"],
     // Words that label something other than a ledger row never count as AMC runtime.
-    ...["agent", "provider", "backoff", "user-env", "both"].map((source): [Record<string, unknown>, string] => [{ source }, "unknown-source"]),
+    ...["agent", "provider", "backoff", "user-env", "both", "watch_cost_records", "verified-queue", "scorer-declared"]
+      .map((source): [Record<string, unknown>, string] => [{ source }, "unknown-source"]),
     [{ source: 7 }, "unknown-source"],
     [{}, "amc-runtime"]
   ];
@@ -120,6 +121,9 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // src/keys/operationalUsageFloor.ts lastFloor.source says whether a delegated write took its use floor from the carried
   // summary or from a whole read; an in-memory diagnostic for tests and timing, never written to a ledger meta.source.
   "whole",
+  // Cost research names the records it queried. External evaluations name who selected the population.
+  // Both fields belong to the returned report. A ledger event carrying one of these labels has an unknown producer.
+  "watch_cost_records", "verified-queue", "scorer-declared",
 ]);
 
 function sourceFiles(dir: string): string[] {
