@@ -46,7 +46,7 @@ import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
 import { switchDigestInputs, switchToolNeeds } from "../agent/harnessSwitches.js";
 import { NATIVE_BUILTIN_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
-import { scoreTask, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TaskScore } from "./suiteScoring.js";
+import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TagSummary, type TaskScore } from "./suiteScoring.js";
 
 export const EVAL_RESULTS_SCHEMA = "amc.eval-results/v1";
 export const EVAL_SUITE_RUN_AUDIT = "EVAL_SUITE_RUN";
@@ -97,7 +97,9 @@ export interface EvalResults {
   readonly taskSelection: readonly string[] | null;
   readonly graderMode: "confined-or-refused" | "unsafe-unconfined-allowed";
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly EvalAttemptRecord[]; readonly score: TaskScore }>;
-  readonly summary: SuiteSummary & { readonly claims: ClaimSummary; readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number } };
+  readonly summary: SuiteSummary & { readonly claims: ClaimSummary; readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number };
+    /** HL-14: pass rate by tag; present only when a selected task has a tag. */
+    readonly byTag?: readonly TagSummary[] };
   /** HP-36: digests of the grader-only files, per task. */
   readonly graderFixtures: Record<string, Record<string, string>>;
   /** HP-36: the evaluator session that graded this run (docs/EVALUATOR.md). */
@@ -465,7 +467,8 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
-    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)) },
+    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)),
+      ...(selected.some((task) => task.tags.length > 0) ? { byTag: summarizeByTag(selected.map((task) => ({ taskId: task.id, tags: task.tags })), tasks.map((task) => task.score)) } : {}) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }),

@@ -18,6 +18,7 @@ import type { RankedVariant } from "./eval/variantRanking.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
+import { describeOrdinary } from "./cli-eval-suite-lines.js";
 
 type SuiteClaim = (producer: string, providerId: unknown) => ClaimEnvelope;
 interface ProviderOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; json?: boolean }
@@ -174,6 +175,7 @@ async function rankAction(paths: readonly string[], opts: { json?: boolean }, cl
     return;
   }
   printRanking(outcome.ranking, RANKING_RULE);
+  for (const line of describeOrdinary(outcome.ranking.map((variant) => inputs.find((input) => input.id === variant.id)!))) console.log(line);
 }
 
 export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteClaim, person: PersonCheck = personConfirms): void {

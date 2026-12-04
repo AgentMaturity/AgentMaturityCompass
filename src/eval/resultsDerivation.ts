@@ -6,7 +6,7 @@ import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { canonicalize } from "../utils/json.js";
 import type { AttemptClaim } from "./completionClaim.js";
 import { combineChecks, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
-import { scoreTask, summarizeClaims, summarizeSuite, type TaskScore } from "./suiteScoring.js";
+import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TagSummary, type TaskScore } from "./suiteScoring.js";
 import { variantSectionHolds } from "./variantFile.js";
 
 /**
@@ -121,8 +121,16 @@ export function deriveRun(results: StoredResults): string[] {
   for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, stored[key], value);
   if (stored.claims !== undefined) differ("summary.claims", stored.claims, summarizeClaims(all));
   differ("summary.cost", stored.cost, runCost(all));
+  if (stored.byTag !== undefined) differ("summary.byTag", stored.byTag, byTagFromStored(stored.byTag as readonly TagSummary[], scores));
   if (results.variant !== undefined && !variantSectionHolds(results.variant)) differences.push("variant");
   return differences;
+}
+
+/** HL-14: the tag rows again from each row's task ids and the derived task scores; a task id the file does not hold makes the rows differ. */
+function byTagFromStored(rows: readonly TagSummary[], scores: readonly TaskScore[]): TagSummary[] {
+  const tags = new Map<string, string[]>();
+  for (const row of rows) for (const id of row.tasks) tags.set(id, [...(tags.get(id) ?? []), row.tag]);
+  return summarizeByTag(scores.map((score) => ({ taskId: score.taskId, tags: tags.get(score.taskId) ?? [] })), scores);
 }
 
 export interface LedgerRun { readonly runId: string; readonly status: "ok" | "legacy" | "mismatch"; readonly detail: string }

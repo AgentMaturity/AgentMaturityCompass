@@ -9,6 +9,9 @@ import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js"
 import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
 import { runKey } from "../../src/eval/resumableRun.js";
 import { validateSuite } from "../../src/eval/suiteValidate.js";
+import { deriveRun } from "../../src/eval/resultsDerivation.js";
+import { scoreTask, summarizeByTag } from "../../src/eval/suiteScoring.js";
+import { describeByTag } from "../../src/cli-eval-suite-lines.js";
 import { loadEvalSuite, type LoadedSuite } from "../../src/eval/suiteLoader.js";
 import type { HttpTransport } from "../../src/llm/adapter/transport.js";
 import { agentPromptProfile } from "../../src/prompt/agentPromptProfile.js";
@@ -286,5 +289,56 @@ describe("HL-14 step 2: amc eval suite validate", () => {
     writeFileSync(join(suiteDir, "broken.yaml"), "version: 2\n");
     await cli(["validate", join(suiteDir, "broken.yaml")]);
     expect(process.exitCode).toBe(2);
+  });
+});
+
+describe("HL-14 step 3: pass rate by tag", () => {
+  it("counts graded attempts only, puts ordinary first, and gives no rate over zero graded attempts (fixture scores)", () => {
+    const scores = [scoreTask("a", ["pass", "error", "fail"]), scoreTask("b", ["error", "error"]), scoreTask("c", ["pass"])];
+    const byTag = summarizeByTag([{ taskId: "a", tags: ["zeta", "ordinary"] }, { taskId: "b", tags: ["empty"] }, { taskId: "c", tags: ["zeta"] }], scores);
+    expect(byTag.map((row) => row.tag)).toEqual(["ordinary", "empty", "zeta"]);
+    expect(byTag[0]).toMatchObject({ tasks: ["a"], graded: 2, passes: 1, passRate: 0.5 });
+    expect(byTag[1]).toMatchObject({ tasks: ["b"], graded: 0, passes: 0, passRate: null, wilson95: null });
+    expect(byTag[2]).toMatchObject({ tasks: ["a", "c"], graded: 3, passes: 2 });
+    expect(byTag[2]!.wilson95).not.toBeNull();
+    const lines = describeByTag(byTag).join("\n");
+    expect(lines.indexOf("tag ordinary")).toBeLessThan(lines.indexOf("tag empty"));
+    expect(lines).toMatch(/tag empty: 1 task\(s\), n 0, no rate/);
+    expect(describeByTag([{ tag: "x\u001b[31m\nnext", tasks: ["a"], graded: 0, passes: 0, passRate: null, wilson95: null }]).join("")).not.toMatch(/[\u001b\n]/);
+  });
+
+  it("is stored only when a task has a tag, and verify re-derives it", async () => {
+    const tagged = PLAIN_TASK + `    tags: [ordinary, family:echo]\n  - id: other\n    prompt: "The answer is forty-one."\n    graders: [{ type: contains, expected: "nowhere" }]\n    tags: [family:echo]\n`;
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(tagged)), attempts: 1, provider: STUB });
+    expect(results.summary.byTag).toEqual([
+      { tag: "ordinary", tasks: ["reply"], graded: 1, passes: 1, passRate: 1, wilson95: expect.any(Object) },
+      { tag: "family:echo", tasks: ["other", "reply"], graded: 2, passes: 1, passRate: 0.5, wilson95: expect.any(Object) }]);
+    expect(deriveRun(results)).toEqual([]);
+    const edited = (byTag: unknown) => deriveRun({ ...results, summary: { ...results.summary, byTag } } as never);
+    expect(edited([{ ...results.summary.byTag![0]!, passes: 0 }, results.summary.byTag![1]])).toContain("summary.byTag");
+    expect(edited([{ ...results.summary.byTag![0]!, tasks: ["reply", "ghost"] }, results.summary.byTag![1]])).toContain("summary.byTag");
+    const plain = (await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeSuite(PLAIN_TASK, undefined, "plain.yaml")), attempts: 1, provider: STUB })).results;
+    expect(plain.summary.byTag).toBeUndefined();
+  });
+
+  it("run prints the tag rows after the summary; rank prints each arm's ordinary row when any arm has one, with no verdict", async () => {
+    const tagged = PLAIN_TASK + "    tags: [ordinary]\n";
+    const out = join(suiteDir, "a.json");
+    const lines = await cli(["run", writeSuite(tagged), "--out", out]);
+    const text = lines.join("\n");
+    expect(text.indexOf("tag ordinary: 1 task(s), 1/1 graded attempt(s) passed")).toBeGreaterThan(text.indexOf("pass rate"));
+    const outB = join(suiteDir, "b.json");
+    await cli(["run", writeSuite(tagged), "--out", outB]);
+    vi.restoreAllMocks();
+    const ranked = (await cli(["rank", out, outB])).join("\n");
+    expect(ranked).toMatch(/ordinary tasks per arm \(not a verdict\)/);
+    expect(ranked).toMatch(/a\.json: ordinary 1\/1 graded attempt\(s\) passed/);
+    expect(ranked).toMatch(/b\.json: ordinary 1\/1 graded attempt\(s\) passed/);
+    vi.restoreAllMocks();
+    const plainOut = join(suiteDir, "p.json"), plainOut2 = join(suiteDir, "q.json");
+    await cli(["run", writeSuite(PLAIN_TASK, undefined, "plain.yaml"), "--out", plainOut]);
+    await cli(["run", writeSuite(PLAIN_TASK, undefined, "plain.yaml"), "--out", plainOut2]);
+    vi.restoreAllMocks();
+    expect((await cli(["rank", plainOut, plainOut2])).join("\n")).not.toContain("ordinary");
   });
 });
