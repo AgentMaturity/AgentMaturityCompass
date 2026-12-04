@@ -18,6 +18,7 @@ import { canonicalize } from "../utils/json.js";
 import { providerToolWireName } from "../llm/request/providerToolNames.js";
 import { toolSearchTool } from "../tools/builtin/toolSearchTool.js";
 import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
+import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
@@ -541,7 +542,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // The session getter is rebound by fork/resume after construction, so these
   // read it per call rather than capturing it now.
   const currentSessionId = (): string => options.sessionId;
-  registry.define(sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }));
+  for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
   registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));

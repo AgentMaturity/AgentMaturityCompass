@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { MAX_FILES_WALKED, scanGrep, type GrepArgs, type ScanResult } from "./grepScan.js";
+import { MAX_FILES_WALKED, scanGrep, scanTextLines, type GrepArgs, type ScanResult } from "./grepScan.js";
 import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
 interface GrepWorkerInput {
@@ -21,7 +21,14 @@ interface GlobWorkerInput {
   };
 }
 
-export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput;
+/** HL-21: one decrypted spill text, scanned here so its regex never runs on the main thread. */
+interface TextWorkerInput {
+  readonly kind: "text";
+  readonly text: string;
+  readonly args: { readonly pattern: string; readonly flags: string; readonly maxMatches: number; readonly timeoutMs: number };
+}
+
+export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput | TextWorkerInput;
 
 export type SearchResult = ScanResult;
 
@@ -50,5 +57,8 @@ export function scanGlob({ workspace, args }: GlobWorkerInput, io: SearchIo = WO
 
 if (parentPort !== null) {
   const input = workerData as SearchWorkerInput;
-  parentPort.postMessage(input.kind === "glob" ? scanGlob(input) : scanGrep(input.workspace, input.args));
+  if (input.kind === "text") {
+    const scanned = scanTextLines(input.text, input.args);
+    parentPort.postMessage("error" in scanned ? { ok: false, output: scanned.error } : { ok: true, output: JSON.stringify(scanned) });
+  } else parentPort.postMessage(input.kind === "glob" ? scanGlob(input) : scanGrep(input.workspace, input.args));
 }

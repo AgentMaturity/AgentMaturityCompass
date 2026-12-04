@@ -168,3 +168,20 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   if (out.length === 0) out.push(`[amc: no matches for ${args.pattern}]`);
   return { ok: true, output: out.join("\n") };
 }
+
+/** HL-21: a spill query's grep over one text held in the worker: matching lines as `line:text`, at most `maxMatches`. */
+export function scanTextLines(text: string, args: { readonly pattern: string; readonly flags: string; readonly maxMatches: number }):
+  { readonly lines: string[]; readonly matches: number; readonly truncated: boolean } | { readonly error: string } {
+  let pattern: RegExp;
+  try { pattern = new RegExp(args.pattern, args.flags); } catch (error: unknown) {
+    return { error: `invalid search pattern: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const lines: string[] = [];
+  const all = text.split("\n");
+  for (let index = 0; index < all.length; index++) {
+    if (!pattern.test(all[index]!)) continue;
+    if (lines.length === args.maxMatches) return { lines, matches: lines.length, truncated: true };
+    lines.push(`${index + 1}:${clip(all[index]!)}`);
+  }
+  return { lines, matches: lines.length, truncated: false };
+}

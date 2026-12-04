@@ -372,7 +372,7 @@ describe("which tools may start their repeat count again (HL-28)", () => {
     const all = [...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES];
     expect(all.filter(c => c.readsWorkspace === true).map(c => c.name).sort()).toEqual(["fs.read", "glob", "grep", "ls"]);
     expect(all.filter(c => c.actionClass === "READ_ONLY" && c.readsWorkspace !== true && c.polls !== true).map(c => c.name).sort()).toEqual([
-      "ask_user", "delegate", "delegate_continue", "get_goal", "job_kill", "plan", "plan_exit", "session.spill_read", "skill.load", "todo", "tool_search", "workflow"
+      "ask_user", "delegate", "delegate_continue", "get_goal", "job_kill", "plan", "plan_exit", "session.spill_inspect", "session.spill_query", "session.spill_read", "skill.load", "todo", "tool_search", "workflow"
     ]);
   });
 
