@@ -44,7 +44,11 @@ The ledger is the only evidence set. A pack's own task evidence list is not used
 
 Trust labels:
 - lease-auth validation is `SELF_REPORTED` by default
-- an agent's output is `OBSERVED` only when it passes, at least one ref resolved and no ref is unresolved. An answer with no evidence refs stays `SELF_REPORTED`: nothing was checked. (Before this change it was `OBSERVED`.)
+- an agent's output is `OBSERVED` only when it passes, at least one ref resolved and no ref is unresolved. An answer with no evidence refs stays `SELF_REPORTED`: nothing was checked. (Before this change it was `OBSERVED`.) The change shows in four places:
+  - the `trustTier` in the response of `POST /api/truthguard/validate`;
+  - the `trustTier` on the signed `OUTPUT_VALIDATED` audit row that the request writes;
+  - the diagnostic's evidence trust coverage, which counts that row: a zero-ref validation now adds to the self-reported share, not the observed share;
+  - `amc truthguard validate`, which prints `evidenceBound: false` for an answer with no refs.
 - owner/operator validation is treated as attested operator action
 
 What Truthguard does not prove:

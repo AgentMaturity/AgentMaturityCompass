@@ -3,9 +3,12 @@
  * the refs it did not check and the evidence set it used, and `evidenceBound` needs at least one resolved ref and no
  * unresolved one. ENFORCE and WARN keep what they refuse and pass.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { effectiveTrustTier } from "../src/claims/evidenceProvenance.js";
+import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -64,6 +67,52 @@ describe("evidenceBound", () => {
     expect(validateTruthguardForWorkspace({ workspace: dir, output: output([]) }).context.evidenceBound).toBe(false);
     expect(validateTruthguardForWorkspace({ workspace: dir, output: output([{ text: "Noted", evidenceRefs: [ref] }]) }).context.evidenceBound).toBe(true);
     expect(validateTruthguardForWorkspace({ workspace: dir, output: output([{ text: "Noted", evidenceRefs: [ref, MISSING] }]) }).context.evidenceBound).toBe(false);
+  });
+
+  /** One agent POST to Studio's truthguard endpoint; returns the response tier and the signed OUTPUT_VALIDATED row it wrote. */
+  async function agentValidates(dir: string, body: unknown, port: number) {
+    const studio = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port, token: "truthguard-resolution-token" });
+    try {
+      const lease = issueLeaseForCli({ workspace: dir, agentId: "default", ttl: "5m", scopes: "gateway:llm", routes: "/openai", models: "*", rpm: 10, tpm: 1000 }).token;
+      const response = await fetch(`${studio.url}/truthguard/validate`, { method: "POST", body: JSON.stringify({ output: body }), headers: { "content-type": "application/json", "x-amc-lease": lease } });
+      const json = await response.json() as Record<string, unknown>;
+      const ledger = openLedger(dir);
+      try {
+        const row = ledger.getAllEvents().filter((event) => event.event_type === "audit" && event.meta_json.includes("\"OUTPUT_VALIDATED\"")).at(-1)!;
+        return { tier: json.trustTier, row, meta: JSON.parse(row.meta_json) as Record<string, unknown> };
+      } finally { ledger.close(); }
+    } finally { await studio.close(); }
+  }
+  const noReader = () => ({ trustList: [], ownKeyIds: [] }) as never;
+
+  test("the signed OUTPUT_VALIDATED row stores the tier: SELF_REPORTED for zero refs, OBSERVED for a resolved ref", async () => {
+    const zeroDir = workspace(), boundDir = workspace();
+    const zero = await agentValidates(zeroDir, output([]), 4473);
+    expect(zero.tier).toBe("SELF_REPORTED");
+    expect(zero.meta.trustTier).toBe("SELF_REPORTED");
+    expect(effectiveTrustTier(zero.row, noReader)).toBe("SELF_REPORTED");
+    const bound = await agentValidates(boundDir, output([{ text: "Noted", evidenceRefs: [knownRef(boundDir)] }]), 4474);
+    expect(bound.meta.trustTier).toBe("OBSERVED");
+    expect(effectiveTrustTier(bound.row, noReader)).toBe("OBSERVED");
+    // The diagnostic's observed share counts that row: the two workspaces differ only in it.
+    const share = async (dir: string) => (await runDiagnostic({ workspace: dir, window: "14d", targetName: "default", claimMode: "auto" })).evidenceTrustCoverage!;
+    const [zeroShare, boundShare] = [await share(zeroDir), await share(boundDir)];
+    expect(zeroShare.observed).toBeLessThan(boundShare.observed);
+    expect(zeroShare.selfReported).toBeGreaterThan(boundShare.selfReported);
+  }, 180_000);
+
+  test("amc truthguard validate prints evidenceBound: false for an answer with no refs", () => {
+    const dir = workspace();
+    const outside = mkdtempSync(join(tmpdir(), "amc-truthguard-cli-home-"));
+    roots.push(outside);
+    mkdirSync(join(outside, "home"), { recursive: true });
+    writeFileSync(join(dir, "out.json"), JSON.stringify(output([])));
+    const cli = resolve(process.cwd(), "dist/cli.js");
+    const run = spawnSync(process.execPath, [cli, "truthguard", "validate", "--file", "out.json"], { cwd: dir, encoding: "utf8", timeout: 60_000,
+      env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, HOME: join(outside, "home"), AMC_HOME: join(outside, "home", ".amc"), NO_COLOR: "1",
+        AMC_CONTROL_CHECKPOINT_DIR: join(outside, "checkpoints"),
+        AMC_VAULT_PASSPHRASE: "truthguard-resolution-test-passphrase", AMC_NO_AUTO_REBUILD: "1" } });
+    expect(run.stdout, run.stderr).toContain("evidenceBound: false");
   });
 
   test("Studio gives an agent OBSERVED only when a ref resolved: a zero-ref answer is SELF_REPORTED", async () => {
