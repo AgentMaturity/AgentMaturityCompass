@@ -13,6 +13,18 @@ function schema30(value) {
   if (Array.isArray(value)) return value.map(schema30);
   if (!value || typeof value !== "object") return value;
   const result = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, schema30(child)]));
+  // OpenAPI 3.0 uses a boolean on the sibling bound. Preserve the tightest JSON Schema limit.
+  for (const [bound, exclusive] of [["minimum", "exclusiveMinimum"], ["maximum", "exclusiveMaximum"]]) {
+    const value = result[exclusive];
+    if (typeof value !== "number") continue;
+    const inclusive = result[bound];
+    if (typeof inclusive === "number" && (bound === "minimum" ? inclusive > value : inclusive < value)) {
+      delete result[exclusive];
+    } else {
+      result[bound] = value;
+      result[exclusive] = true;
+    }
+  }
   if (Array.isArray(result.type)) {
     const types = result.type.filter(type => type !== "null");
     if (types.length !== 1 || !result.type.includes("null")) throw new Error("Unsupported OpenAPI type union");
