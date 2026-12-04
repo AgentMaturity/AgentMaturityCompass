@@ -44,7 +44,7 @@ import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
 import { AutoCompactor } from "./compaction/autoCompact.js";
 import { SessionHookEvents } from "./commandHookEvents.js";
 import { RunLimitTracker, type RunLimitBreach, type RunLimits } from "./runLimits.js";
-import { resolveRouteCompaction } from "./compaction/promptPressure.js";
+import { resolveRouteCompaction, type CompactionRule } from "./compaction/promptPressure.js";
 import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./agentShutdown.js";
 export type { AgentShutdownResult } from "./agentShutdown.js";
 
@@ -64,6 +64,8 @@ export interface AgentDriverInit {
   readonly verifyOnStop?: VerifyOnStopInit;
   readonly hooks?: LoopHooks;
   readonly config?: Partial<AgentLoopConfig>;
+  /** HL-18: set only by an eval trial with the `compaction-smaller-of` switch; not a preset or loop setting. */
+  readonly compactionRule?: CompactionRule;
   /**
    * How a request-boundary retry waits and jitters.
    *
@@ -134,7 +136,7 @@ export class AgentDriver {
     const selected = init.route.pinned ?? init.llm.pin?.(init.route);
     // HP-09: compaction follows the route in use (a resumed session that moved starts on its fallback; a move re-reads it).
     const routeCompaction = (route: LoopRoute): CompactionConfig => resolveRouteCompaction(init.config?.compaction, route,
-      (route === init.route ? selected : route.pinned ?? init.llm.pin?.(route))?.modelMetadata);
+      (route === init.route ? selected : route.pinned ?? init.llm.pin?.(route))?.modelMetadata, init.compactionRule);
     const compaction = routeCompaction(init.route.failover?.current(init.route) ?? init.route);
     this.config = { ...DEFAULT_AGENT_LOOP_CONFIG, ...init.config, compaction };
     this.turnChecks = new TurnChecks(init.session, init.validation !== undefined, init.verifyOnStop, this.config.toolAbandonGraceMs);

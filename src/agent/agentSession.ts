@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { FileBoundary } from "../tools/toolTypes.js";
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { resolve } from "node:path";
+import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
+import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
@@ -140,6 +142,21 @@ export interface AgentSessionInit {
   readonly rowStamp?: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * HL-14a: harness switches for measurement (src/agent/harnessSwitches.ts), outside AgentSessionInit so no public entry
+ * can pass them. Only {@link openTrialAgentSession} takes them; not a run setting, not a preset field.
+ */
+export interface TrialSwitches {
+  readonly switches?: readonly HarnessSwitchName[];
+  /** HL-18: from the `compaction-smaller-of` switch. */
+  readonly compactionRule?: CompactionRule;
+}
+
+/** The public openers refuse the keys: a caller that passes them is told so, never silently ignored. */
+function refuseTrialKeys(init: object): void {
+  if ("switches" in init || "compactionRule" in init) throw new Error("switches and compactionRule are not session options; they are set only by `amc eval suite run --variant`");
+}
+
 export interface AgentPromptOptions {
   readonly clientRequestId?: string;
 }
@@ -216,15 +233,23 @@ export interface OrderedAgentSession extends AgentSession {
 class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED") {} }
 
 export function openAgentSession(init: AgentSessionInit): OrderedAgentSession {
+  refuseTrialKeys(init);
   return composeAgentSession(init);
+}
+
+/** HL-14a: the eval trial runner's opener (not exported by any package entry): a new session with harness switches. */
+export function openTrialAgentSession(init: AgentSessionInit, trial: TrialSwitches): OrderedAgentSession {
+  refuseTrialKeys(init);
+  return composeAgentSession(init, undefined, trial);
 }
 
 /** Reattach only through the native signature, ownership and crash-recovery gates. */
 export function resumeAgentSession(init: AgentSessionInit & { readonly sessionId: string; readonly claimant: RecoveryClaimant }): OrderedAgentSession {
+  refuseTrialKeys(init);
   return composeAgentSession(init, init.claimant);
 }
 
-function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant): OrderedAgentSession {
+function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant, trial: TrialSwitches = {}): OrderedAgentSession {
   const workspace = resolve(init.workspace);
   return withWorkspaceScope(workspace, (): OrderedAgentSession => {
     // SH-SANDBOX-07: before the toolset, the prompt pack or any signed preset of this workspace is read.
@@ -346,6 +371,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
+        ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
         extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
@@ -364,7 +390,15 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         ...(init.compositionSources === undefined ? {} : { compositionSources: init.compositionSources }),
         tools: () => {
           toolset = init.tools === "none" ? undefined : makeToolset();
-          return init.bindTools?.({ session, toolset: toolset ?? null }) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
+          const seam = init.bindTools?.({ session, toolset: toolset ?? null }) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
+          // HL-31: a prompt switch's section names tools; a session that does not offer them is refused here, at open.
+          // ponytail: checks the registry's offered set after bindTools; a signed tools policy that hides one of them at step time is not seen here.
+          const offered = new Set(toolset?.registry.offered(init.agentId).keys() ?? []);
+          const problem = trial.switches === undefined || trial.switches.length === 0 ? null : switchCompositionProblem(trial.switches, offered);
+          if (problem !== null) throw new Error(problem);
+          // HL-32: after bindTools, so a sentence naming a sibling tool is added only when that sibling is offered.
+          if (toolset !== undefined && trial.switches?.includes("tool-routing-descriptions") === true) applyToolRouting(toolset.registry, offered);
+          return seam;
         },
         cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
@@ -377,6 +411,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         driver: {
           ...(init.validation === undefined ? {} : { validation: init.validation }),
           ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
+          ...(trial.compactionRule === undefined ? {} : { compactionRule: trial.compactionRule }),
           config: { ...(init.maxSteps === undefined ? {} : { maxStepsPerTurn: init.maxSteps }), ...(compaction === undefined ? {} : { compaction }) }
         }
       });

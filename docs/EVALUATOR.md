@@ -210,6 +210,17 @@ refused. Results files from before grading conditions were recorded still read a
 grading conditions are unknown. The same rule is available to code as `rankVariants` in `src/eval/variantRanking.ts`,
 which returns either the ranking or the list of differences.
 
+Results from `amc eval suite run --variant` (docs/EVAL_SUITES.md, "Variants") carry the route as it resolved, and
+between two such files `rank` also refuses a different provider, model (as given or as resolved), base URL, step limit
+or judge route, naming the field. Persona
+and switches may differ. Tools and allowed action classes come from the suite file, so the suite digest covers them. A
+file with a variant section and one without are refused (`route-not-recorded`). Each line of an arm from a variant run ends with
+its variant id and role. Two results files without a variant section rank as before variants existed. A malformed
+variant section is refused, naming the field (`variant-section-invalid: <field>`). `rank` reads the files as given;
+`amc eval suite verify` is the check of a file. `rank` does not check which roles are present: two `control` arms,
+or no `control` or `baseline` arm, are ranked like any others. The switches a variant file can list exist for measurement and are off
+unless a variant file lists them; docs/EVAL_SUITES.md names them and the three that are not built.
+
 A task's `systemPrompt` may name `{{taskDir}}`, which is replaced with the attempt folder, as in the prompt. Each
 variant is identified by a variant digest per task: the harness record with the realized system prompt and the
 composition replaced by the digest of what the attempt was composed from apart from its folder (the persona template,

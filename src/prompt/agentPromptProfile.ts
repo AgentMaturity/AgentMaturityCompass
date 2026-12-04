@@ -43,6 +43,7 @@ import { admitFolderContent, type FolderContentVerdict } from "../security/works
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { amcVersion } from "../version.js";
+import { promptSwitchSections, type HarnessSwitchName } from "../agent/harnessSwitches.js";
 
 /** The harness-authored section describing how this deployment is governed. */
 export const GOVERNANCE_SECTION = "harness:governance";
@@ -139,6 +140,8 @@ export interface AgentPromptProfileOptions {
   readonly maxInstructionTotalBytes?: number;
   /** Diagnostics the model must not be shown (duplicate collapse, byte budgets). */
   readonly onInstructionLoad?: (load: InstructionLoad) => void;
+  /** HL-31: harness switches from an eval `--variant` arm; each prompt switch adds its section (src/agent/harnessSwitches.ts). */
+  readonly switches?: readonly HarnessSwitchName[];
 }
 
 /** Everything a registry needs, as data. */
@@ -238,7 +241,7 @@ export function agentPromptProfile(options: AgentPromptProfileOptions): AgentPro
       ...(options.harnessIdentity === undefined ? {} : { harnessIdentity: options.harnessIdentity }),
       ...(options.persona === undefined ? {} : { persona: options.persona })
     },
-    sections: governance === null ? [] : [governance],
+    sections: [...(governance === null ? [] : [governance]), ...promptSwitchSections(options.switches ?? [])],
     // The namespace a deployment-authored persona may reference. Each is a fact
     // about THIS run that a human writing a persona file cannot know; anything
     // else a section wants to say, it can simply say.

@@ -43,6 +43,9 @@ import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
+import type { LoadedVariant, VariantSection } from "./variantFile.js";
+import { switchDigestInputs, switchToolNeeds } from "../agent/harnessSwitches.js";
+import { NATIVE_BUILTIN_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
 import { scoreTask, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TaskScore } from "./suiteScoring.js";
 
 export const EVAL_RESULTS_SCHEMA = "amc.eval-results/v1";
@@ -101,6 +104,8 @@ export interface EvalResults {
   readonly evaluator: EvaluatorSection;
   /** HP-36 review: the grading conditions; runs compare only when these are equal (src/eval/gradingManifest.ts). */
   readonly grading: GradingManifest;
+  /** HL-14a: the arm a `--variant` run was, and the route it ran on; absent on a run without one. */
+  readonly variant?: VariantSection;
 }
 
 interface RunEvalSuiteOptions {
@@ -134,6 +139,8 @@ interface RunEvalSuiteOptions {
   readonly resume?: boolean;
   /** HL-48: with `resume`, start a completed or interrupted key over (the old folder is kept under its run id). */
   readonly fresh?: boolean;
+  /** HL-14a: the `--variant` arm; its switches reach the attempt sessions only (never a judge). Its persona comes as `persona`. */
+  readonly variant?: Pick<LoadedVariant, "id" | "role" | "switches" | "personaSha256">;
 }
 
 /**
@@ -235,6 +242,8 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
     { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
       fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
+      ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
+      ...(options.variant?.personaSha256 == null ? {} : { personaSha256: options.variant.personaSha256 }),
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
@@ -253,11 +262,13 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
   return { result, durationMs, sessionId: own ?? session?.sessionId ?? null, rows, session };
 }
 
-/** The digest of what an attempt is composed from apart from its folder: persona template and effective settings. */
+/** The digest of what an attempt is composed from apart from its folder: persona template, effective settings and (HL-14a) switches. */
 function variantInputs(plan: AttemptPlan, template: string): string {
   const { options, task } = plan;
+  const switches = options.variant?.switches ?? [];
   return sha256Hex(canonicalize({ template, providerId: options.provider.providerId, model: options.provider.model ?? null, maxSteps: options.provider.maxSteps ?? null,
-    tools: task.tools ?? options.loaded.suite.defaults.tools, allowedActionClasses: task.allowedActionClasses ?? options.loaded.suite.defaults.allowedActionClasses }));
+    tools: task.tools ?? options.loaded.suite.defaults.tools, allowedActionClasses: task.allowedActionClasses ?? options.loaded.suite.defaults.allowedActionClasses,
+    ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }) }));
 }
 
 /** Why an attempt has nothing to grade because the Action Policy ran its writes as a simulation, or null. */
@@ -333,6 +344,20 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   return { record, evaluation, cost };
 }
 
+/** HL-31: before any session, a prompt switch whose tools a task's attempts are not offered, or may not call, is refused. */
+function assertSwitchTools(options: RunEvalSuiteOptions, task: EvalTask): void {
+  const tools = task.tools ?? options.loaded.suite.defaults.tools;
+  const classes: readonly string[] = task.allowedActionClasses ?? options.loaded.suite.defaults.allowedActionClasses;
+  for (const need of switchToolNeeds(options.variant!.switches)) {
+    const refuse = (why: string) => new Error(`task ${task.id}: the switch ${need.switch} needs ${need.tools.join(", ")}; ${why}`);
+    if (tools === "none") throw refuse("the task's tools are none");
+    for (const tool of need.tools) {
+      const actionClass = NATIVE_BUILTIN_CAPABILITIES.find((capability) => capability.name === tool)?.actionClass;
+      if (actionClass !== undefined && !classes.includes(actionClass)) throw refuse(`${actionClass} is not an allowed action class`);
+    }
+  }
+}
+
 /**
  * R2: a credential reference the route names but the workspace cannot resolve stops the run before any attempt, with
  * the credential guidance; it is a local setup problem, not a provider-side failure.
@@ -355,7 +380,17 @@ export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly Ev
   return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
     provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
     attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
-    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected) };
+    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected),
+    ...(options.variant === undefined ? {} : { variant: { id: options.variant.id, role: options.variant.role, switches: switchDigestInputs(options.variant.switches) } }) };
+}
+
+/** HL-14a: the results' `variant` section: the arm, and the route as it resolves (what `rank` compares); never a credential. */
+function variantSection(options: RunEvalSuiteOptions): VariantSection | null {
+  if (options.variant === undefined) return null;
+  const route = (selection: TrialProviderSelection) => { const resolved = resolvedTrialRoute(selection); return { providerId: resolved.providerId, model: resolved.model, baseUrl: resolved.baseUrl }; };
+  const { id, role, switches, personaSha256 } = options.variant;
+  return { id, role, switches: [...switches], personaSha256, route: { ...route(options.provider), maxSteps: options.provider.maxSteps ?? null },
+    judge: options.judgeProvider === undefined ? null : route(options.judgeProvider) };
 }
 
 /** R2: per judge key the selected tasks' judge checks resolve to, the digest of the calibration record in force, or null. */
@@ -381,6 +416,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
+  if (options.variant !== undefined) for (const task of selected) assertSwitchTools(options, task);
   if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);
   assertCredentialsResolve(options);
   if (options.resume !== true) return runEvalSuiteOnce(options, selected, null);
@@ -408,6 +444,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
+  const variant = variantSection(options);
 
   await withCleanup(async () => {
     for (const task of selected) {
@@ -429,7 +466,8 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
     summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
-      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };
+      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }),
+    ...(variant === null ? {} : { variant }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);
   recordRun(options.workspace, results, resultsSha256);

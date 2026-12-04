@@ -7,6 +7,7 @@ import { canonicalize } from "../utils/json.js";
 import type { AttemptClaim } from "./completionClaim.js";
 import { combineChecks, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
 import { scoreTask, summarizeClaims, summarizeSuite, type TaskScore } from "./suiteScoring.js";
+import { variantSectionHolds } from "./variantFile.js";
 
 /**
  * Failures on the provider's side, not the agent's: an attempt that ended on one is `error` (left out of the rate), so a
@@ -61,6 +62,8 @@ interface StoredAttempt {
 interface StoredResults {
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore }>;
   readonly summary: object;
+  /** HL-14a: absent on a run without `--variant` (its role reads as unknown). */
+  readonly variant?: unknown;
 }
 
 /** The fixed reason prefix the runner gives an attempt whose turn never started (results files from before HL-47 lack `turnStarted`). */
@@ -118,6 +121,7 @@ export function deriveRun(results: StoredResults): string[] {
   for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, stored[key], value);
   if (stored.claims !== undefined) differ("summary.claims", stored.claims, summarizeClaims(all));
   differ("summary.cost", stored.cost, runCost(all));
+  if (results.variant !== undefined && !variantSectionHolds(results.variant)) differences.push("variant");
   return differences;
 }
 
