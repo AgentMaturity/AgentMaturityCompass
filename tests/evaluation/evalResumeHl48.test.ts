@@ -1,9 +1,9 @@
 /** HL-48: a run that can be resumed. Interruptions are driven by a stub transport's quota reply and by a thrown progress callback. */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubProviderTransport } from "../../src/agent/stubProvider.js";
@@ -196,5 +196,57 @@ describe("HL-48: amc eval suite run", () => {
     const shown = logs.join("\n");
     expect(shown).toContain("QUOTA");
     expect(shown).toContain("to resume, run the same command again: amc eval suite run");
+  });
+});
+
+// Director fix: run.json and the store paths are workspace files, read as untrusted.
+describe("HL-48: the run store refuses a planted run record or link", () => {
+  const keyDir = () => {
+    const loaded = loadEvalSuite(writeSuite());
+    return join(runsDir(), runKey(runKeyInputs({ workspace: ws, loaded, attempts: 3, provider: STUB } as Parameters<typeof runKeyInputs>[0], loaded.suite.tasks)));
+  };
+  const plant = (content: string) => { const dir = keyDir(); mkdirSync(join(dir, "attempts"), { recursive: true }); writeFileSync(join(dir, "run.json"), content); return dir; };
+  const outside = () => readdirSync(join(ws, ".amc", "eval")).filter((name) => name !== "runs" && name !== "inputs");
+  const bad: Array<[string, () => string]> = [
+    ["a runId that climbs out", () => plant(JSON.stringify({ runId: "../../x", createdAt: 1 }))],
+    ["a numeric runId", () => plant(JSON.stringify({ runId: 7, createdAt: 1 }))],
+    ["a string createdAt", () => plant(JSON.stringify({ runId: "0123456789abcdef", createdAt: "now" }))],
+    ["a 2 MB run.json", () => plant(JSON.stringify({ runId: "0123456789abcdef", createdAt: 1, pad: "x".repeat(2 * 1024 * 1024) }))],
+    ["run.json as a link", () => { const dir = keyDir(); mkdirSync(dir, { recursive: true }); const target = join(suiteDir, "elsewhere.json"); writeFileSync(target, JSON.stringify({ runId: "0123456789abcdef", createdAt: 1 })); symlinkSync(target, join(dir, "run.json")); return dir; }],
+    ["the run folder as a link", () => { const dir = keyDir(); mkdirSync(runsDir(), { recursive: true }); mkdirSync(join(suiteDir, "planted"), { recursive: true }); symlinkSync(join(suiteDir, "planted"), dir); return dir; }]
+  ];
+
+  it.each(bad)("%s is refused, naming the file and --fresh (a link: naming the link), and nothing is moved", async (what, make) => {
+    const dir = make();
+    await expect(runEvalSuite(options())).rejects.toThrow(what.includes("folder") ? /is a symbolic link/ : /run\.json is not a valid eval run record .*add --fresh/);
+    expect(existsSync(dir) || lstatSync(dir).isSymbolicLink()).toBe(true);
+    expect(readdirSync(runsDir())).toEqual([basename(dir)]);
+    expect(outside()).toEqual([]);
+  });
+
+  it.each(bad.filter(([what]) => !what.includes("folder")))("--fresh with %s keeps it aside under a name made now, inside the runs folder", async (_what, make) => {
+    const dir = make();
+    const { results } = await runEvalSuite(options({ attempts: 3, fresh: true }));
+    const names = readdirSync(runsDir());
+    expect(names).toHaveLength(2);
+    const kept = names.find((name) => name !== basename(dir))!;
+    expect(kept).toMatch(new RegExp(`^${basename(dir)}\\.[0-9a-f]{16}$`));
+    expect(kept.endsWith(results.runId)).toBe(false);
+    expect(outside()).toEqual([]);
+  });
+
+  it("--fresh does not follow a linked run folder", async () => {
+    bad.find(([what]) => what.includes("folder"))![1]();
+    await expect(runEvalSuite(options({ fresh: true }))).rejects.toThrow(/link/);
+  });
+
+  it("run.json is not bound to a sealed row: edited to another valid runId, every settled attempt fails its check and runs again", async () => {
+    const stopped = await runEvalSuite(options({ stubTransport: quotaAfter(1) })).catch((error: unknown) => error as EvalRunInterrupted);
+    const path = join(runsDir(), stopped.key, "run.json");
+    writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), runId: "0123456789abcdef" }));
+    const before = allEvents(ws).filter((row) => row.event_type === "turn/start").length;
+    const { results } = await runEvalSuite(options());
+    expect(results.runId).toBe("0123456789abcdef");
+    expect(allEvents(ws).filter((row) => row.event_type === "turn/start").length - before).toBe(3);
   });
 });

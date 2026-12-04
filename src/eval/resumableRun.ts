@@ -13,12 +13,12 @@
  * file, evaluator session or run row is written, so a partial run is never a signed result.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { writeFileAtomic } from "../utils/fs.js";
+import { readBoundedBytes, writeFileAtomic } from "../utils/fs.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
 import { PROVIDER_FAILURE_CODES } from "./resultsDerivation.js";
 
@@ -40,6 +40,41 @@ export class EvalRunInterrupted extends Error {
 }
 
 export const runKey = (inputs: Record<string, unknown>): string => sha256Hex(canonicalize(inputs));
+
+const KEY = /^[0-9a-f]{64}$/;
+/** The run id format `openRunStore` generates. */
+const RUN_ID = /^[0-9a-f]{16}$/;
+const MAX_RUN_JSON_BYTES = 64 * 1024;
+const MAX_RECORD_BYTES = 16 * 1024 * 1024;
+const newRunId = (): string => randomUUID().replace(/-/g, "").slice(0, 16);
+
+/** Refuses a symbolic link at `path` (absent is fine). */
+function refuseLink(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true) throw new Error(`${path} is a symbolic link; eval run state is not read through links`);
+}
+
+/** A regular file read without following a link, at most `max` bytes; null when absent; throws on a link, a non-file or an oversize file. */
+function readNoFollow(path: string, max: number): string | null {
+  if (!existsSync(path) && lstatSync(path, { throwIfNoEntry: false }) === undefined) return null;
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`${path} is not a regular file`);
+    const bytes = readBoundedBytes(fd, max);
+    if (bytes === null) throw new Error(`${path} is larger than ${max} bytes`);
+    return bytes.toString("utf8");
+  } finally { closeSync(fd); }
+}
+
+/** run.json: `{ runId, createdAt }` checked strictly, or null when absent; a bad or unreadable file throws its reason. */
+function readRunRecord(path: string): { runId: string; createdAt: number } | null {
+  const text = readNoFollow(path, MAX_RUN_JSON_BYTES);
+  if (text === null) return null;
+  const parsed = JSON.parse(text) as { runId?: unknown; createdAt?: unknown } | null;
+  const runId = parsed?.runId, createdAt = parsed?.createdAt;
+  if (typeof runId !== "string" || !RUN_ID.test(runId)) throw new Error("runId is not 16 lowercase hex digits");
+  if (typeof createdAt !== "number" || !Number.isSafeInteger(createdAt) || createdAt < 0) throw new Error("createdAt is not a non-negative integer");
+  return { runId, createdAt };
+}
 
 /** Done: completed, or ended on something other than a provider failure or a harness that never started the turn. */
 export function attemptDone(record: DoneFacts): boolean {
@@ -65,17 +100,29 @@ const resultsPath = (store: RunStore): string => join(store.dir, "results.json")
  */
 export function openRunStore(workspace: string, inputs: Record<string, unknown>, fresh: boolean): RunStore {
   const key = runKey(inputs);
+  if (!KEY.test(key)) throw new Error("internal: eval run key is not a sha256 digest");
   const root = join(workspace, ".amc", "eval", "runs");
   const dir = join(root, key);
-  const existing = existsSync(join(dir, "run.json")) ? JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { runId: string; createdAt: number } : null;
+  refuseLink(root);
+  refuseLink(dir);
+  const recordPath = join(dir, "run.json");
+  let existing: { runId: string; createdAt: number } | null, bad: string | null = null;
+  try { existing = readRunRecord(recordPath); } catch (error) { existing = null; bad = error instanceof Error ? error.message : String(error); }
+  if (bad !== null && !fresh) throw new Error(`${recordPath} is not a valid eval run record (${bad}); add --fresh to start this run over (the folder is kept aside)`);
   if (existing !== null && !fresh) {
     const store = { key, dir, runId: existing.runId, createdAt: existing.createdAt };
+    refuseLink(join(dir, "attempts"));
     if (existsSync(resultsPath(store))) throw new Error(`this run (key ${key.slice(0, 16)}…, run ${existing.runId}) already completed; add --fresh to run it again from the start`);
     return store;
   }
-  if (existing !== null) renameSync(dir, `${dir}.${existing.runId}`);
+  if (existing !== null || bad !== null) {
+    // A bad record names nothing read from it: the folder is kept aside under a name made now, beside it in the runs folder.
+    const aside = join(root, `${key}.${existing?.runId ?? newRunId()}`);
+    if (lstatSync(aside, { throwIfNoEntry: false }) !== undefined) throw new Error(`${aside} already exists; move it before --fresh`);
+    renameSync(dir, aside);
+  }
   mkdirSync(join(dir, "attempts"), { recursive: true, mode: 0o700 });
-  const store = { key, dir, runId: randomUUID().replace(/-/g, "").slice(0, 16), createdAt: Date.now() };
+  const store = { key, dir, runId: newRunId(), createdAt: Date.now() };
   writeFileAtomic(join(dir, "run.json"), JSON.stringify({ schema: RUN_SCHEMA, runId: store.runId, createdAt: store.createdAt, key, keyInputs: inputs }, null, 2), 0o600);
   return store;
 }
@@ -99,8 +146,8 @@ export function settledLedger(workspace: string): { readonly rows: ReturnType<ty
 export function loadSettled<R extends DoneFacts & { readonly sessionId: string | null }, E, C>(store: RunStore, taskId: string, attempt: number,
   ledger: ReturnType<typeof settledLedger>): SettledAttempt<R, E, C> | null {
   const path = attemptPath(store, taskId, attempt);
-  if (!existsSync(path)) return null;
-  const bytes = readFileSync(path, "utf8");
+  const bytes = readNoFollow(path, MAX_RECORD_BYTES);
+  if (bytes === null) return null;
   const recordSha256 = sha256Hex(bytes);
   const session = settleSessionId(store.runId, taskId, attempt, recordSha256);
   const bound = ledger.sealed.has(session) && ledger.rows.some((row) => {
