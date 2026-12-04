@@ -51,6 +51,6 @@ No modular benchmarking adapter, paper importer, OpenAlex importer, DOI resolver
 ## Verification
 
 - `npx vitest run tests/gap0945ModularBenchmarkingLiveDriftUnavailableBoundary.test.ts --reporter=dot`: passed, 1 file / 4 tests.
-- `npx vitest run tests/gap0944ArizePhoenixMetricValidityBoundary.test.ts tests/gap0945ModularBenchmarkingLiveDriftUnavailableBoundary.test.ts --reporter=dot`: passed, 2 files / 8 tests.
+- `npx vitest run tests/gap0944TraceEvaluationMetricValidityBoundary.test.ts tests/gap0945ModularBenchmarkingLiveDriftUnavailableBoundary.test.ts --reporter=dot`: passed, 2 files / 8 tests.
 - `git diff --check -- . ':(exclude)AMC_OS'`: passed.
 - `npm run typecheck`: passed.

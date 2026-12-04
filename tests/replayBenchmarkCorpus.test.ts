@@ -1181,8 +1181,8 @@ const baseInput: ReplayBenchmarkCorpusInput = {
   baselineRunId: "run-baseline",
   candidateRunId: "run-candidate",
   sourceRefs: [
-    "https://arize.com/docs/phoenix",
-    "https://arize.com/docs/phoenix/datasets-and-experiments/how-to-experiments",
+    "source:OBS-007",
+    "source:OBS-008",
   ],
   rows: [
     {

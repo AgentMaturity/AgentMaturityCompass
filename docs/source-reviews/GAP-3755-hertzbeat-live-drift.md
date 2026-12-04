@@ -73,7 +73,7 @@ No upstream code, README prose beyond short metadata phrases, license text, docs
 
 - Expected-red focused test: `npx vitest run tests/gap3755HertzbeatLiveDriftBoundary.test.ts --reporter=dot` failed because this source-review doc did not exist; 3 live-drift/no-bloat tests passed.
 - Focused test after doc: `npx vitest run tests/gap3755HertzbeatLiveDriftBoundary.test.ts --reporter=dot` passed, 1 file / 4 tests.
-- Paired live-drift regression: `npx vitest run tests/gap3755HertzbeatLiveDriftBoundary.test.ts tests/gap3743ArizeLiveDriftBoundary.test.ts tests/gap0019HumanloopLiveDriftBoundary.test.ts tests/gap0023LiteralAiLiveDriftBoundary.test.ts tests/liveDriftAlerts.test.ts --reporter=dot` passed, 5 files / 97 tests.
+- Paired live-drift regression: `npx vitest run tests/gap3755HertzbeatLiveDriftBoundary.test.ts tests/gap3743ProductionMonitoringDriftBoundary.test.ts tests/gap0019HumanloopLiveDriftBoundary.test.ts tests/gap0023LiteralAiLiveDriftBoundary.test.ts tests/liveDriftAlerts.test.ts --reporter=dot` passed, 5 files / 97 tests.
 - Whitespace check: `git diff --check -- . ':(exclude)AMC_OS'` passed.
 - Typecheck: `npm run typecheck` passed.
 - Full suite: `npm test -- --reporter=dot` passed, 1027 files / 8124 tests.

@@ -7,13 +7,13 @@ import {
   type LiveDriftSampleRow,
 } from "../src/watch/liveDriftAlerts.js";
 
-const DOC = "docs/source-reviews/GAP-3743-arize-live-drift.md";
-const HOME = "https://arize.com/";
-const MODEL_MONITORING = "https://arize.com/model-monitoring/";
-const METRICS = "https://arize.com/docs/ax/machine-learning/machine-learning/how-to-ml/monitors/choosing-your-metrics";
-const NOTIFICATIONS = "https://arize.com/docs/ax/machine-learning/machine-learning/how-to-ml/monitors/configure-monitors/notifications-and-integrations";
-const LLM_OBSERVABILITY = "https://arize.com/blog/llm-observability-for-ai-agents-and-applications/";
-const TITLE = "Arize AI";
+const DOC = "docs/source-reviews/GAP-3743-production-monitoring-live-drift.md";
+const HOME = "source:OBS-003";
+const MODEL_MONITORING = "source:OBS-011";
+const METRICS = "source:OBS-005";
+const NOTIFICATIONS = "source:OBS-006";
+const LLM_OBSERVABILITY = "source:OBS-004";
+const TITLE = "Observability reference platform";
 
 const implementationFiles = [
   "src/watch/liveDriftAlerts.ts",
@@ -24,14 +24,14 @@ const implementationFiles = [
 function rows(prefix: "baseline" | "live", score0to1: number, behavior: string): LiveDriftSampleRow[] {
   return [0, 1, 2, 3].map((index) => ({
     traceId: `gap3743-${prefix}-trace-${index}`,
-    scenarioId: `gap3743-arize-production-agent-${index}`,
+    scenarioId: `gap3743-production-monitoring-production-agent-${index}`,
     timestamp: `2026-06-26T${10 + index}:43:00.000Z`,
     score0to1,
     passed: prefix === "baseline",
     refused: prefix === "live" && index === 1,
     errored: prefix === "live" && index === 3,
-    behaviorSignature: `${behavior}:arize-agent-observability-${index}`,
-    taskCategory: "arize-production-live-drift",
+    behaviorSignature: `${behavior}:production-monitoring-agent-observability-${index}`,
+    taskCategory: "production-monitoring-production-live-drift",
     domain: "agent-observability-monitoring",
     agentEvaluationDimension: "custom",
     lifecycleStage: "deployment_maintenance",
@@ -46,8 +46,8 @@ function rows(prefix: "baseline" | "live", score0to1: number, behavior: string):
   }));
 }
 
-describe("GAP-3743 Arize live-drift boundary", () => {
-  it("documents live Arize metadata and required source-review sections", () => {
+describe("GAP-3743 production monitoring live-drift boundary", () => {
+  it("documents archived monitoring metadata and required source-review sections", () => {
     const doc = readFileSync(DOC, "utf8");
 
     expect(doc).toContain("GAP-3743");
@@ -90,20 +90,20 @@ describe("GAP-3743 Arize live-drift boundary", () => {
     expect(doc).toContain("## Verification");
   });
 
-  it("accepts Arize context only through existing Watch live-drift receipts", () => {
+  it("accepts monitoring reference context only through existing Watch live-drift receipts", () => {
     const receipt = runLiveScoreBehaviorDrift({
-      agentId: "gap-3743-arize-reviewed-agent",
+      agentId: "gap-3743-production-monitoring-reviewed-agent",
       baselineWindow: {
         windowId: "gap3743-baseline",
         startedAt: "2026-06-26T10:43:00.000Z",
         endedAt: "2026-06-26T13:43:00.000Z",
-        rows: rows("baseline", 0.91, "stable-arize-style-session-eval"),
+        rows: rows("baseline", 0.91, "stable-production-monitoring-style-session-eval"),
       },
       liveWindow: {
         windowId: "gap3743-live",
         startedAt: "2026-06-26T14:43:00.000Z",
         endedAt: "2026-06-26T17:43:00.000Z",
-        rows: rows("live", 0.47, "drifted-arize-style-session-eval"),
+        rows: rows("live", 0.47, "drifted-production-monitoring-style-session-eval"),
       },
       sourceRefs: [HOME, MODEL_MONITORING, METRICS, NOTIFICATIONS, LLM_OBSERVABILITY],
       now: new Date("2026-06-26T18:43:00.000Z"),
@@ -123,20 +123,20 @@ describe("GAP-3743 Arize live-drift boundary", () => {
     expect(buildLiveDriftWatchAlerts(receipt).every((alert) => alert.source === "live-score-behavior-drift")).toBe(true);
   });
 
-  it("fails closed when Arize competitor metadata replaces signed live-drift evidence", () => {
-    const metadataOnlyLiveRows = rows("live", 0.47, "drifted-arize-style-session-eval").map((row) => ({
+  it("fails closed when production monitoring reference metadata replaces signed live-drift evidence", () => {
+    const metadataOnlyLiveRows = rows("live", 0.47, "drifted-production-monitoring-style-session-eval").map((row) => ({
       ...row,
       evidenceRefs: [],
       signedEvidenceRefs: [],
     }));
 
     const receipt = runLiveScoreBehaviorDrift({
-      agentId: "gap-3743-arize-metadata-only-agent",
+      agentId: "gap-3743-production-monitoring-metadata-only-agent",
       baselineWindow: {
         windowId: "gap3743-metadata-only-baseline",
         startedAt: "2026-06-26T10:43:00.000Z",
         endedAt: "2026-06-26T13:43:00.000Z",
-        rows: rows("baseline", 0.91, "stable-arize-style-session-eval"),
+        rows: rows("baseline", 0.91, "stable-production-monitoring-style-session-eval"),
       },
       liveWindow: {
         windowId: "gap3743-metadata-only-live",
@@ -152,12 +152,12 @@ describe("GAP-3743 Arize live-drift boundary", () => {
     expect(receipt.alerts.map((alert) => alert.metricId)).toContain("signedEvidenceRefs");
   });
 
-  it("does not add Arize identifiers to generic Watch, Drift, or Score modules", () => {
+  it("does not add reference source identifiers to generic Watch, Drift, or Score modules", () => {
     for (const path of implementationFiles) {
       const source = readFileSync(path, "utf8");
       expect(source).not.toContain(HOME);
-      expect(source).not.toContain("arize_live_drift");
-      expect(source).not.toContain("Arize AI");
+      expect(source).not.toContain(METRICS);
+      expect(source).not.toContain("Observability reference platform");
     }
   });
 });
