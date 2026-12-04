@@ -179,9 +179,9 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
   };
 }
 
-/** Per-agent cost from verified native rows: the same fold `amc usage --by agent` uses. */
+/** Per-agent cost from verified native rows: the fold `amc usage --by agent --include-eval` uses (spend, like budgets, counts case executions). */
 function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<string, FleetInventoryCost> {
-  const report = foldUsageReport(rows, { since, until, by: "agent" }, "signed-rows (unanchored)");
+  const report = foldUsageReport(rows, { since, until, by: "agent", includeEval: true }, "signed-rows (unanchored)");
   return new Map(report.buckets.map((bucket) => [bucket.key, {
     estimatedUsd: bucket.cost.attributedSubtotalUsd, calls: bucket.requests, unknownCalls: bucket.cost.unknownRequests + bucket.cost.partialRequests
   }]));

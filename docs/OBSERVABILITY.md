@@ -86,12 +86,14 @@ prints nothing: Codex documents only the protobuf form, which this receiver does
 ## `amc usage`: usage and cost across sessions
 
 ```
-amc usage [--since 7d|12h|30m|<iso>] [--until <iso>] [--by day|session|model|provider|agent] [--agent <id>] [--utc] [--expect-monitor <sha256>] [--json]
+amc usage [--since 7d|12h|30m|<iso>] [--until <iso>] [--by day|session|model|provider|agent] [--agent <id>] [--utc] [--expect-monitor <sha256>] [--include-eval] [--json]
 ```
 
 Reads every native row through the verified budget reader (chain, signatures, session envelopes and seals checked; `SQLite` plus the JSONL or Postgres session store). If the evidence does not verify the command exits 2 and prints no table. Folding is per request: each `request/header` is paired with its settlement and classified exactly as `amc session show` classifies it, then attributed by the header's timestamp to its bucket. A session that crosses midnight or switches model is split accordingly. Day buckets use the local calendar day budgets use (`--utc` switches).
 
-Each bucket reports request counts (reported, unreported, synthetic, failed, pending, invalid), per-field token totals as `observed | unreported` with the number of reporting requests, cost as the reported subtotal and the catalog-estimate subtotal with the cost status and the number of unknown requests, and latency p50/p95 (nearest rank) over measured requests. A bucket holding an invalid request withholds its totals. The stub provider's zero tokens are synthetic and never counted as observed. `--json` emits `amc.usage-report/v1`; `verification` says `signed-rows (anchored)` only when `--expect-monitor` pinned the key, otherwise `signed-rows (unanchored)` (internal consistency, not authorship).
+Each bucket reports request counts (reported, unreported, synthetic, failed, pending, invalid), per-field token totals as `observed | unreported` with the number of reporting requests, cost as the reported subtotal and the catalog-estimate subtotal with the cost status and the number of unknown requests, and latency p50/p95 (nearest rank) over measured requests. A bucket holding an invalid request withholds its totals. The stub provider's zero tokens are synthetic and never counted as observed. `--json` emits `amc.usage-report/v2`; `verification` says `signed-rows (anchored)` only when `--expect-monitor` pinned the key, otherwise `signed-rows (unanchored)` (internal consistency, not authorship).
+
+Requests from sessions stamped as case executions (their rows carry `caseExecution`, as every session the experiments' trial runner opens does) are left out by default. The text report then says how many in one line, and `--json` carries `excluded: { requests, reason: "case-execution" }`; the count covers only requests inside the window and the `--agent` filter. `--include-eval` counts them, and `excluded.requests` is then 0. A store that holds only such sessions reports zero totals and the excluded count, not an error. Budgets read the same rows without this filter, so their counts include these requests, and so does the per-agent cost on the fleet page. Schema `amc.usage-report/v1` had no `excluded` field and counted these requests.
 
 `amc costs show` is unchanged and reads imported external traces, not native sessions. `amc budgets status` keeps today's budget view with tool counts.
 

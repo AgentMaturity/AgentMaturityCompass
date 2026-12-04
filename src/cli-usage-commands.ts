@@ -5,7 +5,7 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 
-interface UsageOptions { since?: string; until?: string; by?: string; agent?: string; utc?: boolean; json?: boolean; expectMonitor?: string }
+interface UsageOptions { since?: string; until?: string; by?: string; agent?: string; utc?: boolean; json?: boolean; expectMonitor?: string; includeEval?: boolean }
 
 /** `7d`, `12h`, `30m` relative to now, or an ISO timestamp. */
 export function parseSince(value: string, now: number): number {
@@ -29,7 +29,8 @@ export function registerUsageCommand(program: Command): void {
     .option("--agent <agentId>", "only sessions opened for this agent (default: all agents)")
     .option("--utc", "bucket days in UTC instead of the local calendar day budgets use")
     .option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified")
-    .option("--json", "Output as JSON (schema amc.usage-report/v1)")
+    .option("--include-eval", "also count requests from sessions stamped as case executions (caseExecution)")
+    .option("--json", "Output as JSON (schema amc.usage-report/v2)")
     .action(async (opts: UsageOptions) => {
       const { buildUsageReport, renderUsageReport } = await import("./observability/usageReport.js");
       const { BudgetEvidenceIntegrityError } = await import("./budgets/nativeBudgetUsage.js");
@@ -41,7 +42,7 @@ export function registerUsageCommand(program: Command): void {
         const since = parseSince(opts.since ?? "7d", now);
         if (since > until) throw new Error("--since must not be after --until.");
         const explicitAgent = opts.agent;
-        const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true,
+        const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true, includeEval: opts.includeEval === true,
           ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
         console.log(opts.json ? JSON.stringify(report, null, 2) : renderUsageReport(report));

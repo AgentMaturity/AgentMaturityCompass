@@ -3,11 +3,13 @@ import Database from "better-sqlite3";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildUsageReport, foldUsageReport } from "../../src/observability/usageReport.js";
+import { buildUsageReport, carriesCaseExecution, foldUsageReport, renderUsageReport } from "../../src/observability/usageReport.js";
 import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { parseSince, registerUsageCommand } from "../../src/cli-usage-commands.js";
 import type { EvidenceEvent } from "../../src/types.js";
-import { allEvents, removeWorkspace, runStubSession, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
+import { allEvents, removeWorkspace, runPlainStubSession, runStubSession, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
+import { budgetUsageSnapshot } from "../../src/budgets/budgets.js";
+import { buildFleetInventory } from "../../src/fleet/inventory.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 let ws: string;
@@ -35,8 +37,8 @@ function withReportedUsage(rows: readonly EvidenceEvent[], headerId: string, ts:
 
 describe("usage report", () => {
   it("reports stub sessions as synthetic with unreported tokens and unavailable cost; buckets per request by day and model", async () => {
-    await runStubSession(ws, "one");
-    await runStubSession(ws, "two");
+    await runPlainStubSession(ws, "one");
+    await runPlainStubSession(ws, "two");
     const rows = readBudgetEvents(ws);
     const now = Date.now();
     const byModel = foldUsageReport(rows, { since: now - 3_600_000, until: now + 1_000, by: "model" }, "signed-rows (unanchored)");
@@ -71,7 +73,7 @@ describe("usage report", () => {
   });
 
   it("withholds totals of a bucket holding an invalid request", async () => {
-    await runStubSession(ws, "one");
+    await runPlainStubSession(ws, "one");
     const rows = readBudgetEvents(ws);
     const header = rows.find((row) => row.event_type === "request/header")!;
     const edited = withReportedUsage(rows, header.id, header.ts, "claude-x").map((row) => {
@@ -85,7 +87,7 @@ describe("usage report", () => {
   });
 
   it("`amc usage` exits 2 and prints no table when a signed row was tampered with; --json otherwise round-trips", async () => {
-    await runStubSession(ws, "one");
+    await runPlainStubSession(ws, "one");
     const program = new Command();
     registerUsageCommand(program);
     const logs: string[] = [], errors: string[] = [];
@@ -93,8 +95,9 @@ describe("usage report", () => {
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { errors.push(args.join(" ")); });
     process.chdir(ws);
     await program.parseAsync(["usage", "--by", "provider", "--json"], { from: "user" });
-    const report = JSON.parse(logs.join("\n")) as { schema: string; verification: string; buckets: Array<{ key: string; syntheticRequests: number }> };
-    expect(report.schema).toBe("amc.usage-report/v1");
+    const report = JSON.parse(logs.join("\n")) as { schema: string; verification: string; excluded: unknown; buckets: Array<{ key: string; syntheticRequests: number }> };
+    expect(report.schema).toBe("amc.usage-report/v2");
+    expect(report.excluded).toEqual({ requests: 0, reason: "case-execution" });
     expect(report.verification).toBe("signed-rows (unanchored)");
     // One tool-less stub session is one request: the stub answers the prompt and the turn ends.
     expect(report.buckets).toEqual([expect.objectContaining({ key: "stub", requests: 1, syntheticRequests: 1 })]);
@@ -124,5 +127,69 @@ describe("usage report", () => {
   it("buildUsageReport refuses a wrong monitor pin", async () => {
     await runStubSession(ws, "one");
     expect(() => buildUsageReport({ workspace: ws, since: 0, until: Date.now() + 1_000, by: "day", expectedMonitorFingerprint: "0".repeat(64) })).toThrow(/pin/);
+  });
+});
+
+/** A program with `amc usage` whose console output is captured; the cwd is the workspace. */
+function usageProgram(): { run: (args: string[]) => Promise<void>; logs: string[]; errors: string[] } {
+  const program = new Command();
+  registerUsageCommand(program);
+  const logs: string[] = [], errors: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { errors.push(args.join(" ")); });
+  process.chdir(ws);
+  return { run: async (args) => { logs.length = 0; errors.length = 0; await program.parseAsync(args, { from: "user" }); }, logs, errors };
+}
+
+describe("HL-17: case-execution sessions out of usage", () => {
+  it("leaves out stamped requests unless includeEval, and counts only those inside the window and agent filter", async () => {
+    await runPlainStubSession(ws, "ordinary");
+    await runStubSession(ws, "stamped");
+    await runStubSession(ws, "stamped for another agent", { agentId: "other-agent" });
+    const rows = readBudgetEvents(ws);
+    const window = { since: 0, until: Date.now() + 1_000, by: "model" as const };
+    const plain = foldUsageReport(rows, window, "signed-rows (unanchored)");
+    expect(plain.totals.requests).toBe(1);
+    expect(plain.excluded).toEqual({ requests: 2, reason: "case-execution" });
+    const all = foldUsageReport(rows, { ...window, includeEval: true }, "signed-rows (unanchored)");
+    expect(all.totals.requests).toBe(3);
+    expect(all.excluded).toEqual({ requests: 0, reason: "case-execution" });
+    // The agent filter and the window apply before the count: a stamped request they drop is not "left out".
+    expect(foldUsageReport(rows, { ...window, agentId: "default" }, "signed-rows (unanchored)").excluded.requests).toBe(1);
+    expect(foldUsageReport(rows, { ...window, until: 1 }, "signed-rows (unanchored)").excluded.requests).toBe(0);
+    expect(renderUsageReport(plain)).toContain("Left out 2 requests from sessions stamped as case executions (caseExecution); --include-eval counts them.");
+    expect(renderUsageReport(all)).not.toContain("Left out");
+  });
+
+  it("a store with only stamped sessions reports zero totals, the excluded count and no error; --include-eval and --json", async () => {
+    await runStubSession(ws, "one");
+    await runStubSession(ws, "two");
+    const cli = usageProgram();
+    await cli.run(["usage", "--json"]);
+    const report = JSON.parse(cli.logs.join("\n")) as { schema: string; excluded: unknown; buckets: unknown[]; totals: { requests: number } };
+    expect(report.schema).toBe("amc.usage-report/v2");
+    expect(report.excluded).toEqual({ requests: 2, reason: "case-execution" });
+    expect(report.buckets).toEqual([]);
+    expect(report.totals.requests).toBe(0);
+    expect(process.exitCode).toBeUndefined();
+    await cli.run(["usage"]);
+    expect(cli.logs.join("\n")).toContain("Left out 2 requests");
+    await cli.run(["usage", "--include-eval", "--json"]);
+    const included = JSON.parse(cli.logs.join("\n")) as { excluded: unknown; totals: { requests: number } };
+    expect(included.totals.requests).toBe(2);
+    expect(included.excluded).toEqual({ requests: 0, reason: "case-execution" });
+    expect(cli.errors).toEqual([]);
+  });
+
+  it("budgets keep counting stamped requests: the filter lives in the usage fold, not in readBudgetEvents", async () => {
+    await runStubSession(ws, "stamped");
+    const rows = readBudgetEvents(ws);
+    const stamped = rows.filter((row) => row.event_type === "request/header" && carriesCaseExecution(row));
+    expect(stamped).toHaveLength(1);
+    expect(budgetUsageSnapshot(ws, "default").daily.llmPreparedRequests).toBe(1);
+    expect(buildUsageReport({ workspace: ws, since: 0, until: Date.now() + 1_000, by: "day" }).excluded.requests).toBe(1);
+    // The fleet page's per-agent spend reads the same fold with case executions counted, as budgets do.
+    const fleet = await buildFleetInventory(ws);
+    expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost?.calls).toBe(1);
   });
 });
