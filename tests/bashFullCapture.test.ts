@@ -18,7 +18,9 @@ import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { bashTool, type BashToolDeps } from "../src/tools/builtin/bashTool.js";
 import { sessionSpillReadTool } from "../src/tools/builtin/sessionSpillReadTool.js";
-import { FullCapture, fullCaptures, MAX_FULL_CAPTURE_BYTES, type FullCaptureWriter } from "../src/tools/builtin/fullCapture.js";
+import { CAPTURE_REDACTION_DEADLINE_MS, FullCapture, fullCaptures, MAX_SESSION_CAPTURE_BYTES, type FullCaptureWriter } from "../src/tools/builtin/fullCapture.js";
+import { MAX_FULL_CAPTURE_BYTES, redactCaptureSections, STDERR_HEADER, STDOUT_HEADER } from "../src/tools/builtin/captureRedaction.js";
+import { closeSync, openSync, writeSync } from "node:fs";
 import { secretRedactionFilter } from "../src/shield/redaction/toolOutputRedaction.js";
 import type { SandboxOutcome } from "../src/sandbox/sandboxTypes.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
@@ -33,6 +35,8 @@ const ENV = ["AMC_VAULT_PASSPHRASE", "AMC_NO_SIGN", "AMC_SESSION_STORE", "AMC_EX
 const SESSION = "capture-session";
 const LINE = /^\[amc: full output kept, locator=(amc-spill:v2:[0-9a-f]{64}:[0-9a-f]{32}-[A-Za-z0-9._-]+), (.+); read with session\.spill_read\]$/;
 const AWS = "AKIA" + "SYNTHETICKEY0001";
+/** The worker's redaction run in this process (the worker itself loads only from the build: bashFullCaptureWorker.test.ts). */
+const inProcess = async (input: Parameters<typeof redactCaptureSections>[0]) => redactCaptureSections(input);
 const LEASE = "lease-abcdef0123456789";
 
 let workspace: string;
@@ -58,7 +62,7 @@ afterEach(() => {
 
 function pipeline(deps: BashToolDeps = {}, writer: FullCaptureWriter | null = service) {
   const registry = new ToolRegistry();
-  registry.define(bashTool({ fullCapture: fullCaptures({ workspace, sessionId: () => SESSION, writer: () => writer }), ...deps }));
+  registry.define(bashTool({ fullCapture: fullCaptures({ workspace, sessionId: () => SESSION, writer: () => writer, redact: inProcess }), ...deps }));
   return new ToolPipeline({ registry, workspace, filters: [secretRedactionFilter] });
 }
 const run = (command: string, deps: BashToolDeps = {}, writer: FullCaptureWriter | null = service) =>
@@ -85,7 +89,7 @@ describe.skipIf(process.platform === "win32")("full capture of a host bash call"
     const { locator, size } = edges(outcome.output);
     expect(size).toBe("200023 bytes");
     const [commitment] = captures();
-    expect(extractSpillRef(commitment!.meta_json)).toMatchObject({ locator, bytes: 200_023 });
+    expect(extractSpillRef(commitment!.meta_json)).toMatchObject({ locator, bytes: 200_023 + Buffer.byteLength(STDOUT_HEADER) + Buffer.byteLength(STDERR_HEADER) });
     expect(JSON.parse(commitment!.meta_json)).toMatchObject({ subject: "tool/full-capture" });
     const read = await sessionSpillReadTool({ workspace, agentId: "default", sessionId: SESSION }).body({
       token: "t", callId: "read", rootCallId: "read", name: "session.spill_read", agentId: "default", workspace,
@@ -104,10 +108,10 @@ describe.skipIf(process.platform === "win32")("full capture of a host bash call"
     expect(previewLines.at(-1)).toMatch(LINE);
   });
 
-  it("stops at the ceiling past 8 MiB, says so, and bounds the stored object", async () => {
+  it("stops at the 2 MiB ceiling for a 9 MiB output, says so, and bounds the stored object", async () => {
     const outcome = await run("head -c 9437184 /dev/zero | tr '\\0' A");
     const { size } = edges(outcome.output);
-    expect(size).toBe(`first ${MAX_FULL_CAPTURE_BYTES} of 9437184 bytes kept`);
+    expect(size).toMatch(/^9437184 bytes, kept \d+ bytes$/);
     expect(extractSpillRef(captures()[0]!.meta_json)!.bytes).toBeLessThanOrEqual(MAX_FULL_CAPTURE_BYTES);
     expect(scratch()).toEqual([]);
   }, 60_000);
@@ -174,7 +178,7 @@ describe("full capture of a confined bash call", () => {
 
   it("keeps the tapped stream and states the cap in the notice", async () => {
     const runConfined: BashToolDeps["runConfined"] = async (_execution, _command, _timeout, _cwd, onOutput) => {
-      onOutput?.(`${"A".repeat(100_000)}MIDDLE-MARK${"B".repeat(100_000)}`);
+      onOutput?.("stdout", `${"A".repeat(100_000)}MIDDLE-MARK${"B".repeat(100_000)}`);
       return outcome({ droppedBytes: 136_011 });
     };
     const result = await run("x", { runConfined });
@@ -191,7 +195,7 @@ describe("full capture of a confined bash call", () => {
 
   it("puts the locator on both edges of a thrown confined failure too", async () => {
     const runConfined: BashToolDeps["runConfined"] = async (_execution, _command, _timeout, _cwd, onOutput) => {
-      onOutput?.("C".repeat(200_000));
+      onOutput?.("stdout", "C".repeat(200_000));
       return outcome({ droppedBytes: 136_000, cancelled: true });
     };
     const result = await run("x", { runConfined });
@@ -202,27 +206,53 @@ describe("full capture of a confined bash call", () => {
 });
 
 describe("the capture itself", () => {
-  it("leaves no scratch file when redaction throws", () => {
+  it("leaves no scratch file when redaction throws", async () => {
     const capture = new FullCapture({ open: () => openScratch(), retain: () => { throw new Error("never stored"); },
-      redact: () => { throw new Error("redaction broke"); } });
-    capture.write("A".repeat(200_000));
-    const result = capture.keep();
+      redact: async () => { throw new Error("redaction broke"); } });
+    capture.write("stdout", "A".repeat(200_000));
+    const result = await capture.keep("");
     expect(result).toEqual({ kept: false, reason: "redaction failed" });
     capture.close();
     expect(scratch()).toEqual([]);
   });
 
-  it("writes nothing to disk below the per-stream cap", () => {
+  it("writes nothing to disk below the per-stream cap, and goes to the scratch file past it", () => {
     let opened = 0;
-    const capture = new FullCapture({ open: () => { opened++; return openScratch(); }, retain: () => { throw new Error("unused"); }, redact: text => text });
-    capture.write("A".repeat(60_000));
-    capture.close();
+    const capture = new FullCapture({ open: () => { opened++; return openScratch(); }, retain: () => { throw new Error("unused"); }, redact: inProcess });
+    capture.write("stdout", "A".repeat(60_000));
+    capture.write("stderr", "B".repeat(60_000));
     expect(opened).toBe(0);
+    capture.write("stdout", "A".repeat(10_000));
+    expect(opened).toBe(1);
+    capture.close();
+  });
+
+  it("keeps nothing when the scratch file changed after it was written", async () => {
+    const path = join(workspace, "test-owned-scratch");
+    const capture = new FullCapture({ open: () => openSync(path, "w+", 0o600), retain: () => { throw new Error("unused"); }, redact: inProcess });
+    capture.write("stdout", "A".repeat(100_000));
+    const fd = openSync(path, "r+");
+    try { writeSync(fd, Buffer.from("Z"), 0, 1, 50_000); } finally { closeSync(fd); }
+    expect(await capture.keep("")).toEqual({ kept: false, reason: "the scratch file changed" });
+    capture.close();
+  });
+
+  it("keeps nothing past the session's limit of kept output, counting the session's signed commitments", async () => {
+    const limited = fullCaptures({ workspace, sessionId: () => SESSION, writer: () => service, redact: inProcess, sessionLimit: 300_000 });
+    const keep = async () => {
+      const capture = limited({ callId: `c${Math.random()}`, effectiveMode: "EXECUTE" } as ToolExecution)!;
+      capture.write("stdout", "A".repeat(200_000));
+      try { return await capture.keep(""); } finally { capture.close(); }
+    };
+    expect((await keep()).kept).toBe(true);
+    expect(await keep()).toEqual({ kept: false, reason: "the session already keeps 300000 bytes of full output" });
+    expect(captures()).toHaveLength(1);
   });
 
   it("gives no capture to a shell a background job owns, or to a call without a writer", () => {
     const execution = { callId: "job-1" } as ToolExecution;
     expect(fullCaptures({ workspace, sessionId: () => SESSION, writer: () => service, skip: () => true })(execution)).toBeNull();
+    expect([MAX_FULL_CAPTURE_BYTES, MAX_SESSION_CAPTURE_BYTES, CAPTURE_REDACTION_DEADLINE_MS]).toEqual([2 * 1024 * 1024, 64 * 1024 * 1024, 5_000]);
     expect(fullCaptures({ workspace, sessionId: () => SESSION, writer: () => null })(execution)).toBeNull();
     expect(fullCaptures({ workspace, sessionId: () => SESSION, writer: () => service })(execution)).toBeInstanceOf(FullCapture);
   });

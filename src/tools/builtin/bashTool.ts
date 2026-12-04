@@ -58,8 +58,9 @@ export interface BashToolDeps {
   /** Values removed from output before anyone sees them, e.g. a live lease. */
   readonly scrubValues?: readonly string[];
   /** Native Linux composition supplies a fail-closed, receipt-recording launcher. */
-  /** `onOutput`, when given, receives the confined command's already-scrubbed output as it arrives (HL-20). */
-  readonly runConfined?: (execution: ToolExecution, command: string, timeoutMs: number, cwd: string, onOutput?: (text: string) => void) => Promise<SandboxOutcome>;
+  /** `onOutput`, when given, receives the confined command's already-scrubbed output per stream as it arrives (HL-20). */
+  readonly runConfined?: (execution: ToolExecution, command: string, timeoutMs: number, cwd: string,
+    onOutput?: (stream: "stdout" | "stderr", text: string) => void) => Promise<SandboxOutcome>;
   /** HL-20: a sink for the whole output of one call, or null to keep none (src/tools/builtin/fullCapture.ts). */
   readonly fullCapture?: (execution: ToolExecution) => FullCapture | null;
   readonly onRun?: (execution: ToolExecution, result: Promise<ToolBodyResult>) => void;
@@ -110,10 +111,10 @@ export function bashTool(deps: BashToolDeps = {}): ToolDefinition {
 
 async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, execution: ToolExecution,
   args: z.output<typeof bashArgs>, cwd: string, capture: FullCapture | null): Promise<ToolBodyResult> {
-  const outcome = await run(execution, args.command, args.timeoutMs, cwd, capture === null ? undefined : text => capture.write(text));
+  const outcome = await run(execution, args.command, args.timeoutMs, cwd, capture === null ? undefined : (stream, text) => capture.write(stream, text));
   const sections = [outcome.stdout, outcome.stderr].filter(Boolean);
   // The confined backends cap each stream at the same 64,000 bytes as the host shell.
-  const kept = outcome.droppedBytes ? capture?.keep() ?? null : null;
+  const kept = outcome.droppedBytes && capture !== null ? await capture.keep(sections.join("\n"), execution.signal) : null;
   if (outcome.droppedBytes) sections.push(droppedNotice(outcome.droppedBytes, MAX_OUTPUT_BYTES, kept));
   if (outcome.timedOut) sections.push(`[amc: ${outcome.treeExitProven === true ? "killed" : "shell timed out"} after ${args.timeoutMs}ms]`);
   if (outcome.cancelled) sections.push("[amc: shell cancelled]");
@@ -147,7 +148,7 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
     reapOnExit: true,
     timeoutMs: args.timeoutMs,
     ...(execution.signal ? { signal: execution.signal } : {}),
-    ...(capture === null ? {} : { onOutput: (_stream: "stdout" | "stderr", text: string) => capture.write(text) })
+    ...(capture === null ? {} : { onOutput: (stream: "stdout" | "stderr", text: string) => capture.write(stream, text) })
   });
 
   const outcome = await running.done;
@@ -156,7 +157,7 @@ async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
   if (outcome.stdout.text.length > 0) sections.push(outcome.stdout.text);
   if (outcome.stderr.text.length > 0) sections.push(outcome.stderr.text);
   const dropped = outcome.stdout.droppedBytes + outcome.stderr.droppedBytes;
-  const kept = dropped > 0 ? capture?.keep() ?? null : null;
+  const kept = dropped > 0 && capture !== null ? await capture.keep(sections.join("\n"), execution.signal) : null;
   if (dropped > 0) sections.push(droppedNotice(dropped, MAX_OUTPUT_BYTES, kept));
   const timedOut = outcome.terminatedBy === "timeout";
   const cancelled = outcome.terminatedBy === "cancel";

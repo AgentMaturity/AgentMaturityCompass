@@ -110,7 +110,7 @@ export function createNativeSandboxBash(options: {
         egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
         egressHowToAllow: (entries: readonly string[]) => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`,
         // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
-        ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(text); } } : {}),
+        ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),
         ...(recordEgress ? { onEgress: (row: ShellEgressRow) => recordEgress(execution, row) } : {}) };
       // Policy preparation awaits imports; a directory replaced during that time cannot escape the workspace.
       if (insideWorkspace(workspace, cwd).full !== cwd || !statSync(cwd).isDirectory()) {

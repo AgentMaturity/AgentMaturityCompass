@@ -11,7 +11,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { initBlobKey } from "../src/storage/blobs/blobKeys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
-import { scanTextLines } from "../src/tools/builtin/grepScan.js";
+import { scanText } from "../src/tools/builtin/grepWorker.js";
 // grep runs in the built search worker, so the tool loads from dist at run time (as tests/searchTools.test.ts does).
 const { sessionSpillQueryTools } = await import(new URL("../dist/tools/builtin/sessionSpillQueryTools.js", import.meta.url).href) as typeof import("../src/tools/builtin/sessionSpillQueryTools.js");
 
@@ -62,6 +62,12 @@ describe("session.spill_query grep", () => {
     expect(capped).toMatchObject({ matches: 3, truncated: true });
   });
 
+  it("finds a match at the end of a 3 MB spilled output (no file-size skip)", async () => {
+    const locator = spill(Buffer.from(`${"filler line\n".repeat(260_000)}LAST-NEEDLE\n`));
+    const content = JSON.parse((await grep({ locator, pattern: "LAST-NEEDLE" })).output).content as string;
+    expect(content).toContain("260001:LAST-NEEDLE");
+  });
+
   it("stops a catastrophic pattern at the deadline while the main thread keeps running", async () => {
     const locator = spill(Buffer.from(`${"a".repeat(40)}b\n`.repeat(2_000)));
     let ticks = 0;
@@ -80,10 +86,11 @@ describe("session.spill_query grep", () => {
 });
 
 describe("the in-worker line scan", () => {
+  const scan = (text: string, pattern: string, maxMatches: number) => scanText({ kind: "text", text, args: { pattern, flags: "", maxMatches, timeoutMs: 1_000 } });
   it("numbers matches, clips long lines and stops at the cap", () => {
-    expect(scanTextLines("a\nb a\nc", { pattern: "a", flags: "", maxMatches: 10 })).toEqual({ lines: ["1:a", "2:b a"], matches: 2, truncated: false });
-    expect(scanTextLines("a\na\na", { pattern: "a", flags: "", maxMatches: 2 })).toEqual({ lines: ["1:a", "2:a"], matches: 2, truncated: true });
-    expect((scanTextLines(`${"x".repeat(500)}`, { pattern: "x", flags: "", maxMatches: 1 }) as { lines: string[] }).lines[0]).toMatch(/^1:x{400}\[amc: line clipped\]$/);
-    expect(scanTextLines("a", { pattern: "(", flags: "", maxMatches: 1 })).toMatchObject({ error: expect.stringContaining("invalid search pattern") });
+    expect(JSON.parse(scan("a\nb a\nc", "a", 10).output)).toEqual({ lines: ["1:a", "2:b a"], matches: 2, truncated: false });
+    expect(JSON.parse(scan("a\na\na", "a", 2).output)).toEqual({ lines: ["1:a", "2:a"], matches: 2, truncated: true });
+    expect(JSON.parse(scan("x".repeat(500), "x", 1).output).lines[0]).toMatch(/^1:x{400}\[amc: line clipped\]$/);
+    expect(scan("a", "(", 1)).toMatchObject({ ok: false, output: expect.stringContaining("invalid search pattern") });
   });
 });

@@ -50,7 +50,7 @@ function compile(args: GrepArgs): RegExp | string {
 }
 
 /** 0-based indexes of the lines where the pattern matches, in order. */
-function matchingLines(pattern: RegExp, lines: readonly string[], text: string, multiline: boolean): number[] {
+export function matchingLines(pattern: RegExp, lines: readonly string[], text: string, multiline: boolean): number[] {
   if (!multiline) return lines.flatMap((line, index) => (pattern.test(line) ? [index] : []));
   const found: number[] = [];
   let line = 0;
@@ -64,7 +64,7 @@ function matchingLines(pattern: RegExp, lines: readonly string[], text: string, 
   return found;
 }
 
-const clip = (line: string): string => (line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}[amc: line clipped]` : line);
+export const clip = (line: string): string => (line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}[amc: line clipped]` : line);
 
 /** A file's rendered page lines: matches as `path:line:text`, context as `path-line-text`, `--` between groups. */
 function renderFile(path: string, lines: readonly string[], hits: readonly number[], context: number, previousGroup: boolean): { rows: string[]; grouped: boolean } {
@@ -169,19 +169,3 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   return { ok: true, output: out.join("\n") };
 }
 
-/** HL-21: a spill query's grep over one text held in the worker: matching lines as `line:text`, at most `maxMatches`. */
-export function scanTextLines(text: string, args: { readonly pattern: string; readonly flags: string; readonly maxMatches: number }):
-  { readonly lines: string[]; readonly matches: number; readonly truncated: boolean } | { readonly error: string } {
-  let pattern: RegExp;
-  try { pattern = new RegExp(args.pattern, args.flags); } catch (error: unknown) {
-    return { error: `invalid search pattern: ${error instanceof Error ? error.message : String(error)}` };
-  }
-  const lines: string[] = [];
-  const all = text.split("\n");
-  for (let index = 0; index < all.length; index++) {
-    if (!pattern.test(all[index]!)) continue;
-    if (lines.length === args.maxMatches) return { lines, matches: lines.length, truncated: true };
-    lines.push(`${index + 1}:${clip(all[index]!)}`);
-  }
-  return { lines, matches: lines.length, truncated: false };
-}
