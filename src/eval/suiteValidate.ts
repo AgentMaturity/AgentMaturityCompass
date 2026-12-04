@@ -11,10 +11,11 @@
  * runnable required check, or with no reference solution, cannot be validated. Nothing is written to the workspace:
  * no ledger row, no results file, no kept input.
  */
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { runCheck } from "./evaluator.js";
+import { writeSnapshot } from "./suiteGraders.js";
 import type { CheckStatus } from "./evaluatorChecks.js";
 import type { FixtureFile, LoadedSuite } from "./suiteLoader.js";
 import type { EvalCheck, EvalTask } from "./suiteSchema.js";
@@ -44,21 +45,13 @@ function requiredChecks(task: EvalTask): RequiredCheck[] {
   return [...graders, ...named];
 }
 
-function writeFiles(dir: string, files: readonly FixtureFile[]): void {
-  for (const file of files) {
-    const target = join(dir, ...file.relativePath.split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.bytes, { mode: file.mode });
-  }
-}
-
 /** Grades the checks against one state: the fixture, an overlay and a final text, in a scratch folder removed afterwards. */
 async function gradeState(loaded: LoadedSuite, task: EvalTask, checks: readonly RequiredCheck[], overlay: readonly FixtureFile[], finalText: string | null,
   options: ValidateOptions): Promise<CheckOutcome[]> {
   const attemptDir = mkdtempSync(join(tmpdir(), "amc-eval-validate-"));
   try {
-    writeFiles(attemptDir, loaded.fixtures.get(task.id) ?? []);
-    writeFiles(attemptDir, overlay);
+    writeSnapshot(attemptDir, loaded.fixtures.get(task.id) ?? []);
+    writeSnapshot(attemptDir, overlay);
     const made = statSync(attemptDir, { bigint: true });
     const ctx = { workspace: options.workspace, loaded, task, provider: { providerId: "stub" }, allowUnconfined: options.allowUnconfined, label: `${loaded.suite.suiteId}:${task.id}:validate`,
       evidence: { workspace: options.workspace, sessionId: null, attemptDir, rows: [], finalText, finalTextRef: null, attemptRoot: { dev: made.dev, ino: made.ino } } };
