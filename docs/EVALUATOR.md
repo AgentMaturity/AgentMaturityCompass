@@ -203,8 +203,7 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
 - It runs as a signed, budgeted session of its own (agent `eval-judge`, no tools, one step) through the same governed
   model path as the attempts, on the run's provider unless `amc eval suite run` is given a judge route
   (`--judge-provider`, with `--judge-model`, `--judge-base-url` and `--judge-credential`). The judge route is used for
-  the calibration lookup, the judge session and the grading manifest; calibrate the judge on that route
-  (`amc eval suite calibrate --provider ...`). Judge sessions count against the workspace budgets: the default
+  the calibration lookup, the judge session and the grading manifest. Judge sessions count against the workspace budgets: the default
   limit of 60 model requests a minute can stop judge sessions during or right after a calibration, and such an item
   counts as a disagreement.
 - The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge's last
@@ -215,11 +214,8 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   before the reply is read; one that never closes leaves no verdict. The instructions also say that a claim or citation
   in the reply earns nothing unless the reply itself shows it.
 - AMC looks for the quote in the reply as the judge was shown it (clipped, with AMC marker look-alikes rewritten), with
-  runs of spaces and line breaks counted as one space and everything else exact. A found quote shows the text is in the
-  reply; it does not show the text supports the verdict. A PASS with a found quote is `pass`; a FAIL with a found quote
-  or `NONE` is `fail`. A missing EVIDENCE line (`judge-evidence-missing`), `NONE` with PASS
-  (`judge-evidence-none-on-pass`) and a quote not in the reply (`judge-evidence-not-found`) are each an `error`,
-  never a pass or a fail. The check result keeps the quote (secrets replaced by their type) and where it starts; `run`
+  runs of spaces and line breaks counted as one space and everything else exact. A PASS with a found quote is `pass`; a
+  FAIL with a found quote or `NONE` is `fail`. The check result keeps the quote (secrets replaced by their type) and where it starts; `run`
   prints it on one escaped line, and prints how many judge checks were evidence errors when there were any.
 - A reply that cannot be read (no verdict line, several lines mentioning VERDICT, text after the verdict, no EVIDENCE
   line, or an unclosed thinking block) is asked once more, in a second judge session with its own code. The second
@@ -269,15 +265,13 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
   uncalibrated judge never decides a criterion and never passes anything. A criterion that has a code check beside an
   uncalibrated judge is decided by its code checks alone.
-- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip). Calibrations made under
-  the earlier contract no longer match any judge key, so every judge check is `judge-uncalibrated` until its judge is
-  calibrated again.
+- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip).
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
   ranking, and the suite refuses `required: true` on it. A calibrated judge next to a deterministic check in one
   criterion can fail that criterion; it can never pass it alone.
 - Each judge verdict records the digest of the calibration it relied on.
 - Each model-judged check, run or not, records `sameFamily`: true when the judge route's vendor family is the subject's,
-  or when either family is unknown (the stub, a local server or an aggregator has none). It is read from the two
+  or when either family is unknown. It is read from the two
   routes as selected, not proven from the judge's session. The grading manifest (`amc.eval-grading/v3`) names each
   judge's provider, model and family and `sameFamily`; a results file with a `v2` manifest reads as unknown grading
   conditions, so it does not rank against a new one. `run` prints a line when any judge check has `sameFamily` true,

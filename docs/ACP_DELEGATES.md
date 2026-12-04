@@ -149,11 +149,9 @@ How the vendors are known:
 
 The reviewer has its own instructions, separate from the suite judge's. It writes up to eight finding lines, each
 naming a line of the reviewed text (as the reviewer was shown it, counted from 1), a severity (`low`, `medium` or
-`high`), a quote from that line and a description, and ends with `CLEAN`, `FINDINGS` or `UNSURE`. AMC keeps a finding
-only when its quote is on the line it names (runs of spaces and line breaks count as one space). It drops and counts a
+`high`), a quote from that line and a description, and ends with `CLEAN`, `FINDINGS` or `UNSURE`. It drops and counts a
 finding that is malformed, past the eighth, or quotes text that is not on that line. A model reviewer and a delegate
-reviewer use the same instructions and the same reading of the reply. A kept quote shows the text is there; it does not
-show the finding is right.
+reviewer use the same instructions and the same reading of the reply.
 
 The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
 vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
