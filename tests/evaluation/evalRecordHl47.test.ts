@@ -1,5 +1,6 @@
 /** HL-47 (a) and HL-49 eval part: what each attempt record keeps, and the verdict a provider failure or a refusal gives. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -154,5 +155,26 @@ describe("HL-49 eval part: the verdict of a provider failure and of a refusal", 
     const attempt = attemptOf(results, "write");
     expect(allEvents(ws).filter((row) => row.session_id === attempt.sessionId && row.event_type === "request/failure").length).toBe(1);
     expect([attempt.outcome, attempt.verdict, attempt.failureCode]).toEqual(["unavailable", "fail", null]);
+  });
+});
+
+// R2 item 2: a DeepSeek refusal delta end to end, against a loopback server.
+describe("HL-49: a DeepSeek refusal in an eval run", () => {
+  it("is fail with failureCode REFUSAL, is not retried, and the resumable run goes on", async () => {
+    let requests = 0;
+    const frame = { id: "r", object: "chat.completion.chunk", model: "deepseek-chat", choices: [{ index: 0, delta: { refusal: "I can't help with that." }, finish_reason: null }] };
+    const server = createServer((request, response) => {
+      requests += 1; request.resume();
+      request.on("end", () => { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`); });
+    });
+    await new Promise<void>((resolve) => server.listen(4481, "127.0.0.1", resolve));
+    vi.stubEnv("AMC_R2_DEEPSEEK_KEY", "disposable-not-a-provider-key");
+    try {
+      const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 2, taskIds: ["reply"], resume: true,
+        provider: { providerId: "deepseek", model: "deepseek-chat", baseUrl: "http://127.0.0.1:4481", credential: "AMC_R2_DEEPSEEK_KEY", maxSteps: 4 } } as Parameters<typeof runEvalSuite>[0]);
+      const attempts = results.tasks[0]!.attempts as unknown as Array<Record<string, unknown>>;
+      expect(attempts.map((attempt) => [attempt.verdict, attempt.failureCode])).toEqual([["fail", "REFUSAL"], ["fail", "REFUSAL"]]);
+      expect(requests).toBe(2);
+    } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
   });
 });

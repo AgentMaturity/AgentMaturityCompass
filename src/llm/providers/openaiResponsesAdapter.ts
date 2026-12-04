@@ -121,6 +121,8 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
     }
     if (type === "response.content_part.added") {
       const item = itemFor(frame, "message"), index = integer(frame.content_index, "content index"), part = object(frame.part);
+      // R2: the provider's own refusal part ends the response as a REFUSAL failed finish (usage, sent at the end, is not waited for).
+      if (part?.type === "refusal") { yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL, message: "OpenAI Responses refused the request (refusal content part)" } } }; return; }
       if (!part || part.type !== "output_text" || part.text !== "" || item.parts.has(index)) return fail("unsupported or duplicate content part");
       const state: TextPart = { index: nextBlock++, text: "", textDone: false, closed: false }; item.parts.set(index, state);
       yield { type: "block-start", index: state.index, blockKind: "text" }; continue;
@@ -197,7 +199,8 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
   return fail("connection ended before a terminal response event");
 }
 export const openaiResponsesAdapter: LlmAdapter = {
-  id: OPENAI_RESPONSES_ADAPTER_ID, version: 3, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 3,
+  // 4: an incomplete content_filter reply and a refusal part end as REFUSAL (HL-49).
+  id: OPENAI_RESPONSES_ADAPTER_ID, version: 4, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 3,
   capabilities: OPENAI_RESPONSES_CAPABILITIES,
   envelope(input) {
     return { url: `${input.baseUrl}/v1/responses`, method: "POST", headers: { ...input.extraHeaders,

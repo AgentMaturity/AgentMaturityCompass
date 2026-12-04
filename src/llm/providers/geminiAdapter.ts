@@ -216,7 +216,8 @@ export async function* decodeGeminiWithUsage(response: HttpResponse, readUsage: 
 }
 
 export const geminiAdapter: LlmAdapter = {
-  id: GEMINI_CONTENT_ID, version: GEMINI_CONTENT_VERSION,
+  // Adapter 2: filter finishes, a blocked prompt and a blocked rating end as REFUSAL (HL-49); the encoder keeps its own version.
+  id: GEMINI_CONTENT_ID, version: 2,
   encoderId: GEMINI_CONTENT_ID, encoderVersion: GEMINI_CONTENT_VERSION,
   capabilities: GEMINI_CAPABILITIES, assertParams: geminiParams, envelope, decode: decodeGemini,
   describeFailure: input => {
