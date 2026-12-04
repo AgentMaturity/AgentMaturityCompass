@@ -47,3 +47,5 @@ amc trace metric dashboard dashboard.json --end "$END_MS" --html > metric-table.
 ```
 
 Each workspace supplies an independently verified SQLite snapshot ending at the same receipt-time cutoff. The common value weights each measured span equally. An unavailable receipt or an insufficient source denominator suppresses the pooled value. Empty sources preserve their own zero denominators. The per-source rows include the policy revision, evidence digest and actual coverage. The report digest identifies the complete result. Opening the HTML displays a static aggregate table. Each source scan accepts at most 4,096 candidate receipts and 16,384 ledger rows.
+
+Start the search in the initiating AMC workspace. Its network-tool residency and emergency-stop rules are checked before each page and final access probe.

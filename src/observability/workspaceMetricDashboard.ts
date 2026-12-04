@@ -1,3 +1,4 @@
+import { registerProjectTraceIndex } from "./projectTraceIndex.js";
 import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { Command } from "commander";
@@ -151,6 +152,7 @@ function html(report: ReturnType<typeof workspaceMetricDashboard>) {
 }
 
 export function registerWorkspaceMetricDashboard(metric: Command) {
+  registerProjectTraceIndex(metric);
   metric
     .command("dashboard <manifest>")
     .requiredOption("--end <ms>")

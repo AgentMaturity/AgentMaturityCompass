@@ -43,3 +43,13 @@ amc trace span --availability --project "$PROJECT" --agent "$AGENT" --lease "$LE
 The result includes the event and payload digests. `available` means the live projection can be read. `archived` means the signed archive has been verified and the live payload column still exists. `live-payload-pruned` means that column has been removed and AMC verified the retained proof. The latter two responses contain the archive manifest digest. They expose no original span fields. A wrong project or lease, an invalid archive proof or a damaged ledger makes the exact source unavailable. The signed archive and its verifier material have their own retention lifecycle.
 
 The reviewed-decision test advances a synthetic workspace clock 21 days, issues a legal hold on one source session and runs the real retention writer. The held source is archived while a different session in the same workspace is pruned. Releasing the hold permits the next run to prune the held source. The same portable pass and keep-baseline packets still verify offline. This exercise covers a mapped tenant and a session-scoped hold on local SQLite. A production recovery target needs a deployment topology, retention schedule and authorized failure budget.
+
+## Rebuild the scoped time index
+
+From the workspace root, run the following command with an active local owner session and a limit covering the entire evidence ledger. Schedule maintenance when its single SQLite writer can be occupied.
+
+```sh
+amc trace metric rebuild-index --session-token-file "$SESSION_FILE" --max-ledger-rows 10000
+```
+
+The command constructs an optional index on the scoped receipt prefix and receipt time. It compares the count and SHA-256 of ordered receipt identities, timestamps and hashes against an unindexed table scan inside the same transaction. A budget refusal or verification failure rolls the transaction back. New evidence updates the index through SQLite. Existing workspaces can run the same metric queries before installing it. Each metric still opens and verifies the signed evidence. Run the local recovery test with the reporting flag above to capture both query plans, lookup timings, rebuild time and restored source counts.

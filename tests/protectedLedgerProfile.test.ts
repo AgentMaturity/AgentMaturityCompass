@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { Command } from "commander";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
@@ -483,7 +483,7 @@ it("enforces the signed union of nested workspace holds on real archive replacem
   registerTenant({ tenantId: "acme", workspaceId: "nested", region: "eu-west-1" }, second);
   const params = { workspace: first, operatorWorkspace: workspace(), outFile: "union.amcbackup" };
   const archive = createBackup(params), original = readFileSync(archive.outFile);
-  expect(printBackup(archive.outFile).sourceWorkspaces?.map(source => source.path)).toEqual([first, second]);
+  expect(printBackup(archive.outFile).sourceWorkspaces?.map(source => source.path)).toEqual([first, second].map(path => realpathSync(path)));
   const holds = ([[first, "evidence-payloads"], [second, "blobs"]] as const).map(([root, kind]) =>
     issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" }));
   for (const [index, root] of [first, second].entries()) {

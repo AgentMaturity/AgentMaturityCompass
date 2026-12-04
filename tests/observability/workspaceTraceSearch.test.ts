@@ -1,3 +1,4 @@
+import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,4 +132,24 @@ it("requires the responding workspace header on empty results and live authority
   await expect(searchWorkspaceTraces([wrong, west.profile], query)).rejects.toThrow("workspace identity");
   revokeSessionByToken({ workspace: west.workspace, token: west.sessionToken });
   await expect(searchWorkspaceTraces([east.profile, west.profile], query)).rejects.toThrow("403");
+});
+
+it("blocks federation before sending a credential when the initiating workspace stops egress", async () => {
+  await activateKillSwitch({
+    workspace: east.workspace,
+    issuedBy: "fixture-owner",
+    scope: { kind: "workspace", id: "workspace" },
+    mode: "stop_all",
+    reason: "test outbound read suspension",
+    incidentId: null,
+  });
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  try {
+    await expect(
+      searchWorkspaceTraces([east.profile], { fromMs, untilMs: Date.now(), maxPages: 2 }, east.workspace)
+    ).rejects.toThrow();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });

@@ -1,3 +1,4 @@
+import { receiptWindowSelect } from "./projectTraceIndex.js";
 import { z } from "zod";
 import { openLedger } from "../ledger/ledger.js";
 import type { EvidenceEvent } from "../types.js";
@@ -115,8 +116,8 @@ export function sampleProjectMetric(workspace: string, def: MetricDefinition, en
       if (maxLedgerRows !== undefined && ledger.db.prepare("SELECT 1 FROM evidence_events LIMIT 1 OFFSET ?").get(maxLedgerRows)) {
         throw new Error("Workspace exceeds the ledger verification budget.");
       }
-      const events = ledger.db.prepare("SELECT rowid AS row_id, * FROM evidence_events WHERE id GLOB ? AND ts >= ? AND ts < ? ORDER BY ts, rowid LIMIT ?")
-        .all(prefix + "*", startMs, endMs, maxReceipts + 1) as Array<EvidenceEvent & { row_id: number }>;
+      const events = ledger.db.prepare(receiptWindowSelect)
+        .all(prefix, prefix + "*", startMs, endMs, maxReceipts + 1) as Array<EvidenceEvent & { row_id: number }>;
       if (events.length > maxReceipts) throw new Error(`Window exceeds ${maxReceipts} candidate receipts. Shorten the window before evaluating it.`);
       const buckets = new Map<string, ProjectedSpan[]>();
       const evidence: Array<{ eventId: string; eventHash: string; payloadSha256: string }> = [];

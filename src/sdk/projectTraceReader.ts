@@ -9,6 +9,8 @@ export interface ProjectTraceReaderOptions {
   /** Pin the responding workspace, including on empty pages. Requires a server returning X-AMC-Workspace-Id. */
   expectedWorkspaceId?: string;
   maxResponseBytes?: number;
+  /** Called before each network request, including continuation pages. A refusal prevents dispatch. */
+  beforeRequest?: (address: string) => void;
 }
 
 export function createProjectTraceReader(opts: ProjectTraceReaderOptions) {
@@ -27,6 +29,7 @@ export function createProjectTraceReader(opts: ProjectTraceReaderOptions) {
     for (const [k, v] of Object.entries(fields)) if (v !== undefined) url.searchParams.set(k, String(v));
     const headers: Record<string,string> = { accept: "application/json" };
     if (opts.sessionCookie) headers.cookie = opts.sessionCookie;
+    opts.beforeRequest?.(url.origin + url.pathname);
     const result = await fetch(url, {headers, redirect:"error", credentials:"same-origin", cache:"no-store", signal:AbortSignal.timeout(timeout)});
     if (!result.ok || (opts.expectedWorkspaceId !== undefined && result.headers.get("x-amc-workspace-id") !== opts.expectedWorkspaceId)) {
       await result.body?.cancel();

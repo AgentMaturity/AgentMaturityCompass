@@ -1,3 +1,4 @@
+import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { Command } from "commander";
 import { z } from "zod";
 import { createProjectTraceReader } from "../sdk/projectTraceReader.js";
@@ -44,7 +45,7 @@ const span = ids.extend({
 const pageShape = z.object({ spans: z.array(span).max(25), nextCursor: z.string().min(1).max(4096).nullable() });
 
 /** The user supplies independent private connection profiles. A search never redirects or reuses credentials across destinations. */
-export async function searchWorkspaceTraces(files: string[], raw: unknown) {
+export async function searchWorkspaceTraces(files: string[], raw: unknown, workspace = process.cwd()) {
   const q = request.parse(raw);
   if (files.length < 1 || files.length > 8 || q.fromMs >= q.untilMs || q.untilMs > Date.now())
     throw new Error("Select one to eight connections and a completed time interval.");
@@ -58,6 +59,13 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown) {
       baseUrl: s.baseUrl,
       sessionCookie: "amc_session=" + s.sessionToken,
       expectedWorkspaceId: s.workspaceId,
+      beforeRequest: (address) => {
+        checkScopedEgress(workspace, "network-tool", address, {
+          purpose: "trace-search",
+          dataClasses: null,
+          agentId: s.agentId,
+        });
+      },
       timeoutMs: 10000,
       maxResponseBytes: 1024 * 1024,
     })
