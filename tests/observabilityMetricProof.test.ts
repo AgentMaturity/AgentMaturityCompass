@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign, verify } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getPublicKeyPem } from "../src/crypto/keys.js";
@@ -175,11 +175,14 @@ describe("observability evaluation evidence in scored reports", () => {
     ).toBe(true);
   });
   it("loads signed evaluation artifacts through the pinned diagnostic ledger", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "amc-pinned-observability-"));
+    const root = mkdtempSync(join(tmpdir(), "amc-pinned-observability-"));
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
     try {
       vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-evaluation-fixture");
       vi.stubEnv("AMC_NO_SIGN", "0");
-      vi.stubEnv("AMC_HOME", join(workspace, "home"));
+      vi.stubEnv("AMC_HOME", join(root, "home"));
+      vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "control"));
       initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
       vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(getPublicKeyPem(workspace, "monitor")));
       const ledger = openLedger(workspace);
@@ -221,7 +224,7 @@ describe("observability evaluation evidence in scored reports", () => {
       expect(packRow.signedEvidenceRefs.filter((ref) => ref.evidenceId === "claim")).toHaveLength(1);
     } finally {
       vi.unstubAllEnvs();
-      rmSync(workspace, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
   it("rejects signed but unrelated observations and incomplete attempts", () => {

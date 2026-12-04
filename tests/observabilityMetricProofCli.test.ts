@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, expect, test } from "vitest";
 
 const runtime = resolve("node_modules/tsx/dist/cli.mjs");
 const cli = resolve("src/cli.ts");
-const workspace = mkdtempSync(join(tmpdir(), "amc-proof-cli-"));
-afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+const root = mkdtempSync(join(tmpdir(), "amc-proof-cli-"));
+const workspace = join(root, "workspace");
+mkdirSync(workspace);
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 test("a required evaluation claim exits nonzero and persists its refusal in the scored report", () => {
   const child = spawnSync(
@@ -15,7 +17,14 @@ test("a required evaluation claim exits nonzero and persists its refusal in the 
     [runtime, cli, "run", "--score-only", "--require-observability-evaluation-proof", "--json"],
     {
       cwd: workspace,
-      env: { ...process.env, HOME: workspace, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" },
+      env: {
+        ...process.env,
+        HOME: root,
+        AMC_HOME: join(root, "home"),
+        AMC_CONTROL_CHECKPOINT_DIR: join(root, "control"),
+        AMC_NO_AUTO_REBUILD: "1",
+        NO_COLOR: "1",
+      },
       encoding: "utf8",
       timeout: 100_000,
     }
