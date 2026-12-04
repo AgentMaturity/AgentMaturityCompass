@@ -485,7 +485,9 @@ describe("HL-32: tool-routing-descriptions", () => {
   it("R2 11: a sentence that names a sibling is added only when the sibling is offered", () => {
     const registry = new ToolRegistry();
     registry.define({ name: "fs.read", actionClass: "READ_ONLY", description: "Read.", parameters: { type: "object", properties: {} }, body: () => ({ ok: true, output: "" }) } as never);
+    registry.define({ name: "fs.write", actionClass: "WRITE_LOW", description: "Write.", parameters: { type: "object", properties: {} }, body: () => ({ ok: true, output: "" }) } as never);
     applyToolRouting(registry, new Set(["fs.read"]));
+    expect(registry.visible().get("fs.write")!.description, "a defined tool that is not offered is left alone").toBe("Write.");
     const description = registry.visible().get("fs.read")!.description;
     expect(description).not.toMatch(/grep|glob/);
     expect(description.length).toBeGreaterThan("Read.".length);
