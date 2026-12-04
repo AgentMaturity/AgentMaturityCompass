@@ -51,6 +51,7 @@ describe("reviewed immutable prompt stages", () => {
     const command = new Command();
     registerPromptStageCommands(command);
     expect(command.commands[0]?.commands.map((c) => c.name())).toEqual([
+      "preview",
       "prepare",
       "apply",
       "history",
