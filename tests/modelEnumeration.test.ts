@@ -235,3 +235,44 @@ describe("explicit review of advisory discovery", () => {
     expect(() => pinDiscoveredModel(result, { ...review(result.digest), contextWindowTokens: 0 })).toThrow();
   });
 });
+
+// `amc models list`: the advisory result printed as it is; fetch is mocked, no network.
+describe("amc models list", () => {
+  async function models(...args: string[]): Promise<string> {
+    const { Command } = await import("commander");
+    const { registerModelsCommands } = await import("../src/cli-models-commands.js");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    const program = new Command(); registerModelsCommands(program);
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => { logs.push(parts.join(" ")); });
+    vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { logs.push(parts.join(" ")); });
+    const cwd = process.cwd();
+    process.chdir(workspace);
+    try { await program.parseAsync(["models", "list", "--credentials-home", join(root, "home"), ...args], { from: "user" }); } finally { process.chdir(cwd); }
+    return logs.join("\n");
+  }
+  afterEach(() => { process.exitCode = undefined; });
+
+  it("prints the provider's model ids with the result's advisory labels, and --json prints the result as it is", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "secret-value");
+    const fetch = reply({ data: [{ id: "model-b" }, { id: "model-a" }] });
+    const shown = await models("--provider", "openai");
+    expect(process.exitCode).toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.anything());
+    expect(shown).toContain("trust advisory, model support not-probed");
+    expect(shown).toMatch(/model-b\n.*model-a|model-b[\s\S]*model-a/);
+    expect(shown).not.toContain("secret-value");
+    reply({ data: [{ id: "model-a" }] });
+    const json = JSON.parse(await models("--provider", "openai", "--json")) as Record<string, unknown>;
+    expect(json).toMatchObject({ providerId: "openai", protocol: "openai-chat-completions", trust: "advisory", modelSupport: "not-probed", models: [{ model: "model-a" }] });
+    expect(parseModelDiscoveryResult(json)).not.toBeNull();
+  });
+
+  it("refuses a provider without a known model list endpoint, before any request", async () => {
+    const fetch = reply();
+    const shown = await models("--provider", "anthropic");
+    expect(process.exitCode).toBe(1);
+    expect(shown).toContain("unsupported for this provider/protocol");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

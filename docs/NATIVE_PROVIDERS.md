@@ -130,6 +130,10 @@ Prompt cache: the provider cache stays with the route the session left. The firs
 
 Every pinned route carries a model-metadata snapshot (`modelMetadata` in the header): context window, max output, modalities, reasoning, tiered pricing, source, as-of date and freshness, from the single table in `src/product/modelPricing.ts`. Cost is projected per request and per session from that snapshot; a provider-reported cost takes precedence, and a missing component keeps the estimate `partial` or `unavailable` rather than becoming zero. The table has ten rows with legacy dates, so for most current models the run report says `unavailable (model-price)`; that is the honest state. Adding current rows is deferred: the table's schema requires routing heuristics (`qualityScore`, `typicalLatencyMs`) that no pricing page states, so new rows would have to invent them, and the DeepSeek/OpenAI/Gemini protocols never report a cache-write count, which the projection lists as missing. Both are product-schema changes recorded in the providers plan (SH-03). Operator-reviewed snapshots can be attached to a route through `LlmRouteConfig.reviewedModels` (library seam; no command-line loader yet).
 
+## Listing a provider's models
+
+`amc models list --provider <id>` prints the models the provider's own list endpoint reports, for `openai`, `openai-responses` and `deepseek` (`--protocol`, `--base-url`, `--credential`, `--credentials-home`, `--json`). The result is advisory: it is labelled `trust advisory, model support not-probed`, and nothing is pinned, routed or added to the catalog. `--json` prints the result as it is. Any other provider is refused before a request is sent.
+
 ## Structured output and token counting
 
 Tool schemas are the only schema-constrained channel. `response_format`, Responses `text.format` and Gemini `responseSchema` have no surface (deferred, D-03). There is no local or remote token counting; context pressure for compaction uses the previous request's reported prompt tokens (deferred, D-04).
