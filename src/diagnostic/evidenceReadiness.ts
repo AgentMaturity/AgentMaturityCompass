@@ -4,6 +4,7 @@ import type {
   EvidenceReadinessReasonCode
 } from "../types.js";
 
+import { observabilityProofVerdict } from "../score/observabilityMetricProof.js";
 import type { ParsedEvidenceEvent } from "./gates.js";
 
 /** CLI-01: what the agent did in the window, so an empty score can say it saw the run but accepted none of it. */
@@ -26,7 +27,7 @@ export type DiagnosticEvidenceReadinessInput = Pick<
   | "evidenceCoverage"
   | "evidenceTrustCoverage"
   | "importProvenance"
-> & Partial<Pick<DiagnosticReport, "recordedActivity" | "ledgerUnpinnedOnly">>;
+> & Partial<Pick<DiagnosticReport, "recordedActivity" | "ledgerUnpinnedOnly" | "metricValidation">>;
 
 function readiness(
   status: DiagnosticEvidenceReadiness["status"],
@@ -151,6 +152,13 @@ export function evaluateDiagnosticEvidenceReadiness(
       "The artifact seal is valid, but no accepted evidence supports the score. A signature shows the record is unchanged, not that there is enough evidence. Use this only as a local baseline.",
       "Connect or capture an agent run, ingest accepted evidence, and rerun amc before making maturity, compliance, or deployment claims."
     );
+  }
+
+  if (report.metricValidation?.observabilityEvaluationProofRequired === true) {
+    const proof = observabilityProofVerdict(report.metricValidation);
+    if (!proof.passed) return readiness("INSUFFICIENT_EVIDENCE", "Required observability evaluation proof failed",
+      ["OBSERVABILITY_EVALUATION_PROOF_INCOMPLETE"], "This assessment requires a verified observability evaluation claim.",
+      `Supply verified evidence for ${proof.missingSignals.join(", ")} and rerun the assessment.`);
   }
 
   if (report.integrityIndex < INSUFFICIENT_INTEGRITY_BELOW) {
