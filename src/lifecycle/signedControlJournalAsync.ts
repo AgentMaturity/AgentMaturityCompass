@@ -9,7 +9,7 @@ import {
   SIGNED_CONTROL_JOURNAL_SCHEMA_VERSION, SignedControlJournalError, journalEntrySchema, checkpointSchema,
   workspacePathSha256, resolvedWorkspacePath, physicalPath, controlCheckpointDir, readTrustPin,
   signedControlPendingPath, embeddedEnvelope,
-  publishSignedControlRecords, signedControlDigestBytes, type SignedControlAppendInput, type SignedControlJournalSnapshot
+  publishSignedControlRecords, signedControlDigestBytes, type ScopedObservabilityControl, type SignedControlAppendInput, type SignedControlJournalSnapshot
 } from "./signedControlJournalRecords.js";
 
 export class ControlMutationAuthorityError extends Error {
@@ -30,7 +30,7 @@ export async function retryOnControlJournalConflict<T>(attempt: () => Promise<T>
   }
 }
 
-type OwnedKind = "guardrail-control" | "runtime-firewall-policy" | "project-trace-grants" | "remote-case-admissions";
+type OwnedKind = ScopedObservabilityControl | "guardrail-control" | "runtime-firewall-policy" | "project-trace-grants" | "remote-case-admissions";
 type Phase = "pending" | "entry" | "genesis-pin-or-checkpoint" | "checkpoint" | "pending-cleanup";
 
 class ControlJournalPublicationError extends Error {

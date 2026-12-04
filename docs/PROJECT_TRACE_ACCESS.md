@@ -47,3 +47,16 @@ Send the recipient a link such as `/trace-investigation?agent=support-bot&projec
 - Revoking an ingress lease stops future submissions under that lease. Historical signed projections already admitted under that lease remain available to authorized readers until retention or another data-handling control removes them. Closing a user session and revoking a read grant are separate operations.
 - The source reader verifies each current projection and omits rows marked archived or pruned. A missing source detail returns HTTP 404 to an authorized user. The grant journal stores identities, scopes, decisions and timings. Its history and any independent signed derivative artifacts have separate retention lifecycles.
 - The workspace stores signed grant history under `.amc/project-trace-grants`. The existing host checkpoint store pins that history to its canonical workspace path and signer. A missing revision behind a retained checkpoint, an untrusted signer or a copied journal without its host checkpoint prevents delegated reads. Keep that checkpoint store separate from workspace backups. After restoration, verify the checkpoint lineage and current user/session records before sharing. Rolling back both the workspace and its trusted host state together requires an independent newer checkpoint to detect. The local test covers rollback of the workspace journal with a current host checkpoint.
+
+## Share a hosted trace read
+
+In a router-managed workspace, a local workspace owner can grant a named host member read access. Use the host user's stable ID from the identity directory, the exact project and agent, and a UTC expiry within seven days. Run these commands from the workspace directory under the selected host.
+
+```sh
+amc trace hosted-read issue --host-dir "$HOST_DIR" --user "$HOST_USER_ID" \
+  --project support --agent support-bot --expires-ms "$EXPIRES_MS" --session-token-file "$OWNER_SESSION"
+amc trace hosted-read revoke --host-dir "$HOST_DIR" --user "$HOST_USER_ID" \
+  --project support --agent support-bot --session-token-file "$OWNER_SESSION"
+```
+
+The signed workspace journal binds the grant to that host’s auditor public key. Key replacement requires a new grant. The recipient signs in to the host, opens the workspace console to establish its session, and follows the project link under `/w/<workspace>/trace-investigation`. The router checks both sessions and the current host membership. Logout, removal of membership, expiry and grant revocation stop reads, including a research result that is still running. Host administrators also need an explicit workspace membership and scoped grant. This grant covers investigation, span pages and export, metric reads and bounded triage or coverage. Prompt, review, approval and billing actions use their own authorization.

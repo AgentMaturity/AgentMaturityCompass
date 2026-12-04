@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomUUID } from "node:crypto";
 import { renameSync } from "node:fs";
 import { URL } from "node:url";
+import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
 import {
   assertNativeBrowserAdmission, assertNativeApprovalIdentity, isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins,
@@ -51,6 +52,7 @@ import {
 } from "../identity/identityConfig.js";
 import {
   clearIdentityCookieHeader,
+  logoutIdentitySession,
   localPasswordLogin,
   resolveIdentityRequestContext,
   setIdentityCookieHeader
@@ -680,6 +682,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         corsAllowedOrigins: options.corsAllowedOrigins,
         nativeAllowedOrigins: publicNativeOrigins(),
         publicConsoleBasePath: `/w/${normalized}/console`,
+        hostedTraceIdentity: hostedTraceIdentity(options.hostDir, normalized),
         routerSecret
       });
       const result: WorkspaceApiRuntime = {
@@ -953,20 +956,19 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
 
       if ((pathname === "/host/api/auth/logout" || pathname === "/host/api/logout") && req.method === "POST") {
         clearHostSessionCookie(res, trustedHttps);
-        clearIdentityCookieHeader({
+        logoutIdentitySession({
+          hostDir: options.hostDir,
           config: identityConfig,
-          setHeader: (name, value) => {
-            const existing = res.getHeader(name);
-            if (!existing) {
-              res.setHeader(name, value);
-              return;
+          cookieHeader: req.headers.cookie,
+          clearCookie: () => clearIdentityCookieHeader({
+            config: identityConfig,
+            setHeader: (name, value) => {
+              const existing = res.getHeader(name);
+              if (!existing) res.setHeader(name, value);
+              else if (Array.isArray(existing)) res.setHeader(name, [...existing, value]);
+              else res.setHeader(name, [String(existing), value]);
             }
-            if (Array.isArray(existing)) {
-              res.setHeader(name, [...existing, value]);
-              return;
-            }
-            res.setHeader(name, [String(existing), value]);
-          }
+          })
         });
         json(res, 200, { ok: true });
         return;

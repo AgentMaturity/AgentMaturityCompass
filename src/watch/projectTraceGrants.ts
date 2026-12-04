@@ -12,6 +12,7 @@ import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 const kind = "project-trace-grants" as const;
 const scope = z.object({
   subjectUserId: z.string().min(1).max(255),
+  hostAuthority: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   projectId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   agentId: z.string().regex(/^[a-zA-Z0-9_-]{1,255}$/),
 });
@@ -33,7 +34,7 @@ export function traceMemberRoles(roles: Iterable<UserRole>): boolean {
   return !assigned.has("AGENT") && (assigned.has("VIEWER") || assigned.has("AUDITOR") || assigned.has("OPERATOR"));
 }
 function matches(a: SubjectScope, b: SubjectScope) {
-  return a.subjectUserId === b.subjectUserId && a.agentId === b.agentId && a.projectId === b.projectId;
+  return a.hostAuthority === b.hostAuthority && a.subjectUserId === b.subjectUserId && a.agentId === b.agentId && a.projectId === b.projectId;
 }
 function settings(input: string) {
   const workspace = realpathSync(input);
@@ -50,25 +51,35 @@ function settings(input: string) {
   }};
 }
 
-export function hasProjectTraceGrant(workspace: string, subject: SubjectScope): boolean {
-  if (!scope.safeParse(subject).success) return false;
+export function projectTraceGrantHead(workspace: string, subject: SubjectScope): string | null {
+  if (!scope.safeParse(subject).success) return null;
   const config = settings(workspace);
   const head = readSignedControlJournal(config);
-  return head.payload?.grants.some(row => matches(row, subject) && Date.now() < row.expiresMs) ?? false;
+  return head.payload?.grants.some(row => matches(row, subject) && Date.now() < row.expiresMs) ? head.entrySha256 : null;
+}
+
+export function hasProjectTraceGrant(workspace: string, subject: SubjectScope): boolean {
+  return projectTraceGrantHead(workspace, subject) !== null;
 }
 
 /** getOwner authenticates the original request each time, including during signing and before publication. */
-export async function changeProjectTraceGrant(workspace: string, raw: unknown, getOwner: () => string) {
+export async function changeProjectTraceGrant(workspace: string, raw: unknown, getOwner: () => string,
+  currentHostSubject?: (userId: string) => string | null) {
   const config = settings(workspace);
   const change = traceGrantChange.parse(raw);
+  if (change.hostAuthority && !currentHostSubject) throw new TraceAccessDenied();
   const owner = getOwner();
   const check = () => {
     config.checkPath();
     if (getOwner() !== owner) throw new TraceAccessDenied();
     if (change.action === "issue") {
-      const member = activeUserRecord(config.workspace, change.subjectUserId);
-      if (!member || member.userId === "local-demo" || !traceMemberRoles(member.roles) || member.roles.includes("OWNER"))
-        throw new TraceGrantInputError("Select an active local viewer, auditor or operator.");
+      if (change.hostAuthority) {
+        if (currentHostSubject!(change.subjectUserId) !== change.hostAuthority) throw new TraceGrantInputError("Select an active member of this host workspace.");
+      } else {
+        const member = activeUserRecord(config.workspace, change.subjectUserId);
+        if (!member || member.userId === "local-demo" || !traceMemberRoles(member.roles) || member.roles.includes("OWNER"))
+          throw new TraceGrantInputError("Select an active local viewer, auditor or operator.");
+      }
       const now = Date.now();
       if (change.expiresMs <= now || change.expiresMs > now + maxLifetime)
         throw new TraceGrantInputError("The grant must expire in the next seven days.");
@@ -86,7 +97,7 @@ export async function changeProjectTraceGrant(workspace: string, raw: unknown, g
       const grants = list.filter(row => !matches(row, change) && row.expiresMs > Date.now());
       if (change.action === "issue") {
         if (grants.length >= 1024) throw new TraceGrantInputError("The workspace has reached its active trace grant limit.");
-        grants.push(grant.parse({subjectUserId: change.subjectUserId, projectId: change.projectId, agentId: change.agentId, expiresMs: change.expiresMs}));
+        grants.push(grant.parse({hostAuthority: change.hostAuthority, subjectUserId: change.subjectUserId, projectId: change.projectId, agentId: change.agentId, expiresMs: change.expiresMs}));
       }
       const payload = state.parse({version: 1, workspaceId: config.workspaceId, grants});
       return { captured: captureSignedControlJournalAppend({ ...config, previous, payload, metadata: {ownerUserId: owner, ...change} }) };

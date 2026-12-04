@@ -2,9 +2,11 @@ import { createResearchSchedule, tickResearchSchedule, cancelResearchSchedule, d
 import { initIntegrationsConfig, updateIntegrationsConfigAsync } from "../../src/integrations/integrationStore.js";
 import { setVaultSecret } from "../../src/vault/vault.js";
 import { configureIncidentProvider, dispatchIncidentProvider } from "../../src/observability/projectTraceIncidents.js";
+import { controlCheckpointDir } from "../../src/lifecycle/signedControlJournal.js";
+import type { ScopedObservabilityControl } from "../../src/lifecycle/signedControlJournalRecords.js";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -191,12 +193,35 @@ describe("signed local incident actions", () => {
       citations: [{projectId: f.scope.projectId}, {projectId: f.scope.projectId}]}] });
     const proposal = a.proposalId!;
     await expect(decideResearchProposal(ctx,id,proposal,"accepted","Inspect the trace")).rejects.toThrow("unavailable");
+    const file = join(f.workspace, ".amc", "project-research", "schedules", id + ".json");
+    const beforeDecision = readFileSync(file);
     const accepted = await decideResearchProposal(owner,id,proposal,"accepted","Inspect the trace");
+    const decided = readFileSync(file);
+    writeFileSync(file, beforeDecision);
+    await expect(decideResearchProposal(owner,id,proposal,"dismissed","Replayed old state")).rejects.toThrow("verification");
+    writeFileSync(file, decided);
     expect(accepted.decision).toMatchObject({ actor: f.owner.userId, outcome: "accepted" });
     expect(await decideResearchProposal(owner,id,proposal,"accepted","Inspect the trace")).toEqual(accepted);
     await expect(decideResearchProposal(owner,id,proposal,"dismissed","Ignore")).rejects.toThrow("already has");
     expect(await cancelResearchSchedule(ctx,id)).toMatchObject({ remaining: 1, nextWindowEndMs: null });
+    const cancelled = readFileSync(file);
+    writeFileSync(file, decided);
+    await expect(tickResearchSchedule(ctx,id,f.end+60000)).rejects.toThrow("verification");
+    expect(() => researchScheduleStatus(owner,id)).toThrow("verification");
+    writeFileSync(file + ".pending", cancelled);
     await expect(tickResearchSchedule(ctx,id,f.end+60000)).rejects.toThrow("active");
+    expect(readFileSync(file)).toEqual(cancelled);
+    const snapshots = join(f.workspace, ".amc", "observability-checkpoints");
+    const kind = `research-control-${id}` as const;
+    const checkpoints = controlCheckpointDir(f.workspace, kind);
+    renameSync(join(snapshots, kind), join(snapshots, "historical"));
+    renameSync(checkpoints, checkpoints + "-held");
+    try {
+      await expect(createResearchSchedule(ctx, spec)).rejects.toThrow("lacks a protected checkpoint");
+    } finally {
+      renameSync(join(snapshots, "historical"), join(snapshots, kind));
+      renameSync(checkpoints + "-held", checkpoints);
+    }
     expect((await tickResearchSchedule(ctx,id,f.end)).decision).toEqual(accepted.decision);
     const budget = await createResearchSchedule(ctx,{...spec, maxReceipts:1});
     expect(await tickResearchSchedule(ctx,budget.id,f.end)).toMatchObject({ state:"budget_exhausted", proposalId:null, findings:[] });
@@ -216,7 +241,6 @@ describe("signed local incident actions", () => {
     const logs = vi.spyOn(console,"log").mockImplementation(()=>{});
     await program.parseAsync(["node","amc","research-schedule","run-due",id,"--session-token-file",ctx.session]);
     expect(JSON.parse(String(logs.mock.calls.at(-1)?.[0]))).toMatchObject({ id, windows: [], externalCostUsd: 0 });
-    const file=join(f.workspace,".amc","project-research","schedules",id+".json");
     const forged=JSON.parse(readFileSync(file,"utf8"));
     forged.state.observations[0].decision.reason="tampered";
     writeFileSync(file,JSON.stringify(forged));
@@ -242,7 +266,45 @@ describe("signed local incident actions", () => {
     const run = (retry = false) => dispatchIncidentProvider(f.ctx, f.end, "breach", retry, { resolve, send });
     await expect(run()).rejects.toThrow("local outbox");
     await deliverProjectIncident(f.ctx, f.end, "breach");
-    expect(await run()).toMatchObject({ state: "rejected", receipt: { data: { httpStatus: 503 } } });
+    // A workspace restore cannot resurrect the owner's revoked binding before the first send.
+    const unbound = await configureIncidentProvider(owner, null);
+    const actions = join(f.workspace, projectMetricDirectory(f.workspace, f.scope), "incidents", f.monitorId);
+    const disabledFile = join(actions, String(unbound.sequence).padStart(4, "0") + ".json");
+    const disabled = readFileSync(disabledFile);
+    rmSync(disabledFile);
+    await expect(run()).rejects.toThrow("verification");
+    expect(send).not.toHaveBeenCalled();
+    writeFileSync(join(actions, ".pending"), disabled);
+    await expect(run()).rejects.toThrow("no current provider");
+    expect(readFileSync(disabledFile)).toEqual(disabled);
+    const journals = join(f.workspace, ".amc", "observability-checkpoints");
+    const kind = readdirSync(journals).find(name => name.startsWith("incident-control-"))! as ScopedObservabilityControl;
+    const checkpoints = controlCheckpointDir(f.workspace, kind);
+    renameSync(join(journals, kind), join(journals, "historical"));
+    renameSync(checkpoints, checkpoints + "-held");
+    try {
+      await expect(configureIncidentProvider(owner, channel.id)).rejects.toThrow("lack a protected checkpoint");
+      await expect(run()).rejects.toThrow("lack a protected checkpoint");
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      renameSync(join(journals, "historical"), join(journals, kind));
+      renameSync(checkpoints + "-held", checkpoints);
+    }
+    await configureIncidentProvider(owner, channel.id);
+    let removed: { path: string; bytes: Buffer } | undefined;
+    await expect(dispatchIncidentProvider(f.ctx, f.end, "breach", false, {
+      resolve: async () => {
+        const path = join(actions, readdirSync(actions).filter(name => /^\d{4}\.json$/.test(name)).sort().at(-1)!);
+        removed = { path, bytes: readFileSync(path) };
+        rmSync(path);
+        return ["93.184.216.34"];
+      },
+      send,
+    })).rejects.toThrow("verification");
+    expect(send).not.toHaveBeenCalled();
+    writeFileSync(removed!.path, removed!.bytes);
+    expect(await run()).toMatchObject({ state: "unconfirmed", recorded: false });
+    expect(await run(true)).toMatchObject({ state: "rejected", receipt: { data: { httpStatus: 503 } } });
     expect(await run()).toMatchObject({ state: "rejected", recorded: false });
     expect(send).toHaveBeenCalledTimes(1);
     send.mockRejectedValueOnce(new Error("timeout: private remote information"));

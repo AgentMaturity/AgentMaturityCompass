@@ -1,3 +1,4 @@
+import { checkRemoteSpendPolicy, remoteSpendPolicy, remoteSpendPreview, remoteSpendRequest, verifyRemoteSpendReceipt } from "./remoteCaseSpend.js";
 import {
   remoteCaseWasReserved,
   reserveRemoteCase,
@@ -39,6 +40,7 @@ const profile = z.strictObject({
     .regex(/^AMC_REMOTE_RUN_[A-Z0-9_]+$/)
     .optional(),
   dataUseBasis: z.string().min(1).max(256),
+  spend: remoteSpendPolicy.optional(),
 });
 const hex = z.string().regex(/^[a-f0-9]{64}$/),
   hash = (v: unknown) => sha256Hex(canonicalize(v));
@@ -104,9 +106,15 @@ export async function registerRemoteCaseEndpoint(
     );
   if (data.outputField === data.runIdField)
     throw new Error("Use distinct output and provider run ID fields.");
+  if (data.spend) {
+    checkRemoteSpendPolicy(data.spend, data.endpoint, Date.now());
+    if (data.inputField === "amcSpend" || [data.outputField, data.runIdField].includes("amcSpendReceipt"))
+      throw Error("The endpoint mapping uses a reserved spending field.");
+  }
   const revision = hash(data);
   await save(w, file("endpoints", revision), data, () => {
     if (principal(w, token) !== actor) throw new Error("Owner changed.");
+    if (data.spend) checkRemoteSpendPolicy(data.spend, data.endpoint, Date.now());
   });
   return {
     revision,
@@ -151,6 +159,7 @@ function prepare(w: string, token: string, raw: Intent) {
     dataUseBasis: route.dataUseBasis,
     maxRequests: 1,
     profileRequestBudget: route.requestBudget,
+    ...(route.spend ? { spend: remoteSpendPreview(route.spend, route.requestBudget) } : {}),
   };
   return { summary, digest: hash(summary), route, example };
 }
@@ -282,6 +291,7 @@ export async function runRemoteCase(
         throw new Error("The configured credential reference is unavailable.");
       const preflight = () => {
         check();
+        if (route.spend) checkRemoteSpendPolicy(route.spend, route.endpoint, Date.now());
         checkScopedEgress(w, "provider", route.endpoint, {
           agentId: route.agent,
           dataClasses: null,
@@ -294,7 +304,7 @@ export async function runRemoteCase(
           w,
           args.profile,
           requestId,
-          route.requestBudget,
+          summary.spend?.maxReservedRequests ?? route.requestBudget,
           preflight
         ))
       )
@@ -307,6 +317,7 @@ export async function runRemoteCase(
       );
       let result;
       try {
+        preflight();
         const response = await fetch(route.endpoint, {
           method: "POST",
           redirect: "error",
@@ -316,7 +327,8 @@ export async function runRemoteCase(
             "idempotency-key": requestId,
             ...(auth ? { authorization: "Bearer " + auth } : {}),
           },
-          body: JSON.stringify({ [route.inputField]: example.prompt }),
+          body: JSON.stringify({ [route.inputField]: example.prompt,
+            ...(route.spend ? { amcSpend: remoteSpendRequest(route.spend, requestId) } : {}) }),
         });
         if (!response.ok) {
           await response.body?.cancel();
@@ -342,6 +354,8 @@ export async function runRemoteCase(
             providerRun.length > 256
           )
             throw new Error("Invalid endpoint mapping.");
+          const spendReceipt = route.spend
+            ? verifyRemoteSpendReceipt(route.spend, requestId, providerRun, output, reply.amcSpendReceipt) : undefined;
           if (/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(providerRun)) {
             await save(
               w,
@@ -352,6 +366,7 @@ export async function runRemoteCase(
           }
           result = {
             state: "completed",
+            ...(spendReceipt ? { spendReceipt } : {}),
             providerRunDigest: sha256Hex(providerRun),
             outputDigest: sha256Hex(output),
             exactReferenceMatch: output === example.expected,

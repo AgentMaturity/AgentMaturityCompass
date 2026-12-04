@@ -75,3 +75,42 @@ form.addEventListener("submit", async event => {
   }
   if (ticket === generation || action === "save" || action === "apply") status.focus();
 });
+
+const streamForm = document.getElementById("stage-stream");
+if (streamForm) {
+  const stop = document.getElementById("stop-preview"), output = document.getElementById("live-output");
+  let active;
+  stop.addEventListener("click", () => active?.abort());
+  streamForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (active) return;
+    active = new AbortController();
+    stop.disabled = false;
+    const start = streamForm.querySelector("button");
+    start.disabled = true;
+    output.textContent = "";
+    status.textContent = "Starting local preview.";
+    try {
+      const response = await fetch(location.href, {method:"POST",credentials:"same-origin",signal:active.signal,
+        headers:{"content-type":"application/json","x-amc-native-intent":"task-workspace-v1","x-amc-native-csrf":form.dataset.csrf},
+        body:JSON.stringify({action:"stream",event:form.dataset.head,prompt:streamForm.elements.prompt.value,maxTokens:Number(streamForm.elements.tokens.value)})});
+      if (!response.ok) throw Error((await response.json()).error || "Preview unavailable.");
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let remaining = "", ended = false;
+      for (;;) {
+        const {value,done}=await reader.read();
+        if (done) break;
+        const lines=(remaining+value).split("\n"); remaining=lines.pop();
+        for (const line of lines) {
+          const frame=JSON.parse(line);
+          if (frame.kind==="started") status.textContent="Streaming signed revision " + frame.pin.packSha256 + ".";
+          if (frame.kind==="text") output.textContent += frame.text;
+          if (frame.kind==="result") { ended=true; status.textContent="Local preview " + frame.state + ". Native session " + frame.sessionId + "."; }
+          if (frame.kind==="error") throw Error(frame.error);
+        }
+      }
+      if (!ended) throw Error("The preview ended without a settlement.");
+    } catch (error) { status.textContent=active.signal.aborted ? "Local preview stopped." : error.message; }
+    finally { active=null;stop.disabled=true;start.disabled=false; }
+  });
+}

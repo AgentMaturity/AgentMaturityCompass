@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import { projectedSpanAvailability, resolveProjectedSpan, type ProjectionSource } from "../src/watch/traceProjection.js";
 import { initLegalHoldRegistry, issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
@@ -136,10 +137,26 @@ test("a signed local review freezes, survives a dataset edit and judges only the
   expect(prepared.payload.examples.every(e => !held.has(e.id) && e.id !== denied && e.expected === reference)).toBe(true);
 
   const outbound: string[] = [];
+  const issuer = generateKeyPairSync("ed25519");
+  const attest = (value: unknown) => sign(null, Buffer.from(canonicalize(value)), issuer.privateKey).toString("base64");
   const remote = createServer(async (req,res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     outbound.push(body);
+    if (req.url?.startsWith("/paid")) {
+      const cap = JSON.parse(body).amcSpend;
+      if (cap?.schema !== "amc.remote-spend-request/v1" || cap.currency !== "USD" ||
+          cap.requestId !== req.headers["idempotency-key"] || cap.maxChargeUsdMicros !== 5) {
+        res.writeHead(422); res.end(); return;
+      }
+      const receipt = { schema: "amc.remote-spend-receipt/v1", currency: "USD", requestId: cap.requestId,
+        contractSha256: cap.contractSha256, maxChargeUsdMicros: cap.maxChargeUsdMicros,
+        chargedUsdMicros: req.url === "/paid-over" ? 6 : 2, providerRunSha256: sha256Hex("paid-run"),
+        outputSha256: sha256Hex(reference) };
+      res.end(JSON.stringify({ answer: reference, runId: "paid-run", amcSpendReceipt: {
+        ...receipt, signature: req.url === "/paid-invalid" ? attest({}) : attest(receipt) } }));
+      return;
+    }
     if (req.url === "/late") await new Promise(resolve => setTimeout(resolve, 180));
     if (req.url === "/denied") { res.writeHead(403); res.end(); return; }
     res.end(req.url === "/malformed" ? "{" : JSON.stringify({answer: reference, runId: "local-run"}));
@@ -191,6 +208,43 @@ test("a signed local review freezes, survives a dataset edit and judges only the
       const budgetPreview = previewRemoteCase(workspace,owner.tokenFile,separate);
       await expect(runRemoteCase(workspace,owner.tokenFile,separate,budgetPreview.digest)).rejects.toThrow(/budget is exhausted/);
       expect(outbound).toHaveLength(count+1);
+    }
+    for (const path of ["paid", "paid-over", "paid-invalid"]) {
+      const endpoint = "http://127.0.0.1:" + (remote.address() as {port: number}).port + "/" + path;
+      const contract = { schema: "amc.remote-spend-contract/v1", endpoint, account: "loopback-account",
+        enforcement: "reject-before-charge-above-cap", currency: "USD", maxPerRequestUsdMicros: 10,
+        validFromMs: Date.now() - 10000, expiresMs: Date.now() + 180000 };
+      const spend = { contract, signature: attest(contract), perRequestUsdMicros: 5, totalUsdMicros: 9,
+        providerPublicKeySpkiBase64: issuer.publicKey.export({type:"spki", format:"der"}).toString("base64") };
+      const raw = { schema: "amc.remote-case-endpoint/v1", project, agent, endpoint, inputField: "question",
+        outputField: "answer", runIdField: "runId", timeoutMs: 5000, requestBudget: 4,
+        dataUseBasis: "Approved synthetic capped case", spend };
+      await expect(registerRemoteCaseEndpoint(workspace,owner.tokenFile,{...raw,endpoint:endpoint + "/mismatch"})).rejects.toThrow(/contract/);
+      await expect(registerRemoteCaseEndpoint(workspace,owner.tokenFile,{...raw,spend:{...spend,signature:attest({})}})).rejects.toThrow(/contract/);
+      await expect(registerRemoteCaseEndpoint(workspace,owner.tokenFile,{...raw,inputField:"amcSpend"})).rejects.toThrow(/reserved/);
+      const {revision:profile} = await registerRemoteCaseEndpoint(workspace,owner.tokenFile,raw);
+      const selection = {profile, dataset:name, revision, exampleId: report.cases[0]!.caseId, runKey:"paid"};
+      const estimate = previewRemoteCase(workspace,owner.tokenFile,selection);
+      expect(estimate.summary.spend).toMatchObject({perRequestUsdMicros:5,totalUsdMicros:9,maxReservedRequests:1});
+      const count = outbound.length;
+      const receipt = await runRemoteCase(workspace,owner.tokenFile,selection,estimate.digest);
+      if (path === "paid") {
+        expect(receipt).toMatchObject({ state:"completed", spendReceipt:{chargedUsdMicros:2,maxChargeUsdMicros:5} });
+        expect(remoteCaseStatus(workspace,owner.tokenFile,selection)).toMatchObject({spendReceipt:{chargedUsdMicros:2}});
+      } else {
+        expect(receipt).toMatchObject({state:"unresolved"});
+        expect(remoteCaseStatus(workspace,owner.tokenFile,selection,true)).not.toHaveProperty("providerRunId");
+      }
+      expect(await runRemoteCase(workspace,owner.tokenFile,selection,estimate.digest)).toEqual(receipt);
+      const next = {...selection,runKey:"second-paid"};
+      await expect(runRemoteCase(workspace,owner.tokenFile,next,previewRemoteCase(workspace,owner.tokenFile,next).digest)).rejects.toThrow(/budget is exhausted/);
+      expect(outbound).toHaveLength(count + 1);
+      expect(outbound[count]).not.toContain(reference);
+      const expired = {...selection,runKey:"expired"};
+      const clock = vi.spyOn(Date,"now").mockReturnValue(contract.expiresMs);
+      try {
+        await expect(runRemoteCase(workspace,owner.tokenFile,expired,previewRemoteCase(workspace,owner.tokenFile,expired).digest)).rejects.toThrow(/expired/);
+      } finally { clock.mockRestore(); }
     }
   } finally { remote.closeAllConnections(); await new Promise<void>(done => remote.close(() => done())); }
   writeFileSync(policyPath, JSON.stringify({...policy, minUpliftValuePoints: 101}));

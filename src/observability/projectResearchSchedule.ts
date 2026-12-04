@@ -1,3 +1,4 @@
+import { projectStateCheckpoint } from "./protectedProjectState.js";
 import { z } from "zod";
 import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { verifyPublishedTraceExample } from "../casebooks/traceCaseReview.js";
@@ -8,7 +9,7 @@ import {
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
 import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
-import { ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { ensureContainedDir, readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
@@ -110,9 +111,13 @@ function access(ctx: Credential, spec: Spec, creator?: string, ownerOnly = false
     throw Error("Research schedule unavailable to this operator.");
   return actor.userId;
 }
-function load(ctx: Credential, id: string): State | null {
+function load(ctx: Credential, id: string, recover = false): State | null {
+  const control = projectStateCheckpoint(ctx.workspace, "research", id);
+  const head = control.read(recover).payload;
+  if (head) control.verify(path(id), path(id) + ".pending", head.sha256, maxFileBytes, recover);
   const bytes = readContainedOrNull(ctx.workspace, path(id), maxFileBytes);
   if (!bytes) return null;
+  if (!head) throw Error("Historical research snapshot lacks a protected checkpoint. Create a schedule with a new first window.");
   const { state, signature } = parseCanonicalJson(bytes) as { state: State; signature: ArtifactSignature };
   if (
     state.schema !== "amc.project-research-schedule/v1" ||
@@ -139,7 +144,7 @@ function locked<T>(ctx: Credential, id: string, operation: () => Promise<T>) {
   return withControlFileLockAsync({
     root: ensureContainedDir(ctx.workspace, base),
     name: digest.parse(id),
-    operation,
+    operation: async () => { load(ctx, id, true); return operation(); },
   });
 }
 async function save(ctx: Credential, state: State, check: () => void) {
@@ -148,7 +153,10 @@ async function save(ctx: Credential, state: State, check: () => void) {
   check();
   const output = Buffer.from(canonicalize({ state, signature }));
   if (output.length > maxFileBytes) throw Error("Research history exceeds its byte limit.");
-  writeContained(ctx.workspace, path(state.id), output, 0o600);
+  const control = projectStateCheckpoint(ctx.workspace, "research", state.id), previous = control.read();
+  await control.publish({ previous, sequence: previous.revision + 1, target: path(state.id),
+    staged: path(state.id) + ".pending", maxBytes: maxFileBytes, bytes: output,
+    check: () => { check(); load(ctx, state.id); } });
 }
 const nextEnd = (state: State) =>
   state.spec.firstWindowStartMs + (state.observations.length + 1) * state.spec.windowMs;
@@ -287,7 +295,7 @@ async function observe(ctx: Credential, spec: Spec, toMs: number, signal?: Abort
 }
 export async function tickResearchSchedule(ctx: Credential, id: string, toMs: number, signal?: AbortSignal) {
   time.parse(toMs);
-  const initial = requireState(ctx, id);
+  const initial = await locked(ctx, id, async () => requireState(ctx, id));
   const previous = initial.observations.find((r) => r.toMs === toMs);
   if (previous) return previous;
   if (initial.cancelled || !status(initial).remaining || nextEnd(initial) !== toMs || toMs > Date.now())

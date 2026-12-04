@@ -67,3 +67,30 @@ node scripts/qualify-trace-sdk-pairs.mjs verify /new/private/run-directory "$EXP
 Use a new directory for every run. Obtain the signer fingerprint independently when checking another operator’s results. The script builds the pinned Go example, checks the installed TypeScript versions and starts an ephemeral loopback Studio and Collector. It exercises the same synthetic tool error and zero input tokens through gRPC and HTTP/protobuf. Four counterbalanced blocks each include both SDKs and a repeated TypeScript no-change control. Every invocation exports its finished span twice. The expected result is one signed receipt per invocation. The report retains unavailable runs in the denominator and records executable hashes, dependency versions, scope and policy digest.
 
 Verification opens the retained workspace, verifies each claimed source receipt under the supplied public-key fingerprint and recomputes the table. The timing is operator-recorded wall time from process launch through verified readback, including exporter startup. Unavailable entries describe a missing observation. There is no paid model request in this exercise.
+
+## Single-host receiver transition, disconnection and quota saturation
+
+The opt-in transition fixture starts real receiver source from Git revisions `489a8132e8059153ff9586d71afd126731e88425` and `08638d4ce62f0abdb66e64032e645b751fe24d37` in separate Node processes. Both revisions use the same dependency lock. It first records a span with the previous receiver, stops it, closes the source SQLite handles and copies the disposable workspace. The two versions then share the copy during handoff. A loopback proxy confirms a commit on the previous version and drops the acknowledgement to the client. An identical retry on the replacement returns one duplicate and preserves the event ID, hash and payload digest. After draining the old listener, a refused connection can be retried on the replacement.
+
+In the measured run on 4 December 2026, the per-lease allowance was two requests per rolling minute across both processes. The encrypted snapshot includes the first two of four competing requests. Both refused requests returned HTTP 429 with a retry delay. The fixture waited for that real delay, replayed both original payloads and verified their receipts. The source workspace kept its single original row. All restored receipt tuples matched the signed source through the cutoff.
+
+| Measurement | Single-host observation |
+|---|---|
+| Concurrent intake during handoff | Four exports of four spans, 16/16 retained in 130.70 ms, 122.42 distinct spans/s during this burst |
+| Shared quota | Four one-span requests in 41.49 ms, two admitted and two refused. Both retries succeeded, 60,542.07 ms from the first offer through both retry acknowledgements. The receiver requested a 60-second delay. |
+| Drain and reroute | 54.95 ms from starting the old listener drain through observing its refused connection and acknowledging the same span on the replacement |
+| Snapshot cutoff | 20 signed rows through epoch millisecond 1796361995611. SHA-256 of ordered span IDs, receipt IDs, event hashes and payload hashes was `63632ef4dcbacdaae001eeb36d04cbfa8003c5af90ae096201bd8f27d70f4761` |
+| Snapshot and recovery | 812.81 ms to create the encrypted backup and 325.87 ms to restore and verify all 20 entries |
+| Final population | 27 offered spans including retries and connection refusal, 23 live distinct spans, 20 restored, zero missing through cutoff, three accepted afterward |
+| Observed live-to-cutoff lag | 60,506 ms through the last quota retry |
+
+To repeat from a checkout containing both Git objects, use the repository dependencies and Node 22. The fixture reads the pinned source through Git, runs entirely on loopback and removes the temporary workspaces and snapshot afterward.
+
+```sh
+AMC_QUAL_TRACE_TRANSITION=1 AMC_NO_AUTO_REBUILD=1 \
+  node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache \
+  --maxWorkers=1 --silent=false --disableConsoleIntercept --reporter=verbose \
+  tests/qualification/traceReceiverTransition.test.ts
+```
+
+These measurements cover one SQLite file, two compatible source revisions, one host, a common OTLP trace shape and one brief burst. The cutoff is the newest included receipt timestamp. The reported recovery lag is the gap from that timestamp to the latest accepted receipt after the retries. Sustained deployment capacity, separate hosts, a schema migration under load and a production recovery target require topology-specific evidence.

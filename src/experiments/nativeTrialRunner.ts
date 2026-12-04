@@ -59,9 +59,9 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
  * ToolPipeline). The configuration bytes are the session's persona, so a candidate changes exactly what the agent is
  * told; each case execution is one fresh session whose every row carries the execution stamp.
  */
-export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
+function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
+  const tools = options.tools ?? "workspace";
   return async ({ view, config, stamp, signal }) => {
-    const tools = view.answerOnly ? "none" : options.tools ?? "workspace";
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
     const session = openAgentSession({
@@ -75,7 +75,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
       tools,
-      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(view.answerOnly || options.fixedContext === true ? { fixedContext: true } : {}),
+      ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
@@ -94,7 +94,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
     signal.addEventListener("abort", cancel, { once: true });
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
-      outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(view.answerOnly || options.verbatimPrompt ? view.prompt : taskText(view)));
+      outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
     } catch (error) {
       outcome = { ok: false, reason: `trial crashed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
@@ -111,6 +111,21 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
 }
 
 /** The trial provider an operator names on `amc experiment run --execute-trials` or the Studio run route. */
+/** Reviewed answers run verbatim with fixed context, no tools, and no optional harness or follow-up behavior. */
+export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
+  const regular = configuredTrialRunner(options);
+  const answerOnly = configuredTrialRunner({
+    workspace: options.workspace, agentId: options.agentId, makeLlm: options.makeLlm, route: options.route,
+    harnessVersion: options.harnessVersion, tools: "none", fixedContext: true, verbatimPrompt: true,
+    ...(options.maxSteps === undefined ? {} : {maxSteps:options.maxSteps}),
+    ...(options.leaseToken === undefined ? {} : {leaseToken:options.leaseToken}),
+    ...(options.extraGuard === undefined ? {} : {extraGuard:options.extraGuard}),
+    ...(options.onSession === undefined ? {} : {onSession:options.onSession}),
+    ...(options.fileBoundary === undefined ? {} : {fileBoundary:options.fileBoundary}),
+  });
+  return context => context.view.answerOnly ? answerOnly(context) : regular(context);
+}
+
 export interface TrialProviderSelection {
   readonly providerId: string;
   readonly model?: string;

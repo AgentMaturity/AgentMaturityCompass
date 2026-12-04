@@ -328,6 +328,7 @@ import { renderForecastMarkdown } from "../forecast/forecastReports.js";
 import { handleBridgeRequest } from "../bridge/bridgeServer.js";
 import { handleDecisionReadRoute } from "./decisionReadRoutes.js";
 import { handleTraceReviewRoute } from "./traceReviewRoutes.js";
+import type { HostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { handleProjectTraceRoute } from "./projectTraceRoutes.js";
 import { handleOtlpHttp, isOtlpPath } from "../watch/otlpReceiver.js";
 import { createBridgePairingCode, redeemBridgePairingCode } from "../bridge/bridgeAuth.js";
@@ -439,6 +440,7 @@ interface StudioApiOptions {
   publicConsoleBasePath?: string;
   /** Set by the host router for a workspace API it starts: every request must carry it (routerSecret.ts). */
   routerSecret?: string;
+  hostedTraceIdentity?: HostedTraceIdentity;
 }
 
 /** The value routes' scope query: an agent or node by id, else the workspace; windowDays only when positive. */
@@ -1321,6 +1323,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       const traceAdmission = {
+        hostedIdentity: options.routerSecret ? options.hostedTraceIdentity : undefined,
         origins: () => nativeAllowedBrowserOrigins(options.host, (server.address() as { port?: number } | null)?.port ?? options.port,
           [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]),
         readOnly: () => requiresReadOnlyMode(options.workspace),

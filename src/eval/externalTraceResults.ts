@@ -1,3 +1,4 @@
+import { projectPrefix } from "../watch/traceProjection.js";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { z } from "zod";
 import { canonicalize } from "../utils/json.js";
@@ -47,7 +48,7 @@ const envelope = z.strictObject({
         z.strictObject({
           source: externalTraceSource,
           judgedAtMs: epoch,
-          result: z.record(z.string(), z.unknown()),
+          result: z.unknown(),
         })
       )
       .max(1000),
@@ -85,6 +86,13 @@ export function readExternalTraceResults(input: {
   const byId = new Map(payload.rows.map((r) => [r.source.eventId, r]));
   if (byId.size !== payload.rows.length) throw new Error("External results repeat a source.");
   const scope = { workspaceId: payload.workspaceId, agentId: payload.agentId, projectId: payload.projectId };
+  const prefix = projectPrefix(scope.workspaceId, scope);
+  if (
+    payload.rows.some(
+      ({ source }) => !source.eventId.startsWith(prefix) || !source.eventId.endsWith("_" + source.payloadSha256)
+    )
+  )
+    throw new Error("External result identity differs from the declared scope or payload.");
   let targets: Source[] = payload.rows.map((r) => r.source);
   let jobId: string | null = null,
     populationDigest: string | null = null,
@@ -116,33 +124,43 @@ export function readExternalTraceResults(input: {
     const actual = byId.get(source.eventId);
     let disposition: keyof typeof counts = "unavailable",
       score: number | null = null;
-    if (liveSources && !liveSources.has(source.eventId)) disposition = "refused";
-    else if (actual) {
-      if (canonicalize(actual.source) !== canonicalize(source))
-        throw new Error("External result points to a different evidence revision.");
-      const record = actual.result,
-        state = record[contract.dispositionField],
-        number = record[contract.scoreField];
-      const mapped = Object.keys(record).every(
-        (k) => k === contract.dispositionField || k === contract.scoreField
-      );
-      if (!mapped || actual.judgedAtMs < source.observedMs || actual.judgedAtMs > Date.now())
+    let reason = "no result for selected source";
+    if (actual && canonicalize(actual.source) !== canonicalize(source))
+      throw new Error("External result points to a different evidence revision.");
+    if (liveSources && !liveSources.has(source.eventId)) {
+      disposition = "refused";
+      reason = "verified source unavailable";
+    } else if (actual) {
+      const parsed = z.record(z.string(), z.unknown()).safeParse(actual.result);
+      const record = parsed.success ? parsed.data : {};
+      const state = record[contract.dispositionField],
+        value = record[contract.scoreField];
+      const mapped =
+        parsed.success &&
+        Object.keys(record).every((k) => k === contract.dispositionField || k === contract.scoreField);
+      if (!mapped || actual.judgedAtMs < source.observedMs || actual.judgedAtMs > Date.now()) {
         disposition = "invalid";
-      else if ((state === "unavailable" || state === "refused") && (number === null || number === undefined))
+        reason = "invalid field mapping or judgment time";
+      } else if ((state === "unavailable" || state === "refused") && (value === null || value === undefined)) {
         disposition = state;
-      else if (
+        reason = state === "unavailable" ? "scorer reported missing label" : "scorer refused the judgment";
+      } else if (
         state === "scored" &&
-        typeof number === "number" &&
-        Number.isFinite(number) &&
-        number >= contract.minimum &&
-        number <= contract.maximum
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= contract.minimum &&
+        value <= contract.maximum
       ) {
         disposition = "scored";
-        score = number;
-      } else disposition = "invalid";
+        score = value;
+        reason = "within declared score bounds";
+      } else {
+        disposition = "invalid";
+        reason = "disposition or score outside the contract";
+      }
     }
     counts[disposition]++;
-    return { source, judgedAtMs: actual?.judgedAtMs ?? null, disposition, score };
+    return { source, judgedAtMs: actual?.judgedAtMs ?? null, disposition, score, reason };
   });
   return {
     schema: "amc.external-trace-evaluation-report/v1",

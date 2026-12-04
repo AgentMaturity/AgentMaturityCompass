@@ -103,3 +103,19 @@ amc trace case enroll-history "$CASE_ID" --sequence "$SEQUENCE" --review-digest 
 ```
 
 Keep the digest from an updated review receipt with the case ID and sequence. A case with no independently retained latest tip stays unavailable on a machine without its protected checkpoint.
+
+### Provider-enforced USD ceiling
+
+An owner can register a profile with an optional `spend` policy when the endpoint implements the following protocol. Obtain the billing account's Ed25519 public key through an independently trusted channel. The issuer signs the canonical JSON bytes of its contract using Ed25519. The endpoint must reject a request before incurring any charge above the submitted ceiling and deduplicate the request ID.
+
+| Profile field under `spend` | Required value |
+| --- | --- |
+| `providerPublicKeySpkiBase64` | The trusted Ed25519 public key as base64 DER SubjectPublicKeyInfo |
+| `contract` | An object with `schema` equal to `amc.remote-spend-contract/v1`, the exact registered `endpoint`, the issuer's billing `account`, `enforcement` equal to `reject-before-charge-above-cap`, and `currency` equal to `USD` |
+| Contract bounds | Include `maxPerRequestUsdMicros`, `validFromMs` and `expiresMs` in the signed contract. Times use Unix milliseconds. |
+| `signature` | The issuer's base64 Ed25519 signature over the contract |
+| `perRequestUsdMicros`, `totalUsdMicros` | Positive safe integers accepted by the owner. One US dollar equals 1,000,000 microdollars. |
+
+The preview includes the account, issuer key digest, contract digest, expiration, both limits and the maximum number of reservations. Each reservation permanently consumes one full per-request ceiling in this profile revision. For example, a 500-microdollar per-request ceiling and a 1,200-microdollar total allow two reservations, subject to the request budget. A timeout retains the full reservation. A different profile revision has its own budget.
+
+AMC sends the reviewed question and an `amcSpend` object with `schema` (`amc.remote-spend-request/v1`), `currency` (`USD`), `contractSha256`, `requestId` and `maxChargeUsdMicros`. A successful endpoint returns the configured output and run ID plus `amcSpendReceipt`. The receipt uses schema `amc.remote-spend-receipt/v1`, echoes the currency, contract digest, request ID and ceiling, and includes `chargedUsdMicros`, `outputSha256` and `providerRunSha256`. Both hashes cover the UTF-8 strings in the response. Supply the issuer's base64 Ed25519 `signature` over canonical JSON of the remaining receipt fields. An absent, over-limit or unauthenticated receipt leaves the run unresolved. The signed local record retains the provider's attestation for reconciliation against its billing statement.

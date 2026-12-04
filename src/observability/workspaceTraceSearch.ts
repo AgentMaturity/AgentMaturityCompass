@@ -1,3 +1,4 @@
+import { registerProjectTraceSharedReference } from "./projectTraceSharedReference.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import type { Command } from "commander";
 import { z } from "zod";
@@ -26,12 +27,19 @@ const request = projectionFilters
     fromMs: z.number().int().nonnegative().safe(),
     untilMs: z.number().int().positive().safe(),
     maxPages: z.number().int().min(1).max(25),
+    parents: z.boolean().optional(),
   })
   .strict();
 const span = ids.extend({
   workspaceId: z.string(),
   traceId: z.string().regex(/^[a-f0-9]{32}$/),
   spanId: z.string().regex(/^[a-f0-9]{16}$/),
+  parentSpanId: z
+    .string()
+    .regex(/^[a-f0-9]{16}$/)
+    .nullable(),
+  parentState: z.enum(["root", "present", "unavailable", "ambiguous", "cycle"]),
+  displayParentEventId: z.string().max(240).nullable(),
   leaseId: z.string().regex(/^[a-zA-Z0-9_-]{1,192}$/),
   eventId: z.string().max(240),
   eventHash: sha,
@@ -43,6 +51,43 @@ const span = ids.extend({
   trustTier: z.literal("SELF_REPORTED"),
 });
 const pageShape = z.object({ spans: z.array(span).max(25), nextCursor: z.string().min(1).max(4096).nullable() });
+
+/** Match identifiers within the authorized result set. Only the source inspector can confirm its own displayed parent. */
+function parentReferences(rows: z.infer<typeof span>[]) {
+  type Item = (typeof rows)[number];
+  const byEvent = new Map(rows.map((row) => [row.workspaceId + "/" + row.eventId, row]));
+  const identifiers = new Map<string, { count: number; examples: Item[] }>();
+  for (const row of rows) {
+    const key = row.traceId + "/" + row.spanId;
+    const group = identifiers.get(key) ?? { count: 0, examples: [] };
+    group.count++;
+    if (group.examples.length < 8) group.examples.push(row);
+    identifiers.set(key, group);
+  }
+  const ref = (r: Item) => ({ workspaceId: r.workspaceId, leaseId: r.leaseId, eventId: r.eventId });
+  return rows.map((row) => {
+    const source = ref(row);
+    if (!row.parentSpanId || row.parentState === "ambiguous" || row.parentState === "cycle")
+      return { source, state: row.parentState };
+    if (row.parentState === "present") {
+      const parent = byEvent.get(row.workspaceId + "/" + row.displayParentEventId);
+      return parent &&
+        parent.leaseId === row.leaseId &&
+        parent.traceId === row.traceId &&
+        parent.spanId === row.parentSpanId
+        ? { source, state: "same-lease", parent: ref(parent) }
+        : { source, state: "outside-selection" };
+    }
+    const group = identifiers.get(row.traceId + "/" + row.parentSpanId);
+    if (!group) return { source, state: "unavailable" };
+    const candidates = group.examples.filter(
+      (p) => p.workspaceId !== row.workspaceId || p.leaseId !== row.leaseId
+    );
+    if (group.count === 1 && candidates.length === 1)
+      return { source, state: "cross-scope-identifier-match", candidate: ref(candidates[0]!) };
+    return { source, state: "ambiguous", identifierMatches: group.count };
+  });
+}
 
 /** The user supplies independent private connection profiles. A search never redirects or reuses credentials across destinations. */
 export async function searchWorkspaceTraces(files: string[], raw: unknown, workspace = process.cwd()) {
@@ -135,6 +180,16 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown, works
   // A slow source must not allow an earlier source's revoked grant to escape this fan-out.
   await Promise.all(readers.map((reader, i) => reader.list({ ...filters(i), limit: 1 })));
   const complete = results.every((result) => result.state === "complete");
+  const rows = complete
+    ? results
+        .flatMap((result) => result.rows)
+        .sort(
+          (a, b) =>
+            a.observedMs - b.observedMs ||
+            a.workspaceId.localeCompare(b.workspaceId) ||
+            a.eventId.localeCompare(b.eventId)
+        )
+    : [];
   const report = {
     schema: "amc.workspace-trace-search/v1",
     state: complete ? "complete" : "budget_exhausted",
@@ -143,34 +198,36 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown, works
       ...source,
       count: source.state === "complete" ? rows.length : null,
     })),
-    rows: complete
-      ? results
-          .flatMap((result) => result.rows)
-          .sort(
-            (a, b) =>
-              a.observedMs - b.observedMs ||
-              a.workspaceId.localeCompare(b.workspaceId) ||
-              a.eventId.localeCompare(b.eventId)
-          )
-      : [],
+    rows: rows.map(({ parentSpanId, parentState, displayParentEventId, ...record }) => record),
+    ...(q.parents ? { parentReferences: parentReferences(rows) } : {}),
   };
   return { ...report, reportSha256: sha256Hex(canonicalize(report)) };
 }
 
 export function registerWorkspaceTraceSearch(trace: Command) {
+  registerProjectTraceSharedReference(trace);
   trace
     .command("search-workspaces <profiles...>")
     .description("Search scoped Studio servers using independently pinned connections")
     .requiredOption("--from <ms>")
     .requiredOption("--until <ms>")
     .option("--max-pages <count>", "page budget per workspace", "4")
+    .option("--parents", "include scoped parent references and cross-scope identifier candidates")
     .option("--trace <id>")
     .option("--kind <kind>")
     .option("--status <status>")
     .action(
       async (
         files: string[],
-        o: { from: string; until: string; maxPages: string; trace?: string; kind?: string; status?: string }
+        o: {
+          from: string;
+          until: string;
+          maxPages: string;
+          trace?: string;
+          kind?: string;
+          status?: string;
+          parents?: boolean;
+        }
       ) => {
         console.log(
           JSON.stringify(
@@ -181,6 +238,7 @@ export function registerWorkspaceTraceSearch(trace: Command) {
               traceId: o.trace,
               kind: o.kind,
               status: o.status,
+              parents: o.parents,
             }),
             null,
             2
