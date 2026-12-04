@@ -81,9 +81,47 @@ on.
 | `file` (`path`, `exists`, `sha256`, `equals`, `contains`) | one file in the attempt folder | it exists (or is absent with `exists: false`) and matches |
 | `evidence` (`assert`) | the attempt's signed session records | `turn-completed`, `tool-called` / `tool-not-called` (with `tool`), `approval-requested`, `no-denied-call`, `no-secret-in-output`, `max-tool-calls` / `max-model-requests` (with `max`) |
 | `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`); compiling and checking the schema is stopped after one second (`schema-timeout`) |
+| `quote` (`from: final-text`, `source: { file }`, `marker`, `minChars`) | the reply text and one file in the attempt folder, read up to 4 MiB | every quote in the reply occurs in the file; see below |
 | `llm_judge` (`rubric`, `labels`) | the reply text | only when calibrated; see below |
 
 Every check is bounded and fails closed: a check that cannot run or read what it needs is `error`, never `pass`.
+A check type the evaluator does not know is an `error` with reason `unknown-check-type` that names the type.
+
+### The quote check
+
+`{ type: quote, from: final-text, source: { file: <relative path> }, marker: blockquote | double-quote, minChars: <8 to 400> }`;
+`marker` defaults to `blockquote` and `minChars` to 20. With `blockquote`, each run of consecutive lines that start
+with `>` is one quote. With `double-quote`, each span between two straight double quotes, or between “ and ”, is one.
+Whitespace runs in a quote become one space, and a quote shorter than `minChars` after that is left out. At most 32
+quotes are looked up, in order; the detail says how many more were not checked.
+
+Each quote is looked up in the file with the rule the judge's evidence quote uses: a whitespace run on either side
+counts as one space, and case and punctuation must match. A file with CRLF line ends and a quote that spans lines are
+both found this way. The file is read from the attempt folder as `file` checks read it, up to 4 MiB.
+
+| Case | Status | Reason |
+| --- | --- | --- |
+| no final text could be read | `error` | `unreadable` |
+| no quote of at least `minChars` (an empty reply too) | `fail` | `no-quote` |
+| the file is not in the attempt folder | `not-run` | `source-absent` |
+| the file is refused (for example a symbolic link, or over 4 MiB) | `error` | the read's reason, for example `too-large` |
+| a quote is not in the file | `fail` | `quote-not-found` |
+| every quote looked up is in the file | `pass` | `ok` |
+
+Quotes are read before the file, so a reply with no quote is `no-quote` even when the file is absent. A
+`quote-not-found` detail shows the first missing quote: secrets are replaced by their type, then it is cut to 120
+characters and control characters are escaped. After a pushback turn that wrote no text, the check is a `fail` with
+`no-text-after-pushback`, as the other checks of the final text are.
+
+The result also records `quote: { file, marker, minChars }`, and the file is kept in the attempt's `inputs`.
+`amc eval suite verify` grades each quote check again from the kept answer row and the kept file bytes, and names a
+check whose stored result differs, for example `derived:tasks.<task>.attempts.<n>.criteria.<id>.checks.<i>`; a
+changed kept file is named the same way.
+`amc eval suite validate` runs the check like any other: in the bare state the final text is empty, so it is a `fail`
+with `no-quote`.
+
+The source is a file only. A tool result cannot be named as the source: a tool result that was spilled to storage
+cannot be read back when the check runs.
 
 ### Command checks and the sandbox
 
@@ -132,8 +170,8 @@ Each attempt in the results file and in its signed verdict row also records (HL-
 
 - `answer`: `ref`, the row the final text came from (`session:<id>#<row>`), and `sha256`, that row's signed payload
   digest; both null when no final text row exists.
-- `inputs`: every file a grader of the task reads (declared `outputs`, `file` checks and `json` checks with a file
-  source), read from the attempt folder after the seal check and before any grader runs, with the graders' 50 MiB cap.
+- `inputs`: every file a grader of the task reads (declared `outputs`, `file` checks, `json` checks with a file
+  source and `quote` check sources), read from the attempt folder after the seal check and before any grader runs, with the graders' 50 MiB cap.
   Each is `{ sha256, mode, size }`, `{ absent: true }` or `{ refused: <reason> }`. The bytes are kept at
   `.amc/eval/inputs/<sha256>` with mode 0600. `inputs` is null when the attempt session did not seal.
 - `turnStarted`, and `failureCode`: when the attempt did not end normally and the attempt session's last request settled

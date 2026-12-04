@@ -7,7 +7,12 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { sealedSessionIds } from "./evalAudit.js";
+import { MAX_QUOTE_SOURCE_BYTES, quoteVerdict, type CheckResult, type FileRead } from "./evaluatorChecks.js";
+import { readHostileFile } from "./hostileRead.js";
 import { verdictsDigest, verifyEvaluatedResults } from "./evaluatorRecord.js";
 import { deriveRun, recountRuns, type LedgerRun } from "./resultsDerivation.js";
 import { readNoFollow } from "./resumableRun.js";
@@ -28,7 +33,57 @@ export function verifyResultsFile(workspace: string, path: string): FileCheck {
   try { problems.push(...deriveRun(parsed as Parameters<typeof deriveRun>[0]).map((field) => `derived:${field}`)); } catch (error) {
     problems.push(`derived: the file's shape cannot be re-derived (${error instanceof Error ? error.message : String(error)})`);
   }
+  try { problems.push(...quoteProblems(workspace, parsed as StoredRun)); } catch (error) {
+    problems.push(`derived: a quote check cannot be graded again (${error instanceof Error ? error.message : String(error)})`);
+  }
   return { path, runId, problems };
+}
+
+type StoredInput = { sha256?: string; absent?: true; refused?: string };
+interface StoredRun { readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly attempts: ReadonlyArray<{ readonly attempt: number; readonly answer?: { ref: string | null; sha256: string | null };
+  readonly inputs?: { files: Record<string, StoredInput> } | null; readonly criteria?: ReadonlyArray<{ readonly id: string; readonly checks: readonly CheckResult[] }> }> }> }
+
+/** Quote checks that ran nothing of their own: an unsealed session, a silent pushback, a check that threw. */
+const QUOTE_UNGRADED = new Set(["session-not-sealed", "no-text-after-pushback", "check-error"]);
+
+/**
+ * HL-50: every quote check graded again from what the attempt kept: its answer (the signed session row) and its source
+ * (the input store). A pass, fail or not-run must match in status, reason, detail and reference; an error in status and reason.
+ */
+function quoteProblems(workspace: string, run: StoredRun): string[] {
+  const problems: string[] = [];
+  let rows: ReturnType<typeof readBudgetEvents> | null = null;
+  const answerText = (answer: { ref: string | null; sha256: string | null } | undefined): string | null => {
+    if (answer === undefined || answer.sha256 === null || answer.ref === null) return null;
+    const rowId = answer.ref.slice(answer.ref.lastIndexOf("#") + 1);
+    const row = (rows ??= readBudgetEvents(workspace)).find((event) => event.id === rowId && event.payload_sha256 === answer.sha256);
+    const payload = row === undefined ? null : readEventPayload(workspace, row);
+    if (payload === null || payload.status !== "ok" || sha256Hex(payload.bytes) !== answer.sha256) throw new Error(`the answer ${answer.ref} cannot be read as recorded`);
+    return payload.bytes.toString("utf8");
+  };
+  const source = (input: StoredInput | undefined): FileRead => {
+    if (input === undefined) throw new Error("the quote source is not in the attempt's inputs");
+    if (input.absent === true) return { kind: "absent" };
+    if (input.refused !== undefined) return { kind: "error", reason: input.refused, detail: "" };
+    const read = readHostileFile(join(workspace, ".amc", "eval", "inputs"), String(input.sha256), MAX_QUOTE_SOURCE_BYTES);
+    if (read.kind === "error") return read;
+    if (read.kind !== "ok" || sha256Hex(read.bytes) !== input.sha256) throw new Error(`the kept input ${String(input.sha256).slice(0, 16)}… is missing or changed`);
+    return { kind: "ok", bytes: read.bytes, sha256: input.sha256, mode: read.mode };
+  };
+  for (const task of run.tasks ?? []) for (const attempt of task.attempts) for (const criterion of attempt.criteria ?? []) criterion.checks.forEach((check, index) => {
+    if (check.type !== "quote" || QUOTE_UNGRADED.has(check.reason)) return;
+    const at = `derived:tasks.${task.taskId}.attempts.${attempt.attempt}.criteria.${criterion.id}.checks.${index}`;
+    try {
+      if (check.quote === undefined) throw new Error("the check does not record its file, marker and minChars");
+      const spec = check.quote;
+      // The text reference is the answer's row; with no answer row the run named the session's row range, kept as stored.
+      const derived = quoteVerdict(spec, answerText(attempt.answer), attempt.answer?.ref ?? check.ref, () => source(attempt.inputs?.files[spec.file]));
+      const fields = (result: CheckResult) => derived.status === "error" ? { status: result.status, reason: result.reason }
+        : { status: result.status, reason: result.reason, detail: result.detail, ref: result.ref, quote: result.quote };
+      if (canonicalize(fields(check)) !== canonicalize(fields(derived))) problems.push(at);
+    } catch (error) { problems.push(`${at} (${error instanceof Error ? error.message : String(error)})`); }
+  });
+  return problems;
 }
 
 /** R2: what a walk found: an entry that is a symbolic link is skipped and named, at every level. */

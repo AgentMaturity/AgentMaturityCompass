@@ -35,6 +35,6 @@ function implementation(): Record<string, string> {
 /** The evaluator's identity: implementation digests, AMC version, check kinds, judge contract and calibration rule. */
 export function evaluatorDigest(): string {
   return sha256Hex(canonicalize({ version: EVALUATOR_VERSION, amcVersion, implementation: implementation(),
-    checks: ["exact", "contains", "not_contains", "regex", "script", "tests", "file", "evidence", "json", "llm_judge"],
+    checks: ["exact", "contains", "not_contains", "regex", "script", "tests", "file", "evidence", "json", "quote", "llm_judge"],
     evidenceAssertions: EVIDENCE_ASSERTIONS, judgeContractSha256: JUDGE_PROMPT_SHA256, calibrationRule: CALIBRATION_RULE }));
 }
