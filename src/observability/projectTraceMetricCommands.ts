@@ -1,3 +1,6 @@
+import { registerWorkspaceTraceSearch } from "./workspaceTraceSearch.js";
+import { registerResearchSchedules } from "./projectResearchScheduleCommands.js";
+import { registerWorkspaceMetricDashboard } from "./workspaceMetricDashboard.js";
 import { registerProjectTraceIncidentCommands } from "./projectTraceIncidentCommands.js";
 import type { Command } from "commander";
 import { readFileBounded } from "../utils/boundedRead.js";
@@ -38,7 +41,10 @@ export function registerProjectTraceMetricCommands(trace: Command) {
           onlineJobId:opts.onlineJob }, {signal:cancel.signal, sessionTokenFile:opts.sessionTokenFile}));
       } finally { process.removeListener("SIGINT", stop); }
     });
+  registerWorkspaceTraceSearch(trace);
+  registerResearchSchedules(trace);
   const metric = trace.command("metric").description("Define and query local scoped trace metrics");
+  registerWorkspaceMetricDashboard(metric);
   metric.command("save <definition-file>").description("Save a project metric definition and print its revision digest")
     .action(path => { send({ id: saveProjectMetric(process.cwd(), metricDefinition.parse(file(path))) }); });
   metric.command("preview <definition-file>").requiredOption("--end <ms>").description("Evaluate a definition without saving it")

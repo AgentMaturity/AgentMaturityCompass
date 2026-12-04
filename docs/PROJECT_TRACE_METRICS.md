@@ -100,3 +100,22 @@ For acknowledgment, finite silence, workspace-local delivery and linking signed 
 ## Read the same metric in Studio and CI
 
 Select **View project metrics** in the scoped trace investigation. Open a saved definition to see the exact revision, half-open receipt interval, measured and unknown denominators, and links to the affected spans. The visual meter and the table use the same measurement. The JSON link preserves the revision and window end for CI or another authorized reader. The equivalent API is `GET /api/v1/trace-projections/metric` with `agent`, `project`, `revision` and `end` query fields. Each request checks the viewer's current project and agent authorization.
+
+## Schedule local research and review proposals
+
+`amc trace research-schedule create definition.json --session-token-file session` pins a named human, one project and agent, a fixed sequence of receipt-time windows and a scan budget. This example selects two hourly triage windows with up to 64 candidate receipts each. Set the first start to the desired Unix millisecond time.
+
+```json
+{"agentId":"default","projectId":"support","job":"triage","traffic":"synthetic_example","firstWindowStartMs":1764547200000,"windowMs":3600000,"maxWindows":2,"maxReceipts":64}
+```
+
+A timer can invoke `amc trace research-schedule run-due <id> --max-windows 1 --session-token-file session`. It reads only elapsed windows and writes a signed observation for each, including the tool, creator, UTC interval, report digest, examined count and cited findings. Work is local and incurs zero provider spend. An operator can target an exact window with `tick <id> --window-end <ms>`. Repeating that tick returns its original observation. Missing, incomplete and over-budget windows carry explicit states. `cancel <id>` ends future processing and preserves existing receipts. Each operation requires the current tracked session and a current scope grant or the workspace owner role. Only the creator runs new windows.
+
+| Job | Definition additions | Proposal |
+|---|---|---|
+| triage | Select synthetic or unclassified traffic | Investigate the error groups cited in the observed window. |
+| dataset-coverage | An owner supplies `dataset`, its immutable `revision`, and `expectedKinds` | Review cited spans missing from the selected revision. Per kind, AMC checks up to five representative source receipts and verifies matching reviewed examples. |
+| evaluator-health | Add the pinned `onlineJobId` | Inspect unscored outcomes from that job with citations in the selected window. |
+| cost-anomaly | Select `traffic: "all-recorded"` and optionally set `increasePercent`; an owner creates and runs the schedule | Investigate contributors only when the two charge-time windows have sufficient billing evidence. |
+
+Read the proposal inbox for a schedule with `status <id>`. An owner records `accept <id> <proposal> --reason <text>` or `dismiss <id> <proposal> --reason <text>`, always with `--session-token-file`. Decisions bind the actor, time, exact proposal and cited finding to the signed schedule. Acceptance records the review decision. Editing a dataset, changing a price or deploying a prompt continues through its own authorized workflow. The workspace retains at most 32 windows per schedule. Host-level rollback protection and hosted timers depend on the chosen deployment.

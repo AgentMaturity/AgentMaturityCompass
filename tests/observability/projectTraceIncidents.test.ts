@@ -1,3 +1,7 @@
+import { createResearchSchedule, tickResearchSchedule, cancelResearchSchedule, decideResearchProposal, researchScheduleStatus } from "../../src/observability/projectResearchSchedule.js";
+import { initIntegrationsConfig, updateIntegrationsConfigAsync } from "../../src/integrations/integrationStore.js";
+import { setVaultSecret } from "../../src/vault/vault.js";
+import { configureIncidentProvider, dispatchIncidentProvider } from "../../src/observability/projectTraceIncidents.js";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -168,6 +172,105 @@ async function fixture() {
   };
 }
 describe("signed local incident actions", () => {
+  it("runs bounded research over signed receipts and persists the owner’s disposition and cancellation", async () => {
+    const f = await fixture();
+    const ctx = { workspace: f.workspace, session: f.ops.tokenFile };
+    const owner = { ...ctx, session: f.owner.tokenFile };
+    const spec = { ...f.scope, job: "triage", traffic: "synthetic_example",
+      firstWindowStartMs: f.end - 60000, windowMs: 60000, maxWindows: 2, maxReceipts: 4 };
+    const { id } = await createResearchSchedule(ctx, spec);
+    expect(await createResearchSchedule(ctx, spec)).toMatchObject({ id, nextWindowEndMs: f.end, remaining: 2 });
+    expect(() => researchScheduleStatus({ ...ctx, session: f.other.tokenFile }, id)).toThrow("unavailable");
+    await expect(tickResearchSchedule(ctx, id, f.end + spec.windowMs)).rejects.toThrow("next completed");
+    const alreadyAborted = AbortSignal.abort();
+    await expect(tickResearchSchedule(ctx, id, f.end, alreadyAborted)).rejects.toThrow("cancelled");
+    expect(researchScheduleStatus(ctx,id).remaining).toBe(2);
+    const [a,b] = await Promise.all([tickResearchSchedule(ctx, id, f.end), tickResearchSchedule(ctx, id, f.end)]);
+    expect(b).toEqual(a);
+    expect(a).toMatchObject({ state: "complete", examined: 2, findings: [{kind: "TOOL", errorObservations: 2,
+      citations: [{projectId: f.scope.projectId}, {projectId: f.scope.projectId}]}] });
+    const proposal = a.proposalId!;
+    await expect(decideResearchProposal(ctx,id,proposal,"accepted","Inspect the trace")).rejects.toThrow("unavailable");
+    const accepted = await decideResearchProposal(owner,id,proposal,"accepted","Inspect the trace");
+    expect(accepted.decision).toMatchObject({ actor: f.owner.userId, outcome: "accepted" });
+    expect(await decideResearchProposal(owner,id,proposal,"accepted","Inspect the trace")).toEqual(accepted);
+    await expect(decideResearchProposal(owner,id,proposal,"dismissed","Ignore")).rejects.toThrow("already has");
+    expect(await cancelResearchSchedule(ctx,id)).toMatchObject({ remaining: 1, nextWindowEndMs: null });
+    await expect(tickResearchSchedule(ctx,id,f.end+60000)).rejects.toThrow("active");
+    expect((await tickResearchSchedule(ctx,id,f.end)).decision).toEqual(accepted.decision);
+    const budget = await createResearchSchedule(ctx,{...spec, maxReceipts:1});
+    expect(await tickResearchSchedule(ctx,budget.id,f.end)).toMatchObject({ state:"budget_exhausted", proposalId:null, findings:[] });
+    await expect(createResearchSchedule(ctx,{...spec,job:"cost-anomaly",traffic:"all-recorded"})).rejects.toThrow("unavailable");
+    const cost = await createResearchSchedule(owner,{...spec,job:"cost-anomaly",traffic:"all-recorded",maxReceipts:0});
+    expect(await tickResearchSchedule(owner,cost.id,f.end)).toMatchObject({state:"budget_exhausted",proposalId:null});
+    const ds=editDataset(f.workspace,"reviewed","new","create",()=>{});
+    const coverageSpec = {...spec,job:"dataset-coverage",expectedKinds:["TOOL"],dataset:"reviewed",revision:ds.revision};
+    await expect(createResearchSchedule(ctx,coverageSpec)).rejects.toThrow("unavailable");
+    const coverage = await createResearchSchedule(owner,coverageSpec);
+    const covered=await tickResearchSchedule(owner,coverage.id,f.end);
+    expect(covered).toMatchObject({findings:[{kind:"TOOL",observed:2,sampled:2,missingReviewedExamples:2,datasetRevision:ds.revision}]});
+    expect(JSON.stringify(covered)).not.toContain("operator-private-sentinel");
+    process.chdir(f.workspace);
+    const program = new Command().exitOverride();
+    registerProjectTraceMetricCommands(program);
+    const logs = vi.spyOn(console,"log").mockImplementation(()=>{});
+    await program.parseAsync(["node","amc","research-schedule","run-due",id,"--session-token-file",ctx.session]);
+    expect(JSON.parse(String(logs.mock.calls.at(-1)?.[0]))).toMatchObject({ id, windows: [], externalCostUsd: 0 });
+    const file=join(f.workspace,".amc","project-research","schedules",id+".json");
+    const forged=JSON.parse(readFileSync(file,"utf8"));
+    forged.state.observations[0].decision.reason="tampered";
+    writeFileSync(file,JSON.stringify(forged));
+    expect(()=>researchScheduleStatus(owner,id)).toThrow("verification");
+  }, 60000);
+
+  it("binds external delivery to an owner-approved connector and reconciles retries under the same key", async () => {
+    const f = await fixture(), owner = { ...f.ctx, session: f.owner.tokenFile };
+    const url = "https://notice.example.com/alerts", token = "provider-only-secret";
+    const channel = { id: "approved", type: "https_json" as const, url, enabled: true,
+      linkBaseUrl: "https://app.example.com", secretRef: "vault:integrations/approved/credential" };
+    initIntegrationsConfig(f.workspace);
+    await updateIntegrationsConfigAsync(f.workspace, config => {
+      config.integrations.channels.push(channel);
+      return config;
+    });
+    setVaultSecret(f.workspace, "integrations/approved/credential", JSON.stringify({ origin: new URL(url).origin, value: token }));
+    await configureIncidentSink(f.ctx, "outlet");
+    await expect(configureIncidentProvider(f.ctx, channel.id)).rejects.toThrow("owner");
+    await configureIncidentProvider(owner, channel.id);
+    const resolve = vi.fn(async () => ["93.184.216.34"]);
+    const send = vi.fn(async (_: { headers: Record<string,string>; body: string }) => ({ status: 503, body: "private reply" }));
+    const run = (retry = false) => dispatchIncidentProvider(f.ctx, f.end, "breach", retry, { resolve, send });
+    await expect(run()).rejects.toThrow("local outbox");
+    await deliverProjectIncident(f.ctx, f.end, "breach");
+    expect(await run()).toMatchObject({ state: "rejected", receipt: { data: { httpStatus: 503 } } });
+    expect(await run()).toMatchObject({ state: "rejected", recorded: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    send.mockRejectedValueOnce(new Error("timeout: private remote information"));
+    expect(await run(true)).toMatchObject({ state: "unconfirmed" });
+    expect(await run()).toMatchObject({ state: "unconfirmed", recorded: false });
+    send.mockResolvedValueOnce({ status: 202, body: "" });
+    const [one, two] = await Promise.all([run(true), run(true)]);
+    expect([one.recorded, two.recorded].sort()).toEqual([false, true]);
+    expect(send).toHaveBeenCalledTimes(3);
+    const sent = send.mock.calls.map(([r]) => r);
+    expect(new Set(sent.map(r => r.headers["x-amc-webhook-delivery-id"])).size).toBe(1);
+    expect(sent[0]!.headers.authorization).toBe("Bearer " + token);
+    expect(JSON.parse(sent[0]!.body)).toMatchObject({ schema: "amc.local-incident-notice/v1", transition: "breach" });
+    const retained = JSON.stringify(projectIncidentStatus(f.ctx, f.end));
+    for (const secret of [token, url, "private reply", "private remote information", "operator-private-sentinel"]) {
+      expect(retained).not.toContain(secret);
+      expect(sent[0]!.body).not.toContain(secret);
+    }
+    await updateIntegrationsConfigAsync(f.workspace, config => {
+      config.integrations.channels = config.integrations.channels.map(c => c.id === channel.id ? { ...channel, url: url + "/new" } : c);
+      return config;
+    });
+    await expect(run(true)).rejects.toThrow("connector changed");
+    await configureIncidentProvider(owner, null);
+    await expect(run(true)).rejects.toThrow("no current provider");
+    expect(send).toHaveBeenCalledTimes(3);
+  }, 60000);
+
   it("checks scoped roles, equal retries, finite silence, failure receipts, no raw delivery and recovery", async () => {
     const f = await fixture(),
       { ctx, workspace, scope, end, monitorId } = f;
@@ -291,6 +394,11 @@ describe("signed local incident actions", () => {
       return publishTraceCase(workspace, ctx.session, draft.id);
     }
     for (const s of spans) revision = (await reviewSpan(s, revision)).revision;
+    const curator = { workspace, session: f.owner.tokenFile };
+    const coverage = await createResearchSchedule(curator, { ...scope, job: "dataset-coverage",
+      firstWindowStartMs: end - 60000, windowMs: 60000, maxWindows: 1, maxReceipts: 4,
+      traffic: "synthetic_example", expectedKinds: ["TOOL"], dataset, revision });
+    expect(await tickResearchSchedule(curator, coverage.id, end)).toMatchObject({ state: "complete", examined: 2, findings: [], proposalId: null });
     const frozen = await freezeReviewedDataset({
       workspace,
       sessionTokenFile: ctx.session,

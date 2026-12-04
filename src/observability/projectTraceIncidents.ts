@@ -1,3 +1,4 @@
+import { incidentConnector, sendIncidentNotice, type IncidentTransport } from "./incidentConnector.js";
 import { z } from "zod";
 import { localObservabilityPrincipal } from "../auth/observabilityPrincipal.js";
 import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
@@ -29,7 +30,7 @@ const hash = (v: unknown) => sha256Hex(canonicalize(v));
 const kind = "observability-lane",
   limit = 1024;
 const ordinal = (n: number) => String(n).padStart(4, "0") + ".json";
-const actions = ["configure", "ack", "silence", "delivered", "delivery-error", "link"] as const;
+const actions = ["configure", "ack", "silence", "delivered", "delivery-error", "link", "provider-config", "provider-attempt", "provider-result"] as const;
 type Action = (typeof actions)[number];
 type Data = {
   sink?: string | null;
@@ -40,6 +41,11 @@ type Data = {
   sourceEndMs?: number;
   transition?: "breach" | "recovery";
   errorCode?: string;
+  channel?: string | null;
+  bindingSha256?: string;
+  providerKey?: string;
+  httpStatus?: number | null;
+  outcome?: "acknowledged" | "rejected" | "unconfirmed";
   link?: ReturnType<typeof verifyIncidentCaseLink>;
 };
 type RecordState = {
@@ -353,5 +359,71 @@ export function linkIncidentCase(ctx: OperatorContext, endMs: number, input: Cas
         if (hash(check()) !== hash(data.link)) throw Error("Incident link evidence changed.");
       })
     );
+  });
+}
+
+/** The owner binds one signed connector revision to this monitor and outbox. */
+export function configureIncidentProvider(ctx: OperatorContext, channel: string | null) {
+  return locked(ctx, async () => {
+    const owner = () => {
+      if (!localObservabilityPrincipal(ctx.workspace, ctx.session).roles.includes("OWNER"))
+        throw Error("A workspace owner must configure external incident delivery.");
+    };
+    owner();
+    const records = history(ctx);
+    const sink = records.filter(r => r.action === "configure").at(-1)?.data.sink;
+    const destination = channel ? incidentConnector(ctx.workspace, channel) : null;
+    if (destination && !sink) throw Error("Configure the local outbox first.");
+    const data = destination ? { sink, channel, bindingSha256: destination.bindingSha256 } : { channel: null };
+    const previous = records.filter(r => r.action === "provider-config").at(-1);
+    if (previous && hash(previous.data) === hash(data)) return previous;
+    return append(ctx, records, null, "provider-config", data, () => { owner(); destination?.assertCurrent(); });
+  });
+}
+
+/** Each retry sends the same receiver key. Only a 2xx response is acknowledged. */
+export function dispatchIncidentProvider(
+  ctx: OperatorContext, endMs: number, transition: "breach" | "recovery", retry = false, transport?: IncidentTransport,
+) {
+  return locked(ctx, async () => {
+    z.enum(["breach", "recovery"]).parse(transition);
+    const inc = episode(ctx, endMs);
+    const records = history(ctx);
+    const binding = records.filter(r => r.action === "provider-config").at(-1)?.data;
+    const sink = records.filter(r => r.action === "configure").at(-1)?.data.sink;
+    if (!sink || !binding?.channel || binding.sink !== sink) throw Error("This outbox has no current provider binding.");
+    const destination = incidentConnector(ctx.workspace, binding.channel);
+    if (binding.bindingSha256 !== destination.bindingSha256) throw Error("The connector changed. Ask the owner to bind its current revision.");
+    const local = records.find(r => r.action === "delivered" && r.incident === inc.id && r.data.sink === sink && r.data.transition === transition);
+    if (!local?.data.payloadSha256 || !local.data.deliveryKey) throw Error("Deliver the transition to its local outbox first.");
+    const bytes = readContained(ctx.workspace, projectMetricDirectory(ctx.workspace, ctx.scope) + "/outbox/" + label.parse(sink) + "/" + sha.parse(local.data.deliveryKey) + ".json", 32768);
+    if (sha256Hex(bytes) !== local.data.payloadSha256) throw Error("The local notice differs from its signed receipt.");
+    const providerKey = hash(["amc.external-incident/v1", local.data.deliveryKey, new URL(destination.channel.url).href]);
+    const prior = records.filter(r => r.data.providerKey === providerKey).at(-1);
+    if (prior?.data.outcome === "acknowledged") return { state: "acknowledged", recorded: false, receipt: prior };
+    if (prior && !retry) return { state: prior.data.outcome ?? "unconfirmed", recorded: false, receipt: prior };
+    const silence = records.filter(r => r.incident === inc.id && r.action === "silence").at(-1);
+    if ((silence?.data.untilMs ?? 0) > Date.now()) return { state: "silenced", recorded: false, untilMs: silence!.data.untilMs };
+    if (records.length + 2 > limit) throw Error("No room for a provider attempt and result.");
+    const data = { sink, channel: binding.channel, bindingSha256: binding.bindingSha256, providerKey, transition, payloadSha256: local.data.payloadSha256 };
+    const attempt = await append(ctx, records, inc.id, "provider-attempt", data, destination.assertCurrent);
+    const sameActor = () => { if (actor(ctx) !== attempt.actor) throw Error("Incident delivery actor changed."); };
+    let httpStatus: number | null = null;
+    let errorCode: string | undefined;
+    try {
+      const response = await sendIncidentNotice(ctx.workspace, destination, providerKey, bytes.toString("utf8"), sameActor, transport);
+      httpStatus = response.status;
+    } catch (error) {
+      // Only fixed transport categories enter the signed history. A remote write may have completed.
+      const message = error instanceof Error ? error.message : "";
+      const allowed = ["TRANSPORT_TIMEOUT", "TRANSPORT_DNS_ERROR", "TRANSPORT_CONNECTION_REFUSED",
+        "TRANSPORT_CONNECTION_RESET", "TRANSPORT_TLS_ERROR", "TRANSPORT_RESPONSE_TOO_LARGE",
+        "DELIVERY_CONNECTOR_EGRESS_REFUSED", "DELIVERY_CONNECTOR_DESTINATION_REFUSED",
+        "DELIVERY_CONNECTOR_CREDENTIAL_REFUSED", "DELIVERY_CONNECTOR_RESPONSE_REFUSED"];
+      errorCode = allowed.includes(message) ? message : "delivery-unconfirmed";
+    }
+    const outcome = httpStatus === null ? "unconfirmed" : httpStatus >= 200 && httpStatus < 300 ? "acknowledged" : "rejected";
+    const receipt = await append(ctx, [...records, attempt], inc.id, "provider-result", { ...data, outcome, httpStatus, ...(errorCode ? { errorCode } : {}) }, sameActor);
+    return { state: outcome, recorded: true, receipt };
   });
 }
