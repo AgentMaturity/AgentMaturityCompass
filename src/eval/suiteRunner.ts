@@ -11,7 +11,11 @@ import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:f
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
-import { providerTrialRunner, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { providerTrialRunner, resolvedTrialRoute, type TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
+import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { credentialRef } from "../credentials/credentialRef.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
+import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { runBounded } from "../experiments/trialExecutor.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { ToolGuard } from "../tools/toolTypes.js";
@@ -24,7 +28,13 @@ import { amcVersion } from "../version.js";
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
-import { evaluateAttempt, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { answerOf, failureCodeOf, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
+import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
+import { attemptVerdict, runCost } from "./resultsDerivation.js";
+import { sealedSessionIds } from "./evalAudit.js";
+import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
+import { evaluatorDigest } from "./evaluatorIdentity.js";
+import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { assertJudgeRoute } from "./judgeGrader.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
@@ -60,6 +70,11 @@ interface EvalAttemptRecord {
   readonly variantDigest: string | null;
   /** HL-12: the claim of done in the final text and its outcome against the verdict. */
   readonly claim: AttemptClaim;
+  /** HL-47 (a): the final text's row and digest, the grader input files (null when the session did not seal), and HL-49's failure code. */
+  readonly answer: AttemptAnswer;
+  readonly inputs: AttemptInputs | null;
+  readonly turnStarted: boolean;
+  readonly failureCode: string | null;
 }
 
 export interface EvalResults {
@@ -112,6 +127,13 @@ interface RunEvalSuiteOptions {
   readonly persona?: string;
   /** `amc evolve`: attempt folders and labels carry an opaque name, never the task id. */
   readonly opaqueAttemptDirs?: boolean;
+  /**
+   * HL-48: keep settled attempts under `.amc/eval/runs/<key>/` and resume an interrupted run of the same key; stop on
+   * the first provider-side failure. `amc eval suite run` sets it; `amc evolve` passes false (it never repeats a stage).
+   */
+  readonly resume?: boolean;
+  /** HL-48: with `resume`, start a completed or interrupted key over (the old folder is kept under its run id). */
+  readonly fresh?: boolean;
 }
 
 /**
@@ -223,8 +245,12 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
   const durationMs = Date.now() - began;
   // Everything graded comes from verified rows carrying this attempt's exact stamp, never from the runner's word.
   const receipt = collectTrialReceipts(options.workspace, stamp);
-  const rows = readBudgetEvents(options.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
-  return { result, durationMs, sessionId: sessionId ?? receipt.sessions[0]?.sessionId ?? null, rows, session: receipt.sessions[0] ?? null };
+  // HL-48: a resumed attempt reuses its stamp, so rows and receipt are also selected by this attempt's own session.
+  const own = sessionId as string | null;
+  const rows = readBudgetEvents(options.workspace).filter((row) => canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution)
+    && (own === null || row.session_id === own));
+  const session = own === null ? receipt.sessions[0] ?? null : receipt.sessions.find((candidate) => candidate.sessionId === own) ?? null;
+  return { result, durationMs, sessionId: own ?? session?.sessionId ?? null, rows, session };
 }
 
 /** The digest of what an attempt is composed from apart from its folder: persona template and effective settings. */
@@ -240,6 +266,24 @@ function simulatedReasonOf(rows: readonly EvidenceEvent[]): string | null {
   // `fail` would blame the agent for what the workspace's policy decided (docs/GOVERNOR.md "Reaching EXECUTE").
   const simulatedWrites = rows.filter((row) => { const meta = budgetMeta(row); return row.event_type === "audit" && meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY"; }).length;
   return simulatedWrites > 0 ? `${simulatedWrites} governed write call(s) ran in SIMULATE under the workspace Action Policy, so the attempt produced no gradable output; grant EXECUTE for the task's action classes (docs/GOVERNOR.md "Reaching EXECUTE")` : null;
+}
+
+/**
+ * HL-48: with a run store, an attempt settled earlier is reused; a new one is settled when done, and one that ended on a
+ * provider-side failure stops the run before anything is recorded for it.
+ */
+async function settledOrRun(store: RunStore | null, ledger: ReturnType<typeof settledLedger> | null, plan: AttemptPlan): Promise<AttemptRun> {
+  if (store === null || ledger === null) return runAttempt(plan);
+  const reused = loadSettled<EvalAttemptRecord, AttemptEvaluation, AttemptRun["cost"]>(store, plan.task.id, plan.attempt, ledger);
+  if (reused !== null) { plan.options.onProgress?.(`eval ${plan.options.loaded.suite.suiteId}/${plan.task.id}#${plan.attempt} settled earlier, not run again`); return reused; }
+  const run = await runAttempt(plan);
+  const providerFailure = providerFailureOf(run.record);
+  if (providerFailure !== null) {
+    const credential = CREDENTIAL_FAILURE_CODES.includes(providerFailure) ? resolvedTrialRoute(plan.options.provider).credential ?? "(none)" : null;
+    throw new EvalRunInterrupted(store.runId, store.key, providerFailure, plan.task.id, plan.attempt, credential);
+  }
+  settleAttempt(plan.options.workspace, store, plan.options.loaded.suiteSha256, plan.task.id, plan.attempt, run);
+  return run;
 }
 
 /** One attempt; its folder is removed afterwards, on failure as well as success, unless `keepDirs`. */
@@ -260,31 +304,73 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   // HP-36 review: closure is checked before ANY grader runs, legacy graders included (the rows are already chain-verified
   // by readBudgetEvents): an attempt whose session has no close row grades nothing.
   const sealed = rows.some((row) => row.event_type === "session/close");
+  // HL-47 (a): what the graders are about to read, kept before any of them runs and before the folder is removed.
+  const inputs = sealed ? snapshotInputs(options.workspace, task, attemptDir, attemptRoot) : null;
   const graders = sealed ? await gradeLegacy(plan, attemptDir, attemptRoot, text, result.ok)
     : task.graders.map((grader): GraderResult => ({ type: grader.type, status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }));
   const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
+  const finalTextRef = rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}`;
   const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider,
     ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
     label: `${options.loaded.suite.suiteId}:${task.id}`, evidence: { workspace: options.workspace, sessionId, attemptDir, attemptRoot, rows, finalText: result.ok ? text : null,
-      finalTextRef: rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}` },
+      finalTextRef },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
-  // The rule before HP-36 holds for every task: a run that did not end ok is `fail` (or `error` when its turn never
-  // started), whatever the criteria say. Criteria can only turn an ok run into a fail or an error, never the reverse.
-  const verdict: EvalAttemptRecord["verdict"] = !result.ok ? (turnStarted ? "fail" : "error")
-    : simulatedReason !== null ? "error" : task.criteria.length > 0 ? verdictFromCriteria(criteria)
-      : graders.some((g) => g.status === "error") ? "error" : graders.every((g) => g.status === "pass") ? "pass" : "fail";
+  // HL-49: a provider-side failure is `error` and a refusal `fail`; otherwise the rule before (src/eval/resultsDerivation.ts).
+  const failureCode = result.ok ? null : failureCodeOf(rows, sessionId);
+  const verdict = attemptVerdict({ ok: result.ok, turnStarted, failureCode, simulated: simulatedReason !== null, criteriaTask: task.criteria.length > 0, criteria, graders });
+  const facts = { answer: answerOf(rows, rowId, finalTextRef), inputs, turnStarted, failureCode };
   const cost = session?.cost ?? null;
   const timing = runTimingOf(rows);
   const claim = attemptClaim(text, verdict, result.ok, projectTurnChecks(rows).at(-1)?.status ?? null);
-  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing, claim };
+  const evaluation: AttemptEvaluation = { taskId: task.id, attempt, agentSessionId: sessionId, ...attemptHarness(rows, variantInputs(plan, template)), verdict, criteria, timing, claim, ...facts };
   const record: EvalAttemptRecord = { attempt, sessionId, outcome: result.ok ? "completed" : "unavailable",
     reason: result.ok ? simulatedReason : turnStarted ? result.reason : `the attempt never started its turn: ${result.reason}`, verdict, graders, durationMs,
     usage: session?.usage ?? null, cost: cost === null ? null : { status: cost.status, attributedUsd: cost.attributedSubtotalUsd, unknownRequests: cost.unknownRequests },
-    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest, claim };
+    criteria, timing, harnessDigest: evaluation.harnessDigest, variantDigest: evaluation.variantDigest, claim, ...facts };
   options.onProgress?.(`${label} ${verdict}${result.ok ? (simulatedReason === null ? "" : " (simulated)") : ` (${result.reason})`}`);
   return { record, evaluation, cost };
+}
+
+/**
+ * R2: a credential reference the route names but the workspace cannot resolve stops the run before any attempt, with
+ * the credential guidance; it is a local setup problem, not a provider-side failure.
+ */
+function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
+  const credentials = new LocalCredentialsService({ projectDir: options.workspace, watch: false, projectEnvAdmitted });
+  for (const selection of [options.provider, options.judgeProvider]) {
+    if (selection === undefined) continue;
+    const ref = resolvedTrialRoute(selection).credential;
+    if (ref === null || credentials.resolve(credentialRef(ref)) !== null) continue;
+    const guidance = nativeFailureGuidance("MISSING_CREDENTIAL");
+    throw new Error(`the credential ${ref} for provider ${selection.providerId} could not be resolved, so no attempt was run. ${guidance.summary} ${guidance.nextAction}`);
+  }
+}
+
+/** HL-48: everything that decides a run's attempts, the inputs of its resume key. */
+export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, unknown> {
+  const route = (provider: TrialProviderSelection | undefined) => provider === undefined ? null
+    : { providerId: provider.providerId, model: provider.model ?? null, baseUrl: provider.baseUrl ?? null, maxSteps: provider.maxSteps ?? null };
+  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
+    provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
+    attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
+    personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected) };
+}
+
+/** R2: per judge key the selected tasks' judge checks resolve to, the digest of the calibration record in force, or null. */
+function calibrationsInForce(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  for (const check of selected.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks))) {
+    if (check.type !== "llm_judge") continue;
+    const labels = options.loaded.labelSets.get(check.labels);
+    if (labels === undefined) continue;
+    const snapshot = { ...labels, sha256: sha256Hex(labels.bytes) };
+    const key = judgeKey(options.judgeProvider ?? options.provider, check, snapshot.sha256);
+    const found = findCalibration(options.workspace, key, snapshot);
+    out[sha256Hex(canonicalize(key))] = found.status === "calibrated" ? found.recordSha256 : null;
+  }
+  return out;
 }
 
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
@@ -296,26 +382,39 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
   if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);
+  assertCredentialsResolve(options);
+  if (options.resume !== true) return runEvalSuiteOnce(options, selected, null);
+  // HL-48: one run per key at a time; the lock is taken before the store is opened (opening may move a folder aside).
+  const inputs = runKeyInputs(options, selected);
+  const release = lockRunKey(options.workspace, inputs);
+  try {
+    const sealed = sealedSessionIds(options.workspace);
+    const store = openRunStore(options.workspace, inputs, options.fresh === true, (runId) => sealed.has(`eval-suite-${runId}`));
+    for (const note of store.notes) options.onProgress?.(note);
+    return await runEvalSuiteOnce(options, selected, store);
+  } finally { release(); }
+}
+
+async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly EvalTask[], store: RunStore | null): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
+  const { suite } = options.loaded;
   const agentId = options.agentId ?? DEFAULT_EVAL_AGENT_ID;
-  const runId = randomUUID().replace(/-/g, "").slice(0, 16);
+  const runId = store?.runId ?? randomUUID().replace(/-/g, "").slice(0, 16);
+  const ledger = store === null ? null : settledLedger(options.workspace);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.
   const runRoot = join(options.workspace, "workspace", "output", "amc-eval", runId);
-  const startedAt = Date.now();
+  const startedAt = store?.createdAt ?? Date.now();
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore }> = [];
   const evaluations: AttemptEvaluation[] = [];
   const durations: number[] = [];
-  let costUsd = 0, costComplete = true, unknownCostRequests = 0;
 
   await withCleanup(async () => {
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
-        const { record, evaluation, cost } = await runAttempt({ options, task, attempt, runId, runRoot, agentId });
+        const { record, evaluation } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
-        if (cost === null || cost.status !== "complete" || cost.attributedSubtotalUsd === null) costComplete = false; else costUsd += cost.attributedSubtotalUsd;
-        unknownCostRequests += cost?.unknownRequests ?? 0;
         records.push(record);
         evaluations.push(evaluation);
       }
@@ -327,12 +426,13 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
-    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
+    summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);
   recordRun(options.workspace, results, resultsSha256);
+  if (store !== null) writeRunResults(store, json);
   return { results, resultsSha256, json };
 }

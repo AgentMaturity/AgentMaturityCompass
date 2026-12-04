@@ -52,7 +52,7 @@ async function* normalizedSseBody(body: AsyncIterable<Uint8Array>): AsyncIterabl
 
 function terminalReason(reason: string, calls: number): FinishReason {
   if (reason === "content_filter" || reason === "insufficient_system_resource") return { kind: "error",
-    failure: { code: reason === "content_filter" ? LLM_FAILURE_CODE.INVALID_REQUEST : LLM_FAILURE_CODE.SERVER,
+    failure: { code: reason === "content_filter" ? LLM_FAILURE_CODE.REFUSAL : LLM_FAILURE_CODE.SERVER,
       message: `DeepSeek stopped with ${reason}; this is not successful task completion` } };
   if (reason === "length" && calls > 0) return { kind: "error", failure: {
     code: LLM_FAILURE_CODE.INVALID_REQUEST, message: "DeepSeek truncated a function-call response; partial tools cannot execute" } };
@@ -70,9 +70,12 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
   let reasoning: string | null = null, content: string | null = null, phase = 0;
   let finish: string | null = null, usage: StreamTokenUsage | null = null;
   let responseId: string | null = null, model: string | null = null;
+  /** R2: DeepSeek's own refusal delta; the response ends as a REFUSAL failed finish at [DONE]. */
+  let refused = false;
   for await (const event of sseEvents(normalizedSseBody(response.body))) {
     if (event.event !== null && event.event !== "message") fail("unsupported named SSE event");
     if (event.data === "[DONE]") {
+      if (refused) { yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL, message: "DeepSeek refused the request (refusal delta)" } } }; return; }
       if (finish === null) fail("received [DONE] without finish_reason");
       const reason = terminalReason(finish, tools.size);
       if (reason.kind === "error") { yield { type: "finish", reason }; return; }
@@ -114,7 +117,8 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
     keys(choice, ["index", "delta", "finish_reason", "logprobs"], "choice");
     if (choice.index !== 0 || choice.logprobs != null) fail("multiple choices or output logprobs are unsupported");
     const delta = object(choice.delta, "delta");
-    keys(delta, ["role", "content", "reasoning_content", "tool_calls"], "delta");
+    keys(delta, ["role", "content", "reasoning_content", "tool_calls", "refusal"], "delta");
+    if (delta.refusal != null && text(delta.refusal, "refusal").length > 0) refused = true;
     if (delta.role !== undefined && delta.role !== "assistant") fail("non-assistant delta role");
     if (choice.finish_reason != null) finish = text(choice.finish_reason, "finish_reason", true);
     const reported = deepseekUsage(frame.usage);
@@ -212,7 +216,8 @@ export function deepseekFailure(input: AdapterFailureInput): AdapterFailureHint 
 /** Exact-version runtime registration pairs conditional admission with the
  * canonical offered-tool binder; endpoint/model behavior remains unprobed. */
 export const deepseekAdapter: LlmAdapter = {
-  id: DEEPSEEK_CHAT_ID, version: DEEPSEEK_CHAT_VERSION,
+  // Adapter 2: content_filter and a refusal delta end as REFUSAL (HL-49); the encoder keeps its own version.
+  id: DEEPSEEK_CHAT_ID, version: 2,
   encoderId: DEEPSEEK_CHAT_ID, encoderVersion: 2,
   capabilities: DEEPSEEK_CAPABILITIES,
   assertParams: params => { deepseekParams(params); },

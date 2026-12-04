@@ -241,6 +241,7 @@ import { registerNativeProviderCommands } from "./cli-agent-options.js";
 import { registerNativeExtensionCommands } from "./cli-native-extension-commands.js";
 import { registerConfigProvenanceCommand } from "./cli-config-commands.js";
 import { registerCredentialsCommands } from "./cli-credentials-commands.js";
+import { registerModelsCommands } from "./cli-models-commands.js";
 import { registerLoginCommands } from "./setup/agentSignIn.js";
 import { issueCertificate, inspectCertificate, revokeCertificateAsync, verifyCertificate, verifyRevocation } from "./assurance/certificate.js";
 import { generateTrustCertificateAsync } from "./cert/trustCertificate.js";
@@ -23736,6 +23737,7 @@ registerAgentCommands(program);
 registerNativeProviderCommands(program);
 registerNativeExtensionCommands(program);
 registerCredentialsCommands(program);
+registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

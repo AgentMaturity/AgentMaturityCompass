@@ -106,7 +106,7 @@ describe("the baseline gate (finding 2)", () => {
 
 describe("identity, JSON bounds and the rubric (findings 12, 13, new)", () => {
   it("the evaluator fingerprint covers its semantic dependencies", () => {
-    for (const name of ["wire/wireJson", "eval/suiteCompare", "sandbox/sandboxRunner", "utils/untrustedFence"]) expect(evaluatorModules()).toContain(name);
+    for (const name of ["wire/wireJson", "eval/suiteCompare", "sandbox/sandboxRunner", "utils/untrustedFence", "eval/attemptFacts", "eval/resultsDerivation"]) expect(evaluatorModules()).toContain(name);
   });
 
   it("HL-12: the evaluator digest changes when the claim detector's or the suite scoring module's bytes change", async () => {

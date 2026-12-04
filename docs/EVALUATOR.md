@@ -108,6 +108,10 @@ command saw (`staged:sha256:<digest>`).
 - A run that did not end normally (a step limit, a timeout, a crash) is `fail`, or `error` when its turn never started,
   whatever the criteria say. Its text checks see no reply text. Criteria can turn a normal run into a fail, never a
   failed run into a pass.
+- A run that ended on a provider-side failure (the attempt session's last request settled as a failure coded `QUOTA`,
+  `RATE_LIMIT`, `SERVER`, `TIMEOUT`, `TRANSPORT`, `AUTH`, `MISSING_CREDENTIAL`, `INVALID_CREDENTIAL` or
+  `MODEL_UNAVAILABLE`) is `error`, so it is left out of the pass rate (HL-49). A run that ended on `REFUSAL` is `fail`.
+  Any other code keeps the rule above.
 - Writes the workspace policy ran as a simulation leave nothing to grade: the attempt is `error`, as before.
 - A task without criteria keeps exactly the verdict rule it had before.
 
@@ -121,6 +125,23 @@ regex heuristic and is wrong on some texts.
 `claimed-unchecked` when it finds one and the verdict is `error` or the attempt is `unavailable`, and otherwise
 `claimed-pass` or `claimed-fail` by the verdict. Verification compares the claim in the file with the signed row, so
 a results file whose claim was edited is refused.
+
+## What each attempt record keeps
+
+Each attempt in the results file and in its signed verdict row also records (HL-47):
+
+- `answer`: `ref`, the row the final text came from (`session:<id>#<row>`), and `sha256`, that row's signed payload
+  digest; both null when no final text row exists.
+- `inputs`: every file a grader of the task reads (declared `outputs`, `file` checks and `json` checks with a file
+  source), read from the attempt folder after the seal check and before any grader runs, with the graders' 50 MiB cap.
+  Each is `{ sha256, mode, size }`, `{ absent: true }` or `{ refused: <reason> }`. The bytes are kept at
+  `.amc/eval/inputs/<sha256>` with mode 0600. `inputs` is null when the attempt session did not seal.
+- `turnStarted`, and `failureCode`: when the attempt did not end normally and the attempt session's last request settled
+  as a failure, that failure's code; otherwise null (a failure a later request got past, such as a retried rate limit,
+  gives null).
+
+Verification compares these with the signed row, so an edited value is refused. A results file written before these
+fields existed has none of them and still verifies.
 
 ## Time
 

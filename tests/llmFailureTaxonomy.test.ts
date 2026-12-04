@@ -44,6 +44,32 @@ describe("provider HTTP classification", () => {
     expect(httpFailureCode(status, detail)).toBe(expected);
   });
 
+  // R2 item 6: MODEL_UNAVAILABLE only from each provider's own structured missing-model field; a 404 that merely
+  // mentions the word "model" stays HTTP_404.
+  const body = (value: unknown) => JSON.stringify(value);
+  it.each([
+    ["OpenAI chat and Responses", body({ error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", param: null, code: "model_not_found" } })],
+    ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "model: claude-x-20990101" } })],
+    ["Gemini", body({ error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } })],
+    ["DeepSeek", body({ error: { message: "Model Not Exist", type: "invalid_request_error", param: null, code: "invalid_request_error" } })]
+  ])("%s missing-model 404 is MODEL_UNAVAILABLE", (_provider, detail) => {
+    expect(httpFailureCode(404, detail)).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
+  });
+  it.each([
+    ["OpenAI chat and Responses", body({ error: { message: "Unknown request URL: /v1/models/x. Check the model name.", type: "invalid_request_error", code: "unknown_url" } })],
+    ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "Not found. Check the model documentation for the right path." } })],
+    ["Gemini", body({ error: { code: 404, message: "Requested entity was not found. See the model list.", status: "NOT_FOUND" } })],
+    ["DeepSeek", body({ error: { message: "Model route not found", type: "invalid_request_error", code: "invalid_request_error" } })],
+    ["a plain-text body", "model_not_found"],
+    ["an empty body", ""]
+  ])("%s unrelated 404 that mentions a model stays HTTP_404", (_provider, detail) => {
+    expect(httpFailureCode(404, detail)).toBe("HTTP_404");
+  });
+
+  it("does not read a model error on a status other than 404", () => {
+    expect(httpFailureCode(400, JSON.stringify({ error: { code: "model_not_found", message: "x" } }))).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
+  });
+
   it("checks quota wording BEFORE the 429 status", () => {
     // Providers signal an exhausted balance with the same status as a transient
     // rate limit. Getting this order wrong makes a terminal failure retry until
@@ -93,6 +119,9 @@ describe("retryable vs terminal is a policy lookup, not a property of the failur
     [LLM_FAILURE_CODE.INVALID_REQUEST, false],
     [LLM_FAILURE_CODE.ABORTED, false],
     [LLM_FAILURE_CODE.UNKNOWN, false],
+    // HL-49: a refusal or a missing model fails the same way on every attempt.
+    [LLM_FAILURE_CODE.REFUSAL, false],
+    [LLM_FAILURE_CODE.MODEL_UNAVAILABLE, false],
     ["HTTP_418", false]
   ])("default policy treats %s as retryable=%s", (code, retryable) => {
     expect(isRetryableFailure(DEFAULT_POLICY, failure(code))).toBe(retryable);

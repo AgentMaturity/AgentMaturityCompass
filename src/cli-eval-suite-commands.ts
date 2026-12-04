@@ -3,8 +3,8 @@
  * pass@k, baselines and gates. Exit codes for compare: 0 pass, 1 fail, 2 inconclusive.
  */
 import type { Command } from "commander";
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
@@ -14,9 +14,30 @@ import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
-interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
-  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
+  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean }
+
+/**
+ * HL-48: what a stopped run prints. A provider-side failure: the message and the resume command, exit 3 (a partial run
+ * is never a signed result). A credential that could not be used (R2): the message only, exit 1. Otherwise null.
+ */
+export function interruptionReport(error: unknown, suitePath: string, opts: RunOptions): { lines: string[]; exitCode: number } | null {
+  if (!(error instanceof Error) || error.name !== "EvalRunInterrupted") return null;
+  if ((error as { credential?: unknown }).credential !== null) return { lines: [chalk.red(t(error.message))], exitCode: 1 };
+  return { lines: [chalk.yellow(t(error.message)), `to resume, run the same command again: ${t(resumeCommand(suitePath, opts))}`], exitCode: 3 };
+}
+
+/** HL-48: the command that resumes an interrupted run: the same suite and options, without --fresh. */
+function resumeCommand(suitePath: string, opts: RunOptions): string {
+  const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
+    ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
+    ["--attempts", opts.attempts], ["--out", opts.out], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+  const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
+  const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
+  return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
+    ...flags.flatMap(([flag, on]) => on === true ? [flag] : [])].join(" ");
+}
 
 /** A whole number within bounds, or a thrown error naming the flag: a typo must never run (and sign) a suite of crashed attempts. */
 function parseBounded(flag: string, raw: string, min: number, max: number): number {
@@ -56,7 +77,7 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
-    allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
+    allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, resume: true, fresh: opts.fresh === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
 function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined, judge?: { baseUrl?: string; credential?: string }): void {
@@ -110,9 +131,12 @@ function registerRun(suite: Command): void {
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
     .option("--unsafe-unconfined-graders", "run script/tests graders WITHOUT an OS sandbox when none is available (recorded as confined:false)")
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
+    .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions) => {
       try { await runAction(suitePath, opts); } catch (error) {
+        const stop = interruptionReport(error, suitePath, opts);
+        if (stop !== null) { for (const line of stop.lines) console.error(line); process.exitCode = stop.exitCode; return; }
         console.error(chalk.red(`eval suite run failed: ${t(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
@@ -203,4 +227,49 @@ export function registerEvalSuiteCommands(program: Command): void {
   registerEvalSuiteEvaluatorCommands(suite, suiteClaim);
   registerBaseline(suite);
   registerCompare(suite);
+  registerVerify(suite);
+}
+
+/** HL-47 (b): 0 when everything checked re-derives, 1 on any difference or signature problem, 2 when nothing was verifiable. */
+async function verifyAction(paths: readonly string[], opts: { all?: boolean }): Promise<void> {
+  const { ledgerRuns, storedResultFiles, verifyResultsFile } = await import("./eval/resultsVerify.js");
+  const workspace = process.cwd();
+  // R2: an argument that is a symbolic link is refused (exit 2); --all skips and names links at every level.
+  const linked = paths.map((path) => resolve(path)).filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true);
+  if (linked.length > 0) {
+    for (const path of linked) console.error(`${t(relative(workspace, path) || path)} is a symbolic link; verify reads results files only directly`);
+    process.exitCode = 2;
+    return;
+  }
+  const walk = opts.all === true ? storedResultFiles(workspace) : { files: [], skipped: [] };
+  for (const path of walk.skipped) console.log(`${t(relative(workspace, path) || path)}: skipped, a symbolic link`);
+  const files = [...paths.map((path) => resolve(path)), ...walk.files];
+  const checks = [...new Set(files)].map((path) => verifyResultsFile(workspace, path));
+  let failed = false;
+  for (const check of checks) {
+    failed ||= check.problems.length > 0;
+    console.log(`${t(relative(workspace, check.path) || check.path)}: ${check.problems.length === 0 ? "re-derives" : `does not verify: ${t(check.problems.join(", "))}`}`);
+  }
+  const runs = opts.all === true ? ledgerRuns(workspace) : [];
+  const stored = new Set(checks.map((check) => check.runId));
+  for (const run of runs) {
+    failed ||= run.status === "mismatch";
+    console.log(`run ${t(run.runId)}: ${t(run.detail)}${run.status === "mismatch" ? "" : stored.has(run.runId) ? "" : "; results file not stored"}`);
+  }
+  if (checks.length === 0 && runs.length === 0) { console.error("nothing to verify: no results file given and no recorded eval suite run"); process.exitCode = 2; return; }
+  if (failed) process.exitCode = 1;
+}
+
+function registerVerify(suite: Command): void {
+  suite
+    .command("verify")
+    .description("Re-derive every verdict, score and summary number of results files and check their signed rows")
+    .argument("[results...]", "results JSON files (amc.eval-results/v1)")
+    .option("--all", "also every stored results file and every recorded run, recounted from its signed rows")
+    .action(async (paths: string[], opts: { all?: boolean }) => {
+      try { await verifyAction(paths, opts); } catch (error) {
+        console.error(chalk.red(`eval suite verify failed: ${t(error instanceof Error ? error.message : String(error))}`));
+        process.exitCode = 1;
+      }
+    });
 }

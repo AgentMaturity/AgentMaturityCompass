@@ -137,6 +137,22 @@ describe("Responses streamed content and honest settlement", () => {
       item: { ...textOutput, phase: "final_answer", status: "in_progress", content: [] } };
     await expect(decode(phased)).rejects.toMatchObject({ code: LLM_FAILURE_CODE.INVALID_REQUEST });
   });
+  // R2 item 2: a refusal content part ends as REFUSAL.
+  test("a refusal content part is a REFUSAL failed finish", async () => {
+    const events = textEvents().slice(0, 2);
+    events.push({ type: "response.content_part.added", output_index: 0, item_id: "msg_a", content_index: 0, part: { type: "refusal", refusal: "" } });
+    events.push({ type: "response.refusal.delta", output_index: 0, item_id: "msg_a", content_index: 0, delta: "I can't help with that." });
+    const chunks = await decode(events);
+    expect(chunks.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL } } });
+  });
+  // HL-49: an incomplete response whose own reason is content_filter is a refusal; another incomplete reason keeps INVALID_REQUEST.
+  test.each([["content_filter", LLM_FAILURE_CODE.REFUSAL], ["other_reason", LLM_FAILURE_CODE.INVALID_REQUEST]])("incomplete with reason %s is coded %s", async (reason, code) => {
+    const events = textEvents();
+    const last = events.at(-1)!;
+    events[events.length - 1] = { type: "response.incomplete", response: { ...(last.response as Record<string, unknown>), status: "incomplete", incomplete_details: { reason } } };
+    const chunks = await decode(events);
+    expect(chunks.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code } } });
+  });
   test("function arguments retain their own provider ID and a complete boundary", async () => {
     const item = { type: "function_call", id: "fc_a", call_id: "call_a", name: "lookup", arguments: '{"x":1}', status: "completed" };
     const chunks = await decode([
