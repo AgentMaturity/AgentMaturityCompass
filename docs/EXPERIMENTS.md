@@ -79,3 +79,34 @@ Use all three:
 Avoid “win by cost-cutting only” regressions. Use `experiment gate` and CI value gates together.
 
 The experiment report includes a no-hallucination disclaimer: conclusions are limited to measured signals and configured deterministic validators.
+
+## Review repeated native trials across candidate configurations
+
+Declare the ordered attempts for each candidate before comparing results. An array position is one repetition of the same held-out cases against the same baseline. Preserve a missing packet as `null`. Copy the configuration digests, casebook digest, partition digest and validation case IDs from the signed reports. Each file entry uses the decision packet's `sha256` field. The following example shows three slots, including a missing second repetition.
+
+```json
+{
+  "schema": "amc.native-comparison/v1",
+  "baselineConfigDigest": "<baseline SHA-256>",
+  "casebookSha256": "<casebook SHA-256>",
+  "partitionDigest": "<held-out partition SHA-256>",
+  "caseIds": ["case_1", "case_3"],
+  "arms": [
+    {"candidateConfigDigest":"<first candidate SHA-256>","attempts":[{"file":"a1.json","sha256":"<a1 payload SHA-256>"},null]},
+    {"candidateConfigDigest":"<second candidate SHA-256>","attempts":[{"file":"b1.json","sha256":"<b1 payload SHA-256>"}]}
+  ]
+}
+```
+
+Place each canonical decision packet beside the manifest. Supply the trusted signing public key obtained through the workspace's independent trust channel. Supply `--report-key` when a different key signed the source reports.
+
+```sh
+amc experiment packet compare attempts.json --key trusted-public.pem > comparison.json
+amc experiment packet compare attempts.json --key trusted-public.pem --html > comparison.html
+```
+
+The offline review verifies both signatures and replays every recorded gate. Attempts must share the agent, experiment, policy, evaluator, executor identity, limits, mode, control configuration, casebook and held-out split. Unique trial IDs and report IDs prevent a repeated export from increasing the sample. The manifest defines the population. Packet exports alone cannot establish that an operator included every historical run.
+
+Expand an attempt in the HTML to see each case's signed label, native outcome, reason, observation IDs and resource coverage. Candidate latency p50 and p95 use nearest rank across every recorded execution, including timed-out executions. Reported USD requires complete measured spend for that case attempt. Estimated subtotals are shown separately. Missing prices and a zero-success denominator withhold reported cost per success. Raw response text and independent judge labels are unavailable in these packets.
+
+The review reports the original gate's pair count alongside the number of cases with determinate outcomes on both sides. For value points it averages the observed paired repetitions within each held-out case, then gives equal weight to each such case. The deterministic 95% percentile bootstrap resamples those case means. Fewer than two distinct paired cases yields an insufficient interval. Inspect the missing attempts, score coverage and within-case label disagreements when interpreting the observed difference. Each packet retains its historical release decision.

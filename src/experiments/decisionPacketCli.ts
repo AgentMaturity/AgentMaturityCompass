@@ -14,6 +14,24 @@ export function registerDecisionPacketCommands(experiment: Command) {
     .command("packet")
     .description("Export and independently verify a historical gate decision");
   packet
+    .command("compare <manifest>")
+    .description("Compare every declared held-out attempt using verified historical gate packets")
+    .requiredOption("--key <pem>", "Independently trusted decision signing public key")
+    .option("--report-key <pem>", "Independently trusted report key")
+    .option("--html", "Render a standalone, offline HTML review")
+    .action(async (manifest, opts) => {
+      const { compareDecisionPackets } = await import("./nativeDecisionComparison.js");
+      const key = readFileBounded(opts.key, 8192).toString("utf8");
+      const reportKey = opts.reportKey ? readFileBounded(opts.reportKey, 8192).toString("utf8") : key;
+      const compared = compareDecisionPackets(manifest, key, reportKey);
+      if (opts.html) {
+        const { nativeComparisonHtml } = await import("./nativeComparisonHtml.js");
+        console.log(nativeComparisonHtml(compared));
+      } else {
+        console.log(JSON.stringify(compared, null, 2));
+      }
+    });
+  packet
     .command("export <experimentId>")
     .requiredOption("--policy <path>")
     .requiredOption("--out <file>", "New private local file")

@@ -21,6 +21,8 @@ import { getPrivateKeyPem, getSigningKey, getSigningPublicKeyPem, signHexDigest 
 import { sha256Hex } from "../src/utils/hash.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initCasebook } from "../src/casebooks/casebookStore.js";
+import { compareDecisionPackets } from "../src/experiments/nativeDecisionComparison.js";
+import { canonicalize } from "../src/utils/json.js";
 import { createDecisionPacket, verifyDecisionPacket } from "../src/experiments/decisionPacket.js";
 import { runCasebook } from "../src/casebooks/casebookRunner.js";
 import { createExperiment, ExperimentInputError, gateExperiment, setExperimentBaseline, setExperimentCandidate } from "../src/experiments/experimentRunner.js";
@@ -159,6 +161,12 @@ describe("executed baseline and candidate trials (GAP-WP04)", () => {
     const trustedKey = getSigningPublicKeyPem(ws, "artifact-seal");
     const passedPacket = await createDecisionPacket(packetInput);
     expect(verifyDecisionPacket(passedPacket, trustedKey)).toMatchObject({status: "pass", decision: "promote-candidate"});
+    writeFileSync(join(ws, "actual-packet.json"), canonicalize(passedPacket));
+    writeFileSync(join(ws, "comparison.json"), JSON.stringify({schema:"amc.native-comparison/v1",
+      baselineConfigDigest:report.baseline!.configDigest,casebookSha256:report.casebookSha256,partitionDigest:execution.partitionDigest,
+      caseIds:execution.caseIds,arms:[{candidateConfigDigest:report.candidateConfigDigest,attempts:[{file:"actual-packet.json",sha256:passedPacket.sha256},null]}]}));
+    const comparison=compareDecisionPackets(join(ws,"comparison.json"),trustedKey);
+    expect(comparison.arms[0]).toMatchObject({expectedAttempts:2,verifiedAttempts:1,expectedCaseAttempts:6,unavailable:3,gatePaired:3,determinatePairs:3});
     // The unchanged baseline stays eligible: a policy the candidate misses keeps it.
     writeFileSync(policy, JSON.stringify({ minUpliftSuccessRate: 0.5, minUpliftValuePoints: 101, valueUnit: "points", minPairedCases: 3 }));
     expect(gateExperiment({ workspace: ws, agentId: "default", experimentId, policyPath: policy }).decision).toBe("keep-baseline");
