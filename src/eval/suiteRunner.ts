@@ -25,6 +25,7 @@ import { projectTurnChecks } from "../agent/turnVerification.js";
 import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { evaluateAttempt, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { assertJudgeRoute } from "./judgeGrader.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
@@ -91,6 +92,8 @@ interface RunEvalSuiteOptions {
   readonly workspace: string;
   readonly loaded: LoadedSuite;
   readonly provider: TrialProviderSelection;
+  /** HL-45: the judge's route (`--judge-provider` ...); absent, judges run on `provider`, as `amc evolve` does. */
+  readonly judgeProvider?: TrialProviderSelection;
   readonly attempts: number;
   readonly agentId?: string;
   readonly taskIds?: readonly string[];
@@ -262,7 +265,8 @@ async function runPreparedAttempt(plan: AttemptPlan, folder: { attemptDir: strin
   const simulatedReason = simulatedReasonOf(rows);
   // A trial that failed before its turn started (a session that never opened, a crashed harness) gave the agent nothing to fail.
   const turnStarted = rows.some((row) => row.event_type === "turn/start");
-  const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
+  const criteria = await evaluateAttempt({ workspace: options.workspace, loaded: options.loaded, task, provider: options.provider,
+    ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
     label: `${options.loaded.suite.suiteId}:${task.id}`, evidence: { workspace: options.workspace, sessionId, attemptDir, attemptRoot, rows, finalText: result.ok ? text : null,
       finalTextRef: rowId === null ? null : `session:${sessionId ?? "?"}#${rowId}` },
     ...(options.stubJudgeTransport === undefined ? {} : { stubJudgeTransport: options.stubJudgeTransport }) }, graders);
@@ -291,6 +295,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
+  if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);
   const agentId = options.agentId ?? DEFAULT_EVAL_AGENT_ID;
   const runId = randomUUID().replace(/-/g, "").slice(0, 16);
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
@@ -324,7 +329,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
     summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: { attributedUsd: costComplete && summary.attempts > 0 ? costUsd : null, complete: costComplete && summary.attempts > 0, unknownRequests: unknownCostRequests } },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
-    grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, allowUnconfined: options.allowUnconfinedGraders === true,
+    grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);

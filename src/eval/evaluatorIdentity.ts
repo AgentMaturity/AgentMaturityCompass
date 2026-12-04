@@ -17,7 +17,7 @@ import { EVIDENCE_ASSERTIONS } from "./suiteSchema.js";
 export const EVALUATOR_VERSION = "amc-evaluator/3";
 /** Every module whose code decides a grade, a time, a ranking or a gate, by path under `src/` (HP-36 second review). */
 const MODULES = ["eval/calibrationItems", "eval/evalAudit", "eval/evaluator", "eval/evaluatorChecks", "eval/evaluatorIdentity", "eval/evaluatorRecord", "eval/gradingManifest",
-  "eval/hostileRead", "eval/judgeGrader", "eval/labelProvenance", "eval/runTiming", "eval/suiteCompare", "eval/suiteGraders", "eval/suiteJudgeCalibration",
+  "eval/hostileRead", "eval/judgeGrader", "eval/quoteMatch", "eval/labelProvenance", "eval/runTiming", "eval/suiteCompare", "eval/suiteGraders", "eval/suiteJudgeCalibration",
   "eval/suiteLoader", "eval/suiteRunner", "eval/suiteSchema", "eval/suiteScoring", "eval/completionClaim", "eval/variantRanking", "wire/wireJson", "utils/untrustedFence", "sandbox/sandboxRunner",
   "tools/builtin/pinnedDirectory", "shield/redaction/redactSecrets", "agent/stubProvider", "experiments/nativeTrialRunner"] as const;
 

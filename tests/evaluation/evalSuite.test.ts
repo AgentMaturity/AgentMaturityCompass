@@ -184,7 +184,7 @@ describe("scoring and graders (pure)", () => {
   const mk = (tasks: Counts, cost: number | null = null, suiteSha256 = "s1", fixtures: Record<string, Record<string, string>> = {}, runId = "r"): string => {
     const sum = (key: "attempts" | "passes" | "errors") => Object.values(tasks).reduce((s, t) => s + t[key], 0);
     const graded = sum("attempts") - sum("errors");
-    return JSON.stringify({ schema: "amc.eval-results/v1", runId, suiteId: "x", suiteSha256, fixtures, grading: { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null } /* complete, shared conditions (HP-36 third review: a partial manifest is unknown) */,
+    return JSON.stringify({ schema: "amc.eval-results/v1", runId, suiteId: "x", suiteSha256, fixtures, grading: { schema: "amc.eval-grading/v3", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null } /* complete, shared conditions (HP-36 third review: a partial manifest is unknown) */,
       tasks: Object.entries(tasks).map(([taskId, score]) => ({ taskId, score: { ...score, passRate: score.attempts - score.errors ? score.passes / (score.attempts - score.errors) : null } })),
       summary: { attempts: sum("attempts"), passes: sum("passes"), errors: sum("errors"), passRate: graded > 0 ? sum("passes") / graded : null, cost: { attributedUsd: cost, complete: cost !== null } } });
   };

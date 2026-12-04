@@ -15,6 +15,7 @@ import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
 
 interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+  judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean }
 
 /** A whole number within bounds, or a thrown error naming the flag: a typo must never run (and sign) a suite of crashed attempts. */
@@ -39,15 +40,26 @@ export function compareClaimProvider(baselineProvider: unknown, resultsProvider:
   return typeof baselineProvider === "string" && typeof resultsProvider === "string" ? resultsProvider : undefined;
 }
 
+/** HL-45: the judge's route from `--judge-*`, or undefined (judges run on the subject's route). The other judge flags need `--judge-provider`. */
+function judgeSelection(opts: RunOptions): { providerId: string; model?: string; baseUrl?: string; credential?: string } | undefined {
+  if (opts.judgeProvider === undefined) {
+    if (opts.judgeModel !== undefined || opts.judgeBaseUrl !== undefined || opts.judgeCredential !== undefined) throw new Error("--judge-model, --judge-base-url and --judge-credential need --judge-provider");
+    return undefined;
+  }
+  return { providerId: opts.judgeProvider, ...(opts.judgeModel === undefined ? {} : { model: opts.judgeModel }), ...(opts.judgeBaseUrl === undefined ? {} : { baseUrl: opts.judgeBaseUrl }),
+    ...(opts.judgeCredential === undefined ? {} : { credential: opts.judgeCredential }) };
+}
+
 function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined) {
-  return { workspace: process.cwd(), loaded, attempts,
+  const judge = judgeSelection(opts);
+  return { workspace: process.cwd(), loaded, attempts, ...(judge === undefined ? {} : { judgeProvider: judge }),
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
     allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
-function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined): void {
+function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: string, out: string | undefined, judge?: { baseUrl?: string; credential?: string }): void {
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
     const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
@@ -55,7 +67,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }
-  for (const line of describeEvaluation(results, loaded)) console.log(line);
+  for (const line of describeEvaluation(results, loaded, judge)) console.log(line);
   const cost = results.summary.cost;
   console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
@@ -75,7 +87,7 @@ async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
   if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
   const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
   if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
-  printRun(results, loaded, resultsSha256, opts.out);
+  printRun(results, loaded, resultsSha256, opts.out, judgeSelection(opts));
 }
 
 function registerRun(suite: Command): void {
@@ -87,6 +99,10 @@ function registerRun(suite: Command): void {
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
     .option("--credential <ref>", "credential reference for the provider")
+    .option("--judge-provider <id>", "provider route model-judged checks run on (default: the run's provider)")
+    .option("--judge-model <model>", "model for the judge route")
+    .option("--judge-base-url <url>", "base URL for the judge route")
+    .option("--judge-credential <ref>", "credential reference for the judge route")
     .option("--attempts <n>", "attempts per task (1-10); pass@1..n are reported", "1")
     .option("--out <path>", "write the results JSON here (amc.eval-results/v1)")
     .option("--tasks <ids>", "comma-separated task ids to run")

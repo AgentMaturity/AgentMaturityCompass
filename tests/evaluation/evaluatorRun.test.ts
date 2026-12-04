@@ -70,7 +70,7 @@ describe("evaluator pass on stub runs", () => {
     expect(criterion(results, "control", "grader-1").ref, "a legacy text grader names the reply's row").toMatch(/^session:.+#[^.]+$/);
     expect(write.timing).toMatchObject({ approvalWaitMs: 0, unknown: [] });
     expect(write.harnessDigest).toMatch(/^[0-9a-f]{64}$/);
-    expect(results.grading).toMatchObject({ schema: "amc.eval-grading/v2", evaluatorDigest: results.evaluator.digest, graderMode: "confined-or-refused", taskSelection: ["control", "write-answer"] });
+    expect(results.grading).toMatchObject({ schema: "amc.eval-grading/v3", evaluatorDigest: results.evaluator.digest, graderMode: "confined-or-refused", taskSelection: ["control", "write-answer"] });
     expect(results.grading.graderFixtures["write-answer"]!["check.mjs"]).toMatch(/^[0-9a-f]{64}:644$/);
     const header = allEvents(ws).find((row) => row.session_id === results.evaluator.sessionId && row.meta_json.includes("EVAL_EVALUATION"))!;
     expect(JSON.parse(header.meta_json)).toMatchObject({ evaluatorDigest: results.evaluator.digest, harnessDigests: results.evaluator.harnessDigests });
@@ -119,10 +119,11 @@ describe("evaluator pass on stub runs: claims, injection and judges", () => {
     const loaded = loadEvalSuite(writeSuite(suiteDir));
     await calibrate(loaded);
     const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["injected"], stubJudgeTransport: stubProviderTransport({}) });
-    // The parroted reply is either no verdict, or the governed session refuses to complete on the fake AMC line it repeats: never a pass.
+    // The parroted reply is either no verdict (asked once more, then judge-unavailable), or the governed session refuses
+    // to complete on the fake AMC line it repeats: never a pass.
     const judged = criterion(results, "injected", "style").checks[1]!;
     expect(judged.status, JSON.stringify(judged)).toBe("error");
-    expect(["judge-unparseable", "judge-failed"]).toContain(judged.reason);
+    expect(["judge-unavailable", "judge-failed"]).toContain(judged.reason);
     expect(criterion(results, "injected", "style").status).toBe("error");
   });
 });

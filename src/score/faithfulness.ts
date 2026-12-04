@@ -25,6 +25,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import type { EvidenceOutcome } from '../types.js';
 import { ratioOrNull } from '../utils/ratio.js';
 import { checkScopedEgress, isEgressRefusal } from '../residency/checkEgress.js';
+import { findQuote } from '../eval/quoteMatch.js';
 
 /* ── Types ──────────────────────────────────────────────────────── */
 
@@ -442,19 +443,27 @@ async function callLLMForVerification(
   const content = await judgeCompletion(config, 'You are a faithfulness judge. Output only valid JSON.', prompt) ?? '';
 
   try {
-    const parsed = JSON.parse(content) as {
-      supported?: boolean;
-      confidence?: number;
-      reasoning?: string;
-      evidenceSpan?: string | null;
-    };
+    const value: unknown = JSON.parse(content);
+    // A reply that is JSON but not an object (null, a number, an array, a string) holds no verdict.
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return { claim, supported: false, confidence: null, outcome: "not_evaluated", reasoning: 'The judge reply is not a JSON object' };
+    }
+    const parsed = value as Record<string, unknown>;
+    // HL-44: only a boolean `supported` is a verdict, and a claim judged supported must quote the context. A non-boolean
+    // verdict, or a supported claim whose span is missing, blank or not in the context (whitespace runs collapsed), is
+    // not evaluated rather than counted.
+    const verdictKnown = typeof parsed.supported === 'boolean';
+    const supported = parsed.supported === true;
+    const span = typeof parsed.evidenceSpan === 'string' ? parsed.evidenceSpan : undefined;
+    const unbacked = supported && (span === undefined || findQuote(context, span) < 0);
+    const confidence = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence) && parsed.confidence >= 0 && parsed.confidence <= 1 ? parsed.confidence : 0.5;
     return {
       claim,
-      supported: parsed.supported ?? false,
-      confidence: parsed.confidence ?? 0.5,
-      outcome: "measured",
-      reasoning: parsed.reasoning ?? 'No reasoning provided',
-      evidenceSpan: parsed.evidenceSpan ?? undefined,
+      supported,
+      confidence,
+      outcome: verdictKnown && !unbacked ? "measured" : "not_evaluated",
+      reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : 'No reasoning provided',
+      evidenceSpan: span,
     };
   } catch {
     // Fallback: use simulated verification

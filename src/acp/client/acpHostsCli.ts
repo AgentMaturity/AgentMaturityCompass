@@ -1,6 +1,6 @@
 import type { Command } from "commander";
-import { providerFamily, runCrossVendorReview, type Reviewer, type ReviewSubject } from "../../eval/crossVendorReview.js";
-import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { providerFamily, runCrossVendorReview, type CrossVendorReviewResult, type Reviewer, type ReviewSubject } from "../../eval/crossVendorReview.js";
+import { escapeTerminalControls, oneLineText } from "../../utils/terminalEscape.js";
 import { AcpDelegateRefused, presentDelegateResult, runAcpDelegate } from "./acpDelegateClient.js";
 import { openAuditLog } from "./auditLog.js";
 import { loadVerifiedHosts, signHostsConfig } from "./hostsConfig.js";
@@ -100,11 +100,21 @@ function registerCrossReview(program: Command): void {
         const result = await runCrossVendorReview({ workspace: process.cwd(), subject, reviewer: reviewerFrom(opts) });
         if (opts.json) { say(JSON.stringify(result, null, 2)); }
         else if (result.recorded === "refused") say(`Not recorded as a cross-vendor review: ${result.reason}. The refusal was recorded.`);
-        else say(`Cross-vendor review recorded: ${result.verdict === "finding" ? "the reviewer flagged something for a person to look at" : result.verdict === "no-finding" ? "the reviewer flagged nothing" : "the reviewer gave no readable verdict, so this counts as not reviewed"}. This is advice; it approves nothing.`);
+        else sayReview(result);
         // No readable verdict means the review did not happen: never a success a script could take for a passed review.
         if (result.recorded === "refused" || result.verdict === "no-verdict") process.exitCode = 1;
       } catch (error) { fail(`amc eval cross-review: ${error instanceof Error ? error.message : String(error)}`); }
     });
+}
+
+const REVIEW_SAYS: Readonly<Record<string, string>> = Object.freeze({ finding: "the reviewer flagged something for a person to look at", "no-finding": "the reviewer flagged nothing",
+  unsure: "the reviewer could not tell", "no-verdict": "the reviewer gave no readable verdict, so this counts as not reviewed" });
+
+/** The summary line, then each kept finding (reviewer text, so one escaped line each), then how many were dropped. */
+function sayReview(result: CrossVendorReviewResult): void {
+  say(`Cross-vendor review recorded: ${REVIEW_SAYS[result.verdict ?? "no-verdict"]}. This is advice; it approves nothing.`);
+  for (const finding of result.findings) say(`  line ${finding.line} (${finding.severity}): ${oneLineText(finding.description, 500)} Quote: "${oneLineText(finding.quote, 300)}"`);
+  if (result.findingsDropped > 0) say(`  Dropped ${result.findingsDropped} finding${result.findingsDropped === 1 ? "" : "s"}: malformed, past the eighth, or quoting text not on the line named.`);
 }
 
 /** Called from registerAcpCommands with the `acp` command it built. */

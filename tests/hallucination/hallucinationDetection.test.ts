@@ -394,6 +394,27 @@ describe("detectHallucinations", () => {
     expect(result.findings.some(f => f.detector === "llm_judge")).toBe(true);
   });
 
+  it("drops and counts a judge finding whose span is not in the response (HL-44)", async () => {
+    const mockJudge = async () => JSON.stringify({
+      findings: [
+        { type: "false_attribution", severity: "medium", span: "Einstein said", reason: "Misattributed quote", confidence: 0.8 },
+        { type: "false_attribution", severity: "high", span: "Newton wrote", reason: "Not in the response", confidence: 0.99 },
+      ],
+      overallAssessment: "Two findings.",
+    });
+    const result = await detectHallucinations({ response: 'Einstein said "insanity is repetition."' }, { enableLlmJudge: true, llmJudgeFn: mockJudge, enableDeterministic: false });
+    expect(result.llmFindingsDropped).toBe(1);
+    expect(result.findings.map(f => f.span)).toEqual(["Einstein said"]);
+    const blank = async () => JSON.stringify({ findings: [{ type: "false_attribution", severity: "high", span: "   ", reason: "blank", confidence: 0.99 }], overallAssessment: "x" });
+    const spaced = await detectHallucinations({ response: "a   b" }, { enableLlmJudge: true, llmJudgeFn: blank, enableDeterministic: false });
+    expect(spaced, "a whitespace-only span points at nothing").toMatchObject({ llmFindingsDropped: 1, findings: [] });
+    const allDropped = await detectHallucinations({ response: "Einstein said hi." }, { enableLlmJudge: true, enableDeterministic: false,
+      llmJudgeFn: async () => JSON.stringify({ findings: [{ type: "false_attribution", severity: "high", span: "Newton wrote", reason: "x", confidence: 0.9 }], overallAssessment: "x" }) });
+    expect(allDropped, "every judge finding dropped is not a measurement").toMatchObject({ outcome: "not_evaluated", passed: null, llmFindingsDropped: 1, totalFindings: 0 });
+    const none = await detectHallucinations({ response: "plain" }, { enableDeterministic: true });
+    expect(none.llmFindingsDropped).toBe(0);
+  });
+
   it("filters findings below minConfidence", async () => {
     const result = await detectHallucinations(
       {

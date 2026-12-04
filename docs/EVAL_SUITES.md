@@ -3,7 +3,7 @@
 `amc eval suite` runs a suite of tasks through AMC's own governed agent, grades every attempt, and gates a run against a baseline. Every attempt is one signed native session; everything graded or counted is read back from verified rows, never from the runner's word. The shipped example is `examples/eval-suites/stub-smoke/suite.yaml`.
 
 ```
-amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
+amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--judge-provider <id>] [--judge-model <m>] [--judge-base-url <url>] [--judge-credential <ref>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
 amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
 amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
@@ -40,7 +40,7 @@ Graders:
 | --- | --- | --- |
 | `exact` (`normalize`: `trim`, `whitespace`, `none`), `contains`, `not_contains` (`caseSensitive`), `regex` (`pattern`, `flags`) | the attempt's last assistant text block, read from the verified rows with a digest check | `pass` / `fail`; `error` when the text cannot be read as committed (a pruned payload never passes `not_contains`) |
 | `script` (`command`, `passExitCode`, `timeoutMs`), `tests` (`command`, `timeoutMs`; exit 0 passes) | a fresh directory restored from the fixture snapshot taken at load time, then the task's declared `outputs` copied from the attempt (plain files only), then the `graderFixture` snapshot | the command's exit status; `error` on timeout, or when no sandbox backend can enforce the grader policy and `--unsafe-unconfined-graders` was not passed |
-| `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion ([The evaluator](EVALUATOR.md)) |
+| `llm_judge` | refused as a grader | only as a check inside a criterion, once calibrated, and never as the only check of a required criterion; optional `anchors: { pass, fail }` are added to its rubric ([The evaluator](EVALUATOR.md)) |
 
 Declared outputs are copied into the grading folder only when each is a plain file with a single link, reached
 through a held folder chain without symbolic links, read completely, at most 50 MiB. Names are read as the platform
