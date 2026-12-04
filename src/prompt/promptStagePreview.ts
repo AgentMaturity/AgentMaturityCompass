@@ -127,6 +127,7 @@ export async function previewPromptStage(
   };
   let session: ReturnType<typeof openAgentSession> | undefined;
   const stop = () => {
+    if (abort.signal.aborted) return;
     abort.abort();
     session?.cancel(
       { kind: "hook", reason: "managed prompt preview stopped" },

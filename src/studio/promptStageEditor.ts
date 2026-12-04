@@ -42,7 +42,7 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
       ...history.slice(0, 30).map(e => '<option value="event:' + e.event + '">' + (e.event === head ? "Current stage " : "Stage event ") + e.event.slice(0,12) + '</option>'),
       ...sources.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>'),
     ].join("");
-    const locked = readOnly();
+    const locked = readOnly(), previewModel = localPreviewModel();
     const body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Managed prompt stages · AMC</title>'
       + '<link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/promptStageEditor.js"></script></head><body><main>'
       + '<h1>Managed prompt stages</h1><p>Stage changes apply to agent ' + esc(scope.agent) + ' across this workspace.</p>'
@@ -60,8 +60,8 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
       + '<p>Preview a managed snapshot to promote it, or a prior event to roll back. An independent reviewer must approve this exact transition.</p>'
       + '<button value="prepare">Preview stage change</button> <button value="apply" disabled>Apply approved change</button>'
       + '</form>'
-      + (head && !locked && localPreviewModel() ? '<details><summary>Preview the current stage locally</summary><form id="stage-stream"><p>Local model <strong>'
-        + esc(localPreviewModel()) + '</strong>. The native session records the test prompt and model response.</p><label>Test prompt <textarea name="prompt" required maxlength="4096"></textarea></label>'
+      + (head && !locked && previewModel ? '<details><summary>Preview the current stage locally</summary><form id="stage-stream"><p>Local model <strong>'
+        + esc(previewModel) + '</strong>. The native session records the test prompt and model response.</p><label>Test prompt <textarea name="prompt" required maxlength="4096"></textarea></label>'
         + '<label>Maximum output tokens <input name="tokens" type="number" required min="1" max="512" value="64"></label><button>Start local preview</button> '
         + '<button type="button" id="stop-preview" disabled>Stop preview</button></form><pre id="live-output" aria-label="Provisional model text"></pre></details>' : '')
       + '<p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre></main></body></html>';
