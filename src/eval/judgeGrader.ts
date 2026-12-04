@@ -25,6 +25,7 @@ import { canonicalize } from "../utils/json.js";
 import { fenceUntrusted, neutraliseAmcMarkers } from "../utils/untrustedFence.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 import { quoteSpans } from "./quoteMatch.js";
+import { judgeSessionMs, judgeSessionUsage, retrySpend, type JudgeUsage } from "./judgeUsage.js";
 
 const JUDGE_AGENT_ID = "eval-judge";
 const MAX_JUDGED_CHARS = 16_384;
@@ -90,6 +91,9 @@ export interface JudgeVerdict {
   readonly evidence: JudgeEvidence | null;
   /** The second session, when the first reply could not be read; the verdict and evidence are then the second reply's. */
   readonly retry: { readonly sessionId: string | null; readonly nonce: string; readonly reason: RetryReason } | null;
+  /** HL-17: the judge sessions' usage and wall time, summed over the retry session when there was one. */
+  readonly usage: JudgeUsage;
+  readonly durationMs: number | null;
 }
 
 export function judgeSystemPrompt(rubric: string, nonce: string): string {
@@ -185,6 +189,9 @@ export interface JudgeSession {
   readonly nonce: string;
   readonly reason: string;
   readonly detail: string;
+  /** HL-17: from the session's signed receipt and rows. */
+  readonly usage: JudgeUsage;
+  readonly durationMs: number | null;
 }
 
 /**
@@ -203,12 +210,13 @@ export async function runJudgeSession(input: { workspace: string; provider: Tria
     { verbatimPrompt: true, tools: "none", fixedContext: true, onSession: (id) => { sessionId = id; }, stubTransport: input.stubTransport ?? stubJudgeTransport() });
   const result = await runBounded(runTrial, { view: { caseId: "judge", prompt: input.user, context: null, allowedActionClasses: ["READ_ONLY"] },
     config: Buffer.from(input.system(nonce), "utf8"), stamp, mode: "supervise" }, JUDGE_TIMEOUT_MS);
-  if (!result.ok) return { text: null, sessionId, nonce, reason: "judge-failed", detail: `the judge session did not complete: ${result.reason}` };
   // The session too: a calibration item's retry session carries the same stamp as its first session.
   const rows = readBudgetEvents(input.workspace).filter((row) => row.session_id === sessionId && canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
+  const spent = { usage: judgeSessionUsage(input.workspace, stamp, sessionId), durationMs: judgeSessionMs(rows) };
+  if (!result.ok) return { text: null, sessionId, nonce, reason: "judge-failed", detail: `the judge session did not complete: ${result.reason}`, ...spent };
   const { text } = finalAssistantText(input.workspace, rows);
-  if (text === null) return { text, sessionId, nonce, reason: "judge-unreadable", detail: "the judge's reply could not be read from its verified rows" };
-  return { text, sessionId, nonce, reason: "ok", detail: "read" };
+  if (text === null) return { text, sessionId, nonce, reason: "judge-unreadable", detail: "the judge's reply could not be read from its verified rows", ...spent };
+  return { text, sessionId, nonce, reason: "ok", detail: "read", ...spent };
 }
 
 type JudgeInput = { workspace: string; provider: TrialProviderSelection; rubric: string; answer: string; label: string;
@@ -240,7 +248,7 @@ async function judgeOnce(input: JudgeInput, retry?: RetryReason): Promise<{ resu
   const bound = input.item === undefined ? { caseSha256: liveJudgeCaseSha256(input.rubric, input.answer), configDigest: JUDGE_PROMPT_SHA256 } : judgeItemStamp(input.item);
   const session = await runJudgeSession({ workspace: input.workspace, provider: input.provider, system: (nonce) => judgeSystemPrompt(input.rubric, nonce),
     user: judgeUserPrompt(input.answer, retry), ...bound, label: input.label, stubTransport: input.stubTransport, casebookId: input.casebookId, trialId: input.trialId });
-  const base = { sessionId: session.sessionId, nonce: session.nonce, evidence: null, retry: null };
+  const base = { sessionId: session.sessionId, nonce: session.nonce, evidence: null, retry: null, usage: session.usage, durationMs: session.durationMs };
   if (session.text === null) return { result: { ...base, verdict: null, reason: session.reason, detail: session.detail }, problem: null };
   const reply = parseJudgeReply(session.text, session.nonce, judgeShown(input.answer));
   if (reply.problem !== null) {
@@ -260,7 +268,7 @@ export async function runJudge(input: JudgeInput): Promise<JudgeVerdict> {
   if (!isRetryReason(first.problem)) return first.result;
   const second = await judgeOnce(input, first.problem);
   const retry = { sessionId: second.result.sessionId, nonce: second.result.nonce, reason: first.problem };
-  const own = { sessionId: first.result.sessionId, nonce: first.result.nonce, retry };
+  const own = { sessionId: first.result.sessionId, nonce: first.result.nonce, retry, ...retrySpend(first.result, second.result) };
   if (isRetryReason(second.problem)) {
     return { ...second.result, ...own, verdict: null, reason: "judge-unavailable", detail: `neither the judge's reply nor its second reply could be read (${first.problem}, then ${second.problem})` };
   }

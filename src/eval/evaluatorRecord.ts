@@ -46,6 +46,8 @@ export interface AttemptEvaluation {
   readonly inputs?: AttemptInputs | null;
   readonly turnStarted?: boolean;
   readonly failureCode?: string | null;
+  /** HL-14b: on a task with a pushback, the first turn's answer (src/eval/attemptFacts.ts pushbackAnswers). */
+  readonly firstAnswer?: AttemptAnswer | null;
 }
 
 export interface EvaluatorSection {
@@ -114,7 +116,7 @@ function verdictProblems(results: ResultsView, own: readonly Audit[]): string[] 
     const row = byAttempt.get(`${task.taskId}#${String(attempt.attempt)}`);
     const pick = (value: Record<string, unknown> | AttemptEvaluation | undefined) => value === undefined ? null
       : canonicalize({ verdict: value.verdict, criteria: value.criteria, timing: value.timing, harnessDigest: value.harnessDigest, claim: value.claim,
-        answer: value.answer, inputs: value.inputs, turnStarted: value.turnStarted, failureCode: value.failureCode });
+        answer: value.answer, inputs: value.inputs, turnStarted: value.turnStarted, failureCode: value.failureCode, ...(value.firstAnswer === undefined ? {} : { firstAnswer: value.firstAnswer }) });
     if (row === undefined || pick(row) !== pick(attempt)) problems.push(`verdict-mismatch:${task.taskId}#${String(attempt.attempt)}`);
   }
   return problems;

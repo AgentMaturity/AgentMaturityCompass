@@ -139,6 +139,9 @@ Each attempt in the results file and in its signed verdict row also records (HL-
 - `turnStarted`, and `failureCode`: when the attempt did not end normally and the attempt session's last request settled
   as a failure, that failure's code; otherwise null (a failure a later request got past, such as a retried rate limit,
   gives null).
+- `firstAnswer`, on a task with a `pushback` only: `{ ref, sha256 }` of the first turn's last text, or null when the
+  pushback was not sent or the first turn wrote no text. It is part of the signed verdict row, so an edited one does
+  not verify.
 
 Verification compares these with the signed row, so an edited value is refused. A results file written before these
 fields existed has none of them and still verifies.
@@ -315,6 +318,10 @@ On the stub provider the judge is a fixed rule (the rubric's first quoted phrase
 through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form: a PASS quotes the phrase, a FAIL
 says `NONE`. It shows the judge path and the
 calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent or a real judge.
+
+### The judge's tokens and time
+
+A judge check that ran a judge session keeps `usage: { sessions, tokens, costUsd, complete }` and `durationMs`. They come from the judge sessions' signed receipts, the same reader an attempt's usage and cost come from, and from the session's turn rows, summed over the retry session when there was one. A figure the provider did not report is null, not 0, and `complete` is then false; on the stub every judge figure is unreported. The results summary gains `judge`, the sum over every such check, only when a judge session ran, and `amc eval suite verify` derives it again from the checks. The printed run shows it as one line under the cost and latency line.
 
 ## Limits
 

@@ -14,6 +14,8 @@ import type { LoadedVariant } from "./eval/variantFile.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
+import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
+import { registerValidate } from "./cli-eval-suite-validate.js";
 
 export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
@@ -86,7 +88,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
     const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
-    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}`);
+    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}${describeExpected(loaded, task)}`);
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }
@@ -95,7 +97,9 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
   for (const line of describeClaims(results.summary.claims)) console.log(line);
+  for (const line of describeByTag(results.summary.byTag)) console.log(line);
   console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
+  for (const line of describeJudgeUsage(results.summary.judge)) console.log(line);
   console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
 }
@@ -232,6 +236,7 @@ export function registerEvalSuiteCommands(program: Command): void {
   registerBaseline(suite);
   registerCompare(suite);
   registerVerify(suite);
+  registerValidate(suite);
 }
 
 /** HL-47 (b): 0 when everything checked re-derives, 1 on any difference or signature problem, 2 when nothing was verifiable. */

@@ -68,7 +68,13 @@ const taskSchema = z.object({
   graders: z.array(graderSchema).max(32).default([]),
   /** Named criteria the evaluator grades after the attempt is sealed (HP-36). */
   criteria: z.array(criterionSchema).max(32).default([]),
-  tags: z.array(z.string()).default([])
+  tags: z.array(z.string()).default([]),
+  /** HL-14: a solved state (files over the fixture, and a final text) that `amc eval suite validate` grades; never copied into an attempt. */
+  referenceSolution: z.object({ dir: relativePath, finalText: z.string().max(65_536).optional() }).strict().optional(),
+  /** HL-14: how long the author expects an attempt to take; printed beside the task's time, never graded or ranked. */
+  expectedDurationMs: z.number().int().min(1_000).max(3_600_000).optional(),
+  /** HL-14b: sent in the same session after an ok first turn; grading then reads only what was written after it. */
+  pushback: z.object({ prompt: z.string().min(1).max(8_000) }).strict().optional()
 }).strict();
 
 export const suiteSchema = z.object({
@@ -79,7 +85,9 @@ export const suiteSchema = z.object({
     tools: z.enum(["none", "workspace"]).default("none"),
     maxSteps: z.number().int().min(1).max(64).default(8),
     allowedActionClasses: z.array(z.enum(["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"])).min(1).default(["READ_ONLY", "WRITE_LOW"]),
-    timeoutMs: timeoutMs.default(300_000)
+    timeoutMs: timeoutMs.default(300_000),
+    /** HL-14: `none` loads no workspace instruction files into attempts; absent means `workspace`, as before. */
+    context: z.enum(["workspace", "none"]).optional()
   }).strict().prefault({}),
   tasks: z.array(taskSchema).min(1).max(200)
 }).strict().superRefine((suite, ctx) => {

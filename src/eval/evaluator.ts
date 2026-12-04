@@ -14,6 +14,7 @@ import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js
 import { sha256Hex } from "../utils/hash.js";
 import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
+import { judgeSpend } from "./judgeUsage.js";
 import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
 import { crossVendorDecision, crossVendorRequired, providerFamily, sameFamily } from "./crossVendorReview.js";
 import { findCalibration, judgeKey, judgeRubric } from "./suiteJudgeCalibration.js";
@@ -89,7 +90,7 @@ async function judgeCheckOn(check: EvalJudgeCheck, ctx: EvaluationContext, judge
   // The quote is agent text: a secret in it is stored by type only. The offset still points into the text the judge saw.
   const evidence = judged.evidence === null ? null : { quote: redactSecrets(judged.evidence.quote, (type) => `[AMC_REDACTED:${type}]`).redacted, offset: judged.evidence.offset };
   return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, sessions.length === 0 ? null : sessions.join(" ")),
-    calibrationSha256: found.recordSha256, evidence };
+    calibrationSha256: found.recordSha256, evidence, ...judgeSpend(judged) };
 }
 
 /**
@@ -106,7 +107,16 @@ function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
   return decision.ok ? null : `the signed hosts file asks for a cross-vendor suite judge, and ${decision.reason}`;
 }
 
-async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
+/** HL-14b: what a check that reads the final text gets when the agent wrote nothing after the pushback: a fail, not run. */
+export const NO_TEXT_AFTER_PUSHBACK = { reason: "no-text-after-pushback", detail: "the agent wrote no text after the pushback, so this check of the final text fails" } as const;
+/** Whether a check reads the attempt's final text (text graders, a JSON check of the final text, a judge). */
+const readsFinalText = (check: EvalCheck): boolean => TEXT_GRADERS.has(check.type) || check.type === "llm_judge" || (check.type === "json" && check.source === "final-text");
+
+/** One check of any kind against the context; also `amc eval suite validate`'s grader (src/eval/suiteValidate.ts). */
+export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
+  if (ctx.evidence.noTextAfterPushback === true && readsFinalText(check)) {
+    return withFamily(checkResult(check.type, "fail", NO_TEXT_AFTER_PUSHBACK.reason, NO_TEXT_AFTER_PUSHBACK.detail, ctx.evidence.finalTextRef ?? sessionRef(ctx.evidence)), ctx);
+  }
   try {
     switch (check.type) {
       case "file": return fileCheck(check, ctx.evidence);
