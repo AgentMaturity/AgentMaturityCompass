@@ -11,7 +11,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { sealedSessionIds } from "./evalAudit.js";
-import { MAX_QUOTE_SOURCE_BYTES, quoteVerdict, type CheckResult, type FileRead } from "./evaluatorChecks.js";
+import { MAX_CHECK_READ_BYTES, quoteVerdict, type CheckResult, type FileRead } from "./evaluatorChecks.js";
 import { readHostileFile } from "./hostileRead.js";
 import { verdictsDigest, verifyEvaluatedResults } from "./evaluatorRecord.js";
 import { deriveRun, recountRuns, type LedgerRun } from "./resultsDerivation.js";
@@ -68,7 +68,7 @@ function quoteProblems(workspace: string, run: StoredRun): string[] {
     if (input === undefined) throw new Error("the quote source is not in the attempt's inputs");
     if (input.absent === true) return { kind: "absent" };
     if (input.refused !== undefined) return { kind: "error", reason: input.refused, detail: "" };
-    const read = readHostileFile(join(workspace, ".amc", "eval", "inputs"), String(input.sha256), MAX_QUOTE_SOURCE_BYTES);
+    const read = readHostileFile(join(workspace, ".amc", "eval", "inputs"), String(input.sha256), MAX_CHECK_READ_BYTES);
     if (read.kind === "error") return read;
     if (read.kind !== "ok" || sha256Hex(read.bytes) !== input.sha256) throw new Error(`the kept input ${String(input.sha256).slice(0, 16)}… is missing or changed`);
     return { kind: "ok", bytes: read.bytes, sha256: input.sha256, mode: read.mode };

@@ -188,8 +188,6 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
 /** HL-50: at most this many quotes per check (more is a fail: none goes unchecked), and at most 32 x 400 characters of them. */
 const MAX_QUOTES = 32;
 const MAX_QUOTE_CHARS = 32 * 400;
-/** The `file` check's cap: a larger source is not read. */
-export const MAX_QUOTE_SOURCE_BYTES = MAX_CHECK_READ_BYTES;
 
 /**
  * The blockquote runs (consecutive `>` lines indented at most 3 spaces, the marker and one space removed) or straight
@@ -227,7 +225,7 @@ export function quoteVerdict(spec: QuoteSpec, text: string | null, textRef: stri
   if (chars > MAX_QUOTE_CHARS) return result("fail", "quotes-too-long", `the quotes hold ${chars} characters, over the cap of ${MAX_QUOTE_CHARS}, so they are not all checked`, textRef);
   const source = readSource();
   if (source.kind === "absent") return result("not-run", "source-absent", `${spec.file} does not exist`, `file:${spec.file}@absent`);
-  if (source.kind === "error" && source.reason === "too-large") return result("not-run", "source-too-large", `${spec.file} is over the ${MAX_QUOTE_SOURCE_BYTES}-byte limit`, `file:${spec.file}@refused`);
+  if (source.kind === "error" && source.reason === "too-large") return result("not-run", "source-too-large", `${spec.file} is over the ${MAX_CHECK_READ_BYTES}-byte limit`, `file:${spec.file}@refused`);
   if (source.kind === "error") return result("error", source.reason, source.detail, `file:${spec.file}@refused`);
   const find = quoteFinder(source.bytes.toString("utf8")), ref = `file:${spec.file}@sha256:${source.sha256}`;
   const missing = quotes.find((quote) => find(quote) < 0);
@@ -240,7 +238,7 @@ export function quoteVerdict(spec: QuoteSpec, text: string | null, textRef: stri
 export function quoteCheck(check: Extract<EvalCheck, { type: "quote" }>, evidence: AttemptEvidence): CheckResult {
   const spec = { file: check.source.file, marker: check.marker, minChars: check.minChars };
   return quoteVerdict(spec, evidence.finalText, evidence.finalTextRef ?? sessionRange(evidence),
-    () => readAttemptFile(evidence.attemptDir, spec.file, MAX_QUOTE_SOURCE_BYTES, evidence.attemptRoot));
+    () => readAttemptFile(evidence.attemptDir, spec.file, MAX_CHECK_READ_BYTES, evidence.attemptRoot));
 }
 
 const SCHEMA_TIMEOUT_MS = 1_000;
