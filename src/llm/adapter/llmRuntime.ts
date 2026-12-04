@@ -1,3 +1,4 @@
+import { assertTrialDispatchAuthority, TrialDispatchRefused } from "../../experiments/trialDispatchAuthority.js";
 /**
  * `ctx.llm` — the one path from a model request to a model response.
  *
@@ -388,6 +389,7 @@ export class LlmRuntime {
         // The same gate covers injected transports and fetch, before either can transmit the pinned bytes. checkEgress
         // resolves the session's workspace itself and refuses a missing one as workspace_scope_required.
         checkEgress({ workspace: this.init.session.workspace, channel: "provider", url: request.url, providerId: route.providerId });
+        assertTrialDispatchAuthority();
         dispatchAttempted = true;
         response = await dispatchWithTimeouts(this.transport, { ...request, redirect: "error",
           ...(spec.signal === undefined ? {} : { signal: spec.signal }) }, route.timeouts);
@@ -503,6 +505,9 @@ export class LlmRuntime {
     error: unknown,
     signal: AbortSignal | undefined
   ): { failure: LlmFailure; kind: "error" | "aborted"; httpStatus: null; cause: string; connectFailed?: string; residency?: RecordedResidency } {
+    if (error instanceof TrialDispatchRefused) {
+      return {failure:{message:error.message, code:LLM_FAILURE_CODE.TRIAL_AUTHORITY_REFUSED},kind:"aborted",httpStatus:null,cause:"trial_authority_refused"};
+    }
     if (error instanceof EgressBlocked) {
       // The decision's fixed codes are recorded beside the failure, so a reader never parses its message for them.
       return { failure: { message: error.message, code: "AMC_RESIDENCY_EGRESS_BLOCKED" }, kind: "error", httpStatus: null, cause: "residency_blocked",

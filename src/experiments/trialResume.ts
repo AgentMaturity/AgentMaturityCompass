@@ -16,6 +16,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import type { CaseExecutionRecord, TrialRunInput } from "./trialExecutor.js";
 
+export class TrialResumeConflict extends Error {}
+
 const folder = ".amc/experiments/trial-resume";
 const hash = (value: unknown) => sha256Hex(canonicalize(value));
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/);
@@ -39,7 +41,7 @@ export function assertLockedBudgetPlan(plan: ResumableTrialPlan, digest: string,
 
 /** Keep a single worker in the billing region from the first slot claim through publication. */
 export function withTrialResume<T>(
-  input: { workspace: string; agentId: string; experimentId: string; resumeKey: string; binding: unknown; budgetDigest?: string },
+  input: { workspace: string; agentId: string; experimentId: string; resumeKey: string; binding: unknown; budgetDigest?: string; beforePlan?:()=>void },
   action: (plan: ResumableTrialPlan) => Promise<T>
 ) {
   const { workspace } = input,
@@ -56,6 +58,7 @@ export function withTrialResume<T>(
     root: ensureContainedDir(workspace, folder),
     name: id,
     operation: async () => {
+      input.beforePlan?.();
       const bytes = readContainedOrNull(workspace, path, 32768);
       let plan: ResumableTrialPlan;
       if (bytes) {
@@ -73,7 +76,7 @@ export function withTrialResume<T>(
             signature: saved.signature,
           })
         ) {
-          throw Error("Trial resume key belongs to a different or unverifiable pinned experiment.");
+          throw new TrialResumeConflict("Trial resume key belongs to a different or unverifiable pinned experiment.");
         }
       } else {
         plan = {
@@ -88,6 +91,7 @@ export function withTrialResume<T>(
           artifactKind: kind,
           bytes: Buffer.from(canonicalize(plan)),
         });
+        input.beforePlan?.();
         writeContained(workspace, path, canonicalize({ plan, signature }), 0o600);
       }
       Object.freeze(plan.trialIds);
@@ -141,7 +145,7 @@ export function resumedSlot(
       .prepare("SELECT * FROM evidence_events WHERE session_id = ? ORDER BY rowid LIMIT 3")
       .all(sessionId) as EvidenceEvent[];
     const unverifiable = () =>
-      Error(
+      new TrialResumeConflict(
         "Trial slot has an unresolved dispatch. Reconcile its provider and ledger receipts before authorizing a new execution."
       );
     if (rows.length < 1 || rows.length > 2) throw unverifiable();

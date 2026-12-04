@@ -7,6 +7,7 @@
  *   CLI:   amc openapi-generate --out openapi.yaml
  *   HTTP:  GET /openapi.yaml from Studio server
  */
+import { experimentRunEndpoints } from "./trialCoordinationOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
@@ -2122,6 +2123,7 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
   const allPaths = {
     ...bridgeSpec.paths,
     ...studioEndpoints(),
+    ...experimentRunEndpoints(),
     ...gatewayEndpoints(),
     ...nativeTaskEndpoints(),
     ...projectTraceEndpoints(),

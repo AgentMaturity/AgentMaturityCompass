@@ -1,3 +1,4 @@
+import { assertTrialDispatchAuthority } from "../experiments/trialDispatchAuthority.js";
 import type { EffectState } from "../actions/receiptStates.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { digestField, type OutputDigest } from "../dataflow/tokenizer.js";
@@ -57,6 +58,8 @@ export function denialOutcome(denied: ToolDenial): ToolOutcome {
 
 /** A missing guard keeps existing behavior; malformed or throwing guards never grant an effect. */
 export function effectGuardDenial(beforeEffect: (() => string | null) | undefined): ToolDenial | null {
+  try { assertTrialDispatchAuthority(); }
+  catch { return {stage:"guard",guardLabel:"trial-coordinator",reason:"The trial operator no longer has dispatch authority."}; }
   if (beforeEffect === undefined) return null;
   let reason: unknown;
   try { reason = beforeEffect(); }

@@ -1,3 +1,4 @@
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { URL } from "node:url";
@@ -111,6 +112,7 @@ import { issueLeaseForCli } from "../leases/leaseCli.js";
 import { readRevokedLeaseIds, readVerifiedLeaseRevocations, revokeLease } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js"; import { runLease } from "../leases/runLease.js"; import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
+import { runCoordinatedStudioTrial } from "./trialCoordination.js";
 import { serveConsolePath } from "../console/consoleServer.js";
 import { handleStudioApiDelegation } from "./apiDelegation.js";
 import { publishConsoleSnapshotAsync, consoleSnapshotErrorStatus, CONSOLE_SNAPSHOT_UNAVAILABLE } from "./consoleSnapshot.js";
@@ -7558,8 +7560,15 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       if (experimentRunMatch && req.method === "POST") {
         if (!requireRouteRoles(["OWNER", "OPERATOR"])) return;
         const experimentId = decodeURIComponent(experimentRunMatch[1] ?? ""), body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        if (body) {
+          try { assertNoDuplicateJsonKeys(body); } catch { json(res, 400, {error: "Invalid or duplicate experiment run field."}); return; }
+        }
         const parsed = (body ? JSON.parse(body) : {}) as { agentId?: unknown; mode?: unknown; candidateWindow?: unknown; candidateAgentId?: unknown; executeTrials?: { providerId?: unknown; model?: unknown; maxSteps?: unknown; limits?: unknown } } | null;
         if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) { json(res, 400, { error: "request body must be a JSON object" }); return; }
+        if (Object.hasOwn(parsed, "resumeKey") || (parsed.executeTrials && typeof parsed.executeTrials === "object" && Object.hasOwn(parsed.executeTrials, "resumeKey"))) {
+          await runCoordinatedStudioTrial({ req, res, workspace: options.workspace, origins: traceAdmission.origins(), experimentId, body: parsed });
+          return;
+        }
         if (parsed.agentId !== undefined && typeof parsed.agentId !== "string") { json(res, 400, { error: "agentId must be a string" }); return; }
         const trials = parsed.executeTrials; if (trials !== undefined && (typeof trials !== "object" || trials === null || typeof trials.providerId !== "string" || (trials.model !== undefined && typeof trials.model !== "string") || (trials.maxSteps !== undefined && typeof trials.maxSteps !== "number") || (trials.limits !== undefined && (typeof trials.limits !== "object" || trials.limits === null)))) { json(res, 400, { error: "executeTrials must name a providerId (GAP-WP04); the runner validates model, steps and limits" }); return; }
         if (trials === undefined && (typeof parsed.candidateWindow !== "string" || !parsed.candidateWindow.trim())) { json(res, 400, { error: "candidateWindow is required" }); return; }

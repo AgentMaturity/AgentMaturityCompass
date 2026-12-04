@@ -256,6 +256,7 @@ export function resolveRetryPolicy(
  * which is what stops the answer being cached onto the failure and signed.
  */
 export function isRetryableFailure(policy: ResolvedRetryPolicy, failure: LlmFailure): boolean {
+  if (failure.code === LLM_FAILURE_CODE.TRIAL_AUTHORITY_REFUSED) return false;
   if (policy.mode === "always") return true;
   return policy.retryableCodes.includes(failure.code);
 }

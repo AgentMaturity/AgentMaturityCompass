@@ -80,6 +80,8 @@ type _FailureCarriesNoPolicyDecision = AssertTrue<
  * therefore open by construction.
  */
 export const LLM_FAILURE_CODE = Object.freeze({
+  /** The local operator's trial authority ended before transmission. */
+  TRIAL_AUTHORITY_REFUSED: "AMC_TRIAL_AUTHORITY_REFUSED",
   /** Provider refused the credential presented (401/403). */
   AUTH: "AUTH",
   /** Caller or a higher layer cancelled before the provider finished. */
