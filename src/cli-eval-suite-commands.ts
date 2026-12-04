@@ -14,6 +14,7 @@ import type { LoadedVariant } from "./eval/variantFile.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
+import { describeExpected } from "./cli-eval-suite-lines.js";
 
 export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
@@ -86,7 +87,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
     const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
-    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}`);
+    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}${describeExpected(loaded, task)}`);
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }

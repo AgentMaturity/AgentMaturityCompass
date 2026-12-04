@@ -86,6 +86,8 @@ export interface AgentSessionInit {
   readonly fileBoundary?: FileBoundary;
   /** HP-36 third/fourth review: the system prompt is the whole context, sent literally: no identity, no runtime context, no variables (the eval judge). */
   readonly fixedContext?: boolean;
+  /** HL-14: false leaves the workspace instruction files out of the prompt (an eval suite's `context: none`). */
+  readonly instructionFiles?: false;
   /** Minted when absent, so a caller that has no id of its own need not invent one. */
   readonly sessionId?: string;
   readonly acceptedWork?: SessionOpenParams["acceptedWork"];
@@ -356,7 +358,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt, approvalGated: init.approvalGated === true,
         ...(init.switches === undefined || init.switches.length === 0 ? {} : { switches: init.switches }),
-        ...(init.missionContext === true ? { missionContext: true } : {}),
+        ...(init.missionContext === true ? { missionContext: true } : {}), ...(init.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
         extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),

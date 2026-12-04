@@ -36,6 +36,8 @@ export interface LoadedSuite {
   readonly fixtures: ReadonlyMap<string, readonly FixtureFile[]>;
   /** Per task id, files only command checks see (HP-36): never copied into an attempt directory. */
   readonly graderFixtures: ReadonlyMap<string, readonly FixtureFile[]>;
+  /** HL-14: per task id, the reference solution's files: private like grader fixtures, read only by `amc eval suite validate`. */
+  readonly referenceSolutions: ReadonlyMap<string, readonly FixtureFile[]>;
   /** Judge labelled sets by their suite-relative path (HP-36), snapshotted with the suite. */
   readonly labelSets: ReadonlyMap<string, LabelSetSnapshot>;
 }
@@ -129,13 +131,18 @@ export function loadEvalSuite(path: string): LoadedSuite {
   if (!result.success) throw new Error(`suite ${absolute} is invalid: ${result.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")}`);
   const suiteDir = dirname(absolute);
   const visible: string[] = [], privates: Array<{ path: string; what: string }> = [{ path: absolute, what: "the suite file" }];
-  const fixtureDirs = new Map<string, string>(), graderDirs = new Map<string, string>(), labelSets = new Map<string, LabelSetSnapshot>();
+  const fixtureDirs = new Map<string, string>(), graderDirs = new Map<string, string>(), referenceDirs = new Map<string, string>(), labelSets = new Map<string, LabelSetSnapshot>();
   for (const task of result.data.tasks) {
     if (task.fixture !== undefined) { const dir = taskDir(suiteDir, task.id, task.fixture.dir, "fixture"); fixtureDirs.set(task.id, dir); visible.push(dir); }
     if (task.graderFixture !== undefined) {
       const dir = taskDir(suiteDir, task.id, task.graderFixture.dir, "grader fixture");
       graderDirs.set(task.id, dir);
       privates.push({ path: dir, what: `task ${task.id}: grader fixture ${task.graderFixture.dir}` });
+    }
+    if (task.referenceSolution !== undefined) {
+      const dir = taskDir(suiteDir, task.id, task.referenceSolution.dir, "reference solution");
+      referenceDirs.set(task.id, dir);
+      privates.push({ path: dir, what: `task ${task.id}: reference solution ${task.referenceSolution.dir}` });
     }
     for (const check of task.criteria.flatMap((criterion) => criterion.checks)) {
       if (check.type !== "llm_judge") continue;
@@ -147,7 +154,8 @@ export function loadEvalSuite(path: string): LoadedSuite {
   refuseVisiblePrivates(visible, privates);
   const budget = { left: MAX_FIXTURE_BYTES, entries: MAX_FIXTURE_ENTRIES };
   const snap = (dirs: Map<string, string>) => new Map([...dirs].map(([taskId, dir]) => [taskId, snapshotDir(dir, budget)] as const));
-  return { path: absolute, suite: result.data, suiteSha256: sha256Hex(raw), fixtures: snap(fixtureDirs), graderFixtures: snap(graderDirs), labelSets };
+  return { path: absolute, suite: result.data, suiteSha256: sha256Hex(raw), fixtures: snap(fixtureDirs), graderFixtures: snap(graderDirs),
+    referenceSolutions: snap(referenceDirs), labelSets };
 }
 
 /** Pinned digests of everything a run depends on, for the results file; recomputed from the snapshot bytes, never the stored digest. */

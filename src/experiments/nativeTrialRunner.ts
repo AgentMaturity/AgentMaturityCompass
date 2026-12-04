@@ -44,6 +44,8 @@ export interface NativeTrialRunnerOptions {
   readonly fixedContext?: boolean;
   /** HL-14a: an eval `--variant` arm's harness switches (src/agent/harnessSwitches.ts); in the trial's digests when any is set. */
   readonly switches?: readonly HarnessSwitchName[];
+  /** HL-14: false leaves the workspace instruction files out of the session's prompt (an eval suite's `context: none`). */
+  readonly instructionFiles?: false;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -81,6 +83,7 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
       tools, ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
+      ...(options.instructionFiles === false ? { instructionFiles: false as const } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
       rowStamp: stamp,
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
@@ -148,7 +151,7 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "instructionFiles"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
