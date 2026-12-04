@@ -155,7 +155,18 @@ The run summary is a record of the response; verification checks evidence integr
 `amc init --coding` creates a ready, signed workspace in one command: `fs.read`, `fs.write`, `fs.edit` and an
 OS-confined `bash` without network access, a `warn` firewall, signed budgets and config, and you as the ACTIVE OWNER
 in a signed `users.yaml`. It asks for the owner's Studio login (or reads `AMC_BOOTSTRAP_OWNER_USERNAME` and
-`AMC_BOOTSTRAP_OWNER_PASSWORD` in a non-interactive shell) and prints the monitor fingerprint to pin.
+`AMC_BOOTSTRAP_OWNER_PASSWORD` in a non-interactive shell) and prints the monitor fingerprint to pin. The signed tools
+also list `session.spill_read` (read-only), which reads back output a session kept.
+
+`amc init --coding --kit` also writes five starter files next to `.amc`: `AGENTS.md` (headings, a Verify section that
+points to `amc tools checks suggest`, and an Escalate section), `PROGRESS.md`, `docs/decisions/0000-template.md`,
+`docs/decisions/declined/.gitkeep` and `docs/CLEAN_STATE.md`. Each is written only where no file is: an existing file
+is reported `kept` and left as it is. A symbolic link at one of these paths or at `docs`, `docs/decisions` or
+`docs/decisions/declined`, or a directory where a file goes, refuses the kit and nothing is written. The files are not
+signed. `--kit` is refused without `--coding`. In a folder that already has the coding setup, init changes nothing
+there and writes the kit; like the move below, that needs you at your own terminal. The templates hold no command in
+a code span and no rule word, so `amc harness show` reports zero listed sentences for the new `AGENTS.md` and
+`amc rules propose` proposes nothing from it.
 
 A folder you already set up with bare `amc` can move to the same setup in place: choose "Set up an agent that edits
 files and runs commands here" in the `amc` menu, or run `amc init --coding` there in your own terminal. It shows what
