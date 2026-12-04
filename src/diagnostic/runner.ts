@@ -1297,7 +1297,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
           };
         } catch { /* Unavailable signing authority leaves the gate closed. */ }
       }
-      observabilityEvaluationEvidence = {events, verifyRow};
+      observabilityEvaluationEvidence = {events, verifyRow, reader};
     }
     const metricValidation = buildMetricValidationReport(
       {

@@ -15,14 +15,19 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 
 const agentId = "agent-one";
+const sampleTime = Date.now();
 const metricId = "overall_maturity_score";
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-function event(kind: string, payload: unknown): ParsedEvidenceEvent {
+function event(
+  kind: string,
+  payload: unknown,
+  provenance = { source: "trace", trustTier: "OBSERVED" }
+): ParsedEvidenceEvent {
   const text = JSON.stringify(payload);
-  const meta = { agentId, metricId, observabilityEvaluationKind: kind };
+  const meta = { agentId, metricId, observabilityEvaluationKind: kind, ...provenance };
   const row: ParsedEvidenceEvent = {
     id: kind,
-    ts: 1800000000000,
+    ts: sampleTime,
     session_id: "session",
     runtime: "amc",
     event_type: kind === "claim" ? "metric" : "artifact",
@@ -98,7 +103,7 @@ function report(events?: ParsedEvidenceEvent[], required = true) {
   const input: BuildMetricValidationInput = {
     agentId,
     runId: "score",
-    ts: 1800000000000,
+    ts: sampleTime,
     trustLabel: "HIGH TRUST",
     integrityIndex: 1,
     evidenceCoverage: 1,
@@ -113,7 +118,7 @@ function report(events?: ParsedEvidenceEvent[], required = true) {
         writerSig: "signed",
         eventType: "metric",
         sessionId: "session",
-        ts: 1800000000000,
+        ts: sampleTime,
         trustTier: "OBSERVED",
       },
     ],
@@ -259,6 +264,15 @@ describe("observability evaluation evidence in scored reports", () => {
       const result = report([{ ...rows[0]!, ...change }, ...rows.slice(1)]);
       expect(result.ciGate.failedMetricIds).toContain(metricId);
       expect(result.rows[0]?.observabilityEvaluationMissingSignals).toContain("primarySource");
+    }
+    for (const provenance of [
+      { source: "manual", trustTier: "SELF_REPORTED" },
+      { source: "dogfood-maturity", trustTier: "OBSERVED" },
+      { source: "trace", trustTier: "ATTESTED" },
+    ]) {
+      const relabeled = event("primarySource", JSON.parse(rows[0]!.text), provenance);
+      expect(verifyRow(relabeled)).toBe(true);
+      expect(report([relabeled, ...rows.slice(1)]).rows[0]?.status).toBe("fail");
     }
     const original = rows[0]!;
     const anotherAgent = { ...original, meta_json: JSON.stringify({ ...original.meta, agentId: "other-agent" }) };
