@@ -53,6 +53,11 @@ async function serve(id: string, count: number) {
   running.push(api);
   const spans = Array.from({ length: count }, (_, i) => ({
     name: "private text",
+    ...(id === "west"
+      ? { parentSpanId: "000000000000001a" }
+      : i === 1
+      ? { parentSpanId: "0000000000000001" }
+      : {}),
     traceId: originalTrace,
     spanId: (i + 1).toString(16).padStart(16, "0"),
     status: { code: 2 },
@@ -95,6 +100,21 @@ it("reads independent authorized snapshots without coalescing identical IDs or p
     ],
   });
   expect(report.rows.filter((r) => r.spanId.endsWith("01")).map((r) => r.workspaceId)).toEqual(["east", "west"]);
+  const ancestry = await searchWorkspaceTraces(profiles, { ...query, parents: true });
+  expect(ancestry.parentReferences).toContainEqual(
+    expect.objectContaining({
+      state: "same-lease",
+      source: expect.objectContaining({ workspaceId: "east" }),
+      parent: expect.objectContaining({ workspaceId: "east" }),
+    })
+  );
+  expect(ancestry.parentReferences).toContainEqual(
+    expect.objectContaining({
+      state: "cross-scope-identifier-match",
+      source: expect.objectContaining({ workspaceId: "west" }),
+      candidate: expect.objectContaining({ workspaceId: "east" }),
+    })
+  );
   expect(JSON.stringify(report)).not.toMatch(/private text|sessionToken|amc_session/);
   expect(await searchWorkspaceTraces(profiles, { ...query, maxPages: 1 })).toMatchObject({
     state: "budget_exhausted",
@@ -128,13 +148,17 @@ it("refuses a source identity paired with a different payload digest", async () 
   const fetchPage = globalThis.fetch;
   const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
     const response = await fetchPage(...args);
-    const page = await response.json() as {spans: Array<{payloadSha256:string}>};
+    const page = (await response.json()) as { spans: Array<{ payloadSha256: string }> };
     page.spans[0]!.payloadSha256 = "f".repeat(64);
-    return new Response(JSON.stringify(page), {status:response.status, headers:response.headers});
+    return new Response(JSON.stringify(page), { status: response.status, headers: response.headers });
   });
   try {
-    await expect(searchWorkspaceTraces([east.profile], {fromMs,untilMs:Date.now(),maxPages:2})).rejects.toThrow("differs from its requested scope");
-  } finally { fetchSpy.mockRestore(); }
+    await expect(
+      searchWorkspaceTraces([east.profile], { fromMs, untilMs: Date.now(), maxPages: 2 })
+    ).rejects.toThrow("differs from its requested scope");
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 it("requires the responding workspace header on empty results and live authority for every server", async () => {
   const wrong = join(root, "wrong.json"),
