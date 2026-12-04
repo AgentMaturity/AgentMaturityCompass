@@ -192,7 +192,7 @@ export class NativeSpanFolder {
           const status = str(m.status) ?? "unknown";
           close(open, event.ts, otelAttrs([attr("amc.check.status", status), attr("amc.check.exit_code", num(m.exitCode)), attr("amc.check.timed_out", typeof m.timedOut === "boolean" ? m.timedOut : null),
             attr("amc.check.reason", str(m.reason)), attr("amc.check.duration_ms", Math.max(0, event.ts - open.startTs))]),
-          status === "passed" ? { code: STATUS.OK } : status === "failed" ? { code: STATUS.ERROR, message: "check failed" } : { code: STATUS.UNSET });
+          checkSpanStatus(status, m));
         }
         break;
       }
@@ -233,6 +233,15 @@ export class NativeSpanFolder {
     this.sessions.set(sessionId, state);
     return state;
   }
+}
+
+/** A check's span status: failed, timed out or denied is ERROR; passed is OK; any other outcome (cancelled, unknown exit) is UNSET. */
+function checkSpanStatus(status: string, m: Record<string, unknown>): OTelSpan["status"] {
+  if (status === "passed") return { code: STATUS.OK };
+  if (status === "failed") return { code: STATUS.ERROR, message: "check failed" };
+  if (m.timedOut === true || m.reason === "deadline-exceeded") return { code: STATUS.ERROR, message: "check timed out" };
+  if (m.reason === "execution-denied") return { code: STATUS.ERROR, message: "check denied" };
+  return { code: STATUS.UNSET };
 }
 
 function finish(traceId: string, open: OpenSpan, endTs: number, extra: OTelAttribute[], status: OTelSpan["status"]): OTelSpan {

@@ -198,6 +198,26 @@ describe("HL-17: check runs fold into run_check spans", () => {
     expect(attr(released, "amc.span.unterminated")).toEqual({ boolValue: true });
   });
 
+  it("status table: failed, timed out and denied are ERROR; passed is OK; any other unavailable is UNSET", () => {
+    const rows = [row("k7", "session/open", { agentId: "agent-k" }, 1), row("k7", "turn/start", { turn: 1 }, 2, { turn: 1 })];
+    const cases: Array<[string, Record<string, unknown>, unknown]> = [
+      ["failed", { status: "failed", reason: "nonzero-exit" }, { code: 2, message: "check failed" }],
+      ["timed-out", { status: "unavailable", timedOut: true, reason: "deadline-exceeded" }, { code: 2, message: "check timed out" }],
+      ["denied", { status: "unavailable", reason: "execution-denied" }, { code: 2, message: "check denied" }],
+      ["passed", { status: "passed", reason: null }, { code: 1 }],
+      ["cancelled", { status: "unavailable", reason: "cancelled" }, { code: 0 }],
+      ["unknown-exit", { status: "unavailable", reason: "execution-unavailable" }, { code: 0 }]];
+    cases.forEach(([id, extra], index) => rows.push(start("k7", "native-validation", id, `validation-${id}`, 10 + index * 2), result("k7", "native-validation", id, `validation-${id}`, "unavailable", 11 + index * 2, extra)));
+    const spans = feed(new NativeSpanFolder(), rows).spans;
+    for (const [id, , status] of cases) expect(spans.find((span) => span.name === `run_check ${id}`)!.status, id).toEqual(status);
+  });
+
+  it("a check started outside any open turn hangs under the session segment", () => {
+    const { spans } = feed(new NativeSpanFolder(), [row("k8", "session/open", { agentId: "agent-k" }, 1), start("k8", "native-goal-check", "tests", "validation-s", 2, {}),
+      result("k8", "native-goal-check", "tests", "validation-s", "passed", 3), row("k8", "session/close", {}, 4)]);
+    expect(spans.find((span) => span.name === "run_check tests")!.parentSpanId).toBe(spans.find((span) => span.name === "invoke_agent agent-k")!.spanId);
+  });
+
   it("a check skipped for an earlier layer writes no check rows, so it has no span; the finished row folds nothing", () => {
     const { spans } = feed(new NativeSpanFolder(), [
       row("k5", "session/open", { agentId: "agent-k" }, 1),
