@@ -6,6 +6,7 @@ import { nearestRank } from "./experiments/stats.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import type { TagSummary } from "./eval/suiteScoring.js";
+import type { JudgeUsage } from "./eval/judgeUsage.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 
 /** HL-14: a task's median attempt time beside the time its author expects; information only, never a verdict. */
@@ -31,4 +32,11 @@ export function describeOrdinary(arms: ReadonlyArray<{ readonly id: string; read
     const found = row(arm);
     return `    ${oneLineText(arm.id, 120)}: ${found === undefined ? "no ordinary tag" : found.graded === 0 ? "ordinary n 0, no rate" : `ordinary ${found.passes}/${found.graded} graded attempt(s) passed`}`;
   })];
+}
+
+/** HL-17: one line under the run summary, only when a judge session ran; an unreported figure says so, never 0. */
+export function describeJudgeUsage(judge: JudgeUsage | undefined): string[] {
+  if (judge === undefined) return [];
+  const cost = judge.costUsd === null ? "unreported" : `$${judge.costUsd.toFixed(6)}`;
+  return [`  judge: ${judge.sessions} session(s); tokens ${judge.tokens === null ? "unreported" : judge.tokens}; cost ${cost}${judge.complete ? "" : " (incomplete)"}`];
 }

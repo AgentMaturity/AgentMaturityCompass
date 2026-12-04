@@ -8,6 +8,7 @@ import type { AttemptClaim } from "./completionClaim.js";
 import { combineChecks, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
 import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TagSummary, type TaskScore } from "./suiteScoring.js";
 import { variantSectionHolds } from "./variantFile.js";
+import { addJudgeUsage, type JudgeUsage } from "./judgeUsage.js";
 
 /**
  * Failures on the provider's side, not the agent's: an attempt that ended on one is `error` (left out of the rate), so a
@@ -121,9 +122,17 @@ export function deriveRun(results: StoredResults): string[] {
   for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, stored[key], value);
   if (stored.claims !== undefined) differ("summary.claims", stored.claims, summarizeClaims(all));
   differ("summary.cost", stored.cost, runCost(all));
+  const judge = judgeUsageOf(all);
+  if (stored.judge !== undefined || judge !== null) differ("summary.judge", stored.judge, judge);
   if (stored.byTag !== undefined) differ("summary.byTag", stored.byTag, byTagFromStored(stored.byTag as readonly TagSummary[], scores));
   if (results.variant !== undefined && !variantSectionHolds(results.variant)) differences.push("variant");
   return differences;
+}
+
+/** HL-17: the judge usage of a run: summed over every judge check that ran a session; null when none did. */
+export function judgeUsageOf(attempts: ReadonlyArray<{ readonly criteria?: ReadonlyArray<{ readonly checks: ReadonlyArray<{ readonly usage?: JudgeUsage }> }> }>): JudgeUsage | null {
+  const used = attempts.flatMap((attempt) => (attempt.criteria ?? []).flatMap((criterion) => criterion.checks.flatMap((check) => check.usage === undefined ? [] : [check.usage])));
+  return used.length === 0 ? null : used.reduce(addJudgeUsage);
 }
 
 /** HL-14: the tag rows again from each row's task ids and the derived task scores; a task id the file does not hold makes the rows differ. */

@@ -30,7 +30,7 @@ import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, pushbackAnswers, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, type CriterionVerdict } from "./evaluator.js";
-import { attemptVerdict, runCost } from "./resultsDerivation.js";
+import { attemptVerdict, judgeUsageOf, runCost } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
 import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
@@ -43,6 +43,7 @@ import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
+import type { JudgeUsage } from "./judgeUsage.js";
 import { switchDigestInputs, switchToolNeeds } from "../agent/harnessSwitches.js";
 import { NATIVE_BUILTIN_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
 import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type ClaimSummary, type SuiteSummary, type TagSummary, type TaskScore } from "./suiteScoring.js";
@@ -100,7 +101,9 @@ export interface EvalResults {
   readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly EvalAttemptRecord[]; readonly score: TaskScore }>;
   readonly summary: SuiteSummary & { readonly claims: ClaimSummary; readonly cost: { readonly attributedUsd: number | null; readonly complete: boolean; readonly unknownRequests: number };
     /** HL-14: pass rate by tag; present only when a selected task has a tag. */
-    readonly byTag?: readonly TagSummary[] };
+    readonly byTag?: readonly TagSummary[];
+    /** HL-17: the judge sessions' usage; present only when a judge session ran. */
+    readonly judge?: JudgeUsage };
   /** HP-36: digests of the grader-only files, per task. */
   readonly graderFixtures: Record<string, Record<string, string>>;
   /** HP-36: the evaluator session that graded this run (docs/EVALUATOR.md). */
@@ -389,6 +392,9 @@ export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly Ev
     ...(options.loaded.suite.defaults.context === "none" ? { context: "none" } : {}) };
 }
 
+/** HL-17: `{ judge }` for the summary when a judge session ran, else nothing. */
+const judgeSummary = (attempts: readonly EvalAttemptRecord[]): { judge?: JudgeUsage } => { const judge = judgeUsageOf(attempts); return judge === null ? {} : { judge }; };
+
 /** HL-14a: the results' `variant` section: the arm, and the route as it resolves (what `rank` compares); never a credential. */
 function variantSection(options: RunEvalSuiteOptions): VariantSection | null {
   if (options.variant === undefined) return null;
@@ -469,7 +475,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,
     taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graderMode: options.allowUnconfinedGraders ? "unsafe-unconfined-allowed" : "confined-or-refused", tasks,
     summary: { ...summary, claims: summarizeClaims(tasks.flatMap((task) => task.attempts)), cost: runCost(tasks.flatMap((task) => task.attempts)),
-      ...(selected.some((task) => task.tags.length > 0) ? { byTag: summarizeByTag(selected.map((task) => ({ taskId: task.id, tags: task.tags })), tasks.map((task) => task.score)) } : {}) },
+      ...judgeSummary(tasks.flatMap((task) => task.attempts)), ...(selected.some((task) => task.tags.length > 0) ? { byTag: summarizeByTag(selected.map((task) => ({ taskId: task.id, tags: task.tags })), tasks.map((task) => task.score)) } : {}) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
       taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }),

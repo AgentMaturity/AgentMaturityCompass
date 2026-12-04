@@ -19,6 +19,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { scanWireText } from "../wire/wireJson.js";
 import { readHostileFile } from "./hostileRead.js";
 import type { EvalCheck } from "./suiteSchema.js";
+import type { JudgeUsage } from "./judgeUsage.js";
 
 export const MAX_CHECK_READ_BYTES = 1024 * 1024;
 const MAX_DETAIL = 500;
@@ -42,6 +43,9 @@ export interface CheckResult {
   readonly evidence?: { readonly quote: string; readonly offset: number } | null;
   /** Judge checks only (HL-45): the judge route's vendor family may be the subject's (same, or either unknown). Declared from the selections, not proven. */
   readonly sameFamily?: boolean;
+  /** Judge checks that ran a judge session only (HL-17): its sessions' usage and wall time; unreported figures are null. */
+  readonly usage?: JudgeUsage;
+  readonly durationMs?: number | null;
 }
 
 /** What a check may read: the attempt's sealed rows, its final text, and its directory after the session sealed. */

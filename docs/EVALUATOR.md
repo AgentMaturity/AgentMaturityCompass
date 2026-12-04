@@ -317,6 +317,10 @@ through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict
 says `NONE`. It shows the judge path and the
 calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent or a real judge.
 
+### The judge's tokens and time
+
+A judge check that ran a judge session keeps `usage: { sessions, tokens, costUsd, complete }` and `durationMs`. They come from the judge sessions' signed receipts, the same reader an attempt's usage and cost come from, and from the session's turn rows, summed over the retry session when there was one. A figure the provider did not report is null, not 0, and `complete` is then false; on the stub every judge figure is unreported. The results summary gains `judge`, the sum over every such check, only when a judge session ran, and `amc eval suite verify` derives it again from the checks. The printed run shows it as one line under the cost and latency line.
+
 ## Limits
 
 - There is no separate `evaluate <run>` command: the evaluator needs the attempt folders, which are removed after

@@ -15,7 +15,11 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { canonicalize } from "../../src/utils/json.js";
 import { errorResponse } from "../helpers/llmStubUpstream.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
-import { STUB } from "./helpers/evaluatorSuite.js";
+import { acceptLabels, judgeCheck, STUB, writeSuite as writeEvaluatorSuite } from "./helpers/evaluatorSuite.js";
+import { calibrateJudge, recordCalibration } from "../../src/eval/suiteJudgeCalibration.js";
+import { deriveRun, judgeUsageOf } from "../../src/eval/resultsDerivation.js";
+import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
+import { Command } from "commander";
 
 vi.setConfig({ testTimeout: 300_000 });
 let ws: string, suiteDir: string, amcHome: string;
@@ -124,5 +128,39 @@ ${pushback}    criteria: [{ id: few, checks: [{ type: evidence, assert: max-mode
     expect(turnStarts(attempt.sessionId)).toBe(2);
     expect(attempt.firstAnswer!.ref).toMatch(new RegExp(`^session:${attempt.sessionId}#`));
     expect(attempt.verdict).toBe("pass");
+  });
+});
+
+describe("HL-17: the judge's sessions, tokens and time", () => {
+  const check = (usage: object | undefined) => ({ type: "llm_judge", status: "pass", reason: "ok", detail: "", ref: null, ...(usage === undefined ? {} : { usage }) });
+  const attempts = (...checks: object[]) => [{ criteria: [{ checks }] }] as never;
+
+  it("sums over the judge checks that ran; any unreported figure makes the sum null and incomplete; no judge session gives none (fixture usage)", () => {
+    const full = { sessions: 1, tokens: 120, costUsd: 0.25, complete: true };
+    expect(judgeUsageOf(attempts(check(full), check({ sessions: 2, tokens: 30, costUsd: 0.5, complete: true }), check(undefined)))).toEqual({ sessions: 3, tokens: 150, costUsd: 0.75, complete: true });
+    expect(judgeUsageOf(attempts(check(full), check({ sessions: 1, tokens: null, costUsd: null, complete: false })))).toEqual({ sessions: 2, tokens: null, costUsd: null, complete: false });
+    expect(judgeUsageOf(attempts(check(undefined), { type: "file", status: "pass", reason: "ok", detail: "", ref: null }))).toBeNull();
+  });
+
+  it("on the stub the judge's usage is unreported (null, not zero); the summary and the printed line say so; verify re-derives it", async () => {
+    const path = writeEvaluatorSuite(suiteDir);
+    const loaded = loadEvalSuite(path);
+    await acceptLabels(loaded, ws);
+    recordCalibration(ws, await calibrateJudge({ workspace: ws, provider: STUB, check: judgeCheck(loaded), labels: loaded.labelSets.get("labels.yaml")!, label: "t" }));
+    const { results } = await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["control"] });
+    const judged = results.tasks[0]!.attempts[0]!.criteria.flatMap((c) => c.checks).find((c) => c.type === "llm_judge")!;
+    expect(judged.usage).toEqual({ sessions: 1, tokens: null, costUsd: null, complete: false });
+    expect(typeof judged.durationMs).toBe("number");
+    expect(results.summary.judge).toEqual({ sessions: 1, tokens: null, costUsd: null, complete: false });
+    expect(deriveRun(results)).toEqual([]);
+    expect(deriveRun({ ...results, summary: { ...results.summary, judge: { sessions: 2, tokens: null, costUsd: null, complete: false } } } as never)).toContain("summary.judge");
+    const lines: string[] = [];
+    const program = new Command(); program.exitOverride(); registerEvalSuiteCommands(program);
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => { lines.push(String(line)); });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await program.parseAsync(["node", "amc", "eval", "suite", "run", path, "--tasks", "control"]);
+    expect(lines.join("\n")).toMatch(/judge: 1 session\(s\); tokens unreported; cost unreported/);
+    const plain = (await runEvalSuite({ workspace: ws, loaded, attempts: 1, provider: STUB, taskIds: ["write-answer"] })).results;
+    expect(plain.summary.judge).toBeUndefined();
   });
 });

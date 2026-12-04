@@ -14,7 +14,7 @@ import type { LoadedVariant } from "./eval/variantFile.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
-import { describeByTag, describeExpected } from "./cli-eval-suite-lines.js";
+import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
 export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
@@ -99,6 +99,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   for (const line of describeClaims(results.summary.claims)) console.log(line);
   for (const line of describeByTag(results.summary.byTag)) console.log(line);
   console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
+  for (const line of describeJudgeUsage(results.summary.judge)) console.log(line);
   console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
 }
