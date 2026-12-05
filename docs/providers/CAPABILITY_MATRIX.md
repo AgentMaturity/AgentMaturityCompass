@@ -17,11 +17,11 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
 
 | Route | Protocol | Adapter | Request encoder | Request bytes built by | Live provider |
 | --- | --- | --- | --- | --- | --- |
-| `anthropic` | anthropic-messages | anthropic-messages@5 | anthropic-messages@6 | AMC | not run |
-| `openai` | openai-chat-completions | openai-chat@4 | openai-chat@6 | AMC | not run |
-| `openai-responses` | openai-responses | openai-responses@3 | openai-responses@3 | AMC | not run |
-| `deepseek` | deepseek-chat-completions | deepseek-chat@1 | deepseek-chat@2 | AMC | not run |
-| `gemini` | gemini-generate-content | gemini-generate-content@1 | gemini-generate-content@1 | AMC | not run |
+| `anthropic` | anthropic-messages | anthropic-messages@6 | anthropic-messages@6 | AMC | not run |
+| `openai` | openai-chat-completions | openai-chat@5 | openai-chat@6 | AMC | not run |
+| `openai-responses` | openai-responses | openai-responses@4 | openai-responses@3 | AMC | not run |
+| `deepseek` | deepseek-chat-completions | deepseek-chat@2 | deepseek-chat@2 | AMC | not run |
+| `gemini` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@1 | AMC | not run |
 | `gemini-audio` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@2 | AMC | not run |
 | `ollama` | ollama-chat | ollama-chat@1 | ollama-chat@1 | AMC | not run |
 | `groq` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |

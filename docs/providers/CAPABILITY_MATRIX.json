@@ -9,7 +9,7 @@
     {
       "route": "anthropic",
       "protocol": "anthropic-messages",
-      "adapter": "anthropic-messages@5",
+      "adapter": "anthropic-messages@6",
       "encoder": "anthropic-messages@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -123,7 +123,7 @@
     {
       "route": "openai",
       "protocol": "openai-chat-completions",
-      "adapter": "openai-chat@4",
+      "adapter": "openai-chat@5",
       "encoder": "openai-chat@6",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -237,7 +237,7 @@
     {
       "route": "openai-responses",
       "protocol": "openai-responses",
-      "adapter": "openai-responses@3",
+      "adapter": "openai-responses@4",
       "encoder": "openai-responses@3",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -351,7 +351,7 @@
     {
       "route": "deepseek",
       "protocol": "deepseek-chat-completions",
-      "adapter": "deepseek-chat@1",
+      "adapter": "deepseek-chat@2",
       "encoder": "deepseek-chat@2",
       "bytesBuiltBy": "AMC",
       "features": {
@@ -465,7 +465,7 @@
     {
       "route": "gemini",
       "protocol": "gemini-generate-content",
-      "adapter": "gemini-generate-content@1",
+      "adapter": "gemini-generate-content@2",
       "encoder": "gemini-generate-content@1",
       "bytesBuiltBy": "AMC",
       "features": {
