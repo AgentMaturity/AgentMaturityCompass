@@ -1,6 +1,6 @@
 // Proposed destination: tests/keys/asyncBackupCreate.test.ts. Root alone applies/builds/runs.
 import { sign, verify } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -72,8 +72,13 @@ afterEach(async () => {
   for (const root of roots.splice(0)) { lockVault(join(root, "workspace")); rmSync(root, { recursive: true, force: true }); }
   vi.unstubAllEnvs();
 });
-function fixture() {
+function fixture({ aliasedWorkspace = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "amc-backup-async-")), workspace = join(root, "workspace"); roots.push(root);
+  if (aliasedWorkspace) {
+    const physical = join(root, "physical-workspace");
+    mkdirSync(physical);
+    symlinkSync(physical, workspace, "junction");
+  }
   vi.stubEnv("AMC_HOME", join(root, "home")); vi.stubEnv("AMC_VAULT_PASSPHRASE", PASS); vi.stubEnv("AMC_BACKUP_PASSPHRASE", BACKUP_PASS); vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined); vi.stubEnv("AMC_SESSION_STORE", "sqlite");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -123,15 +128,17 @@ function saveTrust(workspace: string, candidate: TrustConfig) {
 }
 
 test("the maintained async backup wrapper encrypts exact selected bytes and preserves the default manifest and Ed25519 wire", async () => {
-  const f = fixture(), now = Date.now() + 1000, source = readFileSync(f.source), policy = readFileSync(opsPolicyPath(f.workspace));
+  const f = fixture({ aliasedWorkspace: true }), now = Date.now() + 1000, source = readFileSync(f.source), policy = readFileSync(opsPolicyPath(f.workspace));
   const seal = file(transparencySealSigPath(f.workspace)), db = file(join(f.workspace, ".amc", "evidence.sqlite")), root = currentTransparencyMerkleRoot(f.workspace);
-  vi.spyOn(Date, "now").mockReturnValue(now); const before = boundary.calls.length, made = await backupCreateCliAsync(f.workspace, f.params.outFile), actual = inspect(f, made.outFile);
+  vi.spyOn(Date, "now").mockReturnValue(now); const before = boundary.calls.length, made = await backupCreateCliAsync(f.workspace, f.params.outFile);
+  const actual = inspect(f, realpathSync(made.outFile));
   expect(boundary.calls).toHaveLength(before + 3); expect(boundary.calls.slice(before).map(call => call.bytes)).toEqual([
     Buffer.from(actual.sig.digestSha256, "hex"), Buffer.from(sha256Hex(readFileSync(transparencySealPath(f.workspace))), "hex"),
     Buffer.from(sha256Hex(readFileSync(merkleCurrentRootPath(f.workspace))), "hex") ]);
   for (const call of boundary.calls.slice(before)) expect(verify(null, call.bytes, f.pem, call.signature)).toBe(true);
-  const expectedManifest = { v: 1, backupId: made.backupId, createdTs: now, workspace: { pathHint: f.workspace, amcVersion: "unknown", nodeVersion: process.version },
-    sourceWorkspaces: [{ path: f.workspace, ledgerKeyId: signingKeyId(getSigningPublicKeyPem(f.workspace, "ledger-row")) }],
+  const physicalWorkspace = realpathSync(f.workspace);
+  const expectedManifest = { v: 1, backupId: made.backupId, createdTs: now, workspace: { pathHint: physicalWorkspace, amcVersion: "unknown", nodeVersion: process.version },
+    sourceWorkspaces: [{ path: physicalWorkspace, ledgerKeyId: signingKeyId(getSigningPublicKeyPem(f.workspace, "ledger-row")) }],
     policy: { opsPolicySha256: sha256Hex(policy) }, payload: actual.manifest.payload,
     files: [{ path: "backup-source/owned.txt", sha256: sha256Hex(source), bytes: source.byteLength }],
     integrity: { transparencyRoot: root?.root ?? "", transparencySealSigSha256: sha256Hex(seal?.bytes ?? Buffer.alloc(0)), evidenceDbSha256: db ? sha256Hex(db.bytes) : null },

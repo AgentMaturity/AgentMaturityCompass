@@ -1,5 +1,5 @@
 import { request as httpRequest } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
@@ -235,7 +235,7 @@ describe("ops hardening pack", () => {
       passphrase: "backup-passphrase",
       trust: workspaceKeyTrust(workspace)
     });
-    expect(restored.restoredTo).toBe(restoreTo);
+    expect(restored.restoredTo).toBe(realpathSync(restoreTo));
     expect(Array.isArray(restored.warnings)).toBe(true);
     roots.push(restoreTo);
   });
