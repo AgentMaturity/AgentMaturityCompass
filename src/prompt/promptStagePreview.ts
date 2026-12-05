@@ -36,7 +36,7 @@ const limits = z
   })
   .strict();
 export type StagePreviewInput = z.input<typeof limits>;
-export type StagePreviewRecord = Omit<PromptStagePin, "systemMessage"> & {
+type StagePreviewRecord = Omit<PromptStagePin, "systemMessage"> & {
   sessionId: string;
   model: string;
 };

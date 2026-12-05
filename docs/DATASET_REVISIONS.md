@@ -69,8 +69,6 @@ A cursor binds the manifest bytes, workspace, destination name and starting revi
 
 Each capture accepts up to 64 pages, 16 MiB of page content in total and 10,000 examples. An empty source version can be represented by one page with an empty examples array. For a single response, the existing `examples` import is still available. This path reads local files and makes zero provider or network requests.
 
-A local source CLI qualification on Apple Silicon with Node 22.23.0 imported 10,000 synthetic examples across ten pages (1,098,790 bytes). The preview and final import produced the same 10,000 example IDs. Preview took 2.221 seconds, validating the first three pages took 1.685 seconds, and the final atomic import took 1.774 seconds including CLI startup and JSON output. Retrying the final cursor returned the same revision, with zero additions and all 10,000 examples unchanged. Each duration describes one local run.
-
 ## Retrieve pinned pages from an authenticated source
 
 ```sh

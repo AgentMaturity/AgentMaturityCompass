@@ -1,3 +1,4 @@
+import { escapeReportHtml } from "../cli/reportRenderers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { sessionFromRequest } from "../auth/authApi.js";
@@ -14,6 +15,7 @@ import { readBoundedBody } from "../gateway/requestBody.js";
 import {
   assertNativeBrowserAdmission,
   nativeCsrfTokenForSession,
+  requireTrackedLocalHuman,
   NativeAdmissionError,
 } from "./nativeAdmission.js";
 
@@ -30,14 +32,7 @@ const submission = z.strictObject({
     }),
   ]),
 });
-const esc = (v: unknown) =>
-  String(v).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[
-        c
-      ]!)
-  );
+const esc = (value: unknown) => escapeReportHtml(String(value));
 const shell = (title: string, body: string) =>
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
   title +
@@ -187,22 +182,7 @@ export async function handleTraceReviewRoute(
   );
   try {
     function current() {
-      const { ok, payload, authSource } = sessionFromRequest({
-        workspace,
-        req,
-      });
-      if (
-        !ok ||
-        !payload ||
-        authSource !== "LOCAL_USER" ||
-        payload.userId === "local-demo" ||
-        payload.roles.includes("AGENT")
-      )
-        throw new NativeAdmissionError(
-          403,
-          "REVIEW_LOGIN",
-          "A tracked local human session is required."
-        );
+      const payload = requireTrackedLocalHuman(sessionFromRequest({ workspace, req }), "REVIEW_LOGIN");
       const actor = {
         isAdmin: false,
         userId: payload.userId,

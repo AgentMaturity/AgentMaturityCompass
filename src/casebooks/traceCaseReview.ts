@@ -73,7 +73,6 @@ const rubric = {
   instruction:
     "Write the expected answer from an independent reference, reject an unsuitable case, or abstain when evidence is insufficient.",
 } as const;
-export const traceCaseRubricSha256 = sha256Hex(canonicalize(rubric));
 const day = 86_400_000;
 const queue = ".amc/reviews/trace-cases";
 const assignments = (reviewer: string) =>

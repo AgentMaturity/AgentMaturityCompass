@@ -82,9 +82,6 @@ export function projectionEnrollment(lease: LeasePayload): { projectId: string; 
   }
   return { projectId, region, ...(errorCategories ? { errorCategories } : {}), ...(retrievalRanks ? { retrievalRanks } : {}) };
 }
-export function projectionProject(lease: LeasePayload): string | null {
-  return projectionEnrollment(lease)?.projectId ?? null;
-}
 
 function wireId(value: unknown, re: RegExp): string | null {
   if (typeof value !== "string") return null;
@@ -217,9 +214,15 @@ export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row
     payloadSha256: row.payload_sha256, trustTier: "SELF_REPORTED" };
 }
 
-export function resolveProjectedSpan(workspace: string, source: ProjectionSource, maxLedgerRows?: number): ProjectedSpan | null {
+function projectionSourceScope(workspace: string, source: ProjectionSource): ProjectionScope | null {
   const scope = scopeSchema.parse(source);
   if (!source.leaseId || !source.eventId.startsWith(projectPrefix(workspaceIdFromDirectory(workspace), scope))) return null;
+  return scope;
+}
+
+export function resolveProjectedSpan(workspace: string, source: ProjectionSource, maxLedgerRows?: number): ProjectedSpan | null {
+  const scope = projectionSourceScope(workspace, source);
+  if (!scope) return null;
   const ledger = openLedger(workspace, { readonly: true });
   try {
     return ledger.db.transaction(() => {
@@ -237,8 +240,8 @@ export function resolveProjectedSpan(workspace: string, source: ProjectionSource
 
 /** Inspect the exact local receipt, including its signed archive, without exporting span fields. */
 export function projectedSpanAvailability(workspace: string, source: ProjectionSource) {
-  const scope = scopeSchema.parse(source);
-  if (!source.leaseId || !source.eventId.startsWith(projectPrefix(workspaceIdFromDirectory(workspace), scope))) return null;
+  const scope = projectionSourceScope(workspace, source);
+  if (!scope) return null;
   const ledger = openLedger(workspace, { readonly: true });
   try {
     return withProjectionRead(ledger, () => {

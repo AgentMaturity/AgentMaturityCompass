@@ -39,7 +39,7 @@ export function parseDatasetJson(text: string): unknown {
 }
 
 /** Two-column, comma-separated cases, including quoted line breaks and doubled quotes. */
-export function csvCases(text: string): string[][] {
+function csvCases(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false, closed = false;
   const endCell = () => { row.push(closed ? cell : cell.trim()); cell = ""; closed = false; };

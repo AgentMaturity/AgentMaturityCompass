@@ -1,6 +1,7 @@
 import { isHostedTraceRead } from "./projectTraceReadPaths.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
+import type { sessionFromRequest } from "../auth/authApi.js";
 import type { SessionPayload } from "../auth/sessionTokens.js";
 
 export const NATIVE_INTENT_HEADER = "x-amc-native-intent";
@@ -19,6 +20,18 @@ export class NativeAdmissionError extends Error {
     super(message);
     this.name = "NativeAdmissionError";
   }
+}
+
+/** Admit the current local human payload before applying each route's browser and role checks. */
+export function requireTrackedLocalHuman(
+  session: ReturnType<typeof sessionFromRequest>,
+  errorCode: "SESSION_REQUIRED" | "REVIEW_LOGIN"
+): SessionPayload {
+  const { ok, payload, authSource } = session;
+  if (!ok || !payload || authSource !== "LOCAL_USER" || payload.userId === "local-demo" || payload.roles.includes("AGENT")) {
+    throw new NativeAdmissionError(403, errorCode, "A tracked local human session is required.");
+  }
+  return payload;
 }
 
 /** Domain-separated proof derived from the existing signed session nonce, not a bearer credential. */

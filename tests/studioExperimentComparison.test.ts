@@ -166,7 +166,7 @@ it("compares declared uploads with the live workspace key, shows blocked and mis
     expect((await post("x".repeat(8 * 1024 * 1024 + 1))).status).toBe(413);
 
     if (process.env.AMC_QUALIFICATION_COMPARISON_BROWSER === "1") {
-      const { chromium } = await import("playwright");
+      const { chromium } = await import("@playwright/test");
       const browser = await chromium.launch();
       try {
         const page = await browser.newPage();

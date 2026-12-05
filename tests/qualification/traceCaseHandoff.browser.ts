@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Locator, type Page } from "playwright";
+import { chromium, type Locator, type Page } from "@playwright/test";
 import {
   addUser,
   createSession,

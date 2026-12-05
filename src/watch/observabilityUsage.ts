@@ -30,7 +30,7 @@ const MODEL_COSTS_PER_1K: Record<string, { input: number; output: number }> = {
 const modelPriceKeys = Object.keys(MODEL_COSTS_PER_1K).sort((left, right) => right.length - left.length);
 
 /** Only an exact catalog model, optionally provider-prefixed and date-suffixed, can price observed usage. */
-export function knownSpanCost(model: string | undefined, tokens: { prompt: number; completion: number }): number | undefined {
+function knownSpanCost(model: string | undefined, tokens: { prompt: number; completion: number }): number | undefined {
   if (!model) return undefined;
   const normalized = model.toLowerCase().split("/").at(-1)!.replaceAll("_", "-");
   const family = modelPriceKeys.find(key => normalized === key || (normalized.startsWith(key + "-") &&

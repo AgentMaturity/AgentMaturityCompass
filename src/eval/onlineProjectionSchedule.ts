@@ -9,15 +9,14 @@ import {
   verifyArtifactBytesSignature,
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
-import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import {
-  ensureContainedDir,
   readContainedOrNull,
   writeContained,
 } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { onlineStatePath, withOnlineStateLock } from "./onlineStateFiles.js";
 import { TRACE_PROJECTION_POLICY_SHA256 } from "../watch/traceProjection.js";
 import { evaluatorDefinition } from "./projectionEvaluator.js";
 import {
@@ -124,11 +123,8 @@ type State = {
     | null;
   retryAt: number | null;
 };
-const base = ".amc/eval/online-schedules";
 const kind = "observability-lane";
-const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const hash = (v: unknown) => sha256Hex(canonicalize(v));
-const location = (id: string) => base + "/" + hex.parse(id) + ".json";
 const idOf = (
   s: Pick<
     State,
@@ -144,7 +140,7 @@ const idOf = (
     s.policyDigest,
   ]);
 function load(workspace: string, id: string) {
-  const bytes = readContainedOrNull(workspace, location(id), 1024 * 1024);
+  const bytes = readContainedOrNull(workspace, onlineStatePath("schedule", id), 1024 * 1024);
   if (!bytes) return null;
   const { state, signature } = parseCanonicalJson(bytes) as {
     state: State;
@@ -191,17 +187,10 @@ async function save(workspace: string, session: string, s: State) {
   access(workspace, session, s);
   writeContained(
     workspace,
-    location(s.id),
+    onlineStatePath("schedule", s.id),
     canonicalize({ state: s, signature }),
     0o600
   );
-}
-function locked<T>(workspace: string, id: string, op: () => Promise<T>) {
-  return withControlFileLockAsync({
-    root: ensureContainedDir(workspace, base),
-    name: "schedule-" + hex.parse(id),
-    operation: op,
-  });
 }
 function report(s: State) {
   return {
@@ -268,7 +257,7 @@ export async function prepareOnlineSchedule(
       },
     };
   }
-  return locked(workspace, s.id, async () => {
+  return withOnlineStateLock(workspace, "schedule", s.id, async () => {
     const prior = load(workspace, s.id);
     if (prior) {
       access(workspace, session, prior);
@@ -286,7 +275,7 @@ export async function changeOnlineSchedule(
 ) {
   z.enum(["pause", "resume", "cancel"]).parse(action);
   existing(workspace, session, id, action === "resume");
-  return locked(workspace, id, async () => {
+  return withOnlineStateLock(workspace, "schedule", id, async () => {
     const s = existing(workspace, session, id, action === "resume");
     if (s.state === "complete" || s.state === "cancelled") return report(s);
     if (action === "resume" && s.state === "running") return report(s);
@@ -393,7 +382,7 @@ export async function tickOnlineSchedule(
   id: string
 ) {
   existing(workspace, session, id, true);
-  return locked(workspace, id, async () => {
+  return withOnlineStateLock(workspace, "schedule", id, async () => {
     const s = existing(workspace, session, id, true);
     if (
       s.state !== "running" ||

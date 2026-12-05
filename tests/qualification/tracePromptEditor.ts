@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import type { Page } from "playwright";
+import type { Page } from "@playwright/test";
 import { personaDigest, personaRefusal } from "../../src/evolve/evolvePatch.js";
 
 /** Exercise a new tab under the selected span's existing browser session, then return its URL for the revocation check. */

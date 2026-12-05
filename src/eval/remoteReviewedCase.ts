@@ -17,6 +17,7 @@ import {
   readContainedOrNull,
   writeContained,
 } from "../utils/containedFs.js";
+import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readDatasetRevision } from "./datasetRevisions.js";
@@ -213,32 +214,6 @@ export function remoteCaseStatus(
     throw new Error("Provider run reference differs from the signed receipt.");
   return { ...receipt, providerRunId: binding.providerRunId };
 }
-async function responseText(
-  response: Response,
-  limit: number
-): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing response.");
-  let length = 0;
-  const pieces: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      length += part.value.byteLength;
-      if (length > limit) {
-        await reader.cancel();
-        throw new Error("Response limit.");
-      }
-      pieces.push(part.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return new TextDecoder("utf-8", { fatal: true }).decode(
-    Buffer.concat(pieces)
-  );
-}
 export async function runRemoteCase(
   w: string,
   token: string,
@@ -342,7 +317,7 @@ export async function runRemoteCase(
           };
         } else {
           const received: unknown = JSON.parse(
-            await responseText(response, 64 * 1024)
+            await readBoundedResponseText(response, 64 * 1024, { missing: "Missing response.", overflow: "Response limit." })
           );
           const reply = z.record(z.string(), z.unknown()).parse(received),
             output = reply[route.outputField],

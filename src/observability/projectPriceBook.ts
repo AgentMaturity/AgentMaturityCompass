@@ -23,7 +23,7 @@ const bookSchema = z.strictObject({
   source: id,
   rates: z.array(rate).min(1).max(4096),
 });
-export const usageChargeSchema = z.strictObject({
+const usageChargeSchema = z.strictObject({
   project: id,
   provider: id,
   model: id,

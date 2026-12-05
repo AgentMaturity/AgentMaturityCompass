@@ -29,7 +29,7 @@ const contractSchema = z
     (v) => v.minimum < v.maximum && v.scoreField !== v.dispositionField,
     "Invalid score range or field mapping."
   );
-export const externalTraceSource = z.strictObject({
+const externalTraceSource = z.strictObject({
   eventId: z.string().regex(/^otlp_proj_[0-9a-f]{64}_[0-9a-f]{64}_[0-9a-f]{64}$/),
   eventHash: hex,
   payloadSha256: hex,

@@ -1,16 +1,19 @@
 {
   "$schema": "./node_modules/knip/schema.json",
+  "ignoreIssues": {
+    "scripts/vendor/anatomy/iso-kit.mjs": ["exports"]
+  },
   "workspaces": {
     ".": {
       "entry": [
         "src/index.ts", "src/cli.ts", "api/index.ts",
         "src/sdk/mobileFetch.ts", "src/sdk/nativeAgentClient.ts",
         "src/standard/externalEvidenceProfile.ts", "src/importers/piTelemetryCallbacks.ts",
-        "examples/hello-agent/agent.js",
+        "examples/hello-agent/agent.js", "examples/decision-packet/verify.ts",
         "scripts/dev/reachability.mjs", "scripts/standalone-api-smoke.mjs",
         "scripts/compat-matrix-report.mjs", "scripts/fake-external-signer.mjs",
         "scripts/installed-crash-recovery-check.mjs", "scripts/studio-native-browser-check.mjs",
-        "scripts/update-native-task-openapi.mjs",
+        "scripts/update-native-task-openapi.mjs", "scripts/qualify-trace-sdk-pairs.mjs",
         "src/console/assets/app.js", "src/console/assets/sw.js", "src/console/assets/a4.js",
         "src/console/assets/benchCompare.js", "src/console/assets/benchPortfolio.js",
         "src/console/assets/benchRegistry.js", "src/console/assets/benchmarks.js",
@@ -18,13 +21,17 @@
         "src/console/assets/simulator.js", "src/console/assets/upgradeWizard.js", "src/console/assets/pageTransition.js",
         "src/console/assets/evolve.js", "src/console/assets/harness.js", "src/console/assets/memory.js",
         "src/console/assets/monitoring.js", "src/console/assets/rewind.js", "src/console/assets/signatures.js",
-        "src/console/assets/validation.js",
+        "src/console/assets/validation.js", "src/console/assets/experimentComparisonUpload.js",
+        "src/console/assets/promptStageEditor.js", "src/console/assets/traceDraftForm.js",
+        "src/console/assets/tracePromptPlayground.js", "src/console/assets/traceReviewForm.js",
         "src/dashboard/templates/app.js", "src/dashboard/templates/api.js",
         "src/dashboard/templates/components/domains.js", "src/dashboard/templates/components/guardrailsView.js",
         "src/dashboard/components/radar.js", "src/dashboard/components/heatmap.js",
         "src/dashboard/components/timeline.js", "src/dashboard/components/questionDetail.js", "src/dashboard/components/eoc.js",
         "scripts/lib/*.test.mjs",
-        "tests/e2e/playwright.config.ts"
+        "tests/e2e/playwright.config.ts", "tests/qualification/traceCaseHandoff.browser.ts",
+        "tests/qualification/savedInvestigation.browser.ts", "tests/qualification/onlineScheduleWorker.supervisord.ts",
+        "tests/qualification/traceReceiverTransition.trace-transition.ts"
       ],
       "project": [
         "src/**/*.{ts,js}", "api/**/*.ts", "scripts/**/*.{mjs,cjs,js,ts}",

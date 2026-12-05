@@ -60,57 +60,57 @@
       "reason": "Ledger DEK metadata publication checks the explicit workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:174:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 174,
+      "siteId": "src/ops/backup/backupInputs.ts:104:1",
+      "path": "src/ops/backup/backupInputs.ts",
+      "line": 104,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:182:1",
+      "siteId": "src/ops/backup/backupEngine.ts:83:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 182,
+      "line": 83,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:202:1",
+      "siteId": "src/ops/backup/backupEngine.ts:103:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 202,
+      "line": 103,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:228:1",
+      "siteId": "src/ops/backup/backupEngine.ts:129:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 228,
+      "line": 129,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:451:1",
+      "siteId": "src/ops/backup/backupEngine.ts:352:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 451,
+      "line": 352,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:798:1",
+      "siteId": "src/ops/backup/backupEngine.ts:699:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 798,
+      "line": 699,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:816:1",
+      "siteId": "src/ops/backup/backupEngine.ts:717:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 816,
+      "line": 717,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Admits the explicit source, restore destination, or operator workspace."

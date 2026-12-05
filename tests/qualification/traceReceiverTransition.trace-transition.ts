@@ -159,7 +159,7 @@ function send(url: string, token: string, body: string) {
 const round = (n: number) => Math.round(n * 100) / 100;
 const spanId = (i: number) => i.toString(16).padStart(16, "0");
 
-test.skipIf(process.env.AMC_QUAL_TRACE_TRANSITION !== "1")(
+test(
   "two pinned receiver revisions overlap on a disposable SQLite copy and preserve retries at a verified cutoff",
   async () => {
     const root = realpathSync(

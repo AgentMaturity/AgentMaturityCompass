@@ -91,11 +91,13 @@ With `--supervised`, reaching the tick budget prints a compact summary and exits
 
 Send `SIGTERM` to the Supervisor process to stop its child and wait for the current tick. Start it again with the same configuration to continue a running schedule. To cancel the work itself, run `amc eval online schedule cancel "$AMC_WORKER_SCHEDULE" --session "$AMC_WORKER_SESSION"` in that workspace. To recover an expired login, issue a fresh private session for the same operator and restart the supervisor once access is restored. A paused or retry-exhausted schedule also requires the operator’s existing `resume` action. The worker does not restart a cancelled schedule. [Supervisor process and restart settings](https://supervisord.org/configuration.html)
 
-From a source checkout with Supervisor 4.x available, run the process qualification as an unprivileged user. It creates a temporary signed workspace, starts the example in the foreground, exercises tick rollover, worker termination, service shutdown and relaunch, then checks that cancellation prevents another run and preserves the window receipt.
+Run this optional process qualification as an unprivileged user from a source checkout with Supervisor 4.x available. It creates a temporary signed workspace, starts the example in the foreground, exercises tick rollover, worker termination, service shutdown and relaunch, then checks that cancellation prevents another run and preserves the window receipt.
 
 ```sh
-AMC_QUALIFICATION_SUPERVISORD="$(command -v supervisord)" node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 tests/qualification/onlineScheduleWorker.test.ts
+AMC_QUALIFICATION_SUPERVISORD="$(command -v supervisord)" npm run test:supervisord
 ```
+
+To qualify receiver handoff between the two pinned revisions, run `npm run test:trace-transition` on a checkout with the matching lockfile and loopback TCP. [Receiver transition prerequisites](LOCAL_TRACE_RECOVERY.md#single-host-receiver-transition-disconnection-and-quota-saturation)
 
 ## Verify results from an external scorer
 

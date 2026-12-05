@@ -1,7 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
-import type { EvidenceEvent } from "../types.js";
-import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import { normalizeSha256, sha256Hex } from "../utils/hash.js";
@@ -359,19 +357,6 @@ export class SessionService extends SessionEventWriter {
   projectHistory(): ConversationHistory {
     this.ensureUsable();
     return this.projections.surface.evaluate(this.readEvents()).value;
-  }
-
-  // This session's committed rows, in commit order. Read-only, and re-read from
-  // the store rather than served from a buffer, for the same reason
-  // projectHistory() is: a caller building a request from these rows is building
-  // it from what is durable, not from what this process happens to remember.
-  readEvents(): readonly EvidenceEvent[] {
-    return this.readStoredEvents().map(row => evidenceWithOpenedMetadata(this.workspace, row));
-  }
-
-  readStoredEvents(): readonly EvidenceEvent[] {
-    this.ensureUsable();
-    return this.store.readSessionEvents(this.sessionId);
   }
 
   // Commit the EXACT tool-schema bytes a request will carry, giving the header's

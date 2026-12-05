@@ -8,15 +8,14 @@ import {
   verifyArtifactBytesSignature,
   type ArtifactSignature,
 } from "../lifecycle/artifactSignature.js";
-import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import {
-  ensureContainedDir,
   readContainedOrNull,
   writeContained,
 } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { onlineStateId, onlineStatePath, withOnlineStateLock } from "./onlineStateFiles.js";
 import {
   listProjectedSpans,
   readProjectedSpanRow,
@@ -29,12 +28,11 @@ import {
   evaluatorDefinition,
   gradeObservation,
   projectionEvaluator,
+  type EvaluationObservation,
   type ObservationGrade,
 } from "./projectionEvaluator.js";
 
-const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const ms = z.number().int().nonnegative().safe();
-const folder = ".amc/eval/online";
 const hash = (value: unknown) => sha256Hex(canonicalize(value));
 const query = projectionFilters
   .pick({
@@ -98,7 +96,6 @@ type Job = {
   outcomes: Outcome[];
   state: "ready" | "paused" | "cancelled" | "complete";
 };
-const pathFor = (id: string) => folder + "/" + digest.parse(id) + ".json";
 const signatureKind = "observability-lane";
 function principal(workspace: string, session: string) {
   const actor = localObservabilityPrincipal(workspace, session);
@@ -129,7 +126,7 @@ export function authorizePopulation(
   return actor;
 }
 function readJob(workspace: string, id: string): Job | null {
-  const bytes = readContainedOrNull(workspace, pathFor(id), 4 * 1024 * 1024);
+  const bytes = readContainedOrNull(workspace, onlineStatePath("job", id), 4 * 1024 * 1024);
   if (!bytes) return null;
   const envelope = parseCanonicalJson(bytes) as {
     job: Job;
@@ -169,17 +166,10 @@ async function saveJob(workspace: string, session: string, job: Job) {
     throw Error("Online job unavailable to this operator.");
   writeContained(
     workspace,
-    pathFor(job.id),
+    onlineStatePath("job", job.id),
     canonicalize({ job, signature }),
     0o600
   );
-}
-function locked<T>(workspace: string, id: string, operation: () => Promise<T>) {
-  return withControlFileLockAsync({
-    root: ensureContainedDir(workspace, folder),
-    name: "job-" + digest.parse(id),
-    operation,
-  });
 }
 
 function population(workspace: string, spec: Spec) {
@@ -232,7 +222,7 @@ function population(workspace: string, spec: Spec) {
     targets: candidates.slice(0, spec.cap).map((row) => row.target),
   };
 }
-export function reportOnlineJob(job: Job) {
+function reportOnlineJob(job: Job) {
   const counts = {
     scored: 0,
     unavailable: 0,
@@ -317,7 +307,7 @@ export async function prepareOnlineJob(
       schema: "amc.online-evaluation.state/v1",
       id,
       owner,
-      ...(scheduleId ? { scheduleId: digest.parse(scheduleId) } : {}),
+      ...(scheduleId ? { scheduleId: onlineStateId.parse(scheduleId) } : {}),
       workspaceId,
       spec,
       evaluatorDigest,
@@ -333,7 +323,7 @@ export async function prepareOnlineJob(
     authorizePopulation(workspace, session, spec);
     return report;
   }
-  return locked(workspace, id, async () => {
+  return withOnlineStateLock(workspace, "job", id, async () => {
     const previous = readJob(workspace, id);
     if (previous) return reportOnlineJob(authorizedJob(workspace, session, id));
     const job = make();
@@ -359,11 +349,11 @@ export async function advanceOnlineJob(
   z.enum(["run", "pause", "resume", "cancel"]).parse(operation);
   principal(workspace, session);
   z.number().int().min(1).max(100).parse(batch);
-  return locked(workspace, id, async () => {
+  return withOnlineStateLock(workspace, "job", id, async () => {
     const job = authorizedJob(workspace, session, id);
     if (job.scheduleId && job.scheduleId !== scheduleId)
       throw Error("Control this job through its owning schedule.");
-    if (scheduleId) job.scheduleId = digest.parse(scheduleId);
+    if (scheduleId) job.scheduleId = onlineStateId.parse(scheduleId);
     if (job.state === "complete" || job.state === "cancelled")
       return reportOnlineJob(job);
     if (operation === "cancel") job.state = "cancelled";
@@ -396,7 +386,7 @@ export async function advanceOnlineJob(
               observedMs: span.observedMs,
               endMs: span.endMs,
               reportedTotalTokens: span.reportedTotalTokens,
-            })
+            } satisfies EvaluationObservation)
           : {
               disposition: "refused",
               score: null,

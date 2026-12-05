@@ -17,7 +17,7 @@ const scope = z.object({
   agentId: z.string().regex(/^[a-zA-Z0-9_-]{1,255}$/),
 });
 const grant = scope.extend({ expiresMs: z.number().int().positive().safe() }).strict();
-export const traceGrantChange = z.discriminatedUnion("action", [
+const traceGrantChange = z.discriminatedUnion("action", [
   grant.extend({ action: z.literal("issue") }).strict(),
   scope.extend({ action: z.literal("revoke") }).strict(),
 ]);

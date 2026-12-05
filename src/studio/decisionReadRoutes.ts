@@ -16,6 +16,7 @@ import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import {
   assertNativeBrowserAdmission,
   nativeCsrfTokenForSession,
+  requireTrackedLocalHuman,
   NativeAdmissionError,
 } from "./nativeAdmission.js";
 
@@ -89,22 +90,7 @@ export async function handleDecisionReadRoute(
   const ownerOnly = route === "dataset-revision" || upload;
   try {
     function admit() {
-      const { ok, payload, authSource } = sessionFromRequest({
-        workspace,
-        req,
-      });
-      if (
-        !ok ||
-        !payload ||
-        authSource !== "LOCAL_USER" ||
-        payload.userId === "local-demo" ||
-        payload.roles.includes("AGENT")
-      )
-        throw new NativeAdmissionError(
-          403,
-          "SESSION_REQUIRED",
-          "A tracked local human session is required."
-        );
+      const payload = requireTrackedLocalHuman(sessionFromRequest({ workspace, req }), "SESSION_REQUIRED");
       assertNativeBrowserAdmission({
         req,
         allowedOrigins: origins(),

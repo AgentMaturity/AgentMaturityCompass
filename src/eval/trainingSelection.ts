@@ -22,7 +22,7 @@ const origin = z.object({
   source: z.object({ workspaceId: id, projectId: id, agentId: id, traceId: id }),
   reviewDigest: z.string().regex(/^[0-9a-f]{64}$/),
 });
-export type TrainingRights = z.infer<typeof rights>;
+type TrainingRights = z.infer<typeof rights>;
 const hash = (x: unknown) => sha256Hex(canonicalize(x));
 interface Options {
   workspace: string;
@@ -41,7 +41,7 @@ function owner(input: Options) {
 }
 
 /** Omit an entire source trace if any case from it is in validation. Missing rights default to exclusion. */
-export function selectTrainingExamples(input: {
+function selectTrainingExamples(input: {
   project: string;
   examples: DatasetCase[];
   searchIds: string[];

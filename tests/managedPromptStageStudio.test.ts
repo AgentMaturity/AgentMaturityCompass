@@ -34,7 +34,7 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
     const result = await mutation(data); const body = await result.json();
     expect(result.status, JSON.stringify(body)).toBe(200); return body;
   };
-  let browser: import("playwright").Browser | undefined;
+  let browser: import("@playwright/test").Browser | undefined;
   try {
     expect((await fetch(url, { headers: {cookie:"amc_session="+reviewerToken} })).status).toBe(403);
     expect((await fetch(url.replace("project=support","project=other"), { headers: {cookie:"amc_session="+token} })).status).toBe(403);
@@ -46,7 +46,7 @@ it("authorizes a signed Studio edit, replaces its prior section, promotes only t
     expect((await mutation({...edit, parentSha256:"0".repeat(64)})).status).toBe(409);
     expect((await mutation({...edit, instructions:"Email me at private@example.org."})).status).toBe(422);
     if (process.env.AMC_QUALIFICATION_STAGE_BROWSER === "1") {
-      const { chromium } = await import("playwright");
+      const { chromium } = await import("@playwright/test");
       browser = await chromium.launch();
       const context = await browser.newContext();
       await context.addCookies([{name:"amc_session",value:token,url:studio.url}]);

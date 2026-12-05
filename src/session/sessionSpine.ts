@@ -112,6 +112,19 @@ export abstract class SessionEventWriter {
     return this.sessionIdValue;
   }
 
+  // This session's committed rows, in commit order. Read-only, and re-read from
+  // the store rather than served from a buffer, for the same reason
+  // projectHistory() is: a caller building a request from these rows is building
+  // it from what is durable, not from what this process happens to remember.
+  readEvents(): readonly EvidenceEvent[] {
+    return this.readStoredEvents().map(row => evidenceWithOpenedMetadata(this.workspace, row));
+  }
+
+  readStoredEvents(): readonly EvidenceEvent[] {
+    this.ensureUsable();
+    return this.store.readSessionEvents(this.sessionId);
+  }
+
   // Fields merged over every row this writer appends, after the row's own meta so no row can restate them (GAP-WP04:
   // an experiment trial's case execution identity, which a bound casebook run matches exactly).
   private rowStamp: Readonly<Record<string, unknown>> | null = null;

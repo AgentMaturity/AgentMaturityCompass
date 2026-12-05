@@ -52,9 +52,9 @@
       "reason": "Legacy blob replacement authenticates the content-addressed payload and performs the overwrite under the source workspace's broad blob gate."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:195:1",
+      "siteId": "src/ops/backup/backupEngine.ts:96:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 195,
+      "line": 96,
       "call": "withBackupDeletion(",
       "category": "filesystem-sync",
       "source": "return withBackupDeletion(source, \"backup.replace\", publish);",
@@ -62,9 +62,9 @@
       "reason": "Published replacement respects the signed source set and both hold kinds."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:212:1",
+      "siteId": "src/ops/backup/backupEngine.ts:113:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 212,
+      "line": 113,
       "call": "rmSync(",
       "category": "filesystem-sync",
       "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
@@ -72,9 +72,9 @@
       "reason": "Operator workspace gates cover sync create, async SQLite snapshots, async create, and refused restore scratch."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:821:1",
+      "siteId": "src/ops/backup/backupEngine.ts:722:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 821,
+      "line": 722,
       "call": "rmSync(",
       "category": "filesystem-sync",
       "source": "if (existed) rmSync(stage, { recursive: true, force: true });",

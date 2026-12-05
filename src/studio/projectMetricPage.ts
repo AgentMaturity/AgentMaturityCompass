@@ -1,16 +1,10 @@
+import { escapeReportHtml } from "../cli/reportRenderers.js";
 import type {
   MetricDefinition,
   ProjectMetricSample,
 } from "../observability/projectTraceMetrics.js";
 type Scope = { agentId: string; projectId: string };
-const esc = (v: unknown) =>
-  String(v).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[
-        c
-      ]!)
-  );
+const esc = (value: unknown) => escapeReportHtml(String(value));
 function address(
   path: string,
   scope: Scope,

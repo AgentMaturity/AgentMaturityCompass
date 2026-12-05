@@ -5,8 +5,8 @@ import { canonicalize } from "../../src/utils/json.js";
 import { signHexDigest } from "../../src/crypto/keys.js";
 import { evaluateExperimentGate } from "../../src/experiments/experimentGatePolicy.js";
 
-export const ids = ["refund", "<case & trace>"],
-  baseline = sha256Hex("control"),
+export const ids = ["refund", "<case & trace>"];
+const baseline = sha256Hex("control"),
   book = sha256Hex("book"),
   split = sha256Hex("split");
 export const alpha = sha256Hex("alpha"),

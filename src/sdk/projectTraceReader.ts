@@ -1,3 +1,4 @@
+import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import type { ProjectedSpan, ProjectionPage, ProjectionQuery, ProjectionSource } from "../watch/traceProjection.js";
 
 export interface ProjectTraceReaderOptions {
@@ -37,23 +38,11 @@ export function createProjectTraceReader(opts: ProjectTraceReaderOptions) {
       throw new Error("Trace read returned an unexpected workspace identity.");
     }
     if (limit !== undefined) {
-      const reader = result.body?.getReader();
-      if (!reader) throw new Error("Trace read returned an empty body.");
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        for (;;) {
-          const {value, done} = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > limit) { await reader.cancel(); throw new Error("Trace response exceeds the byte budget."); }
-          chunks.push(value);
-        }
-      } finally { reader.releaseLock(); }
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      return JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes)) as T;
+      const text = await readBoundedResponseText(result, limit, {
+        missing: "Trace read returned an empty body.",
+        overflow: "Trace response exceeds the byte budget.",
+      });
+      return JSON.parse(text) as T;
     }
     return await result.json() as T;
   }

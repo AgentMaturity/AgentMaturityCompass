@@ -1,7 +1,6 @@
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import YAML from "yaml";
-import { copyFileSync } from "node:fs";
-import { join, dirname, isAbsolute, relative, resolve } from "node:path";
+import { join, dirname, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,6 +12,7 @@ import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../t
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
 import { verifyLedgerIntegrity } from "../../ledger/ledger.js"; import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
+import { captureManifestSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { commitRestore } from "./restoreCommit.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
 import { backupManifestSchema, backupManifestSigSchema, type BackupManifest, type BackupManifestSig } from "./backupSchema.js";
@@ -70,83 +70,6 @@ function tarCreate(sourceDir: string, outFile: string): void {
   }
 }
 
-function packageVersion(workspace: string): string {
-  const pkgPath = join(workspace, "package.json");
-  if (!pathExists(pkgPath)) {
-    return "unknown";
-  }
-  try {
-    const parsed = JSON.parse(readUtf8(pkgPath)) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
-function collectFiles(root: string, include: string[], exclude: string[]): string[] {
-  const out: string[] = [];
-  const isExcluded = (rel: string): boolean => {
-    const normalized = rel.replaceAll("\\", "/");
-    if (normalized.split("/").some(segment => segment.startsWith(".amc-backup-scratch-"))) return true;
-    return exclude.some((prefix) => {
-      const clean = prefix.replaceAll("\\", "/").replace(/^\.?\//, "");
-      return normalized === clean || normalized.startsWith(`${clean}/`);
-    });
-  };
-  const walk = (relDir: string): void => {
-    const fullDir = join(root, relDir);
-    if (!pathExists(fullDir)) {
-      return;
-    }
-    for (const entry of readdirSync(fullDir, { withFileTypes: true })) {
-      const rel = relDir.length > 0 ? join(relDir, entry.name) : entry.name;
-      const relNorm = rel.replaceAll("\\", "/");
-      if (isExcluded(relNorm)) {
-        continue;
-      }
-      if (entry.isDirectory()) {
-        walk(rel);
-      } else if (entry.isFile()) {
-        out.push(relNorm);
-      }
-    }
-  };
-  for (const includePath of include) {
-    const clean = includePath.replace(/^\.?\//, "").replaceAll("\\", "/");
-    if (isExcluded(clean)) continue;
-    if (isAbsolute(includePath) || clean.split("/").includes("..")) throw new Error("backup includes must stay within the explicit workspace");
-    if (!isWithin(physicalPathWithMissingSuffix(root), physicalPathWithMissingSuffix(join(root, clean)))) {
-      throw new Error("backup includes must stay within the physical workspace");
-    }
-    walk(clean);
-  }
-  return out.sort((a, b) => a.localeCompare(b));
-}
-
-function copySelectedFiles(params: {
-  sourceRoot: string;
-  destinationRoot: string;
-  files: string[];
-  snapshots: ReturnType<typeof snapshotSqliteFiles>;
-}): void {
-  for (const rel of params.files) {
-    const source = join(params.sourceRoot, rel);
-    const dest = join(params.destinationRoot, rel);
-    ensureDir(dirname(dest));
-    const snapshot = params.snapshots.get(rel);
-    if (snapshot) writeFileAtomic(dest, snapshot.bytes, snapshot.mode);
-    else copyFileSync(source, dest);
-  }
-}
-
-/** The backed-up evidence database's digest: its consistent snapshot when it was snapshotted. */
-function evidenceSnapshotSha(workspace: string, snapshots: ReturnType<typeof snapshotSqliteFiles>): string | null {
-  const snapshot = snapshots.get(".amc/evidence.sqlite");
-  if (snapshot) return sha256Hex(snapshot.bytes);
-  const live = join(workspace, ".amc", "evidence.sqlite");
-  return pathExists(live) ? sha256Hex(readFileSync(live)) : null;
-}
-
 function backupPassphraseFromEnv(): string | null {
   const file = process.env.AMC_BACKUP_PASSPHRASE_FILE;
   if (file && file.trim().length > 0) {
@@ -154,28 +77,6 @@ function backupPassphraseFromEnv(): string | null {
   }
   const direct = process.env.AMC_BACKUP_PASSPHRASE;
   return direct && direct.trim().length > 0 ? direct.trim() : null;
-}
-
-function manifestSources(workspace: string, files: readonly string[]): string[] {
-  const roots = new Set([workspace]);
-  for (const path of files) {
-    if (isAbsolute(path) || path.split("/").includes("..")) throw new Error("backup manifest contains an invalid source path");
-    const dir = path.split("/");
-    for (let i = 1; i < dir.length - 1; i++) {
-      if (dir[i] === ".amc") roots.add(join(workspace, ...dir.slice(0, i)));
-    }
-  }
-  return [...roots].sort();
-}
-
-function captureManifestSources(workspace: string, files: readonly string[]): NonNullable<BackupManifest["sourceWorkspaces"]> {
-  return manifestSources(realpathSync(workspace), files).map(path => {
-    if (realpathSync(path) !== path) throw new Error("backup workspace source aliases another path");
-    assertStorageAdmission(path);
-    const ledgerKeyId = signingKeyId(getSigningPublicKeyPem(path, "ledger-row"));
-    if (!ledgerKeyId) throw new Error("backup workspace has no identifiable ledger key");
-    return { path, ledgerKeyId };
-  });
 }
 
 function replaceBackup(workspace: string, outFile: string, passphrase: string | null, existing: boolean, publish: () => void): void {

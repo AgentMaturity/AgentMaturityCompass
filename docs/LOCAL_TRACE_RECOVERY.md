@@ -1,27 +1,10 @@
 # Local trace intake and snapshot recovery
 
-On 3 December 2026 a disposable local workspace retained all 100 distinct projected spans in a signed encrypted snapshot. It restored the same 100 receipt IDs, event hashes and payload digests into a fresh directory. One additional span submitted after the backup completed existed only in the live workspace. A query combining one restored agent with the other project returned zero rows. The fixture sends synthetic metadata to a loopback HTTP server and uses the production receiver, scope and signature checks, SQLite ledger, asynchronous backup publisher and restore implementation. [Reproducible test](../tests/qualification/otlpLocalRecovery.test.ts)
-
-## Workload and timings
-
-One local receiver and one serial HTTP client ran in the same Node 22.23.0 process on an Apple M3 Pro, ARM64, 12 logical CPUs, 18 GiB memory, macOS 27.2.1 and Darwin 27.2.0. Two agents with distinct project-bound observe leases each sent five batches of ten spans, then repeated their first batch. Both scopes used identical external trace and span IDs. One additional 121-span request exceeded the configured per-request cap and received HTTP 413. The elapsed intake interval excludes that deliberate refusal, snapshot work and later queries.
-
-| Measure | Result |
-|---|---|
-| Successful traffic before snapshot | 12 requests, 120 submitted spans, 100 distinct signed retained source rows, 20 replayed spans |
-| Known rejected traffic | 1 separately measured oversized request containing 121 spans |
-| Ingest response latency | 12 requests. Nearest-rank p50 29.88 ms, p95 42.89 ms, p99 42.89 ms |
-| Aggregate intake | 330.26 ms elapsed. 302.79 unique retained spans per second during this interval |
-| Scoped verified query latency | Six reads of 50 rows each across two projects. Nearest-rank p50 38.17 ms, p95 48.51 ms, p99 48.51 ms |
-| Snapshot | One signed encrypted backup, 278,171 bytes in 553.29 ms |
-| Single restore | 313.74 ms to restore. 402.68 ms from restore start through verification and scoped readback |
-| Recovery point | 100/100 pre-snapshot rows recovered. The one intentional post-snapshot write occurred 910 ms after the newest recovered receipt |
-
-Each query freshly derived its projection from authoritative evidence. The RTO observation ends after both authorized sets and the out-of-scope read have been checked. The recovery point reports the latest live-versus-restored receipt time. Percentiles at these sample sizes describe this run. Sustained saturation, realistic production traffic, separate machines, large retention histories, legal holds, disk exhaustion, rolling upgrades and failover still require their own qualification.
+The local recovery test sends synthetic spans to a loopback HTTP receiver. Two agents with separate project-bound observe leases each send five batches of ten spans and replay their first batch. The test checks that the signed encrypted snapshot restores all 100 distinct receipt IDs, event hashes and payload digests into a fresh workspace. A span submitted after the snapshot stays in the live workspace. A query combining one restored agent with the other project must return zero rows. [Local recovery test](../tests/qualification/otlpLocalRecovery.test.ts)
 
 ## Repeat locally
 
-Use the project’s Node 22 runtime and installed dependencies. The test creates fresh private temporary directories and ephemeral loopback ports, verifies the bundle under the source workspace’s explicitly pinned keys and removes its temporary keys and payloads afterward. Its report includes denominators and timing boundaries.
+Use the project’s Node 22 runtime and installed dependencies. The test creates fresh private temporary directories and ephemeral loopback ports, verifies the bundle under the source workspace’s explicitly pinned keys and removes its temporary keys and payloads afterward. Both project scopes use the same external trace and span IDs. The intake timer covers 12 successful requests with 120 submitted spans. It stops before the separate 121-span request that must receive HTTP 413. The query timer covers six reads of 50 rows. Recovery timing ends after verification and scoped readback. [Local recovery fixture](../tests/qualification/otlpLocalRecovery.test.ts)
 
 ```sh
 AMC_REPORT_LOCAL_QUALIFICATION=1 AMC_NO_AUTO_REBUILD=1 \
@@ -70,27 +53,14 @@ Verification opens the retained workspace, verifies each claimed source receipt 
 
 ## Single-host receiver transition, disconnection and quota saturation
 
-The opt-in transition fixture starts real receiver source from Git revisions `489a8132e8059153ff9586d71afd126731e88425` and `08638d4ce62f0abdb66e64032e645b751fe24d37` in separate Node processes. Both revisions use the same dependency lock. It first records a span with the previous receiver, stops it, closes the source SQLite handles and copies the disposable workspace. The two versions then share the copy during handoff. A loopback proxy confirms a commit on the previous version and drops the acknowledgement to the client. An identical retry on the replacement returns one duplicate and preserves the event ID, hash and payload digest. After draining the old listener, a refused connection can be retried on the replacement.
+The transition fixture starts real receiver source from Git revisions `489a8132e8059153ff9586d71afd126731e88425` and `08638d4ce62f0abdb66e64032e645b751fe24d37` in separate Node processes. Both revisions use the same dependency lock. It first records a span with the previous receiver, stops it, closes the source SQLite handles and copies the disposable workspace. The two versions then share the copy during handoff. A loopback proxy confirms a commit on the previous version and drops the acknowledgement to the client. An identical retry on the replacement returns one duplicate and preserves the event ID, hash and payload digest. After draining the old listener, a refused connection can be retried on the replacement.
 
-In the measured run on 4 December 2026, the per-lease allowance was two requests per rolling minute across both processes. The encrypted snapshot includes the first two of four competing requests. Both refused requests returned HTTP 429 with a retry delay. The fixture waited for that real delay, replayed both original payloads and verified their receipts. The source workspace kept its single original row. All restored receipt tuples matched the signed source through the cutoff.
+The transition fixture sets a shared allowance of two requests per rolling minute. It checks that two of four competing requests receive HTTP 429, waits for the retry delay, then resubmits their original payloads. It verifies that the restore contains all 20 signed rows through the snapshot cutoff and that the source workspace retains its original row. [Receiver transition test](../tests/qualification/traceReceiverTransition.trace-transition.ts)
 
-| Measurement | Single-host observation |
-|---|---|
-| Concurrent intake during handoff | Four exports of four spans, 16/16 retained in 130.70 ms, 122.42 distinct spans/s during this burst |
-| Shared quota | Four one-span requests in 41.49 ms, two admitted and two refused. Both retries succeeded, 60,542.07 ms from the first offer through both retry acknowledgements. The receiver requested a 60-second delay. |
-| Drain and reroute | 54.95 ms from starting the old listener drain through observing its refused connection and acknowledging the same span on the replacement |
-| Snapshot cutoff | 20 signed rows through epoch millisecond 1796361995611. SHA-256 of ordered span IDs, receipt IDs, event hashes and payload hashes was `63632ef4dcbacdaae001eeb36d04cbfa8003c5af90ae096201bd8f27d70f4761` |
-| Snapshot and recovery | 812.81 ms to create the encrypted backup and 325.87 ms to restore and verify all 20 entries |
-| Final population | 27 offered spans including retries and connection refusal, 23 live distinct spans, 20 restored, zero missing through cutoff, three accepted afterward |
-| Observed live-to-cutoff lag | 60,506 ms through the last quota retry |
-
-To repeat from a checkout containing both Git objects, use the repository dependencies and Node 22. The fixture reads the pinned source through Git, runs entirely on loopback and removes the temporary workspaces and snapshot afterward.
+Run this qualification on a host with Node 22, Git, tar and loopback TCP. The checkout must contain both Git objects and use the same pnpm lockfile as both pinned revisions. Install the matching repository dependencies before running the command. The fixture removes the temporary workspaces and snapshot afterward.
 
 ```sh
-AMC_QUAL_TRACE_TRANSITION=1 AMC_NO_AUTO_REBUILD=1 \
-  node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache \
-  --maxWorkers=1 --silent=false --disableConsoleIntercept --reporter=verbose \
-  tests/qualification/traceReceiverTransition.test.ts
+AMC_NO_AUTO_REBUILD=1 npm run test:trace-transition -- --silent=false --disableConsoleIntercept --reporter=verbose
 ```
 
-These measurements cover one SQLite file, two compatible source revisions, one host, a common OTLP trace shape and one brief burst. The cutoff is the newest included receipt timestamp. The reported recovery lag is the gap from that timestamp to the latest accepted receipt after the retries. Sustained deployment capacity, separate hosts, a schema migration under load and a production recovery target require topology-specific evidence.
+The fixture uses one SQLite file, two compatible source revisions and one host. The cutoff is the newest included receipt timestamp. The reported recovery lag is the gap from that timestamp to the latest accepted receipt after the retries. Sustained deployment capacity, separate hosts, a schema migration under load and a production recovery target require topology-specific evidence.

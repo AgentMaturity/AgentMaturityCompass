@@ -21,6 +21,7 @@ import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { issueScopedLegalHold, releaseScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
+import { warningType } from "./helpers/warningType.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -95,15 +96,14 @@ it("preserves native writer fencing and records the seal checkpoint without expo
     const verified = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) });
     expect(verified.errors).toEqual([]);
     expect(verified.sealDowngradeChecked).toBe(true);
-    // Node accepts both the legacy string overload and an options object for the warning type.
-    const warningName = (arg: string | NodeJS.EmitWarningOptions | undefined) => typeof arg === "string" ? arg : arg?.type;
-    expect(warnings.mock.calls.some(([, arg]) => warningName(arg) === "AmcSessionSealWarning")).toBe(false);
+    expect(warnings.mock.calls.map(warningType)).not.toContain("AmcSessionSealWarning");
   } finally {
     warnings.mockRestore();
     service.disposeWithoutClosing();
     ledger.close();
   }
 });
+
 it.each(["prepare", "resume"])("preserves protected conversation history through %s", async operation => {
   const root = workspace();
   vi.stubEnv("AMC_HOME", join(root, "history-home"));

@@ -1,13 +1,19 @@
 import { defineConfig } from "vitest/config";
 import { CiTestSequencer } from "./scripts/lib/ci-test-sequencer.js";
 
-export default defineConfig({
+function testPattern(mode: string): string {
+  if (mode === "supervisord") return "tests/qualification/*.supervisord.ts";
+  if (mode === "trace-transition") return "tests/qualification/*.trace-transition.ts";
+  return "tests/**/*.test.ts";
+}
+
+export default defineConfig(({ mode }) => ({
   test: {
     environment: "node",
     testTimeout: 30_000,
     // Setup hooks that initialise a workspace exceed Vitest's 10 s default on a loaded CI shard.
     hookTimeout: 30_000,
-    include: ["tests/**/*.test.ts"],
+    include: [testPattern(mode)],
     globalSetup: ["tests/setup/repoWorkspaceGuard.global.ts"],
     setupFiles: ["tests/setup/vaultPassphrase.ts", "tests/setup/guardWorkspace.ts", "tests/setup/repoWorkspaceGuard.ts"],
     sequence: { sequencer: process.env.AMC_COVERAGE_SHARD === "1" ? CiTestSequencer : undefined },
@@ -39,4 +45,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));

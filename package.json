@@ -51,6 +51,8 @@
     "typecheck:tests": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tests.json --noEmit",
     "pretest": "npm run build",
     "test": "vitest run",
+    "test:supervisord": "vitest run --mode supervisord --no-file-parallelism",
+    "test:trace-transition": "vitest run --mode trace-transition --no-file-parallelism",
     "test:e2e": "node scripts/run-e2e.mjs",
     "accessibility:release-evidence": "node scripts/write-accessibility-release-evidence.mjs --report tmp/accessibility-playwright.json --out docs/runbooks/accessibility-release-evidence-latest.md",
     "test:watch": "vitest",
