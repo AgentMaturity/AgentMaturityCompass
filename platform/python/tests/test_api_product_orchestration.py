@@ -11,14 +11,14 @@ client = TestClient(api_main.app)
 
 
 def test_product_orchestration_routes_are_registered():
-    names = [r.path for r in api_main.app.routes]
+    paths = api_main.app.openapi()["paths"]
     # Queue and escalation routes must exist
-    assert "/api/v1/product/queue/submit" in names
-    assert "/api/v1/product/queue/claim" in names
-    assert "/api/v1/product/queue/ack" in names
-    assert "/api/v1/product/queue/retry-stats" in names
-    assert "/api/v1/product/escalation/submit" in names
-    assert "/api/v1/product/escalation/stats" in names
+    assert "post" in paths["/api/v1/product/queue/submit"]
+    assert "post" in paths["/api/v1/product/queue/claim"]
+    assert "post" in paths["/api/v1/product/queue/ack"]
+    assert "get" in paths["/api/v1/product/queue/retry-stats"]
+    assert "post" in paths["/api/v1/product/escalation/submit"]
+    assert "get" in paths["/api/v1/product/escalation/stats"]
 
 
 def test_product_queue_api_flow():

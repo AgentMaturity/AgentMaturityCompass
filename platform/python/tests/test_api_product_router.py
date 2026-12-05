@@ -44,9 +44,9 @@ def test_product_features_summary():
 
 
 def test_product_router_is_included_in_api():
-    names = [r.path for r in api_main.app.routes]
-    assert "/api/v1/product/features" in names
-    assert "/api/v1/product/features/summary" in names
+    paths = api_main.app.openapi()["paths"]
+    assert "get" in paths["/api/v1/product/features"]
+    assert "get" in paths["/api/v1/product/features/summary"]
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +187,7 @@ def test_failures_cluster_router_flow():
 # ---------------------------------------------------------------------------
 
 def test_product_feature_versions_and_failures_routes_are_registered():
-    names = [r.path for r in api_main.app.routes]
-    assert "/api/v1/product/versions/snapshot" in names
-    assert "/api/v1/product/failures/cluster" in names
-    assert "/api/v1/product/tool-contract/check" in names
+    paths = api_main.app.openapi()["paths"]
+    assert "post" in paths["/api/v1/product/versions/snapshot"]
+    assert "post" in paths["/api/v1/product/failures/cluster"]
+    assert "post" in paths["/api/v1/product/tool-contract/check"]
