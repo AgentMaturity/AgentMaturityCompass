@@ -30,6 +30,10 @@ import { workspaceOversightPublicKeys } from "../incidents/oversightRecord.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { openLedger } from "../ledger/ledger.js";
+import { withLocalLedgerKeys } from "../ledger/encryption/dataKeys.js";
+import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
 import { resolveGatewayConfigEnv, type GatewayConfig } from "../gateway/config.js";
 import { prepareCheckpointWriteDirectory, recordCheckpointFailure, SignedControlJournalError } from "../lifecycle/controlCheckpointStorage.js";
@@ -49,7 +53,9 @@ export interface KillSwitchRecord {
 }
 
 export interface KillSwitchRelease {
-  v: 1; release: true; killId: string; incidentId: string;
+  v: 1 | 2; release: true; killId: string; incidentId: string;
+  /** Required on v2: the committed release audit named by the signed record. */
+  auditEventId?: string;
   releasedBy: string; releasedTs: number; signature: string;
 }
 
@@ -79,7 +85,7 @@ function mirrorDir(workspace: string, resolveDirectory = controlCheckpointDir): 
 /** The signature a no-sign kill carries: an active kill for its scope, never a verified record. */
 const UNSIGNED = "unsigned";
 const killDigest = (record: Omit<KillSwitchRecord, "signature">) => sha256Hex(canonicalize({ ...record, kind: "amc.kill-switch/v1" }));
-const releaseDigest = (record: Omit<KillSwitchRelease, "signature">) => sha256Hex(canonicalize({ ...record, kind: "amc.kill-switch-release/v1" }));
+const releaseDigest = (record: Omit<KillSwitchRelease, "signature">) => sha256Hex(canonicalize({ ...record, kind: `amc.kill-switch-release/v${record.v}` }));
 
 function isKill(value: Record<string, unknown>): value is KillSwitchRecord & Record<string, unknown> {
   const scope = value.scope as KillSwitchRecord["scope"] | undefined;
@@ -88,7 +94,7 @@ function isKill(value: Record<string, unknown>): value is KillSwitchRecord & Rec
     && Number.isFinite(value.issuedTs) && typeof value.signature === "string" && (value.incidentId === null || typeof value.incidentId === "string");
 }
 function isRelease(value: Record<string, unknown>): value is KillSwitchRelease & Record<string, unknown> {
-  return value.v === 1 && value.release === true && typeof value.killId === "string" && typeof value.incidentId === "string"
+  return (value.v === 1 || (value.v === 2 && typeof value.auditEventId === "string" && /^[0-9a-f-]{36}$/.test(value.auditEventId))) && value.release === true && typeof value.killId === "string" && typeof value.incidentId === "string"
     && typeof value.releasedBy === "string" && Number.isFinite(value.releasedTs) && typeof value.signature === "string";
 }
 
@@ -123,6 +129,7 @@ export function killSwitchStatus(workspace: string): KillSwitchStatus {
   // Keyed by content, not killId, so no record (an unsigned one included) can replace another kill with the same id.
   const kills = new Map<string, KillSwitchRecord>();
   const releases = new Set<string>();
+  const proposals = new Map<string, KillSwitchRelease>();
   let keys: string[] | null;
   try { keys = workspaceOversightPublicKeys(workspace); } catch { keys = null; }
   for (const file of files) {
@@ -143,7 +150,8 @@ export function killSwitchStatus(workspace: string): KillSwitchStatus {
       } else if (isRelease(value)) {
         const { signature, ...unsigned } = value;
         if (!verifyHexDigestAny(releaseDigest(unsigned as Omit<KillSwitchRelease, "signature">), signature, keys)) throw new Error("bad signature");
-        releases.add(`${value.killId}\0${value.incidentId}`);
+        if (value.v === 2) proposals.set(signature, value);
+        else releases.add(`${value.killId}\0${value.incidentId}`);
       } else {
         throw new Error("not a kill-switch record");
       }
@@ -151,6 +159,7 @@ export function killSwitchStatus(workspace: string): KillSwitchStatus {
       unverifiable.push(file);
     }
   }
+  if (proposals.size > 0) withLocalLedgerKeys(() => addCommittedReleases(workspace, proposals.values(), releases));
   // A release counts only when it names the kill's own incident (or, for a kill opened without one, any incident).
   const active = [...kills.values()].filter((kill) => ![...releases].some((key) => {
     const [killId, incidentId] = key.split("\0");
@@ -291,13 +300,40 @@ async function signDigest(workspace: string, digest: string): Promise<string> {
   return signed.signature.toString("base64");
 }
 
-function ledgerAudit(workspace: string, auditType: string, ts: number, meta: Record<string, unknown>): void {
+const releaseAuditMeta = (release: KillSwitchRelease) => ({
+  killId: release.killId, incidentId: release.incidentId, releasedBy: release.releasedBy, agentId: "workspace"
+});
+
+/** Check only the audit rows named by signed proposals. One connection and one delegated trust context serve all copies. */
+function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchRelease>, releases: Set<string>): void {
+  let ledger: ReturnType<typeof openLedger> | undefined;
+  try {
+    ledger = openLedger(workspace, { readonly: true });
+    const keys = legacyLedgerRowKeys(workspace);
+    const checkDelegation = createOperationalEvidenceVerifier(workspace, { ledger });
+    for (const release of proposals) {
+      const row = ledger.getEventById(release.auditEventId!);
+      const payload = JSON.stringify({ auditType: "KILL_SWITCH_RELEASED", ...releaseAuditMeta(release) });
+      if (!row || row.event_type !== "audit" || row.ts !== release.releasedTs || row.payload_sha256 !== sha256Hex(payload)) continue;
+      const problems: string[] = [];
+      if (recomputeEventHash(workspace, row, problems, true) === row.event_hash && !problems.length
+        && verifyHexDigestAny(row.event_hash, row.writer_sig, keys) && checkDelegation([row]).length === 0) {
+        releases.add(`${release.killId}\0${release.incidentId}`);
+      }
+    }
+  } catch { /* An inaccessible or unverifiable audit cannot authorize a release. */ }
+  finally { ledger?.close(); }
+}
+
+function ledgerAudit(workspace: string, auditType: string, ts: number, meta: Record<string, unknown>, eventId?: string): void {
   const ledger = openLedger(workspace, writerStore());
   try {
-    const sessionId = `kill-switch-${randomUUID()}`;
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-kill-switch", binarySha256: "amc-kill-switch" });
-    ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "audit", ts, payload: JSON.stringify({ auditType, ...meta }), inline: true,
-      meta: { auditType, trustTier: "OBSERVED", ...meta } });
+    runImmediateTransaction(ledger.db, () => {
+      const sessionId = `kill-switch-${randomUUID()}`;
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-kill-switch", binarySha256: "amc-kill-switch" });
+      ledger.appendEvidence({ ...(eventId ? { id: eventId } : {}), sessionId, runtime: "unknown", eventType: "audit", ts,
+        payload: JSON.stringify({ auditType, ...meta }), inline: true, meta: { auditType, trustTier: "OBSERVED", ...meta } });
+    });
   } finally {
     ledger.close();
   }
@@ -365,11 +401,11 @@ export async function releaseKillSwitch(input: { workspace: string; releasedBy: 
     throw new Error(`kill switch release refused: ${input.killId} is linked to incident ${kill.incidentId}`);
   }
   const unsigned: Omit<KillSwitchRelease, "signature"> = {
-    v: 1, release: true, killId: kill.killId, incidentId: input.incidentId, releasedBy: input.releasedBy, releasedTs: (input.now ?? Date.now)()
+    v: 2, release: true, auditEventId: randomUUID(), killId: kill.killId, incidentId: input.incidentId, releasedBy: input.releasedBy, releasedTs: (input.now ?? Date.now)()
   };
   const release: KillSwitchRelease = { ...unsigned, signature: await signDigest(input.workspace, releaseDigest(unsigned)) };
-  publish(input.workspace, `${release.killId}.release.json`, release);
-  ledgerAudit(input.workspace, "KILL_SWITCH_RELEASED", release.releasedTs,
-    { killId: release.killId, incidentId: release.incidentId, releasedBy: release.releasedBy, agentId: "workspace" });
+  // Competing or interrupted attempts retain independent proposals. Only a committed audit makes one effective.
+  publish(input.workspace, `${release.killId}.${release.auditEventId}.release.json`, release);
+  ledgerAudit(input.workspace, "KILL_SWITCH_RELEASED", release.releasedTs, releaseAuditMeta(release), release.auditEventId);
   return release;
 }

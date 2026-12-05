@@ -4,18 +4,23 @@
  */
 import { spawnSync } from "node:child_process";
 import Database from "better-sqlite3";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
+let root: string;
 let dir: string;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "amc-p055-cli-")); });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "amc-p055-cli-"));
+  dir = join(root, "workspace");
+  mkdirSync(dir);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 /** No vault passphrase, as a first-run user. */
 function cli(args: string[], extra: NodeJS.ProcessEnv = {}, input?: string) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", AMC_CONTROL_CHECKPOINT_DIR: join(dir, "checkpoints"), ...extra };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", AMC_CONTROL_CHECKPOINT_DIR: join(root, "checkpoints"), ...extra };
   for (const name of ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_NO_SIGN"]) if (!(name in extra)) delete env[name];
   return spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: dir, env, encoding: "utf8", input, timeout: 60_000 });
 }

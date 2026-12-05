@@ -54,14 +54,14 @@ import {
   A4_GATES, A4_PROJECT_ROLES, A4_REF_KINDS, A4_STAGES, A4_STEPS, a4GatePolicyV1Schema, a4PreviewEnabled, clientRequestIdSchema, headSeqSchema, openedAsPractice, reasonSchema,
   type A4Member, type A4Principal, type A4ProjectRow, type A4ProjectV1, type A4Stage
 } from "./a4Schema.js";
-import { A4_REQUEST_WINDOW_MS, A4StoreError, openA4Store, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
+import { A4_REQUEST_WINDOW_MS, A4StoreError, refreshVolatileFacts, type A4RequestKey, type A4Store, type A4TransitionResult } from "./a4Store.js";
+import { openA4RouteStore, withA4StoreAccess } from "./a4RouteStore.js";
 import { verifyA4Chain } from "./a4Verify.js";
-export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
+export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { currentRelease } from "./spec/activate.js";
 import { residencyView } from "../residency/admissionWords.js";
 import { witnessA4Project } from "../transparency/configWitness.js";
-
 const BODY_LIMIT = 1024 * 1024;
 const SPEC_LIMIT = 256 * 1024;
 const PROJECT_PATH = /^\/projects\/(a4p_[0-9a-f]{32})(\/.*)?$/;
@@ -221,7 +221,7 @@ export function requirePrincipal(route: A4Route): A4Principal {
 }
 
 /** Project reads: members, workspace OWNERs and AUDITORs (implicit owner and reviewer), and the read-only admin token. */
-export function assertVisible(route: A4Route, members: readonly A4Member[]): void {
+export function assertVisible(route: Pick<A4Route, "principal">, members: readonly A4Member[]): void {
   const principal = route.principal;
   if (principal === null || principal.roles.includes("OWNER") || principal.roles.includes("AUDITOR")) return;
   if (!members.some((member) => member.principalKey === principal.key)) throw a4Fail(403, "A4_NOT_A_MEMBER", "You are not a member of this project.");
@@ -710,7 +710,7 @@ function verifyRead(route: A4Route, projectId: string): true {
     }
     assertVisible(route, members);
   }
-  apiSuccess(route.res, { schema: "amc.a4-verify/v1", projectId, section: "integrity", report: verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: true }),
+  apiSuccess(route.res, { schema: "amc.a4-verify/v1", projectId, section: "integrity", report: verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: !store.storageHold }),
     boundary: "Integrity of bytes under this workspace's keys and the operator's trust list; not evidence about the agent.",
     claim: unboundClaim(projectId, "verify", false) });
   return true;
@@ -779,7 +779,7 @@ export async function handleA4Route(pathname: string, method: string, req: Incom
 export async function serveA4(route: Omit<A4Route, "store" | "assertGateRequestCurrent">): Promise<void> {
   let store: A4Store;
   try {
-    store = openA4Store(route.workspace);
+    store = openA4RouteStore(route.workspace, route.method, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length)), (members) => assertVisible(route, members));
   } catch (error) {
     sendA4Error(route.res, error, null);
     return;
@@ -790,7 +790,7 @@ export async function serveA4(route: Omit<A4Route, "store" | "assertGateRequestC
     const tail = PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length))?.[2];
     const original = route.method === "POST" && (tail === "/gate-policy" || /^\/stages\/[a-z]+\/gates\/(direction|completion)\/request$/.test(tail ?? ""))
       ? captureA4RequestActor(route) : undefined;
-    await dispatch({ ...route, store, assertGateRequestCurrent: original });
+    await withA4StoreAccess(store, () => dispatch({ ...route, native: store.storageHold ? undefined : route.native, store, assertGateRequestCurrent: original }));
   } catch (error) {
     sendA4Error(route.res, error, PROJECT_PATH.exec(route.pathname.slice(A4_API_PREFIX.length))?.[1] ?? null);
   } finally {

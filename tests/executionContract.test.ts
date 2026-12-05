@@ -98,8 +98,9 @@ describe("receipt states from verified journal chains (P2-13 over P1-03)", () =>
   const roots: string[] = [];
   afterEach(() => {
     for (const root of roots.splice(0)) {
-      closeSqlitePool(`ledger:${resolve(root)}:${join(root, ".amc", "evidence.sqlite")}`);
-      lockVault(root); rmSync(root, { recursive: true, force: true });
+      const ws = join(root, "workspace");
+      closeSqlitePool(`ledger:${resolve(ws)}:${join(ws, ".amc", "evidence.sqlite")}`);
+      lockVault(ws); rmSync(root, { recursive: true, force: true });
     }
     vi.unstubAllEnvs();
   });
@@ -111,8 +112,7 @@ describe("receipt states from verified journal chains (P2-13 over P1-03)", () =>
     vi.stubEnv("AMC_VAULT_PASSPHRASE", `p213-${randomUUID()}`);
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
     vi.stubEnv("AMC_LEDGER_SQLITE_POOL_SIZE", "1");
-    prepareFaultWorkspace(root);
-    return root;
+    return prepareFaultWorkspace(join(root, "workspace"));
   }
   function journaled(root: string, journal: ActionJournal, sessionId: string, end: "completed" | "outcome_unknown" | "recheck_failed"): string {
     const callId = `call-${randomUUID()}`;

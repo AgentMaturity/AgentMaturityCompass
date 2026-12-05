@@ -9,11 +9,8 @@ import {
 } from "../../src/runtime/changeEnvelope.js";
 import { AGENT, AUDITOR, OWNER, cleanupGovernanceFixtures, decideBound, governanceFixture, loginAs, type GovernanceFixture } from "../governor/governanceFixture.js";
 
-const regulated = vi.hoisted(() => ({ value: true }));
-vi.mock("../../src/catalog/compiler/activate.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../src/catalog/compiler/activate.js")>();
-  return { ...original, loadActiveCompiledPolicy: (workspace: string) => regulated.value ? { fixture: true } : original.loadActiveCompiledPolicy(workspace) };
-});
+import { activateStorageFixturePlan } from "../helpers/activateStorageFixturePlan.js";
+
 vi.setConfig({ testTimeout: 60_000 });
 
 const baseline: AgentVersionManifest = {
@@ -31,7 +28,8 @@ const login = (username: string, role: "OPERATOR" | "AUDITOR"): string => {
   return logins.get(key)!;
 };
 
-async function envelope(over: { allowed?: Parameters<typeof requestChangeEnvelope>[1]["allowed"]; validUntil?: number } = {}) {
+async function envelope(over: { allowed?: Parameters<typeof requestChangeEnvelope>[1]["allowed"]; validUntil?: number; regulated?: boolean } = {}) {
+  if (over.regulated !== false) activateStorageFixturePlan(f.workspace);
   const { draft, approval } = await requestChangeEnvelope(f.workspace, { sessionTokenFile: login("fixture-envelope-requester", "OPERATOR"), agentId: AGENT, baseline,
     allowed: over.allowed ?? [{ component: "prompt", rule: "digest_in_set", values: [NEW_PROMPT], requiredTests: ["prompt-regression"] }],
     validUntil: over.validUntil ?? Date.now() + 86_400_000 });
@@ -45,7 +43,7 @@ const pass = (envelopeId: string, manifest: AgentVersionManifest, passed = true,
   recordEnvelopeTestResult(f.workspace, { sessionTokenFile, envelopeId, testId: "prompt-regression", passed, manifest });
 const reassessments = () => createIncidentStore(f.ledger.db).getOpenIncidents(AGENT).filter((i) => i.triggerId.startsWith("reassessment:"));
 
-beforeEach(() => { regulated.value = true; f = governanceFixture(); });
+beforeEach(() => { f = governanceFixture(); });
 afterEach(() => cleanupGovernanceFixtures());
 
 describe("change envelopes at session open", () => {
@@ -61,8 +59,7 @@ describe("change envelopes at session open", () => {
   });
 
   test("the same change outside a regulated workspace: a warning recorded, not a block", async () => {
-    await envelope();
-    regulated.value = false;
+    await envelope({ regulated: false });
     expect(open(withPrompt("e".repeat(64)))).toMatchObject({ outcome: "warn", changed: ["prompt"] });
     expect(reassessments()).toHaveLength(1);
   });
@@ -82,11 +79,11 @@ describe("change envelopes at session open", () => {
   });
 
   test("a model without a provider-reported version is unpinned", async () => {
-    await envelope({ allowed: [{ component: "model", rule: "provider_version_in_set", values: ["2026-11-01"], requiredTests: [] }] });
+    await envelope({ regulated: false, allowed: [{ component: "model", rule: "provider_version_in_set", values: ["2026-11-01"], requiredTests: [] }] });
     const unversioned = { ...baseline, model: { ...baseline.model, providerReportedVersion: null } };
-    expect(() => open(unversioned)).toThrow(ChangeEnvelopeBlocked);
-    regulated.value = false;
     expect(open(unversioned)).toMatchObject({ outcome: "warn", unpinned: true });
+    activateStorageFixturePlan(f.workspace);
+    expect(() => open(unversioned)).toThrow(ChangeEnvelopeBlocked);
     expect(open({ ...baseline, model: { ...baseline.model, providerReportedVersion: "2026-11-01" } })).toMatchObject({ outcome: "allow_in_envelope", unpinned: false });
   });
 
@@ -167,6 +164,7 @@ describe("change envelopes at session open", () => {
   });
 
   test("no envelope at all: nothing to compare, allowed", () => {
+    activateStorageFixturePlan(f.workspace);
     expect(open(withPrompt("e".repeat(64)))).toMatchObject({ outcome: "allow", envelopeId: null });
   });
 });

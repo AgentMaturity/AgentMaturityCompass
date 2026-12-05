@@ -102,6 +102,7 @@ export interface A4LiveFacts {
   readonly hostMode: boolean;
   readonly freeze: { readonly active: boolean; readonly incidentIds: string[] } | null;
   readonly readOnly: boolean | null;
+  readonly storageHold?: { reason: import("./a4Store.js").A4StorageHold; nativeBuild: boolean };
   readonly approvalPolicy: "valid" | "missing" | "unsigned";
   readonly vaultUnlocked: boolean | null;
   readonly signingRoute: "vault" | "notary" | null;
@@ -123,8 +124,7 @@ export interface A4LiveFacts {
   /** The engine status of the effect gates' requests and the open executions' resolution requests, by request id (read at Assemble only); null when unread. */
   readonly engineRequests: Readonly<Record<string, string>> | null;
   /**
-   * Adapt only: the newest Adapt revision's signed control results checked again now (a4Conformance.controlResultsNow);
-   * null when Review recorded none, absent when not read (the item then says not re-checked, never verified).
+   * Adapt's signed control results rechecked by controlResultsNow. Null when Review recorded none, absent when unread.
    */
   readonly controlResults?: { readonly status: "verified" | "not_evaluated" | "failed"; readonly reason: string | null } | null;
   /** P2-36: the A4 and action tables the ledger backend does not carry (a4LedgerBackend.ts); absent or empty when it carries them. */
@@ -676,6 +676,7 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
       ...(live.integrity.valid ? [] : ["A4_INTEGRITY_FAILED"]),
       ...(state.project.stage === "retired" ? ["RETIRED"] : []),
       ...(live.readOnly === false ? [] : ["READ_ONLY_MODE"]),
+      ...(live.storageHold ? [action === "build" && live.storageHold.nativeBuild ? "NATIVE_RESIDENCY_REFUSED" : live.storageHold.reason] : []),
       ...(live.freeze?.active === false ? [] : ["FREEZE_ACTIVE"]),
       ...(state.project.hold === 1 && action !== "resume" && action !== "addMember" ? ["ON_HOLD"] : []),
       ...(action === "resume" && state.project.hold !== 1 ? ["NOT_ON_HOLD"] : []),

@@ -68,6 +68,9 @@ describe("session start", () => {
   it("a refused floor blocks session start, governed calls and models, while reading still works", async () => {
     // MUTATION (#13): return null from managedSessionRefusal for a refused floor and the session starts.
     const dir = workspace();
+    const ledger = openLedger(dir);
+    ledger.startSession({ sessionId: "read-only-session", runtime: "amc", binaryPath: "test", binarySha256: "test" });
+    ledger.close();
     installLayer({});
     rmSync(join(layer.dir!, "managed-roots.json"));
     expect(requireWorkspaceTrust(dir, null, { env: personEnv() })).toEqual({ ok: false, reason: expect.stringMatching(/^managed-floor: the organisation floor installed on this machine cannot be used/) });
@@ -75,9 +78,6 @@ describe("session start", () => {
     const report = managedFloorReport(dir);
     expect(report.state).toBe("refused");
     expect(renderManagedFloorReport(report)).toMatch(/Reading still works/);
-    const ledger = openLedger(dir);
-    ledger.startSession({ sessionId: "read-only-session", runtime: "amc", binaryPath: "test", binarySha256: "test" });
-    ledger.close();
     const verified = await verifyAgentRun(dir, "read-only-session");
     expect(renderVerifyReport(verified)).toMatch(/managed floor {7}no managed floor recorded/);
   });

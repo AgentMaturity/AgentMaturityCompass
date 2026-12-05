@@ -9,6 +9,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import * as ledgerKeys from "../../src/ledger/encryption/dataKeys.js";
+import { LedgerMirror } from "../../src/persistence/postgres/postgresLedgerMirror.js";
 import { buildRetryAllowed, reviewRefusals } from "../../src/a4/assembleBuild.js";
 import * as start from "../../src/console/assets/a4Start.js";
 import { stepOffer } from "../../src/console/assets/a4View.js";
@@ -98,6 +100,8 @@ test("the page offers Build again, enabled at Build, and names the hold first wh
   expect(held.act?.press).toBe("build");
   expect(stepOffer({ allowed: true, reasonCodes: [] }, ctx(["BUILD_FAILED", "BUILD_RETRYABLE"]) as never, "build")).toEqual({ allowed: true, reasonCodes: [] });
   expect(stepOffer({ allowed: true, reasonCodes: [] }, ctx(["BUILD_SESSION_OPEN"]) as never, "build").allowed).toBe(false);
+  expect(stepOffer({ allowed: false, reasonCodes: ["NATIVE_RESIDENCY_REFUSED"] }, ctx(["BUILD_RETRYABLE"]) as never, "build").allowed).toBe(true);
+  expect(stepOffer({ allowed: false, reasonCodes: ["NATIVE_RESIDENCY_REFUSED", "FREEZE_ACTIVE"] }, ctx(["BUILD_RETRYABLE"]) as never, "build").allowed).toBe(false);
   // Before the first Build, a hold already in force is named first (Studio's residencyHeld on the project).
   const first = ctx([]);
   const before = start.nextMove({ ...first, project: { ...first.project, step: "direction_approved", residencyHeld: "registry_missing" } } as never) as { now: string };
@@ -148,6 +152,9 @@ test("Build while storage admission holds every session is refused in words with
   writeFileSync(join(residency, "destinations.yaml"), "schemaVersion: amc.residency-destinations/v1\n"); // no signature: held
   const graphs = join(j.t.workspace, ".amc", "fleet", "typed-graphs");
   const before = { head: (await j.p.get(alice)).body.data, graphs: existsSync(graphs) ? readdirSync(graphs, { recursive: true }).length : 0 };
+  const ready = (await j.p.get(alice, "/readiness?stage=assemble")).body.data!;
+  expect((ready.allowed as Record<string, { allowed: boolean; reasonCodes: string[] }>).build)
+    .toMatchObject({ allowed: false, reasonCodes: expect.arrayContaining(["NATIVE_RESIDENCY_REFUSED"]) });
   const refused = await j.p.post(alice, "/stages/assemble/build");
   expect(refusal(refused)).toEqual([409, "NATIVE_RESIDENCY_REFUSED"]);
   expect(refused.body.detail).toEqual({ reason: "registry_unverifiable", detail: "signature_missing" });
@@ -160,6 +167,30 @@ test("Build while storage admission holds every session is refused in words with
   expect(existsSync(graphs) ? readdirSync(graphs, { recursive: true }).length : 0).toBe(before.graphs);
   expect(existsSync(join(j.t.workspace, ".amc", "studio-native-tasks")) ? readdirSync(join(j.t.workspace, ".amc", "studio-native-tasks")) : []).toEqual([]);
 
+  const mirror = vi.spyOn(LedgerMirror.prototype, "problems");
+  const previousBackend = process.env.AMC_SESSION_STORE;
+  vi.stubEnv("AMC_SESSION_STORE", "postgres");
+  try {
+    for (const route of ["", "/readiness", "/verify"]) {
+      const closed = await j.p.get(alice, route);
+      expect(refusal(closed)).toEqual([403, "AMC_RESIDENCY_EGRESS_BLOCKED"]);
+      expect(closed.body.detail).toMatchObject({ mirrorParity: "unavailable" });
+      expect(closed.body.data).toBeUndefined();
+    }
+    expect(mirror).not.toHaveBeenCalled();
+  } finally {
+    mirror.mockRestore();
+    vi.stubEnv("AMC_SESSION_STORE", previousBackend);
+  }
+  const key = { v: 1 as const, keyRef: "fixture", wrapped: "AA==", createdTs: 0 };
+  const keys = vi.spyOn(ledgerKeys, "readDataKeyFile").mockReturnValue({ v: 1, sequence: 2, activeVersion: 2,
+    keys: [{ ...key, keyVersion: 1, providerId: "aws-kms" }, { ...key, keyVersion: 2, providerId: "file" }] });
+  try {
+    const closed = await j.p.get(alice, "/verify");
+    expect(refusal(closed)).toEqual([403, "AMC_RESIDENCY_EGRESS_BLOCKED"]);
+    expect(closed.body.data).toBeUndefined();
+    expect(keys).toHaveBeenCalledWith(j.t.workspace, true);
+  } finally { keys.mockRestore(); }
   rmSync(residency, { recursive: true, force: true });
   const built = await j.p.post(alice, "/stages/assemble/build");
   expect(built.status).toBe(201);

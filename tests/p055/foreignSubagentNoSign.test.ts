@@ -6,15 +6,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createForeignRunner } from "../../src/agent/foreignSubagentRunner.js";
 import { initWorkspace } from "../../src/workspace.js";
 
+let root: string;
 let dir: string;
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-p055-foreign-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "amc-p055-foreign-")));
+  dir = join(root, "workspace");
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "p055-foreign-fixture");
-  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(dir, "checkpoints"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   initWorkspace({ workspacePath: dir, agentId: "payments-agent", trustBoundaryMode: "isolated" });
   vi.stubEnv("AMC_NO_SIGN", "1");
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 test("AMC_NO_SIGN=1: a foreign child that prints ok answers { ok: true, text: 'ok' }", async () => {
   const script = join(dir, "fake-agent");

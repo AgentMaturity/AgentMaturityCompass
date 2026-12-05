@@ -249,7 +249,6 @@ it("refuses linked input files before verifying a report", () => {
 
 it("keeps base drift and kill recording behavior and discloses missing report evidence", async () => {
   const params = fixture();
-  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(params.workspace, "checkpoints"));
   const noPublish = vi.fn(() => { throw new Error("a clean check attempted to publish"); });
   const rowCount = () => {
     const ledger = openLedger(params.workspace, { readonly: true });

@@ -47,6 +47,7 @@ import { ledgerBackendGap } from "./a4LedgerBackend.js";
 import { notReadyWords } from "./a4Words.js";
 import { A4_RUNTIME, holdIncidentIds, retireGovernedAgent, syncRuntimeLifecycle, tuneStage } from "./a4RuntimeLifecycle.js";
 import { authorsOf, buildersOf, evaluateSod } from "./a4SoD.js";
+import { assembleSpecOf } from "./spec/assemble.js";
 import { ensureA4Stages } from "./a4Stages.js";
 import {
   A4StoreError, collectLiveFacts, refreshVolatileFacts, type A4Actor, type A4ChangeSpec, type A4RequestKey, type A4Store, type A4TransitionOptions,
@@ -186,7 +187,7 @@ export function effectOwnerLost(row: Pick<A4EffectRow, "effect_id" | "owner_pid"
 
 /** The full chain verification as readiness's integrity section: valid only when every byte check passes. */
 const fullIntegrity = (store: A4Store, projectId: string): A4LiveFacts["integrity"] => {
-  const report = verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: true });
+  const report = verifyA4Chain(store.ledger, projectId, undefined, undefined, { mirror: !store.storageHold });
   return { valid: report.integrity.status === "pass", problems: report.integrity.errors, report };
 };
 /**
@@ -237,7 +238,7 @@ function collectFacts(store: A4Store, state: A4ReadinessState, call: Facts, appr
   return {
     activeLocal: live.activeLocal, localOwners: live.localOwners, hostPrincipals: live.hostPrincipals, hostedRouter: live.hostedRouter, hostMode: call.hostMode === true,
     freeze: live.freeze ? { active: live.freeze.active, incidentIds: live.freeze.incidentIds } : null, readOnly: live.readOnly,
-    approvalPolicy,
+    approvalPolicy, storageHold: store.storageHold && { reason: store.storageHold, nativeBuild: stage === "assemble" && assembleSpecOf(state).spec.path === "native" },
     vaultUnlocked: availability(workspace), signingRoute: route,
     notaryReachable: route !== "notary" || (notaryFailures.get(workspace) ?? 0) < Date.now() - NOTARY_RETRY_MS,
     // The snapshot verified the chain and every side row whole, or it threw A4_INTEGRITY_FAILED before this point.

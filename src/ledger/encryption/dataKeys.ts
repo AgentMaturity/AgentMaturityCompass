@@ -9,6 +9,7 @@
  * through the vault, any other provider through the P2-08 provider bridge (one child process per key version per
  * process). Any failure is a KeyProviderError, so an append is denied with the reason and no row is written.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -123,7 +124,12 @@ function checkedKey(key: Uint8Array, provider: KeyProviderId): Buffer {
 }
 
 /** The plaintext data key of `version` (default: active), synchronously. Throws KeyProviderError when unavailable. */
+const offlineKeyReads = new AsyncLocalStorage<boolean>();
+/** Keep nested ledger evidence reads on the offline key path for the whole diagnostic request. */
+export const withLocalLedgerKeys = <T>(read: () => T): T => offlineKeyReads.run(true, read);
+
 export function dataKeySync(workspace: string, version?: number, localReadOnly = false): { keyVersion: number; key: Buffer } {
+  localReadOnly ||= offlineKeyReads.getStore() === true;
   const wrapped = entry(workspace, version, localReadOnly);
   if (localReadOnly && wrapped.providerId !== "file") {
     throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", wrapped.providerId, "offline replay cannot unwrap a key through an external provider");

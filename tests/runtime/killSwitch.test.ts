@@ -12,6 +12,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { activateKillSwitch, killSwitchDenial, killSwitchStatus, releaseKillSwitch } from "../../src/runtime/killSwitch.js";
 import { ToolPipeline } from "../../src/tools/toolPipeline.js";
 import { defineTool, ToolRegistry } from "../../src/tools/toolRegistry.js";
+import * as fixtureFs from "../../src/utils/fs.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -24,7 +25,7 @@ const kill = (over: Partial<Parameters<typeof activateKillSwitch>[0]> = {}) => a
 const workspaceFiles = () => readdirSync(join(workspace, ".amc", "runtime", "kill-switch"));
 
 function checkpointWriteFailures(): unknown[] {
-  const ledger = openLedger(workspace);
+  const ledger = openLedger(workspace, { readonly: true });
   try {
     return ledger.getAllEvents().filter(row => row.payload_inline?.includes("CONTROL_CHECKPOINT_WRITE_FAILED"))
       .map(row => JSON.parse(row.payload_inline!));
@@ -128,14 +129,20 @@ describe("the pipeline's authorization stage", () => {
 });
 
 describe("fail closed", () => {
-  test("uses only the workspace copy when the configured checkpoint root is inside the workspace", async () => {
+  test("keeps the local kill active while an in-workspace checkpoint root prevents auditing and release", async () => {
     const inside = join(workspace, "checkpoint-inside");
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", inside);
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      const record = await kill();
-      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
-      await releaseKillSwitch({ workspace, releasedBy: "owner-1", killId: record.killId, incidentId: "inc-1" });
+      const refusal = { decision: { detail: "control_checkpoint_root_in_workspace" } };
+      await expect(kill()).rejects.toMatchObject(refusal);
+      const [record] = killSwitchStatus(workspace).kills;
+      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record!.killId);
+      const release = () => releaseKillSwitch({ workspace, releasedBy: "owner-1", killId: record!.killId, incidentId: "inc-1" });
+      await expect(release()).rejects.toMatchObject(refusal);
+      expect(killSwitchStatus(workspace).active).toBe(true);
+      vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", checkpoints);
+      await release();
       expect(killSwitchStatus(workspace).active).toBe(false);
       expect(existsSync(inside)).toBe(false);
       expect(checkpointWriteFailures()).toEqual([]);
@@ -168,10 +175,13 @@ describe("fail closed", () => {
     const local = join(workspace, ".amc", "runtime", "kill-switch");
     mkdirSync(dirname(local), { recursive: true });
     writeFileSync(local, "fixture obstruction");
-    await expect(kill()).rejects.toThrow(/workspace copy/);
-    expect(checkpointWriteFailures()).toEqual([expect.objectContaining({
-      controlKind: "kill-switch", operation: expect.stringContaining("workspace copy")
-    })]);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(kill()).rejects.toThrow(/workspace copy/);
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining("CONTROL_CHECKPOINT_WRITE_FAILED"));
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining("CONTROL_CHECKPOINT_AUDIT_FAILED"));
+      expect(checkpointWriteFailures()).toEqual([]);
+    } finally { stderr.mockRestore(); }
   });
 
   test("an unverifiable record counts as an active stop_all", () => {
@@ -244,6 +254,44 @@ describe("fail closed", () => {
 });
 
 describe("release", () => {
+  test("a failed mirror records its diagnostic and the published workspace release still requires its audit", async () => {
+    const record = await kill();
+    const mirror = controlCheckpointDir(workspace, "kill-switch");
+    const write = fixtureFs.writeFileAtomic;
+    const injection = vi.spyOn(fixtureFs, "writeFileAtomic").mockImplementation((path, data, mode) => {
+      if (dirname(path) === mirror && path.endsWith(".release.json")) throw Object.assign(new Error("fixture refused the mirror write"), { code: "EIO" });
+      write(path, data, mode);
+    });
+    const error = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const release = await releaseKillSwitch({ workspace, releasedBy: "owner-1", killId: record.killId, incidentId: "inc-1" });
+      expect(checkpointWriteFailures()).toContainEqual(expect.objectContaining({ controlKind: "kill-switch", operation: expect.stringContaining(release.auditEventId!) }));
+      expect(killSwitchStatus(workspace).active).toBe(false);
+    } finally { error.mockRestore(); injection.mockRestore(); }
+  });
+
+  test("a failed audit keeps the kill active and a retry requires the committed signed release event", async () => {
+    const record = await kill();
+    const release = () => releaseKillSwitch({ workspace, releasedBy: "owner-1", killId: record.killId, incidentId: "inc-1" });
+    const ledger = openLedger(workspace);
+    try {
+      ledger.db.exec(`CREATE TRIGGER refuse_release BEFORE INSERT ON evidence_events
+        WHEN json_extract(NEW.meta_json, '$.auditType') = 'KILL_SWITCH_RELEASED'
+        BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`);
+      await expect(release()).rejects.toThrow(/audit unavailable/);
+      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
+      ledger.db.exec("DROP TRIGGER refuse_release");
+      const signed = await release();
+      expect(killSwitchStatus(workspace).active).toBe(false);
+      const original = ledger.getEventById(signed.auditEventId!)!;
+      ledger.db.exec("DROP TRIGGER no_update_evidence"); // Fixture models a changed on-disk row, below the public append-only API.
+      ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?").run("invalid", original.id);
+      expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
+      ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?").run(original.writer_sig, original.id);
+      expect(killSwitchStatus(workspace).active).toBe(false);
+    } finally { ledger.close(); }
+  });
+
   test("release without an OWNER principal or without the kill's incident is refused; a signed OWNER release lifts it", async () => {
     const record = await kill();
     await expect(releaseKillSwitch({ workspace, releasedBy: " ", killId: record.killId, incidentId: "inc-1" })).rejects.toThrow(/OWNER/);

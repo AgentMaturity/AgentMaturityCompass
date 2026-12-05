@@ -50,7 +50,7 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
-import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused } from "./gatewayManagedFloor.js";
+import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
   workspaceId?: string;
@@ -735,7 +735,7 @@ function createProxyServer(params: {
 
     const host = targetUrl.hostname;
     const port = Number(targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80));
-    if (proxyFloorRefused(params.appendEvidence, requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
+    if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
     // A host outside the allowlist is refused before any DNS query; a listed one is resolved now and checked by address.
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
@@ -892,7 +892,7 @@ function createProxyServer(params: {
       clientSocket.destroy();
       return;
     }
-    if (proxyFloorRefused(params.appendEvidence, requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
+    if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
     clientSocket.on("error", () => clientSocket.destroy()); // the client may fail while the target resolves
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
@@ -1278,7 +1278,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         return;
       }
       // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
-      if (forwardFloorRefused(appendEvidence, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
+      if (forwardFloorRefused(appendEvidence, logger, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
         headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;
 
       const outboundHeaders = normalizeResponseHeaders(req.headers);
@@ -1515,9 +1515,9 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const status = gatewayErrorStatusCode(error);
       const failure = upstreamFailure(upstreamTarget, { responded: upstreamResponded, failures: upstreamFailures, thrown: error });
       const body = { ...gatewayErrorBody(error), ...failure.body };
-      if (leaseVerified) appendEvidence({ eventType: "gateway",
+      if (leaseVerified) recordGatewayRefusal(logger, requestId, () => appendEvidence({ eventType: "gateway",
         payload: JSON.stringify({ request_id: requestId, status, error: error instanceof Error ? error.message : String(error) }),
-        meta: { stage: "request_error", request_id: requestId, status, ...(failure.connectFailed === undefined ? {} : { connectFailed: failure.connectFailed }) } });
+        meta: { stage: "request_error", request_id: requestId, status, ...(failure.connectFailed === undefined ? {} : { connectFailed: failure.connectFailed }) } }));
       // A partial stream cannot be replaced by a JSON error or a successful receipt.
       if (res.headersSent || res.destroyed || res.writableEnded) {
         if (!res.destroyed && !res.writableEnded) res.destroy();

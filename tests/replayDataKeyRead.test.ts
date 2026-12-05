@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeLedgerDataKeys, dataKeySync, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
+import { closeLedgerDataKeys, dataKeySync, rotateDataKey, withLocalLedgerKeys } from "../src/ledger/encryption/dataKeys.js";
 import { readContained } from "../src/utils/containedFs.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -58,7 +58,8 @@ it("unwraps with the captured vault bytes when the vault path changes after the 
   writeFileSync(replacement, "invalid vault envelope");
   const replaced = await replaceVaultAfterRead(replacement);
 
-  expect(dataKeySync(workspace, keyVersion, true)).toEqual({ keyVersion, key });
+  const captured = await withLocalLedgerKeys(async () => { await Promise.resolve(); return dataKeySync(workspace, keyVersion); });
+  expect(captured).toEqual({ keyVersion, key });
   expect(replaced).toHaveBeenCalledExactlyOnceWith();
 });
 

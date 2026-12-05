@@ -48,10 +48,11 @@ afterEach(() => {
 });
 
 function preparedWorkspace(): string {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-validation-sections-"));
-  roots.push(workspace);
-  vi.stubEnv("AMC_HOME", join(workspace, "amc-home"));
-  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(workspace, "checkpoints"));
+  const root = mkdtempSync(join(tmpdir(), "amc-validation-sections-"));
+  roots.push(root);
+  const workspace = join(root, "workspace");
+  vi.stubEnv("AMC_HOME", join(root, "amc-home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "validation-fixture-only");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   return workspace;

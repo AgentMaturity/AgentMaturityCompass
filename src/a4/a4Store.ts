@@ -105,6 +105,7 @@ const randomId = (prefix: string): string => `${prefix}_${randomBytes(16).toStri
 
 export { collectLiveFacts, readOnlyNow, refreshVolatileFacts } from "./a4LiveFacts.js";
 
+export type A4StorageHold = "ACTIVE_PLAN_LOCK_MISMATCH" | "AMC_RESIDENCY_EGRESS_BLOCKED";
 export type A4Store = ReturnType<typeof createStore>;
 
 /** Opens the store on the workspace's evidence ledger. Refuses unsigned, non-durable and evaluated-agent processes. */
@@ -122,9 +123,10 @@ export function openA4Store(workspace: string): A4Store {
 }
 
 /** The store's readers and verifiers over a ledger opened elsewhere (read-only for `verifyA4Chain`); never for writes. */
-export const readA4Store = (ledger: Ledger, trust?: TrustContext): A4Store => createStore(ledger.workspace, ledger, trust);
+export const readA4Store = (ledger: Ledger, trust?: TrustContext, storageHold?: A4StorageHold): A4Store =>
+  createStore(ledger.workspace, ledger, trust, null, storageHold);
 
-function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mirror: LedgerMirror | null = null) {
+function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mirror: LedgerMirror | null = null, storageHold?: A4StorageHold) {
   const db = ledger.db;
   /** Recorded on each project only: the ledger is the workspace's own, so no query filters on this path-derived id. */
   const workspaceId = workspaceIdFromDirectory(workspace);
@@ -598,6 +600,7 @@ function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mi
 
   return {
     workspace,
+    storageHold,
     ledger,
     /** The head row, only once the chain verifies up to it (its digest and signed headAfter); else A4_INTEGRITY_FAILED. */
     readHead: (projectId: string): A4ProjectRow | null => verified(projectId).head,

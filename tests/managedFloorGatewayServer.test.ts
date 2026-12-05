@@ -4,7 +4,7 @@
  * In-process gateway and a loopback upstream; the folder path and owner test are replaced (tests/helpers/managedLayer.ts).
  */
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -48,10 +48,11 @@ async function setup(proxy?: { port: number; allowlistHosts: string[] }) {
     routes: [{ prefix: "/plain", upstream: "plain", stripPrefix: true, openaiCompatible: false }],
     ...(proxy === undefined ? {} : { proxy: { enabled: true, denyByDefault: true, ...proxy } })
   }));
-  const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: () => undefined } });
+  const errors: string[] = [];
+  const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (message) => errors.push(String(message)) } });
   const lease = issueLeaseForCli({ workspace, agentId: "default", ttl: "60m", scopes: "gateway:llm,proxy:connect", routes: "/plain",
     models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
-  return { workspace, gateway, lease, received, headers, origin: `http://127.0.0.1:${port}` };
+  return { workspace, gateway, lease, received, headers, errors, origin: `http://127.0.0.1:${port}` };
 }
 
 function post(port: number, path: string, lease: string, body: string, extra: Record<string, string> = {}, method = "POST"): Promise<{ status: number; body: string }> {
@@ -101,15 +102,21 @@ describe("gateway forwarding under models.allow", () => {
   });
 
   test("a refused floor refuses every forwarded request", async () => {
-    const { gateway, lease, received } = await setup();
+    const { gateway, lease, received, errors } = await setup();
     installLayer({});
-    rmSync(join(layer.dir!, "managed-roots.json"));
+    const roots = join(layer.dir!, "managed-roots.json");
+    const trustedRoots = readFileSync(roots);
+    rmSync(roots);
     try {
       const refused = await post(gateway.port, "/plain/v1/chat/completions", lease, JSON.stringify({ model: "gpt-4o" }));
       expect(refused.status).toBe(403);
-      expect(JSON.parse(refused.body).error).toMatch(/^managed-floor: the organisation floor installed on this machine cannot be used/);
+      // The storage admission guard sees the refused floor before model selection can audit it.
+      expect(JSON.parse(refused.body)).toMatchObject({ code: "AMC_RESIDENCY_EGRESS_BLOCKED",
+        error: expect.stringMatching(/managed_floor_refused.*managed-floor: the organisation floor installed on this machine cannot be used/) });
       expect(received).toEqual([]);
+      expect(errors).toContainEqual(expect.stringContaining("could not record request refusal"));
     } finally {
+      writeFileSync(roots, trustedRoots); // Restore the floor before writing the session seal.
       await gateway.close();
     }
   });

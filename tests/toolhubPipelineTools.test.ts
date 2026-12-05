@@ -368,9 +368,10 @@ describe("P2-02 detokenization at http.fetch", () => {
         const config = loadToolsConfig(workspace);
         initToolsConfig(workspace, { ...config, tools: { ...config.tools,
           allowedTools: [...config.tools.allowedTools, { name: "email.send", actionClass: "NETWORK_EXTERNAL" }] } });
-        initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: null, rules: [],
-          destinations: [["referral-api", "/referral"], ["mail-sink", "/mail"]].map(([destinationId, prefix]) => ({ destinationId: destinationId!,
-            match: { hosts: ["127.0.0.1"], pathPrefixes: [prefix!] }, channels: ["network-tool" as const], region: null, transferBasis: null })) });
+        initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: { path: ".amc/residency/profile.yaml", storageUrl: "http://localhost/evidence" }, rules: [],
+          destinations: [{ destinationId: "evidence-store", match: { hosts: ["localhost"], pathPrefixes: ["/evidence"] },
+            channels: ["storage"], region: null, transferBasis: null }, ...[["referral-api", "/referral"], ["mail-sink", "/mail"]].map(([destinationId, prefix]) => ({ destinationId: destinationId!,
+            match: { hosts: ["127.0.0.1"], pathPrefixes: [prefix!] }, channels: ["network-tool" as const], region: null, transferBasis: null }))] });
         if (options.optIn !== false) {
           initProcessorRegistry(workspace, { schemaVersion: "amc.dataflow-processors/v1", experimental: true,
             processors: [{ processorId: "proc-referral", legalName: "Fixture Referral Processor", contracts: [options.contract ?? BAA],

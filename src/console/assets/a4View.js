@@ -252,6 +252,9 @@ export function stepOffer(offer, ctx, route) {
   const from = route === "build" && [ctx.allowed?.review?.reasonCodes].flat().includes("BUILD_RETRYABLE") ? [...STEP_FROM.build, "built"] : STEP_FROM[route];
   if (ctx.project.stage !== ctx.stage || (from !== null && !from.includes(ctx.project.step)))
     return stepOrderHold(ctx, from) ?? refuse(offer, "A4_STEP_ORDER");
+  // Native Build can ask the server for its current storage diagnosis; the endpoint refuses before any effect.
+  if (route === "build" && ctx.stage === "assemble" && offer?.reasonCodes?.length === 1 && offer.reasonCodes[0] === "NATIVE_RESIDENCY_REFUSED")
+    return { allowed: true, reasonCodes: offer.reasonCodes };
   return (route === "propose" && offer?.allowed === true && askHold(ctx)) || offer;
 }
 /**

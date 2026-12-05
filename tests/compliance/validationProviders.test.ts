@@ -67,10 +67,11 @@ afterEach(() => {
 });
 
 function workspace(): { ws: string; authority: ValidationEvidenceAuthority } {
-  const ws = mkdtempSync(join(tmpdir(), "amc-provider-records-"));
-  roots.push(ws);
-  vi.stubEnv("AMC_HOME", join(ws, "amc-home"));
-  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(ws, "checkpoints"));
+  const root = mkdtempSync(join(tmpdir(), "amc-provider-records-"));
+  roots.push(root);
+  const ws = join(root, "workspace");
+  vi.stubEnv("AMC_HOME", join(root, "amc-home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "validation-fixture-only");
   initWorkspace({ workspacePath: ws, trustBoundaryMode: "isolated" });
   return { ws, authority: captureValidationEvidenceKeys(ws, workspaceSelfTrust(ws)) };
