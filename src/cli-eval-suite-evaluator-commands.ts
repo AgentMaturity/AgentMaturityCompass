@@ -12,11 +12,13 @@ import { emitClaimResult } from "./cli/claimOutput.js";
 import type { CriterionVerdict } from "./eval/evaluator.js";
 import type { RunTiming } from "./eval/runTiming.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
+import type { ClaimSummary } from "./eval/suiteScoring.js";
 import type { EvalJudgeCheck } from "./eval/suiteSchema.js";
 import type { RankedVariant } from "./eval/variantRanking.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
+import { describeOrdinary } from "./cli-eval-suite-lines.js";
 
 type SuiteClaim = (producer: string, providerId: unknown) => ClaimEnvelope;
 interface ProviderOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; json?: boolean }
@@ -29,6 +31,8 @@ export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: num
     const lines = !/^grader-\d+$/.test(c.id) && (c.status !== "pass" || c.advisory)
       ? [chalk.gray(`    #${attempt.attempt} ${text(c.id)} ${c.status}: ${text(c.reason)}${c.advisory ? " (advisory, not counted)" : c.required ? "" : " (optional)"}${c.status === "pass" ? "" : ` - ${text(c.detail)}`}`)] : [];
     // HP-36 review: how every command check that ran was confined, also when it passed.
+    // HL-44: the judge's quote is agent text, shown only as one escaped line.
+    for (const check of c.checks) if (check.type === "llm_judge" && check.evidence) lines.push(chalk.gray(`    #${attempt.attempt} ${text(c.id)} judge evidence at ${check.evidence.offset}: "${oneLineText(check.evidence.quote, 300)}"`));
     for (const check of c.checks) if (check.confined !== undefined && check.status === "pass") {
       lines.push(chalk.gray(`    #${attempt.attempt} ${text(c.id)} command ran ${check.confined ? `confined (${text(check.backend ?? "?")})` : "UNCONFINED (--unsafe-unconfined-graders)"}`));
     }
@@ -36,21 +40,38 @@ export function describeCriteria(attempts: ReadonlyArray<{ readonly attempt: num
   }));
 }
 
+/** HL-12: one line with the claim counts and the false claims as a count over its n, only when some attempt claimed done. */
+export function describeClaims(claims: ClaimSummary): string[] {
+  if (claims.claimed === 0) return [];
+  return [`  claims of done: ${claims.claimed} (claimed-pass ${claims.claimedPass}, claimed-fail ${claims.claimedFail}, claimed-unchecked ${claims.claimedUnchecked}); false claims ${claims.claimedFail} of ${claims.claimedPass + claims.claimedFail}`];
+}
+
 function sumKnown(timings: readonly RunTiming[], key: "modelMs" | "toolMs" | "approvalWaitMs"): string {
   const unknown = timings.filter((timing) => timing[key] === null).length;
   return unknown > 0 ? `unknown in ${unknown} attempt(s)` : `${timings.reduce((sum, timing) => sum + (timing[key] ?? 0), 0)} ms`;
 }
 
-/** The evaluator summary under `eval suite run`. */
-export function describeEvaluation(results: EvalResults, loaded: LoadedSuite): string[] {
+/** The evaluator summary under `eval suite run`; `judge` is the judge route as given on the command line, when one was. */
+export function describeEvaluation(results: EvalResults, loaded: LoadedSuite, judge?: { readonly baseUrl?: string; readonly credential?: string }): string[] {
   const attempts = results.tasks.flatMap((task) => task.attempts);
   const timings = attempts.map((attempt) => attempt.timing);
   const judges = attempts.flatMap((attempt) => attempt.criteria.flatMap((c) => c.checks)).filter((check) => check.type === "llm_judge");
   const lines = [`  time: model ${sumKnown(timings, "modelMs")}, tools ${sumKnown(timings, "toolMs")}, approval wait ${sumKnown(timings, "approvalWaitMs")} (not scored)`,
     chalk.gray(`  graded by evaluator session ${text(results.evaluator.sessionId)} (${results.evaluator.version}, ${results.evaluator.digest.slice(0, 16)}), ${results.evaluator.harnessDigests.length} harness digest(s)`)];
   const uncalibrated = judges.filter((check) => check.reason === "judge-uncalibrated").length;
-  if (uncalibrated > 0) lines.push(chalk.yellow(`  ${uncalibrated} judge check(s) not run: no valid calibration. Run "amc eval suite calibrate ${text(loaded.path)}" first.`));
-  if (results.provider.providerId === "stub" && judges.some((check) => check.status === "pass" || check.status === "fail")) {
+  // HL-45: the judge route, as the manifest records it (the subject's when no judge route was given).
+  const judgeRoute = results.grading.judges[0]?.judge ?? { providerId: results.provider.providerId, model: results.provider.model ?? "" };
+  const same = judges.filter((check) => check.sameFamily === true).length;
+  if (same > 0) lines.push(chalk.yellow(`  ${same} judge check(s) have a judge route of the subject's vendor family, or of a family AMC does not know (counted whether or not the check ran).`));
+  const evidenceErrors = judges.filter((check) => check.reason.startsWith("judge-evidence-")).length;
+  if (evidenceErrors > 0) lines.push(chalk.yellow(`  ${evidenceErrors} judge check(s) are errors: the judge said NONE for a pass, or quoted text that is not in the answer it was shown.`));
+  if (uncalibrated > 0) {
+    // The credential is named only as a placeholder: its reference is never printed.
+    const route = `--provider ${text(judgeRoute.providerId)}${judgeRoute.model ? ` --model ${text(judgeRoute.model)}` : ""}${judge?.baseUrl === undefined ? "" : ` --base-url ${text(judge.baseUrl)}`}`
+      + (judge?.credential === undefined ? "" : " --credential <ref>");
+    lines.push(chalk.yellow(`  ${uncalibrated} judge check(s) not run: no valid calibration. Run "amc eval suite calibrate ${text(loaded.path)} ${route}" first.`));
+  }
+  if (judgeRoute.providerId === "stub" && judges.some((check) => check.status === "pass" || check.status === "fail")) {
     lines.push(chalk.gray("  stub judge: a fixed rule (the rubric's quoted phrase in the answer); it shows the judge path, not judgement."));
   }
   for (const task of loaded.suite.tasks) {
@@ -126,7 +147,8 @@ function rankInputs(paths: readonly string[], verify: (json: string) => { ok: bo
 
 function printRanking(ranking: readonly RankedVariant[], rule: string): void {
   for (const variant of ranking) {
-    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
+    const arm = variant.variantId === undefined ? "" : `; variant ${text(variant.variantId)} (${variant.role})`;
+    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${arm}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
     console.log(chalk.gray(`      variant digests (persona template and settings, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
   console.log(chalk.gray(`  rule: ${rule}`));
@@ -153,6 +175,7 @@ async function rankAction(paths: readonly string[], opts: { json?: boolean }, cl
     return;
   }
   printRanking(outcome.ranking, RANKING_RULE);
+  for (const line of describeOrdinary(outcome.ranking.map((variant) => inputs.find((input) => input.id === variant.id)!))) console.log(line);
 }
 
 export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteClaim, person: PersonCheck = personConfirms): void {

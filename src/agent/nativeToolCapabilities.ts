@@ -23,6 +23,9 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "grep", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "tool_search", actionClass: "READ_ONLY" },
   { name: "session.spill_read", actionClass: "READ_ONLY" },
+  // HL-21: describe and query retained output, under session.spill_read's gates.
+  { name: "session.spill_inspect", actionClass: "READ_ONLY" },
+  { name: "session.spill_query", actionClass: "READ_ONLY" },
   { name: "bash", actionClass: "WRITE_HIGH" },
   // P1-43 (AMC-1549). Listing here is identity, not permission: each is denied
   // until a signed tools policy lists it, and each body still refuses until

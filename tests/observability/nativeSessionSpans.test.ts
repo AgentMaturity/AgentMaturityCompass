@@ -20,6 +20,13 @@ import { LocalCredentialsService } from "../../src/credentials/localCredentialsS
 import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
 import { allEvents, removeWorkspace, runStubSession, sessionEvents, stubWorkspace } from "./helpers/stubSessionWorkspace.js";
+import { AgentDriver } from "../../src/agent/agentDriver.js";
+import { freezeNativeValidationPlan } from "../../src/agent/nativeValidation.js";
+import { pipelineToolSeam } from "../../src/agent/pipelineToolSeam.js";
+import { ToolRegistry } from "../../src/tools/toolRegistry.js";
+import { ToolPipeline } from "../../src/tools/toolPipeline.js";
+import { bashTool } from "../../src/tools/builtin/bashTool.js";
+import { loopHarness, textStep, LOOP_PROVIDER, LOOP_MODEL } from "../helpers/agentLoopHarness.js";
 
 vi.setConfig({ testTimeout: 120_000 });
 const ENV = ["AMC_OTEL_ENABLED", "AMC_OTEL_EXPORTERS", "AMC_OTEL_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_SDK_DISABLED", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "AMC_OTEL_FLUSH_MAX_RETRIES", "AMC_OTEL_FLUSH_TIMEOUT_MS"];
@@ -140,6 +147,38 @@ describe("native session span folder", () => {
       expect(text).toContain("amc.span.unterminated=true");
       expect(text).toContain("turn 1");
     } finally { await session.close(); }
+  });
+});
+
+describe("HL-17: a session's check runs become run_check spans", () => {
+  it("a turn with layered checks folds a span per check that ran, under the turn, with its status; the skipped later layer has none", async () => {
+    process.env.AMC_VAULT_PASSPHRASE ??= "sh-obs-test-passphrase";
+    const harness = loopHarness({ scripts: [textStep("done")] });
+    try {
+      const registry = new ToolRegistry(); registry.define(bashTool());
+      const tools = pipelineToolSeam({ registry, pipeline: new ToolPipeline({ workspace: harness.dir, registry }), agentId: "default" });
+      const plan = freezeNativeValidationPlan({ configSha256: "a".repeat(64), checks: [
+        { id: "types", title: "Types", command: "printf 'types out'; exit 3", timeoutMs: 5_000, layer: "static" },
+        { id: "lint", title: "Lint", command: "printf 'lint out'", timeoutMs: 5_000, layer: "static" },
+        { id: "e2e", title: "E2E", command: "printf never", timeoutMs: 5_000, layer: "runtime" }] });
+      const driver = new AgentDriver({ session: harness.session, llm: harness.llm, systemPromptEventId: harness.systemPromptEventId,
+        route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } }, tools, validation: plan, config: { toolAbandonGraceMs: 20 } });
+      driver.followup("review"); await driver.whenIdle(); harness.finish();
+      const folder = new NativeSpanFolder();
+      const spans: Span[] = [];
+      for (const row of harness.events()) { const out = folder.ingest(row); if (out) spans.push(...(out.spans as unknown as Span[])); }
+      const turn = spans.find((span) => span.name === "turn 1")!;
+      const checks = spans.filter((span) => span.name.startsWith("run_check "));
+      expect(checks.map((span) => [span.name, span.status.code, attrOf(span, "amc.check.status")])).toEqual([
+        ["run_check types", 2, { stringValue: "failed" }], ["run_check lint", 1, { stringValue: "passed" }]]);
+      for (const check of checks) {
+        expect(check.parentSpanId).toBe(turn.spanId);
+        expect(attrOf(check, "amc.check.kind")).toEqual({ stringValue: "native-validation" });
+        expect(attrOf(check, "amc.check.config_sha256")).toEqual({ stringValue: "a".repeat(64) });
+      }
+      // No command or output text is folded.
+      expect(JSON.stringify(spans)).not.toMatch(/printf|types out|lint out/);
+    } finally { harness.session.disposeWithoutClosing(); rmSync(harness.dir, { recursive: true, force: true }); }
   });
 });
 

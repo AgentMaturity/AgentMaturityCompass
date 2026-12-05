@@ -69,7 +69,6 @@ const ANTHROPIC_ERROR_CODES: Readonly<Record<string, string>> = Object.freeze({
 const STOP_REASONS: Readonly<Record<string, SuccessfulFinishKind>> = Object.freeze({
   end_turn: "stop",
   stop_sequence: "stop",
-  refusal: "stop",
   tool_use: "tool_calls",
   max_tokens: "max_tokens",
   model_context_window_exceeded: "max_tokens"
@@ -327,6 +326,15 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     }
 
     if (type === "message_stop") {
+      if (stopReason === "refusal") {
+        // HL-49: the provider refused. A failed finish coded REFUSAL, after the usage it reported, never a clean stop
+        // whose text a grader could read as an answer.
+        const reported = usageChunk(counts);
+        if (!usagePublished && reported !== null) { usagePublished = true; yield reported; }
+        yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.REFUSAL, message: `${ANTHROPIC_ADAPTER_ID} stream ended with stop_reason "refusal"` } } };
+        terminated = true;
+        return;
+      }
       const kind = stopReason === null ? undefined : STOP_REASONS[stopReason];
       if (kind === undefined) {
         // Loud rather than "stop": a terminal reason nobody has mapped may well
@@ -360,7 +368,8 @@ export const anthropicAdapter: LlmAdapter = {
   capabilities: ANTHROPIC_CAPABILITIES,
   id: ANTHROPIC_ADAPTER_ID,
   // 5: closed thinking blocks carry their signature or redacted data (HP-53). Encoder 6 sends them back in a tool-use turn.
-  version: 5,
+  // 6: stop_reason "refusal" is a failed finish coded REFUSAL (HL-49).
+  version: 6,
   encoderId: ANTHROPIC_MESSAGES_ENCODER_ID,
   encoderVersion: 6,
 

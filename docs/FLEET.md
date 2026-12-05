@@ -61,7 +61,7 @@ does not run it as a formula.
 ### Cost
 
 Cost per agent and per owner is an **estimate** from the token counts AMC recorded and the model price list, or the
-cost the provider reported. It is the same count `amc usage --by agent` makes. A call to a model with no price, or a
+cost the provider reported. Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included, and the page says so. A call to a model with no price, or a
 call with no usage report, is shown as **not known**, never as zero. Only calls that went through AMC are counted. The
 default window is the last 30 days.
 

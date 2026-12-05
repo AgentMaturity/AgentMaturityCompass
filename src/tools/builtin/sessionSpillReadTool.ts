@@ -4,7 +4,8 @@ import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.j
 import { MAX_SPILL_READ_BYTES, readSessionSpillRange } from "../../session/spill/spillRead.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "../../session/spill/spillTypes.js";
 import { defineTool } from "../toolRegistry.js";
-import type { ToolDefinition } from "../toolTypes.js";
+import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
+import type { EvidenceEvent } from "../../types.js";
 import { sessionIdResolver, type SessionIdSource } from "./nativeToolBreadth/signedSessionRecords.js";
 
 const argsSchema = z.object({
@@ -14,12 +15,33 @@ const argsSchema = z.object({
 }).strict();
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/** Read authenticated retained bytes owned by the session bound at call time. */
-export function sessionSpillReadTool(options: {
+export interface SpillToolOptions {
   readonly workspace: string;
   readonly agentId: string;
   readonly sessionId: SessionIdSource;
-}): ToolDefinition {
+}
+
+/**
+ * The gates every model-facing spill reader shares: the composed workspace and agent, and a signed
+ * `tool/spill-commitment` in the session bound at call time that names the locator. Returns that session's history.
+ */
+export function currentSessionSpillHistory(options: Omit<SpillToolOptions, "sessionId">, currentSession: () => string,
+  execution: ToolExecution, locator: string): readonly EvidenceEvent[] {
+  if (execution.workspace !== options.workspace || execution.agentId !== options.agentId) {
+    throw new Error("Spill read execution does not match the composed workspace and agent identity.");
+  }
+  const sessionId = currentSession();
+  const events = readNativeSessionEvents(options.workspace, sessionId);
+  // HP-06: a file checkpoint is a person's restore point, not retained tool output; the model never reads it here.
+  if (!events.some(row => row.event_type === "tool/spill-commitment" && row.session_id === sessionId
+    && extractSpillRef(row.meta_json)?.locator === locator && (JSON.parse(row.meta_json) as { subject?: unknown }).subject !== "file/checkpoint")) {
+    throw new Error("No tool/spill-commitment in the current session names this locator.");
+  }
+  return events;
+}
+
+/** Read authenticated retained bytes owned by the session bound at call time. */
+export function sessionSpillReadTool(options: SpillToolOptions): ToolDefinition {
   const currentSession = sessionIdResolver(options.sessionId);
   return defineTool({
     name: "session.spill_read",
@@ -38,16 +60,7 @@ export function sessionSpillReadTool(options: {
     },
     body: async execution => {
       const args = argsSchema.parse(execution.arguments);
-      if (execution.workspace !== options.workspace || execution.agentId !== options.agentId) {
-        throw new Error("Spill read execution does not match the composed workspace and agent identity.");
-      }
-      const sessionId = currentSession();
-      const events = readNativeSessionEvents(options.workspace, sessionId);
-      // HP-06: a file checkpoint is a person's restore point, not retained tool output; the model never reads it here.
-      if (!events.some(row => row.event_type === "tool/spill-commitment" && row.session_id === sessionId
-        && extractSpillRef(row.meta_json)?.locator === args.locator && (JSON.parse(row.meta_json) as { subject?: unknown }).subject !== "file/checkpoint")) {
-        throw new Error("No tool/spill-commitment in the current session names this locator.");
-      }
+      const events = currentSessionSpillHistory(options, currentSession, execution, args.locator);
       // The complete current history reaches the existing verifier, so selecting
       // a commitment cannot hide a conflicting or unauthentic result reference.
       const { contentBase64, ...range } = readSessionSpillRange({ workspace: options.workspace, events, ...args });

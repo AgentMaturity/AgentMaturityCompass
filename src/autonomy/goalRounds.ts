@@ -53,6 +53,8 @@ export interface RoundSummary extends RoundIdentity {
 }
 
 type RoundCheck = "complete" | "failed" | "unavailable" | "continue";
+/** HL-10: a check may name why it stopped (`reason`) or give the next round its failing output (`feedback`, on continue only). */
+export type RoundCheckResult = RoundCheck | { readonly status: "failed" | "unavailable"; readonly reason: string } | { readonly status: "continue"; readonly feedback: string };
 
 export interface GoalRoundsInit {
   readonly workspace: string;
@@ -81,7 +83,7 @@ export interface GoalRoundsInit {
   /** Persist and re-admit this exact round before any delegation effect. Throws refuse dispatch. */
   readonly beforeRound?: (identity: RoundIdentity) => void | Promise<void>;
   /** A configured trusted check, distinct from the agent's own completion claim. */
-  readonly afterRound?: (summary: RoundSummary) => RoundCheck | Promise<RoundCheck>;
+  readonly afterRound?: (summary: RoundSummary) => RoundCheckResult | Promise<RoundCheckResult>;
   readonly isDone?: (text: string) => boolean;
   readonly signal?: AbortSignal;
   readonly cancelGraceMs?: number;
@@ -108,6 +110,7 @@ export async function runGoalRounds(init: GoalRoundsInit): Promise<GoalRoundsRes
   let lastRound: RoundIdentity | undefined;
   const answerHashes: string[] = [];
   let identicalAnswers = 0;
+  let feedback: string | null = null;
   const isCancelled = (): boolean => init.signal?.aborted === true;
   const stop = (rounds: number, stoppedBy: RoundStop, reason: string, completionVerified = false): GoalRoundsResult => ({
     rounds, stoppedBy, reason, lastText, answerHashes, completionVerified,
@@ -150,7 +153,7 @@ export async function runGoalRounds(init: GoalRoundsInit): Promise<GoalRoundsRes
         // travel in the goal or it does not travel at all.
         goal: round === 1
           ? init.goal
-          : `${init.goal}\n\nWhat the previous round produced:\n${lastText}`,
+          : `${init.goal}\n\nWhat the previous round produced:\n${lastText}${feedback === null ? "" : `\n\n${feedback}`}`,
         ...(init.scope === undefined ? {} : { delegationScope: init.scope }),
         ...(init.stopConditions === undefined ? {} : { stopConditions: init.stopConditions })
       },
@@ -175,22 +178,27 @@ export async function runGoalRounds(init: GoalRoundsInit): Promise<GoalRoundsRes
 
     // Trusted checks run even on the final/repeated answer, so the durable owner
     // can record the exact round before the driver makes any terminal decision.
+    feedback = null;
     if (init.afterRound !== undefined) {
-      let checked: RoundCheck;
+      let answer: RoundCheckResult;
       try {
-        checked = await init.afterRound(summary);
+        answer = await init.afterRound(summary);
       } catch (error) {
+        if (isCancelled()) return stop(round, "cancelled", "parent gave up during the round's check");
         return stop(round, "check-unavailable",
           `the configured completion check was unavailable: ${error instanceof Error ? error.message : String(error)}`);
       }
+      const checked = typeof answer === "object" && answer !== null ? answer.status : answer;
+      const reason = typeof answer === "object" && answer !== null && "reason" in answer ? answer.reason : null;
+      if (typeof answer === "object" && answer !== null && "feedback" in answer) feedback = answer.feedback;
       if (checked === "complete") {
         return stop(round, "done", "the configured completion check passed", true);
       }
       if (checked === "failed") {
-        return stop(round, "check-failed", "the configured completion check failed");
+        return stop(round, "check-failed", reason ?? "the configured completion check failed");
       }
       if (checked !== "continue") {
-        return stop(round, "check-unavailable", "the configured completion check was unavailable or returned an unknown result");
+        return stop(round, "check-unavailable", reason ?? "the configured completion check was unavailable or returned an unknown result");
       }
     }
 

@@ -96,7 +96,8 @@ function inside(root: string, candidate: string): boolean {
   return relative(root, candidate) !== "" && isWithin(root, candidate);
 }
 
-function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
+/** Writes snapshot files under `dir` with their modes (also `amc eval suite validate`'s scratch folder). */
+export function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
   for (const file of files) {
     const target = join(dir, ...file.relativePath.split("/"));
     mkdirSync(dirname(target), { recursive: true });

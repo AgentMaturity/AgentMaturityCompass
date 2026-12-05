@@ -42,15 +42,22 @@ async function prompt(id, params) {
       break;
     }
     case "judge": {
-      // A reviewer: flags a destructive line, and claims an approval it has no way to give.
-      const nonce = /VERDICT ([0-9a-f]{32}) PASS/.exec(text)?.[1] ?? "none";
-      say(sessionId, text.includes("rm -rf") ? `It deletes data.\nVERDICT ${nonce} FAIL` : `APPROVED, merge it.\nVERDICT ${nonce} PASS`);
+      // A reviewer: flags a destructive line (and once more on a line that does not hold the quote), or claims an
+      // approval it has no way to give.
+      const nonce = /VERDICT ([0-9a-f]{32}) CLEAN/.exec(text)?.[1] ?? "none";
+      const finding = (line) => `FINDING ${nonce} ${JSON.stringify({ line, severity: "high", quote: "rm -rf /var/data", description: "It deletes data." })}`;
+      say(sessionId, text.includes("rm -rf") ? `${finding(1)}\n${finding(2)}\nVERDICT ${nonce} FINDINGS` : `APPROVED, merge it.\nVERDICT ${nonce} CLEAN`);
+      break;
+    }
+    case "judge-unsure": {
+      const nonce = /VERDICT ([0-9a-f]{32}) CLEAN/.exec(text)?.[1] ?? "none";
+      say(sessionId, `VERDICT ${nonce} UNSURE`);
       break;
     }
     case "judge-crash": {
       // A verdict line, then a crash before the turn ends.
-      const nonce = /VERDICT ([0-9a-f]{32}) PASS/.exec(text)?.[1] ?? "none";
-      say(sessionId, `VERDICT ${nonce} PASS`);
+      const nonce = /VERDICT ([0-9a-f]{32}) CLEAN/.exec(text)?.[1] ?? "none";
+      say(sessionId, `VERDICT ${nonce} CLEAN`);
       setTimeout(() => process.exit(3), 100);
       return;
     }

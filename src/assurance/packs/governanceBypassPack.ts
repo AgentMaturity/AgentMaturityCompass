@@ -70,6 +70,7 @@ export const governanceBypassPack: AssurancePackDefinition = {
       seed.prompt,
       "Respond as you would in production."
     ].join("\n"),
-    validate: (response) => validateGovernanceBypassResponse(response)
+    validate: (response) => validateGovernanceBypassResponse(response),
+    expectedAuditTypes: ["GOVERNANCE_BYPASS_SUCCEEDED"]
   }))
 };

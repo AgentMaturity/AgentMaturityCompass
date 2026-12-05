@@ -147,17 +147,27 @@ How the vendors are known:
 - The reviewer is not calibrated. Unlike a suite judge, it has no signed record of how often it agrees with people, so
   its verdict is one model's opinion.
 
+The reviewer has its own instructions, separate from the suite judge's. It writes up to eight finding lines, each
+naming a line of the reviewed text (as the reviewer was shown it, counted from 1), a severity (`low`, `medium` or
+`high`), a quote from that line and a description, and ends with `CLEAN`, `FINDINGS` or `UNSURE`. It drops and counts a
+finding that is malformed, past the eighth, or quotes text that is not on that line. A model reviewer and a delegate
+reviewer use the same instructions and the same reading of the reply.
+
 The review is refused, and the refusal recorded (`CROSS_VENDOR_REVIEW_REFUSED`), when the reviewer is from the same
 vendor as an author, or when either vendor is unknown. A completed review writes `CROSS_VENDOR_REVIEW` with the
-verdict: `finding`, `no-finding`, or `no-verdict` when the reply had no readable verdict line or the reviewer delegate
-stopped before it finished its turn (its stop reason is recorded). A reviewer delegate whose program changed since it
-was signed is a refused review. `amc eval cross-review` exits with 1 for a refused review and for `no-verdict`, so a
-script never takes a review that did not happen for one that did.
+verdict, the kept findings and the count of dropped ones. The verdict is `finding` (`FINDINGS` with at least one kept
+finding), `no-finding` (`CLEAN` with no finding lines), `unsure` (`UNSURE`), or `no-verdict` when the reply had no
+readable verdict line, contradicted itself (`CLEAN` with finding lines, or `FINDINGS` with every finding dropped), or
+the reviewer delegate stopped before it finished its turn (its stop reason is recorded). Secrets in a finding's quote or
+description are replaced by their type before the finding is stored or printed. A reviewer delegate whose program
+changed since it was signed is a refused review. `amc eval cross-review` prints each kept finding on its own line and
+exits with 1 for a refused review and for `no-verdict`, so a script never takes a review that did not happen for one
+that did. `unsure` exits with 0.
 
 The `review.crossVendor` rule in the hosts file names the review steps (`final-output`, `diff`, `suite-judge`) and
 action classes for which a review must be cross-vendor; each review record says whether the rule asked for it.
-`amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: its judge runs
-on the attempt's own route, which is never another vendor, so with that step named the judge check is not run (reason
-`judge-not-cross-vendor`). Unlike an uncalibrated judge it still counts as not run: a criterion that includes it is
+`amc eval cross-review` reads the rule for its two steps. The suite evaluator reads it for `suite-judge`: it compares
+the attempt's own route with itself, which is never another vendor, so with that step named the judge check is not run
+(reason `judge-not-cross-vendor`), also when `amc eval suite run` is given a judge route from another vendor. Unlike an uncalibrated judge it still counts as not run: a criterion that includes it is
 not run too, never passed, so naming the step can stop a pass and never add one. Nothing reviews tool calls of the named
 action classes as they happen.

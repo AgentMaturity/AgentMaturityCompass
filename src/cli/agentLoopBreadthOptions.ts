@@ -13,7 +13,8 @@ import type { WorkflowRunResult } from "../workflow/workflowRunner.js";
 import type { WorkflowPassOptions } from "../workflow/workflowPass.js";
 import { readWorkflowPlanFile } from "../workflow/workflowPlanFile.js";
 import type { AgentDefinition } from "../agent/agentDefinitions.js";
-import { integerOption, type AgentLoopCliIo, type RunOptions } from "../cli-agent-options.js";
+import { collectOption, integerOption, type AgentLoopCliIo, type RunOptions } from "../cli-agent-options.js";
+import { goalCheckPlan, handsOffPathProblem } from "../autonomy/goalChecks.js";
 import { goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
 import { ipcAskUserAnswerer } from "../setup/nativeInteractiveAskUser.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
@@ -50,6 +51,7 @@ export function withBreadthRunOptions(command: Command): Command {
     .option("--interactive-ask-user", "answer ask_user through the native chat parent over dedicated Node IPC; answers are auditor-signed")
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--goal-rounds <n>", "run the prompt as a goal for up to N rounds of in-process delegated children (requires --delegate and --tools workspace)")
+    .option("--goal-hands-off <path>", "with --goal-rounds: a workspace file the rounds must leave unchanged; a change stops the run as failed (repeatable; detection only)", collectOption)
     .option("--workflow-plan <file>", "run this reviewed workflow plan (JSON, inside the workspace) headless as in-process delegated children, with no model turn; requires --delegate and --tools workspace, takes no prompt")
     .option("--workflow-plan-sha256 <hex>", "pin the exact reviewed plan bytes: refuse when the file's sha256 differs (use it for every unattended --workflow-plan run)")
     .option("--workflow-run-id <id>", "with --workflow-plan and --session: resume that durable workflow run in the session a --keep-open run left unsealed; an id the session never created is refused");
@@ -59,7 +61,7 @@ export interface BreadthRun {
   /** Spread into `agentToolset`. */
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
   /** Spread into `runComposedTurn`. */
-  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal }; readonly workflowPass?: WorkflowPassOptions };
+  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[] }; readonly workflowPass?: WorkflowPassOptions };
   /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
   armCancel(): void;
   dispose(): void;
@@ -72,7 +74,7 @@ export interface BreadthRun {
 
 /** Validates the breadth flags against the composed tool mode; null after a reported refusal. */
 export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context: { readonly toolMode: string; readonly wantsDelegation: boolean;
-  readonly definitions?: ReadonlyMap<string, AgentDefinition>; readonly cancelAfterMs?: number; readonly output?: RunOutput }): BreadthRun | null {
+  readonly definitions?: ReadonlyMap<string, AgentDefinition>; readonly cancelAfterMs?: number; readonly output?: RunOutput; readonly hasValidation?: boolean }): BreadthRun | null {
   const refuse = (message: string): null => { io.error(chalk.red(message)); io.fail(); return null; };
   if (opts.interactiveAskUser && (typeof process.send !== "function" || !process.connected)) {
     return refuse("--interactive-ask-user requires an AMC parent with a dedicated IPC channel. Use native chat.");
@@ -88,6 +90,17 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   if (maxRounds !== undefined && (maxRounds < 1 || maxRounds > 100)) return refuse("--goal-rounds must be an integer from 1 through 100; it is the hard ceiling.");
   if (maxRounds !== undefined && (!context.wantsDelegation || context.toolMode !== "workspace" || opts.delegateProvider !== undefined)) {
     return refuse("--goal-rounds runs each round as an in-process child: it needs --delegate and --tools workspace, without --delegate-provider.");
+  }
+  const handsOff = opts.goalHandsOff ?? [];
+  if (handsOff.length > 0 && maxRounds === undefined) return refuse("--goal-hands-off needs --goal-rounds: it names files a goal run must leave unchanged.");
+  for (const path of handsOff) { const problem = handsOffPathProblem(process.cwd(), path); if (problem !== null) return refuse(escapeTerminalControls(problem)); }
+  // HL-10: a goal run stops on evidence, so it needs a check plan: the --validate selection, else the signed afterEdits checks.
+  if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop !== false && goalCheckPlan({ workspace: process.cwd() }) === null) {
+    return refuse("--goal-rounds needs a check to stop on: select checks with --validate, or sign tools.afterEdits.checks in .amc/tools.yaml. "
+      + "To run the rounds with no check, add --no-verify-on-stop.");
+  }
+  if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop === false) {
+    (opts.json ? io.error : io.log)(chalk.yellow("--no-verify-on-stop: no check decides when these goal rounds are done."));
   }
   let workflowPass: WorkflowPassOptions | undefined;
   if (opts.workflowPlan !== undefined) {
@@ -116,7 +129,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
     toolset: { ...(opts.interactiveAskUser ? { askUser: ipcAskUserAnswerer() } : {}), ...(webSearchProvider === undefined ? {} : { webSearchProvider }),
       skillRoots: workspaceSkillRoots(process.cwd(), opts.credentialsHome) },
     turn: workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
-      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal } },
+      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, ...(handsOff.length === 0 ? {} : { handsOff }) } },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
       process.on("SIGINT", onSigint);
@@ -137,7 +150,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       // P2-13: the four execution phases; evidence verification stays pending until `agent-loop verify`.
       const execution = executionStatusFor(process.cwd(), { sessionId: summary.sessionId, admission: "admitted",
         turn: ending?.reason ?? (summary.driverStatus === "failed" ? "error" : null), verified: null });
-      const report = { summary, execution, ending, validationRequested, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
+      // HL-10: under goal rounds a --validate selection is the goal's check plan; its stop decides the exit, not a root turn's validation.
+      const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
         ...(goal === undefined ? {} : { goalStop: goal.stoppedBy, goalReceiptStates: goalRunReceiptStates(process.cwd(), summary.sessionId) }) };
       const exitCode = runExitCode(report);
       // HP-04: the latest turn's check status at the top level; the exit code does not reflect it (docs: CI reads this).

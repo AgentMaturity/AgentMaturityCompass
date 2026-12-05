@@ -171,3 +171,21 @@ describe("confined shell outcome mapping (synthetic backend receipts, no OS qual
     expect(outcome).toMatchObject({ ok: expected.ok, exitCode: expected.exitCode, timedOut: expected.timedOut, denied: null });
   });
 });
+
+describe("HL-11 layered checks", () => {
+  test("a failed static check stops the run before the next layer; that check finishes unavailable, earlier-layer-failed", async () => {
+    const f = fixture();
+    const layered: NativeValidationPlan = { configSha256: "a".repeat(64), checks: [
+      { id: "types", title: "Types", command: "printf 'type error'; exit 2", timeoutMs: 5000, layer: "static" },
+      { id: "lint", title: "Lint", command: "true", timeoutMs: 5000, layer: "static" },
+      { id: "tests", title: "Tests", command: "printf ran > tests-ran", timeoutMs: 5000 }] };
+    const d = driver(f, layered); d.followup("review"); await d.whenIdle(); f.finish();
+    const summary = readAgentRunSummary(f.dir, f.sessionId, d.status);
+    expect(summary.validation.status).toBe("failed");
+    expect(summary.validation.checks.map(check => [check.id, check.status, check.reason])).toEqual([
+      ["types", "failed", "nonzero-exit"], ["lint", "passed", null], ["tests", "unavailable", "earlier-layer-failed"]]);
+    expect(existsSync(join(f.dir, "tests-ran"))).toBe(false);
+    expect(validationRows(f).filter(row => JSON.parse(row.meta_json).phase === "check-start")).toHaveLength(2);
+    expect((await verifyAgentRun(f.dir, f.sessionId)).integrityOk).toBe(true);
+  });
+});

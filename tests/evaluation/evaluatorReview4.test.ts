@@ -32,7 +32,7 @@ const asWindows = <T>(act: () => T): T => {
   try { return act(); } finally { Object.defineProperty(process, "platform", real); }
 };
 
-const GRADING = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null };
+const GRADING = { schema: "amc.eval-grading/v3", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: {}, checks: {}, judges: [], applied: {}, taskSelection: null };
 const resultsJson = (passes: number, runId: string): string => JSON.stringify({ schema: "amc.eval-results/v1", runId, suiteId: "s", suiteSha256: "s1", fixtures: {}, grading: GRADING,
   provider: { providerId: "stub", model: null }, tasks: [{ taskId: "t", score: { attempts: 4, passes, errors: 0, passRate: passes / 4 } }],
   summary: { attempts: 4, passes, errors: 0, passRate: passes / 4, cost: { attributedUsd: null, complete: false } } }, null, 2);

@@ -17,8 +17,8 @@ import { EVIDENCE_ASSERTIONS } from "./suiteSchema.js";
 export const EVALUATOR_VERSION = "amc-evaluator/3";
 /** Every module whose code decides a grade, a time, a ranking or a gate, by path under `src/` (HP-36 second review). */
 const MODULES = ["eval/calibrationItems", "eval/evalAudit", "eval/evaluator", "eval/evaluatorChecks", "eval/evaluatorIdentity", "eval/evaluatorRecord", "eval/gradingManifest",
-  "eval/hostileRead", "eval/judgeGrader", "eval/labelProvenance", "eval/runTiming", "eval/suiteCompare", "eval/suiteGraders", "eval/suiteJudgeCalibration",
-  "eval/suiteLoader", "eval/suiteRunner", "eval/suiteSchema", "eval/variantRanking", "wire/wireJson", "utils/untrustedFence", "sandbox/sandboxRunner",
+  "eval/hostileRead", "eval/judgeGrader", "eval/quoteMatch", "eval/labelProvenance", "eval/runTiming", "eval/suiteCompare", "eval/suiteGraders", "eval/suiteJudgeCalibration",
+  "eval/suiteLoader", "eval/suiteRunner", "eval/suiteSchema", "eval/suiteScoring", "eval/completionClaim", "eval/attemptFacts", "eval/resultsDerivation", "eval/variantRanking", "wire/wireJson", "utils/untrustedFence", "sandbox/sandboxRunner",
   "tools/builtin/pinnedDirectory", "shield/redaction/redactSecrets", "agent/stubProvider", "experiments/nativeTrialRunner"] as const;
 
 export function evaluatorModules(): readonly string[] { return MODULES; }
@@ -35,6 +35,6 @@ function implementation(): Record<string, string> {
 /** The evaluator's identity: implementation digests, AMC version, check kinds, judge contract and calibration rule. */
 export function evaluatorDigest(): string {
   return sha256Hex(canonicalize({ version: EVALUATOR_VERSION, amcVersion, implementation: implementation(),
-    checks: ["exact", "contains", "not_contains", "regex", "script", "tests", "file", "evidence", "json", "llm_judge"],
+    checks: ["exact", "contains", "not_contains", "regex", "script", "tests", "file", "evidence", "json", "quote", "llm_judge"],
     evidenceAssertions: EVIDENCE_ASSERTIONS, judgeContractSha256: JUDGE_PROMPT_SHA256, calibrationRule: CALIBRATION_RULE }));
 }

@@ -1,0 +1,5 @@
+---
+"agent-maturity-compass": minor
+---
+
+`amc agent-loop run --goal-rounds` now stops on evidence. The parent runs the run's checks (the `--validate` selection, or else the signed `tools.afterEdits.checks`) in a turn it opens in the root session, through the same tool seam and approval gate as a model's calls. The run ends `done` (exit 0) when every check passed; a failing check's output goes to the next round as untrusted check data; the run stops `check-unavailable` when a check could not run. It stops `check-failed` when, three rounds running, the failing checks, their exit codes, timed-out flags and the last 4096 bytes of each one's output are equal after ISO timestamps, durations and whitespace runs are normalised. With no checks to run, `--goal-rounds` is now refused unless `--no-verify-on-stop` is given. The new `--goal-hands-off <path>` flag names a workspace file the rounds must leave unchanged (a symlink, a directory or a path under a symlinked directory is refused); a change stops the run `check-failed`. It detects a change and does not prevent one.

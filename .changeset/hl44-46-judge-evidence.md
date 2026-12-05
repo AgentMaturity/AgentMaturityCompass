@@ -1,0 +1,7 @@
+---
+"agent-maturity-compass": minor
+---
+
+The suite judge must now quote the answer. Its reply ends with an `EVIDENCE` line (a quote of 1 to 300 characters, or `NONE` for a fail with nothing to quote) and then the `VERDICT` line. A reply that cannot be read is asked once more in a second judge session; two unreadable replies give `judge-unavailable`. One leading thinking block is removed before the reply is read. Judge checks may carry `anchors: { pass, fail }`, which are added to the rubric. Calibration records are now `amc.eval-judge-calibration/v6` and name an item's second session when there was one. The judge contract changed (`amc-judge/6`), so earlier calibrations no longer match: a model-judged check does not run until its judge is calibrated again, and a criterion that mixes a judge check with a code check is decided by its code checks alone until then. `amc eval suite run` prints the judge's quote when there is one, and a count of judge evidence errors when there are any. In the library functions, a faithfulness claim is not evaluated when the judge's `supported` is not a boolean, or when it is true without a span found in the context (a blank span is not found), and hallucination judge findings whose span is blank or not in the response are dropped and counted (`llmFindingsDropped`).
+
+A calibration recorded under the earlier judge contract is not found for the new judge key. Calibrate the judge again (`amc eval suite calibrate`) before model-judged checks run.

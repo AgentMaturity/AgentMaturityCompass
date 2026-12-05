@@ -1,4 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -15,6 +17,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import type { NativeReceiptRecorder } from "../src/tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { todoTool } from "../src/tools/builtin/todoTool.js";
 import { initWorkspace } from "../src/workspace.js";
+import { anthropicTextStream } from "./helpers/llmStubUpstream.js";
 
 /**
  * SH-UI-01: `amc agent-loop run` for scripts and CI. The prompt may come from stdin, `--output-format stream-json`
@@ -218,6 +221,44 @@ describe("amc agent-loop run — headless", () => {
     expect(events(captured).find(line => line.type === "turn_end")).toMatchObject({ ending: { reason: "error", cancelCause: null } });
     expect(events(captured).at(-1)).toMatchObject({ type: "result", exitCode: 1 });
   });
+
+  // HL-49: a turn on the Anthropic route whose reply stops with stop_reason "refusal". Before HL-49 the adapter mapped it
+  // to a clean stop, so this run completed with exit 0 and no guidance; now the turn ends as an error.
+  async function anthropicRun(stopReason: string): Promise<Captured> {
+    const sse = anthropicTextStream({ text: ["I can't help with that."], inputTokens: 5, outputTokens: 6, stopReason })
+      .map(frame => `event: ${frame.event}\ndata: ${frame.data}\n\n`).join("");
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(sse); });
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address() as AddressInfo;
+    vi.stubEnv("AMC_HL49_FIXTURE_KEY", "disposable-not-a-provider-key");
+    try {
+      const { program, captured } = programWith();
+      await run(program, ["--provider", "anthropic", "--model", "claude-fixture", "--base-url", `http://127.0.0.1:${address.port}`,
+        "--credential", "AMC_HL49_FIXTURE_KEY", "--tools", "none", "Say something"]);
+      return captured;
+    } finally {
+      vi.unstubAllEnvs();
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }
+
+  it("an Anthropic refusal ends the run as a native error with REFUSAL guidance and exit 1", async () => {
+    const refused = await anthropicRun("refusal");
+    expect(refused.failures).toEqual([1]);
+    const shown = [...refused.out, ...refused.errors].join("\n");
+    expect(shown).toContain("REFUSAL: The provider refused the request or filtered its reply.");
+  }, 30_000);
+
+  it("an Anthropic end_turn reply still completes with exit 0", async () => {
+    const answered = await anthropicRun("end_turn");
+    expect(answered.failures).toEqual([]);
+    expect(answered.exits).toEqual([]);
+    expect([...answered.out, ...answered.errors].join("\n")).not.toContain("refused");
+  }, 30_000);
 });
 
 describe("notificationEvent — named fields only (S9)", () => {
@@ -304,6 +345,7 @@ describe("runExitCode — derived from the execution phases", () => {
     expect(code(undefined)).toBe(1); // A root turn whose ending was not recorded or could not be read is not success.
     expect(code("something_new")).toBe(1);
   });
+
 });
 
 describe("runWithOutput — the stream and the exit status agree", () => {

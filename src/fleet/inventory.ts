@@ -26,7 +26,8 @@ const NOT_AGENTS = new Set(["system", "workspace", "unknown", "any"]);
 /** An observed id longer than this is shown cut short; it is outside text. */
 const OBSERVED_ID_MAX = 128;
 const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and the model price list (or the cost the provider reported). "
-  + "Calls to a model with no price are not known, never counted as zero. Only calls that went through AMC are counted.";
+  + "Calls to a model with no price are not known, never counted as zero. Only calls that went through AMC are counted. "
+  + "Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.";
 
 interface FleetInventoryRuntime { runtime: string; version: string | null; qualified: boolean | null }
 interface FleetInventoryHook { provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
@@ -179,9 +180,9 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
   };
 }
 
-/** Per-agent cost from verified native rows: the same fold `amc usage --by agent` uses. */
+/** Per-agent cost from verified native rows: the fold `amc usage --by agent --include-eval` uses (spend, like budgets, counts case executions). */
 function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<string, FleetInventoryCost> {
-  const report = foldUsageReport(rows, { since, until, by: "agent" }, "signed-rows (unanchored)");
+  const report = foldUsageReport(rows, { since, until, by: "agent", includeEval: true }, "signed-rows (unanchored)");
   return new Map(report.buckets.map((bucket) => [bucket.key, {
     estimatedUsd: bucket.cost.attributedSubtotalUsd, calls: bucket.requests, unknownCalls: bucket.cost.unknownRequests + bucket.cost.partialRequests
   }]));

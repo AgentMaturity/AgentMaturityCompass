@@ -114,7 +114,7 @@ export interface NativeAgentInit {
   readonly hasOwnedWork?: () => boolean;
   /** Runs after the prompt row and before the driver: admission checks and control rows. A throw fails composition. */
   readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam; readonly harnessDigest: () => string | null }) => void;
-  readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config">;
+  readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config" | "compactionRule">;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
   /** HP-35: the caller's harness inputs (credentials home, run extras such as a sub-agent's definition). */
@@ -184,7 +184,8 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     const driver = new AgentDriver({ session, llm, route, systemPromptEventId, tools, hooks,
       ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }),
       ...(init.driver?.verifyOnStop === undefined ? {} : { verifyOnStop: init.driver.verifyOnStop }),
-      ...(init.driver?.config === undefined ? {} : { config: init.driver.config }) });
+      ...(init.driver?.config === undefined ? {} : { config: init.driver.config }),
+      ...(init.driver?.compactionRule === undefined ? {} : { compactionRule: init.driver.compactionRule }) });
     const composedPrompt = prompt;
     let shutdown: Promise<boolean> | undefined;
     let disposed = false;

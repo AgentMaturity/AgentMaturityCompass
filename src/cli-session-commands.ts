@@ -8,6 +8,7 @@ import type { InboxSteeringMeta } from "./session/loopEventMeta.js";
  * spine and never delegates execution or storage to another harness.
  */
 import type { Command } from "commander";
+import { registerSessionNoteDraftCommand } from "./cli-session-note-draft-command.js";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -119,6 +120,7 @@ export function registerSessionCommands(program: Command): void {
     .description("Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list)");
 
   registerSessionCompactionCommands(session);
+  registerSessionNoteDraftCommand(session); // HL-22
   registerSessionContinuityCommands(session);
   registerSessionSpillReadCommand(session);
   registerSessionExportCommands(session);
@@ -292,6 +294,8 @@ export function registerSessionCommands(program: Command): void {
           return;
         }
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
+        const parentSession = (events[0]?.event_type === "session/open" ? JSON.parse(events[0].meta_json) as { parentSession?: { sessionId?: unknown } } : {}).parentSession?.sessionId;
+        if (typeof parentSession === "string") console.log(escapeTerminalControls(`Parent session: ${parentSession}`)); // HL-22
         const { renderSessionTranscript } = await import("./session/sessionTranscript.js");
         const transcript = renderSessionTranscript(process.cwd(), events, process.stdout.columns ?? null);
         console.log(chalk.bold("Transcript (what the model saw)"));

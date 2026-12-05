@@ -2,7 +2,8 @@
  * Folds native session rows into GenAI-shaped spans and metric points (SH-OBS-01).
  *
  * Tree: `invoke_agent <agentId>` (one segment per writer: session/open or session/resume opens it, session/release or
- * session/close ends it) → `turn <n>` → `chat <model>` (CLIENT) and `execute_tool <name>`. Ids derive from the
+ * session/close ends it) → `turn <n>` → `chat <model>` (CLIENT), `execute_tool <name>` and `run_check <checkId>` (HL-17:
+ * a check run's `check-start` audit row to its `check-result`; ids, status and digests only, never command or output). Ids derive from the
  * session id and event ids, so a resumed session or a re-export lands in the same trace. Usage and cost on a chat
  * span are classified by the same projections `amc session show` uses, on the header + outcome pair: synthetic (stub)
  * and invalid requests emit no token or cost values, and an unreported count is absent, never zero. No prompt, tool
@@ -31,6 +32,8 @@ interface SessionState {
   readonly turns: Map<number, OpenSpan>;
   readonly requests: Map<string, OpenSpan>;
   readonly tools: Map<string, OpenSpan>;
+  /** Check runs by call id (one check id can run as baseline, round 0 and round 1 in a turn), with their turn. */
+  readonly checks: Map<string, OpenSpan & { readonly turn: number | null }>;
 }
 
 const SPAN_KIND = { INTERNAL: 1, CLIENT: 3 } as const;
@@ -39,6 +42,8 @@ const STATUS = { UNSET: 0, OK: 1, ERROR: 2 } as const;
 const TOKEN_METRICS = [["inputTokens", "input_tokens"], ["outputTokens", "output_tokens"], ["cacheReadTokens", "cache_read.input_tokens"],
   ["cacheWriteTokens", "cache_creation.input_tokens"], ["reasoningTokens", "reasoning.output_tokens"]] as const;
 const TOKEN_TYPES: Partial<Record<typeof TOKEN_METRICS[number][0], string>> = { inputTokens: "input", outputTokens: "output" };
+/** The audit kinds whose `check-start` and `check-result` rows record one check run (nativeValidation.ts, verifyOnStop.ts, goalChecks.ts). */
+export const CHECK_KINDS: ReadonlySet<string> = new Set(["native-validation", "native-verify-baseline", "native-goal-check"]);
 
 function meta(event: EvidenceEvent): Record<string, unknown> {
   try { const parsed: unknown = JSON.parse(event.meta_json); return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {}; } catch { return {}; }
@@ -53,7 +58,7 @@ export class NativeSpanFolder {
   /** Open spans across all sessions; bounded by the exporter's buffer policy. */
   size(): number {
     let n = 0;
-    for (const state of this.sessions.values()) n += (state.segment ? 1 : 0) + state.turns.size + state.requests.size + state.tools.size;
+    for (const state of this.sessions.values()) n += (state.segment ? 1 : 0) + state.turns.size + state.requests.size + state.tools.size + state.checks.size;
     return n;
   }
 
@@ -82,8 +87,8 @@ export class NativeSpanFolder {
       }
       case "session/release":
       case "session/close": {
-        for (const open of [...state.tools.values(), ...state.requests.values(), ...state.turns.values()]) close(open, event.ts, otelAttrs([attr("amc.span.unterminated", true)]), { code: STATUS.UNSET });
-        state.tools.clear(); state.requests.clear(); state.turns.clear();
+        for (const open of [...state.checks.values(), ...state.tools.values(), ...state.requests.values(), ...state.turns.values()]) close(open, event.ts, otelAttrs([attr("amc.span.unterminated", true)]), { code: STATUS.UNSET });
+        state.checks.clear(); state.tools.clear(); state.requests.clear(); state.turns.clear();
         if (state.segment) close(state.segment, event.ts, otelAttrs([attr("amc.session.end", event.event_type === "session/close" ? "close" : str(m.reason) ?? "release")]), { code: STATUS.OK });
         state.segment = null;
         if (event.event_type === "session/close") this.sessions.delete(event.session_id);
@@ -97,6 +102,12 @@ export class NativeSpanFolder {
       }
       case "turn/end": {
         const turn = num(m.turn) ?? envelope.turn ?? -1;
+        // A check started in this turn with no result row closes here, its outcome unknown.
+        for (const [callId, check] of state.checks) {
+          if (check.turn !== turn) continue;
+          state.checks.delete(callId);
+          close(check, event.ts, otelAttrs([attr("amc.check.status", "unknown")]), { code: STATUS.UNSET });
+        }
         const open = state.turns.get(turn);
         if (!open) break;
         state.turns.delete(turn);
@@ -164,6 +175,27 @@ export class NativeSpanFolder {
           attributes: otelAttrs([attr("gen_ai.tool.name", open.attributes.find((a) => a.key === "gen_ai.tool.name")?.value.stringValue), attr("amc.tool.outcome", outcome)]) });
         break;
       }
+      case "audit": {
+        if (!CHECK_KINDS.has(String(m.kind))) break;
+        const callId = str(m.callId);
+        if (callId === null) break;
+        if (m.phase === "check-start") {
+          const turn = num(m.turn);
+          state.checks.set(callId, { spanId: spanIdFor(event.id), parentSpanId: state.turns.get(turn ?? -1)?.spanId ?? state.segment?.spanId, name: `run_check ${str(m.checkId) ?? "unknown"}`,
+            kind: SPAN_KIND.INTERNAL, startTs: event.ts, events: [], turn,
+            attributes: otelAttrs([attr("amc.check.id", str(m.checkId)), attr("amc.check.call_id", callId), attr("amc.check.kind", String(m.kind)), attr("amc.check.round", num(m.round)),
+              attr("amc.check.config_sha256", str(m.configSha256)), attr("amc.check.args_sha256", str(m.argumentsSha256)), attr("amc.turn", turn)]) });
+        } else if (m.phase === "check-result") {
+          const open = state.checks.get(callId);
+          if (!open) break;
+          state.checks.delete(callId);
+          const status = str(m.status) ?? "unknown";
+          close(open, event.ts, otelAttrs([attr("amc.check.status", status), attr("amc.check.exit_code", num(m.exitCode)), attr("amc.check.timed_out", typeof m.timedOut === "boolean" ? m.timedOut : null),
+            attr("amc.check.reason", str(m.reason)), attr("amc.check.duration_ms", Math.max(0, event.ts - open.startTs))]),
+          checkSpanStatus(status, m));
+        }
+        break;
+      }
       default:
         break;
     }
@@ -175,7 +207,7 @@ export class NativeSpanFolder {
     const out: FoldOutput = { spans: [], metrics: [] };
     for (const [sessionId, state] of this.sessions) {
       const traceId = traceIdFor(sessionId);
-      for (const open of [...state.tools.values(), ...state.requests.values(), ...state.turns.values(), ...(state.segment ? [state.segment] : [])]) {
+      for (const open of [...state.checks.values(), ...state.tools.values(), ...state.requests.values(), ...state.turns.values(), ...(state.segment ? [state.segment] : [])]) {
         out.spans.push(finish(traceId, open, now, otelAttrs([attr("amc.span.unterminated", true)]), { code: STATUS.UNSET }));
       }
     }
@@ -191,16 +223,25 @@ export class NativeSpanFolder {
       const [oldest] = this.sessions.keys();
       if (oldest !== undefined) {
         const victim = this.sessions.get(oldest)!;
-        for (const open of [...victim.tools.values(), ...victim.requests.values(), ...victim.turns.values(), ...(victim.segment ? [victim.segment] : [])]) {
+        for (const open of [...victim.checks.values(), ...victim.tools.values(), ...victim.requests.values(), ...victim.turns.values(), ...(victim.segment ? [victim.segment] : [])]) {
           out.spans.push(finish(traceIdFor(oldest), open, Date.now(), otelAttrs([attr("amc.span.unterminated", true)]), { code: STATUS.UNSET }));
         }
         this.sessions.delete(oldest);
       }
     }
-    const state: SessionState = { agentId: "unknown", segment: null, turns: new Map(), requests: new Map(), tools: new Map() };
+    const state: SessionState = { agentId: "unknown", segment: null, turns: new Map(), requests: new Map(), tools: new Map(), checks: new Map() };
     this.sessions.set(sessionId, state);
     return state;
   }
+}
+
+/** A check's span status: failed, timed out or denied is ERROR; passed is OK; any other outcome (cancelled, unknown exit) is UNSET. */
+function checkSpanStatus(status: string, m: Record<string, unknown>): OTelSpan["status"] {
+  if (status === "passed") return { code: STATUS.OK };
+  if (status === "failed") return { code: STATUS.ERROR, message: "check failed" };
+  if (m.timedOut === true || m.reason === "deadline-exceeded") return { code: STATUS.ERROR, message: "check timed out" };
+  if (m.reason === "execution-denied") return { code: STATUS.ERROR, message: "check denied" };
+  return { code: STATUS.UNSET };
 }
 
 function finish(traceId: string, open: OpenSpan, endTs: number, extra: OTelAttribute[], status: OTelSpan["status"]): OTelSpan {
