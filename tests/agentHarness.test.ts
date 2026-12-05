@@ -188,7 +188,8 @@ describe('LegalContractBot', () => {
   test('bot run method returns analysis', async () => {
     const bot = new LegalContractBot();
     const result = await bot.run('This agreement includes force majeure and arbitration clauses.');
-    expect(result.totalClauses).toBeGreaterThanOrEqual(0);
+    expect(result.totalClauses).toBe(2);
+    expect(result.clauses.map(clause => clause.type).sort()).toEqual(["arbitration", "force_majeure"]);
     expect(result.riskLevel).toBeDefined();
   });
 

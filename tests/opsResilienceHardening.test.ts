@@ -87,6 +87,6 @@ describe("Ops resilience hardening", () => {
     const buckets = computeLatencyBuckets();
     expect(buckets).toHaveLength(1);
     expect(buckets[0]!.label).toBe("unknown");
-    expect(buckets[0]!.min).toBeGreaterThanOrEqual(0);
+    expect(buckets[0]!.min).toBe(100);
   });
 });

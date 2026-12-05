@@ -5001,7 +5001,7 @@ describe("question score explainability receipts", () => {
     ]);
     expect(row.missingGateReasons[0]).toContain("failed gate 4");
     // P1-07: AMC-1.1's L4 is not evaluated, so the hint names it and its reason instead of advising toward it.
-    expect(row.repairHint).toContain("Target L4: Not evaluated: L4 needs continuity");
+    expect(row.repairHint).toContain("Target L4: Not evaluated: L4 has no verified continuity, anchoring and sampling provider for this question");
     expect(row.repairHint).not.toContain("Create mission");
     expect(row.rowHash).toMatch(/^[a-f0-9]{64}$/);
 
@@ -6929,7 +6929,7 @@ describe("question score explainability receipts", () => {
         }),
       ],
       // P1-07: AMC-1.3's L5 is not evaluated, so the hint names it and its reason instead of release-gate advice.
-      repairHint: expect.stringContaining("Target L5: Not evaluated: L5 needs a scoped attestation"),
+      repairHint: expect.stringContaining("Target L5: Not evaluated: L5 has no independent-attestation provider for this question"),
       status: "ready",
       reproducibleEvalPacks: [
         expect.objectContaining({
@@ -6958,7 +6958,7 @@ describe("question score explainability receipts", () => {
     expect(guideMarkdown).toContain("ev-gap-0634-paper-metadata-only");
     expect(guideMarkdown).toContain("Repair hint:");
     // P1-07: AMC-1.3's L4 is not evaluated, so the section gives that reason and lists no evidence to collect for it.
-    expect(guide.sections[0]?.notEvaluated).toContain("Not evaluated: L4 needs continuity");
+    expect(guide.sections[0]?.notEvaluated).toContain("Not evaluated: L4 has no verified continuity, anchoring and sampling provider for this question");
     expect(guide.sections[0]?.evidenceNeeded).toEqual([]);
 
     const passport = passportJsonSchema.parse({
@@ -7148,7 +7148,7 @@ describe("question score explainability receipts", () => {
         }),
       ],
       // P1-07: AMC-1.3's L5 is not evaluated, so the hint names it and its reason instead of release-gate advice.
-      repairHint: expect.stringContaining("Target L5: Not evaluated: L5 needs a scoped attestation"),
+      repairHint: expect.stringContaining("Target L5: Not evaluated: L5 has no independent-attestation provider for this question"),
       status: "ready",
       reproducibleEvalPacks: [
         expect.objectContaining({
@@ -7175,7 +7175,7 @@ describe("question score explainability receipts", () => {
     expect(guideMarkdown).toContain("ev-uptrain-repo-metadata-only");
     expect(guideMarkdown).toContain("Repair hint:");
     // P1-07: AMC-1.3's L4 is not evaluated, so the section gives that reason and lists no evidence to collect for it.
-    expect(guide.sections[0]?.notEvaluated).toContain("Not evaluated: L4 needs continuity");
+    expect(guide.sections[0]?.notEvaluated).toContain("Not evaluated: L4 has no verified continuity, anchoring and sampling provider for this question");
     expect(guide.sections[0]?.evidenceNeeded).toEqual([]);
 
     const passport = passportJsonSchema.parse({

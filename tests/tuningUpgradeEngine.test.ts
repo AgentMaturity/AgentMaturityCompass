@@ -287,11 +287,11 @@ describe("generateUpgradePlan", () => {
 
   it("derives acceptance criteria from the next level's rebuilt gate, and names a level AMC cannot evaluate", () => {
     const gates = AMC_5_29.gates;
-    const planFor = (current: number, target: number) => at(at(generateUpgradePlan(
-      report([score("AMC-5.29", current)]),
-      { type: "target", profile: targetProfile({ "AMC-5.29": target }) },
-      graph("med")
-    ).phases, 3).tasks, 0);
+    const planFor = (current: number, target: number, id = "AMC-5.29") => {
+      const plan = generateUpgradePlan(report([score(id, current)]),
+        { type: "target", profile: targetProfile({ [id]: target }) }, graph("med"));
+      return at(plan.phases.flatMap(phase => phase.tasks), 0);
+    };
 
     // P1-07: AMC-5.29's evidence map makes L2 evaluable, so the next step is built from its rebuilt L2 gate.
     const nextStep = planFor(1, 2);
@@ -302,14 +302,18 @@ describe("generateUpgradePlan", () => {
     expect(nextStep.requiredEvidence[1]).toBe("Must include signals: audit:TOOL_CALL_ALLOWED, audit:TOOL_CALL_DENIED");
     expect(nextStep.requiredEvidence.join(" ")).not.toContain("Not evaluated");
 
-    // A target past L2 keeps the L2 step and says L3 is not evaluated, never L4's old requirements.
-    const towardL4 = planFor(1, 4);
-    expect(towardL4.acceptanceCriteria[0]).toBe("supportedMaxLevel for AMC-5.29 >= 2");
-    expect(towardL4.requiredEvidence.at(-1)).toContain("Not evaluated: L3 not evaluable on runtime evidence: needs");
-    expect(towardL4.requiredEvidence.join(" ")).not.toContain(`events>=${at(gates, 4).minEvents}`);
+    const nativeStep = planFor(2, 4);
+    expect(nativeStep.acceptanceCriteria[0]).toBe("supportedMaxLevel for AMC-5.29 >= 3");
+    expect(nativeStep.requiredEvidence.join(" ")).toContain("NATIVE_STEP_TOOL_ADMITTED");
+    expect(nativeStep.requiredEvidence.join(" ")).toContain("NATIVE_STEP_TOOL_REFUSED");
+    expect(nativeStep.requiredEvidence.join(" ")).not.toContain(`events>=${at(gates, 4).minEvents}`);
 
-    // When the next level itself is not evaluated, the task promises nothing and lists none of that gate's old signals.
-    const blocked = planFor(2, 4);
+    // This question has an L2 emitter but no registered L3 emitter.
+    const towardL4 = planFor(1, 4, "AMC-SCI-2");
+    expect(towardL4.acceptanceCriteria[0]).toBe("supportedMaxLevel for AMC-SCI-2 >= 2");
+    expect(towardL4.requiredEvidence.at(-1)).toContain("Not evaluated: L3 not evaluable on runtime evidence: needs");
+
+    const blocked = planFor(2, 4, "AMC-SCI-2");
     expect(blocked.reason).toContain("Not evaluated: L3 not evaluable on runtime evidence");
     expect(blocked.reason).toContain("No action raises this question to L3");
     expect({ implementation: blocked.implementation, acceptanceCriteria: blocked.acceptanceCriteria, requiredEvidence: blocked.requiredEvidence })

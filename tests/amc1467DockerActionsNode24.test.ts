@@ -3,6 +3,9 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { describe, expect, test } from "vitest";
 
+const BUILDX_NODE24 = "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069";
+const METADATA_NODE24 = "docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302";
+const BUILD_PUSH_NODE24 = "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc";
 const WORKFLOW_DIR = ".github/workflows";
 
 function readWorkflow(name: string): any {
@@ -28,15 +31,9 @@ describe("AMC-1467 Docker action Node 24 migration", () => {
     const buildx = references.filter((uses) => uses.startsWith("docker/setup-buildx-action@"));
     const metadata = references.filter((uses) => uses.startsWith("docker/metadata-action@"));
 
-    // P0-35: release.yml has a per-architecture image job; docker-runner.yml a manifest job.
-    expect(buildx).toEqual([
-      "docker/setup-buildx-action@v4",
-      "docker/setup-buildx-action@v4",
-      "docker/setup-buildx-action@v4",
-    ]);
-    expect(metadata).toEqual(["docker/metadata-action@v6", "docker/metadata-action@v6"]);
-    expect(references).not.toContain("docker/setup-buildx-action@v3");
-    expect(references).not.toContain("docker/metadata-action@v5");
+    // Each workflow sets up Buildx for both its native builds and index promotion.
+    expect(buildx).toEqual(Array(4).fill(BUILDX_NODE24));
+    expect(metadata).toEqual([METADATA_NODE24, METADATA_NODE24]);
   });
 
   test("preserves the Docker runner metadata and publication contract", () => {
@@ -46,11 +43,11 @@ describe("AMC-1467 Docker action Node 24 migration", () => {
     const metadata = steps.find((step) => step.name === "Docker metadata");
     const publish = steps.find((step) => step.name === "Build runtime image");
 
-    expect(buildx).toMatchObject({ uses: "docker/setup-buildx-action@v4" });
+    expect(buildx).toMatchObject({ uses: BUILDX_NODE24 });
     expect(buildx.with).toBeUndefined();
     expect(metadata).toMatchObject({
       id: "meta",
-      uses: "docker/metadata-action@v6",
+      uses: METADATA_NODE24,
       with: {
         images: "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}",
       },
@@ -58,7 +55,7 @@ describe("AMC-1467 Docker action Node 24 migration", () => {
     expect(metadata.with.tags).toContain("type=sha,prefix=");
     expect(metadata.with.tags).toContain("type=raw,value=latest,enable={{is_default_branch}}");
     expect(publish).toMatchObject({
-      uses: "docker/build-push-action@v7",
+      uses: BUILD_PUSH_NODE24,
       with: {
         context: ".",
         file: "Dockerfile",

@@ -154,6 +154,11 @@ const DECISIONS: Record<string, Decision> = {
   "src/ops/retention/retentionRun.ts": { decision: "retention run: records the prune it made (RETENTION entry) and signs its segment manifests", reason: "a record of an action on the ledger, not a verdict about it" },
   "src/actions/actionEvidenceCoverage.ts": { decision: "coverage metric: not evaluated on a failed chain; issues no verdict", reason: "a metric" },
   "src/kernel/services/evidenceServices.ts": { decision: "returns the raw verdict to its caller", reason: "no output of its own" },
+  "src/ops/backup/protectedBackup.ts": {
+    decision: "checks the source ledger before a protected backup or restore",
+    reason: "requires evaluated payloads and an anchored root, or an admitted monitor for a local source",
+    mustContain: "verified.trustRoot.monitorAdmission?.status"
+  },
   "src/ledger/verifyRepair.ts": { decision: "repair tool: reads the verdict before repairing", reason: "issues nothing" },
   "src/migration/legacy/scan.ts": { decision: "migration scan: a gate on the raw verdict, issues nothing", reason: "issues nothing" },
   "src/unified/unifiedSurfaceInspection.ts": { decision: "inspection display: shows not-evaluated payloads separately (B1), issues nothing", reason: "display only" },

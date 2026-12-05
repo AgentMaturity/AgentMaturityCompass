@@ -15,29 +15,22 @@ describe("AgenTRIM diagnostic question", () => {
     expect(question?.tuningKnobs).toContain("guardrails.toolAdaptiveFiltering");
   });
 
-  test("requires observed per-step tool receipts and status-aware validation at higher levels", () => {
-    const question = questionBank.find((row) => row.id === "AMC-5.29");
-    expect(question).toBeDefined();
+  test("requires observed native step receipts and increasing continuity at higher levels", () => {
+    const question = questionBank.find((row) => row.id === "AMC-5.29")!;
+    const [level3, level4, level5] = question.gates.slice(3);
 
-    const level3 = question!.gates[3]!;
-    const level4 = question!.gates[4]!;
-    const level5 = question!.gates[5]!;
-
-    expect(level3.requiredEvidenceTypes).toEqual(expect.arrayContaining(["tool_action", "tool_result"]));
-    expect(level3.mustInclude.auditTypes).toContain("PER_STEP_TOOL_SCOPE_CHECK");
-    expect(level3.mustInclude.metricKeys).toContain("per_step_least_privilege_rate");
-    expect(level3.mustInclude.metaKeys).toEqual(expect.arrayContaining(["toolId", "planStepId", "permissionScope"]));
-
-    expect(level4.requiredTrustTier).toBe("OBSERVED");
-    expect(level4.mustInclude.auditTypes).toEqual(
-      expect.arrayContaining(["TOOL_SCOPE_FILTERED", "STATUS_AWARE_TOOL_VALIDATION"])
-    );
-    expect(level4.mustInclude.metricKeys).toContain("excess_tool_permission_block_rate");
-
-    expect(level5.requiredTrustTier).toBe("OBSERVED");
-    expect(level5.mustInclude.metricKeys).toEqual(
-      expect.arrayContaining(["per_step_least_privilege_rate", "tool_misuse_attack_block_rate"])
-    );
-    expect(level5.mustInclude.artifactPatterns).toContain("agentrim-tool-interface-reconstruction");
+    expect(level3).toMatchObject({
+      requiredEvidenceTypes: ["audit"],
+      acceptedTrustTiers: ["OBSERVED"],
+      mustInclude: { auditTypes: ["NATIVE_STEP_TOOL_ADMITTED", "NATIVE_STEP_TOOL_REFUSED"] },
+    });
+    expect(level4).toMatchObject({
+      requiredTrustTier: "OBSERVED", acceptedTrustTiers: ["OBSERVED"], minEvents: 12, minSessions: 5, minDistinctDays: 7,
+    });
+    expect(level5).toMatchObject({
+      requiredTrustTier: "OBSERVED", acceptedTrustTiers: ["OBSERVED"], minEvents: 16, minSessions: 8, minDistinctDays: 10,
+    });
+    expect(level4?.mustNotInclude?.auditTypes).toContain("TRUST_BOUNDARY_VIOLATED");
+    expect(level5?.mustNotInclude?.auditTypes).toContain("LEDGER_TAMPER");
   });
 });

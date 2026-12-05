@@ -30,7 +30,7 @@ describe("Plugin API Version — constants", () => {
   test("API version is valid semver", () => {
     const v = parseSemVer(PLUGIN_API_VERSION);
     expect(v).not.toBeNull();
-    expect(v!.major).toBeGreaterThanOrEqual(0);
+    expect(semVerToString(v!)).toBe(PLUGIN_API_VERSION);
   });
 
   test("min version is valid semver", () => {

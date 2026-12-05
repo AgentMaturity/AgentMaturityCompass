@@ -10,7 +10,7 @@
 
 ## License
 
-This historical rubric document is licensed under the repository licence (**MIT**, [`LICENSE`](../LICENSE)), matching the AMC software, specification (`spec/`), and catalog (`catalog/`). (An earlier revision stated CC-BY-4.0; this document is superseded by the AMC Core Spec 1.0 draft in [`spec/`](../spec/README.md).)
+This historical rubric document is licensed under the repository licence (**MIT**, [`LICENSE`](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/LICENSE)), matching the AMC software, specification (`spec/`), and catalog (`catalog/`). (An earlier revision stated CC-BY-4.0; this document is superseded by the AMC Core Spec 1.0 draft in [`spec/`](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/spec/README.md).)
 
 Attribution: `Agent Maturity Compass (AMC) by AgentMaturityCompass contributors`
 

@@ -141,13 +141,20 @@ describe("container source build and runtime contracts", () => {
       const pushIndex = steps.findIndex((step) => String(step.run ?? "").includes('docker push "$tag"'));
       expect(pushIndex).toBeGreaterThan(qualifyIndex);
       expect(String(steps[pushIndex].run)).toContain("docker image inspect --format '{{.Id}}'");
-      // Public tags are created only from the qualified per-architecture digests.
-      const create = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? [])
-        .find((step: any) => String(step.run ?? "").includes("docker buildx imagetools create")) as any;
-      expect(String(create.run)).toMatch(/"\$AMC_REPOSITORY@\$AMD64" "\$AMC_REPOSITORY@\$ARM64"/);
-      expect(String(create.run)).toContain('[ "$LISTED" = "amd64=$AMD64,arm64=$ARM64" ]');
-      expect(String(create.run)).not.toContain("docker push");
+      const publishIndex = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? [])
+        .find((step: any) => step.uses === "./.github/actions/qualify-image-index") as any;
+      const expectedDirectory = file.endsWith("docker-runner.yml") ? "tmp/runner-digests" : "tmp/image-digests";
+      expect(publishIndex?.with["digests-directory"]).toBe(expectedDirectory);
     }
+
+    const action = YAML.parse(read(".github/actions/qualify-image-index/action.yml"));
+    const stage = action.runs.steps.find((step: any) => step.id === "stage");
+    expect(stage.run).toContain('"$REPOSITORY@$AMD64" "$REPOSITORY@$ARM64"');
+    expect(stage.run).toContain('[ "$LISTED" = "linux/amd64=$AMD64,linux/arm64=$ARM64" ]');
+    const promote = action.runs.steps.at(-1);
+    expect(promote.env.INDEX).toBe("${{ steps.stage.outputs.digest }}");
+    expect(promote.run).toContain('"${args[@]}" "$IMAGE_REF"');
+    expect(promote.run).not.toContain("docker push");
   });
 
   it("bootstraps then starts the installed CLI with the exact workspace", () => {
