@@ -55,8 +55,10 @@ describe.skipIf(process.platform === "win32")("native MCP stdio executable admis
   });
 
   it("pins the PATH-resolved interpreter and relative script that launch uses", () => {
+    const runtime = join(cwd, "runtime");
+    mkdirSync(runtime);
     const command = join(cwd, "node");
-    symlinkSync(process.execPath, command);
+    symlinkSync(fixtureBinary("runtime/node", process.execPath), command);
     const script = join(cwd, "server.mjs");
     writeFileSync(script, "process.stdout.write('reviewed');");
     const launch = { command: "node", args: ["--", "server.mjs"], cwd, env: { PATH: "." } };

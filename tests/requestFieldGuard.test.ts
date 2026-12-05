@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, verify } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -221,13 +221,21 @@ writeFileSync(c.resultFile,JSON.stringify({...result,lifecycle:{upstreamClosed,u
 
 interface ChildObservation { stage: string; pid: number | null; code: number | null; signal: string | null; errors: string[]; pidAbsent: boolean;
   stdout: { path: string; bytes: number; sha256: string }; stderr: { path: string; bytes: number; sha256: string }; resultFile: string }
+// Each independently booted process must finish and release its handles. A cold HTTP stage exceeded 37 s on the shared CI host.
+const CHILD_TIMEOUT_MS = 60_000;
+const REAP_TIMEOUT_MS = 5_000;
+async function fileDigest(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
 async function runChild(root: string, stage: string, cfg: Json): Promise<ChildObservation> {
   const resultFile = join(root, stage + "-result.json"), input = join(root, stage + "-input.json"), driver = join(root, "driver.mjs");
   write(input, { ...cfg, resultFile });
   const env = { PATH: process.env.PATH ?? "", HOME: join(root, "home"), TMPDIR: join(root, "tmp"), AMC_HOME: join(root, "operator"),
     LANG: "C.UTF-8", LC_ALL: "C.UTF-8", NO_COLOR: "1", AMC_VAULT_PASSPHRASE: "synthetic-p124-owned-vault" };
   const errors: string[] = [], output: Buffer[] = [], errorOutput: Buffer[] = [];
-  const child = spawn(realpathSync(process.execPath), [driver, stage, input], { cwd: SOURCE, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(realpathSync(process.execPath), [driver, stage, input], { cwd: SOURCE, env, timeout: CHILD_TIMEOUT_MS, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
   child.on("error", error => errors.push("spawn: " + error.message));
   child.stdout.on("error", error => errors.push("stdout: " + error.message));
   child.stderr.on("error", error => errors.push("stderr: " + error.message));
@@ -236,7 +244,7 @@ async function runChild(root: string, stage: string, cfg: Json): Promise<ChildOb
   const close = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(done => child.once("close", (code, signal) => done({ code, signal })));
   let pidAbsent = false;
   if (child.pid !== undefined) {
-    const until = Date.now() + 5_000;
+    const until = Date.now() + REAP_TIMEOUT_MS;
     do {
       try { process.kill(child.pid, 0); } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ESRCH") { pidAbsent = true; break; }
@@ -254,7 +262,7 @@ async function runChild(root: string, stage: string, cfg: Json): Promise<ChildOb
   const row: ChildObservation = { stage, pid: child.pid ?? null, ...close, errors, pidAbsent,
     stdout: capture("stdout", output), stderr: capture("stderr", errorOutput), resultFile };
   write(join(root, stage + "-child.json"), row);
-  expect(row, "Actual child natural close, full streams and positive PID absence").toMatchObject({ code: 0, signal: null, errors: [], pidAbsent: true });
+  expect(row, `${stage} must exit normally within ${CHILD_TIMEOUT_MS} ms, release its PID and yield complete output`).toMatchObject({ code: 0, signal: null, errors: [], pidAbsent: true });
   return row;
 }
 
@@ -266,8 +274,8 @@ test("a signed leased real gateway forwards safe bodies and refuses top-level fi
   const modules = ["workspace.js", "gateway/config.js", "gateway/requestFieldGuard.js", "gateway/server.js", "enforce/egressAllowlist.js",
     "leases/leaseCli.js", "leases/leaseSigner.js", "leases/leaseVerifier.js", "ledger/ledger.js", "ledger/ledgerVerification.js", "storage/sqlitePool.js", "crypto/keys.js", "vault/vault.js"]
     .map(path => join(SOURCE, "dist", path));
-  const selected = [...modules, realpathSync(process.execPath), realpathSync(join(SOURCE, "node_modules/better-sqlite3/build/Release/better_sqlite3.node"))]
-    .map(path => ({ path, sha256: sha(readFileSync(path)) }));
+  const inputs = [...modules, realpathSync(process.execPath), realpathSync(join(SOURCE, "node_modules/better-sqlite3/build/Release/better_sqlite3.node"))];
+  const selected = await Promise.all(inputs.map(async path => ({ path, sha256: await fileDigest(path) })));
   const cfg: Json = { buildRoot: SOURCE, workspace, secret: "P124-REFUSED-CONTENT-" + root.split("-").at(-1) };
   const children: ChildObservation[] = []; let success = false;
   try {
@@ -319,7 +327,7 @@ test("a signed leased real gateway forwards safe bodies and refuses top-level fi
     expect(session!.session_final_event_hash).toBe(tail?.event_hash);
     expect(verifyFreshSessionSeal(String(observed.gatewaySessionId), String(tail?.event_hash), String(session!.session_seal_sig), String(keys.monitor))).toBe(true);
     expect(JSON.stringify(cold)).not.toContain(String(cfg.secret));
-    for (const row of selected) expect(sha(readFileSync(row.path))).toBe(row.sha256);
+    for (const row of selected) expect(await fileDigest(row.path)).toBe(row.sha256);
     write(join(root, "public-observation.json"), { sourceRoot: SOURCE, selected, children, keys, observed, cold });
     console.log("P124_FIELD_GUARD_OBSERVATION " + JSON.stringify({ root, sourceRoot: SOURCE, children, forwards: forwards.length,
       refusals: refusals.length, auditIds: audits.map(row => row.id), ledgerVerified: object(cold.verification).ok }));
@@ -330,4 +338,4 @@ test("a signed leased real gateway forwards safe bodies and refuses top-level fi
       for (const path of [workspace, join(root, "home"), join(root, "tmp"), join(root, "operator")]) rmSync(path, { recursive: true, force: true });
     } else console.error("P124_FIELD_GUARD_FAILED_FIXTURE " + root);
   }
-});
+}, 3 * (CHILD_TIMEOUT_MS + REAP_TIMEOUT_MS) + 5_000);

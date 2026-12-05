@@ -680,7 +680,7 @@ export function reconcileLegacyMigrationState(db: Database.Database): void {
 }
 
 /** P2-09 downgrade guard: an older AMC never opens (or migrates) a ledger a newer AMC has migrated. */
-export function assertSchemaNotNewer(db: Database.Database, known: number): void {
+export function assertSchemaNotNewer(db: Database.Database, known = migrations.at(-1)!.version): void {
   const row = db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number | null };
   if (row.version !== null && row.version > known) {
     throw new Error(`ledger schema version ${row.version} is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`);
@@ -695,7 +695,7 @@ export function runMigrations(db: Database.Database): void {
     );
   `);
 
-  assertSchemaNotNewer(db, migrations.at(-1)!.version);
+  assertSchemaNotNewer(db);
   reconcileLegacyMigrationState(db);
 
   for (const migration of migrations) {

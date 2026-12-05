@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -205,7 +205,7 @@ describe("installed Claude Code control configuration", () => {
     const home = tempDir("amc-claude-home-");
     const linkDir = tempDir("amc-claude-node-");
     const nodeLink = join(linkDir, "node");
-    symlinkSync(process.execPath, nodeLink);
+    copyFileSync(process.execPath, nodeLink);
     const realExecPath = process.execPath;
     process.execPath = nodeLink;
     try {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -123,7 +123,7 @@ describe.skipIf(process.platform === "win32")("source installer (website/install
     const s = sandbox();
     const nodeDir = join(s.dir, "fnm_multishells", "123_456", "bin");
     mkdirSync(nodeDir, { recursive: true });
-    symlinkSync(process.execPath, join(nodeDir, "node"));
+    copyFileSync(process.execPath, join(nodeDir, "node"));
     expect(s.runIn(s.home, `${s.bin}:${nodeDir}:/usr/bin:/bin`).status).toBe(0);
     rmSync(join(s.dir, "fnm_multishells"), { recursive: true });
     const amc = spawnSync(join(s.prefix, "bin", "amc"), ["--version"], { env: { PATH: "/usr/bin:/bin" }, encoding: "utf8" });

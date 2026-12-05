@@ -48,10 +48,10 @@ vi.mock("../../src/keys/providers/awsKms.js", async importOriginal => {
 });
 const PASS = "plugin-initialization-owner-passphrase", roots: Array<{ root: string; workspace: string }> = [], closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
-  vi.restoreAllMocks(); boundary.call = undefined;
-  boundary.afterClose = undefined;
   const failures: unknown[] = [];
   for (const close of closers.splice(0)) { try { await close(); } catch (error) { failures.push(error); } }
+  vi.restoreAllMocks(); boundary.call = undefined;
+  boundary.afterClose = undefined;
   for (const f of roots.splice(0)) { try { lockVault(f.workspace); rmSync(f.root, { recursive: true, force: true }); } catch (error) { failures.push(error); } }
   vi.unstubAllEnvs(); if (failures.length) throw new AggregateError(failures, "owned plugin fixture cleanup failed");
 });
@@ -317,13 +317,19 @@ test("a filesystem boundary failure reports actual published paths and refuses a
 });
 
 test("the actual supervisor awaits missing plugin initialization after other owner-held startup prerequisites already exist", async () => {
-  const local = fixture(), gateway = defaultGatewayConfig(); gateway.listen.port = 0; initGatewayConfig(local.workspace, gateway);
+  const local = fixture(), gateway = defaultGatewayConfig();
+  gateway.listen.port = 0;
+  initGatewayConfig(local.workspace, gateway);
   initBlobKey(local.workspace);
-  const f = await bind(local); expect(snapshot(f.workspace)).toEqual([null, null, null, null]);
-  const runtime = await runStudioForeground({ workspace: f.workspace, apiPort: 0, dashboardPort: 0, gatewayPort: 0, proxyPort: 0, metricsPort: 0 });
-  try { expectProviderLock(f); expect(runtime.state.apiPort).toBeGreaterThan(0); }
-  finally { await runtime.stop(); }
-});
+  const f = await bind(local);
+  expect(snapshot(f.workspace)).toEqual([null, null, null, null]);
+  const start = runStudioForeground({ workspace: f.workspace, apiPort: 0, dashboardPort: 0, gatewayPort: 0, proxyPort: 0, metricsPort: 0 });
+  // Retain ownership even when an assertion fails before startup completes.
+  closers.push(() => start.then(runtime => runtime.stop(), () => undefined));
+  const runtime = await start;
+  expectProviderLock(f);
+  expect(runtime.state.apiPort).toBeGreaterThan(0);
+}, 60_000); // A cold signed startup took 53s under concurrent full-suite load. Teardown has its own bounded hook.
 
 function nativeWorkspace() {
   const root = nativeFs.realpathSync(mkdtempSync(join(tmpdir(), "amc-plugin-native-reader-"))), workspace = join(root, "workspace"); roots.push({ root, workspace });

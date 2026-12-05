@@ -17,6 +17,8 @@ import { activeControlPlan } from "../catalog/compiler/activate.js";
 import type { CompiledPlan } from "../catalog/compiler/types.js";
 import { listAgents } from "../fleet/registry.js";
 import { assertRecordApproved, boundApprovalFor, BoundRecordError, raiseRecordApproval, type BoundApproval } from "../governor/boundRecords.js";
+import { hasOptionalLegacyTable } from "../ledger/legacyOptionalTables.js";
+import { assertSchemaNotNewer } from "../ledger/ledgerSchema.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -118,7 +120,9 @@ function latestRowEventId(db: Database.Database, agentId: string): string | null
  * a row that does not name that event, or rows that exist with no table row, refuse rather than admit.
  */
 function readLifecycleView(db: Database.Database, agentId: string): LifecycleView {
-  const row = db.prepare(`SELECT ${ROW_COLUMNS} FROM agent_lifecycle_state WHERE agent_id = ?`).get(agentId) as LifecycleRow | undefined;
+  const row = hasOptionalLegacyTable(db, "agent_lifecycle_state")
+    ? db.prepare(`SELECT ${ROW_COLUMNS} FROM agent_lifecycle_state WHERE agent_id = ?`).get(agentId) as LifecycleRow | undefined
+    : undefined;
   const latest = latestRowEventId(db, agentId);
   if ((row?.last_event_id ?? null) !== latest) {
     throw new LifecycleError("lifecycle_state_mismatch", `the lifecycle state of agent ${agentId} does not match its ledger rows; run the rebuild`, 503);
@@ -129,9 +133,12 @@ function readLifecycleView(db: Database.Database, agentId: string): LifecycleVie
 /** The lifecycle view of one agent; no ledger yet is a pre-P2-23 agent. Throws when the state cannot be trusted. */
 export function lifecycleView(workspace: string, agentId: string): LifecycleView {
   if (!existsSync(ledgerPath(workspace))) return implicitView(agentId);
-  const ledger = openLedger(workspace);
+  const ledger = openLedger(workspace, { readonly: true });
   try {
-    return readLifecycleView(ledger.db, agentId);
+    return ledger.db.transaction(() => {
+      assertSchemaNotNewer(ledger.db);
+      return readLifecycleView(ledger.db, agentId);
+    })();
   } finally {
     ledger.close();
   }

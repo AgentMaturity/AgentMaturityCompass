@@ -25,6 +25,20 @@ afterEach(() => {
 });
 
 describe("legacy migration (P2-23)", () => {
+  test("reads a pre-lifecycle ledger without initializing or migrating it, and refuses a missing current table", () => {
+    const { workspace } = governanceFixture();
+    const writer = openLedger(workspace);
+    try {
+      writer.db.exec("DROP TABLE agent_lifecycle_state; DELETE FROM schema_migrations WHERE version >= 15");
+      expect(lifecycleView(workspace, AGENT)).toMatchObject({ state: "active", implicit: true });
+      expect(writer.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 14 });
+      writer.db.prepare("INSERT INTO schema_migrations(version, applied_ts) VALUES (15, ?)").run(Date.now());
+      expect(() => lifecycleView(workspace, AGENT)).toThrow(/missing from an unknown or already-migrated schema/);
+      writer.db.prepare("INSERT INTO schema_migrations(version, applied_ts) VALUES (1000, ?)").run(Date.now());
+      expect(() => lifecycleView(workspace, AGENT)).toThrow(/ledger schema version 1000 is newer/);
+    } finally { writer.close(); }
+  });
+
   test("an existing agent reads as active legacy_migration before migration, and migration records exactly that, self_reported", () => {
     const { workspace } = governanceFixture();
     expect(lifecycleView(workspace, AGENT)).toMatchObject({ implicit: true, state: "active", reason: "legacy_migration", claimKind: "self_reported" });

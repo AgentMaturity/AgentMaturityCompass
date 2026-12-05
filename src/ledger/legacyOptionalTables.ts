@@ -2,9 +2,11 @@
 import type Database from "better-sqlite3";
 import { hasTable } from "./ledgerSchema.js";
 
-export function hasOptionalLegacyTable(db: Database.Database, table: "assurance_runs" | "outcome_events"): boolean {
+const introduced = { assurance_runs: 3, outcome_events: 4, agent_lifecycle_state: 15 } as const;
+
+export function hasOptionalLegacyTable(db: Database.Database, table: keyof typeof introduced): boolean {
   if (hasTable(db, table)) return true;
-  const introducedVersion = table === "assurance_runs" ? 3 : 4;
+  const introducedVersion = introduced[table];
   // A verifier cannot migrate a snapshot. Only a known, contiguous schema
   // prefix predating this table means it never existed; a missing table in
   // a current or unknown schema must not silently become an empty history.
