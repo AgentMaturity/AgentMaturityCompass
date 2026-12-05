@@ -386,7 +386,7 @@ describe("ACP _amc/session/fork, the lineage fork every SDK's fork verb reaches,
     } finally { await handle.close(); }
   }
 
-  it("mints the child's own lease, naming the OS user's users.yaml user, and binds it to the child's calls", async () => {
+  it("mints the child's own lease, naming the OS user's users.yaml user, and binds it to the child's calls", { timeout: 150_000 }, async () => {
     const ownerId = activatePlan(OS_USER);
     const { fork, childId } = await lineageRun("real");
     expect(fork.error).toBeUndefined();

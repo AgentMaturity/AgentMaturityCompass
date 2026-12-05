@@ -2,7 +2,7 @@
  * P2-06-D4: `amc backup restore` decides every refusal before it writes. A restore with --force into another
  * workspace's initialised directory is refused and leaves that workspace's bytes unchanged.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -88,9 +88,9 @@ it("restores into a new directory and, with --force, back over the same workspac
   const { root, a, backup } = setup();
   const c = join(root, "c");
   const fresh = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
-  expect(fresh.restoredTo).toBe(c);
+  expect(fresh.restoredTo).toBe(realpathSync(c));
   const again = await restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) });
-  expect(again.restoredTo).toBe(c);
+  expect(again.restoredTo).toBe(realpathSync(c));
   expect(again.replacedTo).toMatch(/\.amc-pre-restore-/);
   expect(readdirSync(again.replacedTo!)).toEqual([".amc"]);
   expect(readdirSync(a).some(name => name.startsWith(".amc-backup-scratch-"))).toBe(false);

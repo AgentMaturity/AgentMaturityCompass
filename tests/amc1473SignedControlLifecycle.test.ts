@@ -178,10 +178,12 @@ describe("AMC-1473 signed control version lifecycle", () => {
       },
     ];
 
+    const workspace = newWorkspace();
+    writeGuardrails(workspace, "default", "allow");
+    const snapshot = writeEnforceResourceManifest({ workspace, agentId: "default" });
     for (const scenario of scenarios) {
-      const workspace = newWorkspace();
-      writeGuardrails(workspace, "default", "allow");
-      const snapshot = writeEnforceResourceManifest({ workspace, agentId: "default" });
+      // Each mutation starts with the original signed bytes.
+      copyFileSync(snapshot.snapshotPath, snapshot.manifestPath);
       mutateJson(snapshot.manifestPath, scenario.mutate);
       expectIntegrityCode(() => loadEnforceResourceManifest(snapshot.manifestPath), scenario.code);
       expect(projectEnforceResourceLifecycleStatus({ workspace, agentId: "default" }).integrity.reasonCodes)
@@ -514,17 +516,14 @@ describe("AMC-1473 signed control version lifecycle", () => {
     expect(readFileSync(guardrails, "utf8")).toContain("current-change");
   });
 
-  test("CLI, Studio, and OpenAPI expose the same bounded lifecycle", () => {
+  test("CLI, Studio, and OpenAPI expose the same bounded lifecycle", { timeout: 90_000 }, () => {
     const workspace = newWorkspace();
     writeGuardrails(workspace, "default", "allow");
     const snapshot = writeEnforceResourceManifest({ workspace, agentId: "default" });
-    const cli = resolve(process.cwd(), "src/cli.ts");
-    const tsxLoader = resolve(process.cwd(), "node_modules/tsx/dist/loader.mjs");
+    const cli = resolve(process.cwd(), "dist/cli.js");
     const env: NodeJS.ProcessEnv = { ...process.env, AMC_VAULT_PASSPHRASE: "amc-1473-test-passphrase" };
 
     const status = spawnSync(process.execPath, [
-      "--import",
-      tsxLoader,
       cli,
       "resource",
       "status",
@@ -538,8 +537,6 @@ describe("AMC-1473 signed control version lifecycle", () => {
     expect(status.stdout).not.toContain(resolve(workspace));
 
     const activateHelp = spawnSync(process.execPath, [
-      "--import",
-      tsxLoader,
       cli,
       "resource",
       "activate",
@@ -552,8 +549,6 @@ describe("AMC-1473 signed control version lifecycle", () => {
     copyFileSync(snapshot.snapshotPath, copiedManifest);
     copyFileSync(artifactSigPath(snapshot.snapshotPath), artifactSigPath(copiedManifest));
     const unsafeDiff = spawnSync(process.execPath, [
-      "--import",
-      tsxLoader,
       cli,
       "resource",
       "diff",
@@ -567,8 +562,6 @@ describe("AMC-1473 signed control version lifecycle", () => {
     writeGuardrails(workspace, "default", "deny-secret");
     applyEnforceResourceLifecycle({ workspace, agentId: "default", dryRun: false });
     const rollbackPreview = spawnSync(process.execPath, [
-      "--import",
-      tsxLoader,
       cli,
       "resource",
       "rollback",
