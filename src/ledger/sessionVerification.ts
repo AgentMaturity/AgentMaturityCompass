@@ -15,7 +15,7 @@ import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
 import { historyRuleProblems } from "../session/historyRule.js";
 import type { OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
-import { evidenceWithOpenedMetadata } from "./encryption/ledgerCipher.js";
+import { MalformedStoredMetadata, evidenceForSessionVerification } from "./encryption/ledgerCipher.js";
 
 /**
  * Verifies the per-session chain carried inside session events.
@@ -35,8 +35,11 @@ import { evidenceWithOpenedMetadata } from "./encryption/ledgerCipher.js";
 export function verifySessionChains(ledger: Ledger, errors: string[], options: OperationalEvidenceOptions & CopyPayloads = {},
   events: readonly EvidenceEvent[] = ledger.getAllEvents()): void {
   try { validateSurfaceCompactions(ledger.workspace, events, { ...options, ledger }); }
-  catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
-  const opened = events.map(event => evidenceWithOpenedMetadata(ledger.workspace, event));
+  catch (error) {
+    // The envelope check reports malformed metadata with the event ID.
+    if (!(error instanceof MalformedStoredMetadata)) errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`);
+  }
+  const opened = events.map(event => evidenceForSessionVerification(ledger.workspace, event));
   for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);
   for (const problem of routeFailoverProblems(opened)) errors.push(`Session route switch invalid: ${problem}`);
   for (const problem of historyRuleProblems(opened)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54

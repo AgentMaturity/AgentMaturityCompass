@@ -25,7 +25,7 @@
  *    (the SQLite seal is written by the same statement that reads the tail).
  */
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { MalformedStoredMetadata, evidenceForSessionVerification, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
@@ -285,7 +285,7 @@ class StoredSessionVerifier {
     tail.row = row;
     tail.count++;
     this.tails.set(event.session_id, tail);
-    try { verifySessionEnvelope(evidenceWithOpenedMetadata(this.workspace, event, this.options.localReadOnly), tail, this.envelopeErrors); }
+    try { verifySessionEnvelope(evidenceForSessionVerification(this.workspace, event, this.options.localReadOnly), tail, this.envelopeErrors); }
     catch { this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`); }
     return this.clean();
   }
@@ -397,8 +397,11 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
 function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext, localReadOnly = false): string[] {
   const errors: string[] = [];
   try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly }); }
-  catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
-  const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row, localReadOnly));
+  catch (error) {
+    // The envelope check reports malformed metadata with the event ID.
+    if (!(error instanceof MalformedStoredMetadata)) errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`);
+  }
+  const opened = rows.map(row => evidenceForSessionVerification(workspace, row, localReadOnly));
   for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);
   for (const problem of routeFailoverProblems(opened)) errors.push(`Session route switch invalid: ${problem}`);
   for (const problem of historyRuleProblems(opened)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54

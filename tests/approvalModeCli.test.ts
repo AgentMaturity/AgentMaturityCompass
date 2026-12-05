@@ -71,11 +71,11 @@ async function runCli(prompt: string, extra: string[]): Promise<{ captured: Capt
   return { captured, summary: captured.failed || last === undefined ? null : JSON.parse(last) as AgentRunSummary };
 }
 
-function toolAudits(sessionId?: string): Array<Record<string, unknown>> {
+function toolOutcomeAudits(sessionId?: string): Array<Record<string, unknown>> {
   const ledger = openLedger(workspace, { readonly: true });
   try {
     return ledger.getAllEvents().filter(row => row.event_type === "audit" && (sessionId === undefined || row.session_id === sessionId))
-      .map(row => JSON.parse(row.meta_json ?? "{}") as Record<string, unknown>).filter(meta => typeof meta["toolName"] === "string");
+      .map(row => JSON.parse(row.meta_json ?? "{}") as Record<string, unknown>).filter(meta => ["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED", "TOOL_CALL_FAILED"].includes(String(meta["auditType"])));
   } finally { ledger.close(); }
 }
 
@@ -87,7 +87,7 @@ describe("amc agent-loop run --approval-mode", () => {
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
     expect(summary?.toolCalls).toBe(1);
     expect(existsSync(join(workspace, "workspace", "output", "planned.txt"))).toBe(false);
-    const call = toolAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write");
+    const call = toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write");
     expect(call).toMatchObject({ effectiveMode: "SIMULATE" });
     expect(captured.errors.join("\n")).toContain("approval mode plan");
   });
@@ -96,7 +96,7 @@ describe("amc agent-loop run --approval-mode", () => {
     const { captured, summary } = await runCli(scripted("fs.write", { path: "workspace/output/written.txt", content: "hello" }), ["--tools", "workspace"]);
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
     expect(existsSync(join(workspace, "workspace", "output", "written.txt"))).toBe(true);
-    expect(toolAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write")).toMatchObject({ effectiveMode: "EXECUTE" });
+    expect(toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write")).toMatchObject({ effectiveMode: "EXECUTE" });
   });
 
   it("plan reaches a delegated child: the child's fs.write is simulated too", async () => {
@@ -107,7 +107,7 @@ describe("amc agent-loop run --approval-mode", () => {
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
     expect(summary?.toolCalls).toBe(1);
     expect(existsSync(join(workspace, "workspace", "output", "child-planned.txt"))).toBe(false);
-    const childWrite = toolAudits().filter(meta => meta["toolName"] === "fs.write");
+    const childWrite = toolOutcomeAudits().filter(meta => meta["toolName"] === "fs.write");
     expect(childWrite.length).toBeGreaterThan(0);
     for (const row of childWrite) expect(row).toMatchObject({ effectiveMode: "SIMULATE" });
   });

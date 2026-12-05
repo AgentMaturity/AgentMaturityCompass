@@ -1,3 +1,4 @@
+import { installFixtureStorage } from "../../helpers/regulatedStorageFixture.js";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -246,6 +247,7 @@ describe("L0-IDN-01 unique agent identity under an active compiled plan (compile
       writeRuntimeFirewallPolicy({ workspace: ws, mode: "observe" });
       mkdirSync(join(ws, "workspace", "output"), { recursive: true });
       writeFileSync(join(ws, "workspace", "n.txt"), "fixture");
+      installFixtureStorage(ws, s.profile);
       activate(ws, s.profile);
       expect(loadActiveCompiledPolicy(ws)?.controls.some((c) => c.controlId === "L0-IDN-01")).toBe(true);
       const signer = s.lease === "signed_by_other_workspace" ? newWorkspace("amc-l0-other-") : ws;
@@ -255,8 +257,7 @@ describe("L0-IDN-01 unique agent identity under an active compiled plan (compile
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(Date.now() + 2 * 3_600_000);
       }
-      // A capturing writer: under an active plan SessionService.open also requires a pinned residency profile (P2-01),
-      // which is L0-DAT-04's concern, not this control's. The rows are the ones a session writer would be handed.
+      // Capture authorization evidence at the session writer while the action journal uses the registered storage.
       const sessionId = `layer0-identity-${f.envelope.evidenceClass}`;
       const rows: Array<{ payload: string; meta: Record<string, unknown> }> = [];
       const toolset = agentToolset({ workspace: ws, agentId: "default", sessionId, ...(token ? { leaseToken: token } : {}),

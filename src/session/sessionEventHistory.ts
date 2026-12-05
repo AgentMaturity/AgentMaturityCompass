@@ -1,5 +1,5 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
+import { evidenceWithOpenedMetadata, MalformedStoredMetadata } from "../ledger/encryption/ledgerCipher.js";
 import Database from "better-sqlite3";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -657,6 +657,7 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     return { history, unreadable: Object.freeze(unreadable), findings, warnings: resolved.warnings,
       checkedStoreSessionCount: records.length, rollbackChecked: resolved.rollbackChecked, verifiedStore: { events: readable, sessions: kept } };
   } catch (error) {
+    if (error instanceof MalformedStoredMetadata) return historyRefuse("TAMPERED", error.message);
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "Persisted history could not be decoded or verified; no partial rows or fallback history were returned.");
   } finally { reader.store.close(); }

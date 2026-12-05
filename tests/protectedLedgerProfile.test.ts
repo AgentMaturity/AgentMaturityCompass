@@ -9,7 +9,8 @@ import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { assertSchemaNotNewer } from "../src/ledger/ledgerSchema.js";
 import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
-import { isEncryptedField, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
+import { evidenceForSessionVerification, evidenceWithOpenedMetadata, isEncryptedField, LedgerFieldAuthError, MalformedStoredMetadata, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
+import { verifyEvents } from "../src/ledger/ledgerEventChecks.js";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -177,6 +178,13 @@ it("authenticates and streams protected committed rows before projecting their c
       sessionUpdate: "agent_message_chunk", content: { type: "text", text: canary }
     });
     const tampered = events.at(-1)!;
+    const malformed = { ...tampered, meta_json: "{" };
+    expect(() => evidenceWithOpenedMetadata(root, malformed)).toThrow(MalformedStoredMetadata);
+    const findings: string[] = [];
+    verifyEvents([malformed], root, findings);
+    expect(findings).toContain(`Event ${malformed.id} metadata authentication failed`);
+    const truncated = { ...tampered, meta_json: JSON.stringify({ __amcProtectedMetaV1: "amcenc:v1:" }) };
+    expect(() => evidenceForSessionVerification(root, truncated)).toThrow(LedgerFieldAuthError);
     tampered.meta_json = "{}";
     expect(() => project(events)).toThrow(/authentication/);
   } finally { service.disposeWithoutClosing(); }
@@ -488,9 +496,9 @@ it("enforces the signed union of nested workspace holds on real archive replacem
     issueScopedLegalHold({ workspace: root, scope: { tenantId: "acme", workspaceIds: [], sessionIds: [], dataKinds: [kind] }, reason: "archive hold", issuedBy: "legal" }));
   for (const [index, root] of [first, second].entries()) {
     expect(() => createBackup(params)).toThrow(holds[index]!.holdId);
-    expect(readFileSync(archive.outFile)).toEqual(original);
+    expect(readFileSync(archive.outFile).equals(original)).toBe(true);
     expect(releaseScopedLegalHold(root, holds[index]!.holdId)).toBe(true);
-    expect(readFileSync(archive.outFile)).toEqual(original);
+    expect(readFileSync(archive.outFile).equals(original)).toBe(true);
   }
   const replacementAudits = (root: string) => {
     const ledger = openLedger(root, { readonly: true });

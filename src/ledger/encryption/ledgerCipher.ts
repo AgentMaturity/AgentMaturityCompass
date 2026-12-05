@@ -137,10 +137,34 @@ export function openSealedMetadata(workspace: string, id: string, metaJson: stri
   return plain;
 }
 
+/** The stored bytes cannot be an object, even before checking for an encrypted wrapper. */
+export class MalformedStoredMetadata extends Error {
+  constructor(cause: unknown) {
+    super("A persisted event has malformed metadata.", { cause });
+    this.name = "MalformedStoredMetadata";
+  }
+}
+
 export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
-  return hasSealedMetadata(row.meta_json)
+  let sealed: boolean;
+  try {
+    sealed = hasSealedMetadata(row.meta_json);
+  } catch (cause) {
+    throw new MalformedStoredMetadata(cause);
+  }
+  return sealed
     ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) }
     : row;
+}
+
+/** Keep malformed outer bytes for the verifier to reject with its per-event diagnostic. Authentication errors propagate. */
+export function evidenceForSessionVerification(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
+  try {
+    return evidenceWithOpenedMetadata(workspace, row, localReadOnly);
+  } catch (error) {
+    if (error instanceof MalformedStoredMetadata) return row;
+    throw error;
+  }
 }
 
 /**

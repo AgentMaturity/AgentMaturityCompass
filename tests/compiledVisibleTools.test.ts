@@ -83,6 +83,14 @@ function governedWorkspace(): string {
   initBudgets(ws, "default");
   writeRuntimeFirewallPolicy({ workspace: ws, mode: "observe" });
   writeFileSync(join(ws, "deployment-profile.json"), JSON.stringify(PROFILE));
+  const us = { jurisdiction: "US", code: "us-fixture" };
+  initDestinationRegistry(ws, { schemaVersion: "amc.residency-destinations/v1",
+    profile: { path: "deployment-profile.json", storageUrl: "https://storage.example.test/amc" },
+    destinations: [
+      { destinationId: "fixture-storage", match: { hosts: ["storage.example.test"] }, channels: ["storage"], region: us, transferBasis: null },
+      { destinationId: "fixture-provider", match: { hosts: ["fixture.invalid"] }, channels: ["provider"], region: us, transferBasis: null }],
+    rules: [{ ruleId: "fixture-us", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
+      allowedJurisdictions: ["US"], acceptsTransferBasis: false }] });
   mkdirSync(join(ws, "workspace"), { recursive: true });
   writeFileSync(join(ws, "workspace", "n.txt"), "fixture");
   return ws;
@@ -126,14 +134,6 @@ type GovernedRecord = { principal: Record<string, string>; delegation: { leaseId
  * (P2-01), so the fixture's storage and provider hosts are registered.
  */
 function driverRunner(ws: string, leaseToken: string): SubagentRunner {
-  const us = { jurisdiction: "US", code: "us-fixture" };
-  initDestinationRegistry(ws, { schemaVersion: "amc.residency-destinations/v1",
-    profile: { path: "deployment-profile.json", storageUrl: "https://storage.example.test/amc" },
-    destinations: [
-      { destinationId: "fixture-storage", match: { hosts: ["storage.example.test"] }, channels: ["storage"], region: us, transferBasis: null },
-      { destinationId: "fixture-provider", match: { hosts: ["fixture.invalid"] }, channels: ["provider"], region: us, transferBasis: null }],
-    rules: [{ ruleId: "fixture-us", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
-      allowedJurisdictions: ["US"], acceptsTransferBasis: false }] });
   const registry = new AdapterRegistry();
   registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
     adapter: { ...scriptedAdapter([toolStep("child_read", "fs.read", JSON.stringify({ path: "workspace/n.txt" })), textStep("child done")]),

@@ -247,8 +247,12 @@ test("actual native notary TCP is refused by the signed residency destination po
 
 test("a local Unix notary socket uses IPC without pretending its unused base URL is network egress", async () => {
   const root = workspace(), notary = await ownedNotary(root, true);
-  initDestinationRegistry(root, { schemaVersion: "amc.residency-destinations/v1", profile: null, destinations: [],
-    rules: [{ ruleId: "deny-all-network", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
+  // Authorize the ledger read used to verify the run anchor. No network notary destination is registered.
+  initDestinationRegistry(root, { schemaVersion: "amc.residency-destinations/v1",
+    profile: { path: ".amc/residency/profile.yaml", storageUrl: "http://localhost/amc" },
+    destinations: [{ destinationId: "owned-ledger", match: { hosts: ["localhost"] }, channels: ["storage"],
+      region: { jurisdiction: "US", code: "owned-us" }, transferBasis: null }],
+    rules: [{ ruleId: "local-storage-only", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
       allowedJurisdictions: ["US"], acceptsTransferBasis: false }] });
   const out = await generateTrustCertificateAsync({ workspace: root, agentId: "default", outputPath: "ipc.json" });
   expect(notary.requests).toHaveLength(1); expect(verifyTrustCertificateEnvelope(out.envelope, notary.trust).ok).toBe(true);

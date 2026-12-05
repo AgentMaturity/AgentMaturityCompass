@@ -809,17 +809,18 @@ describe("verifyBackup (amc backup verify)", () => {
   });
 
   test("backup restore with --allow-unpinned restores integrity-only, exits 2 and says UNTRUSTED on stderr", () => {
+    const restoreArgs = ["backup", "restore", backup, "--workspace", evidence.workspace];
     const to = join(dir("amc-forgery-restore-"), "restored");
-    const result = amc(evidence.workspace, ["backup", "restore", backup, "--to", to, "--allow-unpinned"]);
+    const result = amc(evidence.workspace, [...restoreArgs, "--to", to, "--allow-unpinned"]);
     expect(result.status, result.output).toBe(2);
     expect(result.stdout).toContain("Backup restored to");
     expect(result.stderr.trimStart().startsWith("UNTRUSTED:"), result.stderr).toBe(true);
     // With the auditor key pinned but not the monitor key, the restored ledger is not verified: exit 1 (M2-5).
-    const auditorOnly = amc(evidence.workspace, ["backup", "restore", backup, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub]);
+    const auditorOnly = amc(evidence.workspace, [...restoreArgs, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub]);
     expect(auditorOnly.status, auditorOnly.output).toBe(1);
     expect(auditorOnly.stderr).toContain("The restored copy's ledger is not verified (monitor-key-not-pinned)");
     const monitor = sha(readFileSync(join(evidence.workspace, ".amc", "keys", "monitor_ed25519.pub"), "utf8"));
-    const pinned = amc(evidence.workspace, ["backup", "restore", backup, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub],
+    const pinned = amc(evidence.workspace, [...restoreArgs, "--to", join(dir("amc-forgery-restore-"), "restored"), "--pubkey", evidence.auditorPub],
       { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
     expect(pinned.status, pinned.output).toBe(0);
     // A backup has no ledger to anchor, so restore offers no --allow-unanchored.

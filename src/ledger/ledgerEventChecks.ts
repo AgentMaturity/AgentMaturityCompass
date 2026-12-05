@@ -7,7 +7,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { buildRetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { verifyReceipt } from "../receipts/receipt.js";
 import { verifyEvidencePayload } from "./retentionVerification.js";
-import { evidenceWithOpenedMetadata, openSealedMetadata, recomputeEventHash } from "./encryption/ledgerCipher.js";
+import { evidenceForSessionVerification, openSealedMetadata, recomputeEventHash } from "./encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
@@ -158,7 +158,8 @@ export function verifySessions(
   scope?: "workspace" | "continuation"
 ): SessionLifecycle {
   const { workspace, sessions } = view;
-  const events = view.events.map(event => evidenceWithOpenedMetadata(workspace, event));
+  // Session envelope admission already recorded any malformed rows in the shared errors list.
+  const events = view.events.map(event => evidenceForSessionVerification(workspace, event));
   const monitorKeys = legacyLedgerRowKeys(workspace);
   const cutover = view.cutover ?? sessionSealVerification(workspace, "sqlite", events);
 
