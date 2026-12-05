@@ -4,19 +4,24 @@
  */
 import type { Command } from "commander";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { htmlPathRefusal, writeHtmlPage } from "./cli-eval-suite-html.js";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
 import { emitClaimResult } from "./cli/claimOutput.js";
+import { renderClaimLabel } from "./claims/eligibility/render.js";
 import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
+import type { LoadedVariant } from "./eval/variantFile.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuiteEvaluatorCommands } from "./cli-eval-suite-evaluator-commands.js";
+import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
+import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; tasks?: string;
+export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
-  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean }
+  agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
 /**
  * HL-48: what a stopped run prints. A provider-side failure: the message and the resume command, exit 3 (a partial run
@@ -32,7 +37,7 @@ export function interruptionReport(error: unknown, suitePath: string, opts: RunO
 function resumeCommand(suitePath: string, opts: RunOptions): string {
   const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
     ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
-    ["--attempts", opts.attempts], ["--out", opts.out], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+    ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
   const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
   const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
   return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
@@ -71,9 +76,10 @@ function judgeSelection(opts: RunOptions): { providerId: string; model?: string;
     ...(opts.judgeCredential === undefined ? {} : { credential: opts.judgeCredential }) };
 }
 
-function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined) {
+function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, maxSteps: number | undefined, variant: LoadedVariant | undefined) {
   const judge = judgeSelection(opts);
   return { workspace: process.cwd(), loaded, attempts, ...(judge === undefined ? {} : { judgeProvider: judge }),
+    ...(variant === undefined ? {} : { variant, ...(variant.persona === undefined ? {} : { persona: variant.persona }) }),
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
@@ -84,7 +90,7 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   for (const task of results.tasks) {
     const atK = Object.entries(task.score.passAtK).map(([k, v]) => `${k} ${v.toFixed(2)}`).join("  ");
     const ci = task.score.wilson95 === null ? "n/a" : `${(task.score.wilson95.lower * 100).toFixed(1)}–${(task.score.wilson95.upper * 100).toFixed(1)}%`;
-    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}`);
+    console.log(`  ${t(task.taskId).padEnd(24)} ${String(task.score.passes).padStart(2)}/${task.score.attempts - task.score.errors} graded pass${task.score.errors ? `, ${task.score.errors} error(s) not graded` : ""}  95% CI ${ci}  ${atK}${describeExpected(loaded, task)}`);
     for (const attempt of task.attempts) for (const grader of attempt.graders) if (grader.status !== "pass") console.log(chalk.gray(`    #${attempt.attempt} ${grader.type} ${grader.status}: ${t(grader.detail.split("\n")[0] ?? "")}`));
     for (const line of describeCriteria(task.attempts)) console.log(line);
   }
@@ -93,22 +99,33 @@ function printRun(results: EvalResults, loaded: LoadedSuite, resultsSha256: stri
   console.log(`  planned ${results.tasks.length * results.attemptsPerTask} attempt(s) (${results.tasks.length} task(s) × ${results.attemptsPerTask}); ran ${results.summary.attempts}; graded ${results.summary.attempts - results.summary.errors}; ${results.summary.errors} error(s) neither pass nor fail`);
   console.log(`  pass rate ${results.summary.passRate === null ? "n/a" : (results.summary.passRate * 100).toFixed(1) + "%"} over ${results.summary.attempts - results.summary.errors} graded attempt(s)${results.summary.errors ? ` (${results.summary.errors} error(s) neither pass nor fail)` : ""}; task pass rate ${results.summary.taskPassRate === null ? "n/a" : (results.summary.taskPassRate * 100).toFixed(1) + "%"}`);
   for (const line of describeClaims(results.summary.claims)) console.log(line);
+  for (const line of describeByTag(results.summary.byTag)) console.log(line);
   console.log(`  cost ${cost.complete && cost.attributedUsd !== null ? `$${cost.attributedUsd.toFixed(6)}` : `unavailable (${cost.unknownRequests} unknown requests)`}; latency p50 ${results.summary.latency.p50Ms ?? "n/a"} ms, p95 ${results.summary.latency.p95Ms ?? "n/a"} ms`);
+  for (const line of describeJudgeUsage(results.summary.judge)) console.log(line);
   console.log(chalk.gray(`  results sha256 ${resultsSha256} recorded as EVAL_SUITE_RUN${out ? `; written to ${t(resolve(out))}` : ""}`));
   if (results.provider.providerId === "stub") console.log(chalk.gray("  stub provider: this run checks the grading path, not model quality."));
 }
 
 async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
+  const refused = htmlPathRefusal(opts.html, opts.out);
+  if (refused !== null) throw new Error(refused);
   const { loadEvalSuite } = await import("./eval/suiteLoader.js");
   const { runEvalSuite } = await import("./eval/suiteRunner.js");
   const attempts = parseBounded("--attempts", opts.attempts ?? "1", 1, 10);
   const maxSteps = opts.maxSteps === undefined ? undefined : parseBounded("--max-steps", opts.maxSteps, 1, 1024);
   const loaded = loadEvalSuite(suitePath);
-  const { results, json, resultsSha256 } = await runEvalSuite(runSelection(opts, loaded, attempts, maxSteps));
+  const variant = opts.variant === undefined ? undefined : (await import("./eval/variantFile.js")).loadVariantFile(opts.variant);
+  const { results, json, resultsSha256 } = await runEvalSuite(runSelection(opts, loaded, attempts, maxSteps, variant));
   if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
+  const claim = suiteClaim("eval-suite:run", results.provider.providerId);
+  if (opts.html !== undefined) {
+    const { renderResultsHtml } = await import("./eval/resultsHtml.js");
+    writeHtmlPage(opts.html, opts.out, renderResultsHtml(results, renderClaimLabel(claim).line));
+  }
   const title = chalk.bold(`Eval suite ${t(results.suiteId)} run ${results.runId} (${t(results.provider.providerId)}${results.provider.model ? `/${t(results.provider.model)}` : ""}, ${attempts} attempt(s) per task)`);
-  if (emitClaimResult(title, results, suiteClaim("eval-suite:run", results.provider.providerId), opts)) return;
+  if (emitClaimResult(title, results, claim, opts)) return;
   printRun(results, loaded, resultsSha256, opts.out, judgeSelection(opts));
+  if (opts.html !== undefined) console.log(chalk.gray(`  HTML page written to ${t(resolve(opts.html))}`));
 }
 
 function registerRun(suite: Command): void {
@@ -125,7 +142,9 @@ function registerRun(suite: Command): void {
     .option("--judge-base-url <url>", "base URL for the judge route")
     .option("--judge-credential <ref>", "credential reference for the judge route")
     .option("--attempts <n>", "attempts per task (1-10); pass@1..n are reported", "1")
+    .option("--variant <file>", "run as one arm of a comparison: YAML or JSON { id, role, personaFile?, switches? } (docs/EVAL_SUITES.md)")
     .option("--out <path>", "write the results JSON here (amc.eval-results/v1)")
+    .option("--html <path>", "also write a self-contained HTML page of the results to a new file (its folder must exist; an existing path or the --out file is refused before the run)")
     .option("--tasks <ids>", "comma-separated task ids to run")
     .option("--agent <agentId>", "agent id the eval sessions run under", "eval-suite")
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
@@ -228,6 +247,7 @@ export function registerEvalSuiteCommands(program: Command): void {
   registerBaseline(suite);
   registerCompare(suite);
   registerVerify(suite);
+  registerValidate(suite);
 }
 
 /** HL-47 (b): 0 when everything checked re-derives, 1 on any difference or signature problem, 2 when nothing was verifiable. */

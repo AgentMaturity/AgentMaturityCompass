@@ -42,9 +42,10 @@ import { hasUnsettledCompaction, settleInterruptedCompactions } from "./compacti
 import { FORK_TOKEN_COUNTS_AUDIT, sessionTokenCounts } from "./sessionTokenCounts.js";
 import { recoverSession, type RecoveryClaimant, type RecoveryReport } from "./sessionRecovery.js";
 import { SessionService } from "./sessionService.js";
+import { recordHandoffNote } from "./handoffNote.js";
 import { startNativeSessionService } from "./nativeSessionService.js";
 import type { SessionLineage } from "./sessionApiTypes.js";
-import { assertSessionOwnerAvailable, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
+import { assertSessionOwnerAvailable, readSessionWriter, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
 import { AntiRollbackError } from "../keys/highWater.js";
 import type { InterruptedCallOutcome } from "./resumeRules.js";
 import { assertSessionJournalCurrent, markSessionJournal } from "./writerFence.js";
@@ -115,6 +116,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly forkTurn?: number;
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
+  /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
+  readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
   readonly store?: SessionEventStore;
 }
@@ -367,12 +370,18 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
           throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "inheritConversation must be a boolean");
         }
         // Continuing the conversation keeps the controls resume enforces: a session a parent or hook stopped, a
-        // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation.
-        if (params.inheritConversation !== false) {
+        // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation, but one
+        // that starts from a handoff note carries the parent's work on (HL-22), so it is refused the same way.
+        if (params.inheritConversation !== false || params.handoffNote !== undefined) {
           const complete = isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace });
           const events = complete.events.map(row => evidenceWithOpenedMetadata(workspace, row));
           try { assertSessionContinuationControls({ ...complete, events }, parentSessionId); }
           catch (error) { throw error instanceof SessionContinuationControlRefused ? new SessionResumeRefused(error.code, error.message) : error; }
+        }
+        // HL-22: a note continues the parent's work, so a parent whose writer is still live is refused as resume refuses it.
+        if (params.handoffNote !== undefined && readSessionWriter(all.at(-1)!)?.state === "active") {
+          try { assertSessionOwnerAvailable(all.at(-1)!); }
+          catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
         const rewind = params.inheritConversation === false || params.forkTurn !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
@@ -403,6 +412,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
     if (params.store !== undefined) service.open(opening);
     if (prepared.rewind !== null) recordForkAfterRewind(service, prepared.rewind);
     copyForkConversation(redactingSessionFor(service), prepared.parts);
+    if (params.handoffNote !== undefined) {
+      if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
+      recordHandoffNote(redactingSessionFor(service), params.handoffNote, prepared.parent.sessionId);
+    }
     if (prepared.tokenCounts !== null) {
       const inherited = { auditType: FORK_TOKEN_COUNTS_AUDIT, version: 1, parentSessionId: prepared.parent.sessionId, counts: prepared.tokenCounts };
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(inherited), meta: inherited });

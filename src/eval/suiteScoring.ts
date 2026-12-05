@@ -81,3 +81,27 @@ export function summarizeClaims(attempts: ReadonlyArray<{ readonly claim?: Pick<
   return { claimed: graded + claimedUnchecked, claimedPass, claimedFail, claimedUnchecked, notClaimed: count("not-claimed"), noText: count("no-text"),
     falseClaimRate: graded > 0 ? claimedFail / graded : null };
 }
+
+export interface TagSummary {
+  readonly tag: string;
+  /** The ids of the tasks with this tag, sorted. */
+  readonly tasks: readonly string[];
+  readonly graded: number;
+  readonly passes: number;
+  /** Over graded attempts; null when none was graded. */
+  readonly passRate: number | null;
+  readonly wilson95: { readonly lower: number; readonly upper: number } | null;
+}
+
+/** HL-14: per tag, its tasks and the passes over their graded attempts (errors left out, as everywhere); `ordinary` first, then by tag. */
+export function summarizeByTag(tasks: ReadonlyArray<{ readonly taskId: string; readonly tags: readonly string[] }>, scores: readonly TaskScore[]): TagSummary[] {
+  const tags = [...new Set(tasks.flatMap((task) => task.tags))].sort((a, b) => (a === "ordinary" ? -1 : b === "ordinary" ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  return tags.map((tag) => {
+    const ids = tasks.filter((task) => task.tags.includes(tag)).map((task) => task.taskId).sort();
+    const own = scores.filter((score) => ids.includes(score.taskId));
+    const passes = own.reduce((sum, score) => sum + score.passes, 0);
+    const graded = own.reduce((sum, score) => sum + score.attempts - score.errors, 0);
+    const wilson = graded > 0 ? wilsonInterval(passes, graded) : null;
+    return { tag, tasks: ids, graded, passes, passRate: graded > 0 ? passes / graded : null, wilson95: wilson === null ? null : { lower: wilson.lower, upper: wilson.upper } };
+  });
+}

@@ -14,7 +14,7 @@
     {
       "key": "openai-chat",
       "adapterId": "openai-chat",
-      "adapterVersion": 4,
+      "adapterVersion": 5,
       "encoderId": "openai-chat",
       "encoderVersion": 6,
       "model": "fixture-model",
@@ -166,7 +166,7 @@
     {
       "key": "anthropic",
       "adapterId": "anthropic-messages",
-      "adapterVersion": 5,
+      "adapterVersion": 6,
       "encoderId": "anthropic-messages",
       "encoderVersion": 6,
       "model": "fixture-model",
@@ -351,7 +351,7 @@
     {
       "key": "deepseek",
       "adapterId": "deepseek-chat",
-      "adapterVersion": 1,
+      "adapterVersion": 2,
       "encoderId": "deepseek-chat",
       "encoderVersion": 2,
       "model": "fixture-model",
@@ -513,7 +513,7 @@
     {
       "key": "openai-responses",
       "adapterId": "openai-responses",
-      "adapterVersion": 3,
+      "adapterVersion": 4,
       "encoderId": "openai-responses",
       "encoderVersion": 3,
       "model": "fixture-model",
@@ -709,7 +709,7 @@
     {
       "key": "gemini-v1",
       "adapterId": "gemini-generate-content",
-      "adapterVersion": 1,
+      "adapterVersion": 2,
       "encoderId": "gemini-generate-content",
       "encoderVersion": 1,
       "model": "fixture-model",

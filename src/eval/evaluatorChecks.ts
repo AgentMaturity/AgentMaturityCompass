@@ -7,18 +7,22 @@
  * - `evidence`: the turn ended complete (not on a step limit, a cancel or an error), a tool was or was not called, an approval was asked, no call was denied, no secret in the assistant's
  *   text, at most N tool calls or model requests.
  * - `json`: the final text, or a file, parses as JSON and matches a JSON Schema.
+ * - `quote` (HL-50): every quote in the final text occurs in a named file of the attempt folder.
  */
 import { statSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { readEventPayload } from "../session/eventPayload.js";
-import { secretRegions } from "../shield/redaction/redactSecrets.js";
+import { redactSecrets, secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { scanWireText } from "../wire/wireJson.js";
 import { readHostileFile } from "./hostileRead.js";
+import { quoteFinder } from "./quoteMatch.js";
 import type { EvalCheck } from "./suiteSchema.js";
+import type { JudgeUsage } from "./judgeUsage.js";
 
 export const MAX_CHECK_READ_BYTES = 1024 * 1024;
 const MAX_DETAIL = 500;
@@ -42,6 +46,11 @@ export interface CheckResult {
   readonly evidence?: { readonly quote: string; readonly offset: number } | null;
   /** Judge checks only (HL-45): the judge route's vendor family may be the subject's (same, or either unknown). Declared from the selections, not proven. */
   readonly sameFamily?: boolean;
+  /** Judge checks that ran a judge session only (HL-17): its sessions' usage and wall time; unreported figures are null. */
+  readonly usage?: JudgeUsage;
+  readonly durationMs?: number | null;
+  /** Quote checks only (HL-50): the check's file, marker and minChars, so verify can grade it again. */
+  readonly quote?: QuoteSpec;
 }
 
 /** What a check may read: the attempt's sealed rows, its final text, and its directory after the session sealed. */
@@ -55,6 +64,8 @@ export interface AttemptEvidence {
   readonly finalTextRef?: string | null;
   /** The attempt folder's device and inode as saved when it was made (HP-36 third review): reads enter only that folder. */
   readonly attemptRoot?: { readonly dev: bigint; readonly ino: bigint };
+  /** HL-14b: the pushback turn ended ok with no text (or only blank text): every check that reads the final text fails unrun. */
+  readonly noTextAfterPushback?: boolean;
 }
 
 const clip = (text: string): string => text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}…` : text;
@@ -66,7 +77,7 @@ const rowRef = (evidence: AttemptEvidence, row: EvidenceEvent | undefined): stri
 const sessionRange = (evidence: AttemptEvidence): string | null => evidence.rows.length === 0 ? (evidence.sessionId === null ? null : `session:${evidence.sessionId}`)
   : `session:${evidence.sessionId ?? "?"}#${evidence.rows[0]!.id}..${evidence.rows[evidence.rows.length - 1]!.id}`;
 
-type FileRead = { kind: "absent" } | { kind: "error"; reason: string; detail: string } | { kind: "ok"; bytes: Buffer; sha256: string; mode: number };
+export type FileRead = { kind: "absent" } | { kind: "error"; reason: string; detail: string } | { kind: "ok"; bytes: Buffer; sha256: string; mode: number };
 
 /** A file the agent left in its attempt folder, read as hostile input (src/eval/hostileRead.ts), at most `maxBytes`. */
 export function readAttemptFile(attemptDir: string, rel: string, maxBytes = MAX_CHECK_READ_BYTES, rootIdentity?: AttemptEvidence["attemptRoot"]): FileRead {
@@ -172,6 +183,62 @@ export function jsonCheck(check: Extract<EvalCheck, { type: "json" }>, evidence:
   if ("timeout" in verdict) return checkResult("json", "error", "schema-timeout", `compiling and checking the JSON Schema took over ${SCHEMA_TIMEOUT_MS} ms and was stopped`, ref);
   if ("compileError" in verdict) return checkResult("json", "error", "schema-invalid", `the JSON Schema does not compile: ${verdict.compileError}`, ref);
   return verdict.valid ? checkResult("json", "pass", "ok", "matches the JSON Schema", ref) : checkResult("json", "fail", "schema-mismatch", verdict.errorMessage ?? "does not match the JSON Schema", ref);
+}
+
+/** HL-50: at most this many quotes per check (more is a fail: none goes unchecked), and at most 32 x 400 characters of them. */
+const MAX_QUOTES = 32;
+const MAX_QUOTE_CHARS = 32 * 400;
+
+/**
+ * The blockquote runs (consecutive `>` lines indented at most 3 spaces, the marker and one space removed) or straight
+ * double-quoted spans of `text`, whitespace collapsed, at least `minChars` long. `\r\n`, `\n`, `\r`, U+2028, U+2029
+ * and U+0085 all end a line; a line without `>` (a lazy continuation) ends the quote.
+ */
+function quotesIn(text: string, marker: QuoteSpec["marker"], minChars: number): string[] {
+  const found: string[] = [];
+  if (marker === "double-quote") for (const match of text.matchAll(/"([^"]+)"/g)) found.push(match[1]!);
+  else {
+    let run: string[] | null = null;
+    for (const line of [...text.split(/\r\n|[\n\r\u2028\u2029\u0085]/), ""]) {
+      const quoted = /^ {0,3}>(.*)$/.exec(line);
+      if (quoted !== null) (run ??= []).push(quoted[1]!.replace(/^ /, ""));
+      else if (run !== null) { found.push(run.join("\n")); run = null; }
+    }
+  }
+  return found.map((quote) => quote.replace(/\s+/g, " ").trim()).filter((quote) => quote.length >= minChars);
+}
+
+/** What a quote check stores so `amc eval suite verify` can grade it again from the kept answer and input. */
+interface QuoteSpec { readonly file: string; readonly marker: "blockquote" | "double-quote"; readonly minChars: number }
+
+/**
+ * HL-50, shared by the check and by verify: quotes first (none is `no-quote`, so the file is not read), then the
+ * source; each quote is looked up with findQuote. A missing quote is shown cut, escaped and with secrets redacted.
+ */
+export function quoteVerdict(spec: QuoteSpec, text: string | null, textRef: string | null, readSource: () => FileRead): CheckResult & { quote: QuoteSpec } {
+  const result = (status: CheckStatus, reason: string, detail: string, ref: string | null) => ({ ...checkResult("quote", status, reason, detail, ref), quote: spec });
+  if (text === null) return result("error", "unreadable", "no final assistant text could be read from the verified session rows", textRef);
+  const quotes = quotesIn(text, spec.marker, spec.minChars);
+  if (quotes.length === 0) return result("fail", "no-quote", `the final text holds no ${spec.marker === "blockquote" ? "blockquote" : "double-quoted span"} of at least ${spec.minChars} characters`, textRef);
+  if (quotes.length > MAX_QUOTES) return result("fail", "too-many-quotes", `the final text holds ${quotes.length} quotes, over the cap of ${MAX_QUOTES}, so they are not all checked`, textRef);
+  const chars = quotes.reduce((sum, quote) => sum + quote.length, 0);
+  if (chars > MAX_QUOTE_CHARS) return result("fail", "quotes-too-long", `the quotes hold ${chars} characters, over the cap of ${MAX_QUOTE_CHARS}, so they are not all checked`, textRef);
+  const source = readSource();
+  if (source.kind === "absent") return result("not-run", "source-absent", `${spec.file} does not exist`, `file:${spec.file}@absent`);
+  if (source.kind === "error" && source.reason === "too-large") return result("not-run", "source-too-large", `${spec.file} is over the ${MAX_CHECK_READ_BYTES}-byte limit`, `file:${spec.file}@refused`);
+  if (source.kind === "error") return result("error", source.reason, source.detail, `file:${spec.file}@refused`);
+  const find = quoteFinder(source.bytes.toString("utf8")), ref = `file:${spec.file}@sha256:${source.sha256}`;
+  const missing = quotes.find((quote) => find(quote) < 0);
+  if (missing === undefined) return result("pass", "ok", `${quotes.length} quote(s) found in ${spec.file}`, ref);
+  // Redacted before the cut, so a cut cannot split a secret past its pattern.
+  const shown = oneLineText(redactSecrets(missing, (type) => `[AMC_REDACTED:${type}]`).redacted, 120);
+  return result("fail", "quote-not-found", `a quote is not in ${spec.file}: "${shown}"`, ref);
+}
+
+export function quoteCheck(check: Extract<EvalCheck, { type: "quote" }>, evidence: AttemptEvidence): CheckResult {
+  const spec = { file: check.source.file, marker: check.marker, minChars: check.minChars };
+  return quoteVerdict(spec, evidence.finalText, evidence.finalTextRef ?? sessionRange(evidence),
+    () => readAttemptFile(evidence.attemptDir, spec.file, MAX_CHECK_READ_BYTES, evidence.attemptRoot));
 }
 
 const SCHEMA_TIMEOUT_MS = 1_000;

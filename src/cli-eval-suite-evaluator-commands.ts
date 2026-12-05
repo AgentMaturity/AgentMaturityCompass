@@ -18,6 +18,7 @@ import type { RankedVariant } from "./eval/variantRanking.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
+import { describeOrdinary } from "./cli-eval-suite-lines.js";
 
 type SuiteClaim = (producer: string, providerId: unknown) => ClaimEnvelope;
 interface ProviderOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; json?: boolean }
@@ -146,7 +147,8 @@ function rankInputs(paths: readonly string[], verify: (json: string) => { ok: bo
 
 function printRanking(ranking: readonly RankedVariant[], rule: string): void {
   for (const variant of ranking) {
-    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
+    const arm = variant.variantId === undefined ? "" : `; variant ${text(variant.variantId)} (${variant.role})`;
+    console.log(`  ${String(variant.rank).padStart(2)}. ${text(variant.id)}: ${variant.attemptsPassed}/${variant.attempts} attempts passed, ${variant.requiredPassed}/${variant.requiredTotal} required criteria, ${variant.optionalPassed} optional; time ${variant.timeMs === null ? "unknown" : `${variant.timeMs} ms`}${arm}${variant.tie ? chalk.yellow(` (tie: ${variant.tie})`) : ""}`);
     console.log(chalk.gray(`      variant digests (persona template and settings, per task): ${variant.recordedHarness.map((digest) => text(digest.slice(0, 12))).join(", ")}`));
   }
   console.log(chalk.gray(`  rule: ${rule}`));
@@ -173,6 +175,7 @@ async function rankAction(paths: readonly string[], opts: { json?: boolean }, cl
     return;
   }
   printRanking(outcome.ranking, RANKING_RULE);
+  for (const line of describeOrdinary(outcome.ranking.map((variant) => inputs.find((input) => input.id === variant.id)!))) console.log(line);
 }
 
 export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteClaim, person: PersonCheck = personConfirms): void {

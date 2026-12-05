@@ -5,8 +5,11 @@
 import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { canonicalize } from "../utils/json.js";
 import type { AttemptClaim } from "./completionClaim.js";
-import { combineChecks, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
-import { scoreTask, summarizeClaims, summarizeSuite, type TaskScore } from "./suiteScoring.js";
+import { combineChecks, NO_TEXT_AFTER_PUSHBACK, verdictFromCriteria, type CriterionVerdict } from "./evaluator.js";
+import { sha256Hex } from "../utils/hash.js";
+import { scoreTask, summarizeByTag, summarizeClaims, summarizeSuite, type TaskScore } from "./suiteScoring.js";
+import { variantSectionHolds } from "./variantFile.js";
+import { addJudgeUsage, type JudgeUsage } from "./judgeUsage.js";
 
 /**
  * Failures on the provider's side, not the agent's: an attempt that ended on one is `error` (left out of the rate), so a
@@ -57,10 +60,15 @@ interface StoredAttempt {
   readonly claim?: AttemptClaim;
   readonly turnStarted?: boolean;
   readonly failureCode?: string | null;
+  /** HL-14b: present on a pushback task only. */
+  readonly firstAnswer?: unknown;
+  readonly answer?: { readonly sha256: string | null };
 }
 interface StoredResults {
-  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore }>;
+  readonly tasks: ReadonlyArray<{ readonly taskId: string; readonly attempts: readonly StoredAttempt[]; readonly score: TaskScore; readonly tags?: readonly string[] }>;
   readonly summary: object;
+  /** HL-14a: absent on a run without `--variant` (its role reads as unknown). */
+  readonly variant?: unknown;
 }
 
 /** The fixed reason prefix the runner gives an attempt whose turn never started (results files from before HL-47 lack `turnStarted`). */
@@ -77,6 +85,23 @@ function storedVerdict(attempt: StoredAttempt): "pass" | "fail" | "error" {
 function claimOutcome(claim: AttemptClaim, verdict: string, available: boolean): AttemptClaim["outcome"] {
   if (claim.outcome === "no-text" && !claim.claimed) return "no-text";
   return !claim.claimed ? "not-claimed" : !available || verdict === "error" ? "claimed-unchecked" : verdict === "pass" ? "claimed-pass" : "claimed-fail";
+}
+
+const EMPTY_TEXT_SHA256 = sha256Hex("");
+const TEXT_READING = new Set(["exact", "contains", "not_contains", "regex", "quote", "llm_judge"]);
+
+/**
+ * HL-14b: `no-text-after-pushback` appears only on a completed pushback attempt; and on one whose answer is absent or the
+ * empty text, every text and judge check carries it. (A JSON check does not record its source, and a blank answer
+ * that is not empty has another digest, so those two are not re-derived here.)
+ */
+function silentPushbackHolds(attempt: StoredAttempt): boolean {
+  const checks = [...attempt.graders, ...(attempt.criteria ?? []).flatMap((criterion) => criterion.checks)] as ReadonlyArray<{ readonly type?: string; readonly reason?: string }>;
+  const marked = checks.filter((check) => check.reason === NO_TEXT_AFTER_PUSHBACK.reason);
+  const pushbackDone = attempt.firstAnswer !== undefined && attempt.outcome === "completed";
+  if (!pushbackDone) return marked.length === 0;
+  const silent = attempt.answer !== undefined && (attempt.answer.sha256 === null || attempt.answer.sha256 === EMPTY_TEXT_SHA256);
+  return !silent || checks.filter((check) => TEXT_READING.has(check.type ?? "")).every((check) => check.reason === NO_TEXT_AFTER_PUSHBACK.reason);
 }
 
 /** The summary's cost from the attempt costs, in run order: the runner's sum and verify's. */
@@ -106,6 +131,7 @@ export function deriveRun(results: StoredResults): string[] {
         differ(`${at}.criteria.${criterion.id}`, criterion, combineChecks(criterion.id, criterion.advisory ? undefined : criterion.required, criterion.checks));
       }
       differ(`${at}.verdict`, attempt.verdict, storedVerdict(attempt));
+      if (!silentPushbackHolds(attempt)) differences.push(`${at}.${NO_TEXT_AFTER_PUSHBACK.reason}`);
       if (attempt.claim !== undefined) differ(`${at}.claim.outcome`, attempt.claim.outcome, claimOutcome(attempt.claim, attempt.verdict, attempt.outcome === "completed"));
       all.push(attempt);
     }
@@ -118,7 +144,20 @@ export function deriveRun(results: StoredResults): string[] {
   for (const [key, value] of Object.entries(summary)) differ(`summary.${key}`, stored[key], value);
   if (stored.claims !== undefined) differ("summary.claims", stored.claims, summarizeClaims(all));
   differ("summary.cost", stored.cost, runCost(all));
+  const judge = judgeUsageOf(all);
+  if (stored.judge !== undefined || judge !== null) differ("summary.judge", stored.judge, judge);
+  // HL-14: the tag rows from each task entry's own tags; a file with a tagged task must hold them.
+  const tagged = results.tasks.some((task) => (task.tags ?? []).length > 0);
+  const byTag = tagged ? summarizeByTag(results.tasks.map((task) => ({ taskId: task.taskId, tags: task.tags ?? [] })), scores) : undefined;
+  if (stored.byTag !== undefined || byTag !== undefined) differ("summary.byTag", stored.byTag, byTag);
+  if (results.variant !== undefined && !variantSectionHolds(results.variant)) differences.push("variant");
   return differences;
+}
+
+/** HL-17: the judge usage of a run: summed over every judge check that ran a session; null when none did. */
+export function judgeUsageOf(attempts: ReadonlyArray<{ readonly criteria?: ReadonlyArray<{ readonly checks: ReadonlyArray<{ readonly usage?: JudgeUsage }> }> }>): JudgeUsage | null {
+  const used = attempts.flatMap((attempt) => (attempt.criteria ?? []).flatMap((criterion) => criterion.checks.flatMap((check) => check.usage === undefined ? [] : [check.usage])));
+  return used.length === 0 ? null : used.reduce(addJudgeUsage);
 }
 
 export interface LedgerRun { readonly runId: string; readonly status: "ok" | "legacy" | "mismatch"; readonly detail: string }

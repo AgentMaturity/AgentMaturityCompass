@@ -167,6 +167,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/lifecycle/controlCheckpointStorage.ts", why: "control-checkpoint storage alerts: a failed checkpoint write, the retained account-home store notice and the overflow-directory warning; AMC storage bookkeeping, untagged, never maturity evidence" },
   { module: "src/sandbox/sandbox.ts", why: "sandbox enablement; untagged, read by the L5 sandbox cap" },
   { module: "src/session/sessionResume.ts", why: "AMC's own session-log boundary record (instrumentation, not maturity)" },
+  { module: "src/session/handoffNote.ts", why: "HL-22: which note a lineage-only child started from (its digest and parent), never maturity evidence" },
   { module: "src/session/spill/spillLifecycle.ts", why: "AMC's own spill erasure records (instrumentation, not maturity)" },
   { module: "src/session/compactionRecovery.ts", why: "settles an interrupted context compaction on resume (PI-025); context bookkeeping, not agent behaviour" },
   { module: "src/shield/exploitConfirmation.ts", why: "operator-scoped exploit confirmation workflow" },

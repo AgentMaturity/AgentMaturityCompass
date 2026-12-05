@@ -1,7 +1,8 @@
 # Tool output secret redaction
 
 Every tool a native agent session runs (`bash`, `fs.read`, `grep`, `glob`,
-`job_output`, `terminal_read`, `session.spill_read`, every MCP tool, every
+`job_output`, `terminal_read`, `session.spill_read`, `session.spill_inspect`,
+`session.spill_query`, every MCP tool, every
 reviewed extension tool) has its output filtered before the outcome exists.
 Secrets that the shared `SECRET_PATTERNS` recognise (cloud and provider API
 keys, GitHub, Slack and Stripe tokens, private-key blocks, Basic credentials,
@@ -41,6 +42,26 @@ the file gets the bytes the agent asked for. To refuse a write whose new content
 holds a key-shaped secret, switch on the content guard (`contentGuard` in the
 signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
 and names up to three secret types with their lines, never the value.
+
+## Reading retained output
+
+Retained output (a spilled result) is read back by three model-facing tools,
+none of them granted by default: `session.spill_read` reads a byte range,
+`session.spill_inspect` describes an object (bytes, sha256, `kind` json, jsonl
+or text, line count, the first line cut at 400 characters, and up to 64
+top-level keys of a JSON object), and `session.spill_query` reads part of it
+with `op` `head` or `tail` (up to 200 lines), `grep` (up to 200 numbered
+matching lines; the pattern is at most 512 characters, flags from `i`, `m`, `s`
+and `u`) or `json` (one value by a path of `$`, `.name` and `[n]`; a JSONL
+object is an array of its records). Content is cut at `maxBytes` (at most
+16,384) and the result says so; when JSON escaping of control characters would
+still pass the inline cap, the content is cut further and the result says so.
+`grep` runs in the search worker and stops at a 2-second deadline. All three
+read only objects that a signed `tool/spill-commitment` of the current session
+names, refuse a file checkpoint, and return the content inside AMC's fence;
+for `session.spill_inspect` that is the first line and the JSON keys.
+`session.spill_inspect` and `session.spill_query` refuse an object over
+8,388,608 bytes before decrypting it.
 
 ## Limits
 

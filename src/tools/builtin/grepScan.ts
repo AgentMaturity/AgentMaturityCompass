@@ -50,7 +50,7 @@ function compile(args: GrepArgs): RegExp | string {
 }
 
 /** 0-based indexes of the lines where the pattern matches, in order. */
-function matchingLines(pattern: RegExp, lines: readonly string[], text: string, multiline: boolean): number[] {
+export function matchingLines(pattern: RegExp, lines: readonly string[], text: string, multiline: boolean): number[] {
   if (!multiline) return lines.flatMap((line, index) => (pattern.test(line) ? [index] : []));
   const found: number[] = [];
   let line = 0;
@@ -64,7 +64,7 @@ function matchingLines(pattern: RegExp, lines: readonly string[], text: string, 
   return found;
 }
 
-const clip = (line: string): string => (line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}[amc: line clipped]` : line);
+export const clip = (line: string): string => (line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}[amc: line clipped]` : line);
 
 /** A file's rendered page lines: matches as `path:line:text`, context as `path-line-text`, `--` between groups. */
 function renderFile(path: string, lines: readonly string[], hits: readonly number[], context: number, previousGroup: boolean): { rows: string[]; grouped: boolean } {

@@ -72,8 +72,9 @@ const passphraseRefusal = (kind: StarterProfileKind): string =>
 
 /** The starter the init flags select, or null; throws the refusal before anything is written. */
 export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean; minimal?: boolean; skipVault?: boolean;
-  trustBoundary?: string; webAllowHost?: readonly string[] }): StarterProfileKind | null {
+  trustBoundary?: string; webAllowHost?: readonly string[]; kit?: boolean }): StarterProfileKind | null {
   if (opts.coding && opts.regulated) throw new Error("--coding and --regulated are mutually exclusive.");
+  if (opts.kit && !opts.coding) throw new Error("--kit adds files to a coding setup; use it with --coding."); // HL-35
   if (opts.webAllowHost?.length && !opts.coding) throw new Error("--web-allow-host enables web_fetch and web_search in --coding only; --regulated keeps them off.");
   for (const host of opts.webAllowHost ?? []) {
     if (originForEntry(host) === null) throw new Error(`--web-allow-host ${JSON.stringify(host)} is not a hostname or an http(s) origin; nothing was written.`);
@@ -92,7 +93,7 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
  * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
  * (ask_user, todo, plan) stay off in both profiles.
  */
-function starterTools(webHosts: readonly string[] = []): string {
+function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
   const defaults = defaultToolsConfig().tools;
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const files = (name: string): ToolDefinition => ({ ...tool(name), allow: { ...tool(name).allow, paths: ["./**"] },
@@ -100,6 +101,7 @@ function starterTools(webHosts: readonly string[] = []): string {
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [files("fs.read"), files("fs.write"), files("fs.edit"),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
@@ -167,7 +169,7 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
   // Never over an existing users.yaml: it would replace every user and their roles.
   if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
-  writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts), 0o644);
+  writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644);
   signToolsConfig(workspace);
   const firewallMode = kind === "coding" ? "warn" : "block";
   writeRuntimeFirewallPolicy({ workspace, mode: firewallMode });
@@ -218,7 +220,7 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
   if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   try {
-    phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts), 0o644); completed.push(phase);
+    phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644); completed.push(phase);
     phase = "tools-signature"; signToolsConfig(workspace); completed.push(phase);
     const kept = options.keepFirewall === true ? loadRuntimeFirewallPolicy(workspace)?.mode : undefined;
     const firewallMode: RuntimeFirewallMode = kept ?? (kind === "coding" ? "warn" : "block");

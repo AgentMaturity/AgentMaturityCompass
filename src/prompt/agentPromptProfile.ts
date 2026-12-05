@@ -43,6 +43,7 @@ import { admitFolderContent, type FolderContentVerdict } from "../security/works
 import type { UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { amcVersion } from "../version.js";
+import { promptSwitchSections, type HarnessSwitchName } from "../agent/harnessSwitches.js";
 
 /** The harness-authored section describing how this deployment is governed. */
 export const GOVERNANCE_SECTION = "harness:governance";
@@ -139,6 +140,10 @@ export interface AgentPromptProfileOptions {
   readonly maxInstructionTotalBytes?: number;
   /** Diagnostics the model must not be shown (duplicate collapse, byte budgets). */
   readonly onInstructionLoad?: (load: InstructionLoad) => void;
+  /** HL-31: harness switches from an eval `--variant` arm; each prompt switch adds its section (src/agent/harnessSwitches.ts). */
+  readonly switches?: readonly HarnessSwitchName[];
+  /** HL-14: false leaves out the workspace instruction files (an eval suite's `context: none`); identity, governance and other context stay. */
+  readonly instructionFiles?: false;
 }
 
 /** Everything a registry needs, as data. */
@@ -187,7 +192,7 @@ function folderGated(workspace: string, plugin: ContextPlugin): ContextPlugin {
 /** The default runtime context of a native run: what the workspace says, and when it is. */
 function defaultContextPlugins(options: AgentPromptProfileOptions): readonly ContextPlugin[] {
   return [
-    folderGated(options.workspace, createInstructionsContextPlugin({
+    ...(options.instructionFiles === false ? [] : [folderGated(options.workspace, createInstructionsContextPlugin({
       workspace: options.workspace,
       workspaceOnly: true,
       ...(options.amcHome === undefined ? {} : { amcHome: options.amcHome }),
@@ -199,7 +204,7 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
         ? {}
         : { maxTotalBytes: options.maxInstructionTotalBytes }),
       ...(options.onInstructionLoad === undefined ? {} : { onLoad: options.onInstructionLoad })
-    })),
+    }))]),
     // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence. Registered only
     // when one is withheld, so a session with none composes exactly as before this lane (its digest and resume unchanged).
     ...(withheldSkills(() => workspaceSkillRoots(options.workspace)).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace))]),
@@ -238,7 +243,7 @@ export function agentPromptProfile(options: AgentPromptProfileOptions): AgentPro
       ...(options.harnessIdentity === undefined ? {} : { harnessIdentity: options.harnessIdentity }),
       ...(options.persona === undefined ? {} : { persona: options.persona })
     },
-    sections: governance === null ? [] : [governance],
+    sections: [...(governance === null ? [] : [governance]), ...promptSwitchSections(options.switches ?? [])],
     // The namespace a deployment-authored persona may reference. Each is a fact
     // about THIS run that a human writing a persona file cannot know; anything
     // else a section wants to say, it can simply say.

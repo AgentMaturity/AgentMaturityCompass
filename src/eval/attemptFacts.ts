@@ -2,7 +2,7 @@
  * HL-47 (a): facts an attempt record keeps beside its verdict, so a later reader can name exactly what was graded.
  *
  * - `answer`: the row the final text came from and that row's signed payload digest.
- * - `inputs`: every file a grader of the task reads (declared outputs, file checks, json check files), read from the
+ * - `inputs`: every file a grader of the task reads (declared outputs, file checks, json check files, quote sources), read from the
  *   attempt folder after the seal check and before any grader runs, under the graders' size cap. The bytes are kept
  *   content-addressed at `.amc/eval/inputs/<sha256>` (mode 0600), outside the agent's reach.
  * - `failureCode`: the code of the request failure that ended the attempt (see failureCodeOf).
@@ -13,7 +13,7 @@ import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import type { EvidenceEvent } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { readAttemptFile, type AttemptEvidence } from "./evaluatorChecks.js";
+import { finalAssistantText, readAttemptFile, type AttemptEvidence } from "./evaluatorChecks.js";
 import type { EvalTask } from "./suiteSchema.js";
 
 /** The graders' own cap for staged outputs (src/eval/suiteGraders.ts). */
@@ -47,6 +47,7 @@ function inputPaths(task: EvalTask): string[] {
   for (const check of [...task.graders, ...task.criteria.flatMap((criterion) => criterion.checks)]) {
     if (check.type === "file") paths.add(check.path);
     else if (check.type === "json" && check.source !== "final-text") paths.add(check.source.file);
+    else if (check.type === "quote") paths.add(check.source.file);
   }
   return [...paths].sort();
 }
@@ -73,4 +74,22 @@ export function snapshotInputs(workspace: string, task: EvalTask, attemptDir: st
     files[path] = { sha256: read.sha256, mode: read.mode, size: read.bytes.length };
   }
   return { files };
+}
+
+/**
+ * HL-14b: the text grading reads. With a pushback, only rows from the pushback turn's start (the session's second
+ * `turn/start`) count, never the first answer. `silent` is true when the pushback turn started and left no text block,
+ * or only text that is empty after trimming. `firstAnswer` is the first turn's last text (null when the pushback turn
+ * never started or the first turn wrote none); both are absent without a pushback.
+ */
+export function pushbackAnswers(workspace: string, rows: readonly EvidenceEvent[], pushback: boolean): { text: string | null; rowId: string | null; firstAnswer?: AttemptAnswer | null; silent?: boolean } {
+  if (!pushback) return finalAssistantText(workspace, rows);
+  const second = rows.filter((row) => row.event_type === "turn/start")[1];
+  if (second === undefined) return { ...finalAssistantText(workspace, rows), firstAnswer: null, silent: false };
+  const cut = rows.indexOf(second);
+  const first = finalAssistantText(workspace, rows.slice(0, cut));
+  const sessionId = second.session_id;
+  const after = finalAssistantText(workspace, rows.slice(cut));
+  return { ...after, silent: after.rowId === null || (after.text !== null && after.text.trim() === ""),
+    firstAnswer: first.rowId === null || first.text === null ? null : answerOf(rows, first.rowId, `session:${sessionId}#${first.rowId}`) };
 }

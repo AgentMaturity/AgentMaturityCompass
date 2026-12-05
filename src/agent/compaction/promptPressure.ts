@@ -57,14 +57,25 @@ function selectedSettings(input: Partial<CompactionConfig>, route: Selection): P
   return { ...base, ...present(override) };
 }
 
-/** Capture defaults only from this selected route's immutable snapshot, never from a model-name guess. */
-export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection, metadata: unknown): CompactionConfig {
+/** HL-18: how a catalogued route's default reserve is applied; `smaller-of` only under the eval `compaction-smaller-of` switch. */
+export type CompactionRule = "reserve" | "smaller-of";
+const DEFAULT_RESERVE_TOKENS = 16384;
+
+/**
+ * Capture defaults only from this selected route's immutable snapshot, never from a model-name guess. Under `smaller-of`
+ * the default reserve is kept only when it fires no later than the threshold ratio (W - 16384 <= threshold * W);
+ * otherwise no reserve is set and the ratio decides, so the receipt records the condition that fired.
+ */
+export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
   if (input !== undefined) resolveCompactionConfig(input);
   const selected = selectedSettings(input ?? {}, route), snapshot = parseModelMetadataSnapshot(metadata);
   const window = snapshot?.providerId === route.providerId && snapshot.model === route.model ? snapshot.contextWindowTokens : null;
   const effectiveWindow = selected.contextWindowTokens === undefined ? window : selected.contextWindowTokens;
+  const threshold = selected.threshold ?? DEFAULT_COMPACTION.threshold;
+  const reserveFits = effectiveWindow !== null && effectiveWindow > DEFAULT_RESERVE_TOKENS
+    && (rule === "reserve" || effectiveWindow - DEFAULT_RESERVE_TOKENS <= threshold * effectiveWindow);
   return resolveCompactionConfig({
-    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: effectiveWindow !== null && effectiveWindow > 16384 ? 16384 : null }),
+    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: reserveFits ? DEFAULT_RESERVE_TOKENS : null }),
     ...selected,
     ...(selected.threshold !== undefined && selected.reserveTokens === undefined ? { reserveTokens: null } : {})
   });

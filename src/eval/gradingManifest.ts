@@ -69,7 +69,8 @@ function appliedOf(graded: GradedRun): GradingManifest["applied"] {
   }));
 }
 
-const taskChecksDigest = (task: EvalTask): string => sha256Hex(canonicalize({ graders: task.graders, criteria: task.criteria, outputs: task.outputs }));
+const taskChecksDigest = (task: EvalTask): string => sha256Hex(canonicalize({ graders: task.graders, criteria: task.criteria, outputs: task.outputs,
+  ...(task.pushback === undefined ? {} : { pushback: task.pushback.prompt }) }));
 
 /** The manifest of a run, built from the loaded suite and what each attempt actually ran. */
 export function gradingManifest(input: { loaded: LoadedSuite; tasks: readonly EvalTask[]; provider: TrialProviderSelection; judgeProvider?: TrialProviderSelection;

@@ -107,3 +107,42 @@ describe("rankVariants properties (2,000 random sets, every rotation and reversa
     }
   });
 });
+
+describe("HL-14a: arms of a variant comparison", () => {
+  const route = { providerId: "openai", model: "m1", baseUrl: "https://api.openai.com/v1", maxSteps: 8 };
+  const arm = (id: string, role: string, patch: Record<string, unknown> = {}, switches: string[] = []) => results([pass(1)], {
+    provider: { providerId: "openai", model: "m1" },
+    variant: { id, role, switches, personaSha256: null, route, judge: null, ...patch } } as Partial<RankableResults>);
+
+  it("ranks arms that differ only in persona and switches, and reports each arm's id and role", () => {
+    const ranking = ranked(rankVariants([{ id: "a.json", results: arm("ctl", "control") }, { id: "b.json", results: arm("trt", "treatment", { personaSha256: "f".repeat(64) }, ["prompt-act"]) },
+      { id: "c.json", results: arm("ctl2", "control") }]));
+    expect(ranking.map((variant) => [variant.id, variant.variantId, variant.role])).toEqual([["a.json", "ctl", "control"], ["b.json", "trt", "treatment"], ["c.json", "ctl2", "control"]]);
+  });
+
+  it.each([
+    ["provider", { route: { ...route, providerId: "anthropic" } }],
+    ["model", { route: { ...route, model: "m2" } }],
+    ["baseUrl", { route: { ...route, baseUrl: "http://127.0.0.1:4401/v1" } }],
+    ["maxSteps", { route: { ...route, maxSteps: 9 } }],
+    ["judge", { judge: { providerId: "anthropic", model: "j", baseUrl: "https://api.anthropic.com" } }]
+  ])("refuses arms whose %s differs, naming it", (field, patch) => {
+    expect(rankVariants([{ id: "a", results: arm("x", "control") }, { id: "b", results: arm("y", "treatment", patch) }]))
+      .toEqual({ status: "not-comparable", differences: [{ variant: "b", against: "a", differences: [field] }] });
+  });
+
+  it("files without a variant rank as at the base: no route refusal, no variant fields; a file with a section and one without never compare", () => {
+    const plain = (providerId: string, model: string | null) => results([pass(1)], { provider: { providerId, model } } as Partial<RankableResults>);
+    const ranking = ranked(rankVariants([{ id: "a", results: plain("stub", null) }, { id: "b", results: plain("stub", "other") }, { id: "c", results: plain("openai", "m") }]));
+    expect(ranking.map((variant) => Object.keys(variant).filter((key) => key === "variantId" || key === "role"))).toEqual([[], [], []]);
+    expect(rankVariants([{ id: "a", results: arm("x", "control") }, { id: "b", results: plain("openai", "m1") }]))
+      .toMatchObject({ status: "not-comparable", differences: [{ variant: "b", differences: ["route-not-recorded"] }] });
+  });
+
+  it.each([
+    ["role", { role: "candidate" }], ["switches", { switches: ["prompt-act", "compaction-smaller-of"] }], ["route", { route: { ...route, maxSteps: "8" } }], ["extra", { extra: 1 }]
+  ])("R2 5: refuses a malformed section, naming the field (%s)", (field, patch) => {
+    expect(rankVariants([{ id: "a", results: arm("x", "treatment", patch) }])).toEqual({ status: "not-comparable",
+      differences: [{ variant: "a", against: "a", differences: [`variant-section-invalid: ${field}`] }] });
+  });
+});
