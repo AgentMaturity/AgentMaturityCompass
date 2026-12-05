@@ -284,7 +284,7 @@ describe("release", () => {
       const signed = await release();
       expect(killSwitchStatus(workspace).active).toBe(false);
       const original = ledger.getEventById(signed.auditEventId!)!;
-      ledger.db.exec("DROP TRIGGER no_update_evidence"); // Fixture models a changed on-disk row, below the public append-only API.
+      ledger.db.exec("DROP TRIGGER protect_evidence_immutable"); // Fixture models a changed on-disk row, below the public append-only API.
       ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?").run("invalid", original.id);
       expect(killSwitchDenial(workspace, tool("WRITE_HIGH"))).toContain(record.killId);
       ledger.db.prepare("UPDATE evidence_events SET writer_sig = ? WHERE id = ?").run(original.writer_sig, original.id);
