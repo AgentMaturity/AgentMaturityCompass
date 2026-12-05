@@ -2152,7 +2152,7 @@ stderr | tests/keyHistoryBundleCertificate.test.ts > AMC-1525 portable authentic
  ✓ tests/gap0941LangSmithQuestionExplainabilityBoundary.test.ts (4 tests) 6ms
  ✓ tests/runtimeRunManager.test.ts (4 tests) 408ms
  ✓ tests/gap0953LunaryQuestionExplainabilityBoundary.test.ts (4 tests) 9ms
- ✓ tests/gap0944TraceEvaluationMetricValidityBoundary.test.ts (4 tests) 52ms
+ ✓ tests/gap0944ArizePhoenixMetricValidityBoundary.test.ts (4 tests) 52ms
  ✓ tests/gap1091ProductionEvaluationReviewerIndependenceBoundary.test.ts (4 tests) 6ms
  ✓ tests/gap0940MultidataRagProjectMetricValidityBoundary.test.ts (4 tests) 32ms
  ✓ tests/enforcePolicyEngine.test.ts (21 tests) 297ms
@@ -2924,7 +2924,7 @@ ping
  ✓ tests/gap0977GoogleAdkGoProviderDriftBoundary.test.ts (4 tests) 19ms
  ✓ tests/gap0825OpenClawMetricValidityBoundary.test.ts (4 tests) 27ms
  ✓ tests/gap0728AvoMetricValidityBoundary.test.ts (4 tests) 41ms
- ✓ tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts (4 tests) 34ms
+ ✓ tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts (4 tests) 34ms
  ✓ tests/gap1835TradingAgentsHandoffContractsBoundary.test.ts (4 tests) 897ms
      ✓ creates a signed handoff contract with ownership transfer and sender/receiver receipts  470ms
      ✓ fails closed and writes unresolved-dependency evidence when receiver proof is missing or refused  420ms
@@ -3202,7 +3202,7 @@ stderr | tests/fleetScoring.test.ts > Fleet Scoring > agent summary includes str
      ✓ GET /api/v1/incidents supports closed filter  536ms
      ✓ handleApiRoute dispatches to incident router when registered  412ms
  ✓ tests/gap1005GoogleVertexEvaluationPublicMethodologyBoundary.test.ts (3 tests) 29ms
- ✓ tests/gap3743ProductionMonitoringDriftBoundary.test.ts (4 tests) 91ms
+ ✓ tests/gap3743ArizeLiveDriftBoundary.test.ts (4 tests) 91ms
  ✓ tests/gap0759AEnvironmentReplayCorpusBoundary.test.ts (4 tests) 49ms
  ✓ tests/assuranceLab.test.ts (5 tests) 32777ms
      ✓ assurance runner writes signed evidence and verifies deterministically  30204ms

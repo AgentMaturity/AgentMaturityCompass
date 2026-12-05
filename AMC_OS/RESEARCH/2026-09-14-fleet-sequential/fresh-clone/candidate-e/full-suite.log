@@ -2147,7 +2147,7 @@ stderr | tests/keyHistoryBundleCertificate.test.ts > AMC-1525 portable authentic
  ✓ tests/piSessionImport.test.ts (11 tests) 1159ms
  ✓ tests/gap0941LangSmithQuestionExplainabilityBoundary.test.ts (4 tests) 13ms
  ✓ tests/gap0953LunaryQuestionExplainabilityBoundary.test.ts (4 tests) 13ms
- ✓ tests/gap0944TraceEvaluationMetricValidityBoundary.test.ts (4 tests) 69ms
+ ✓ tests/gap0944ArizePhoenixMetricValidityBoundary.test.ts (4 tests) 69ms
  ✓ tests/runtimeRunManager.test.ts (4 tests) 566ms
  ✓ tests/sessionOwnership.test.ts (10 tests) 10587ms
    ✓ two genuinely live processes cannot take over the original writer between sealed turns  2369ms
@@ -2937,7 +2937,7 @@ stderr | tests/fleetScoring.test.ts > Fleet Scoring > evaluateFleet with single 
 [diagnostic] untagged evidence counts toward no question at any level; set meta.questionId when writing evidence (example question: AMC-1.1, seen at L0).
 
  ✓ tests/gap0867AzureRagVisionProviderDriftBoundary.test.ts (4 tests) 22ms
- ✓ tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts (4 tests) 71ms
+ ✓ tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts (4 tests) 71ms
  ✓ tests/gap0720DataPromptCoEvolutionMetricValidityUnavailableBoundary.test.ts (4 tests) 75ms
  ✓ tests/gap1063ScaleDonovanAuditBinderBoundary.test.ts (4 tests) 1415ms
      ✓ uses the existing signed audit binder as the auditor-ready evidence package  607ms
@@ -3213,7 +3213,7 @@ stderr | tests/fleetScoring.test.ts > Fleet Scoring > agent summary includes str
      ✓ GET /api/v1/incidents supports closed filter  478ms
      ✓ handleApiRoute dispatches to incident router when registered  325ms
  ✓ tests/gap1005GoogleVertexEvaluationPublicMethodologyBoundary.test.ts (3 tests) 33ms
- ✓ tests/gap3743ProductionMonitoringDriftBoundary.test.ts (4 tests) 130ms
+ ✓ tests/gap3743ArizeLiveDriftBoundary.test.ts (4 tests) 130ms
  ✓ tests/gap0759AEnvironmentReplayCorpusBoundary.test.ts (4 tests) 30ms
  ✓ tests/gap0014BiasSurveyReplayCorpusBoundary.test.ts (4 tests) 32ms
  ✓ tests/gap0019HumanloopLiveDriftBoundary.test.ts (4 tests) 95ms

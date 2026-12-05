@@ -2094,7 +2094,7 @@ stderr | tests/keyHistoryBundleCertificate.test.ts > AMC-1525 portable authentic
  ✓ tests/gap0941LangSmithQuestionExplainabilityBoundary.test.ts (4 tests) 8ms
  ✓ tests/integrationScaffold.test.ts (30 tests) 28ms
  ✓ tests/gap0953LunaryQuestionExplainabilityBoundary.test.ts (4 tests) 8ms
- ✓ tests/gap0944TraceEvaluationMetricValidityBoundary.test.ts (4 tests) 26ms
+ ✓ tests/gap0944ArizePhoenixMetricValidityBoundary.test.ts (4 tests) 26ms
  ✓ tests/gap1091ProductionEvaluationReviewerIndependenceBoundary.test.ts (4 tests) 14ms
  ✓ tests/enforcePolicyEngine.test.ts (21 tests) 321ms
  ✓ tests/runtimeRunManager.test.ts (4 tests) 465ms
@@ -2885,7 +2885,7 @@ ping
      ✓ fails closed and writes unresolved-dependency evidence when receiver proof is missing or refused  341ms
  ✓ tests/gap0867AzureRagVisionProviderDriftBoundary.test.ts (4 tests) 10ms
  ✓ tests/gap0720DataPromptCoEvolutionMetricValidityUnavailableBoundary.test.ts (4 tests) 29ms
- ✓ tests/gap0007TraceEvaluationReplayCorpusBoundary.test.ts (4 tests) 32ms
+ ✓ tests/gap0007ArizePhoenixReplayCorpusBoundary.test.ts (4 tests) 32ms
  ✓ tests/gap0807VestaMetricValidityBoundary.test.ts (4 tests) 30ms
  ✓ tests/gap0815FrfpTradingMetricValidityBoundary.test.ts (4 tests) 32ms
  ✓ tests/batchProcessorPortal.test.ts (18 tests) 57ms
@@ -3140,7 +3140,7 @@ stderr | tests/fleetScoring.test.ts > Fleet Scoring > agent summary includes str
  ✓ tests/storage/blobKeyNoVault.test.ts (13 tests) 113ms
  ✓ tests/gap3742TrendRadarSessionCorrelationBoundary.test.ts (4 tests) 8ms
  ✓ tests/gap1005GoogleVertexEvaluationPublicMethodologyBoundary.test.ts (3 tests) 21ms
- ✓ tests/gap3743ProductionMonitoringDriftBoundary.test.ts (4 tests) 86ms
+ ✓ tests/gap3743ArizeLiveDriftBoundary.test.ts (4 tests) 86ms
  ✓ tests/gap0759AEnvironmentReplayCorpusBoundary.test.ts (4 tests) 47ms
  ✓ tests/incidentsApiRoutes.test.ts (7 tests) 2412ms
      ✓ GET /api/v1/incidents returns empty list for new workspace  424ms
