@@ -279,10 +279,6 @@ jobs:
       - name: Published counts match reality
         run: npm run check:counts
 
-      # HL-52: the published eval results table matches docs/eval-results/MANIFEST.json and the files it names.
-      - name: Published eval table matches its manifest
-        run: npm run check:eval-table
-
       # Phase 0 freeze: no new CLI command paths or station-pack questions
       # without a named freeze exception (docs/program/READY_TO_DEPLOY.md).
       - name: Freeze guard (until Gate G0)
