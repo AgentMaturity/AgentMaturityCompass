@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-07",
+  "date": "2026-12-06",
+  "commit": "58575d5eb74e418fbf6d88bd711392a98eba38aa",
+  "branch": "rtd/g5-scoring-followup",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run tests/questionScoreExplainability.test.ts tests/tuningUpgradeEngine.test.ts tests/guideGenerator.test.ts tests/diagnostic/higherGateEvidence.test.ts tests/diagnostic/higherGateReachability.test.ts --reporter=dot",
+      "exit": 1,
+      "durationMs": 19430
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/approvalModeCli.test.ts -t 'plan reaches a delegated child' --reporter=dot",
+      "exit": 1,
+      "durationMs": 14580
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/tuningUpgradeEngine.test.ts tests/guideGenerator.test.ts tests/questionScoreExplainability.test.ts -t provider --reporter=dot",
+      "exit": 1,
+      "durationMs": 6300
+    },
+    {
+      "cmd": "pnpm run typecheck:tests",
+      "exit": 2,
+      "durationMs": 111170
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/questionScoreExplainability.test.ts tests/tuningUpgradeEngine.test.ts tests/guideGenerator.test.ts tests/approvalModeCli.test.ts tests/diagnostic/{higherGateEvidence,higherGateReachability,levelCumulative,runtimeEvidenceEndToEnd,evidenceEmitterRegistry}.test.ts tests/{publicMethodology,maturityTaxonomyConsistency}.test.ts --reporter=dot",
+      "exit": 0,
+      "durationMs": 40890
+    },
+    {
+      "cmd": "pnpm run lint",
+      "exit": 0,
+      "durationMs": 6363
+    },
+    {
+      "cmd": "pnpm run typecheck",
+      "exit": 0,
+      "durationMs": 57340
+    },
+    {
+      "cmd": "pnpm run typecheck:tests",
+      "exit": 2,
+      "durationMs": 113773
+    },
+    {
+      "cmd": "pnpm run build",
+      "exit": 0,
+      "durationMs": 71604
+    },
+    {
+      "cmd": "pnpm run check:gates",
+      "exit": 0,
+      "durationMs": 522
+    },
+    {
+      "cmd": "pnpm run check:freeze",
+      "exit": 0,
+      "durationMs": 3340
+    },
+    {
+      "cmd": "pnpm run check:question-bank-export",
+      "exit": 0,
+      "durationMs": 427
+    },
+    {
+      "cmd": "pnpm run check:qualification",
+      "exit": 0,
+      "durationMs": 1296
+    }
+  ],
+  "tests": { "total": 171, "passed": 171, "failed": 0, "skipped": 0 },
+  "artifacts": [],
+  "notes": "The first two commands ran on baseline 818670c2fd886cbb501c37599058ec4984ce2d71 and reproduced four stale score/upgrade expectations and one stale approval receipt selection. The third used the new tests with the baseline scorer: three failed because the L4/L5 requirements were not named. The first test typecheck ran on the baseline; it and the candidate both report TS2367 at tests/protectedLedgerProfile.test.ts:97. From the full targeted Vitest command onward, all commands ran on the candidate. Test totals are for the candidate; the full hosted shard was not rerun."
+}
