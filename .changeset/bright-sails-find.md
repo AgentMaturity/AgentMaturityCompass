@@ -1,4 +1,5 @@
 ---
+"agent-maturity-compass": patch
 ---
 
-Repair CI test contracts and historical rubric links without changing release behavior.
+Fix the license and core specification links in the historical rubric, and align CI assertions with the shared image qualification action and pinned Docker actions.
