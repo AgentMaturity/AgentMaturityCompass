@@ -10,7 +10,7 @@
 
 import type { LayerName, DiagnosticQuestion, QuestionScore } from "../types.js";
 import { questionBank } from "../diagnostic/questionBank.js";
-import { notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
+import { higherGateRequirements, notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
 import { builtInComplianceMappings } from "../compliance/builtInMappings.js";
 import type { ComplianceMapping } from "../compliance/mappingSchema.js";
 import type { EvalScoreExplainabilityPack } from "../diagnostic/questionScoreExplainability.js";
@@ -377,6 +377,9 @@ function generateAgentInstruction(q: DiagnosticQuestion, currentLevel: number, t
   const targetGate = notEvaluated ? undefined : q.gates.find(g => g.level === targetLevel);
   if (targetGate) {
     parts.push("### Evidence you must produce");
+    for (const requirement of higherGateRequirements(q, currentLevel, targetLevel)) {
+      parts.push("- " + requirement);
+    }
     if (targetGate.requiredEvidenceTypes.length > 0) {
       parts.push(`- Evidence types needed: ${targetGate.requiredEvidenceTypes.join(", ")}`);
     }
@@ -451,7 +454,10 @@ export function generateGuide(input: GuideInput): Guide {
         ? `Currently at "${currentOption.label}". Need "${targetOption?.label ?? `L${targetLevel}`}".`
         : `Currently at L${qs.finalLevel}. Need L${targetLevel}.`),
       howToFix: blocked ? [] : [q.upgradeHints, q.evidenceGateHints].filter(Boolean),
-      evidenceNeeded: blocked ? [] : evidenceNeededForGap(q, targetLevel, targetOption?.typicalEvidence ?? []),
+      evidenceNeeded: blocked ? [] : [
+        ...higherGateRequirements(q, qs.finalLevel, targetLevel),
+        ...evidenceNeededForGap(q, targetLevel, targetOption?.typicalEvidence ?? [])
+      ],
       cliCommands: reachable > qs.finalLevel ? cliCommandsForGap(q, qs.finalLevel, reachable) : [],
       agentInstruction: generateAgentInstruction(q, qs.finalLevel, targetLevel, blocked?.notice),
       complianceGaps: complianceMappingsForQuestion(qs.questionId, input.complianceFrameworks),
