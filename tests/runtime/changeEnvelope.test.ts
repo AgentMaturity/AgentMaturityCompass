@@ -88,7 +88,7 @@ describe("change envelopes at session open", () => {
   });
 
   test("an expired envelope: blocked", async () => {
-    const env = await envelope({ validUntil: Date.now() + 1000 });
+    const env = await envelope({ validUntil: Date.now() + 600_000 });
     expect(() => open(baseline, env.validUntil + 1)).toThrow(/expired/);
   });
 
