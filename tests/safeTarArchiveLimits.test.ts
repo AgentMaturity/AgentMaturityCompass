@@ -1,0 +1,118 @@
+/**
+ * safeTarArchive.ts limit and shape refusals, on small archives the system tar builds under os.tmpdir().
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  assertSafeTarMemberPath, extractValidatedTarGzipArchive, inspectTarGzipArchive, readTarGzipFiles, type TarArchiveLimits
+} from "../src/security/safeTarArchive.js";
+
+const LIMITS: TarArchiveLimits = { maxEntries: 50, maxCompressedBytes: 1_000_000, maxEntryBytes: 100_000, maxTotalBytes: 200_000, maxPathBytes: 200 };
+let root = "";
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "amc-safe-tar-")); });
+afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+/** Build `<root>/<name>.tgz` from tar arguments run in `<root>/src`. */
+function archive(name: string, files: Record<string, string>, members: string[] = ["."]): string {
+  const src = join(root, `src-${name}`);
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(join(src, path, ".."), { recursive: true });
+    writeFileSync(join(src, path), body);
+  }
+  mkdirSync(src, { recursive: true });
+  const out = join(root, `${name}.tgz`);
+  const result = spawnSync("tar", ["-czf", out, "-C", src, ...members], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error(result.stderr);
+  return out;
+}
+
+describe("safe tar archive limits", () => {
+  it("treats ./ and ./. as the archive root", () => {
+    expect(assertSafeTarMemberPath({ rawPath: "./", label: "fixture", maxPathBytes: 10 })).toBe(".");
+    expect(assertSafeTarMemberPath({ rawPath: "./.", label: "fixture", maxPathBytes: 10 })).toBe(".");
+    expect(assertSafeTarMemberPath({ rawPath: "./a/b", label: "fixture", maxPathBytes: 10 })).toBe("a/b");
+  });
+
+  it("refuses an archive over the compressed size limit before listing it", () => {
+    const file = archive("big", { "a.txt": "x".repeat(10) });
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: { ...LIMITS, maxCompressedBytes: 1 } }))
+      .toThrow("fixture compressed size exceeds the 1-byte limit");
+  });
+
+  it("refuses more members than the entry limit", () => {
+    const file = archive("many", { "a.txt": "a", "b.txt": "b" }, ["a.txt", "b.txt"]);
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: { ...LIMITS, maxEntries: 1 } }))
+      .toThrow("fixture has an invalid member count: 2");
+  });
+
+  it("refuses duplicate member paths", () => {
+    const file = archive("dup", { "a.txt": "a" }, ["a.txt", "a.txt"]);
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: LIMITS })).toThrow("fixture contains duplicate member paths");
+  });
+
+  it("refuses an entry over the per-entry limit and a total over the total limit", () => {
+    const file = archive("sizes", { "a.txt": "a".repeat(600), "b.txt": "b".repeat(600) }, ["a.txt", "b.txt"]);
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: { ...LIMITS, maxEntryBytes: 500 } }))
+      .toThrow("fixture member size exceeds the 500-byte limit");
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: { ...LIMITS, maxTotalBytes: 1000 } }))
+      .toThrow("fixture uncompressed size exceeds the 1000-byte limit");
+    expect(inspectTarGzipArchive({ file, label: "fixture", limits: LIMITS })).toMatchObject({ members: ["a.txt", "b.txt"], totalBytes: 1200 });
+  });
+
+  it("refuses an archive that is not a tar listing", () => {
+    const file = join(root, "junk.tgz");
+    writeFileSync(file, "not a gzip archive");
+    expect(() => inspectTarGzipArchive({ file, label: "fixture", limits: LIMITS })).toThrow(/^failed to list fixture/);
+  });
+
+  it("refuses a file that another member uses as a directory when reading in memory", () => {
+    const a = join(root, "a"), b = join(root, "b");
+    mkdirSync(join(b, "x"), { recursive: true });
+    mkdirSync(a, { recursive: true });
+    writeFileSync(join(a, "x"), "file");
+    writeFileSync(join(b, "x", "y"), "nested");
+    const out = join(root, "clash.tgz");
+    const made = spawnSync("tar", ["-czf", out, "-C", a, "x", "-C", b, "x/y"], { encoding: "utf8" });
+    expect(made.status).toBe(0);
+    expect(() => readTarGzipFiles(readFileSync(out), "fixture", LIMITS)).toThrow("fixture contains a file used as a directory");
+  });
+
+  it("reads regular files with their contents in order", () => {
+    const file = archive("read", { "a.txt": "alpha", "d/b.txt": "beta" }, ["a.txt", "d/b.txt"]);
+    const files = readTarGzipFiles(readFileSync(file), "fixture", LIMITS);
+    expect([...files.keys()]).toEqual(["a.txt", "d/b.txt"]);
+    expect(files.get("d/b.txt")!.bytes.toString()).toBe("beta");
+  });
+
+  it("refuses an extracted tree over the entry count, with a link, or over the byte limits", () => {
+    // One member "d/b.txt" extracts two entries (d and d/b.txt).
+    const nested = archive("nested", { "d/b.txt": "beta" }, ["d/b.txt"]);
+    const dest1 = join(root, "dest1"); mkdirSync(dest1);
+    expect(() => extractValidatedTarGzipArchive({ file: nested, destination: dest1, label: "fixture", limits: { ...LIMITS, maxEntries: 1 } }))
+      .toThrow("fixture extracted entry count exceeds the 1-entry limit");
+
+    const flat = archive("flat", { "a.txt": "alpha" }, ["a.txt"]);
+    const dest2 = join(root, "dest2"); mkdirSync(dest2);
+    symlinkSync(join(root, "a"), join(dest2, "link"));
+    expect(() => extractValidatedTarGzipArchive({ file: flat, destination: dest2, label: "fixture", limits: LIMITS }))
+      .toThrow("fixture extracted an unsupported link or special entry");
+
+    const dest3 = join(root, "dest3"); mkdirSync(dest3);
+    writeFileSync(join(dest3, "already-there.bin"), "z".repeat(600));
+    expect(() => extractValidatedTarGzipArchive({ file: flat, destination: dest3, label: "fixture", limits: { ...LIMITS, maxEntryBytes: 500 } }))
+      .toThrow("fixture extracted size exceeds its configured byte limits");
+
+    const dest4 = join(root, "dest4"); mkdirSync(dest4);
+    expect(extractValidatedTarGzipArchive({ file: flat, destination: dest4, label: "fixture", limits: LIMITS }).members).toEqual(["a.txt"]);
+    expect(readFileSync(join(dest4, "a.txt"), "utf8")).toBe("alpha");
+  });
+
+  it("names a failed extraction", () => {
+    const flat = archive("flat2", { "a.txt": "alpha" }, ["a.txt"]);
+    expect(() => extractValidatedTarGzipArchive({ file: flat, destination: join(root, "no-such-dir"), label: "fixture", limits: LIMITS }))
+      .toThrow(/^failed to extract fixture/);
+  });
+});
