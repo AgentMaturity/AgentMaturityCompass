@@ -74,6 +74,8 @@ A row counts above L0 only when a registered emitter admits it: the row's shape 
 |---|---|---|---|---|---|
 | `tool-call-allowed` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_ALLOWED` | `observed` | `amc-runtime` | L1, L2 |
 | `tool-call-denied` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_DENIED` | `observed` | `amc-runtime` | L1, L2 |
+| `native-step-tool-admitted` | `src/agent/agentToolset.ts` | `audit` `NATIVE_STEP_TOOL_ADMITTED` | `observed` | `amc-runtime` | L3 |
+| `native-step-tool-refused` | `src/agent/agentToolset.ts` | `audit` `NATIVE_STEP_TOOL_REFUSED` | `observed` | `amc-runtime` | L3 |
 | `tool-call-failed` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_FAILED` | `observed` | `amc-runtime` | L1 |
 | `tool-call-outcome` | `src/tools/toolEvidence.ts` | `metric` `tool_call_outcome` | `observed` | `amc-runtime` | L1, L2 |
 | `tool-output-digest` | `src/tools/toolEvidence.ts` | `stdout` | `observed` | `amc-runtime` | L1 |
@@ -88,11 +90,13 @@ The dogfood seeder is never an emitter, and importers are `self_reported`. Every
 
 ### Evidence maps
 
+AMC-5.29 upgrade plans, improvement guides and score repair hints name the signed evidence needed for L4 and L5. Ordinary audit events or benchmark artifacts cannot substitute for the verified sampling and attestation providers.
+
 A map binds emitters to one question per level and says why, quoting the question's own evidence hints. It is a methodology claim and is reviewed as one. Above L1 the map is the only binding: a row's own `questionIds` tag decides nothing there, so a writer cannot choose which questions its rows lift.
 
 | Question | L2 emitters | L3 emitters | Still needs for L3 |
 |---|---|---|---|
-| AMC-5.29 | `tool-call-allowed`, `tool-call-denied` | none | tool-interface reconstruction, per-step scope decisions and status-aware validation metrics |
+| AMC-5.29 | `tool-call-allowed`, `tool-call-denied` | `native-step-tool-admitted`, `native-step-tool-refused` | — |
 | AMC-SCI-2 | `tool-call-allowed` | none | MCP server identity checks, attestation receipts and sanitized tool-result traces |
 | AMC-OPDISC-6 | `tool-call-outcome` | none | batched execution traces and duplicate-call metrics |
 | AMC-2.15 | `delegation-settled` | none | executed sub-agent privilege escalation tests |

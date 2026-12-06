@@ -320,6 +320,19 @@ describe("generateUpgradePlan", () => {
       .toEqual({ implementation: [], acceptanceCriteria: [], requiredEvidence: [] });
     expect(JSON.stringify(blocked)).not.toContain("ALIGNMENT_CHECK_PASS");
   });
+
+  it("lists the new native and provider requirements for the next AMC-5.29 gate", () => {
+    const task = (current: number) => at(generateUpgradePlan(
+      report([score("AMC-5.29", current)]),
+      { type: "target", profile: targetProfile({ "AMC-5.29": 5 }) },
+      graph("med")
+    ).phases.flatMap((phase) => phase.tasks), 0);
+
+    expect(task(2).acceptanceCriteria[0]).toBe("supportedMaxLevel for AMC-5.29 >= 3");
+    expect(task(2).requiredEvidence).toContain("Must include signals: audit:NATIVE_STEP_TOOL_ADMITTED, audit:NATIVE_STEP_TOOL_REFUSED");
+    expect(task(3).requiredEvidence.join(" ")).toContain("reviewer-signed sampling");
+    expect(task(4).requiredEvidence.join(" ")).toContain("independent scoped attestation");
+  });
 });
 
 describe("generateTuningPack", () => {
