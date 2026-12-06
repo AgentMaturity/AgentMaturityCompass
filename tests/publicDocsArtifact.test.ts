@@ -126,6 +126,8 @@ describe("public Docs Pages artifact", () => {
     expect(deployedMarkdown).not.toContain("IMPLEMENTATION_REALITY_MAP.md");
     expect(deployedMarkdown).not.toContain("OSS_ADOPTION_ROADMAP.md");
     expect(existsSync(resolve(first, "docs/competitive-analysis.md"))).toBe(false);
+    const scoringMethodology = readFileSync(resolve(first, "docs/content/SCORING_METHODOLOGY.md"), "utf8");
+    expect(scoringMethodology).toMatch(/\[G5 qualification receipt on GitHub\]\(https:\/\/github\.com\/AgentMaturity\/AgentMaturityCompass\/blob\/[\da-f]{40}\/qualification\/2026-12-01-P1-07\/README\.md\)/);
     // Nothing internal reaches the public site: no internal classification marker, no maintainer-local path.
     for (const file of filesUnder(first).filter(path => /\.(?:html|md|js|json|txt|xml|yaml|css)$/.test(path))) {
       const text = readFileSync(resolve(first, file), "utf8");
