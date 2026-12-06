@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { pathExists } from "../../utils/fs.js";
 import { withConsoleSnapshotLock } from "../../studio/consoleSnapshot.js";
 import { withDeletionGate, DeletionDenied } from "../../residency/deletionGate.js";
+import { retainPossibleBackup } from "../backup/backupRetention.js";
 
 function pruneFilesOlderThan(workspace: string, dir: string, olderThanMs: number, extensions?: string[]): string[] {
   if (!pathExists(dir)) {
@@ -22,7 +23,7 @@ function pruneFilesOlderThan(workspace: string, dir: string, olderThanMs: number
     }
     const full = join(dir, entry.name);
     const stat = statSync(full);
-    if (stat.mtimeMs < olderThanMs) {
+    if (stat.mtimeMs < olderThanMs && !retainPossibleBackup(full)) {
       try {
         withDeletionGate({ workspace, executor: "maintenance.cache-unlink",
           target: { kind: "caches", before: new Date(olderThanMs).toISOString() } }, () => unlinkSync(full));
@@ -55,13 +56,13 @@ export function pruneOpsCaches(params: {
     const full = join(studioDir, name);
     if (!pathExists(full)) continue;
     const stat = statSync(full);
-    if (!stat.isFile() || !(stat.mtimeMs < consoleCutoff)) continue;
+    if (!stat.isFile() || !(stat.mtimeMs < consoleCutoff) || retainPossibleBackup(full)) continue;
     try {
       const removed = withDeletionGate({ workspace, executor: "maintenance.cache-unlink",
         target: { kind: "caches", before: new Date(consoleCutoff).toISOString() } }, () => withConsoleSnapshotLock(workspace, () => {
           if (!pathExists(full)) return false;
           const current = statSync(full);
-          if (!current.isFile() || !(current.mtimeMs < consoleCutoff)) return false;
+          if (!current.isFile() || !(current.mtimeMs < consoleCutoff) || retainPossibleBackup(full)) return false;
           unlinkSync(full); return true;
         }));
       if (removed) removedConsoleSnapshots.push(full);

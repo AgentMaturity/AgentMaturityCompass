@@ -250,6 +250,7 @@ export const NON_RESULT_COMMANDS: readonly NonResultCommand[] = [
   non("a4 deploy", GROUP),
   non("a4 guide", "prints the A4 stage model, a project's next action and the pins a gate decision needs; no result"),
   non("a4 deploy prepare", "prints the deployment plan AMC prepared and signed; instructions, never evidence of a deployment"),
+  non("eval suite verify", "checks recorded results files against what their attempts store and against their signed rows, and names each field that differs; it makes no new result (amc eval suite run labels the run)"),
   non("evolve export", "writes a loop's signed evidence bundle after checking it; the verdict it carries is shown by amc evolve show, which labels it"),
   non("history", "lists run IDs, times and signature statuses; no score or level (amc report <runId> labels each run)"),
   non("assurance history", "lists assurance run IDs, modes and signature statuses; no score (amc assurance runs labels them)"),

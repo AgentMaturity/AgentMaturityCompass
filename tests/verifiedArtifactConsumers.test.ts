@@ -44,6 +44,7 @@ const NOT_REGISTRY_KINDS: Record<string, string> = {
   verifyExternalEvidenceFile: "imported external evidence: self-reported by provenance and checked by its importer",
   verifyPassportProofBundle: "inclusion proofs: checked inside the passport verifier",
   verifyPluginSignedFile: "plugin package members: verified by the plugin store before installation",
+  verifyResultsFile: "eval results files: checked by `amc eval suite verify` and the `eval-results` check of `amc verify all`, against the workspace ledger that recorded them",
   verifyPromptPackFile: "prompt packs: verified by the prompt pack CLI that reads them",
   verifyRedTeamReportFile: "signed red-team runs (SH-TRUST-03): verified in place by verifiedRedTeamReports and the `amc ci redteam --sign` gate",
   verifyReleaseBundle: "AMC release bundles: `amc release verify` only",

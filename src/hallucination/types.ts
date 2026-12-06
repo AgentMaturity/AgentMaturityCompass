@@ -71,6 +71,8 @@ export interface HallucinationDetectionResult {
   summary: Record<HallucinationType, number>;
   /** Total findings count. */
   totalFindings: number;
+  /** LLM judge findings dropped because their span is not in the response (HL-44). */
+  llmFindingsDropped: number;
   /** Which detectors were run. */
   detectorsUsed: string[];
   /** Duration in ms. */

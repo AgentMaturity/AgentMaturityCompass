@@ -20,7 +20,7 @@ This is for work on the build itself. Prerequisites:
 
 - Node with SEA support (`node --experimental-sea-config`)
 - `pnpm install --frozen-lockfile` and `npm run build`
-- network access: the script runs `npx --yes postject`, and when the local Node binary has no SEA fuse it downloads the official Node binary of the same version and platform from nodejs.org
+- network access: the script runs `npx --yes postject@1.0.0-alpha.6` (an exact version), and when the local Node binary has no SEA fuse it downloads the official Node binary of the same version and platform from nodejs.org. It checks that archive against the `SHASUMS256.txt` nodejs.org publishes for the release and stops before extracting it when the digest differs; the digest goes into `manifest.json` as `nodeArchiveSha256`. The signature on `SHASUMS256.txt` is not checked, so this catches a corrupt download or a changed mirror, not a compromised nodejs.org.
 
 ```bash
 npm run build

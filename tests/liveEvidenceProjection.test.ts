@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { questionBank } from "../src/diagnostic/questionBank.js";
 import { evaluateGate, parseEvidenceEvent, type ParsedEvidenceEvent } from "../src/diagnostic/gates.js";
+import { HIGHER_GATE_PROVIDERS, HIGHER_GATE_QUESTION } from "../src/diagnostic/levelSemantics.js";
 import {
   LIVE_PROJECTION_VERSION,
   LIVE_PROJECTION_RULES,
@@ -110,6 +111,7 @@ describe("the projection is not decoration", () => {
     for (const id of new Set(LIVE_PROJECTION_RULES.flatMap((r) => r.questionIds))) {
       const question = questionBank.find((q) => q.id === id)!;
       for (const gate of question.gates.filter((g) => g.level >= 4)) {
+        if (id === HIGHER_GATE_QUESTION && (gate.level === 4 || gate.level === 5) && HIGHER_GATE_PROVIDERS[gate.level]) continue;
         if (gate.requiredEvidenceTypes.every((t) => emitted.has(t))) overreaching.push(`${id}@L${gate.level}`);
       }
     }

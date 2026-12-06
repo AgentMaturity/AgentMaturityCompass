@@ -281,7 +281,7 @@ describe("agent-loop run --list-agents", () => {
     expect(offered(echo.captured), "echo tools carry no delegate tool").toBe(false);
 
     const rounds = programWith();
-    await run(rounds.program, [...base, "hello", "--delegate", "--goal-rounds", "1"]);
+    await run(rounds.program, [...base, "hello", "--delegate", "--goal-rounds", "1", "--no-verify-on-stop"]);
     expect(rounds.captured.failures, rounds.captured.errors.join("\n")).toEqual([]);
     expect(offered(rounds.captured), "goal-round children get no definitions").toBe(false);
   });

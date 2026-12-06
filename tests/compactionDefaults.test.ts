@@ -138,3 +138,22 @@ describe("reserve triggers remain authenticated during replay", () => {
     expect(() => assertAutomaticProvenance(receipt(150000), measured(150000), "session")).toThrow(/trigger disagrees/);
   });
 });
+
+describe("HL-18: the smaller-of rule (the compaction-smaller-of switch)", () => {
+  const sized = (window: number) => {
+    const { digest: _digest, ...original } = snapshot()!;
+    const facts = { ...original, contextWindowTokens: window };
+    return { ...facts, digest: sha256Hex(canonicalize(facts)) };
+  };
+  it.each([
+    [16385, 16384, 16384], [32768, 16384, 16384], [81920, 16384, 16384], [81921, 16384, null], [200000, 16384, null], [1000000, 16384, null]
+  ])("window %i: reserve %s by default, %s under smaller-of", (window, reserve, smaller) => {
+    expect(resolveRouteCompaction(undefined, route, sized(window))).toMatchObject({ contextWindowTokens: window, reserveTokens: reserve, threshold: 0.8 });
+    expect(resolveRouteCompaction(undefined, route, sized(window), "reserve")).toMatchObject({ reserveTokens: reserve });
+    expect(resolveRouteCompaction(undefined, route, sized(window), "smaller-of")).toMatchObject({ contextWindowTokens: window, reserveTokens: smaller, threshold: 0.8 });
+  });
+  it("leaves an explicit reserve or threshold as it is", () => {
+    expect(resolveRouteCompaction({ reserveTokens: 3000 }, route, snapshot(), "smaller-of")).toMatchObject({ reserveTokens: 3000 });
+    expect(resolveRouteCompaction({ threshold: 0.9 }, route, snapshot(), "smaller-of")).toMatchObject({ threshold: 0.9, reserveTokens: null });
+  });
+});

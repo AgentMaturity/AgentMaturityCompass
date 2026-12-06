@@ -8,7 +8,7 @@ import type { LabelledToolGuard, ToolExecution, ToolMode } from "../toolTypes.js
 import { actionPolicyGuard } from "./actionPolicyGuard.js";
 import { compiledPolicyDenial } from "./compiledPolicyGuard.js";
 import { managedFloorGuard } from "./managedFloorGuard.js";
-import { governedToolArguments, networkEgressGuard, promptInjectionGuard, runtimeFirewallGuard, toolhubAllowlistGuard } from "./policyGuards.js";
+import { governedToolArguments, networkEgressGuard, promptInjectionGuard, runtimeFirewallGuard, toolhubAllowlistGuard, writeContentGuard } from "./policyGuards.js";
 
 /**
  * One deny-only decision for a governed call, whichever plane dispatches it (AXR-01).
@@ -17,7 +17,7 @@ import { governedToolArguments, networkEgressGuard, promptInjectionGuard, runtim
  * (src/agent/agentToolset.ts; the freeze is its authorization stage).
  * ToolHub (createIntent and executeIntent) and hook control (evaluateHookControl) call this function, so the compiled
  * plan, the organisation floor (HP-22), the signed Action Policy, the prompt-injection matcher, the runtime firewall, residency egress, the signed tool
- * allowlist and the freezes give one call the same denial on every plane. It can only deny; each plane keeps its own
+ * allowlist, the write-content check (HL-06) and the freezes give one call the same denial on every plane. It can only deny; each plane keeps its own
  * transport steps (exec tickets, approvals, provider-local asks) outside it, and those can only deny further.
  */
 export interface GovernedCall {
@@ -60,6 +60,8 @@ function sharedGuards(workspace: string, readTools: () => VerifiedToolsConfigSna
     { label: "action-policy", guard: actionPolicyGuard(workspace) },
     { label: "network-egress", guard: networkEgressGuard(workspace, (execution) => execution.arguments, readTools) },
     { label: "tool-allowlist", guard: toolhubAllowlistGuard(workspace, undefined, undefined, governedToolArguments, readTools) },
+    // HL-06: ToolHub's fs.write passes its content; hook control passes the path only, so nothing is checked there (HL-74).
+    { label: "write-content", guard: writeContentGuard(readTools) },
     { label: "freeze", guard: freezeDenial }
   ];
 }

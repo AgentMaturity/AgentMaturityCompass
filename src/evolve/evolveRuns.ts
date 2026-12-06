@@ -162,7 +162,7 @@ export async function probe(ctx: LoopContext, input: { label: string; loaded: Lo
   ctx.onProgress?.(`running ${input.label}`);
   const record = await abstainOnError("run-error", async () => {
     const { results, resultsSha256, json } = await runEvalSuite({ workspace: ctx.workspace, loaded: input.loaded, provider: ctx.provider, attempts: ctx.attempts, agentId: ctx.agentId,
-      persona: input.persona, opaqueAttemptDirs: true, ...(input.taskIds === undefined ? {} : { taskIds: input.taskIds }),
+      persona: input.persona, opaqueAttemptDirs: true, resume: false, ...(input.taskIds === undefined ? {} : { taskIds: input.taskIds }),
       ...(ctx.attemptTransport === undefined ? {} : { stubTransport: ctx.attemptTransport }) });
     mkdirSync(join(loopDir(ctx.workspace, ctx.loopId), "runs"), { recursive: true });
     writeFileAtomic(join(loopDir(ctx.workspace, ctx.loopId), "runs", `${results.runId}.json`), json, 0o600);

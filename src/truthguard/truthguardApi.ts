@@ -55,7 +55,10 @@ export function validateTruthguardForWorkspace(params: {
     knownEvidenceRefs
   });
 
-  const evidenceBound = result.status === "PASS" && result.missingEvidenceRefs.length === 0;
+  // HL-50: bound only when something was checked: at least one ref resolved and none unresolved (zero refs is not bound).
+  const refs = result.refs ?? [];
+  const evidenceBound = result.status === "PASS" && result.missingEvidenceRefs.length === 0
+    && refs.some((row) => row.resolution === "resolved") && !refs.some((row) => row.resolution === "unresolved");
   return {
     result,
     context: {

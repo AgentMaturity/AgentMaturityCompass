@@ -140,6 +140,19 @@ describe("amc credentials — the CLI never emits a value", () => {
     expect(failures).toBe(1);
   });
 
+  it("says a project .env was skipped because its folder is not trusted, and names the command that trusts it", async () => {
+    writeFileSync(join(projectDir, ".env"), `AMC_TEST_CLI_ABSENT=${SECRET}\n`, { mode: 0o600 });
+    const words = `A .env file exists in this folder (${join(projectDir, ".env")}) but AMC did not read it: nobody has trusted this folder on this machine. To trust it, a person runs: amc trust workspace`;
+    await run("credentials", "describe", "AMC_TEST_CLI_ABSENT", ...base());
+    expect(emitted()).toContain("not configured");
+    expect(emitted()).toContain(words);
+    expect(failures).toBe(1);
+    out = [];
+    await run("credentials", "describe", "AMC_TEST_CLI_ABSENT", "--json", ...base());
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ configured: false, source: null, note: words });
+    expect(emitted()).not.toContain(SECRET);
+  });
+
   it("takes the value from the secret channel, and prints neither it nor a confirmation of it", async () => {
     await run("credentials", "set", SECOND_REF, ...base());
 

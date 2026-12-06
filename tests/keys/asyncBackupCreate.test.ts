@@ -13,6 +13,7 @@ import { backupCreateCliAsync } from "../../src/ops/backup/backupCli.js";
 import { decryptBackupPayload } from "../../src/ops/backup/backupCrypto.js";
 import { defaultOpsPolicy, loadOpsPolicy, opsPolicyPath, opsPolicySigPath, signOpsPolicy, verifyOpsPolicySignature } from "../../src/ops/policy.js";
 import { getSigningKey, getSigningPublicKeyPem, getPurposeKeyHistory } from "../../src/keys/signingKeys.js";
+import { signingKeyId } from "../../src/keys/algorithmPolicy.js";
 import { rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
 import type { KeyRef } from "../../src/keys/provider.js";
 import { signChecked } from "../../src/keys/provider.js";
@@ -129,12 +130,13 @@ test("the maintained async backup wrapper encrypts exact selected bytes and pres
     Buffer.from(actual.sig.digestSha256, "hex"), Buffer.from(sha256Hex(readFileSync(transparencySealPath(f.workspace))), "hex"),
     Buffer.from(sha256Hex(readFileSync(merkleCurrentRootPath(f.workspace))), "hex") ]);
   for (const call of boundary.calls.slice(before)) expect(verify(null, call.bytes, f.pem, call.signature)).toBe(true);
-  const legacyManifest = { v: 1, backupId: made.backupId, createdTs: now, workspace: { pathHint: f.workspace, amcVersion: "unknown", nodeVersion: process.version },
+  const expectedManifest = { v: 1, backupId: made.backupId, createdTs: now, workspace: { pathHint: f.workspace, amcVersion: "unknown", nodeVersion: process.version },
+    sourceWorkspaces: [{ path: f.workspace, ledgerKeyId: signingKeyId(getSigningPublicKeyPem(f.workspace, "ledger-row")) }],
     policy: { opsPolicySha256: sha256Hex(policy) }, payload: actual.manifest.payload,
     files: [{ path: "backup-source/owned.txt", sha256: sha256Hex(source), bytes: source.byteLength }],
     integrity: { transparencyRoot: root?.root ?? "", transparencySealSigSha256: sha256Hex(seal?.bytes ?? Buffer.alloc(0)), evidenceDbSha256: db ? sha256Hex(db.bytes) : null },
     signing: { algorithm: "ed25519", auditorFingerprint: sha256Hex(f.pem) } };
-  expect(actual.bytes).toEqual(Buffer.from(JSON.stringify(legacyManifest, null, 2)));
+  expect(actual.bytes).toEqual(Buffer.from(JSON.stringify(expectedManifest, null, 2)));
   const digestSha256 = sha256Hex(actual.bytes), signature = sign(null, Buffer.from(digestSha256, "hex"), getSigningKey(f.workspace, "artifact-seal")).toString("base64");
   expect(actual.sigBytes).toEqual(Buffer.from(JSON.stringify({ digestSha256, signature, signedTs: now, signer: "auditor",
     envelope: { v: 1, alg: "ed25519", pubkeyB64: Buffer.from(f.pem).toString("base64"), fingerprint: sha256Hex(f.pem), sigB64: signature, signedTs: now, signer: { type: "VAULT", attestationLevel: "SOFTWARE" } } }, null, 2)));
@@ -355,6 +357,9 @@ test("an independently pinned actual P256 notary signs the async backup manifest
   expect(requests).toEqual([{ kind: "BACKUP_MANIFEST", payload: Buffer.from(actual.sig.digestSha256, "hex") }]);
   expect(fake.requests.filter(request => request.operation === "Sign")).toHaveLength(1);
   expect(verifyBackup({ backupFile: made.outFile, passphrase: BACKUP_PASS, trust: f.trust }).ok).toBe(false);
+  const replacement = await createBackupAsync(f.params);
+  expect(replacement.backupId).not.toBe(made.backupId);
+  inspect(f, replacement.outFile, trust, description.publicKeyPem);
 });
 
 test.skipIf(process.platform === "win32")("the compiled backup create CLI awaits actual file-provider signing and emits a verified encrypted archive", async () => {
@@ -364,7 +369,7 @@ test.skipIf(process.platform === "win32")("the compiled backup create CLI awaits
 export function fileKeyProvider(workspace) { const provider=actual(workspace); return {...provider, async sign(ref,bytes) { const signature=await provider.sign(ref,bytes); appendFileSync(process.env.P208_BACKUP_CALLS,JSON.stringify({purpose:ref.id,size:bytes.length,hex:Buffer.from(bytes).toString("hex")})+"\\n"); return signature; }}; }\n`);
   writeFileSync(loader, `import {pathToFileURL} from "node:url";
 export async function resolve(specifier,context,nextResolve) { if (["@aws-sdk/","@google-cloud/","@azure/","pkcs11js"].some(prefix=>specifier.startsWith(prefix))) throw new Error("owned backup test forbids remote SDK imports"); const found=await nextResolve(specifier,context); if(context.parentURL===${JSON.stringify(purpose)}&&found.url===${JSON.stringify(actual)}) return {url:pathToFileURL(process.env.P208_BACKUP_BOUNDARY).href,shortCircuit:true}; return found; }\n`);
-  const child = spawnOwnedNode(["--experimental-loader", pathToFileURL(loader).href, resolve("dist/cli.js"), "backup", "create", "--out", "cli.amcbackup"],
+  const child = spawnOwnedNode(["--experimental-loader", pathToFileURL(loader).href, resolve("dist/cli.js"), "backup", "create", "--workspace", f.workspace, "--out", "cli.amcbackup"],
     { cwd: f.workspace, env: { ...process.env, NO_COLOR: "1", P208_BACKUP_CALLS: requests, P208_BACKUP_BOUNDARY: replacement } });
   try {
     const result = await child.wait(30_000); expect(result.code, result.stderr).toBe(0); expect(result.signal).toBeNull(); expect(result.stdout).toContain("Backup created:");

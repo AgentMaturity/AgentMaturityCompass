@@ -60,6 +60,13 @@ function printPlan(result: OneClickFixResult, claim: ClaimEnvelope): void {
   console.log("");
 }
 
+/** HL-02: the rules are prose the agent reads; nothing in AMC enforces them, so the summary must not say it does. */
+export function appliedSummaryLine(result: Pick<OneClickFixResult, "gapsGuarded" | "guardrailsTarget">): string {
+  const n = result.gapsGuarded;
+  return `${n} gap${n === 1 ? "" : "s"} now ${n === 1 ? "has" : "have"} written guardrail rules in ${result.guardrailsTarget}. `
+    + "They are advisory: the agent reads them, and nothing blocks a breach. For enforced controls see: amc guardrails list";
+}
+
 function printApplied(result: OneClickFixResult): void {
   const change = result.changes[0];
   const verb = change?.action === "created" ? "created" : change?.action === "updated" ? "refreshed in" : "appended to";
@@ -68,7 +75,7 @@ function printApplied(result: OneClickFixResult): void {
     console.log(chalk.hex(ACCENT)(`  ✔ Hash-sealed receipt: ${result.receiptPath}`));
   }
   console.log("");
-  console.log(chalk.bold(`  ${result.gapsGuarded} gap${result.gapsGuarded === 1 ? "" : "s"} now ${result.gapsGuarded === 1 ? "has" : "have"} enforced guardrails.`));
+  console.log(chalk.bold(`  ${appliedSummaryLine(result)}`));
   console.log("");
   console.log(chalk.gray("  Prove it with real evidence:   ") + chalk.hex(ACCENT)("amc") + chalk.gray("        (full 244-question score)"));
   console.log(chalk.gray("  Watch it live in your browser: ") + chalk.hex(ACCENT)("amc up"));

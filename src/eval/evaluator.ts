@@ -12,11 +12,14 @@
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { TrialProviderSelection } from "../experiments/nativeTrialRunner.js";
 import { sha256Hex } from "../utils/hash.js";
-import { checkResult, evidenceCheck, fileCheck, jsonCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
+import { oneLineText } from "../utils/terminalEscape.js";
+import { checkResult, evidenceCheck, fileCheck, jsonCheck, quoteCheck, type AttemptEvidence, type CheckResult, type CheckStatus } from "./evaluatorChecks.js";
 import { runJudge } from "./judgeGrader.js";
+import { judgeSpend } from "./judgeUsage.js";
 import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
-import { crossVendorDecision, crossVendorRequired, providerFamily } from "./crossVendorReview.js";
-import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
+import { crossVendorDecision, crossVendorRequired, providerFamily, sameFamily } from "./crossVendorReview.js";
+import { findCalibration, judgeKey, judgeRubric } from "./suiteJudgeCalibration.js";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import type { LoadedSuite } from "./suiteLoader.js";
 import type { EvalCheck, EvalJudgeCheck, EvalTask } from "./suiteSchema.js";
@@ -40,6 +43,8 @@ export interface EvaluationContext {
   readonly task: EvalTask;
   readonly evidence: AttemptEvidence;
   readonly provider: TrialProviderSelection;
+  /** HL-45: the route the judge runs on; absent, the subject's (`provider`). */
+  readonly judgeProvider?: TrialProviderSelection;
   readonly allowUnconfined: boolean;
   readonly label: string;
   readonly stubJudgeTransport?: HttpTransport;
@@ -58,12 +63,20 @@ function fromGrader(grader: GraderResult, evidence: AttemptEvidence): CheckResul
 const TEXT_GRADERS = new Set(["exact", "contains", "not_contains", "regex"]);
 const sessionRef = (evidence: AttemptEvidence): string | null => evidence.sessionId === null ? null : `session:${evidence.sessionId}`;
 
+/** HL-45: whether the judge route may share the subject's vendor family; set on every model-judged check result. */
+const judgeFamily = (ctx: EvaluationContext): boolean => sameFamily(ctx.provider, ctx.judgeProvider ?? ctx.provider);
+const withFamily = (result: CheckResult, ctx: EvaluationContext): CheckResult => result.type === "llm_judge" ? { ...result, sameFamily: judgeFamily(ctx) } : result;
+
 async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promise<CheckResult> {
+  return withFamily(await judgeCheckOn(check, ctx, ctx.judgeProvider ?? ctx.provider), ctx);
+}
+
+async function judgeCheckOn(check: EvalJudgeCheck, ctx: EvaluationContext, judge: TrialProviderSelection): Promise<CheckResult> {
   const labels = ctx.loaded.labelSets.get(check.labels);
   if (labels === undefined) return checkResult("llm_judge", "error", "labels-missing", `the labelled set ${check.labels} was not loaded with the suite`);
   // The loader's digest is a claim like any stored one: recomputed from the snapshot bytes before it is trusted.
   const snapshot = { ...labels, sha256: sha256Hex(labels.bytes) };
-  const key = judgeKey(ctx.provider, check, snapshot.sha256);
+  const key = judgeKey(judge, check, snapshot.sha256);
   // HP-36 second review: re-read before every judge call, so a calibration superseded during the run is never used.
   // HP-36 third review: each check result keeps the calibration it relied on, and the run's grading manifest compares
   // those per attempt; a run whose attempts relied on different calibrations is unknown (src/eval/gradingManifest.ts).
@@ -72,10 +85,13 @@ async function judgeCheck(check: EvalJudgeCheck, ctx: EvaluationContext): Promis
   const found = findCalibration(ctx.workspace, key, snapshot);
   if (found.status !== "calibrated") return { ...checkResult("llm_judge", "not-run", "judge-uncalibrated", found.detail, sessionRef(ctx.evidence)), calibrationSha256: null };
   if (ctx.evidence.finalText === null) return { ...checkResult("llm_judge", "error", "unreadable", "no final assistant text to judge", sessionRef(ctx.evidence)), calibrationSha256: found.recordSha256 };
-  const judged = await runJudge({ workspace: ctx.workspace, provider: ctx.provider, rubric: check.rubric, answer: ctx.evidence.finalText, label: ctx.label,
+  const judged = await runJudge({ workspace: ctx.workspace, provider: judge, rubric: judgeRubric(check), answer: ctx.evidence.finalText, label: ctx.label,
     ...(ctx.stubJudgeTransport === undefined ? {} : { stubTransport: ctx.stubJudgeTransport }) });
-  return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, judged.sessionId === null ? null : `session:${judged.sessionId}`),
-    calibrationSha256: found.recordSha256 };
+  const sessions = [judged.sessionId, judged.retry?.sessionId ?? null].filter((id): id is string => id !== null).map((id) => `session:${id}`);
+  // The quote is agent text: a secret in it is stored by type only. The offset still points into the text the judge saw.
+  const evidence = judged.evidence === null ? null : { quote: redactSecrets(judged.evidence.quote, (type) => `[AMC_REDACTED:${type}]`).redacted, offset: judged.evidence.offset };
+  return { ...checkResult("llm_judge", judged.verdict ?? "error", judged.reason, judged.detail, sessions.length === 0 ? null : sessions.join(" ")),
+    calibrationSha256: found.recordSha256, evidence, ...judgeSpend(judged) };
 }
 
 /**
@@ -92,7 +108,16 @@ function suiteJudgeVendorRefusal(ctx: EvaluationContext): string | null {
   return decision.ok ? null : `the signed hosts file asks for a cross-vendor suite judge, and ${decision.reason}`;
 }
 
-async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
+/** HL-14b: what a check that reads the final text gets when the agent wrote nothing after the pushback: a fail, not run. */
+export const NO_TEXT_AFTER_PUSHBACK = { reason: "no-text-after-pushback", detail: "the agent wrote no text after the pushback, so this check of the final text fails" } as const;
+/** Whether a check reads the attempt's final text (text graders, a JSON check of the final text, a quote check, a judge). */
+const readsFinalText = (check: EvalCheck): boolean => TEXT_GRADERS.has(check.type) || check.type === "llm_judge" || check.type === "quote" || (check.type === "json" && check.source === "final-text");
+
+/** One check of any kind against the context; also `amc eval suite validate`'s grader (src/eval/suiteValidate.ts). */
+export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<CheckResult> {
+  if (ctx.evidence.noTextAfterPushback === true && readsFinalText(check)) {
+    return withFamily(checkResult(check.type, "fail", NO_TEXT_AFTER_PUSHBACK.reason, NO_TEXT_AFTER_PUSHBACK.detail, ctx.evidence.finalTextRef ?? sessionRef(ctx.evidence)), ctx);
+  }
   try {
     switch (check.type) {
       case "file": return fileCheck(check, ctx.evidence);
@@ -101,13 +126,19 @@ async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promise<Check
       case "llm_judge": return await judgeCheck(check, ctx);
       case "script": case "tests": return fromGrader(await gradeCommand(check, { fixture: ctx.loaded.fixtures.get(ctx.task.id) ?? [], graderFixture: ctx.loaded.graderFixtures.get(ctx.task.id) ?? [],
         attemptDir: ctx.evidence.attemptDir, ...(ctx.evidence.attemptRoot === undefined ? {} : { attemptRoot: ctx.evidence.attemptRoot }), outputs: ctx.task.outputs, allowUnconfined: ctx.allowUnconfined, workspace: ctx.workspace }), ctx.evidence);
-      default: return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
+      case "quote": return quoteCheck(check, ctx.evidence);
+      case "exact": case "contains": case "not_contains": case "regex": return fromGrader(gradeText(check, ctx.evidence.finalText), ctx.evidence);
+      default: {
+        // HL-50: a kind runCheck does not know is an error that names it, never a text grade.
+        const kind = oneLineText(String((check as { type?: unknown }).type), 64).slice(0, 64);
+        return checkResult(kind as EvalCheck["type"], "error", "unknown-check-type", `the evaluator has no check of type "${kind}"`, sessionRef(ctx.evidence));
+      }
     }
   } catch (error) {
     // A working folder that could not be restored aborts the whole evaluation (HP-36 third review): never one check's error.
     if ((error as NodeJS.ErrnoException).code === "ERR_AMC_PIN_RESTORE") throw error;
     // Fail closed: a check that threw graded nothing.
-    return checkResult(check.type, "error", "check-error", `the check failed to run: ${error instanceof Error ? error.message : String(error)}`, sessionRef(ctx.evidence));
+    return withFamily(checkResult(check.type, "error", "check-error", `the check failed to run: ${error instanceof Error ? error.message : String(error)}`, sessionRef(ctx.evidence)), ctx);
   }
 }
 
@@ -139,7 +170,7 @@ export async function evaluateAttempt(ctx: EvaluationContext, graded: readonly G
   if (!ctx.evidence.rows.some((row) => row.event_type === "session/close")) {
     const unsealed = checkResult("file", "error", "session-not-sealed", "the attempt session has no close row, so its evidence is incomplete and nothing is graded", sessionRef(ctx.evidence));
     return [...graded.map((grader, index) => combineChecks(`grader-${index + 1}`, true, [{ ...unsealed, type: grader.type }])),
-      ...ctx.task.criteria.map((criterion) => combineChecks(criterion.id, criterion.required, criterion.checks.map((check) => ({ ...unsealed, type: check.type }))))];
+      ...ctx.task.criteria.map((criterion) => combineChecks(criterion.id, criterion.required, criterion.checks.map((check) => withFamily({ ...unsealed, type: check.type }, ctx))))];
   }
   const legacy = graded.map((grader, index) => combineChecks(`grader-${index + 1}`, true, [fromGrader(grader, ctx.evidence)]));
   const named: CriterionVerdict[] = [];

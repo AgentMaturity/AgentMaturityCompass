@@ -8,7 +8,7 @@
  *
  * HP-36 adds named `criteria`, each with one or more checks that the evaluator (src/eval/evaluator.ts) runs after the
  * attempt session is sealed: the graders above plus `file`, `evidence`, `json` and a calibrated `llm_judge`
- * (docs/EVALUATOR.md). A criterion whose only checks are judges is advisory: it may not be required.
+ * (docs/EVALUATOR.md). A criterion whose only checks are judges is advisory: it may not be required. HL-50 adds `quote`.
  */
 import { z } from "zod";
 
@@ -34,7 +34,9 @@ const graderSchema = z.union([
 
 export const EVIDENCE_ASSERTIONS = ["turn-completed", "tool-called", "tool-not-called", "approval-requested", "no-denied-call", "no-secret-in-output", "max-tool-calls", "max-model-requests"] as const;
 const toolName = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
-const judgeCheck = z.object({ type: z.literal("llm_judge"), rubric: z.string().min(1).max(4_000), labels: relativePath }).strict();
+// HL-46: optional anchors, what a passing and a failing answer look like; rendered into the rubric the judge is given.
+const judgeCheck = z.object({ type: z.literal("llm_judge"), rubric: z.string().min(1).max(4_000), labels: relativePath,
+  anchors: z.object({ pass: z.string().min(1).max(1_000), fail: z.string().min(1).max(1_000) }).strict().optional() }).strict();
 const checkSchema = z.union([
   ...deterministicGraders,
   z.object({ type: z.literal("file"), path: relativePath, exists: z.boolean().default(true), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
@@ -45,6 +47,9 @@ const checkSchema = z.union([
     .refine((check) => (check.assert === "max-tool-calls" || check.assert === "max-model-requests") === (check.max !== undefined), "max-tool-calls and max-model-requests take max; other assertions do not"),
   z.object({ type: z.literal("json"), source: z.union([z.literal("final-text"), z.object({ file: relativePath }).strict()]), schema: z.record(z.string(), z.unknown())
     .refine((schema) => JSON.stringify(schema).length <= 65_536, "a JSON Schema is at most 64 KiB") }).strict(),
+  // HL-50: every quote in the final text occurs in a file of the attempt folder.
+  z.object({ type: z.literal("quote"), from: z.literal("final-text"), source: z.object({ file: relativePath }).strict(),
+    marker: z.enum(["blockquote", "double-quote"]).default("blockquote"), minChars: z.number().int().min(8).max(400).default(20) }).strict(),
   judgeCheck
 ]);
 
@@ -66,7 +71,13 @@ const taskSchema = z.object({
   graders: z.array(graderSchema).max(32).default([]),
   /** Named criteria the evaluator grades after the attempt is sealed (HP-36). */
   criteria: z.array(criterionSchema).max(32).default([]),
-  tags: z.array(z.string()).default([])
+  tags: z.array(z.string()).default([]),
+  /** HL-14: a solved state (files over the fixture, and a final text) that `amc eval suite validate` grades; never copied into an attempt. */
+  referenceSolution: z.object({ dir: relativePath, finalText: z.string().max(65_536).optional() }).strict().optional(),
+  /** HL-14: how long the author expects an attempt to take; printed beside the task's time, never graded or ranked. */
+  expectedDurationMs: z.number().int().min(1_000).max(3_600_000).optional(),
+  /** HL-14b: sent in the same session after an ok first turn; grading then reads only what was written after it. */
+  pushback: z.object({ prompt: z.string().min(1).max(8_000) }).strict().optional()
 }).strict();
 
 export const suiteSchema = z.object({
@@ -77,7 +88,9 @@ export const suiteSchema = z.object({
     tools: z.enum(["none", "workspace"]).default("none"),
     maxSteps: z.number().int().min(1).max(64).default(8),
     allowedActionClasses: z.array(z.enum(["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"])).min(1).default(["READ_ONLY", "WRITE_LOW"]),
-    timeoutMs: timeoutMs.default(300_000)
+    timeoutMs: timeoutMs.default(300_000),
+    /** HL-14: `none` loads no workspace instruction files into attempts; absent means `workspace`, as before. */
+    context: z.enum(["workspace", "none"]).optional()
   }).strict().prefault({}),
   tasks: z.array(taskSchema).min(1).max(200)
 }).strict().superRefine((suite, ctx) => {

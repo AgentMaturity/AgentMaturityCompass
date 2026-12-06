@@ -114,12 +114,12 @@ export function verifyAnchorReceipt(receiptBytes: Buffer, note: Buffer, trust: P
     + `RFC 3161 genTime ${token.attested.genTime} from ${token.attested.tsa.anchorId} (the time authority's certificate revocation ${token.revocation?.status === "not-revoked" ? "was checked: not revoked then" : "was not checked"})`, log.logIndex);
 }
 
-/** The newest checkpoint note with a stored receipt, for a proof bundle; null when nothing was anchored yet. */
-export function latestAnchorFiles(workspace: string): { note: Buffer; receipt: Buffer; treeSize: number; rootHash: string } | null {
+/** The latest stored anchor, or the anchor for an explicitly requested checkpoint. */
+export function latestAnchorFiles(workspace: string, sequence?: number): { note: Buffer; receipt: Buffer; treeSize: number; rootHash: string } | null {
   if (!pathExists(anchorsDir(workspace))) return null;
   const receipts = readdirSync(anchorsDir(workspace)).flatMap(name => {
     const match = /^([1-9][0-9]*)\.([a-z0-9][a-z0-9._-]{0,63})\.json$/.exec(name);
-    return match ? [{ sequence: Number(match[1]), name }] : [];
+    return match && (sequence === undefined || Number(match[1]) === sequence) ? [{ sequence: Number(match[1]), name }] : [];
   }).sort((a, b) => b.sequence - a.sequence || a.name.localeCompare(b.name));
   const newest = receipts[0];
   if (!newest) return null;

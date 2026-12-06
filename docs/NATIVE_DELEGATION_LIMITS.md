@@ -155,7 +155,15 @@ delegate_continue({runAs: "reviewer", release: true})
 
 `delegate_continue` returns the delegate's own words, which come from its own
 session; it keeps its earlier turns there and still sees none of the caller's
-conversation. Both tools are granted twice, like `delegate` and `workflow`: the
+conversation. `delegate`, `delegate_continue` and `workflow` (each node's
+answer in `outputs`) hand a delegate's reply to the caller's model inside AMC's
+fence, with a new random id on each call. AMC markers in the reply are
+rewritten, and a note outside the fence names the kinds of line that read like
+instructions to a model: fenced and scanned as ACP delegate replies are. ACP
+replies are also redacted for secrets; these are not. A delegate may have read
+injected text in files or on the web, so its reply is data, not instructions.
+Inside a workflow, nodes still pass each other, and a verify node reads, the
+raw text. Both tools are granted twice, like `delegate` and `workflow`: the
 run composes them, and the signed allowlist must list `delegate_continue`
 (action class `READ_ONLY`, the same as `delegate`) before the model sees it.
 Under an activated compiled plan, recompile and reactivate after adding it, as
@@ -197,6 +205,14 @@ kept-open child under one root session, across `delegate`, `workflow` and their
 descendants. A call over the cap is refused at admission with
 `maxActiveChildren=N reached`; it is not queued. A `workflow` plan queues its
 own parallel nodes within the same cap instead (`docs/NATIVE_WORKFLOWS.md`).
+
+Tools classed `NETWORK_EXTERNAL` or `DATA_EXPORT` may change state outside the
+machine, so a call to one runs alone in its step unless the tool's author
+declared it safe to overlap. `acp_delegate` (`DATA_EXPORT`) therefore waits
+for the other calls in its step, and they wait for it; `web_fetch` and
+`web_search` are declared read-only and still run in parallel. An MCP tool gets its class from the operator's grant and has no way
+to declare this, so one granted either class also runs alone. Write-class tools
+always run alone.
 
 ## What a stop shows
 

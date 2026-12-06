@@ -4,6 +4,7 @@ import { interactiveOperator, operatorRefusalText } from "./vault/operatorContex
 import { registerManagedCommands } from "./cli-managed-commands.js";
 import { registerSkillsCommands } from "./cli-skills-commands.js";
 import { registerHarnessCommands } from "./cli-harness-commands.js";
+import { registerRulesCommands } from "./cli-rules-commands.js";
 
 /**
  * `amc trust workspace` (SH-SANDBOX-07): the operator's consent record for a workspace's signed configuration.
@@ -17,6 +18,7 @@ export function registerSandboxCommands(program: Command): void {
   registerManagedCommands(program);
   registerSkillsCommands(program);
   registerHarnessCommands(program); // HP-35
+  registerRulesCommands(program); // HL-03
   const trust = program.commands.find(command => command.name() === "trust");
   if (trust === undefined) throw new Error("amc trust workspace needs the trust command group registered first");
   trust.command("workspace")
@@ -50,7 +52,7 @@ export function registerSandboxCommands(program: Command): void {
             : "The trust record could not be written; run amc trust workspace --repair-store if the store is unreadable.");
           process.exitCode = 1; return;
         }
-        emit({ workspace, state: "trusted", reason: "consented" }, `Trusted ${workspace} on this machine: its instruction files, skills, hooks and project MCP servers now load.`);
+        emit({ workspace, state: "trusted", reason: "consented" }, `Trusted ${workspace} on this machine: its instruction files, skills, hooks, project MCP servers and .env file now load.`);
         return;
       }
       if (opts.status || before.state === "trusted" || before.state === "refused") {

@@ -241,6 +241,7 @@ import { registerNativeProviderCommands } from "./cli-agent-options.js";
 import { registerNativeExtensionCommands } from "./cli-native-extension-commands.js";
 import { registerConfigProvenanceCommand } from "./cli-config-commands.js";
 import { registerCredentialsCommands } from "./cli-credentials-commands.js";
+import { registerModelsCommands } from "./cli-models-commands.js";
 import { registerLoginCommands } from "./setup/agentSignIn.js";
 import { issueCertificate, inspectCertificate, revokeCertificateAsync, verifyCertificate, verifyRevocation } from "./assurance/certificate.js";
 import { generateTrustCertificateAsync } from "./cert/trustCertificate.js";
@@ -2195,12 +2196,19 @@ program
   .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn (P1-40)")
   .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan (P1-40)")
   .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable (P2-13)", (v: string, p: string[] = []) => [...p, v])
-  .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[] }) => {
+  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist (HL-35)")
+  .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[]; kit?: boolean }) => {
     const { starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys } = await import("./setup/starterProfiles.js");
     try {
       adoptVaultPassphraseFile(); // AMC_VAULT_PASSPHRASE_FILE seals the new vault as AMC_VAULT_PASSPHRASE does
       const starter = starterProfileFlag(opts); if (opts.force) refuseForceOverCommittedKeys(process.cwd()); // UX-29: before .amc is deleted
-      if (starter) { await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost); return; }
+      if (starter) {
+        const hadAmc = existsSync(join(process.cwd(), ".amc"));
+        await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost);
+        try { if (opts.kit) (await import("./setup/starterKit.js")).runStarterKit(process.cwd(), (line) => console.log(line)); } // HL-35
+        catch (error) { if (!hadAmc) console.error("The coding setup in .amc was written before the starter kit stopped."); throw error; }
+        return;
+      }
     } catch (error) { console.error(chalk.red(toErrorMessage(error))); process.exit(1); }
     const skip = opts.skipVault && !opts.minimal ? skipVaultPassphrase() : { generated: null }; // LIVE-VAULT-04: refused before any write
     if ("refused" in skip) { console.error(chalk.red(skip.refused)); process.exit(1); }
@@ -2469,7 +2477,7 @@ program
   .option("--target <level>", "target maturity level (1-5)", "")
   .option("--export", "export markdown files to .amc/guides/", false)
   .option("--agent-instructions", "export agent-consumable instructions (for AGENTS.md / system prompts)", false)
-  .option("--guardrails", "generate operational guardrails (rules, not suggestions)", false)
+  .option("--guardrails", "generate advisory guardrail rules for your agent's instructions (not enforced by AMC)", false)
   .option("--apply [file]", "apply guardrails directly to agent config file (auto-detects or specify path)")
   .option("--interactive", "mechanic mode — choose which gaps to fix", false)
   .option("--watch", "continuous monitoring — re-generate guide on trust drift", false)
@@ -3974,14 +3982,14 @@ program
         .filter((row) => row.type === "BACKUP_CREATED")
         .sort((a, b) => b.ts - a.ts);
       if (backups.length === 0) {
-        console.log(chalk.yellow("Backup: none made yet. Make one with: amc backup create --out amc-backup.amcbackup"));
+        console.log(chalk.yellow("Backup: none made yet. Make one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
       } else {
         const latest = backups[0]!;
         const ageDays = Number(((Date.now() - latest.ts) / (24 * 60 * 60 * 1000)).toFixed(2));
         const warningDays = policy.opsPolicy.backups.maxBackupAgeDaysWarning;
         console.log(`Last backup age: ${ageDays}d (threshold ${warningDays}d)`);
         if (ageDays > warningDays) {
-          console.log(chalk.yellow("The last backup is older than your ops policy allows. Make a new one with: amc backup create --out amc-backup.amcbackup"));
+          console.log(chalk.yellow("The last backup is older than your ops policy allows. Make a new one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
         }
       }
     } catch (error) {
@@ -9211,9 +9219,10 @@ retention
 backup
   .command("create")
   .description("Create signed encrypted backup bundle")
+  .requiredOption("--workspace <dir>", "explicit source and operator workspace")
   .requiredOption("--out <file>", "output backup file, e.g. backup.amcbackup")
-  .action(async (opts: { out: string }) => {
-    const created = await backupCreateCliAsync(process.cwd(), opts.out);
+  .action(async (opts: { workspace: string; out: string }) => {
+    const created = await backupCreateCliAsync(opts.workspace, opts.out);
     console.log(chalk.green(`Backup created: ${created.outFile}`));
     console.log(`backupId=${created.backupId}`);
   });
@@ -9231,16 +9240,18 @@ withTrustFlags(backup
   .command("restore")
   .description("Restore a verified backup into target directory")
   .argument("<file>", "backup file path")
+  .requiredOption("--workspace <dir>", "explicit operator workspace for scratch and deletion audits")
   .requiredOption("--to <dir>", "restore target directory")
   .option("--force", "allow restore into existing target directory", false)
   .option("--accept-ledger-failure", "a person at a terminal accepts a restored copy whose ledger did not verify (exit 0 instead of 1)"), { pubkey: "pin the auditor public key (artifact-seal)", issuerOnly: true })
-  .action(async (file: string, opts: { to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
-    const person = interactiveOperator({ workspace: process.cwd() });
+  .action(async (file: string, opts: { workspace: string; to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
+    const person = interactiveOperator({ workspace: opts.workspace });
     if (opts.acceptLedgerFailure && !person.ok) {
       console.error(chalk.red(`--accept-ledger-failure needs a person at a terminal, and ${operatorRefusalText(person)}. Run amc backup restore yourself in your own terminal.`));
       process.exit(1);
     }
     const restored = await backupRestoreCli({
+      workspace: opts.workspace,
       backupFile: file,
       toDir: opts.to,
       force: opts.force,
@@ -20035,7 +20046,7 @@ shield
 
 shield
   .command("posture [dir]")
-  .description("One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, signed receipt")
+  .description("One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, receipt hash")
   .option("--json", "Output as JSON")
   .option("--out <path>", "Save the scorecard to JSON file")
   .action(async (dir: string | undefined, opts: { json?: boolean; out?: string }) => {
@@ -20047,7 +20058,7 @@ shield
 
 shield
   .command("scan-config [dir]")
-  .description("Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, signed receipt)")
+  .description("Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, receipt hash)")
   .option("--json", "Output as JSON")
   .option("--out <path>", "Save the scan receipt to JSON file")
   .action(async (dir: string | undefined, opts: { json?: boolean; out?: string }) => {
@@ -23733,6 +23744,7 @@ registerAgentCommands(program);
 registerNativeProviderCommands(program);
 registerNativeExtensionCommands(program);
 registerCredentialsCommands(program);
+registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

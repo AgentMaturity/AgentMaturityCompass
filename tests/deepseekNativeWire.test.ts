@@ -264,6 +264,20 @@ describe("DeepSeek SSE, tool and cancellation contract (unexecuted)", () => {
     const result = assembler.complete(); expect(result.finishReason?.kind).toBe("error"); expect(result.usage?.inputTokens).toBe(7);
     expect(surfaceBlocks(result).some(block => block.kind === "tool_use")).toBe(false);
   });
+  // HL-49: DeepSeek's own content_filter finish is a refusal; insufficient_system_resource stays SERVER.
+  it("codes content_filter REFUSAL and insufficient_system_resource SERVER", async () => {
+    const filtered = await decoded([frame({ content: "partial" }), frame({}, "content_filter", usage), "[DONE]"]);
+    expect(filtered.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "REFUSAL" } } });
+    const starved = await decoded([frame({ content: "partial" }), frame({}, "insufficient_system_resource", usage), "[DONE]"]);
+    expect(starved.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "SERVER" } } });
+  });
+  // R2 item 2: DeepSeek's own refusal delta ends as REFUSAL, with or without a finish_reason.
+  it("codes a refusal delta REFUSAL", async () => {
+    const withFinish = await decoded([frame({ refusal: "I can't help with that." }), frame({}, "stop", usage), "[DONE]"]);
+    expect(withFinish.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "REFUSAL" } } });
+    const bare = await decoded([frame({ refusal: "I can't help with that." }), "[DONE]"]);
+    expect(bare.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "REFUSAL" } } });
+  });
   it("keeps non-tool output length distinct from stop", async () => {
     const chunks = await decoded([frame({ content: "partial" }), frame({}, "length", usage), "[DONE]"]);
     expect(chunks.at(-1)).toEqual({ type: "finish", reason: { kind: "max_tokens" } });
@@ -289,7 +303,6 @@ describe("DeepSeek SSE, tool and cancellation contract (unexecuted)", () => {
     { name: "escaped lone surrogate", frames: [frame({ reasoning_content: "\ud800" })], error: /unrepresentable Unicode/ },
     { name: "audio", frames: [frame({ audio: { data: "x" } })], error: /unsupported delta field audio/ },
     { name: "images", frames: [frame({ images: [] })], error: /unsupported delta field images/ },
-    { name: "refusal output", frames: [frame({ refusal: "blocked" })], error: /unsupported delta field refusal/ },
     { name: "object kind", frames: [frame({}, null, null, { object: "chat.completion" })], error: /wrong completion object/ },
     { name: "response ID change", frames: [frame({ content: "x" }), frame({ content: "y" }, null, null, { id: "changed" })], error: /identity changed/ },
     { name: "model change", frames: [frame({ content: "x" }), frame({ content: "y" }, null, null, { model: "changed" })], error: /identity changed/ },

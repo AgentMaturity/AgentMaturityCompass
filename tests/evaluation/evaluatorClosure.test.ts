@@ -33,5 +33,7 @@ describe("closure before grading", () => {
     expect(attempt.graders).toEqual([{ type: "contains", status: "error", reason: "session-not-sealed", detail: "the attempt session has no close row, so nothing was graded" }]);
     expect(attempt.criteria.every((c) => c.status === "error" && c.reason === "session-not-sealed")).toBe(true);
     expect(attempt.verdict).toBe("error");
+    // HL-47 (a): nothing was graded, so no grader input was kept.
+    expect(attempt.inputs).toBeNull();
   });
 });

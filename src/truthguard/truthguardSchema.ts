@@ -43,7 +43,11 @@ export const truthguardResultSchema = z.object({
   status: z.enum(["PASS", "FAIL"]),
   reasons: z.array(z.string().min(1)).default([]),
   missingEvidenceRefs: z.array(z.string().min(1)).default([]),
-  violations: z.array(truthguardViolationSchema).default([])
+  violations: z.array(truthguardViolationSchema).default([]),
+  // HL-50 (additive to v1, optional for readers): what each evidence ref resolved to, the refs not checked, and the set used.
+  refs: z.array(z.object({ path: z.string().min(1), ref: z.string().min(1), resolution: z.enum(["resolved", "unresolved", "not-checked"]) })).optional(),
+  notChecked: z.array(z.string().min(1)).optional(),
+  evidenceSet: z.enum(["ledger", "none"]).optional()
 });
 
 export type TruthguardOutput = z.infer<typeof truthguardOutputSchema>;

@@ -81,9 +81,50 @@ on.
 | `file` (`path`, `exists`, `sha256`, `equals`, `contains`) | one file in the attempt folder | it exists (or is absent with `exists: false`) and matches |
 | `evidence` (`assert`) | the attempt's signed session records | `turn-completed`, `tool-called` / `tool-not-called` (with `tool`), `approval-requested`, `no-denied-call`, `no-secret-in-output`, `max-tool-calls` / `max-model-requests` (with `max`) |
 | `json` (`source: final-text` or `{ file }`, `schema`) | the reply text or one file | it parses as JSON and matches the JSON Schema; a repeated member name, nesting deeper than 64, the keys `__proto__`, `constructor` and `prototype`, or a number that cannot be read back exactly is refused (`json-ambiguous`); compiling and checking the schema is stopped after one second (`schema-timeout`) |
+| `quote` (`from: final-text`, `source: { file }`, `marker`, `minChars`) | the reply text and one file in the attempt folder, read up to 1 MiB | every quote in the reply occurs in the file; see below |
 | `llm_judge` (`rubric`, `labels`) | the reply text | only when calibrated; see below |
 
 Every check is bounded and fails closed: a check that cannot run or read what it needs is `error`, never `pass`.
+A check type the evaluator does not know is an `error` with reason `unknown-check-type` that names the type.
+
+### The quote check
+
+`{ type: quote, from: final-text, source: { file: <relative path> }, marker: blockquote | double-quote, minChars: <8 to 400> }`;
+`marker` defaults to `blockquote` and `minChars` to 20. With `blockquote`, a line indented at most 3 spaces whose
+next character is `>` is a quote line, and consecutive quote lines are one quote; `\r\n`, `\n`, a lone `\r`,
+U+2028, U+2029 and U+0085 each end a line. A line without `>` ends the quote: a lazy continuation line is not part
+of it. With `double-quote`, each span between two straight double quotes is one quote; curly quotes are not read.
+Whitespace runs in a quote become one space, and a quote shorter than `minChars` after that is left out.
+
+Each quote is looked up in the file with the rule the judge's evidence quote uses: a whitespace run on either side
+counts as one space, and case and punctuation must match. A file with CRLF line ends and a quote that spans lines are
+both found this way. The file is read from the attempt folder as `file` checks read it, up to 1 MiB.
+
+| Case | Status | Reason |
+| --- | --- | --- |
+| no final text could be read | `error` | `unreadable` |
+| no quote of at least `minChars` (an empty reply too) | `fail` | `no-quote` |
+| more than 32 quotes | `fail` | `too-many-quotes` |
+| quotes adding up to more than 12,800 characters (32 x 400) | `fail` | `quotes-too-long` |
+| the file is not in the attempt folder | `not-run` | `source-absent` |
+| the file is over 1 MiB | `not-run` | `source-too-large` |
+| the file is refused (for example a symbolic link) | `error` | the read's reason |
+| a quote is not in the file | `fail` | `quote-not-found` |
+| every quote is in the file | `pass` | `ok` |
+
+Quotes are read before the file, so a reply with no quote is `no-quote` even when the file is absent. A
+`quote-not-found` detail shows the first missing quote: secrets are replaced by their type, then it is cut to 120
+characters and control characters are escaped. After a pushback turn that wrote no text, the check is a `fail` with
+`no-text-after-pushback`, as the other checks of the final text are.
+
+The result also records `quote: { file, marker, minChars }`, and the file is kept in the attempt's `inputs`.
+`amc eval suite verify` names a quote check whose stored result differs from one graded again from the kept answer
+row and the kept file bytes, for example `derived:tasks.<task>.attempts.<n>.criteria.<id>.checks.<i>`; a changed
+kept file, an answer row of another session, and a stored error with another reason are named the same way.
+`amc eval suite validate` runs the check like any other: in the bare state the final text is empty, so it is a `fail`
+with `no-quote`.
+
+The source is a file only: a suite that names a tool as the source is refused.
 
 ### Command checks and the sandbox
 
@@ -108,8 +149,43 @@ command saw (`staged:sha256:<digest>`).
 - A run that did not end normally (a step limit, a timeout, a crash) is `fail`, or `error` when its turn never started,
   whatever the criteria say. Its text checks see no reply text. Criteria can turn a normal run into a fail, never a
   failed run into a pass.
+- A run that ended on a provider-side failure (the attempt session's last request settled as a failure coded `QUOTA`,
+  `RATE_LIMIT`, `SERVER`, `TIMEOUT`, `TRANSPORT`, `AUTH`, `MISSING_CREDENTIAL`, `INVALID_CREDENTIAL` or
+  `MODEL_UNAVAILABLE`) is `error`, so it is left out of the pass rate (HL-49). A run that ended on `REFUSAL` is `fail`.
+  Any other code keeps the rule above.
 - Writes the workspace policy ran as a simulation leave nothing to grade: the attempt is `error`, as before.
 - A task without criteria keeps exactly the verdict rule it had before.
+
+## Claims of done
+
+Each attempt's `claim` (in the results file and in its signed verdict row) says whether its final text claims the
+work is done. The detector is a fixed pattern list named `amc-claim/1`, and the record names it in `detector`. It is a
+regex heuristic and is wrong on some texts.
+
+`outcome` is `no-text` when no final text was read, `not-claimed` when the detector finds no claim,
+`claimed-unchecked` when it finds one and the verdict is `error` or the attempt is `unavailable`, and otherwise
+`claimed-pass` or `claimed-fail` by the verdict. Verification compares the claim in the file with the signed row, so
+a results file whose claim was edited is refused.
+
+## What each attempt record keeps
+
+Each attempt in the results file and in its signed verdict row also records (HL-47):
+
+- `answer`: `ref`, the row the final text came from (`session:<id>#<row>`), and `sha256`, that row's signed payload
+  digest; both null when no final text row exists.
+- `inputs`: every file a grader of the task reads (declared `outputs`, `file` checks, `json` checks with a file
+  source and `quote` check sources), read from the attempt folder after the seal check and before any grader runs, with the graders' 50 MiB cap.
+  Each is `{ sha256, mode, size }`, `{ absent: true }` or `{ refused: <reason> }`. The bytes are kept at
+  `.amc/eval/inputs/<sha256>` with mode 0600. `inputs` is null when the attempt session did not seal.
+- `turnStarted`, and `failureCode`: when the attempt did not end normally and the attempt session's last request settled
+  as a failure, that failure's code; otherwise null (a failure a later request got past, such as a retried rate limit,
+  gives null).
+- `firstAnswer`, on a task with a `pushback` only: `{ ref, sha256 }` of the first turn's last text, or null when the
+  pushback was not sent or the first turn wrote no text. It is part of the signed verdict row, so an edited one does
+  not verify.
+
+Verification compares these with the signed row, so an edited value is refused. A results file written before these
+fields existed has none of them and still verifies.
 
 ## Time
 
@@ -178,6 +254,17 @@ refused. Results files from before grading conditions were recorded still read a
 grading conditions are unknown. The same rule is available to code as `rankVariants` in `src/eval/variantRanking.ts`,
 which returns either the ranking or the list of differences.
 
+Results from `amc eval suite run --variant` (docs/EVAL_SUITES.md, "Variants") carry the route as it resolved, and
+between two such files `rank` also refuses a different provider, model (as given or as resolved), base URL, step limit
+or judge route, naming the field. Persona
+and switches may differ. Tools and allowed action classes come from the suite file, so the suite digest covers them. A
+file with a variant section and one without are refused (`route-not-recorded`). Each line of an arm from a variant run ends with
+its variant id and role. Two results files without a variant section rank as before variants existed. A malformed
+variant section is refused, naming the field (`variant-section-invalid: <field>`). `rank` reads the files as given;
+`amc eval suite verify` is the check of a file. `rank` does not check which roles are present: two `control` arms,
+or no `control` or `baseline` arm, are ranked like any others. The switches a variant file can list exist for measurement and are off
+unless a variant file lists them; docs/EVAL_SUITES.md names them and the three that are not built.
+
 A task's `systemPrompt` may name `{{taskDir}}`, which is replaced with the attempt folder, as in the prompt. Each
 variant is identified by a variant digest per task: the harness record with the realized system prompt and the
 composition replaced by the digest of what the attempt was composed from apart from its folder (the persona template,
@@ -190,13 +277,31 @@ kept beside it.
 An `llm_judge` check asks a model whether the reply meets a rubric. It is used only under these rules:
 
 - It runs as a signed, budgeted session of its own (agent `eval-judge`, no tools, one step) through the same governed
-  model path as the attempts, on the run's provider. Judge sessions count against the workspace budgets: the default
+  model path as the attempts, on the run's provider unless `amc eval suite run` is given a judge route
+  (`--judge-provider`, with `--judge-model`, `--judge-base-url` and `--judge-credential`). The judge route is used for
+  the calibration lookup, the judge session and the grading manifest. Judge sessions count against the workspace budgets: the default
   limit of 60 model requests a minute can stop judge sessions during or right after a calibration, and such an item
   counts as a disagreement.
 - The reply under test is placed inside AMC's untrusted-text fence and clipped to 16,384 characters. The judge's last
   non-empty line must be exactly `VERDICT <code> PASS` or `VERDICT <code> FAIL`, where the code is new for every call and
-  appears only in the judge's instructions, and no other line may mention VERDICT. A verdict quoted in prose, two
-  verdict lines or anything after the verdict line is an `error`, never a pass.
+  appears only in the judge's instructions. The line before it must be `EVIDENCE <code> <quote>`: 1 to 300 characters
+  copied from the reply. For FAIL only, `EVIDENCE <code> NONE` says there is nothing to quote (the reply left something
+  out). No line other than the EVIDENCE line may mention VERDICT. One leading `<think>...</think>` block is removed
+  before the reply is read; one that never closes leaves no verdict. The instructions also say that a claim or citation
+  in the reply earns nothing unless the reply itself shows it.
+- AMC looks for the quote in the reply as the judge was shown it (clipped, with AMC marker look-alikes rewritten), with
+  runs of spaces and line breaks counted as one space and everything else exact. A PASS with a found quote is `pass`; a
+  FAIL with a found quote or `NONE` is `fail`. The check result keeps the quote (secrets replaced by their type) and where it starts; `run`
+  prints it on one escaped line, and prints how many judge checks were evidence errors when there were any.
+- A reply that cannot be read (no verdict line, several lines mentioning VERDICT, text after the verdict, no EVIDENCE
+  line, or an unclosed thinking block) is asked once more, in a second judge session with its own code. The second
+  request names the reason in a fixed sentence and never repeats the first reply. When the second reply cannot be read
+  either, the check is an `error` with reason `judge-unavailable`. A quote that is not found, or `NONE` with PASS, is not
+  asked again. Each live judge session is stamped with a commitment to the rubric and to the sha256 of the reply it
+  judged.
+- A judge check may carry `anchors: { pass: <text>, fail: <text> }`, what a passing and a failing reply look like. They
+  are added to the rubric the judge is given, so they are part of the rubric digest in the judge key, and a changed
+  anchor needs a new calibration.
 - It is used only after `amc eval suite calibrate` recorded a calibration for exactly this provider, model and endpoint
   (as the route resolves them, so a default model is named), judge contract (instructions, user framing, fence,
   clipping, reply grammar), rubric and labelled set. The labelled set is a YAML file stored with the suite
@@ -223,7 +328,10 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   is used, every item's verdict is recounted from that session. The session must be sealed and stamped with this
   calibration run, the item, a commitment to the labelled set and the item's exact answer, and the full judge key
   (provider, model, endpoint, contract, rubric, labelled set); its only user message must be the item's fenced answer,
-  and its turn must have completed with a completed model response. Its signed system text must be exactly the judge
+  and its turn must have completed with a completed model response. An item whose first reply could not be read also
+  names its second session; that session is checked the same way (its user message carries the recorded reason), the
+  first reply must really have had that reason, each session counts for one item only, and the second reply gives the
+  item's verdict. Its signed system text must be exactly the judge
   instructions with this rubric and the item's code, and its signed request header's physical route (provider, model,
   endpoint) must be the judge key's. Do not tune the rubric on the labelled set.
 - A judge session has a fixed context: the system text is exactly the judge instructions, sent literally (no AMC
@@ -231,15 +339,30 @@ An `llm_judge` check asks a model whether the reply meets a rubric. It is used o
   only user message is the fenced answer. The judge key includes the digest of that exact system text; calibrations
   made before this rule no longer match any key and must be redone.
 - Without a valid calibration the judge check is `not-run` with reason `judge-uncalibrated`, and `run` says so. An
-  uncalibrated judge never decides a criterion and never passes anything.
+  uncalibrated judge never decides a criterion and never passes anything. A criterion that has a code check beside an
+  uncalibrated judge is decided by its code checks alone.
+- The judge contract is now `amc-judge/6` (the evidence line, the retry, the thinking strip). A calibration recorded under the earlier contract is not found for the new judge key, so a judge check reads `judge-uncalibrated` until the judge is calibrated again.
 - A criterion checked only by judges is advisory: it is reported but never decides a verdict and never counts in a
   ranking, and the suite refuses `required: true` on it. A calibrated judge next to a deterministic check in one
   criterion can fail that criterion; it can never pass it alone.
 - Each judge verdict records the digest of the calibration it relied on.
+- Each model-judged check, run or not, records `sameFamily`: true when the judge route's vendor family is the subject's,
+  or when either family is unknown. It is read from the two
+  routes as selected, not proven from the judge's session. The grading manifest (`amc.eval-grading/v3`) names each
+  judge's provider, model and family and `sameFamily`; a results file with a `v2` manifest reads as unknown grading
+  conditions, so it does not rank against a new one. `run` prints a line when any judge check has `sameFamily` true,
+  and its calibrate hint names the judge route.
+- The hosts file's cross-vendor rule for `suite-judge` still compares the subject's route with itself, so with that
+  step named the judge is not run (`judge-not-cross-vendor`) even when a judge route from another vendor is given.
 
 On the stub provider the judge is a fixed rule (the rubric's first quoted phrase must appear in the reply); it answers
-through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form. It shows the judge path and the
+through the stub's scripted reply (`{"stubReply": "..."}`), in the exact verdict form: a PASS quotes the phrase, a FAIL
+says `NONE`. It shows the judge path and the
 calibration bookkeeping, not judgement. A result on the stub says nothing about a real agent or a real judge.
+
+### The judge's tokens and time
+
+A judge check that ran a judge session keeps `usage: { sessions, tokens, costUsd, complete }` and `durationMs`. They come from the judge sessions' signed receipts, the same reader an attempt's usage and cost come from, and from the session's turn rows, summed over the retry session when there was one. A figure the provider did not report is null, not 0, and `complete` is then false; on the stub every judge figure is unreported. The results summary gains `judge`, the sum over every such check, only when a judge session ran, and `amc eval suite verify` derives it again from the checks. The printed run shows it as one line under the cost and latency line.
 
 ## Limits
 

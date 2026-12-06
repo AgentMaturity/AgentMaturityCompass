@@ -12,6 +12,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
+import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
 
 /**
  * The `agent-loop run` and `chat` flags for session continuity and run bounds (SH-LOOP-01/02/04/06):
@@ -24,7 +25,12 @@ export interface ContinuityOptions extends RunOptions {
   readonly plan?: boolean;
   readonly stop?: readonly string[];
   readonly interactiveSteer?: boolean;
+  readonly continueFrom?: string;
+  readonly note?: string;
 }
+
+const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note (HL-22)";
+const NOTE_HELP = `with --continue-from: the handoff note file (UTF-8 text), recorded once as the child's first conversation row. A note may be at most ${DEFAULT_HANDOFF_NOTE_LIMIT} bytes under the default ops policy`;
 
 const CONTINUE_HELP = "continue the most recent released native session for this agent in this workspace (the same flags as its original run are required)";
 const STOP_HELP = "repeatable run limit: max-turns:N (highest session turn number that may open), max-tokens:N (provider-reported tokens over the session), "
@@ -38,6 +44,7 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--continue", CONTINUE_HELP)
     .option("--plan", "plan mode: only READ_ONLY tools are offered; delegate, workflow and job_kill are withheld; the plan is recorded with the plan tool and executed by a later turn without --plan")
     .option("--stop <condition>", STOP_HELP, collect)
+    .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 
@@ -55,6 +62,8 @@ export interface ContinuityRun {
   readonly runLimits: RunLimits | undefined;
   readonly interactiveSteer: boolean;
   readonly chatOwner?: SteeringOwner;
+  /** HL-22: the parent and the note's text, read once here; null without --continue-from. */
+  readonly handoff: { readonly parentSessionId: string; readonly note: string } | null;
   /** Installs the IPC steer listener on the composed handle; a no-op without `--interactive-steer`. */
   listen(target: SteerTarget): () => void;
 }
@@ -86,6 +95,8 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   readonly workspace: string; readonly agentId: string; readonly wantsDelegation: boolean; readonly toolMode: string;
 }): ContinuityRun | null {
   const refuse = (message: string): null => { io.error(chalk.red(message)); io.fail(); return null; };
+  let handoff: ContinuityRun["handoff"];
+  try { handoff = handoffFlags(opts, context.workspace); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
   if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
@@ -114,7 +125,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;
   return {
     ...(chatOwner === undefined ? {} : { chatOwner }),
-    session, continued: opts.continue === true, planMode: opts.plan === true,
+    session, handoff, continued: opts.continue === true, planMode: opts.plan === true,
     runLimits: limits.conditions.length === 0 ? undefined : limits.limits, interactiveSteer,
     listen: target => {
       if (!interactiveSteer) return () => undefined;

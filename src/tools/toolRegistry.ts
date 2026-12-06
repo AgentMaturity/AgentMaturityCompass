@@ -33,7 +33,8 @@ export interface GuardDenial {
 
 /** One scope's contribution. Absent scope key means the global layer. */
 interface ToolRegistration {
-  readonly definition: ToolDefinition;
+  /** Replaced only by {@link ToolRegistry.redescribe} (HL-32), which changes the description and nothing else. */
+  definition: ToolDefinition;
   readonly available: ToolDefinition["available"];
   readonly exposure: ToolDefinition["exposure"];
 }
@@ -157,6 +158,22 @@ export class ToolRegistry {
       if (layer.tools.get(tool.name) === registration) layer.tools.delete(tool.name);
       this.pruneLoadouts();
     };
+  }
+
+  /**
+   * HL-32: replace the description of a tool registered under `name` (in the global layer and every scope that defines
+   * it), keeping every other field and the registration itself. Returns false when no layer defines it. Meant for
+   * composition, before the first step.
+   */
+  redescribe(name: string, description: string): boolean {
+    let found = false;
+    for (const layer of [this.global, ...this.scopes.values()]) {
+      const registration = layer.tools.get(name);
+      if (registration === undefined) continue;
+      registration.definition = { ...registration.definition, description };
+      found = true;
+    }
+    return found;
   }
 
   /**

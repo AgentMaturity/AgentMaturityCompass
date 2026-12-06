@@ -22,6 +22,7 @@ AMC's native loop runs operator-configured command hooks from `<workspace>/.amc/
 - For `PreToolUse`, `PostToolUse` and `PermissionRequest` the matcher is compared with the tool name. For the other events it is compared with: the source (`startup` or `resume`) for `SessionStart`, the reason (`shutdown`) for `SessionEnd`, the trigger (`automatic` or `overflow`) for `PreCompact` and `PostCompact`, the agent definition's name (empty for a child without one) for `SubagentStart` and `SubagentStop`, and `permission_prompt` for `Notification`. `UserPromptSubmit` and `Stop` ignore the matcher.
 - Matchers are exact AMC tool names (`fs.write`, `bash`, `skill.load`, `mcp_<server>_<hash>`), `|`-separated lists, or a trailing `*` prefix glob. Regular expressions are refused at load, so there is no pattern-matching surface. A Claude name such as `Write` loads but matches nothing; `hooks inspect` lists the built-in tools each matcher reaches and warns when a deny-capable matcher reaches none.
 - `timeout` is in seconds, 1 to 60 (default 10). At most 32 handlers, 64 KiB per file.
+- A handler can carry four optional notes: `why` (the reason it exists, 1 to 500 characters), `source` (where it came from, such as `AGENTS.md:14` or an incident, 1 to 200), `removeWhen` (when it can be removed, 1 to 200) and `reviewBy` (a `YYYY-MM-DD` day by which a person should look at it again). They change nothing a hook does. `hooks inspect` shows them, and `amc doctor` warns when a `reviewBy` date has passed in a file this machine trusts. Any other key is refused. Adding or editing a note changes the file's bytes, so accept the new trust value with `amc native-extension hooks trust --sha256 <value>`. An AMC build from before these notes refuses a file that uses them, and its deny-capable hooks then refuse every call, so add notes only after every machine that reads the file runs a build that knows them.
 
 ## Trust: the file runs only after you accept its trust value on this machine
 
@@ -45,7 +46,23 @@ amc native-extension hooks inspect            # path, sha256, trust state, handl
 amc native-extension hooks trust --sha256 …   # accept exactly that trust value on this machine
 amc native-extension hooks untrust            # retire this machine's acceptance
 amc native-extension hooks test PreToolUse --tool fs.write   # run the matching handlers with a synthetic input
+amc native-extension hooks test --cases hooks-cases.json      # check a file of expected outcomes; exit 1 on a mismatch, 2 on an invalid file
 ```
+
+**Testing your hooks with a cases file.** `hooks test --cases <file>` reads a JSON file (at most 1 MiB) and runs each case through the same decision path the loop uses: the first denial wins, an input over 32 KiB is denied for a handler without `acceptTruncatedInput`, and the bound files are rechecked before each spawn. No evidence rows are written.
+
+```json
+{ "schemaVersion": 1, "cases": [
+  { "id": "no-secrets", "event": "PreToolUse", "tool": "fs.write", "toolInput": { "path": "secret.txt", "content": "" },
+    "expect": { "decision": "deny", "reason": "no secrets here" } },
+  { "id": "notes-ok", "event": "PreToolUse", "tool": "fs.write", "toolInput": { "path": "notes.txt", "content": "" },
+    "expect": { "decision": "allow" } }
+] }
+```
+
+Each case has a unique `id`, an `event`, and for tool events an optional `tool` (default `fs.write`) and `toolInput`; `UserPromptSubmit` takes `prompt`, and `PermissionRequest` takes `gated` (default true, a person is about to be asked). `expect.decision` is `deny` or `allow` for `PreToolUse` and `UserPromptSubmit`, `deny`, `allow` or `ask` for `PermissionRequest`, and `observed` for every other event. `expect.reason`, only with `deny`, is compared exactly with the hook's reason, without the `hooks.json sha256 … <Event> #n:` prefix. An `observed` case fails when a matching hook fails as the loop would report it (a non-zero exit, a failed start, or an answer AMC refuses), unless the case declares `expect.exitCode` (0 to 255), in which case every matching hook must exit with exactly that code; a declared exit code of 0 is not the whole rule, since a hook that exits 0 with an answer AMC refuses still fails with `HOOK_FAILED`. A hook that timed out or was cancelled always fails its case. A case passes only when at least one handler matched it: a case no hook reached fails as `not_reached`, so a typo in a tool name cannot pass. To see which tools a matcher reaches, use `hooks inspect`.
+
+The command exits 0 when every case passed, 1 when a case failed or reached no hook, and 2 when the file is invalid (nothing runs). `--json` prints `{ ok, status, cases: [{ id, event, status, mismatches, actual }] }`; the mismatch codes are `DECISION_MISMATCH`, `REASON_MISMATCH`, `HOOK_FAILED`, `EXIT_CODE_MISMATCH`, `HOOK_TERMINATED`, `HOOK_NOT_REACHED` and `EVENT_NOT_EMITTED`. For an `observed` case, `actual` carries the decision as the loop would record it (`observed`, or `failed` when a hook failed), the exit code and, for a hook that was stopped, `terminatedBy`; the text output prints it as `exit=`. `allow` means no workspace hook denied: the loop's own guards and any organisation-floor hooks are not exercised. A `PermissionRequest` case with `gated` true, or one a hook answers `ask`, also runs your `Notification` handlers, as the loop does. Results depend on this machine's trust of the folder and the hooks file, and on the organisation floor.
 
 ## What a hook receives and may answer
 
@@ -107,6 +124,17 @@ In a folder this machine has not trusted, and when the organisation floor sets `
 Command hooks are composed inside `agentToolset`, so the CLI root, an in-process delegated child (`delegate`, `workflow`) and an ACP/SDK session all carry the same guard; a `PreToolUse` denial cannot be routed around through in-process delegation. A **foreign** delegate (`--delegate-provider claude-cli`) is Claude Code routed through AMC's gateway, and its tool calls never consult this file, so while a `.amc/hooks.json` is present in the workspace foreign delegation is refused up front. `PreToolUse` runs with the other guards before a person is asked and again before the call runs: a call a hook refuses before anyone is asked is refused there, with the hook's reason recorded and no approval asked or recorded; a call it lets through is asked about and, once approved, checked again before the tool effect, so an approval never reaches past a hook. The first run's input carries `pre_approval: true` (the second `false`); a hook that counts or rate-limits should ignore the pre-approval run. A hook therefore sees the arguments of calls a person may go on to refuse. If the first run allows and the second refuses, the call is recorded as approved by the person and then refused by the check, with the check's reason; `PostToolUse` and `Stop` run from the loop's existing `tool-end` and `turn-end` observations. `UserPromptSubmit` runs in `amc agent-loop run` (and so in every chat turn, which is a run child) before the turn is composed, and in shared sessions (ACP `session/prompt`, the SDK and Studio) before the prompt is queued; a denial is printed or returned as the prompt's refusal reason, and the turn never opens, so there is no session row for it.
 
 Evidence: every hook run leaves one signed `audit` row (`auditType: NATIVE_COMMAND_HOOK_RUN`) in the session: the event, the handler (`<event> #<n>`) and the digest of its command line, the decision (`deny`, `abstain`, `ask`, or `not-run` with the reason the file did not run), the ignored answers, the exit code, how it ended and how long it took. No argument values, prompt text or hook output are stored there. `amc session show <id>` lists them in words, and `--json` returns them as `hookRuns`. A `UserPromptSubmit` run on `amc agent-loop run` happens before the session exists, so it leaves no row; on shared sessions it does. A `PreToolUse` denial is also the pipeline's guard denial (`guardLabel: native-extensions`, reason prefixed `hooks.json sha256 <digest> PreToolUse #<n>`), recorded exactly as every other guard denial. Handler failures during a turn are the same `metric` rows with `nativeExtensionHook` metadata that executable-extension hooks produce, with `extensionId: "hooks.json"` and the file digest as `manifestDigest` (`null`, never a placeholder, when the file could not be read).
+
+## Examples
+
+The AMC repository has working examples you can copy. They are in the repository, not in the npm package.
+
+- `examples/native-hooks/secret-scan`: a `PreToolUse` hook that refuses a write holding a value in your own key shapes, such as a company key prefix, on top of the built-in write-content guard.
+- `examples/native-hooks/no-eval`: a `PreToolUse` hook that refuses a write adding `eval(`, `new Function(` or an assignment to `document.cookie`.
+- `examples/native-hooks/module-boundaries`: a `PreToolUse` hook that refuses a write to a file under one folder that adds an import from another, from a small table of forbidden pairs.
+- `examples/native-hooks/after-edits`: a `tools.yaml` after-edit check that scans the changed files for the same three things and reports file and line. It runs after the turn's edits, so it reports and does not prevent.
+
+Each hook example has its script, a `hooks.json` fragment, a cases file for `amc native-extension hooks test --cases`, and a README with the install steps and its limits. A hook sees the call's arguments (at most 32 KiB unless `acceptTruncatedInput` is set), not the resulting file, and it does not see writes made through the shell.
 
 ## Limits and intentional differences
 

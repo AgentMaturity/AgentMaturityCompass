@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { describeCriteria } from "../../src/cli-eval-suite-evaluator-commands.js";
+import { describeCriteria, describeEvaluation } from "../../src/cli-eval-suite-evaluator-commands.js";
 import { combineChecks } from "../../src/eval/evaluator.js";
 import { checkResult } from "../../src/eval/evaluatorChecks.js";
 import { attemptHarness } from "../../src/eval/evaluatorRecord.js";
@@ -25,7 +25,7 @@ const resultsJson = (grading: Record<string, unknown> | undefined): string => JS
 
 describe("the baseline gate", () => {
   it("is inconclusive, naming the fields, when the grading conditions differ; old files are marked unknown", () => {
-    const grading = { schema: "amc.eval-grading/v2", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], applied: {}, taskSelection: null };
+    const grading = { schema: "amc.eval-grading/v3", evaluatorDigest: "e", graderMode: "confined-or-refused", fixtures: {}, graderFixtures: { t: { "check.mjs": "a:644" } }, checks: {}, judges: [], applied: {}, taskSelection: null };
     const baselineSource = resultsJson(grading);
     const baseline = JSON.stringify(baselineFromResults(baselineSource));
     const changed = resultsJson({ ...grading, graderFixtures: { t: { "check.mjs": "b:644" } } });
@@ -59,6 +59,19 @@ describe("command graders and terminal output", () => {
     const lines = describeCriteria([{ attempt: 1, criteria: [criterion] }]).join("\n");
     expect(lines).not.toContain("\u001b");
     expect(lines).toContain("\\u001b");
+  });
+
+  it("prints a judge's evidence as one escaped line, and counts judge evidence errors only when there are some (HL-44)", () => {
+    const judged = { ...checkResult("llm_judge", "pass", "ok", "judge said pass"), evidence: { quote: "forty-two\n\u001b[2J", offset: 7 } };
+    const lines = describeCriteria([{ attempt: 1, criteria: [combineChecks("style", undefined, [judged])] }]);
+    expect(lines).toContain("    #1 style judge evidence at 7: \"forty-two\\n\\u001b[2J\"");
+    const results = (checks: unknown[]) => ({ tasks: [{ attempts: [{ attempt: 1, timing: { modelMs: 1, toolMs: 1, approvalWaitMs: 1 }, criteria: [{ checks }] }] }],
+      evaluator: { sessionId: "e", version: "v", digest: "d".repeat(64), harnessDigests: [] }, provider: { providerId: "openai" }, grading: { judges: [] } }) as never;
+    const loaded = { path: "suite.yaml", suite: { tasks: [] }, fixtures: new Map(), graderFixtures: new Map() } as never;
+    const errors = [checkResult("llm_judge", "error", "judge-evidence-not-found", "x"), checkResult("llm_judge", "error", "judge-evidence-none-on-pass", "x"), checkResult("llm_judge", "error", "judge-unavailable", "x")];
+    expect(describeEvaluation(results(errors), loaded).filter((line) => line.includes("judge check(s) are errors"))).toEqual(
+      [expect.stringContaining("2 judge check(s) are errors: the judge said NONE for a pass, or quoted text that is not in the answer it was shown.")]);
+    expect(describeEvaluation(results([judged]), loaded).join("\n")).not.toContain("are errors");
   });
 });
 

@@ -14,6 +14,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { checkScopedEgress, isEgressRefusal } from "../residency/checkEgress.js";
 import { assertStrictJudgeRequest } from "../assurance/judges/regulatedJudgeRequestGuard.js";
+import { LLM_FAILURE_CODE, LlmError, httpFailureCode, isLlmError, parseProviderRetryAfterMs } from "../llm/llmFailure.js";
+import { DEFAULT_RETRYABLE_CODES } from "../llm/retryPolicy.js";
 
 // ---------------------------------------------------------------------------
 // API Types
@@ -81,10 +83,38 @@ export interface LLMResponse {
 
 /** Thrown when every attempt failed; keeps how many were made (failed attempts report no provider usage). */
 export class LLMApiRequestError extends Error {
-  constructor(message: string, readonly attempts: number) {
+  /** HL-49: the last attempt's failure code (the shared taxonomy), or null when the failure was not classified. */
+  constructor(message: string, readonly attempts: number, readonly code: string | null = null) {
     super(message);
     this.name = "LLMApiRequestError";
   }
+}
+
+/** HL-49: how much of an error body the classifier reads. */
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/** At most `limit` bytes of the body as text; the rest is cancelled unread. */
+async function boundedBodyText(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const next = await reader.read();
+      if (next.done) return Buffer.concat(chunks).toString("utf8");
+      chunks.push(Buffer.from(next.value));
+      size += next.value.byteLength;
+    }
+    await reader.cancel().catch(() => undefined);
+    return Buffer.concat(chunks).subarray(0, limit).toString("utf8");
+  } finally { reader.releaseLock(); }
+}
+
+/** HL-49: a reply whose own field says the provider refused or filtered it; empty text is EMPTY_RESPONSE. */
+function assertAnswered(label: "OpenAI" | "Anthropic", refused: boolean, text: string): void {
+  if (refused) throw new LlmError(`${label} refused the request (its reply's refusal field)`, LLM_FAILURE_CODE.REFUSAL);
+  if (text.length === 0) throw new LlmError(`${label} returned no text`, LLM_FAILURE_CODE.EMPTY_RESPONSE);
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +185,12 @@ export class LLMApiClient {
         // A residency or kill-switch refusal sent nothing: it propagates typed and is never retried.
         if (isEgressRefusal(error)) throw error;
         lastError = error as Error;
+        // HL-49: only a classified failure whose code the default policy retries is tried again; a refusal, a quota, a
+        // guard or an unreadable reply ends the request at once.
+        const code = isLlmError(error) ? error.code : null;
+        if (code === null || !DEFAULT_RETRYABLE_CODES.includes(code)) {
+          throw new LLMApiRequestError(`API request failed after ${attempt + 1} attempts: ${lastError?.message}`, attempt + 1, code);
+        }
         
         if (attempt < this.config.maxRetries) {
           const delay = Math.pow(2, attempt) * 1000; // Exponential backoff
@@ -164,7 +200,8 @@ export class LLMApiClient {
       }
     }
 
-    throw new LLMApiRequestError(`API request failed after ${this.config.maxRetries + 1} attempts: ${lastError?.message}`, this.config.maxRetries + 1);
+    throw new LLMApiRequestError(`API request failed after ${this.config.maxRetries + 1} attempts: ${lastError?.message}`, this.config.maxRetries + 1,
+      isLlmError(lastError) ? lastError.code : null);
   }
 
   private async makeApiCall(request: LLMRequest, requestId: string): Promise<Omit<LLMResponse, 'responseTimeMs' | 'requestId' | 'attempts'>> {
@@ -193,10 +230,13 @@ export class LLMApiClient {
       'Content-Type': 'application/json'
     }, "OpenAI");
     const data = decoded.data;
+    const choice = data.choices?.[0];
+    const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    assertAnswered("OpenAI", choice?.finish_reason === "content_filter" || (typeof choice?.message?.refusal === "string" && choice.message.refusal.length > 0), text);
     
     return {
       ...decoded.capture,
-      text: data.choices[0]?.message?.content || '',
+      text,
       usage: {
         promptTokens: data.usage?.prompt_tokens || 0,
         completionTokens: data.usage?.completion_tokens || 0,
@@ -219,10 +259,12 @@ export class LLMApiClient {
       'anthropic-version': '2023-06-01'
     }, "Anthropic");
     const data = decoded.data;
+    const text = typeof data.content?.[0]?.text === "string" ? data.content[0].text : "";
+    assertAnswered("Anthropic", data.stop_reason === "refusal", text);
     
     return {
       ...decoded.capture,
-      text: data.content[0]?.text || '',
+      text,
       usage: {
         promptTokens: data.usage?.input_tokens || 0,
         completionTokens: data.usage?.output_tokens || 0,
@@ -242,10 +284,23 @@ export class LLMApiClient {
     checkScopedEgress(this.config.workspace, "provider", url, { ...(this.config.agentId === undefined ? {} : { agentId: this.config.agentId }),
       dataClasses: null, purpose: "llm-api" });
     // A 3xx is returned, never followed: the check covered only this URL.
-    const response = await fetch(url, { ...init, redirect: this.config.captureWire ? "error" : "manual" });
+    let response: Response;
+    try {
+      response = await fetch(url, { ...init, redirect: this.config.captureWire ? "error" : "manual" });
+    } catch (error) {
+      // HL-49: only what fetch itself throws is a connection failure (retryable); a timeout is TIMEOUT.
+      const timedOut = error instanceof Error && error.name === "TimeoutError";
+      throw new LlmError(`${errorLabel} request failed: ${error instanceof Error ? error.message : String(error)}`,
+        timedOut ? LLM_FAILURE_CODE.TIMEOUT : LLM_FAILURE_CODE.TRANSPORT, { cause: error });
+    }
     if (!response.ok) {
+      // Strict capture still cancels the body unread (status-only classification); otherwise at most 64 KiB is read.
+      let detail = "";
       if (this.config.captureWire) await response.body?.cancel().catch(() => undefined);
-      throw new Error(`${errorLabel} API error: ${response.status} ${response.statusText}`);
+      else detail = await boundedBodyText(response, MAX_ERROR_BODY_BYTES).catch(() => "");
+      const retryAfter = parseProviderRetryAfterMs(response.headers.get("retry-after"));
+      throw new LlmError(`${errorLabel} API error: ${response.status} ${response.statusText}`, httpFailureCode(response.status, detail),
+        { status: response.status, ...(retryAfter === undefined ? {} : { providerRetryAfterMs: retryAfter }) });
     }
     return this.decodeResponse(response, body);
   }

@@ -219,6 +219,14 @@ test("a native session without a signed spill reader grant cannot invoke it", as
   expect((await f.call("session.spill_read", { locator: "amc-spill:invalid" })).outcome).toBe("DENIED");
 });
 
+test("HL-21: session.spill_inspect and session.spill_query are denied until the signed tools policy lists them", async () => {
+  const f = fixture();
+  expect(f.names()).not.toContain("session.spill_inspect");
+  expect(f.names()).not.toContain("session.spill_query");
+  expect((await f.call("session.spill_inspect", { locator: "amc-spill:invalid" })).outcome).toBe("DENIED");
+  expect((await f.call("session.spill_query", { locator: "amc-spill:invalid", op: "head" })).outcome).toBe("DENIED");
+});
+
 // WP34b follows the canonical-schema review process above. The fs schema digest is unchanged.
 // Review optional bash workdir/description and search path through one explicit digest change.
 // SH-TOOLS-04: grep gained fixedStrings, multiline, context, mode and offset; glob gained sortBy.

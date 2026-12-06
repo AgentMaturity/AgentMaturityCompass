@@ -19,6 +19,9 @@ import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
 import { assertVaultMaySign, assertSigningKeyUsable } from "../../keys/signingKeys.js";
 import { vaultStatus } from "../../vault/vault.js";
 import { inCheckPass } from "../../utils/checkPass.js";
+import { pinProtectedLedger, protectedLedgerEnabled } from "../../ledger/encryption/protectedProfile.js";
+import { assertStorageAdmission } from "../../residency/checkEgress.js";
+import { isLegacyLedgerBlob, readSealedLegacyBlob, sealedLegacyBlobMetadata } from "../../ledger/encryption/legacyBlob.js";
 
 const blobIdRegex = /^blob_[a-z2-7]{26}$/;
 const blobEnvelopeOverhead = blobMagicV1().length + 4 + 12 + 32 + 32 + 4 + 16;
@@ -200,8 +203,11 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBy
   bytes: Buffer;
 } {
   const blobId = parseBlobIdFromPath(payloadPath);
-  const bytes = maxBytes === undefined ? readStoredBlob(workspace, payloadPath)
-    : readReplayBlob(workspace, payloadPath, blobId, maxBytes);
+  const protectedLedger = protectedLedgerEnabled(workspace);
+  if (protectedLedger && !blobId) throw new BoundedBlobReadError("unsafe-payload");
+  const limit = maxBytes ?? (protectedLedger ? loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes : undefined);
+  const bytes = limit === undefined ? readStoredBlob(workspace, payloadPath)
+    : readReplayBlob(workspace, payloadPath, blobId, limit);
   if (!blobId) {
     return { encrypted: false, blobId: null, bytes };
   }
@@ -209,7 +215,7 @@ function readLegacyOrEncryptedBlob(workspace: string, payloadPath: string, maxBy
     decodeBlobV1(bytes, blobId);
     return { encrypted: true, blobId, bytes };
   } catch (error) {
-    if (maxBytes !== undefined) throw new BoundedBlobReadError("tampered-payload", error);
+    if (maxBytes !== undefined || protectedLedger) throw new BoundedBlobReadError("tampered-payload", error);
     return { encrypted: false, blobId: null, bytes };
   }
 }
@@ -233,8 +239,10 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   keyVersion: number;
   encryptedBytes: number;
 } {
+  assertStorageAdmission(workspace);
   const policy = loadOpsPolicy(workspace);
-  if (!policy.opsPolicy.encryption.blobEncryptionEnabled) {
+  const protectedLedger = pinProtectedLedger(workspace);
+  if (!protectedLedger && !policy.opsPolicy.encryption.blobEncryptionEnabled) {
     throw new Error("blob encryption disabled by ops policy; refusing encrypted blob write");
   }
   if (plaintext.byteLength > policy.opsPolicy.retention.maxBlobBytes) {
@@ -245,6 +253,7 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
 
   const prepared = prepareBlobAppend(workspace);
   const keyMeta = prepared?.metadata.metadata ?? ensureBlobKey(workspace);
+  if (protectedLedger && keyMeta.keyVersion === 0) throw new Error("protected ledger requires a vaulted blob key");
   const key = readBlobKeyMaterial(workspace, keyMeta.keyVersion);
   // Resolve/migrate any ordinary vault key before taking the common local publication lock.
   const privateKeyPem = prepared === null ? getSigningKey(workspace, "artifact-seal") : null;
@@ -296,6 +305,10 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string, maxByt
   payloadSha256: string;
   blobId: string | null;
 } {
+  if (protectedLedgerEnabled(workspace) && isLegacyLedgerBlob(payloadPath)) {
+    const bytes = readSealedLegacyBlob(workspace, payloadPath, maxBytes ?? loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes);
+    return { bytes, payloadSha256: sha256Hex(bytes), blobId: null };
+  }
   const read = readLegacyOrEncryptedBlob(workspace, payloadPath, maxBytes);
   if (!read.encrypted || !read.blobId) {
     return {
@@ -305,6 +318,9 @@ export function loadBlobPlaintext(workspace: string, payloadPath: string, maxByt
     };
   }
   const envelope = decodeBlobV1(read.bytes, read.blobId);
+  if (protectedLedgerEnabled(workspace) && (envelope.keyVersion === 0 || process.env.AMC_NO_SIGN === "1")) {
+    throw new Error("protected ledger refuses an unvaulted blob key");
+  }
   let key: Buffer;
   try {
     let keyFileBytes: Buffer | undefined;
@@ -340,6 +356,10 @@ export function loadBlobMetadata(workspace: string, payloadPath: string): {
   keyVersion: number | null;
   encryptedBytes: number;
 } {
+  if (protectedLedgerEnabled(workspace) && isLegacyLedgerBlob(payloadPath)) {
+    const meta = sealedLegacyBlobMetadata(workspace, payloadPath, loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes);
+    return { ...meta, encrypted: true, blobId: null, keyVersion: null };
+  }
   const read = readLegacyOrEncryptedBlob(workspace, payloadPath);
   if (!read.encrypted || !read.blobId) {
     return {

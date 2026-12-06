@@ -36,14 +36,16 @@ import { randomUUID } from "node:crypto";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionEventStore } from "../persistence/sessionEventStore.js";
 import { verifyLedgerIntegrity, verifyNativeSessionContinuation } from "../ledger/ledgerVerification.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent, RuntimeName } from "../types.js";
-import { settleInterruptedCompactions } from "./compactionRecovery.js";
+import { hasUnsettledCompaction, settleInterruptedCompactions } from "./compactionRecovery.js";
 import { FORK_TOKEN_COUNTS_AUDIT, sessionTokenCounts } from "./sessionTokenCounts.js";
 import { recoverSession, type RecoveryClaimant, type RecoveryReport } from "./sessionRecovery.js";
 import { SessionService } from "./sessionService.js";
+import { recordHandoffNote } from "./handoffNote.js";
 import { startNativeSessionService } from "./nativeSessionService.js";
 import type { SessionLineage } from "./sessionApiTypes.js";
-import { assertSessionOwnerAvailable, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
+import { assertSessionOwnerAvailable, readSessionWriter, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
 import { AntiRollbackError } from "../keys/highWater.js";
 import type { InterruptedCallOutcome } from "./resumeRules.js";
 import { assertSessionJournalCurrent, markSessionJournal } from "./writerFence.js";
@@ -114,6 +116,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly forkTurn?: number;
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
+  /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
+  readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
   readonly store?: SessionEventStore;
 }
@@ -165,18 +169,23 @@ function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompl
   }
 }
 
-function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean, allowUnrelatedOrphans = true): EvidenceEvent[] {
+function verifiedRows(params: { workspace: string; sessionId: string; store: SessionEventStore }, allowSealed: boolean, allowUnrelatedOrphans = true,
+  preserveStored = false): EvidenceEvent[] {
   if (params.store.backendId === "jsonl") return authenticateJsonlContinuation({ ...params, allowSealed, isolateOrphans: allowUnrelatedOrphans }).rows;
   const record = params.store.readSessionRecord(params.sessionId);
   if (record === null) throw new SessionResumeRefused("MISSING", `no session ${params.sessionId} in this workspace`);
   if (!allowSealed && (record.session_seal_sig !== null || record.ended_ts !== null)) {
     throw new SessionResumeRefused("SEALED", `session ${params.sessionId} is sealed; fork it to continue from it`);
   }
-  const rows = envelopedRows(params.store.readSessionEvents(params.sessionId));
+  const stored = params.store.readSessionEvents(params.sessionId);
+  const opened = stored.map(row => evidenceWithOpenedMetadata(params.workspace, row));
+  const rows = envelopedRows(opened);
   if (rows.length === 0) throw new SessionResumeRefused("MISSING", `session ${params.sessionId} has no enveloped rows`);
   assertChainIntact(params.sessionId, rows);
   assertLedgerVerifies(params.workspace, params.sessionId, !allowSealed || allowUnrelatedOrphans, allowUnrelatedOrphans);
-  return rows;
+  if (!preserveStored) return rows;
+  const accepted = new Set(rows);
+  return stored.filter((_, index) => accepted.has(opened[index]!));
 }
 
 /** Rows after the last turn/seal: the part no seal commits to yet. */
@@ -244,7 +253,8 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     // parent's grant/stop boundary. This is not used by read-only fork lineage.
     const historyOptions = { workspace: params.workspace };
     const scoped = allowUnrelatedOrphans ? loadScopedSessionEventHistory(historyOptions, "continuation", params.sessionId) : null;
-    const history = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const rawHistory = scoped?.history ?? loadCompleteSessionEventHistory(historyOptions);
+    const history = { ...rawHistory, events: rawHistory.events.map(row => evidenceWithOpenedMetadata(params.workspace, row)) };
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
@@ -344,12 +354,14 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       return withReadOnlyStore(params, store => {
         const { workspace, parentSessionId } = params;
         const isolateOrphans = params.store === undefined;
-        const all = verifiedRows({ workspace, sessionId: parentSessionId, store }, true, isolateOrphans);
+        const stored = verifiedRows({ workspace, sessionId: parentSessionId, store }, true, isolateOrphans, true);
+        const all = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
         const history = isolateOrphans ? loadScopedSessionEventHistory({ workspace }, "continuation", parentSessionId).history
           : loadSessionEventHistory({ workspace, sessionId: parentSessionId });
         // Authenticate the actual selected rows too: a supplied store is not authority to change their roles or metadata.
-        const persisted = history.events.filter(row => row.session_id === parentSessionId && extractEnvelope(row.meta_json) !== null);
-        if (canonicalize(all) !== canonicalize(persisted)) {
+        const persisted = history.events.filter(row => row.session_id === parentSessionId
+          && extractEnvelope(evidenceWithOpenedMetadata(workspace, row).meta_json) !== null);
+        if (canonicalize(stored) !== canonicalize(persisted)) {
           throw new SessionResumeRefused("TAMPERED", "the supplied parent rows differ from authenticated persisted history");
         }
         // A fork inherits the parent's conversation and lineage: only the agent that opened the parent may fork it.
@@ -358,14 +370,26 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
           throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "inheritConversation must be a boolean");
         }
         // Continuing the conversation keeps the controls resume enforces: a session a parent or hook stopped, a
-        // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation.
-        if (params.inheritConversation !== false) {
-          try { assertSessionContinuationControls(isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace }), parentSessionId); }
+        // delegated one, or one with an unresolved child is refused. A lineage-only fork carries no conversation, but one
+        // that starts from a handoff note carries the parent's work on (HL-22), so it is refused the same way.
+        if (params.inheritConversation !== false || params.handoffNote !== undefined) {
+          const complete = isolateOrphans ? history : loadCompleteSessionEventHistory({ workspace });
+          const events = complete.events.map(row => evidenceWithOpenedMetadata(workspace, row));
+          try { assertSessionContinuationControls({ ...complete, events }, parentSessionId); }
           catch (error) { throw error instanceof SessionContinuationControlRefused ? new SessionResumeRefused(error.code, error.message) : error; }
+        }
+        // HL-22: a note continues the parent's work, so a parent whose writer is still live is refused as resume refuses it.
+        if (params.handoffNote !== undefined && readSessionWriter(all.at(-1)!)?.state === "active") {
+          try { assertSessionOwnerAvailable(all.at(-1)!); }
+          catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
         const rewind = params.inheritConversation === false || params.forkTurn !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
         const selected = params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn);
+        // HL-23: a summary step left half done (a crash, or an evidence or contract failure that aborted it) stays unsettled
+        // after `amc session recover`; resume settles it.
+        if (params.inheritConversation !== false && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
+          `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
         const parts = params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows);
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
@@ -388,6 +412,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
     if (params.store !== undefined) service.open(opening);
     if (prepared.rewind !== null) recordForkAfterRewind(service, prepared.rewind);
     copyForkConversation(redactingSessionFor(service), prepared.parts);
+    if (params.handoffNote !== undefined) {
+      if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
+      recordHandoffNote(redactingSessionFor(service), params.handoffNote, prepared.parent.sessionId);
+    }
     if (prepared.tokenCounts !== null) {
       const inherited = { auditType: FORK_TOKEN_COUNTS_AUDIT, version: 1, parentSessionId: prepared.parent.sessionId, counts: prepared.tokenCounts };
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(inherited), meta: inherited });

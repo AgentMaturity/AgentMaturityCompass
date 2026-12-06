@@ -1,7 +1,7 @@
 import { defineTool } from "../tools/toolRegistry.js";
-import { MAX_PLAN_NODES, parseWorkflowPlan } from "./workflowPlan.js";
+import { isWorkflowLeaf, MAX_PLAN_NODES, parseWorkflowPlan, type WorkflowNode } from "./workflowPlan.js";
 import { parallelWithin, runWorkflowPlan } from "./workflowRunner.js";
-import type { SubagentCapability } from "../agent/delegateTool.js";
+import { presentDelegateReply, type SubagentCapability } from "../agent/delegateTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 
 /**
@@ -78,6 +78,7 @@ export function workflowTool(capability: SubagentCapability): ToolDefinition {
         return { ok: false, output: `[amc] workflow refused: ${parsed.reason}` };
       }
 
+      const writers = leafWriters(parsed.plan);
       const result = await runWorkflowPlan({
         workspace: execution.workspace,
         plan: parsed.plan,
@@ -102,7 +103,8 @@ export function workflowTool(capability: SubagentCapability): ToolDefinition {
         ...(result.failures.some(failure => failure.unknown === true) ? { effect: "unknown" as const } : {}),
         output: JSON.stringify({
           runId: result.runId,
-          outputs: Object.fromEntries(result.outputs),
+          // HL-25: fenced here, where the model reads them; nodes still pass each other, and the verifier reads, raw text.
+          outputs: Object.fromEntries([...result.outputs].map(([id, text]) => [id, presentDelegateReply(writers.get(id) ?? id, text)])),
           failed: result.failures,
           cancelled: result.cancelled,
           agentsRun: result.agentsRun
@@ -110,4 +112,11 @@ export function workflowTool(capability: SubagentCapability): ToolDefinition {
       };
     }
   });
+}
+
+/** HL-25: whose words each leaf's output is: its own delegate's, or for a passed verify node the reviewed node's delegate's. */
+function leafWriters(node: WorkflowNode, into = new Map<string, string>()): Map<string, string> {
+  if (isWorkflowLeaf(node)) into.set(node.id, node.kind === "verify" ? into.get(node.of) ?? node.of : node.runAs);
+  else for (const child of node.kind === "parallel" ? node.children : node.stages) leafWriters(child, into);
+  return into;
 }

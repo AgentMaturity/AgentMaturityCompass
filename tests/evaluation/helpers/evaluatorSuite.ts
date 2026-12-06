@@ -87,3 +87,26 @@ export function acceptLabels(loaded: LoadedSuite, workspace: string): Promise<vo
 export const attemptOf = (results: EvalResults, taskId: string) => results.tasks.find((task) => task.taskId === taskId)!.attempts[0]!;
 export const criterion = (results: EvalResults, taskId: string, id: string) => attemptOf(results, taskId).criteria.find((c) => c.id === id)!;
 export const judgeCheck = (loaded: LoadedSuite): EvalJudgeCheck => loaded.suite.tasks.find((task) => task.id === "control")!.criteria[1]!.checks[1] as EvalJudgeCheck;
+
+/** One task that writes answer.json (graded from the file), one graded from the reply only. */
+export function writeRecordSuite(dir: string): string {
+  mkdirSync(join(dir, "visible"), { recursive: true });
+  writeFileSync(join(dir, "visible", "readme.txt"), "write your answer\n");
+  writeFileSync(join(dir, "suite.yaml"), `version: 1
+suiteId: record-suite
+defaults: { tools: none, maxSteps: 4, allowedActionClasses: [READ_ONLY, WRITE_LOW], timeoutMs: 120000 }
+tasks:
+  - id: write
+    prompt: '{"tool":"fs.write","arguments":{"path":"{{taskDir}}/answer.json","content":"{\\"answer\\":42}"}}'
+    tools: workspace
+    fixture: { dir: visible }
+    outputs: [answer.json]
+    criteria:
+      - { id: wrote, checks: [{ type: file, path: answer.json, contains: "42" }, { type: file, path: missing.txt, exists: false }] }
+      - { id: shape, checks: [{ type: json, source: { file: answer.json }, schema: { type: object } }, { type: file, path: readme.txt }] }
+  - id: reply
+    prompt: "The answer is forty-one."
+    graders: [{ type: contains, expected: "forty" }]
+`);
+  return join(dir, "suite.yaml");
+}

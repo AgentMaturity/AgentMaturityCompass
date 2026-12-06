@@ -215,6 +215,12 @@ describe("what it inherits from the substrate", () => {
       else process.env["ANTHROPIC_API_KEY"] = prior;
     }
   });
+
+  it("runs git and pagers non-interactively: no pager, no editor, no credential prompt (HL-26)", async () => {
+    const h = harness();
+    const outcome = await h.run({ command: `printf '%s|%s|%s|%s' "$PAGER" "$GIT_PAGER" "$GIT_EDITOR" "$GIT_TERMINAL_PROMPT"` });
+    expect(outcome.output).toContain("cat|cat|true|0");
+  });
 });
 
 describe("simulation", () => {

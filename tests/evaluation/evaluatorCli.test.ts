@@ -65,6 +65,36 @@ describe("eval suite evaluator commands", () => {
 
 });
 
+describe("eval suite run with a judge route (HL-45)", () => {
+  it("records the judge route, says when a judge may share the subject's family, and names the judge route in the calibrate hint", async () => {
+    const { run } = cli();
+    const out = join(ws, "judged.json");
+    const lines = (await run("run", DEMO, "--tasks", "say-answer", "--judge-provider", "stub", "--out", out)).join("\n");
+    expect(process.exitCode, lines).toBeUndefined();
+    const results = JSON.parse(readFileSync(out, "utf8")) as EvalResults;
+    expect(results.grading.judges[0]).toMatchObject({ judge: { providerId: "stub", family: null }, sameFamily: true });
+    expect(results.tasks[0]!.attempts[0]!.criteria!.flatMap((c) => c.checks).find((check) => check.type === "llm_judge")).toMatchObject({ sameFamily: true });
+    expect(lines).toContain("1 judge check(s) have a judge route of the subject's vendor family, or of a family AMC does not know (counted whether or not the check ran).");
+    expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)?" first\./);
+    expect(lines, "no base URL or credential when the judge route has none").not.toMatch(/--base-url|--credential/);
+  });
+
+  it("the calibrate hint carries the judge route's base URL, and a credential only as a placeholder", async () => {
+    const { run } = cli();
+    const lines = (await run("run", DEMO, "--tasks", "say-answer", "--judge-provider", "stub", "--judge-base-url", "http://127.0.0.1:4401", "--judge-credential", "AMC_JUDGE_TEST_REF")).join("\n");
+    expect(process.exitCode, lines).toBeUndefined();
+    expect(lines).toMatch(/Run "amc eval suite calibrate .*suite\.yaml --provider stub( --model \S+)? --base-url http:\/\/127\.0\.0\.1:4401 --credential <ref>" first\./);
+    expect(lines).not.toContain("AMC_JUDGE_TEST_REF");
+  });
+
+  it("refuses a judge model, base URL or credential without --judge-provider", async () => {
+    const { run } = cli();
+    const lines = await run("run", DEMO, "--judge-model", "m");
+    expect(process.exitCode).toBe(1);
+    expect(lines.join("\n")).toContain("--judge-model, --judge-base-url and --judge-credential need --judge-provider");
+  });
+});
+
 describe("eval suite evaluator commands: calibration and refusals", () => {
   it("calibrates only accepted labels, states the interval, then shows the judge as advisory; runs under other conditions do not rank", async () => {
     const { run } = cli();

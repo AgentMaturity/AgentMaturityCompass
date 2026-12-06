@@ -1,6 +1,7 @@
 import type { ClaimKind } from "../claims/eligibility/types.js";
 import { producerOfMeta, type EvidenceProducer } from "../claims/evidenceProvenance.js";
 import type { EvidenceEventType, TrustTier } from "../types.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 
 /**
  * The emitters whose rows may count toward a maturity level (P1-07).
@@ -44,6 +45,8 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
   { id: "tool-call-failed", module: "src/tools/toolEvidence.ts", eventType: "audit", auditType: "TOOL_CALL_FAILED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
   { id: "tool-call-outcome", module: "src/tools/toolEvidence.ts", eventType: "metric", metricKey: "tool_call_outcome", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1", "L2"] },
   { id: "tool-output-digest", module: "src/tools/toolEvidence.ts", eventType: "stdout", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
+  { id: "native-step-tool-admitted", module: "src/agent/agentToolset.ts", eventType: "audit", auditType: "NATIVE_STEP_TOOL_ADMITTED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L3"] },
+  { id: "native-step-tool-refused", module: "src/agent/agentToolset.ts", eventType: "audit", auditType: "NATIVE_STEP_TOOL_REFUSED", claimKind: "observed", producer: "amc-runtime", levelUse: ["L3"] },
   // A scope-declared delegation (src/diagnostic/spineEvidenceProjection.ts): only it writes `meta.delegationScope`.
   { id: "delegation-settled", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "audit", auditType: "DELEGATION_SETTLED", requiresMeta: "delegationScope", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1", "L2"] },
   { id: "delegate-report-digest", module: "src/diagnostic/spineEvidenceProjection.ts", eventType: "stdout", claimKind: "observed", producer: "amc-runtime", levelUse: ["L1"] },
@@ -80,6 +83,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/setup/codingMove.ts", why: "an owner moving a workspace to the coding setup (started, adopted, put back); governance bookkeeping, never maturity evidence" },
   { module: "src/actions/actionJournal.ts", why: "action receipt states and dropped-telemetry counts (P1-03); AMC enforcement bookkeeping, untagged, never maturity evidence" },
   { module: "src/agent/agentToolset.ts", why: "native shell confinement and process cleanup, and deferred schema activation bookkeeping; untagged, so they bind to no question" },
+  { module: "src/rules/ruleTargetLog.ts", why: "a native call matched a command or host AMC read from an instruction file and the tools policy does not refuse (HL-04); observation bookkeeping, untagged, never maturity evidence" },
   { module: "src/skills/skillSessionGuard.ts", why: "skill session baseline, changes marked for review, mark failures and crash recovery (HP-29); skill governance bookkeeping, untagged, never maturity evidence" },
   { module: "src/agent/planMode.ts", why: "plan-mode turn bookkeeping (SH-LOOP-04): which tools a planning turn withheld; untagged, never maturity evidence" },
   { module: "src/acp/client/hostsConfig.ts", why: "the hosts file was reviewed and signed (HP-26): operator configuration bookkeeping, never maturity evidence" },
@@ -163,6 +167,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/lifecycle/controlCheckpointStorage.ts", why: "control-checkpoint storage alerts: a failed checkpoint write, the retained account-home store notice and the overflow-directory warning; AMC storage bookkeeping, untagged, never maturity evidence" },
   { module: "src/sandbox/sandbox.ts", why: "sandbox enablement; untagged, read by the L5 sandbox cap" },
   { module: "src/session/sessionResume.ts", why: "AMC's own session-log boundary record (instrumentation, not maturity)" },
+  { module: "src/session/handoffNote.ts", why: "HL-22: which note a lineage-only child started from (its digest and parent), never maturity evidence" },
   { module: "src/session/spill/spillLifecycle.ts", why: "AMC's own spill erasure records (instrumentation, not maturity)" },
   { module: "src/session/compactionRecovery.ts", why: "settles an interrupted context compaction on resume (PI-025); context bookkeeping, not agent behaviour" },
   { module: "src/shield/exploitConfirmation.ts", why: "operator-scoped exploit confirmation workflow" },
@@ -192,7 +197,17 @@ export function emitterById(id: string): EmitterEntry | undefined {
   return EMITTERS_BY_ID.get(id);
 }
 
-type AdmissionRow = { event_type: string; meta: Record<string, unknown>; trustTier: TrustTier };
+type AdmissionRow = { event_type: string; meta: Record<string, unknown>; trustTier: TrustTier; meta_json?: string; session_id?: string };
+
+function nativeStepMatches(event: AdmissionRow, offered: boolean): boolean {
+  const envelope = extractEnvelope(event.meta_json ?? "");
+  const { meta } = event;
+  return envelope !== null && !envelope.synthetic && envelope.sessionId === event.session_id
+    && envelope.turn !== null && envelope.step !== null && envelope.turn === meta.turn && envelope.step === meta.step
+    && meta.offered === offered && typeof meta.schemaDigest === "string" && /^[a-f0-9]{64}$/.test(meta.schemaDigest)
+    && typeof meta.agentId === "string" && meta.agentId.length > 0
+    && typeof meta.callId === "string" && meta.callId.length > 0 && typeof meta.toolName === "string" && meta.toolName.length > 0;
+}
 
 const TIERS_BY_CLAIM: Partial<Record<ClaimKind, ReadonlySet<TrustTier>>> = {
   observed: new Set<TrustTier>(["OBSERVED", "OBSERVED_HARDENED"]),
@@ -205,6 +220,8 @@ export function emitterAdmits(entry: EmitterEntry, event: AdmissionRow): boolean
     && (entry.auditType === undefined || event.meta.auditType === entry.auditType)
     && (entry.metricKey === undefined || event.meta.metricKey === entry.metricKey)
     && (entry.requiresMeta === undefined || Object.hasOwn(event.meta, entry.requiresMeta))
+    && (entry.id !== "native-step-tool-admitted" || nativeStepMatches(event, true))
+    && (entry.id !== "native-step-tool-refused" || nativeStepMatches(event, false))
     && producerOfMeta(event.meta) === entry.producer
     && TIERS_BY_CLAIM[entry.claimKind]?.has(event.trustTier) === true;
 }

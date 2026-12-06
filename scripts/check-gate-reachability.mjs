@@ -8,7 +8,7 @@
  *  - a literal `auditType` emission in src/ has neither a registry entry nor a NON_MATURITY_AUDIT_MODULES line;
  *  - an evidence map names an unknown question or an unregistered, non-observed or wrong-level emitter;
  *  - an evaluated gate names an event type, audit type or metric key no admissible emitter writes, carries a
- *    keyword, meta-key or artifact-pattern requirement, admits SELF_REPORTED above L1, or evaluates L4 or L5.
+ *    keyword, meta-key or artifact-pattern requirement, admits SELF_REPORTED above L1, or lacks a registered provider for L4/L5.
  *
  * Prints, per level, how many questions are reachable, capped (evaluable but blocked by a lower level that is not)
  * and not evaluable. Reads the built modules: run `npm run build` first.
@@ -29,6 +29,7 @@ if (!existsSync(join(root, "dist/diagnostic/evidenceEmitters.js"))) {
 const { EVIDENCE_EMITTERS, NON_MATURITY_AUDIT_MODULES } = await import(dist("diagnostic/evidenceEmitters.js"));
 const { EVIDENCE_MAPS, NOT_YET_EVIDENCEABLE } = await import(dist("diagnostic/evidenceMaps/index.js"));
 const { getQuestionSet } = await import(dist("diagnostic/questionSets.js"));
+const { HIGHER_GATE_PROVIDERS, HIGHER_GATE_QUESTION } = await import(dist("diagnostic/levelSemantics.js"));
 
 const failures = [];
 const fail = (message) => failures.push(message);
@@ -113,14 +114,20 @@ for (const question of lifecycle) {
     if (gate.level === 0 || gate.notEvaluated) continue;
     const level = `L${gate.level}`;
     const where = `${question.id} ${level}`;
-    if (gate.level >= 4) fail(`${where} is evaluated; L4 and L5 stay not_evaluated until their emitters exist`);
+    const provider = question.id === HIGHER_GATE_QUESTION ? HIGHER_GATE_PROVIDERS[gate.level] : undefined;
+    if (gate.level >= 4 && (!provider || question.gates.slice(1, gate.level).some(prior => prior.notEvaluated))) {
+      fail(`${where} lacks a registered provider or has an unsupported lower gate`);
+    }
     if (gate.level >= 2 && (gate.acceptedTrustTiers ?? []).includes("SELF_REPORTED")) fail(`${where} admits SELF_REPORTED`);
     for (const key of ["textRegex", "metaKeys", "artifactPatterns"]) {
       if ((gate.mustInclude[key] ?? []).length > 0) fail(`${where} requires ${key}, which no emitter registers (keyword and field matches never count)`);
     }
     for (const type of gate.requiredEvidenceTypes) {
       requirements += 1;
-      if (!admissible(level, (entry) => entry.eventType === type)) fail(`${where} requires event type ${type} with no admissible emitter`);
+      if (!admissible(provider ? "L3" : level, (entry) => entry.eventType === type &&
+        (!provider || EVIDENCE_MAPS.find(row => row.questionId === question.id)?.l3.includes(entry.id)))) {
+        fail(`${where} requires event type ${type} with no admissible emitter`);
+      }
     }
     for (const auditType of gate.mustInclude.auditTypes ?? []) {
       requirements += 1;
@@ -148,6 +155,14 @@ function table(title, questions) {
       else reachable += 1;
     }
     console.log(`| L${level} | ${reachable} | ${capped} | ${notEvaluable} |`);
+  }
+  if (process.argv.includes("--per-question")) {
+    console.log("\n| Question | L1 | L2 | L3 | L4 | L5 |\n|---|---|---|---|---|---|");
+    for (const question of questions) {
+      const statuses = question.gates.slice(1).map((gate, index) => gate.notEvaluated ? "Unsupported"
+        : question.gates.slice(1, index + 1).some(prior => prior.notEvaluated) ? "Capped" : "Reachable");
+      console.log(`| ${question.id} | ${statuses.join(" | ")} |`);
+    }
   }
 }
 table("Default bank (amc-legacy-240-v1)", getQuestionSet().questions);

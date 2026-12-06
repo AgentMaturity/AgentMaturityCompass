@@ -1,7 +1,8 @@
-import { openAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
+import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { credentialRefName } from "../credentials/credentialRef.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
@@ -15,6 +16,7 @@ import type { SessionService } from "../session/sessionService.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ExecutorCaseView, TrialRunner } from "./trialExecutor.js";
+import { switchDigestInputs, type HarnessSwitchName } from "../agent/harnessSwitches.js";
 
 /** Label of the guard that confines a trial's tool calls to its case's allowed action classes. */
 const CASE_SCOPE_GUARD = "experiment-case-scope";
@@ -40,6 +42,14 @@ export interface NativeTrialRunnerOptions {
   readonly fileBoundary?: FileBoundary;
   /** HP-36 third review: no runtime context (time, instruction files, skills) beside the system prompt (the eval judge). */
   readonly fixedContext?: boolean;
+  /** HL-14a: an eval `--variant` arm's harness switches (src/agent/harnessSwitches.ts); in the trial's digests when any is set. */
+  readonly switches?: readonly HarnessSwitchName[];
+  /** HL-14a R2: an eval `--variant` arm's persona digest; in the trial's digests when given. */
+  readonly personaSha256?: string;
+  /** HL-14: false leaves the workspace instruction files out of the session's prompt (an eval suite's `context: none`). */
+  readonly instructionFiles?: false;
+  /** HL-14b: a second prompt sent in the same session only when the first turn ended ok (an eval task's `pushback`). */
+  readonly followUp?: string;
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -60,10 +70,12 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
  */
 export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
   const tools = options.tools ?? "workspace";
+  const switches = options.switches ?? [];
+  const switched = { ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }), ...(options.personaSha256 === undefined ? {} : { personaSha256: options.personaSha256 }) };
   return async ({ view, config, stamp, signal }) => {
     const configDigest = stamp.caseExecution.configDigest;
     const allowed = new Set(view.allowedActionClasses);
-    const session = openAgentSession({
+    const session = openTrialAgentSession({
       workspace: options.workspace,
       agentId: options.agentId,
       makeLlm: options.makeLlm,
@@ -71,8 +83,8 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
       systemPrompt: config.toString("utf8"),
       harnessVersion: options.harnessVersion,
       compositionDigest: sha256Hex(canonicalize({ surface: "experiment-trial", configDigest, providerId: options.route.providerId,
-        model: options.route.model, tools, maxSteps: options.maxSteps ?? null })),
-      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools })),
+        model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched })),
+      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
       tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
@@ -87,13 +99,15 @@ export function nativeTrialRunner(options: NativeTrialRunnerOptions): TrialRunne
         if (options.extraGuard !== undefined) toolset.registry.guard(options.extraGuard.label, options.extraGuard.guard);
         return toolset.seam;
       }
-    });
+    }, { ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
+      ...(options.instructionFiles === false ? { instructionFiles: false as const } : {}) });
     options.onSession?.(session.sessionId);
     const cancel = (): void => { session.cancel({ kind: "hook", reason: "experiment trial aborted" }, "experiment-executor"); };
     signal.addEventListener("abort", cancel, { once: true });
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
       outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
+      if (outcome.ok && options.followUp !== undefined) outcome = signal.aborted ? { ok: false, reason: "trial aborted before its follow-up" } : outcomeOf(await session.prompt(options.followUp));
     } catch (error) {
       outcome = { ok: false, reason: `trial crashed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
@@ -142,13 +156,13 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false });
+  const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false, projectEnvAdmitted });
   const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   const model = route.models?.[0] ?? "";
   return {

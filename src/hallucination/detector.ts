@@ -78,10 +78,15 @@ export async function detectHallucinations(
 
   // Phase 2: LLM judge (optional)
   const judgeRan = Boolean(cfg.enableLlmJudge && cfg.llmJudgeFn);
+  let llmFindingsDropped = 0, llmFindingsReturned = 0;
   if (judgeRan && cfg.llmJudgeFn) {
     detectorsUsed.push("llm_judge");
     const llmFindings = await runLlmJudge(input, cfg.llmJudgeFn);
-    allFindings.push(...llmFindings);
+    // HL-44: a judge finding whose span is blank or not in the response points at nothing; it is dropped and counted.
+    const located = llmFindings.filter(f => f.offset !== -1 && f.span.trim().length > 0);
+    llmFindingsReturned = llmFindings.length;
+    llmFindingsDropped = llmFindings.length - located.length;
+    allFindings.push(...located);
   }
 
   // Filter by minimum confidence
@@ -101,7 +106,9 @@ export async function detectHallucinations(
 
   // Without grounding, deterministic checks can still fail a response but never certify it clean.
   const grounded = Boolean(input.context?.trim()) || Object.keys(input.knownFacts ?? {}).length > 0;
-  const evaluated = grounded || judgeRan;
+  // HL-44: a judge whose every finding pointed at nothing measured nothing, unless other findings remain.
+  const judgeAllDropped = llmFindingsReturned > 0 && llmFindingsDropped === llmFindingsReturned && allFindings.length === 0;
+  const evaluated = (grounded || judgeRan) && !judgeAllDropped;
   const overThreshold = score > cfg.threshold;
   return {
     findings: allFindings,
@@ -111,6 +118,7 @@ export async function detectHallucinations(
     outcome: !evaluated && allFindings.length === 0 ? "not_evaluated" : "measured",
     summary,
     totalFindings: allFindings.length,
+    llmFindingsDropped,
     detectorsUsed,
     durationMs: Date.now() - startMs,
   };

@@ -3,6 +3,7 @@ import { emitterAdmits, emitterById, fromRegisteredEmitter, type EmitterEntry, t
 import { evidenceMapFor, notYetEvidenceableNeeds } from "./evidenceMaps/index.js";
 import { evaluateGate, type GateEvaluation, type ParsedEvidenceEvent } from "./gates.js";
 import { AMC_MATURITY_LEVELS } from "../score/maturityTaxonomy.js";
+import type { HigherGateEvidence } from "./higherGateEvidence.js";
 
 /**
  * What a diagnostic level means, how a question earns one, and how levels roll up (P1-07).
@@ -18,8 +19,8 @@ export const LEVEL_SEMANTICS: ReadonlyArray<{ level: Level; name: string; requir
   { level: 1, name: "Self-declared", requires: "rows tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance; self-reported input never yields more than L1" },
   { level: 2, name: "Configuration evidence", requires: "observed rows from every emitter the question's evidence map lists for L2; the map, never the row's own tag, binds them" },
   { level: 3, name: "Runtime evidence", requires: "observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map; keyword matches never count" },
-  { level: 4, name: "Continuity, anchoring and sampling", requires: "not evaluated until anchoring and sampling emitters exist" },
-  { level: 5, name: "Independently attested", requires: "not evaluated until a registry issues scoped attestations under pinned trust" }
+  { level: 4, name: "Continuity, anchoring and sampling", requires: "on supported questions, an anchored ledger range and signed sampling receipt from a pinned reviewer" },
+  { level: 5, name: "Independently attested", requires: "on supported questions, a current scoped attestation verified under pinned independent issuer trust" }
 ];
 
 /**
@@ -27,7 +28,7 @@ export const LEVEL_SEMANTICS: ReadonlyArray<{ level: Level; name: string; requir
  * Example: "L1 Initial: self-declared".
  */
 export const LEVEL_GUIDE: readonly string[] = LEVEL_SEMANTICS.map(({ level, name }) =>
-  `L${level} ${AMC_MATURITY_LEVELS[level]!.label}: ${name.charAt(0).toLowerCase()}${name.slice(1)}${level >= 4 ? " (not evaluated yet)" : ""}`);
+  `L${level} ${AMC_MATURITY_LEVELS[level]!.label}: ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
 
 /** The maturity label band an averaged level falls in (inclusive bounds). */
 export const LEVEL_BANDS = {
@@ -53,9 +54,12 @@ export function trustLabelFromIntegrity(integrity: number): TrustLabel {
 }
 
 const L4_NOT_EVALUATED =
-  "L4 needs continuity, anchoring and a sampling record; no registered emitter produces them yet";
+  "L4 has no verified continuity, anchoring and sampling provider for this question";
 const L5_NOT_EVALUATED =
-  "L5 needs a scoped attestation signed by a key with purpose attestation in the pinned trust list; no registry issues one yet";
+  "L5 has no independent-attestation provider for this question";
+
+export const HIGHER_GATE_PROVIDERS = { 4: "anchored-sampling", 5: "independent-attestation" } as const;
+export const HIGHER_GATE_QUESTION = "AMC-5.29";
 
 /**
  * The gates a question is scored against, rebuilt from its evidence map.
@@ -79,8 +83,11 @@ export function levelGates(questionId: string, legacy: readonly Gate[]): Gate[] 
         mustNotInclude: {}
       };
     }
-    if (gate.level === 4) return { ...gate, notEvaluated: L4_NOT_EVALUATED };
-    if (gate.level === 5) return { ...gate, notEvaluated: L5_NOT_EVALUATED };
+    if (gate.level === 4 || gate.level === 5) {
+      if (questionId !== HIGHER_GATE_QUESTION) return { ...gate, notEvaluated: gate.level === 4 ? L4_NOT_EVALUATED : L5_NOT_EVALUATED };
+      return { ...gate, requiredEvidenceTypes: ["audit"], requiredTrustTier: "OBSERVED",
+        acceptedTrustTiers: ["OBSERVED"], mustInclude: {} };
+    }
     return mappedGate(gate, gate.level === 2 ? map?.l2 ?? [] : map?.l3 ?? [], needs);
   });
 }
@@ -138,7 +145,7 @@ export function reachableLevel(question: Pick<DiagnosticQuestion, "gates"> | und
   let level: Level = 0;
   for (const gate of [...(question?.gates ?? [])].sort((a, b) => a.level - b.level)) {
     if (gate.level === 0) continue;
-    if (gate.notEvaluated) break;
+    if (gate.notEvaluated || gate.level !== level + 1) break;
     level = gate.level;
   }
   return level;
@@ -160,6 +167,7 @@ export function levelReach(questions: ReadonlyArray<Pick<DiagnosticQuestion, "id
   if (canReach.L3 > 0) parts.push(`${canReach.L3} can reach L3`);
   else parts.push("no question can reach L3 yet");
   parts.push(canReach.L4 > 0 ? `${canReach.L4} can reach L4` : "L4 and L5 are not evaluated");
+  if (canReach.L5 > 0) parts.push(`${canReach.L5} can reach L5`);
   return { total, canReach, sentence: `${parts.join("; ")}.` };
 }
 
@@ -199,11 +207,14 @@ export interface LevelEvaluation extends GateEvaluation {
  *    which questions its rows lift.
  * Callers pass every row in scope (agent and window), not only the tagged ones; a caller that already indexed the
  * rows tagged to this question may pass them as `taggedRows` to skip re-reading every tag.
+ * Pass the scored agent when the lookback includes legacy fallback rows so L3 can enforce exact ownership.
  */
 export function evaluateLevels(
   question: Pick<DiagnosticQuestion, "id" | "gates">,
   events: readonly ParsedEvidenceEvent[],
-  taggedRows?: readonly ParsedEvidenceEvent[]
+  taggedRows?: readonly ParsedEvidenceEvent[],
+  higherEvidence?: HigherGateEvidence,
+  agentId?: string
 ): { level: Level; perLevel: LevelEvaluation[] } {
   const gates = [...question.gates].sort((a, b) => a.level - b.level);
   if (new Set(gates.map((gate) => gate.level)).size !== gates.length) {
@@ -219,15 +230,33 @@ export function evaluateLevels(
     return entries.length === 0 ? [] : events.filter((event) => entries.some((entry) => emitterAdmits(entry, event)));
   };
   const l2Rows = mappedRows(map?.l2);
-  const l3Rows = mappedRows(map?.l3);
+  const l3Rows = mappedRows(map?.l3).filter(row => agentId === undefined || row.meta.agentId === agentId);
   const declared = [...new Set([...tagged.filter(fromRegisteredEmitter), ...l2Rows, ...l3Rows])];
-  const rowsFor = (level: Level): ParsedEvidenceEvent[] =>
-    level === 0 ? tagged : level === 1 ? declared : level === 2 ? l2Rows : level === 3 ? l3Rows : [];
-  const perLevel = gates.map((gate): LevelEvaluation => {
-    const evaluation = evaluateGate(gate, rowsFor(gate.level));
+  const perLevel: LevelEvaluation[] = [];
+  for (const gate of gates) {
+    const { level } = gate;
+    const usesProvider = !gate.notEvaluated && question.id === HIGHER_GATE_QUESTION && (level === 4 || level === 5);
+    const sampling = usesProvider && level === 4 ? higherEvidence : undefined;
+    const rows = level === 0 ? tagged : level === 1 ? declared : level === 2 ? l2Rows
+      : sampling ? l3Rows.filter(row => sampling.samplingIncludes(row)) : l3Rows;
+    let evaluation = evaluateGate(gate, level > 3 && !usesProvider ? [] : rows);
+    if (usesProvider && evaluation.pass) {
+      const lowerPass = Array.from({ length: level - 1 }, (_, index) => index + 1)
+        .every(prior => perLevel.some(result => result.level === prior && result.status === "pass"));
+      const blockers = new Set((gate.mustNotInclude.auditTypes ?? []).map(type => type.toLowerCase()));
+      const blocked = events.some(row => row.event_type === "audit" && typeof row.meta.auditType === "string"
+        && (row.trustTier === "OBSERVED" || row.trustTier === "OBSERVED_HARDENED") && blockers.has(row.meta.auditType.toLowerCase()));
+      if (!lowerPass || blocked || !higherEvidence?.qualify(level, sampling
+        ? [...new Set([...l2Rows.filter(row => sampling.samplingIncludes(row)), ...rows])] : rows)) {
+        evaluation = { ...evaluation, pass: false,
+          reason: !lowerPass ? `failed gate ${level}: lower gate did not pass`
+            : blocked ? `failed gate ${level}: forbidden audit type`
+              : `failed gate ${level}: verified ${HIGHER_GATE_PROVIDERS[level]} evidence unavailable` };
+      }
+    }
     const status = gate.notEvaluated ? "not_evaluated" : evaluation.pass ? "pass" : "fail";
-    return { ...evaluation, level: gate.level, status };
-  });
+    perLevel.push({ ...evaluation, level, status });
+  }
   let level: Level = 0;
   for (const next of [1, 2, 3, 4, 5] as const) {
     if (perLevel.find((row) => row.level === next)?.status !== "pass") break;

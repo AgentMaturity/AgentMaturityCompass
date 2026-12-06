@@ -3,11 +3,13 @@
  */
 import { stepUsage } from "./helpers/stepUsage.js";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { discoverNativeProviders, routeFor, paramsFor } from "../src/cli-agent-options.js";
+import { discoverNativeProviders, nativeRouteFor, routeFor, paramsFor } from "../src/cli-agent-options.js";
+import { runComposedTurn } from "../src/kernel/agentLoopRunner.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { acpRouteFor, startAcpStdio, type AcpStdioHandle } from "../src/acp/acpStdioMain.js";
 import { acpSupportsImageInput } from "../src/acp/acpPromptInput.js";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
@@ -18,6 +20,7 @@ import { SessionService } from "../src/session/sessionService.js";
 import { readAgentRunSummary, renderRunSummary } from "../src/agent/runReport.js";
 import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import { initWorkspace } from "../src/workspace.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 
 const MODEL = "batch1-scripted-model:tag";
 const roots: string[] = [], writers = new Set<SessionService>();
@@ -217,5 +220,67 @@ describe("P01 actual ACP launcher composition with scripted native HTTP", () => 
       requestCache: { eligibleRequests: 0, excludedRequests: 1, hitRate: null } });
     expect(diagnostics).toEqual([]);
     await handle.close(); handles.delete(handle);
+  }, 30000);
+});
+
+describe("HL-24: ACP reads a project .env only once the folder is trusted, and picks it up on the session that trusts it", () => {
+  const KEY = "synthetic-project-env-ollama-key";
+  async function firstPrompt(root: string, trustWorkspace: boolean): Promise<string[]> {
+    const input = new EventEmitter(), frames: Record<string, unknown>[] = [], sentAuth: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => {
+      sentAuth.push(new Headers(options?.headers).get("authorization") ?? "none");
+      return new Response(responseText({ prompt_eval_count: 12, eval_count: 4 }), { status: 200, headers: { "content-type": "application/x-ndjson" } });
+    }));
+    const handle = startAcpStdio({ workspace: root, agentId: "default", providerId: "ollama", model: MODEL,
+      baseUrl: "https://batch1-operator.invalid/", credential: "BATCH1_OLLAMA_REF", systemPrompt: "s", maxSteps: 1, tools: "none",
+      credentialsHome: join(root, "empty-home"), ...(trustWorkspace ? { trustWorkspace: true } : {}), stdin: input,
+      stdout: { write: chunk => { for (const line of chunk.toString("utf8").trimEnd().split("\n")) frames.push(JSON.parse(line)); return true; } },
+      stderr: { write: () => true } });
+    handles.add(handle);
+    const request = async (id: number, method: string, params: Record<string, unknown>) => {
+      input.emit("data", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"));
+      return vi.waitFor(() => {
+        const reply = frames.find(frame => frame.id === id);
+        if (!reply) throw new Error(`No ACP fixture response for ${method}`);
+        return reply;
+      }, { timeout: 10000 });
+    };
+    await request(1, "initialize", { protocolVersion: 1, clientCapabilities: {} });
+    const opened = await request(2, "session/new", { cwd: root, mcpServers: [] });
+    const sessionId = (opened.result as { sessionId: string }).sessionId;
+    await request(3, "session/prompt", { sessionId, prompt: [{ type: "text", text: "Scripted ACP task." }] });
+    await handle.close(); handles.delete(handle);
+    return sentAuth;
+  }
+
+  it("an untrusted folder's .env is not sent; with --trust-workspace the first session sends it", async () => {
+    const root = workspace();
+    writeFileSync(join(root, ".env"), `BATCH1_OLLAMA_REF=${KEY}\n`);
+    clearAgentMarkersForTest();
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "");
+    expect(await firstPrompt(root, false)).not.toContain(`Bearer ${KEY}`);
+    expect(await firstPrompt(root, true)).toEqual([`Bearer ${KEY}`]);
+  }, 30000);
+
+  it("the kernel's composed turn (CLI run, chat, schedule) uses the same check: the .env's key is sent only once the folder is trusted", async () => {
+    const root = workspace();
+    writeFileSync(join(root, ".env"), `BATCH1_OLLAMA_REF=${KEY}\n`);
+    const route = nativeRouteFor("ollama", { baseUrl: "https://batch1-operator.invalid/", credential: "BATCH1_OLLAMA_REF" }, MODEL);
+    const turn = async (): Promise<string[]> => {
+      const sentAuth: string[] = [];
+      const transport: HttpTransport = async request => {
+        sentAuth.push(request.headers.authorization ?? "none");
+        return response({ prompt_eval_count: 12, eval_count: 4 });
+      };
+      // No projectEnvAdmitted here, as the CLI passes none: the kernel supplies the folder-trust check.
+      await runComposedTurn({ workspace: root, agentId: "default", systemPrompt: "s", prompt: "Scripted composed task.",
+        route: { providerId: "ollama", model: MODEL, params: paramsFor("ollama", 37) }, routes: [route], transport,
+        config: { maxStepsPerTurn: 1 }, credentials: { homeDir: join(root, "empty-home"), env: {}, watch: false, projectDir: root,
+          userEnvPath: join(root, "no-user.env") } }).catch(() => undefined);
+      return sentAuth;
+    };
+    expect(await turn()).not.toContain(`Bearer ${KEY}`);
+    trustFolderForTest(root);
+    expect(await turn()).toContain(`Bearer ${KEY}`);
   }, 30000);
 });

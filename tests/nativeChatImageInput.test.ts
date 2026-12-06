@@ -367,9 +367,10 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
     const abort = new AbortController(), call = h.runtime.prepare({ ...h.spec, signal: abort.signal }); abort.abort();
     await expect(drain(call.stream())).rejects.toThrow(/cancelled before budget/); expect(h.sent).toHaveLength(1); h.close("error");
   });
-  test.each([{ reasoning_content: "opaque thinking" }, { audio: { id: "audio" } }, { refusal: "not representable" }])("image admission does not widen unsupported output: %j", async unsupportedDelta => {
+  // HL-49: a provider refusal ends the stream as a refusal, no longer as an unsupported field.
+  test.each([[{ reasoning_content: "opaque thinking" }, /unsupported/], [{ audio: { id: "audio" } }, /unsupported/], [{ refusal: "not representable" }, /refused/]] as const)("image admission does not widen unsupported output: %j", async (unsupportedDelta, message) => {
     const h = harness(openaiAdapter, [chatImageStream({ unsupportedDelta })]);
-    await expect(drain(h.runtime.prepare(h.spec).stream())).rejects.toThrow(/unsupported/);
+    await expect(drain(h.runtime.prepare(h.spec).stream())).rejects.toThrow(message);
     expect(h.session.readEvents().some(row => row.event_type === "tool/call")).toBe(false); h.close("error");
   });
   test("missing reported usage is not fabricated for image requests", async () => {

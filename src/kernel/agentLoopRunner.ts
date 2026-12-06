@@ -85,6 +85,7 @@ import { admitNativeSessionAtOpen, type ShadowAdmission } from "../lifecycle/adm
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import { runDueSchedules, type ScheduleRunResult } from "../autonomy/scheduleRunner.js";
 import { runGoalRounds, type GoalRoundsResult } from "../autonomy/goalRounds.js";
+import { goalRoundChecks } from "../autonomy/goalChecks.js";
 import { assertNonModelPassAdmission, leavesResumeAsFound, runWorkflowPass, type WorkflowPassOptions } from "../workflow/workflowPass.js";
 import type { WorkflowRunResult } from "../workflow/workflowRunner.js";
 import { assertNativeScheduleAdmission } from "../autonomy/scheduleService.js";
@@ -97,6 +98,7 @@ import { planModePreStep } from "../agent/planMode.js";
 import { priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
 import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
 import { credentialsServices, CREDENTIALS_SEAM } from "./services/credentialsServices.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import type { CredentialsSeamService, CredentialsServiceConfig } from "./services/credentialsServices.js";
 import { llmServices, LLM_SEAM } from "./services/llmServices.js";
 import type { LlmSeamService } from "./services/llmServices.js";
@@ -212,7 +214,7 @@ export interface ComposedTurnOptions {
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
-  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant };
+  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string };
   /**
    * Leave the session unsealed at exit so another process can resume it. The
    * turn is still sealed; only the session-level seal is deferred. Default
@@ -334,7 +336,7 @@ export interface ComposedTurnOptions {
    * under this run's delegation grant, seeing the previous round's answer, through `runGoalRounds`. Requires in-process
    * delegation; `maxRounds` is the hard ceiling and nothing extends it.
    */
-  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal };
+  readonly goalRounds?: { readonly maxRounds: number; readonly signal?: AbortSignal; readonly handsOff?: readonly string[] };
   /** Run a reviewed workflow plan headless under this run's delegation grant (SH-ORCH-03) instead of a model turn. */
   readonly workflowPass?: WorkflowPassOptions;
   /**
@@ -499,7 +501,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     };
     options.bindToolSession?.(toolSession);
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
-    const credentialsFiber = ctx.plugin(credentialsServices, { ...options.credentials,
+    const credentialsFiber = ctx.plugin(credentialsServices, { projectEnvAdmitted, ...options.credentials, // HL-24: .env only in a trusted folder
       ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });
     await credentialsFiber.await();
     fibers.push(credentialsFiber);
@@ -680,7 +682,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.delegation!.scope === undefined ? {} : { scope: options.delegation!.scope }),
           ...(options.delegation!.stopConditions === undefined ? {} : { stopConditions: options.delegation!.stopConditions }),
           ...(options.delegation!.maxDepth === undefined ? {} : { maxDepth: options.delegation!.maxDepth }),
-          ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal })
+          ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }),
+          ...goalRoundChecks({ workspace: options.workspace, session, tools: tools ?? EMPTY_TOOL_SEAM, ...(options.validation === undefined ? {} : { validation: options.validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(options.goalRounds.handsOff === undefined ? {} : { handsOff: options.goalRounds.handsOff }), ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }), ...(options.config?.toolAbandonGraceMs === undefined ? {} : { abandonGraceMs: options.config.toolAbandonGraceMs }) })
         });
         return passOutcome({ goalRounds });
       }
@@ -739,7 +742,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       steer: (text, clientRequestId) => loop.agent.send(text, "next-step", true, undefined, clientRequestId),
       queue: (text, clientRequestId) => loop.followup(text, undefined, clientRequestId),
       withdraw: (messageId) => loop.agent.withdraw(messageId),
-      readEvents: () => session.readEvents()
+      readEvents: () => session.readStoredEvents()
     });
     if (audioParts !== undefined) loop.agent.followupAudioParts(audioParts);
     else loop.followup(userPrompt, images);

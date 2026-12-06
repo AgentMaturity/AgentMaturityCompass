@@ -18,7 +18,7 @@ import { isNativeMcpProtocolVersion } from "../mcp/protocol/version.js";
 import { isEgressRefusal } from "../residency/checkEgress.js";
 import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { folderContentVerdict } from "../security/workspaceTrust.js";
+import { folderContentVerdict, projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { recordNativeMcpPinAudit } from "../mcp/nativeMcpAudit.js";
 import { bindMcpReview, nativeMcpReviewPinSchema, type NativeMcpReviewPin } from "../mcp/nativeMcpReviewPin.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -507,7 +507,7 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   if (references === undefined || Object.keys(references).length === 0) return server;
   let store: LocalCredentialsService | undefined;
   try {
-    store = new LocalCredentialsService({ watch: false, projectDir: options.workspace,
+    store = new LocalCredentialsService({ watch: false, projectDir: options.workspace, projectEnvAdmitted,
       ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
       ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }) });
     const values: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -524,7 +524,7 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
 }
 
 function oauthStore(options: { readonly workspace: string; readonly credentialsHome?: string; readonly credentialsFile?: string }): NativeMcpOAuthTokenStore {
-  return new NativeMcpOAuthTokenStore({ projectDir: options.workspace,
+  return new NativeMcpOAuthTokenStore({ projectDir: options.workspace, projectEnvAdmitted,
     ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
     ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }) });
 }

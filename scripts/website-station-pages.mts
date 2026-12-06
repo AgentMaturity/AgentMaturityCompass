@@ -184,6 +184,7 @@ export function renderStationPage(station: WebsiteStation, stations: WebsiteStat
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css?v=14">
   <link rel="stylesheet" href="station.css?v=2">
+  <link rel="stylesheet" href="anatomy.css?v=2">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to content</a>
@@ -295,6 +296,7 @@ ${FOOTER}
 
 ${PAGE_SCRIPT}
   <script src="script.js?v=14"></script>
+  <script src="anatomy.js?v=2"></script>
 </body>
 </html>
 `;

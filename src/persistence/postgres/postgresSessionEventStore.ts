@@ -15,9 +15,12 @@
  *    landed but whose reply was lost returns the committed row, and a different
  *    event under a used id is refused.
  *
- * During a primary loss every call fails closed with PostgresUnavailableError
- * and writes nothing; the next call reconnects, so appends resume once the
- * operator's HA setup has promoted a new primary.
+ * During a primary loss every call fails closed with PostgresUnavailableError.
+ * A call that never reached the server wrote nothing; when the connection was
+ * lost or timed out after the statement was sent, its outcome is unknown, and
+ * an append retried with the same event id returns the committed row. The next
+ * call reconnects, so appends resume once the operator's HA setup has promoted
+ * a new primary.
  *
  * Not covered: blobs stay on the workspace volume (`.amc/blobs`), and so do the
  * keys. Postgres protects the rows, not the payload bytes they point at.

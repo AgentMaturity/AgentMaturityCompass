@@ -26,6 +26,7 @@
  * of the signed row, which would otherwise be a durable record of the secret.
  */
 import type { PreparedRequest, SessionService } from "../../session/sessionService.js";
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { RequestEncodingError } from "./requestSpec.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "./anthropicMessagesEncoder.js";
 import type { EncodableRequest, ToolSchema } from "./requestSpec.js";
@@ -119,14 +120,14 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     spec.tools === null ? null : session.recordToolSchema(canonicalToolSchemaBytes(spec.tools));
 
   // Read AFTER the tools row so the cutoff names a row that is already durable.
-  const events = session.readEvents();
+  const events = session.readStoredEvents();
   const cutoff = events[events.length - 1];
   if (cutoff === undefined) {
     throw new RequestPreparationError("cannot prepare a request for a session with no committed events");
   }
 
   // HP-53/HP-54: the session's first header fixes its history rule; a session never mixes rules.
-  const historyRule = sessionHistoryRule(events);
+  const historyRule = sessionHistoryRule(events.map(row => evidenceWithOpenedMetadata(session.workspace, row)));
   const resolution = resolveRequestSources({
     workspace: session.workspace,
     events,

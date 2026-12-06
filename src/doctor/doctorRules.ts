@@ -24,7 +24,10 @@ import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { adaptersDetectCli } from "../adapters/adapterCli.js";
 import { adapterDoctorCheck } from "../adapters/adapterDetection.js";
-import { pathAllowedByPatterns } from "../toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "../toolhub/toolhubValidators.js";
+import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
+import { reviewOverdue } from "../governor/controlNote.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { checkNotaryTrust, loadTrustConfig, verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { verifyKeyHistoryChain } from "../crypto/keys.js";
@@ -208,6 +211,43 @@ function monitorPinCheck(workspace: string): DoctorCheck {
   }
 }
 
+interface NotedControl { readonly name: string; readonly why?: string; readonly reviewBy?: string }
+
+/**
+ * HL-05: every control, with its notes, from the files that verify: the Action Policy when its signature is valid,
+ * tools.yaml when its signed snapshot parses, hooks.json when this machine trusts it. A file that does not verify is read
+ * for nothing here; its own check reports it. Null when no such file exists.
+ */
+function verifiedControls(workspace: string, actionPolicyValid: boolean): NotedControl[] | null {
+  const files: NotedControl[][] = [];
+  // A reader that throws adds no file: each file's own check (sig-*, action-policy-parse) reports its problem.
+  const read = (controls: () => NotedControl[] | null): void => { try { const found = controls(); if (found !== null) files.push(found); } catch { /* reported elsewhere */ } };
+  if (actionPolicyValid) read(() => loadActionPolicy(workspace).actions.map((rule) => ({ ...rule, name: `action-policy: ${rule.actionClass}` })));
+  read(() => loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.map((tool) => ({ ...tool, name: `tools: ${oneLineText(tool.name, 80)}` })) ?? null);
+  read(() => {
+    const hooks = loadNativeCommandHooks(workspace);
+    return hooks.status === "trusted" ? hooks.handlers.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
+  });
+  return files.length === 0 ? null : files.flat();
+}
+
+function pushControlNoteChecks(checks: DoctorCheck[], controls: readonly NotedControl[] | null): void {
+  if (controls === null) return;
+  const overdue = controls.filter((control) => control.reviewBy !== undefined && reviewOverdue(control.reviewBy, new Date()));
+  if (overdue.length > 0) {
+    const named = overdue.slice(0, 5).map((control) => `${control.name} (${control.reviewBy})`).join(", ");
+    checks.push({ id: "control-review-overdue", status: "WARN",
+      message: `${overdue.length === 1 ? "1 control is past its" : `${overdue.length} controls are past their`} review date: ${named}${overdue.length > 5 ? `, and ${overdue.length - 5} more` : ""}.`,
+      fixHint: "Review each control, then change or remove its reviewBy and sign or trust its file again: amc fix-signatures (Action Policy), "
+        + "amc tools sign (tools.yaml), amc native-extension hooks trust --sha256 <value from amc native-extension hooks inspect> (hooks.json)" });
+  }
+  // INFO with no fixHint on purpose: no control AMC ships records a reason, so a WARN with a fix would fire on every
+  // workspace and add a "What's next" step to every first run (firstRunPlan.ts).
+  checks.push({ id: "control-reasons", status: "INFO",
+    message: `${controls.filter((control) => control.why === undefined).length} of ${controls.length} controls record no reason (why). `
+      + "A reason goes in a why field on an Action Policy rule, a tools.yaml tool entry or a hooks.json handler." });
+}
+
 export async function runDoctorRules(workspace: string, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const strict = options.strict ?? false;
@@ -324,6 +364,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
         fixHint: "Fix .amc/action-policy.yaml, then re-sign: amc fix-signatures" });
     }
   }
+  pushControlNoteChecks(checks, verifiedControls(workspace, actionPolicySig.valid));
   // M-3: the same check the trust boundary applies to every score run; repaired only by `amc verify --sign-config`.
   const amcConfigSig = verifyAmcConfigSignature(workspace);
   checks.push(amcConfigSig.valid ? { id: "sig-amc-config", status: "PASS", message: "amc.config.yaml signature valid" }

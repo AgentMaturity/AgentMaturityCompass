@@ -38,7 +38,7 @@ function capturing(seen: Array<Record<string, unknown>>): HttpTransport {
     const body = JSON.parse(request.body.toString("utf8")) as Record<string, unknown>;
     seen.push(body);
     const nonce = /VERDICT ([0-9a-f]{32}) PASS/.exec(JSON.stringify(body.system))?.[1] ?? "none";
-    const reply = { ...body, messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: `VERDICT ${nonce} PASS` }) }] }] };
+    const reply = { ...body, messages: [{ role: "user", content: [{ type: "text", text: JSON.stringify({ stubReply: `EVIDENCE ${nonce} forty-two\nVERDICT ${nonce} PASS` }) }] }] };
     return { status: 200, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify(reply)]) };
   };
 }

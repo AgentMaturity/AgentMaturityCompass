@@ -1,5 +1,5 @@
 import { truthguardOutputSchema, truthguardResultSchema, type TruthguardOutput, type TruthguardResult } from "./truthguardSchema.js";
-import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, redactSnippet } from "./truthguardRules.js";
+import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, normalizeEvidenceRef, redactSnippet } from "./truthguardRules.js";
 import { hasSufficientDomainProofRef, requiresDomainCorrectnessProof } from "../domainProof/domainProofSchema.js";
 
 export interface TruthguardValidationInput {
@@ -63,6 +63,7 @@ function verifyEvidenceRefs(params: {
   knownEvidenceRefs?: Set<string>;
   out: TruthguardResult["violations"];
   missingEvidenceRefs: Set<string>;
+  resolutions: NonNullable<TruthguardResult["refs"]>;
 }): void {
   for (let i = 0; i < params.output.claims.length; i += 1) {
     const claim = params.output.claims[i]!;
@@ -78,10 +79,13 @@ function verifyEvidenceRefs(params: {
       continue;
     }
     if (!params.knownEvidenceRefs || refs.length === 0) {
+      for (const ref of refs) params.resolutions.push({ path, ref, resolution: "not-checked" });
       continue;
     }
     for (const ref of refs) {
-      if (!params.knownEvidenceRefs.has(ref)) {
+      const resolved = params.knownEvidenceRefs.has(normalizeEvidenceRef(ref));
+      params.resolutions.push({ path, ref, resolution: resolved ? "resolved" : "unresolved" });
+      if (!resolved) {
         params.out.push({
           kind: "MISSING_EVIDENCE_REF",
           path,
@@ -165,11 +169,13 @@ export function validateTruthguardOutput(input: TruthguardValidationInput): Trut
     });
   }
 
+  const resolutions: NonNullable<TruthguardResult["refs"]> = [];
   verifyEvidenceRefs({
     output,
     knownEvidenceRefs: input.knownEvidenceRefs,
     out: violations,
-    missingEvidenceRefs
+    missingEvidenceRefs,
+    resolutions
   });
   verifyDomainCorrectnessProofClaims({
     output,
@@ -189,6 +195,9 @@ export function validateTruthguardOutput(input: TruthguardValidationInput): Trut
     status: violations.length === 0 ? "PASS" : "FAIL",
     reasons,
     missingEvidenceRefs: missingRefs,
-    violations
+    violations,
+    refs: resolutions,
+    notChecked: resolutions.filter((row) => row.resolution === "not-checked").map((row) => row.ref),
+    evidenceSet: input.knownEvidenceRefs ? "ledger" : "none"
   });
 }

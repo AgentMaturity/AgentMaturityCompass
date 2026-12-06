@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -96,5 +97,41 @@ describe("P0-35 check-image-pins", () => {
     const result = checkImagePins(resolve(__dirname, ".."));
     expect(result.files).toEqual(["Dockerfile", "docker/Dockerfile.quickstart"]);
     expect(result.errors).toEqual([]);
+  });
+});
+
+describe("HL-53 build-sea Node archive and injector pins", () => {
+  const NAME = "node-v22.0.0-darwin-arm64.tar.gz";
+  const HEX = "b".repeat(64);
+
+  test("expectedSha256 reads the digest for the named file, also in the *name form", async () => {
+    const { expectedSha256 } = await import("../scripts/build-sea.mjs");
+    expect(expectedSha256(`${"c".repeat(64)}  node-v22.0.0-linux-x64.tar.gz\n${HEX}  ${NAME}\n`, NAME)).toBe(HEX);
+    expect(expectedSha256(`${HEX} *${NAME}\n`, NAME)).toBe(HEX);
+  });
+
+  test("expectedSha256 refuses a missing name and a malformed digest", async () => {
+    const { expectedSha256 } = await import("../scripts/build-sea.mjs");
+    expect(() => expectedSha256(`${HEX}  node-v22.0.0-linux-x64.tar.gz\n`, NAME)).toThrow(/no SHASUMS256\.txt line/);
+    expect(() => expectedSha256(`${"z".repeat(64)}  ${NAME}\n`, NAME)).toThrow(/malformed/);
+  });
+
+  test("verifyNodeArchive passes the archive whose bytes match and stops on any other", async () => {
+    const { verifyNodeArchive } = await import("../scripts/build-sea.mjs");
+    const dir = tree({ [NAME]: "archive bytes" });
+    const archive = join(dir, NAME);
+    const good = createHash("sha256").update("archive bytes").digest("hex");
+    expect(verifyNodeArchive(archive, `${good}  ${NAME}\n`)).toBe(good);
+    expect(() => verifyNodeArchive(archive, `${HEX}  ${NAME}\n`)).toThrow(`SEA build: ${NAME} does not match nodejs.org SHASUMS256.txt (want ${HEX}, got ${good})`);
+  });
+
+  test("postject is pinned to an exact version and importing the script builds nothing", async () => {
+    const script = readFileSync(resolve(__dirname, "..", "scripts", "build-sea.mjs"), "utf8");
+    expect(script).toMatch(/'postject@\d+\.\d+\.\d+[\w.-]*'/);
+    expect(script).not.toContain("'postject',");
+    const sea = resolve(__dirname, "..", "dist", "sea");
+    const before = existsSync(sea);
+    await import("../scripts/build-sea.mjs");
+    expect(existsSync(sea)).toBe(before);
   });
 });

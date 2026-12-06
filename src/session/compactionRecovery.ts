@@ -35,23 +35,45 @@ function plannedDrops(row: EvidenceEvent | undefined): readonly (readonly string
   return earlier as (readonly string[])[];
 }
 
+interface Unsettled {
+  readonly start: EvidenceEvent;
+  /** The summary step's own rows still in context. */
+  readonly own: readonly string[];
+  readonly summary: EvidenceEvent | undefined;
+  /** Planned drops of covered runs that a committed summary still owes. */
+  readonly pending: readonly (readonly string[])[];
+}
+
+const summarySteps = (rows: readonly EvidenceEvent[]): number[] =>
+  rows.flatMap((row, index) => row.event_type === "step/start" && meta(row).kind === COMPACTION_SUMMARY_STEP ? [index] : []);
+
+/** What the summary step starting at `rows[index]` leaves unsettled in `rows`; null when nothing. */
+function unsettledAt(rows: readonly EvidenceEvent[], index: number): Unsettled | null {
+  const start = rows[index]!, key = stepKey(start);
+  const inStep = new Set(rows.filter(row => stepKey(row) === key).map(row => row.id));
+  const live = foldSurfaceEntries(rows), liveIds = new Set(live.map(entry => entry.originEventId));
+  const own = live.filter(entry => inStep.has(entry.originEventId)).map(entry => entry.originEventId);
+  const summary = rows.find(row => row.event_type === "loop/compact" && meta(row).compaction !== undefined && (() => {
+    const receipt = compactionReceipt(row);
+    return receipt.v === 2 && receipt.summarizer !== undefined && inStep.has(receipt.summarizer.requestHeaderEventId);
+  })());
+  const planned = plannedDrops(rows[index - 1]);
+  const pending = summary === undefined || planned === null ? [] : planned.filter(run => run.length > 0 && run.every(id => liveIds.has(id)));
+  return own.length === 0 && pending.length === 0 ? null : { start, own, summary, pending };
+}
+
+/** HL-23: true when `rows` hold an interrupted compaction that only a resume settles (a fork must not copy it). */
+export function hasUnsettledCompaction(rows: readonly EvidenceEvent[]): boolean {
+  return summarySteps(rows).some(index => unsettledAt(rows, index) !== null);
+}
+
 /** Returns how many interrupted compactions were settled; 0 leaves the session untouched. */
 export function settleInterruptedCompactions(service: SessionService): number {
-  const rows = service.readEvents();
-  const starts = rows.flatMap((row, index) => row.event_type === "step/start" && meta(row).kind === COMPACTION_SUMMARY_STEP ? [index] : []);
   let settled = 0;
-  for (const index of starts) {
-    const start = rows[index]!, key = stepKey(start), current = service.readEvents();
-    const inStep = new Set(current.filter(row => stepKey(row) === key).map(row => row.id));
-    const live = foldSurfaceEntries(current), liveIds = new Set(live.map(entry => entry.originEventId));
-    const own = live.filter(entry => inStep.has(entry.originEventId)).map(entry => entry.originEventId);
-    const summary = current.find(row => row.event_type === "loop/compact" && meta(row).compaction !== undefined && (() => {
-      const receipt = compactionReceipt(row);
-      return receipt.v === 2 && receipt.summarizer !== undefined && inStep.has(receipt.summarizer.requestHeaderEventId);
-    })());
-    const planned = plannedDrops(rows[index - 1]);
-    const pending = summary === undefined || planned === null ? [] : planned.filter(run => run.length > 0 && run.every(id => liveIds.has(id)));
-    if (own.length === 0 && pending.length === 0) continue;
+  for (const index of summarySteps(service.readEvents())) {
+    const found = unsettledAt(service.readEvents(), index);
+    if (found === null) continue;
+    const { start, own, summary, pending } = found;
     const reason = `recovery: interrupted automatic compaction (summary step ${start.id}); `;
     const compactionEventIds = [
       ...pending.map(run => service.dropSurfaceRange({ originEventIds: run,

@@ -186,11 +186,12 @@ export function parseAMCConfigBytes(bytes: Buffer | null): AMCConfig {
       includeProxyEnv: raw?.supervise?.includeProxyEnv ?? base.supervise.includeProxyEnv,
       customBaseUrlEnvKeys: raw?.supervise?.customBaseUrlEnvKeys ?? base.supervise.customBaseUrlEnvKeys
     },
-    // Carried through so saveAMCConfig never drops them; loadTimeConfig, loadTransparencyConfig and loadKeysConfig validate them.
+    // Carried through so saveAMCConfig never drops sections validated by their own readers.
     ...(raw?.time === undefined ? {} : { time: raw.time }),
     ...(raw?.transparency === undefined ? {} : { transparency: raw.transparency }),
     ...(raw?.keys === undefined ? {} : { keys: raw.keys }),
-    ...(raw?.operator === undefined ? {} : { operator: raw.operator })
+    ...(raw?.operator === undefined ? {} : { operator: raw.operator }),
+    ...(raw?.diagnosticHigherGates === undefined ? {} : { diagnosticHigherGates: raw.diagnosticHigherGates })
   };
 }
 

@@ -13,6 +13,25 @@ ToolHub policy files:
 
 If signature verification fails, ToolHub denies execution and writes `CONFIG_SIGNATURE_INVALID` audit evidence.
 
+### Notes on a tool entry
+
+A tool entry in `tools.allowedTools` can carry four optional notes, so that later someone can tell why it is there and when to look at it again:
+
+- `why`: the reason it exists, 1 to 500 characters.
+- `source`: where it came from, such as a line in a file (`AGENTS.md:14`), an incident or a ticket, 1 to 200 characters.
+- `removeWhen`: the condition under which it can be removed, 1 to 200 characters.
+- `reviewBy`: the day by which a person should look at it again, as `YYYY-MM-DD`. A date that is not a real calendar day is refused.
+
+```yaml
+- name: bash
+  actionClass: WRITE_HIGH
+  why: Agents run the test suite here.
+  source: AGENTS.md:14
+  reviewBy: 2027-06-30
+```
+
+The notes change no allow or deny decision, and they need no `version: 2`: an older AMC build drops them and enforces the same rules. Adding or editing a note changes the file's bytes, so sign it again with `amc tools sign`. `amc doctor` warns when a `reviewBy` date has passed and counts the entries that record no `why`. Activating an operating profile replaces `tools.yaml` with the profile's own, so its notes go; the activation plan lists each tool whose notes go. The coding-setup move treats a `tools.yaml` that carries a note as changed by a person and refuses to replace it.
+
 ## Threat Model
 
 - ToolHub runs in the trusted Studio boundary.
@@ -123,6 +142,33 @@ On macOS and Linux, `fs.read` opens each folder below the workspace from the fol
 
 On all platforms, `fs.read` reads up to `maxBytes` from the verified file descriptor. It accepts regular files with multiple hard links, including dependency files linked from a pnpm store. A hard link at an allowed workspace path is readable as a workspace file even when another name for the same file is outside the workspace. In `SIMULATE` mode, both tools return a description of the call.
 
+### Refusing secrets in written content
+
+Redaction hides secrets in the diff a write tool shows; on its own it does not stop the write. To refuse a write whose new content holds a key-shaped secret, add this block under `tools` in `.amc/tools.yaml` and sign the file again with `amc tools sign`:
+
+```yaml
+tools:
+  version: 3
+  contentGuard:
+    secrets: refuse
+```
+
+A file with `contentGuard` must say `version: 3`. AMC builds from before this block would drop it and run without the guard, so they refuse a version 3 file instead. `secrets: refuse` is the only setting. A fresh workspace's default file does not have the block, so the guard is off until a person adds it.
+
+With the block in place, the `write-content` guard checks three tools by name: `fs.write` (its `content`), `fs.edit` (its replacement text, `replace` or each `edits[].replace`) and `apply_patch` (the lines a patch adds). A refused write is not written. The refusal names up to three secret types, each with its line within the new content, and counts the rest; it never shows the matched text. It runs on a real write and in the check before a person is asked, so nobody is asked to approve a write that will be refused. A plain simulated call is not refused, because it writes nothing. The guard runs on native runs and on ToolHub's own `fs.write`, where it checks the text ToolHub writes (`content` as text, whatever its JSON type). Content the detector cannot read in its folded form (for example text that grows past the fold limit when look-alike characters are normalised) is refused whole, as content that could not be checked, even when it holds no key. That is the price of failing closed.
+
+What it does not check:
+
+- Key-shaped types only: provider keys such as AWS, GitHub, Anthropic, OpenAI, Stripe, Google, xAI and Slack, Slack webhooks and private key blocks. Bearer tokens, connection strings, generic `api_key=` values and JWTs are not refused, because they match fixtures and placeholders in ordinary code. Personal data is not checked.
+- Placeholders in a provider's shape, such as `ghp_` followed by 36 `x` characters or an `AIza...` placeholder of full length, are refused like real keys. Write them in a shape the provider does not use.
+- Content that holds a private key header (`-----BEGIN ... PRIVATE KEY-----`, with no kind or with `RSA`, `EC`, `DSA`, `OPENSSH` or `ENCRYPTED`) is refused, whatever follows it, even when it is only the header text in code or a test. So with the guard on, an `fs.write` whose content holds such a header is refused, and so is an `fs.edit` replacement or an `apply_patch` added line that holds it. A file that already holds the header can still be edited where the new text does not repeat it. To write code that needs the header text through these tools, write it so that the content never holds it whole, for example split into two strings: `"-----BEGIN " + "PRIVATE KEY-----"`. Measured on 2026-12-03 at commit `b0b134e18`: of the 219 tracked files in this repository that hold the text `-----BEGIN`, 11 hold such a header and would be refused as a whole-file `fs.write`.
+- A private key with no visible header is not seen, for example the whole PEM file in base64, as a Kubernetes Secret's `data:` value holds it.
+- For `fs.edit` it sees the replacement text, not the resulting file, so a secret put together across the edge of an edit is not seen. A secret split across two separate calls is not seen either.
+- It checks content, not names: a key in a file name or in a patch's `*** Add File:` or `*** Update File:` header is not checked.
+- Writes through the shell (`bash`) and from hook-governed tools are not checked. Claude Code's Write and Edit reach AMC's hook control with the path only, so the guard sees no content there. A Code Mode (`run_code`) program's `fs.write`, `fs.edit` and `apply_patch` calls made through its `tools` binding go through the same pipeline as direct calls, so they are checked. A program can also use Node's own file functions; those writes are not checked, and only the sandbox around the AMC process bounds them.
+
+For key shapes of your own, or other checks on written content, see the hook examples named in `docs/NATIVE_HOOKS.md`.
+
 ## Agent Tokens and Scopes
 
 Use agent-scoped tokens for ToolHub API access:
@@ -184,6 +230,8 @@ The journal mints and records the key. The built-in `http.fetch` executor delive
 
 The execute response adds `action: { executionId, state, evidenceComplete }`. A body exception whose effect is uncertain returns HTTP 200 through the existing route with `allowed: true` and `result.outcomeUnknown: true`; `allowed` means admitted, not successful. `FINANCIAL`, `DATA_EXPORT` and `IDENTITY` results without an effect declaration also remain `outcome_unknown`. A definite pre-request HTTP failure (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`) or `DefiniteFailureError` records `completed` with `effect: not_applied`. Unknown result evidence uses `success: null` and emits no success measurement.
 
+`process.spawn` and `git.*` kill a command that runs longer than 120 seconds. The result carries `signal: "SIGKILL"` and is recorded as an unknown outcome (`process_terminated`), because a push may already have applied. Only the command itself is killed: a process it started that keeps its output open (such as an ssh or HTTPS helper) can hold the call past 120 seconds. `process.spawn` runs with the same small allow-listed environment as the shell (`PATH`, `HOME`, locale and similar names) plus the call's own `env`, so pass any proxy or tool setting a binary needs in `env`. `git.*` keeps the rest of the environment, such as `SSH_AUTH_SOCK`, proxies and credential helper settings, so pushes still work, but removes AMC's own secrets and the provider key variables AMC knows by name, so repository hooks do not see them. Those names are `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`, `COHERE_API_KEY`, `TOGETHER_API_KEY`, `FIREWORKS_API_KEY`, `PERPLEXITY_API_KEY`, `DEEPSEEK_API_KEY`, `QWEN_API_KEY`, `BEDROCK_API_KEY`, `VERTEX_API_KEY`, `LOCAL_OPENAI_API_KEY`, `CUSTOM_API_KEY`, `GOOGLE_AI_KEY` and `OTHER_API_KEY`. A key held under another name, such as a variable an operator named for a provider, is not removed. Both set `GIT_TERMINAL_PROMPT=0` and the other variables listed for the shell. `git.*` also sets `GIT_ASKPASS` and `SSH_ASKPASS` to empty, so git runs no inherited askpass helper (an editor's or a graphical one) and fails instead of showing its own username, password or askpass prompt. This covers git's prompts only: with an ssh remote and a controlling terminal, ssh itself can still ask on that terminal to accept a host key or for a key passphrase.
+
 Process and Git executors preserve termination signals and spawn error codes. A signal or abnormal spawn error, including output-buffer exhaustion, yields `outcome_unknown` with `process_terminated`. `ENOENT` and `EACCES` establish a failed spawn with `not_applied`; a normally terminated non-zero exit is not body success and cannot emit work-order completion. The native pipeline's shared process-result adapter preserves the same distinction through its existing exception handling.
 
 `http.fetch` rejects response errors and incomplete response closure. It has a 30-second idle timeout and a 60-second total deadline, including slow responses that keep sending data. A reset, timeout or incomplete response can follow an applied effect, so journaled dispatch records an unknown outcome rather than claiming `not_applied`. These bounds also apply to the native pipeline's shared HTTP executor.
@@ -216,6 +264,8 @@ Merge this into the reviewed `allowedTools` list, preserve existing command rest
 `nativeSandbox` is an enforcement requirement, not metadata granting every caller permission. Only the fixed native shell binding (Bubblewrap on Linux; Seatbelt on macOS unless the kind is `linux-bwrap`) can satisfy it. ToolHub's legacy executors, callers on other platforms and replacement tools refuse the requirement. Admission pins the verified policy digest and the selected tool; changing the signed policy before launch refuses the call. The native session records the actual confinement outcome.
 
 Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning and still require path arguments. They are never converted into shell mount grants or bypassed by `nativeSandbox`. Filesystem tool grants remain independent. See [Ubuntu prerequisites and qualification limits](NATIVE_SANDBOX_UBUNTU.md).
+
+The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password.
 
 ### How shell commands are checked
 
@@ -262,7 +312,7 @@ Package launchers, including `npx`, `bunx`, `uvx`, `npm exec`, `pnpm dlx`, `yarn
 
 Each wrapper and each child command needs its own matching entry. When `xargs` can add interpreter arguments or `find` supplies an interpreter argument or an argument a wrapper consumes before starting its child, AMC cannot establish the final arguments. A signed command list refuses those calls even with approval. The existing deny rules continue to apply to known commands in the same line.
 
-Any rule in `allow.commands`, `allow.exactCommands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read. A file that uses `allow.commands`, `allow.exactCommands` or `ruleExamples` must say `version: 2`: AMC builds from before these rules accept only version 1, so they refuse such a file instead of silently dropping the rules. A version 1 file without these keys reads as before.
+Any rule in `allow.commands`, `allow.exactCommands` or `deny.argvRegexDenylist` can carry examples, checked whenever the file is read. A file that uses `allow.commands`, `allow.exactCommands` or `ruleExamples` must say `version: 2` (or `version: 3`, which a file with `contentGuard` needs): AMC builds from before these rules accept only version 1, so they refuse such a file instead of silently dropping the rules. A version 1 file without these keys reads as before.
 
 If an existing example says that a prefix covers inline code, or that a deny rule misses an equivalent set of destructive options, signing and loading the policy will report the disagreement. Update the example to describe the intended rule and sign the file again.
 

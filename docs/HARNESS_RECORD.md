@@ -29,7 +29,10 @@ amc harness verify <session>    # does this workspace still match what that sess
 session you compare with: a credentials home brings its own skills, sub-agent definitions and MCP servers. The model,
 the prompt, the tools offered and the run settings are fixed only when a session starts (they depend on how it is
 started), so the full harness digest is in the session's own record. The workspace part digest that `show` prints
-equals the workspace part of a session started with the same flags and without changes in between.
+equals the workspace part of a session started with the same flags and without changes in between. It also prints
+one line labelled "rule targets": how many commands and hosts `amc shield scan-config` read from the instruction files
+and checked, and how many of them are refused (`ruleTargets` in `--json`). That line is shown beside the record and is
+not part of it, so no digest includes it.
 
 `amc harness diff` lists every part whose value differs, by name, and nothing else: it does not guess which change
 caused which. Some parts are summaries that move together with others. For example, starting a session with `--plan`
@@ -48,6 +51,27 @@ says about itself.
 
 These commands only read. They never record folder trust or anything else, even with `AMC_TRUST_WORKSPACE=1`. This is
 unrelated to `amc agent harness`, which runs a simulated improvement loop.
+
+### Auditing a repository's setup
+
+`amc harness audit [--model <id>] [--json]` prints one line per finding, each critical or recommended:
+
+| Area | Level | Code | When |
+|---|---|---|---|
+| instructions | critical | `instruction-file-omitted` | the loader leaves an instruction file at the root, or one it imports, out (for example over its 64 KiB cap) |
+| instructions | critical | `instruction-files-differ` | two loaded instruction files at the root differ (local overlays such as `AGENTS.local.md` are not compared, nor a file that holds only import lines such as `@AGENTS.md` for files it imports) |
+| instructions | recommended | `claude-md-without-agents-md` | `CLAUDE.md` is there and `AGENTS.md` is not |
+| instructions | recommended | `instructions-over-quarter-window` | with `--model` naming a model in AMC's catalog: the loaded files' bytes divided by 4 (an estimate of tokens) exceed a quarter of its context window |
+| verification | critical | `no-signed-checks` | the signed `.amc/tools.yaml` lists no `afterEdits` checks, or there is no `.amc/tools.yaml` |
+| verification | recommended | `rule-targets-not-refused` | a command or host read from the instruction files is not refused by the signed tools policy |
+| scope | recommended | `folder-not-trusted` | the folder is not trusted on this machine, so those commands were not checked |
+| state | recommended | `no-progress-file` | there is no `PROGRESS.md` |
+| lifecycle | recommended | `no-decisions-folder` | there is no `docs/decisions` folder |
+
+The output also says that local overlay files are not compared. It exits 0 with no critical finding and 1 with any. It exits 2, with the reason, when the folder cannot be read or
+`.amc/tools.yaml` does not verify. A folder fresh from `amc init --coding --kit` has the critical finding
+`no-signed-checks` (`amc tools checks suggest --write` adds checks), and also `folder-not-trusted` when init ran
+without a terminal and so recorded no folder trust. It changes no file in the workspace and runs no check command.
 
 ## What the record names
 

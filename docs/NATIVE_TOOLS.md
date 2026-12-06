@@ -16,8 +16,10 @@ and `src/agent/agentToolset.ts`.
 Each tool refuses unless a signed policy or a composed dependency explicitly
 permits the call. Registering a tool does not grant it. A call has to pass the
 full guard stack: prompt-injection, runtime firewall, budgets, network egress,
-the signed tool allowlist and native-tool identity (the signed entry must have
-the tool's exact name and action class). After that, the tool's own body applies
+the signed tool allowlist, write-content (when `contentGuard` is set in the
+signed `tools.yaml`, a write whose new content holds a key-shaped secret is
+refused; see `docs/TOOLHUB.md`) and native-tool identity (the signed entry must
+have the tool's exact name and action class). After that, the tool's own body applies
 the checks described below.
 
 ## Tools

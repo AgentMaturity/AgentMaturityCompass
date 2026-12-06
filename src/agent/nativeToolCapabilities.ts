@@ -8,19 +8,24 @@ export interface NativeToolCapability {
   readonly context?: ToolDefinition["context"];
   /** Its result may change with no call in between (a job's output, a terminal's screen): repeating it is polling, not a loop. */
   readonly polls?: true;
+  /** Its result is only what it read from the workspace, so a different result means the workspace changed: the turn guards start its repeat count again (HL-28). */
+  readonly readsWorkspace?: true;
 }
 
 export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Object.freeze([
-  { name: "fs.read", actionClass: "READ_ONLY" },
+  { name: "fs.read", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "fs.write", actionClass: "WRITE_LOW" },
   { name: "fs.edit", actionClass: "WRITE_LOW" },
   // SH-TOOLS: the Codex patch editor and the directory listing, bounded like their fs.* and glob siblings.
   { name: "apply_patch", actionClass: "WRITE_LOW" },
-  { name: "ls", actionClass: "READ_ONLY" },
-  { name: "glob", actionClass: "READ_ONLY" },
-  { name: "grep", actionClass: "READ_ONLY" },
+  { name: "ls", actionClass: "READ_ONLY", readsWorkspace: true },
+  { name: "glob", actionClass: "READ_ONLY", readsWorkspace: true },
+  { name: "grep", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "tool_search", actionClass: "READ_ONLY" },
   { name: "session.spill_read", actionClass: "READ_ONLY" },
+  // HL-21: describe and query retained output, under session.spill_read's gates.
+  { name: "session.spill_inspect", actionClass: "READ_ONLY" },
+  { name: "session.spill_query", actionClass: "READ_ONLY" },
   { name: "bash", actionClass: "WRITE_HIGH" },
   // P1-43 (AMC-1549). Listing here is identity, not permission: each is denied
   // until a signed tools policy lists it, and each body still refuses until
@@ -55,6 +60,11 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
 /** Whether a built-in tool is polling-shaped (the turn guards do not count its repeats). */
 export function isPollingNativeTool(name: string): boolean {
   return NATIVE_BUILTIN_CAPABILITIES.some(capability => capability.name === name && capability.polls === true);
+}
+
+/** Whether a built-in tool's result is only a workspace reading (the turn guards start its repeat count again when it changes). */
+export function readsWorkspaceNativeTool(name: string): boolean {
+  return NATIVE_BUILTIN_CAPABILITIES.some(capability => capability.name === name && capability.readsWorkspace === true);
 }
 
 /** These become executable only when a caller also supplies the delegation capability. */

@@ -173,6 +173,8 @@ export function gateToolCallsOnApproval(
     ...(inner.recheckShellCleanup === undefined ? {} : { recheckShellCleanup: turn => inner.recheckShellCleanup!(turn) }),
     ...(inner.hasOwnedWork === undefined ? {} : { hasOwnedWork: () => inner.hasOwnedWork!() }),
     ...(inner.hasBackgroundWork === undefined ? {} : { hasBackgroundWork: () => inner.hasBackgroundWork!() }),
+    ...(inner.prepareStep === undefined ? {} : { prepareStep: inner.prepareStep.bind(inner) }),
+    ...(inner.recordUnofferedCall === undefined ? {} : { recordUnofferedCall: inner.recordUnofferedCall.bind(inner) }),
     ...(inner.actionClassOf === undefined ? {} : { actionClassOf: (toolName: string) => inner.actionClassOf!(toolName) }),
     ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest, gated?: boolean) => inner.denialBeforeApproval!(request, gated) }),
     ...(inner.coerceArguments === undefined ? {} : { coerceArguments: (request: ToolCallRequest) => inner.coerceArguments!(request) }),

@@ -6,6 +6,8 @@ import { getOrCreateSqlitePool, type SqliteConnectionLease } from "../storage/sq
 import { ensureDir } from "../utils/fs.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "./ledgerDurability.js";
 import { reconcileLegacyMigrationState, runMigrations } from "./ledgerSchema.js";
+import { assertStorageAdmission } from "../residency/checkEgress.js";
+import { pinProtectedLedger } from "./encryption/protectedProfile.js";
 
 function ledgerPoolSize(): number {
   const raw = process.env.AMC_LEDGER_SQLITE_POOL_SIZE ?? process.env.AMC_SQLITE_POOL_SIZE;
@@ -55,6 +57,8 @@ export function openLedgerConnection(
     };
   }
 
+  assertStorageAdmission(workspace);
+  if (pinProtectedLedger(workspace) && options.unsignedSignatures) throw new Error("protected ledger requires signed evidence");
   ensureDir(dirname(dbPath));
   for (const directory of ["blobs", "targets", "runs"]) {
     ensureDir(join(workspace, ".amc", directory));

@@ -25,7 +25,9 @@
  *    (the SQLite seal is written by the same statement that reads the tail).
  */
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
+import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
@@ -65,6 +67,7 @@ export interface StoredSessionVerifyOptions {
   readonly sealBackend?: "sqlite" | "jsonl";
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
+  readonly localReadOnly?: boolean;
 }
 
 export interface StoredSessionTrustRoot {
@@ -141,6 +144,10 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
     return;
   }
+  if (protectedLedgerEnabled(workspace)) {
+    if (readEventPayload(workspace, event).status !== "ok") errors.push(`Event ${event.id} payload authentication failed`);
+    return;
+  }
   if (event.payload_inline !== null) {
     if (sha256Hex(Buffer.from(event.payload_inline, "utf8")) !== event.payload_sha256) {
       errors.push(`Event ${event.id} payload hash mismatch`);
@@ -173,18 +180,8 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
  * per-session checks (`src/transparency/sessionRootDescriptor.ts`) and the assurance/red-team provenance gate
  * (`src/assurance/reportProvenance.ts`), so the three cannot drift apart.
  */
-export function verifyRowIntegrity(monitorKeys: readonly string[], event: EvidenceEvent, errors: string[]): void {
-  const canonicalMetadata = canonicalMetadataForHash({
-    id: event.id,
-    ts: event.ts,
-    sessionId: event.session_id,
-    runtime: event.runtime,
-    eventType: event.event_type,
-    payloadPath: event.canonical_payload_path ?? event.payload_path,
-    payloadInline: event.canonical_payload_inline ?? event.payload_inline,
-    metaJson: event.meta_json
-  });
-  if (sha256Hex(`${event.prev_event_hash}${canonicalMetadata}${event.payload_sha256}`) !== event.event_hash) {
+export function verifyRowIntegrity(monitorKeys: readonly string[], event: EvidenceEvent, errors: string[], workspace: string | null = null, localReadOnly = false): void {
+  if (recomputeEventHash(workspace, event, errors, localReadOnly) !== event.event_hash) {
     errors.push(`Event ${event.id} event_hash mismatch`);
   }
   if (!verifyHexDigestAny(event.event_hash, event.writer_sig, [...monitorKeys])) {
@@ -280,7 +277,7 @@ class StoredSessionVerifier {
     if (this.seenEventId(event.id)) this.errors.push(`Event ${event.id} duplicate event id`);
     if (this.full) verifyPayload(event, this.workspace, this.errors);
     if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
-    verifyRowIntegrity(this.authority.keys, event, this.errors);
+    verifyRowIntegrity(this.authority.keys, event, this.errors, this.workspace, this.options.localReadOnly);
     this.globalHead = event.event_hash;
     this.cutover?.observe(event);
     const row = { id: event.id, session_id: event.session_id, event_hash: event.event_hash };
@@ -288,7 +285,8 @@ class StoredSessionVerifier {
     tail.row = row;
     tail.count++;
     this.tails.set(event.session_id, tail);
-    verifySessionEnvelope(event, tail, this.envelopeErrors);
+    try { verifySessionEnvelope(evidenceWithOpenedMetadata(this.workspace, event, this.options.localReadOnly), tail, this.envelopeErrors); }
+    catch { this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`); }
     return this.clean();
   }
 
@@ -342,7 +340,7 @@ function verificationAuthority(workspace: string, options: StreamOptions, errors
 /** Feed events from genesis in one fenced snapshot, then its lifecycle records and finish before releasing evidence. */
 export function beginStoredSessionMetadataVerification(workspace: string, options: StreamOptions, seenEventId: SeenEventId) {
   const errors: string[] = [];
-  const verifier = new StoredSessionVerifier(workspace, options, seenEventId, verificationAuthority(workspace, options, errors), errors, false);
+  const verifier = new StoredSessionVerifier(workspace, { ...options, localReadOnly: true }, seenEventId, verificationAuthority(workspace, options, errors), errors, false);
   return {
     visitEvent: (row: EvidenceEvent) => verifier.visitEvent(row),
     sessionIds: () => verifier.sessionIds(),
@@ -391,17 +389,18 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
   }, verificationAuthority(workspace, options, errors, rows), errors, full);
   if (!verifier.active) return verifier.finish();
   for (const row of rows) verifier.visitEvent(row);
-  const fullErrors = full ? verifyFullHistory(workspace, rows, options.trust) : [];
+  const fullErrors = full ? verifyFullHistory(workspace, rows, options.trust, options.localReadOnly) : [];
   for (const record of sessionRecords ?? []) verifier.visitSessionRecord(record);
   return verifier.finish(visit => rows.forEach(visit), fullErrors);
 }
 
-function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext): string[] {
+function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext, localReadOnly = false): string[] {
   const errors: string[] = [];
-  try { validateSurfaceCompactions(workspace, rows, { trust }); }
+  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly }); }
   catch (error) { errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`); }
-  for (const problem of overflowRetryProblems(rows)) errors.push(`Session overflow retry invalid: ${problem}`);
-  for (const problem of routeFailoverProblems(rows)) errors.push(`Session route switch invalid: ${problem}`);
-  for (const problem of historyRuleProblems(rows)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54
+  const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row, localReadOnly));
+  for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);
+  for (const problem of routeFailoverProblems(opened)) errors.push(`Session route switch invalid: ${problem}`);
+  for (const problem of historyRuleProblems(opened)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54
   return errors;
 }

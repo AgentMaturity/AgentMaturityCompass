@@ -268,6 +268,11 @@ export interface ToolDefinition {
    * An omitted exposure preserves ordinary programmatic dispatch, including tools with no published schema.
    */
   readonly exposure?: "direct" | "deferred" | "model-only" | "code-only" | "hidden";
+  /**
+   * Declared by the tool's author: whether its calls may overlap sibling calls in one step. Write-class tools always
+   * run alone whatever this says; NETWORK_EXTERNAL and DATA_EXPORT tools run alone unless this says "parallel".
+   */
+  readonly concurrency?: "parallel" | "exclusive";
   /** Sampled once per step. Only an explicit true admits this registration for that step. */
   readonly available?: (step: ToolStepContext) => boolean | Promise<boolean>;
   readonly body: ToolBody;

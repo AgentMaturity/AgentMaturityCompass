@@ -2,6 +2,7 @@ import { publishNativeConnectorEvidence } from "../integrations/connectorPublica
 import { composeNativeBackground } from "./nativeBackground.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
@@ -14,8 +15,10 @@ import { ReadBeforeEditLedger } from "../tools/builtin/readBeforeEdit.js";
 import { searchTools } from "../tools/builtin/searchTools.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { providerToolWireName } from "../llm/request/providerToolNames.js";
 import { toolSearchTool } from "../tools/builtin/toolSearchTool.js";
 import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
+import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
@@ -37,7 +40,7 @@ import {
   networkEgressGuard,
   promptInjectionGuard,
   runtimeFirewallGuard,
-  toolhubAllowlistGuard
+  toolhubAllowlistGuard, writeContentGuard
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
@@ -306,6 +309,16 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const ledger = new ReadBeforeEditLedger();
   const recorder = options.recorder;
+  let stepScope: { turn: number; step: number; signal: AbortSignal;
+    offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
+  const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
+    const scope = stepScope;
+    if (!recorder || !scope?.offer || scope.signal.aborted || owner.sessionId !== options.sessionId
+      || scope.turn !== owner.turn || scope.step !== owner.step
+      || (offered ? !scope.offer.canonicalNames.has(toolName) : scope.offer.wireNames.has(toolName))) return null;
+    return { auditType: offered ? "NATIVE_STEP_TOOL_ADMITTED" : "NATIVE_STEP_TOOL_REFUSED", agentId,
+      turn: owner.turn, step: owner.step, callId: owner.callId, toolName, schemaDigest: scope.offer.digest, offered };
+  };
   // HP-29: skill.load, the session's skill guard (baseline checked at use, after each step and at close) and the
   // file-tool write marks (a write under a skill root marks that skill for a person's review first).
   const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
@@ -396,12 +409,14 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       throw new UnverifiableToolEvidence(options.sessionId, "writer_unusable", error);
     }
   };
-  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => {
+  const appendAudit = (receipt: Record<string, unknown>): string | null => {
     const row = { eventType: "audit" as const, payload: JSON.stringify(receipt), meta: receipt };
     if (!options.recorder) return rawLedger().appendEvidence({ sessionId: options.sessionId, runtime: "amc", ...row, payloadExt: "json" });
     const ref = options.recorder.recordProjectedEvidence(row) as { readonly eventId?: unknown } | null | undefined;
     return typeof ref?.eventId === "string" ? ref.eventId : null;
-  });
+  };
+  const recordAudit = (receipt: Record<string, unknown>): string | null => writeEvidence(() => appendAudit(receipt));
+  const ruleTargets = ruleTargetLog({ workspace, sessionId: () => options.sessionId, append: appendAudit }); // HL-04: commands and hosts read once, here; non-latching
   // P1-12: one effective-policy receipt per session and guard set, written before the session's first governed
   // call (the CLI binds its writer after composing). A receipt that cannot be written denies the call.
   let receipt: { readonly key: string; readonly ref: string } | null = null;
@@ -524,7 +539,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // The session getter is rebound by fork/resume after construction, so these
   // read it per call rather than capturing it now.
   const currentSessionId = (): string => options.sessionId;
-  registry.define(sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }));
+  for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
   registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
@@ -602,6 +617,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));
+  registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot
   registry.guard("native-tool-identity", execution => {
     const identity = nativeIdentities.get(execution.name);
     if (!identity) return undefined; // Late reviewed extensions retain their own mount and policy guards.
@@ -658,6 +674,10 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
         outcome
       );
       const recorder = options.recorder;
+      const step = execution.ownerStep;
+      const meta = step && execution.parentToken === null && outcome.ok && outcome.denied === null
+        ? stepEvidence(step, execution.name, true) : null;
+      if (meta) evidence.push({ eventType: "audit", payload: JSON.stringify(meta), meta });
       // A failure here latches (writeEvidence): the pipeline keeps the call's real outcome, and every later call is refused.
       const committed = writeEvidence(() => {
         if (recorder) {
@@ -677,6 +697,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });
       }
+      ruleTargets.observe(execution, outcome); // HL-04: last, after the call's own rows; never throws
     }
   });
 
@@ -706,6 +727,19 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     });
   return {
     seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness,
+      prepareStep: async context => {
+        const dispose = await seam.prepareStep!(context);
+        const scope = { turn: context.turn, step: context.step, signal: context.signal };
+        stepScope = scope;
+        return () => {
+          if (stepScope === scope) stepScope = undefined;
+          dispose();
+        };
+      },
+      recordUnofferedCall: request => {
+        const meta = stepEvidence(request, request.toolName, false);
+        if (meta) recordAudit(meta);
+      },
       recheckShellCleanup: async turn => {
         await recheckShellCleanup("turn", turn);
         if (activeShells.size) throw new Error("Shell cleanup could not settle before the turn ended.");
@@ -730,6 +764,11 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       // P1-12: the plan pinned at start also hides what its visibleTools omit; the compiled-policy guard still denies them.
       const schemas = seam.schemas()?.filter(schema => (!compiled || compiledPolicyShows(compiled, schema.name)) && (!nativeIdentities.has(schema.name)
         || (selected.has(schema.name) && registry.visible(agentId).get(schema.name)?.actionClass === nativeIdentities.get(schema.name)?.actionClass)));
+      if (stepScope && !stepScope.offer && snapshot.signatureValid && snapshot.config) {
+        stepScope.offer = { canonicalNames: new Set(schemas?.map(schema => schema.name)),
+          wireNames: new Set(schemas?.map(schema => providerToolWireName(schema.name, schema.modelAlias))),
+          digest: sha256Hex(canonicalize(schemas ?? [])) };
+      }
       return schemas?.length ? schemas : null;
     } },
     registry,

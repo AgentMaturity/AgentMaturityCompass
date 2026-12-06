@@ -1,3 +1,4 @@
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../types.js";
 import { ACP_MAX_TURN_UPDATE_BYTES, validateAcpCommittedTail } from "./acpCommittedUpdates.js";
 import { projectSessionUpdates, type AcpProjectedUpdate } from "./acpProjection.js";
@@ -44,7 +45,8 @@ export function projectCommittedTail(input: {
   const head = validateAcpCommittedTail(input.workspace, input.sessionId, input.events, input.cursor.projected, input.cursor.projectedHash);
   const cursor = Object.freeze({ projected: input.events.length, projectedHash: head });
   if (!input.emit) return { cursor, updates: [] };
-  const projected = projectSessionUpdates(input.workspace, input.events, input.cursor.projected,
+  const opened = input.events.map(row => evidenceWithOpenedMetadata(input.workspace, row));
+  const projected = projectSessionUpdates(input.workspace, opened, input.cursor.projected,
     { includeEventIdentity: true, includeCurrentPlans: input.includeCurrentPlans === true, includeThoughts: input.includeThoughts === true });
   if (projected.unsigned > 0 || !projected.entries) throw new Error("ACP refused an unsigned committed update.");
   return { cursor, updates: projected.entries };

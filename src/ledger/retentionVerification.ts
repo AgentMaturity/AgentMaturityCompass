@@ -15,7 +15,8 @@ import { loadBlobMetadata, loadBlobPlaintext } from "../storage/blobs/blobStore.
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
-import { inlinePlaintextOrNull } from "./encryption/ledgerCipher.js";
+import { inlinePlaintextOrNull, isEncryptedField } from "./encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
 
 export function verifyEvidencePayload(
   event: EvidenceEvent,
@@ -34,6 +35,11 @@ export function verifyEvidencePayload(
   blobKeyOptional = false
 ): void {
   verifyEventRetentionState(event, workspace, errors, retentionProofs);
+  const protectedLedger = protectedLedgerEnabled(workspace);
+  if (protectedLedger && [event.payload_inline, event.canonical_payload_inline].some(value => value != null && !isEncryptedField(value))) {
+    errors.push(`Event ${event.id} has unprotected inline payload`);
+    return;
+  }
   if (event.payload_inline !== null) {
     // P2-09: never trust either inline column alone. Each is opened where encrypted; "not evaluated" is reported only
     // when the key is out of reach (provider unreachable or vault locked), never counted as verified. Any other failure
@@ -82,7 +88,7 @@ export function verifyEvidencePayload(
   } catch {
     const normalizedPath = payloadPath.replace(/\\/g, "/");
     const expectedStoredDigest = externallyAuthenticatedPayloads?.get(normalizedPath);
-    if (expectedStoredDigest) {
+    if (expectedStoredDigest && !protectedLedger) {
       const actualStoredDigest = sha256Hex(readFileSync(join(workspace, payloadPath)));
       if (actualStoredDigest === expectedStoredDigest) return;
     }
@@ -115,6 +121,7 @@ function blobKeyOutOfReach(workspace: string, payloadPath: string, payloadSha256
 
 function verifyArchivedEventRetentionProof(
   event: EvidenceEvent,
+  workspace: string,
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): EvidenceEvent | null {
@@ -163,6 +170,13 @@ function verifyArchivedEventRetentionProof(
   ];
   for (const field of immutableFields) {
     if ((event[field] ?? null) !== (original[field] ?? null)) {
+      if (field === "canonical_payload_inline" && !protectedLedgerEnabled(workspace)
+          && original.canonical_payload_inline != null && !isEncryptedField(original.canonical_payload_inline)
+          && isEncryptedField(event.canonical_payload_inline)) {
+        try {
+          if (inlinePlaintextOrNull(workspace, event.id, event.canonical_payload_inline) === original.canonical_payload_inline) continue;
+        } catch { /* Authentication failure remains a proof mismatch. */ }
+      }
       errors.push(`Event ${event.id} archived ${field} mismatch`);
     }
   }
@@ -178,7 +192,7 @@ function verifyEventRetentionState(
   errors: string[],
   retentionProofs?: RetentionProofIndex
 ): void {
-  const original = verifyArchivedEventRetentionProof(event, errors, retentionProofs);
+  const original = verifyArchivedEventRetentionProof(event, workspace, errors, retentionProofs);
   const prunedState = event.payload_pruned ?? 0;
   if (prunedState === 0) {
     if (event.payload_pruned_ts != null) {
@@ -202,8 +216,14 @@ function verifyEventRetentionState(
 
   const originalInline = original.canonical_payload_inline ?? original.payload_inline ?? null;
   if (originalInline !== null) {
-    if (sha256Hex(Buffer.from(originalInline, "utf8")) !== event.payload_sha256) {
-      errors.push(`Event ${event.id} archived payload hash mismatch`);
+    try {
+      const plaintext = inlinePlaintextOrNull(workspace, event.id, originalInline);
+      if (plaintext === null) errors.push(`Event ${event.id} archived payload key unavailable`);
+      else if (sha256Hex(Buffer.from(plaintext, "utf8")) !== event.payload_sha256) {
+        errors.push(`Event ${event.id} archived payload hash mismatch`);
+      }
+    } catch {
+      errors.push(`Event ${event.id} archived payload authentication failed`);
     }
     return;
   }

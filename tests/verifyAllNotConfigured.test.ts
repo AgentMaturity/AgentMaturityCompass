@@ -20,6 +20,8 @@ import { promptLatestPackPath } from "../src/prompt/promptPolicyStore.js";
 import { promptSchedulerPath, savePromptSchedulerState } from "../src/prompt/promptPolicyStore.js";
 import { defaultPromptSchedulerState } from "../src/prompt/promptPolicySchema.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { appendSealedEvalAudit } from "../src/eval/evalAudit.js";
+import { recordEvaluation, verdictsDigest, type AttemptEvaluation } from "../src/eval/evaluatorRecord.js";
 import { defaultPassportPolicy } from "../src/passport/passportPolicySchema.js";
 import { openA4Store } from "../src/a4/a4Store.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
@@ -46,7 +48,7 @@ const run = (workspace: string) => verifyAll({ workspace, trust: workspaceKeyTru
 /** Every optional part a fresh workspace has not set up, in report order. */
 const FRESH_NOT_CONFIGURED = [
   "prompt-scheduler-signature", "prompt-packs", "audit-binder-exports", "passport-policy-signature", "passport-workspace-integrity",
-  "standard-schema-bundle", "a4-projects", "forecast-signatures", "bench-artifacts", "backup-manifests", "release-bundles"
+  "standard-schema-bundle", "a4-projects", "eval-results", "forecast-signatures", "bench-artifacts", "backup-manifests", "release-bundles"
 ];
 const status = (report: Awaited<ReturnType<typeof run>>, id: string) => report.checks.find((check) => check.id === id)?.status;
 
@@ -62,6 +64,41 @@ describe("verify all: not configured is not INCOMPLETE", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     verifyAllExit(report, workspaceKeyTrust(ws));
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  // HL-47 (b): recorded eval suite runs, recounted from their signed rows on the verified handle.
+  test("eval-results passes a run whose signed verdicts recount to its run row and fails one whose row they do not support", async () => {
+    const ws = fresh();
+    const evaluation = { taskId: "t", attempt: 1, agentSessionId: null, harnessDigest: null, variantDigest: null, verdict: "pass", criteria: [], timing: {}, claim: {} } as unknown as AttemptEvaluation;
+    recordEvaluation(ws, "a".repeat(16), "s", [evaluation]);
+    appendSealedEvalAudit(ws, `eval-suite-${"a".repeat(16)}`, "s", { trustTier: "OBSERVED", auditType: "EVAL_SUITE_RUN", runId: "a".repeat(16), resultsSha256: "0".repeat(64), attempts: 1, passes: 1, errors: 0 });
+    const passed = await run(ws);
+    expect(status(passed, "eval-results"), JSON.stringify(passed.checks.find((check) => check.id === "eval-results"))).toBe("PASS");
+    recordEvaluation(ws, "b".repeat(16), "s", [evaluation]);
+    appendSealedEvalAudit(ws, `eval-suite-${"b".repeat(16)}`, "s", { trustTier: "OBSERVED", auditType: "EVAL_SUITE_RUN", runId: "b".repeat(16), resultsSha256: "0".repeat(64), attempts: 1, passes: 0, errors: 0 });
+    const failed = await run(ws);
+    const check = failed.checks.find((entry) => entry.id === "eval-results")!;
+    expect([check.status, check.critical]).toEqual(["FAIL", false]);
+    expect(check.details.join(" ")).toContain(`run ${"b".repeat(16)}: differs: passes`);
+  });
+
+  // R2 item 10: an evaluator session without a seal fails the recount.
+  test("eval-results fails a recorded run whose evaluator session is not sealed", async () => {
+    const ws = fresh();
+    const evaluation = { taskId: "t", attempt: 1, verdict: "pass" };
+    const ledger = openLedger(ws);
+    try {
+      ledger.startSession({ sessionId: `eval-evaluator-${"c".repeat(16)}`, runtime: "amc", binaryPath: "amc-eval-suite", binarySha256: "s" });
+      for (const meta of [{ trustTier: "OBSERVED", auditType: "EVAL_EVALUATION", runId: "c".repeat(16), verdictsSha256: verdictsDigest([evaluation]) },
+        { trustTier: "OBSERVED", auditType: "EVAL_VERDICT", runId: "c".repeat(16), evaluation }]) {
+        ledger.appendEvidence({ sessionId: `eval-evaluator-${"c".repeat(16)}`, runtime: "amc", eventType: "audit", payload: JSON.stringify(meta), payloadExt: "json", inline: true, meta });
+      }
+    } finally { ledger.close(); }
+    appendSealedEvalAudit(ws, `eval-suite-${"c".repeat(16)}`, "s", { trustTier: "OBSERVED", auditType: "EVAL_SUITE_RUN", runId: "c".repeat(16), resultsSha256: "0".repeat(64), attempts: 1, passes: 1, errors: 0 });
+    const report = await run(ws);
+    const check = report.checks.find((entry) => entry.id === "eval-results");
+    expect(check, JSON.stringify(report.checks.map((entry) => [entry.id, entry.status]))).toMatchObject({ status: "FAIL" });
+    expect(check!.details.join(" ")).toContain(`run ${"c".repeat(16)}: evaluator session not sealed`);
   });
 
   test("a configured, valid passport policy and A4 project pass and leave the not-configured list", async () => {

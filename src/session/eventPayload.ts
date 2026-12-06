@@ -26,6 +26,8 @@ import { decryptField, inlinePayloadAad, isEncryptedField, LedgerFieldAuthError 
 import { KeyProviderError } from "../keys/provider.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
+import { loadOpsPolicy } from "../ops/policy.js";
 
 const EMPTY_PAYLOAD_SHA256 = sha256Hex(Buffer.alloc(0));
 
@@ -62,6 +64,7 @@ function readBoundedEventPayload(workspace: string, event: EvidenceEvent, maxByt
   const inline = canonicalInline == null && event.canonical_payload_path != null ? null : event.payload_inline ?? canonicalInline;
   const path = event.canonical_payload_path ?? event.payload_path;
   if (isEncryptedField(canonicalInline) && inline !== canonicalInline) return { status: "tampered", reason: "tampered-payload" };
+  if (inline != null && !isEncryptedField(inline) && protectedLedgerEnabled(workspace)) return { status: "tampered", reason: "tampered-payload" };
   if (inline == null && path == null && event.payload_sha256 !== EMPTY_PAYLOAD_SHA256) {
     return { status: "missing", reason: "missing-payload" };
   }
@@ -97,6 +100,10 @@ export function readEventPayload(workspace: string, event: EvidenceEvent, option
     return { status: "pruned" };
   }
   if (options !== undefined) return readBoundedEventPayload(workspace, event, options.maxBytes);
+  if (protectedLedgerEnabled(workspace)) {
+    const result = readBoundedEventPayload(workspace, event, loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes);
+    return result.status === "ok" || result.status === "pruned" ? result : { status: "missing", detail: result.reason };
+  }
   if (event.payload_inline !== null && event.payload_inline !== undefined) {
     // P2-09: an encrypted inline payload is opened here, the one shared read path, under the row's AAD.
     try {

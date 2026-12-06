@@ -11,6 +11,10 @@ export const backupManifestSchema = z.object({
     amcVersion: z.string().min(1),
     nodeVersion: z.string().min(1)
   }),
+  sourceWorkspaces: z.array(z.object({
+    path: z.string().min(1),
+    ledgerKeyId: z.string().regex(/^[a-f0-9]{64}$/)
+  })).min(1).optional(),
   policy: z.object({
     opsPolicySha256: z.string().length(64)
   }),

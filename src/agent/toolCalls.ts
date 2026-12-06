@@ -47,6 +47,7 @@ import type { ToolUseContentBlock } from "../llm/streamChunk.js";
 import type { AgentToolSeam, ToolCallOutcome, ToolCallRequest } from "./toolSeam.js";
 import { providerToolWireName } from "../llm/request/providerToolNames.js";
 import type { TurnGuards } from "./turnGuards.js";
+import { READ_ONLY_TOOLS } from "./turnVerification.js";
 
 export interface ToolCallsInput {
   readonly session: SessionService;
@@ -64,6 +65,8 @@ export interface ToolCallsInput {
   readonly calls: readonly ToolUseContentBlock[];
   /** The driver's turn guards (HP-01, HP-23): may answer a repeated call itself, and counts refusals. */
   readonly guards?: TurnGuards;
+  /** HL-08: awaited before the first dispatched call whose tool is not read-only (the loop's own refusals never wait for it). */
+  readonly beforeChanges?: () => Promise<void>;
 }
 
 /** What running a step's calls told the loop about the turn. */
@@ -92,12 +95,13 @@ const MAX_LISTED_TOOLS = 40;
  * The answer to a call whose name the request never offered (smoke M-5). The loop answers it itself: it reaches no
  * seam, approval or guard, so nothing runs. Names are the ones the model was shown, so it can correct the call.
  */
-function unofferedOutcome(tools: AgentToolSeam, name: string): ToolCallOutcome {
+function unofferedOutcome(tools: AgentToolSeam, request: ToolCallRequest): ToolCallOutcome {
+  tools.recordUnofferedCall?.(request);
   const names = (tools.schemas() ?? []).map(schema => providerToolWireName(schema.name, schema.modelAlias));
   const listed = names.length === 0 ? "none"
     : names.slice(0, MAX_LISTED_TOOLS).join(", ") + (names.length > MAX_LISTED_TOOLS ? `, and ${names.length - MAX_LISTED_TOOLS} more` : "");
   return { outcome: "DENIED", denied: true, exitCode: null, timedOut: false,
-    content: `[amc] tool ${JSON.stringify(name)} is not available in this session; available: ${listed}. Nothing was executed.` };
+    content: `[amc] tool ${JSON.stringify(request.toolName)} is not available in this session; available: ${listed}. Nothing was executed.` };
 }
 
 /**
@@ -341,6 +345,16 @@ class RunState {
     return nextToStart;
   }
 
+  private baseline: Promise<void> | null = null;
+  /** HL-08: one baseline per step, behind the dispatch fence, before a call that can change files is dispatched. */
+  private beforeDispatch(call: ToolUseContentBlock, request: ToolCallRequest): Promise<void> {
+    const { beforeChanges, session, tools } = this.input;
+    // A tool the session does not offer, or arguments refused before running, change nothing: no baseline for them.
+    if (beforeChanges === undefined || READ_ONLY_TOOLS.has(call.name) || request.argumentRefusal !== undefined
+      || !(tools.schemas() ?? []).some(schema => schema.name === call.name)) return Promise.resolve();
+    return this.baseline ??= Promise.resolve().then(async () => { session.assertDispatchFence(); await beforeChanges(); session.assertDispatchFence(); });
+  }
+
   private start(index: number, call: ToolUseContentBlock): void {
     this.started = Math.max(this.started, index + 1);
     // In model order: a repeated call is answered by the loop and reaches no seam, like an unoffered one.
@@ -349,8 +363,8 @@ class RunState {
     const guard = guards?.beforeCall({ ...call, arguments: request.rawArguments }) ?? null;
     this.inFlight.set(
       index,
-      (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, call.name)) : guard?.answer ? Promise.resolve(guard.answer)
-        : tools.execute(request).then(outcome => {
+      (call.unoffered === true ? Promise.resolve(unofferedOutcome(tools, request)) : guard?.answer ? Promise.resolve(guard.answer)
+        : this.beforeDispatch(call, request).then(() => tools.execute(request)).then(outcome => {
           guards?.afterCall(call.name, outcome, tools.actionClassOf?.(call.name) ?? null, guard?.ticket ?? null);
           return outcome;
         })).then(

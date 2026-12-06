@@ -137,6 +137,22 @@ describe("Gemini GenerateContent@1 native wire (unexecuted)", () => {
     await expect((async () => { for await (const _ of decodeGemini(response)) { /* drain */ } })()).rejects.toBeDefined();
     expect(closed).toBe(true);
   });
+  // HL-49: Gemini's filter finishes, a blocked prompt and a blocked safety rating are REFUSAL; other non-STOP finishes keep INVALID_REQUEST.
+  test.each(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"])("finish %s is a REFUSAL failed finish", async (reason) => {
+    const seen = await decode([geminiFrame(['{"text":"partial"}'], "fixture-response", reason)]);
+    expect(seen.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "REFUSAL" } } });
+  });
+  test.each(["OTHER", "MALFORMED_FUNCTION_CALL", "LANGUAGE"])("finish %s keeps INVALID_REQUEST", async (reason) => {
+    const seen = await decode([geminiFrame(['{"text":"partial"}'], "fixture-response", reason)]);
+    expect(seen.at(-1)).toMatchObject({ type: "finish", reason: { kind: "error", failure: { code: "INVALID_REQUEST" } } });
+  });
+  test("a blocked prompt and a blocked safety rating are REFUSAL", async () => {
+    const blockedPrompt = `{"responseId":"fixture-response","modelVersion":"fixture-model","promptFeedback":{"blockReason":"SAFETY"}}`;
+    await expect(decode([blockedPrompt])).rejects.toMatchObject({ code: "REFUSAL" });
+    const rated = `{"responseId":"fixture-response","modelVersion":"fixture-model","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"x"}]},`
+      + `"safetyRatings":[{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"HIGH","blocked":true}]}]}`;
+    await expect(decode([rated])).rejects.toMatchObject({ code: "REFUSAL" });
+  });
   test("native endpoint, custom credential ownership, redirect refusal and signal are explicit", () => {
     const signal = new AbortController().signal, body = geminiContentEncoder.encode(base());
     const input = { baseUrl: "https://generativelanguage.googleapis.com", model: "models/fixture-model", credential: "disposable-fixture-key", body, signal, extraHeaders: {} };

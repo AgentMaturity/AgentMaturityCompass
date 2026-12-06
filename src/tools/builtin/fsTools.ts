@@ -8,7 +8,7 @@ import { closestMatchHint } from "./editHint.js";
 import { FORM_WORDS } from "./editMatch.js";
 import { EditPlanError, planLiteralEdits, type LiteralEdit } from "./fsEditPlan.js";
 import { scanRegularFile } from "./fsRegularFile.js";
-import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
+import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, staleReadNote, strictJsonNote, utf8, writeTarget } from "./fsWritePrimitives.js";
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation } from "./fsReadPresentation.js";
@@ -154,7 +154,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           bytesBefore: before?.length ?? 0, bytesAfter: after.length, replacements: null,
           diffSha256: diff === null ? null : sha256Hex(diff.text), diffTruncated: diff?.truncated ?? false
         };
-        return { ok: true, output: (diff === null ? `created ${args.path}` : withDiff(`wrote ${args.path}`, diff.text)) + strictJsonNote(args.path, after), bytes: after.length, fileChanges: [change] };
+        return { ok: true, output: (diff === null ? `created ${args.path}` : withDiff(`wrote ${args.path}`, diff.text) + staleReadNote(args.path, after)) + strictJsonNote(args.path, after), bytes: after.length, fileChanges: [change] };
       }
     }),
 
@@ -238,7 +238,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           bytesAfter: after.length, replacements: plan.replacements, diffSha256: sha256Hex(diff.text), diffTruncated: diff.truncated,
           ...(plan.matches.length === 0 ? {} : { canonicalMatches: plan.matches })
         };
-        return { ok: true, output: withDiff(`edited ${args.path} (${summary})`, diff.text) + strictJsonNote(args.path, after), bytes: after.length, fileChanges: [change] };
+        return { ok: true, output: withDiff(`edited ${args.path} (${summary})`, diff.text) + staleReadNote(args.path, after) + strictJsonNote(args.path, after), bytes: after.length, fileChanges: [change] };
       }
     })
   ];

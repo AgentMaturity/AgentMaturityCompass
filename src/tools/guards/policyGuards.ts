@@ -11,7 +11,8 @@ import {
   type VerifiedToolsConfigSnapshot
 } from "../../toolhub/toolhubValidators.js";
 import { BLOCK_CONFIDENCE, matchInjection } from "../../shield/injection/injectionMatcher.js";
-import { patchPaths } from "../builtin/applyPatchParse.js";
+import { parsePatch, patchPaths } from "../builtin/applyPatchParse.js";
+import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions, type Region } from "../../shield/redaction/redactSecrets.js";
 import { RUN_CODE_TOOL } from "../toolPipeline.js";
 import type { ToolDefinition, ToolExecution, ToolGuard } from "../toolTypes.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
@@ -254,5 +255,79 @@ export function promptInjectionGuard(): ToolGuard {
     // The rule id reaches the model, so a denial is actionable rather than
     // mysterious — and a person reading evidence can find the pattern.
     return `prompt injection refused at the tool boundary (${first?.id ?? "unknown"}, ${verdict.severity ?? "unknown"})`;
+  };
+}
+
+/**
+ * The new text a write tool carries, each part with AMC's name for it; empty when the call carries none (hook control).
+ * fs.write: the text ToolHub's body writes, `String(content ?? "")` (src/toolhub/toolhubServer.ts); the native body takes a
+ * string only. fs.edit: `replace` and every `edits[].replace`, both read when a call carries both (the body refuses that
+ * mix after the guards). A non-string `replace` or `patch` never reaches a guard on the native plane (the published
+ * schema refuses it), and ToolHub has no body for fs.edit or apply_patch.
+ */
+function newContent(execution: ToolExecution): { readonly label: string; readonly text: string }[] {
+  const args = execution.arguments;
+  if (execution.name === "fs.write") return args.content === undefined || args.content === null ? [] : [{ label: "the content", text: String(args.content) }];
+  if (execution.name === "fs.edit") {
+    const edits = Array.isArray(args.edits) ? args.edits as readonly unknown[] : [];
+    return [...(typeof args.replace === "string" ? [{ label: "the replacement", text: args.replace }] : []), ...edits.flatMap((edit, index) => {
+      const replace = (edit as { replace?: unknown } | null)?.replace;
+      return typeof replace === "string" ? [{ label: `edit ${index + 1}`, text: replace }] : [];
+    })];
+  }
+  if (execution.name !== "apply_patch" || typeof args.patch !== "string") return [];
+  let sections: ReturnType<typeof parsePatch>;
+  try { sections = parsePatch(args.patch); } catch { return []; } // the body refuses it, with the parser's reason
+  const added = sections.flatMap(section => section.kind === "add" ? section.lines
+    : section.kind === "update" ? section.hunks.flatMap(hunk => hunk.lines.filter(line => line.op === "+").map(line => line.text)) : []);
+  return added.length === 0 ? [] : [{ label: "the added lines", text: added.join("\n") }];
+}
+
+const FINDINGS_NAMED = 3;
+const WRITE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
+/** The key-shaped types, and the detector's mark for text it could not read in its folded form (fail closed). */
+const WRITE_CONTENT_TYPES: ReadonlySet<string> = new Set([...KEY_SHAPED_SECRET_TYPES, "fold_overflow"]);
+const NOT_CHECKED = "The new content could not be checked for secrets, so nothing was written.";
+
+/**
+ * HL-06: with `contentGuard: { secrets: refuse }` in the signed tools.yaml, a fs.write, fs.edit or apply_patch whose new
+ * content holds a key-shaped secret is refused before anything is written. The refusal names the type and the line within
+ * the new content, never the matched text. Like the budget guard it refuses an EXECUTE call and the early look before a
+ * person is asked; a plain SIMULATE writes nothing and keeps its preview. It reads the switch from the guard pass's
+ * verified snapshot; an unverified or missing file is the allowlist guard's refusal, so this one says nothing then.
+ * Content the detector cannot read in its folded form (`fold_overflow`) is refused whole, as could not be checked.
+ */
+// ponytail: key-shaped types only (KEY_SHAPED_SECRET_TYPES); bearer tokens, connection strings, generic keys and JWTs
+// match fixtures and placeholders in ordinary code, and personal data is not checked (HL-73). Provider-shaped
+// placeholders (ghp_ and 36 x's) are refused. Every private_key region is refused, a header literal in code too (split the
+// literal into two strings); a key with no visible header (a base64 PEM) is not seen. Upgrade: a body check that an
+// encoder's escaping (JSON \/ or +, HTML entities) cannot defeat, proven on those shapes first. It sees
+// the arguments: for fs.edit the replacement text, not the resulting file, so a secret put together across an edit's
+// edge is not seen, nor one split across two writes, nor a key in a file name or a patch header. Writes through bash and
+// from hook-governed tools (path only, HL-74) are not checked. A run_code program's fs.write, fs.edit and apply_patch
+// calls through its `tools` binding re-enter this pipeline, so they are checked; Node's own file functions in that
+// program are not, and are bounded only by the sandbox around the AMC process (src/codemode/codeModeRunner.ts).
+export function writeContentGuard(readTools: () => VerifiedToolsConfigSnapshot,
+  detect: (text: string) => readonly Region[] = text => secretRegions(text, WRITE_CONTENT_TYPES)): ToolGuard {
+  return (execution) => {
+    if (execution.effectiveMode !== "EXECUTE" && execution.preApproval?.mode !== "EXECUTE") return undefined;
+    if (!WRITE_TOOLS.has(execution.name)) return undefined;
+    const snapshot = readTools();
+    if (!snapshot.signatureValid || snapshot.config?.tools.contentGuard?.secrets !== "refuse") return undefined;
+    const found = new Set<string>();
+    try {
+      for (const part of newContent(execution)) {
+        const lineOf = lineFinder(part.text);
+        const regions = [...detect(part.text)].sort((a, b) => a.start - b.start);
+        if (regions.some(region => region.type === "fold_overflow")) return NOT_CHECKED;
+        for (const region of regions) found.add(`${region.type}, line ${lineOf(region.start)} of ${part.label}`);
+      }
+    } catch {
+      return NOT_CHECKED;
+    }
+    if (found.size === 0) return undefined;
+    const named = [...found].slice(0, FINDINGS_NAMED);
+    const more = found.size > FINDINGS_NAMED ? `; and ${found.size - FINDINGS_NAMED} more` : "";
+    return `The new content holds what looks like a secret (${named.join("; ")}${more}). Nothing was written. Keep secrets out of files; read them from the environment.`;
   };
 }

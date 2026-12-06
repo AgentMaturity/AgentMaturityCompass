@@ -125,9 +125,11 @@ Start: `SECURITY_COMPLIANCE_QUICKSTART`, then `SECURITY_PATH`.
 | NATIVE_ACP_IMAGE_INPUT, NATIVE_CHAT_IMAGE_INPUT, NATIVE_RESPONSES_IMAGE_INPUT, NATIVE_ORDERED_IMAGE_INPUT, NATIVE_SIGNED_IMAGE_INPUT, NATIVE_SIGNED_AUDIO_INPUT, NATIVE_GEMINI_PROTOCOL, NATIVE_DEEPSEEK_WIRE, NATIVE_PROVIDER_CACHE_REPORT, NATIVE_SCHEDULES, PI_CALLBACK_TELEMETRY | Native protocol notes; NATIVE_DEEPSEEK_WIRE's title says "source authored, unqualified" — keep that label. |
 | PYTHON_MODULE_MAPPING | `platform/python/` lineage map; reality map classes that tree as legacy. |
 | adr/001-007 | Decisions; cite, do not route users through them. |
-| COMMUNITY_DEMO_KIT, COMMUNITY_SHOWCASE, COMMUNITY_SUPPORT, SPONSORING, SERVICES_AND_SUPPORT, PRICING_FAQ, WHY_AMC_ONE_PAGER, HOMEPAGE_TRUST_SIGNALS, CONTENT_CALENDAR, GO_TO_MARKET_PACK, LAUNCH, OSS_ADOPTION_ROADMAP, NORTHSTAR_PROMPTS, REAL_PEOPLE_COUNCIL | Marketing/plan material (several already INTERNAL); no reading-order slot. |
+| COMMUNITY_DEMO_KIT, COMMUNITY_SHOWCASE, COMMUNITY_SUPPORT, SPONSORING, SERVICES_AND_SUPPORT, PRICING_FAQ, WHY_AMC_ONE_PAGER, HOMEPAGE_TRUST_SIGNALS, CONTENT_CALENDAR, GO_TO_MARKET_PACK, LAUNCH, OSS_ADOPTION_ROADMAP, NORTHSTAR_PROMPTS | Marketing/plan material (several already INTERNAL); no reading-order slot. |
 
 ### 6. Not guides — archived out of `docs/`
+
+On 2026-12-01 (G20), `REAL_PEOPLE_COUNCIL.md` (20 simulated AI personas and ratings, not real people) moved to `docs/archive/` behind the archive banner.
 
 On 2026-10-11 (plan item P0-28) these moved to `docs/archive/` behind a banner, with the reason for each in `docs/archive/README.md`: AUDIT_50_AGENTS_BATCH1-10, AGENT_COUNCIL_100_RATINGS/REPORT, UX_AUDIT_REPORT, UX_FINAL_AUDIT, RESEARCHER_EXODUS_GAP_ANALYSIS, RESEARCH_GAPS_MARCH_2026, RESEARCH_PAPERS_2026, RESEARCH_PAPERS_MARCH_2026, MARKET_INTELLIGENCE_MARCH_2026, PAPER_IMPLEMENTATION_AUDIT, NEW_GAPS_RESEARCH, ECC_GAP_ANALYSIS_AND_ACTION_PLAN, AUDIT_SAFETY_RESEARCH_LANE, DOGFOOD_REPORT, AMC_LIFECYCLE_COMPLETION_BACKLOG, enterprise-readiness-checklist, FULL_MODULE_ROADMAP, INNOVATION_THESIS, VSCODE_EXTENSION, EVIDENCE_CHAIN, CLI_WRAPPERS and AMC_MASTER_REFERENCE (a second CLI reference beside the generated CLI_COMMAND_INVENTORY). They are persona transcripts, working papers and retired guides; several audit transcripts name commands that never existed (`amc baddge`, `amc otel`, `amc sla`, `amc fairness-audit`, `amc model-risk`, `amc sector-pack`, `amc deploy`, `amc infra`, `amc directory`, `amc xxx`).
 

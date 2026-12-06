@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "fs.write|fs.edit|apply_patch", "hooks": [{ "type": "command", "command": ["node", ".amc/hooks/secret-scan.cjs"], "timeout": 5 }] }
+    ]
+  }
+}

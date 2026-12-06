@@ -16,17 +16,18 @@ Levels are cumulative: each level includes every level below it. The table is ge
 | L1 | Self-declared | rows tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance; self-reported input never yields more than L1 | 1 to 1.99 |
 | L2 | Configuration evidence | observed rows from every emitter the question's evidence map lists for L2; the map, never the row's own tag, binds them | 2 to 2.99 |
 | L3 | Runtime evidence | observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map; keyword matches never count | 3 to 3.99 |
-| L4 | Continuity, anchoring and sampling | not evaluated until anchoring and sampling emitters exist | 4 to 4.74 |
-| L5 | Independently attested | not evaluated until a registry issues scoped attestations under pinned trust | 4.75 to 5 |
+| L4 | Continuity, anchoring and sampling | on supported questions, an anchored ledger range and signed sampling receipt from a pinned reviewer | 4 to 4.74 |
+| L5 | Independently attested | on supported questions, a current scoped attestation verified under pinned independent issuer trust | 4.75 to 5 |
 <!-- /amc:spec:levels -->
 
 1. L1 MUST NOT exceed self-declared evidence: self-reported input never yields more than L1.
 2. L2 and L3 MUST count only rows that a registered emitter admits by provenance and that the question's evidence map
    binds to that level. A row's own question tag MUST NOT lift it above L1, so a writer cannot choose which questions
    its rows raise. Keyword matches never count.
-3. L4 and L5 are not evaluated until their evidence exists: anchoring and sampling records for L4, and a scoped
-   attestation signed by a key pinned for `independent-attestation` for L5 (chapter 8). An implementation MUST report
-   them as not evaluated, never as reached.
+3. L4 MUST require a verified anchor covering the evaluated ledger evidence and a sampling receipt signed by a
+   configured reviewer for that question, subject, range and window. L5 MUST require a scoped attestation from a
+   pinned independent issuer (chapter 8), verified against locally expected scope and the known issuer sequence.
+   A question without the required provider remains not evaluated; absent or invalid evidence MUST NOT pass a gate.
 
 ## The one scale and the one formula
 

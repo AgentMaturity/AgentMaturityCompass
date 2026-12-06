@@ -1,8 +1,9 @@
 import type { Command } from "commander";
 import { resolveAgentId } from "./fleet/paths.js";
+import { auditRepository, renderAudit } from "./harness/harnessAudit.js";
 import { diffHarnessRecords } from "./harness/harnessRecord.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness } from "./harness/harnessCli.js";
+import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness, withRuleCoverage } from "./harness/harnessCli.js";
 
 /** Every printed line: names, ids and paths come from files and session rows, so controls are shown as escapes. */
 const print = (lines: readonly string[]): void => console.log(lines.map(escapeTerminalControls).join("\n"));
@@ -27,7 +28,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "print JSON (a file `amc harness diff` reads)")
     .action((opts: { agent?: string; credentialsHome?: string; json?: boolean }) => {
       try {
-        const shown = showHarness(process.cwd(), resolveAgentId(process.cwd(), opts.agent), opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome });
+        const shown = withRuleCoverage(showHarness(process.cwd(), resolveAgentId(process.cwd(), opts.agent), opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome }), process.cwd());
         if (opts.json) console.log(JSON.stringify(shown, null, 2)); else print(renderShownHarness(shown));
       } catch (error) { fail(error); }
     });
@@ -43,6 +44,18 @@ export function registerHarnessCommands(program: Command): void {
         if (opts.json) console.log(JSON.stringify({ a: { label: left.label, digest: left.digest }, b: { label: right.label, digest: right.digest }, ...diff }, null, 2));
         else print(renderDiff(left, right, diff));
       } catch (error) { fail(error); }
+    });
+  // HL-36: reads the folder's agent setup and prints findings; changes no workspace file and runs no check command.
+  harness.command("audit")
+    .description("Check this folder's agent setup (instruction files, signed checks, folder trust, PROGRESS.md, docs/decisions) and print critical and recommended findings")
+    .option("--model <id>", "needed for the instruction-size finding: compare the loaded instruction size with this catalogued model's context window")
+    .option("--json", "print JSON (amc.harness-audit/v1)")
+    .action((opts: { model?: string; json?: boolean }) => {
+      const audit = auditRepository(process.cwd(), opts.model === undefined ? {} : { model: opts.model });
+      if (opts.json) console.log(JSON.stringify(audit, null, 2));
+      else if (audit.error !== undefined) console.error(renderAudit(audit).join("\n"));
+      else print(renderAudit(audit));
+      process.exitCode = audit.exitCode;
     });
   harness.command("verify <session>")
     .description("Check a session's harness record against this workspace now and name what no longer matches")

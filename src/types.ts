@@ -3427,6 +3427,8 @@ export interface AMCConfig {
   keys?: unknown;
   /** P2-22 operator workflow (inbox window, opt-in review timing), kept as written; src/operator/operatorSources.ts parses it. */
   operator?: unknown;
+  /** P1-07 diagnostic trust authority, checked against the signed config by the higher-gate reader. */
+  diagnosticHigherGates?: unknown;
 }
 
 export interface GatePolicy {
