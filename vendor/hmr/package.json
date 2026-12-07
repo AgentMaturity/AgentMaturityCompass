@@ -48,7 +48,7 @@
   },
   "dependencies": {
     "@babel/code-frame": "^7.29.0",
-    "chokidar": "^4.0.3",
+    "chokidar": "^6.0.0",
     "@amc/cosmokit": "workspace:^",
     "picomatch": "^4.0.3",
     "@amc/schemastery": "workspace:^"
