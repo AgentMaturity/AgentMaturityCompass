@@ -117,17 +117,11 @@ describe("atomic rotation (P1-08)", () => {
   it("a v1 vault migration that crashes at any rename loses no key and converges on resume", () => {
     const fixture = v1Workspace(PASS);
     roots.push(fixture.root);
-    const cloneFixture = () => {
-      const root = mkdtempSync(join(tmpdir(), "amc-v1-migration-crash-"));
-      roots.push(root);
-      cpSync(join(fixture.root, ".amc"), join(root, ".amc"), { recursive: true });
-      return root;
-    };
-    const total = renamesDuring(() => unlockVault(cloneFixture(), PASS));
+    const total = renamesDuring(() => unlockVault(fixture.root, PASS));
     expect(total).toBeGreaterThan(10);
     for (let k = 1; k <= total; k += 1) {
-      const root = cloneFixture();
-      const { roles } = fixture;
+      const { root, roles } = v1Workspace(PASS);
+      roots.push(root);
       if (!crashAt(k, () => unlockVault(root, PASS))) continue;
       lockVault(root);
       if (existsSync(keysetPaths(root).pending)) {
