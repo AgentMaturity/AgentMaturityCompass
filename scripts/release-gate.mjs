@@ -142,8 +142,12 @@ fetch(url, { signal: controller.signal }).then((res) => {
 /** Run registered checks; dependency omissions remain explicit in the receipt. */
 export async function releaseGate({
   root = process.cwd(), quick = false, liveUrl = process.env.AMC_RELEASE_GATE_LIVE_URL,
+  supervisordPath = process.env.AMC_QUALIFICATION_SUPERVISORD,
+  runTraceTransition = process.env.AMC_QUALIFICATION_TRACE_TRANSITION === "1",
   execute = runStep
 } = {}) {
+  const supervisordBin = typeof supervisordPath === "string" ? supervisordPath.trim() : "";
+  const traceTransitionEnabled = Boolean(runTraceTransition);
   const temporary = mkdtempSync(join(tmpdir(), "amc-release-gate-artifacts-"));
   const inventoryPath = join(temporary, "CLI_COMMAND_INVENTORY.md");
   let steps = [];
@@ -151,18 +155,19 @@ export async function releaseGate({
   const add = (id, run, needs = []) => tasks.push({ id, run, needs, allowFailure: false,
     after: tasks.length ? [tasks[tasks.length - 1].id] : [] });
   const step = (id, command, args, options = {}) => execute(id, command, args, { cwd: root, ...options });
-  const vitestStep = async (id, args, timeoutMs, quickReason) => {
+  const vitestStep = async (id, args, timeoutMs, skipReason, options = {}) => {
+    const { skip = quick, env } = options;
     let testReportPath = null;
-    if (!quick) {
+    if (!skip) {
       const reports = join(root, "tmp", "release-gate");
       mkdirSync(reports, { recursive: true });
       testReportPath = join(mkdtempSync(join(reports, `vitest-${id}-`)), "results.json");
     }
-    const suite = quick
-      ? skippedStep(id, quickReason)
+    const suite = skip
+      ? skippedStep(id, skipReason)
       : await step(id, "npx", ["vitest", "run", ...args, "--reporter=dot", "--reporter=json",
         ...(testReportPath ? [`--outputFile.json=${testReportPath}`] : [])], {
-        timeoutMs, remediation: `Fix ${id} before release.`
+        timeoutMs, ...(env ? { env } : {}), remediation: `Fix ${id} before release.`
       });
     if (testReportPath) {
       const produced = existsSync(testReportPath);
@@ -282,6 +287,24 @@ export async function releaseGate({
         timeoutMs: 600_000,
         remediation: "Fix install, one-command score, domain-pack, or persona-specific CLI regressions."
       }), quick ? [] : ["build"]);
+    add("supervisord-qualification", () => vitestStep(
+      "supervisord-qualification",
+      ["--mode", "supervisord", "--no-file-parallelism"],
+      180_000,
+      quick
+        ? "Quick mode skips Supervisor worker qualification; set AMC_QUALIFICATION_SUPERVISORD and run the full release gate."
+        : "supervisord-qualification skipped: set AMC_QUALIFICATION_SUPERVISORD to a Supervisor 4.x executable to execute npm run test:supervisord.",
+      { skip: quick || !supervisordBin, env: supervisordBin ? { AMC_QUALIFICATION_SUPERVISORD: supervisordBin } : undefined }
+    ), quick ? [] : ["build"]);
+    add("trace-transition-qualification", () => vitestStep(
+      "trace-transition-qualification",
+      ["--mode", "trace-transition", "--no-file-parallelism"],
+      360_000,
+      quick
+        ? "Quick mode skips receiver transition qualification; set AMC_QUALIFICATION_TRACE_TRANSITION=1 and run the full release gate."
+        : "trace-transition-qualification skipped: set AMC_QUALIFICATION_TRACE_TRANSITION=1 in a full git checkout with matching pnpm-lock.yaml to execute npm run test:trace-transition.",
+      { skip: quick || !traceTransitionEnabled }
+    ), quick ? [] : ["build"]);
     add("live-deploy-health", () => liveHealthStep(liveUrl, step));
     steps = await runGateDag(tasks, (node, blocked) => skippedStep(node.id,
       `Required gates did not pass: ${blocked.join(", ")}; stale or missing evidence cannot qualify this check.`));
