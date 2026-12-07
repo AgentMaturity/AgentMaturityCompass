@@ -2880,7 +2880,6 @@
     {"id":"8fbddf7e3d87478d9542b0cdfd43a271ce5516d339124d6d8bf711b5a62c846d","file":"src/release/releaseCli.ts","kind":"exports"},
     {"id":"bad14c397b6848c97c48f3dedb1c945bb709d0a7bf4be7f42e2012d5021c6f84","file":"src/release/releaseCli.ts","kind":"exports"},
     {"id":"eb5e668adf519dfb65f1fe7e68a620c9e2f23ba8f7c8f521f722c43cc7825fe3","file":"src/release/releaseCli.ts","kind":"exports"},
-    {"id":"c0268ebea7c5170bf1fc23190978755320f96884bf9f3accebd31bcfad826881","file":"src/residency/destinationRegistry.ts","kind":"exports"},
     {"id":"22e356de030c9ebf948e7fac5f7062b9357ef73557968b7008ac8b1b190c41b3","file":"src/residency/types.ts","kind":"types"},
     {"id":"2ffe6c4905c54377e111b2eed334094fa772ca8982466baa0c1a74192761a033","file":"src/residency/types.ts","kind":"types"},
     {"id":"08e7b4daccf1f020f540d4f823117c499485a567741d121007016176683aa161","file":"src/runtime/autonomyBoundary.ts","kind":"exports"},

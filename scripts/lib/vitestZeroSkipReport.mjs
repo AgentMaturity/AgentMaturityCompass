@@ -34,7 +34,7 @@ export function validateZeroSkipVitestReport(reportPath) {
   return { path: reportPath, produced, valid, sha256, counts, temporary: false, retained: true };
 }
 
-export function isValidZeroSkipCounts(counts) {
+function isValidZeroSkipCounts(counts) {
   return Boolean(counts)
     && Object.values(counts).every((value) => Number.isInteger(value) && value >= 0)
     && counts.passed > 0
