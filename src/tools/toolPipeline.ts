@@ -33,7 +33,7 @@ import {
 import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { NOBODY_TO_ASK } from "./toolPipelineTypes.js";
 import type { BoundApprovalGate, ToolApprovalAnswer, ToolApprovalAsker, ToolAuthority, ToolCallInput, ToolPipelineInit } from "./toolPipelineTypes.js";
-export type { BoundApprovalGate, ToolApprovalAnswer, ToolApprovalAsker, ToolAuthority, ToolCallInput, ToolDispatchMode, ToolOutputFilter, ToolPipelineInit } from "./toolPipelineTypes.js";
+export type { BoundApprovalGate, ToolApprovalAnswer, ToolApprovalAsker, ToolAuthority, ToolCallInput, ToolPipelineInit } from "./toolPipelineTypes.js";
 
 /**
  * The tool execution pipeline (P4.1, ADR-4).
