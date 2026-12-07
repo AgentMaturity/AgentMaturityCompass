@@ -12606,7 +12606,7 @@ compliance
     if (opts.riskTier) {
       // Use provided risk tier with empty findings
       const tier = opts.riskTier.toUpperCase() as import("./compliance/euAiActClassifier.js").EuAiActRiskTier;
-      classification = { riskTier: tier, articles: [], findings: [], remediation: [], summary: "", classifiedAt: Date.now() };
+      classification = { applicability: "unresolved", riskTier: tier, articles: [], findings: [], remediation: [], summary: "", classifiedAt: Date.now() };
     } else {
       let capabilities: import("./compliance/euAiActClassifier.js").AgentCapabilities = {};
       if (opts.capabilities) {
