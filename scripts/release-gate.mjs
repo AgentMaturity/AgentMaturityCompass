@@ -3,10 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runGateDag } from "./lib/gateDag.mjs";
 import { signGateReceipt } from "./lib/releaseGateReceipt.mjs";
+import { validateZeroSkipVitestReport } from "./lib/vitestZeroSkipReport.mjs";
+
+function resolveGitCommit(root) {
+  const git = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", timeout: 10_000 });
+  return git.status === 0 && /^[0-9a-f]{40}$/.test(git.stdout.trim()) ? git.stdout.trim() : null;
+}
 
 function outputTail(current, chunk) {
   return `${current}${chunk.toString()}`.slice(-4000);
@@ -144,6 +149,8 @@ export async function releaseGate({
   root = process.cwd(), quick = false, liveUrl = process.env.AMC_RELEASE_GATE_LIVE_URL,
   supervisordPath = process.env.AMC_QUALIFICATION_SUPERVISORD,
   runTraceTransition = process.env.AMC_QUALIFICATION_TRACE_TRANSITION === "1",
+  platform = process.platform,
+  commit = resolveGitCommit(root),
   execute = runStep
 } = {}) {
   const supervisordBin = typeof supervisordPath === "string" ? supervisordPath.trim() : "";
@@ -170,39 +177,13 @@ export async function releaseGate({
         timeoutMs, ...(env ? { env } : {}), remediation: `Fix ${id} before release.`
       });
     if (testReportPath) {
-      const produced = existsSync(testReportPath);
-      let valid = false;
-      let sha256 = null;
-      let counts = null;
-      if (produced) {
-        const bytes = readFileSync(testReportPath);
-        sha256 = createHash("sha256").update(bytes).digest("hex");
-        try {
-          const report = JSON.parse(bytes.toString("utf8"));
-          const count = (value) => Number.isFinite(value) ? value : null;
-          counts = {
-            total: count(report?.numTotalTests), passed: count(report?.numPassedTests),
-            failed: count(report?.numFailedTests), pending: count(report?.numPendingTests),
-            todo: count(report?.numTodoTests), failedSuites: count(report?.numFailedTestSuites),
-            pendingSuites: count(report?.numPendingTestSuites),
-            files: Array.isArray(report?.testResults) ? report.testResults.length : null
-          };
-          // This mandatory profile permits no skipped/todo tests. Vitest's JSON
-          // success excludes unhandled errors, so process success is also required below.
-          valid = report?.success === true
-            && Object.values(counts).every((value) => Number.isInteger(value) && value >= 0)
-            && counts.passed > 0 && counts.total === counts.passed
-            && counts.failed === 0 && counts.pending === 0 && counts.todo === 0
-            && counts.failedSuites === 0 && counts.pendingSuites === 0 && counts.files > 0
-            && report.testResults.every((file) => file?.status === "passed" && file.message === "");
-        } catch { /* Malformed reports cannot qualify successful execution. */ }
-      }
-      if (suite.status === "passed" && !valid) {
+      const artifact = validateZeroSkipVitestReport(testReportPath);
+      if (suite.status === "passed" && !artifact.valid) {
         suite.status = "failed";
         suite.stderr = "Vitest exited successfully without a valid JSON report of passing tests and zero failed, pending, todo, or errored suites.";
         suite.remediation = "Fix structured Vitest reporting and execute every mandatory test before qualifying the full suite.";
       }
-      suite.artifact = { path: testReportPath, produced, valid, sha256, counts, temporary: false, retained: true };
+      suite.artifact = artifact;
     }
     return suite;
   };
@@ -319,7 +300,7 @@ export async function releaseGate({
   const partial = skipped.length > 0;
   return {
     schemaVersion: "2026-09-08", receiptType: "release-gate", createdAt: new Date().toISOString(),
-    workspace: root, quick,
+    workspace: root, platform, commit, quick,
     // Preserve the process/check result contract; qualification carries completeness.
     status: failed.length === 0 ? "passed" : "failed",
     qualification: failed.length > 0 ? "failed" : partial ? "partial" : "complete",
