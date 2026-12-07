@@ -26,6 +26,7 @@ export class EgressBlocked extends Error {
 /** A preflight refusal from checkEgress: a residency block or an active kill. Either means nothing was sent. */
 export const isEgressRefusal = (error: unknown): error is EgressBlocked | KillSwitchDenied =>
   error instanceof EgressBlocked || error instanceof KillSwitchDenied;
+let auditingBlock = false;
 /**
  * `cause` is appended to the EgressBlocked message only. That message leaves the process: the gateway returns it in its
  * HTTP error body, LlmRuntime records it as the request failure, and tool and MCP refusals carry it. So `cause` is fixed
@@ -36,12 +37,17 @@ function block(input: CheckEgressInput, reason: Blocked["reason"], detail: strin
   const controlResult: ResidencyControlResult = { status: "not_evaluated", controlIds: [...new Set(rules.map(rule => rule.controlId))], reason };
   let routeHash: string | null = null;
   try { const url = new URL(input.url); routeHash = sha256Hex(`${url.protocol}//${url.host}${url.pathname}`); } catch { /* no raw URL or error is emitted */ }
-  try {
-    emitGuardEvent({ workspace: input.workspace, agentId: input.agentId ?? "system", moduleCode: "RESIDENCY", decision: "deny",
-      severity: "high", reason: `RESIDENCY_ROUTE_BLOCKED:${reason}:${detail}`, meta: { auditType: "RESIDENCY_ROUTE_BLOCKED",
-        channel: input.channel, destinationId: destinationId ?? null, routeHash, ruleIds: decision.ruleIds, controlResult,
-        purposeDeclared: typeof input.purpose === "string" && input.purpose.length > 0 } });
-  } catch { /* Audit storage failure never permits the egress or replaces its typed denial. */ }
+  // While a refusal's event is being written (the dual-write stage opens the ledger, and so runs storage admission), a
+  // refusal raised inside that write is thrown without an event of its own (emitGuardEvent is synchronous).
+  if (!auditingBlock) {
+    auditingBlock = true;
+    try {
+      emitGuardEvent({ workspace: input.workspace, agentId: input.agentId ?? "system", moduleCode: "RESIDENCY", decision: "deny",
+        severity: "high", reason: `RESIDENCY_ROUTE_BLOCKED:${reason}:${detail}`, meta: { auditType: "RESIDENCY_ROUTE_BLOCKED",
+          channel: input.channel, destinationId: destinationId ?? null, routeHash, ruleIds: decision.ruleIds, controlResult,
+          purposeDeclared: typeof input.purpose === "string" && input.purpose.length > 0 } });
+    } catch { /* Audit storage failure never permits the egress or replaces its typed denial. */ } finally { auditingBlock = false; }
+  }
   throw new EgressBlocked(decision, controlResult, cause);
 }
 interface Context {

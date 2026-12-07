@@ -12,15 +12,16 @@ import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import type { A4ReadinessV1 } from "../../src/a4/a4Schema.js";
 import { loadActiveCompiledPolicy } from "../../src/catalog/compiler/activate.js";
+import { assertStorageAdmission, EgressBlocked } from "../../src/residency/checkEgress.js";
 import { activateStorageFixturePlan } from "../helpers/activateStorageFixturePlan.js";
 import { newWorkspace } from "../catalog/l0/workspaces.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
 
-const moved = vi.hoisted(() => ({ catalog: false }));
+const moved = vi.hoisted(() => ({ catalog: false, lockChecks: 0 }));
 vi.mock("../../src/catalog/lockfile.js", async (original) => {
   const real = await original<typeof import("../../src/catalog/lockfile.js")>();
-  return { ...real, verifyCatalogLock: (...args: Parameters<typeof real.verifyCatalogLock>) => moved.catalog
+  return { ...real, verifyCatalogLock: (...args: Parameters<typeof real.verifyCatalogLock>) => (moved.lockChecks += 1, moved.catalog)
     ? { ok: false, mismatches: [{ path: "controls.L0-IDN-01.sha256", expected: "a".repeat(64), actual: "b".repeat(64) }] } : real.verifyCatalogLock(...args) };
 });
 
@@ -39,6 +40,17 @@ describe("an active plan that fails the catalog lock check", () => {
     moved.catalog = true;
     expect(() => loadActiveCompiledPolicy(ws)).toThrow(expect.objectContaining({ code: "ACTIVE_PLAN_LOCK_MISMATCH", message: expect.stringMatching(/recompile and reactivate/) }));
     expect(attempt(() => activePlanRecord(ws))).toEqual({ error: "ACTIVE_PLAN_LOCK_MISMATCH" });
+  });
+
+  // The refusal's audit event opens the ledger, and opening the ledger runs storage admission again: two lock checks,
+  // one per admission. Without the guard in block() the second refusal audits itself too, until the stack overflows.
+  test("a refused storage admission is refused once: its audit event does not run admission again and again", () => {
+    const ws = newWorkspace();
+    activateStorageFixturePlan(ws);
+    moved.catalog = true;
+    moved.lockChecks = 0;
+    expect(() => assertStorageAdmission(ws)).toThrow(EgressBlocked);
+    expect(moved.lockChecks).toBe(2);
   });
 
   test("Adapt's readiness names it with its own reason code and says recompile and re-approve", async () => {
