@@ -972,19 +972,19 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
     },
     {
-      "siteId": "src/ledger/ledger.ts:1121:payload-definition",
+      "siteId": "src/ledger/ledger.ts:1128:payload-definition",
       "path": "src/ledger/ledger.ts",
-      "line": 1121,
+      "line": 1128,
       "call": "Ledger.pruneEventPayloadColumns",
       "category": "payload-erasure-definition",
       "source": "pruneEventPayloadColumns(eventIds: string[], prunedTs: number): void",
       "status": "deferred",
-      "reason": "This public method clears payload_path and payload_inline through UPDATE evidence_events without an internal deletion gate. The current retention caller is separately listed as gated; arbitrary direct callers and other payload-update paths are not claimed as covered. ledger.ts remains protected and unchanged."
+      "reason": "This public method clears payload_path and payload_inline through UPDATE evidence_events without an internal deletion gate. The current retention caller is separately listed as gated; arbitrary direct callers and other payload-update paths are not claimed as covered."
     },
     {
-      "siteId": "src/ledger/verifyRepair.ts:116:1",
+      "siteId": "src/ledger/verifyRepair.ts:172:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 116,
+      "line": 172,
       "call": "rmdirSync(",
       "category": "namespace-filesystem-sync",
       "source": "fs.rmdirSync(dir);",
@@ -992,9 +992,9 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
     },
     {
-      "siteId": "src/ledger/verifyRepair.ts:134:1",
+      "siteId": "src/ledger/verifyRepair.ts:190:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 134,
+      "line": 190,
       "call": "unlinkSync(",
       "category": "namespace-filesystem-sync",
       "source": "fs.unlinkSync(join(quarantineDir, \"repair-plan.json\"));",
@@ -1002,9 +1002,9 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain deferred; no exemption or coverage claim."
     },
     {
-      "siteId": "src/ledger/verifyRepair.ts:136:1",
+      "siteId": "src/ledger/verifyRepair.ts:192:1",
       "path": "src/ledger/verifyRepair.ts",
-      "line": 136,
+      "line": 192,
       "call": "rmdirSync(",
       "category": "namespace-filesystem-sync",
       "source": "fs.rmdirSync(dirname(quarantineDir));",
