@@ -575,8 +575,8 @@ What AMC has (comparisons with other tools are not verified):
 | Advantage | Why It Matters | Nearest Competitor Gap |
 |-----------|---------------|----------------------|
 | **Cryptographic Evidence Chains (Ed25519, Merkle trees)** | Tamper-evident audit trail: a change after signing shows up when a record is checked. A signature shows who wrote a record and that it is unchanged, not that it is true. | Competitors' coverage of this is not verified. |
-| **L0-L5 Maturity Scoring** | Progression framework, not pass/fail. Maps to capability maturity (CMMI-style). L2 is the highest level given today. | Other tools' scoring: not verified. |
-| **Evidence source caps the level** | Self-reported records reach L1 at most; only records AMC observed itself reach L2, the highest level today. | Competitors' approach is not verified. |
+| **L0-L5 Maturity Scoring** | Progression framework, not pass/fail. Four of the 244 default questions can reach L2; only AMC-5.29 can reach L3–L5. These are question levels, not overall scores. | Other tools' scoring: not verified. |
+| **Evidence source caps the level** | Self-reported records reach L1 at most. AMC-5.29 requires native per-step tool evidence for L3, verified anchored sampling for L4, and a verified independent scoped attestation for L5. | Competitors' approach is not verified. |
 | **Deep diagnostic coverage + broad assurance library** | A large question bank and assurance pack library. | Other tools' coverage: not verified. |
 | **16 framework adapters** | Direct integration with actual agent frameworks (LangChain, CrewAI, AutoGen, etc.) for behavior capture. | Other tools' framework integration: not verified. |
 | **Gateway behavioral capture** | Sits between agent and LLM, captures real behavior without agent cooperation. | Other tools' capture method: not verified. |

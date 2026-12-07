@@ -112,8 +112,8 @@
           <li><strong>L1 Initial.</strong> At least two records about the question. What the agent or its makers report about themselves reaches this level and no higher.</li>
           <li><strong>L2 Developing.</strong> Enough records AMC observed itself, across sessions and days.</li>
           <li><strong>L3 Defined.</strong> Native per-step tool evidence for AMC-5.29.</li>
-          <li><strong>L4 Managed.</strong> Also requires verified anchored evidence and sampling for AMC-5.29.</li>
-          <li><strong>L5 Optimizing.</strong> Also requires a verified independent attestation for AMC-5.29.</li>
+          <li><strong>L4 Managed.</strong> Also requires verified anchored sampling for AMC-5.29.</li>
+          <li><strong>L5 Optimizing.</strong> Also requires a verified independent scoped attestation for AMC-5.29.</li>
         </ul>
 
         <h2 id="records">Which records count</h2>
@@ -121,7 +121,7 @@
         <ul>
           <li><strong>Observed by AMC.</strong> AMC saw the action itself, for example through its gateway or its own agent. Counts toward L1 and L2 when one of AMC's own recorders wrote it.</li>
           <li><strong>Attack tests AMC ran.</strong> Tests AMC controls in a sandbox. Count the same way as observed records.</li>
-          <li><strong>Signed by someone else.</strong> Imported statements do not raise a level above L1 by themselves. The AMC-5.29 L5 gate requires an independently verified attestation in addition to the lower-level evidence.</li>
+          <li><strong>Signed by someone else.</strong> Imported statements do not raise a level above L1 by themselves. The AMC-5.29 L5 gate requires a verified independent scoped attestation in addition to the lower-level evidence.</li>
           <li><strong>Self-reported.</strong> The agent's or its makers' own claims, and imported results. L1 at most.</li>
         </ul>
         <p>Records AMC observed stop counting toward a level once they are older than 90 days, so a score needs recent work. AMC also uses numeric weights for these sources (1.1, 1.0, 0.8 and 0.4) in two other checks, the formal-specification check and the drift check. They do not set a question's level.</p>

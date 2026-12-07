@@ -443,11 +443,11 @@ The tier decides how high a question can go; a maturity level applies no trust w
 | **L0** | Absent | Not evidenced | 244 of 244 |
 | **L1** | Initial | Self-declared: rows tagged to the question from a registered source | 244 of 244 |
 | **L2** | Developing | Configuration evidence AMC observed | 4 of 244 |
-| **L3** | Defined | Runtime evidence AMC observed | 0 of 244 |
-| **L4** | Managed | Continuity, anchoring and sampling (not evaluated yet) | 0 of 244 |
-| **L5** | Optimizing | Independently attested (not evaluated yet) | 0 of 244 |
+| **L3** | Defined | Native per-step tool evidence | 1 of 244 (AMC-5.29) |
+| **L4** | Managed | Verified anchored sampling | 1 of 244 (AMC-5.29) |
+| **L5** | Optimizing | Verified independent scoped attestation | 1 of 244 (AMC-5.29) |
 
-So 240 of the 244 default questions cannot rise above L1 today, and a self-reported answer never counts above L1. `amc methodology` prints this table from the code.
+So 240 of the 244 default questions cannot rise above L1 today, and a self-reported answer never counts above L1. These are limits for individual questions, not an overall score. `amc methodology` prints the counts from the code.
 
 No AMC maturity level is a legal compliance threshold. Compliance depends on the system, role, use case, jurisdiction, obligations, and current evidence.
 
