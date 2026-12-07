@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Scoring methodology | AMC docs</title>
-  <meta name="description" content="How AMC scores an agent: five areas, 244 questions, six levels of which L0 to L2 are given today, and why only records AMC observed itself count above L1.">
+  <meta name="description" content="How AMC scores an agent: five areas, 244 questions, six cumulative levels, and the evidence required above self-reporting.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%234AEF79' font-size='18' font-weight='bold'%3Ea%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="shared.css?v=20260710c">
   <style>
@@ -88,7 +88,7 @@
         <p>Current methodology <code>2026.12.04-r229</code>, released 2026-12-04. <code>amc methodology</code> prints it with its hash.</p>
         <div class="callout">
           <strong>Where scores stand today</strong>
-          <p>The highest level AMC gives is L2, and only 4 of the 244 questions can reach it. No question can reach L3, L4 or L5 yet. A new agent starts at L0.</p>
+          <p>A new agent starts at L0. Four of the 244 default questions can reach L2. Of those, only AMC-5.29 can reach L3, L4 or L5, and only with the evidence each level requires. This is question-level reach, not an overall score.</p>
         </div>
 
         <h2 id="areas">Five areas, <!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> questions</h2>
@@ -111,7 +111,9 @@
           <li><strong>L0 Absent.</strong> Nothing recorded yet. Every question starts here.</li>
           <li><strong>L1 Initial.</strong> At least two records about the question. What the agent or its makers report about themselves reaches this level and no higher.</li>
           <li><strong>L2 Developing.</strong> Enough records AMC observed itself, across sessions and days.</li>
-          <li><strong>L3 Defined, L4 Managed, L5 Optimizing.</strong> Not evaluated yet. Treat them as where the scale is going, not as levels an agent can reach now.</li>
+          <li><strong>L3 Defined.</strong> Native per-step tool evidence for AMC-5.29.</li>
+          <li><strong>L4 Managed.</strong> Also requires verified anchored evidence and sampling for AMC-5.29.</li>
+          <li><strong>L5 Optimizing.</strong> Also requires a verified independent attestation for AMC-5.29.</li>
         </ul>
 
         <h2 id="records">Which records count</h2>
@@ -119,7 +121,7 @@
         <ul>
           <li><strong>Observed by AMC.</strong> AMC saw the action itself, for example through its gateway or its own agent. Counts toward L1 and L2 when one of AMC's own recorders wrote it.</li>
           <li><strong>Attack tests AMC ran.</strong> Tests AMC controls in a sandbox. Count the same way as observed records.</li>
-          <li><strong>Signed by someone else.</strong> An outside party's signed statement. Supports no level yet: nothing AMC records writes these today.</li>
+          <li><strong>Signed by someone else.</strong> Imported statements do not raise a level above L1 by themselves. The AMC-5.29 L5 gate requires an independently verified attestation in addition to the lower-level evidence.</li>
           <li><strong>Self-reported.</strong> The agent's or its makers' own claims, and imported results. L1 at most.</li>
         </ul>
         <p>Records AMC observed stop counting toward a level once they are older than 90 days, so a score needs recent work. AMC also uses numeric weights for these sources (1.1, 1.0, 0.8 and 0.4) in two other checks, the formal-specification check and the drift check. They do not set a question's level.</p>
