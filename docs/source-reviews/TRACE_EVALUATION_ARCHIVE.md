@@ -41,4 +41,4 @@ node scripts/read-source-archive.mjs --catalog "$CATALOG" --expect "$CATALOG_SHA
 node scripts/read-source-archive.mjs --catalog "$CATALOG" --expect "$CATALOG_SHA256" --object "$ORIGINAL_FILE_SHA256"
 ```
 
-Archived source research and historical qualification outputs in the current tree are neutral reading copies. Original object digests in the catalog identify the evidence used for historical verification. Replacing names in a signed input changes its hash. Verify the original evidence before applying a naming migration to a separate copy.
+Dated evidence in `qualification/` and `AMC_OS/RESEARCH/` retains its recorded bytes; neutral names in current documentation do not replace those records. Original object digests in the archive catalog identify the archived evidence used for historical verification. Replacing names in a signed input changes its hash. Verify the original evidence before applying a naming migration to a separate copy.
