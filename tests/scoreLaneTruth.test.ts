@@ -20,24 +20,24 @@ import { initWorkspace } from "../src/workspace.js";
 const byId = new Map(questionBank.map((question) => [question.id, question]));
 
 describe("levels a question can reach today (P2)", () => {
-  test("240 of 244 questions stop at L1, four reach L2, none L3; the lifecycle set keeps 264", () => {
+  test("240 of 244 questions stop at L1, four reach L2, one reaches L5; the lifecycle set keeps 264", () => {
     const reach = levelReach(questionBank);
     expect(reach.total).toBe(244);
-    expect(reach.canReach).toEqual({ L0: 244, L1: 244, L2: 4, L3: 0, L4: 0, L5: 0 });
-    expect(reach.sentence).toBe("240 of 244 questions cannot rise above L1 today (L1 is self-declared); 4 can reach L2; no question can reach L3 yet; L4 and L5 are not evaluated.");
+    expect(reach.canReach).toEqual({ L0: 244, L1: 244, L2: 4, L3: 1, L4: 1, L5: 1 });
+    expect(reach.sentence).toBe("240 of 244 questions cannot rise above L1 today (L1 is self-declared); 4 can reach L2; 1 can reach L3; 1 can reach L4; 1 can reach L5.");
     expect(getQuestionSet({ version: LIFECYCLE_QUESTION_SET_VERSION }).questions).toHaveLength(264);
-    expect(reachableLevel(byId.get("AMC-5.29"))).toBe(2);
+    expect(reachableLevel(byId.get("AMC-5.29"))).toBe(5);
     expect(reachableLevel(byId.get("AMC-1.1"))).toBe(1);
   });
 
   test("one vocabulary: each level's name is the band label with what it needs", () => {
     expect(LEVEL_GUIDE[1]).toBe("L1 Initial: self-declared");
-    expect(LEVEL_GUIDE[5]).toBe("L5 Optimizing: independently attested (not evaluated yet)");
+    expect(LEVEL_GUIDE[5]).toBe("L5 Optimizing: independently attested");
   });
 
   test("amc methodology publishes the reach and says a level uses no trust weight", () => {
     const manifest = getPublicMethodologyManifest();
-    expect(manifest.scoreScale.map((row) => row.questionsThatCanReach)).toEqual([244, 244, 4, 0, 0, 0]);
+    expect(manifest.scoreScale.map((row) => row.questionsThatCanReach)).toEqual([244, 244, 4, 1, 1, 1]);
     expect(manifest.evidenceTrustTiers.find((row) => row.tier === "SELF_REPORTED")).toMatchObject({ highestLevel: "L1", sideScoreWeight: 0.4 });
     expect(manifest.evidenceTrustTiers.find((row) => row.tier === "ATTESTED")?.highestLevel).toBe("L1");
     const markdown = renderPublicMethodologyMarkdown();
