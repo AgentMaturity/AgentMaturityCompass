@@ -43,7 +43,9 @@ test("current website copy states the per-question level reach", () => {
   const currentCopy = [...pages.map((page) => [page, visible(read(`website/${page}`))]), ["blog.html index", blogSummary]];
   for (const [page, text] of currentCopy) {
     expect(text, page).toContain("Four of the 244 default questions can reach L2.");
-    expect(text, page).toContain("Only AMC-5.29 can reach L3–L5");
+    expect(text, page).toContain(page === "lite.html"
+      ? "Only one of those questions, AMC-5.29, can reach L3 through L5"
+      : "Only AMC-5.29 can reach L3–L5");
     expect(text, page).not.toMatch(/L2 is the highest|highest level[^.]*\bL2\b|\bL2 at most\b|no question can reach L3|not evaluated yet/i);
   }
 });
