@@ -109,7 +109,7 @@ describe("amc agent-loop run --approval-mode", () => {
     expect(existsSync(join(workspace, "workspace", "output", "child-planned.txt"))).toBe(false);
     const childWrite = toolOutcomeAudits().filter(meta => meta["toolName"] === "fs.write");
     expect(childWrite.length).toBeGreaterThan(0);
-    for (const row of childWrite) expect(row).toMatchObject({ effectiveMode: "SIMULATE" });
+    for (const row of childWrite) expect(row).toMatchObject({ auditType: "TOOL_CALL_ALLOWED", effectiveMode: "SIMULATE" });
   });
 
   it("each delegated child's signed hook-control row names the mode, and the gate's classes and exempt tools", async () => {

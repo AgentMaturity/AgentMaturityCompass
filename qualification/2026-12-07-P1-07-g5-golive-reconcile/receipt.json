@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-07",
+  "date": "2026-12-07",
+  "commit": "025e1a393aec356c42366c13bc0f9b1748f0cb35",
+  "branch": "rtd/g5-golive-reconcile",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "TMPDIR=/tmp pnpm exec vitest run tests/{questionScoreExplainability,tuningUpgradeEngine,guideGenerator,approvalModeCli,publicMethodology,maturityTaxonomyConsistency,publicDocsArtifact}.test.ts tests/diagnostic/{higherGateEvidence,higherGateReachability,levelCumulative,runtimeEvidenceEndToEnd,evidenceEmitterRegistry}.test.ts --reporter=dot --maxWorkers=2",
+      "exit": 0,
+      "durationMs": 69000
+    },
+    {
+      "cmd": "pnpm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 88000
+    },
+    {
+      "cmd": "pnpm run check:architecture-boundaries",
+      "exit": 0,
+      "durationMs": 7000
+    },
+    {
+      "cmd": "TMPDIR=/tmp pnpm exec vitest run tests/{questionScoreExplainability,tuningUpgradeEngine,guideGenerator,approvalModeCli,publicMethodology,maturityTaxonomyConsistency,publicDocsArtifact}.test.ts tests/diagnostic/{higherGateEvidence,higherGateReachability,levelCumulative,runtimeEvidenceEndToEnd,evidenceEmitterRegistry}.test.ts --reporter=dot",
+      "exit": 1,
+      "durationMs": 302000
+    },
+    {
+      "cmd": "pnpm run typecheck:tests",
+      "exit": 137,
+      "durationMs": 243000
+    },
+    {
+      "cmd": "TMPDIR=/tmp pnpm exec vitest run tests/{questionScoreExplainability,tuningUpgradeEngine,guideGenerator,approvalModeCli,publicMethodology,maturityTaxonomyConsistency,publicDocsArtifact}.test.ts tests/diagnostic/{higherGateEvidence,higherGateReachability,levelCumulative,runtimeEvidenceEndToEnd,evidenceEmitterRegistry}.test.ts --reporter=dot --maxWorkers=2",
+      "exit": 0,
+      "durationMs": 91000
+    },
+    {
+      "cmd": "pnpm run lint",
+      "exit": 0,
+      "durationMs": 10000
+    },
+    {
+      "cmd": "pnpm run typecheck",
+      "exit": 0,
+      "durationMs": 52000
+    },
+    {
+      "cmd": "pnpm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 93000
+    },
+    {
+      "cmd": "pnpm run build",
+      "exit": 0,
+      "durationMs": 69000
+    },
+    {
+      "cmd": "pnpm run check:gates",
+      "exit": 0,
+      "durationMs": 0
+    },
+    {
+      "cmd": "pnpm run check:freeze",
+      "exit": 0,
+      "durationMs": 4000
+    },
+    {
+      "cmd": "pnpm run check:question-bank-export",
+      "exit": 0,
+      "durationMs": 2000
+    },
+    {
+      "cmd": "pnpm run check:architecture-boundaries",
+      "exit": 0,
+      "durationMs": 4000
+    },
+    {
+      "cmd": "pnpm run check:docs-drift",
+      "exit": 0,
+      "durationMs": 2000
+    },
+    {
+      "cmd": "pnpm run check:qualification",
+      "exit": 0,
+      "durationMs": 4000
+    }
+  ],
+  "tests": {
+    "total": 177,
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0
+  },
+  "artifacts": [],
+  "notes": "The first three commands ran on unchanged c8df877fe8eb9d980d0aaf0797a1400bef86ab8d: 12 files and 174 tests passed; test typecheck and architecture boundaries passed. The next two commands overlapped builds and checks on the reconciliation: five Vitest test/hook timeouts and a killed test typecheck (137). The serial reruns passed at the existing timeout; final totals are for the reconciliation. The qualification check validated 147 receipts before adding this one; separate validation includes this receipt."
+}
