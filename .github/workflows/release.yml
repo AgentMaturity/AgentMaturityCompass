@@ -70,7 +70,7 @@ jobs:
       commit: ${{ steps.commit.outputs.sha }}
       tarball: ${{ steps.pack.outputs.tarball }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
@@ -183,7 +183,7 @@ jobs:
     env:
       AMC_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
@@ -258,7 +258,7 @@ jobs:
     env:
       AMC_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
@@ -352,7 +352,7 @@ jobs:
       repository: ${{ steps.docker.outputs.repository }}
       digest: ${{ steps.docker.outputs.digest }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
@@ -462,7 +462,7 @@ jobs:
     outputs:
       sums: ${{ steps.bundle.outputs.sums }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ needs.gate.outputs.commit }}
@@ -545,7 +545,7 @@ jobs:
       AMC_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
       AMC_NPM_TARBALL: tmp/npm-release/${{ needs.gate.outputs.tarball }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
@@ -611,7 +611,7 @@ jobs:
       AMC_NPM_TARBALL: tmp/npm-release/${{ needs.gate.outputs.tarball }}
       AMC_SIGNED_SUMS: ${{ needs.sign.outputs.sums }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
@@ -709,7 +709,7 @@ jobs:
     env:
       AMC_RELEASE_COMMIT: ${{ needs.gate.outputs.commit }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.commit }}
 
