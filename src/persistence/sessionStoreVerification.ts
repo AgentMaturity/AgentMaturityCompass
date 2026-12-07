@@ -401,7 +401,13 @@ function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], tr
     // The envelope check reports malformed metadata with the event ID.
     if (!(error instanceof MalformedStoredMetadata)) errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`);
   }
-  const opened = rows.map(row => evidenceForSessionVerification(workspace, row, localReadOnly));
+  let opened: EvidenceEvent[];
+  try { opened = rows.map(row => evidenceForSessionVerification(workspace, row, localReadOnly)); }
+  catch {
+    // The per-event check names the row whose sealed metadata did not authenticate.
+    errors.push("Session history rules not checked: stored metadata did not authenticate");
+    return errors;
+  }
   for (const problem of overflowRetryProblems(opened)) errors.push(`Session overflow retry invalid: ${problem}`);
   for (const problem of routeFailoverProblems(opened)) errors.push(`Session route switch invalid: ${problem}`);
   for (const problem of historyRuleProblems(opened)) errors.push(`Session history rule invalid: ${problem}`); // HP-53/HP-54

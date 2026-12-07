@@ -126,5 +126,10 @@ describe("protected-ledger payload check", () => {
     const flipped = sealed.meta_json.slice(0, -4) + (sealed.meta_json.slice(-4, -3) === "A" ? "B" : "A") + sealed.meta_json.slice(-3);
     const forged = rows().map(event => event.id === rowId ? { ...event, meta_json: flipped } : event);
     expect(verifyStoredSessionEventMetadata(root, forged).errors).toContain(`Event ${rowId} metadata authentication failed`);
+    // The full verdict reports the same finding instead of throwing out of its history-rule pass.
+    const full = verifyStoredSessionEvents(root, forged);
+    expect(full.ok).toBe(false);
+    expect(full.errors).toContain(`Event ${rowId} metadata authentication failed`);
+    expect(full.errors).toContain("Session history rules not checked: stored metadata did not authenticate");
   }, 30_000);
 });
