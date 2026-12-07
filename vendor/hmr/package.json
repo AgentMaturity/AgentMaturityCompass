@@ -47,7 +47,7 @@
     "@amc/cordis-plugin-include": "workspace:^"
   },
   "dependencies": {
-    "@babel/code-frame": "^7.29.0",
+    "@babel/code-frame": "^8.1.5",
     "chokidar": "^4.0.3",
     "@amc/cosmokit": "workspace:^",
     "picomatch": "^4.0.3",
