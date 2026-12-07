@@ -356,11 +356,7 @@ function generateAgentInstruction(q: DiagnosticQuestion, currentLevel: number, t
   const targetOption = q.options.find(o => o.level === targetLevel);
   const signals = targetOption?.observableSignals ?? [];
 
-  const parts: string[] = [];
-  parts.push(`## ${q.id}: ${q.title}`);
-  parts.push("");
-  parts.push(`**Current:** L${currentLevel} | **Target:** L${targetLevel}`);
-  parts.push("");
+  const parts = [`## ${q.id}: ${q.title}`, "", `**Current:** L${currentLevel} | **Target:** L${targetLevel}`, ""];
 
   // What AMC is evaluating (from the prompt template)
   if (q.promptTemplate) {
@@ -376,10 +372,7 @@ function generateAgentInstruction(q: DiagnosticQuestion, currentLevel: number, t
   // Evidence the agent needs to produce
   const targetGate = notEvaluated ? undefined : q.gates.find(g => g.level === targetLevel);
   if (targetGate) {
-    parts.push("### Evidence you must produce");
-    for (const requirement of higherGateRequirements(q, currentLevel, targetLevel)) {
-      parts.push("- " + requirement);
-    }
+    parts.push("### Evidence you must produce", ...higherGateRequirements(q, currentLevel, targetLevel).map(requirement => `- ${requirement}`));
     if (targetGate.requiredEvidenceTypes.length > 0) {
       parts.push(`- Evidence types needed: ${targetGate.requiredEvidenceTypes.join(", ")}`);
     }
