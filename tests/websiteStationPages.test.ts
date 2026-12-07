@@ -45,9 +45,15 @@ describe("the methodology and frameworks pages", () => {
     expect(read("website/compliance.html").match(/<ul class="dots fw-list">([\s\S]*?)<\/ul>/)?.[1].match(/<li>/g)).toHaveLength(complianceFrameworkFamilies.length);
   });
 
-  test("never present L4 or L5 as reachable, nor the trust weights as setting the level", () => {
+  test("state the per-question level reach without presenting trust weights as setting the level", () => {
     const text = visible(read("website/methodology.html"));
-    expect(text).toContain("No question can reach L3, L4 or L5 yet");
+    expect(text).toContain("Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.");
+    expect(text).toContain("These are levels individual questions can reach, not overall scores.");
+    for (const evidence of ["Native per-step tool evidence", "Verified anchored sampling", "A verified independent scoped attestation"]) {
+      expect(text).toContain(evidence);
+    }
+    const { html } = JSON.parse(read("website/figures/levels.json")) as { html: string };
+    expect(html).toContain("L3 to L5: only AMC-5.29, with additional evidence");
     expect(text).not.toMatch(/OBSERVED_HARDENED|1\.1×|0\.4×/);
     expect(text).toContain("They do not set a question's level");
     expect(text).not.toContain("the lowest level");
