@@ -56,13 +56,13 @@ describe("the home page's figures", () => {
     }
   });
 
-  test("the bench never shows a level above L2, the highest level the methodology gives today", () => {
+  test("the bench labels L2 as a demo limit, not a scoring ceiling", () => {
     const page = readFileSync(join(root, "website/index.html"), "utf8");
-    const methodology = readFileSync(join(root, "website/methodology.html"), "utf8");
-    expect(methodology).toContain("Highest level today: L2");
-    expect(page).toContain("Highest level today: L2. Levels L3 to L5 are not evaluated yet.");
+    expect(page).toContain("The demo dial stops at L2.");
+    expect(page).toContain("Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.");
     // The needle's far stop is the pin, and the pin is on the L2 mark: 2/5 of the dial's sweep.
     const { html } = JSON.parse(readFileSync(join(root, "website/figures/recorder.json"), "utf8")) as { html: string };
+    expect(html).toContain("Pin on the dial: L2 (demo limit)");
     const model = JSON.parse((html.match(/data-model='([^']+)'/)?.[1] ?? "{}").replace(/&amp;/g, "&")) as { a0: number; aPin: number };
     const sweep = 1.5 * Math.PI;
     expect((model.aPin - model.a0) / sweep).toBeLessThanOrEqual(2 / 5);
