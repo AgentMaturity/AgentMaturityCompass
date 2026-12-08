@@ -15,6 +15,8 @@ Commands:
                                                  (missing directories are created with mode 0700)
   init     --list-id <id> --out <file> [--days 90] [--sequence 1]
                                                  write an empty, unsigned trust list
+  stage-project --out <file> --valid-from <utc> [--days 90] [--sequence 1] [--root-threshold <n>]
+                                                 stage an unsigned AMC release-issuer list; never install or publish it
   add      --list <file> --pubkey <pem> --purpose <purpose>... --subject <text>
            [--valid-from <utc>] [--valid-to <utc>] [--allow-key-history] [--source operator]
                                                  add a key entry (removes existing signatures)
@@ -39,7 +41,7 @@ Commands:
 
 const OPTIONS = {
   out: { type: "string" }, name: { type: "string" }, "list-id": { type: "string" }, days: { type: "string" },
-  sequence: { type: "string" }, list: { type: "string" }, pubkey: { type: "string" }, purpose: { type: "string", multiple: true },
+  sequence: { type: "string" }, "root-threshold": { type: "string" }, list: { type: "string" }, pubkey: { type: "string" }, purpose: { type: "string", multiple: true },
   subject: { type: "string" }, "valid-from": { type: "string" }, "valid-to": { type: "string" },
   "allow-key-history": { type: "boolean" }, source: { type: "string" }, "key-id": { type: "string" }, reason: { type: "string" },
   note: { type: "string" }, from: { type: "string" }, reference: { type: "string" }, key: { type: "string" },
@@ -65,6 +67,20 @@ function required(values, name) {
 const readJson = path => JSON.parse(readFileSync(path, "utf8"));
 const privateDir = dir => mkdirSync(dir, { recursive: true, mode: 0o700 });
 const writeJson = (path, value, flag = "w") => writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag });
+
+async function initializeList(values, listId, entries, rootThreshold) {
+  const { trustListSchema } = await trust();
+  const now = new Date();
+  const days = Number(values.days ?? "90");
+  const list = trustListSchema.parse({
+    type: "amc.trust-list", version: 1, listId, sequence: Number(values.sequence ?? "1"),
+    issuedAt: now.toISOString(), expiresAt: new Date(now.getTime() + days * 86_400_000).toISOString(), entries, distrust: [],
+    ...(rootThreshold === undefined ? {} : { rootThreshold })
+  });
+  const out = required(values, "out");
+  privateDir(dirname(out));
+  writeJson(out, { list, signatures: [] }, "wx");
+}
 
 /** Explicit external root selection only. The expected id is recorded independently by this holder, not trusted from describe. */
 async function providerSigner(values) {
@@ -136,16 +152,29 @@ const COMMANDS = {
     console.log(`keyId ${ed25519KeyId(publicKeyPem)}`);
   },
   async init(values) {
-    const { trustListSchema } = await trust();
-    const now = new Date();
+    await initializeList(values, required(values, "list-id"), []);
+  },
+  async "stage-project"(values) {
+    for (const option of Object.keys(values)) {
+      if (!["out", "valid-from", "days", "sequence", "root-threshold"].includes(option)) {
+        throw new Error(`--${option} is not supported by stage-project`);
+      }
+    }
+    const validFrom = required(values, "valid-from");
     const days = Number(values.days ?? "90");
-    const list = trustListSchema.parse({
-      type: "amc.trust-list", version: 1, listId: required(values, "list-id"), sequence: Number(values.sequence ?? "1"),
-      issuedAt: now.toISOString(), expiresAt: new Date(now.getTime() + days * 86_400_000).toISOString(), entries: [], distrust: []
-    });
-    const out = required(values, "out");
-    privateDir(dirname(out));
-    writeJson(out, { list, signatures: [] }, "wx");
+    if (!Number.isSafeInteger(days) || days < 1 || days > 90) throw new Error("--days must be an integer from 1 to 90");
+    if (!Number.isFinite(Date.parse(validFrom)) || Date.parse(validFrom) > Date.now()) {
+      throw new Error("--valid-from must name the recorded issuer start time, not a future time");
+    }
+    const { canonicalEd25519Pem, ed25519KeyId } = await trust();
+    const publicKeyPem = canonicalEd25519Pem(readFileSync(new URL("../trust/amc-release-signing.pub", import.meta.url), "utf8"));
+    const keyId = publicKeyPem === null ? null : ed25519KeyId(publicKeyPem);
+    if (keyId === null) throw new Error("trust/amc-release-signing.pub must be an Ed25519 public key");
+    await initializeList(values, "amc-project", [{
+      keyId, publicKeyPem, algorithm: "ed25519", purposes: ["release"], subject: "AMC release signing",
+      validFrom, validTo: null, allowKeyHistory: false, source: "amc-project"
+    }], values["root-threshold"] === undefined ? undefined : Number(values["root-threshold"]));
+    console.log(`Staged unsigned amc-project list with release issuer ${keyId}; owner review and independent root signatures are required.`);
   },
   async add(values) {
     const { canonicalSigningKey, signingKeyId } = await import("../dist/keys/algorithmPolicy.js");

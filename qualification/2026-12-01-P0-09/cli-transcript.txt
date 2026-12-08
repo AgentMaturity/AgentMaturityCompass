@@ -1,0 +1,23 @@
+amc bundle verify <fixture> --json [pinned] => exit 0; trusted=true; issuerAdmission=pass
+amc bundle verify <fixture> --json [no pins] => exit 1; trusted=false; issuerAdmission=fail
+amc bundle verify <fixture> --json [wrong purpose] => exit 1; trusted=false; issuerAdmission=fail
+amc cert verify <fixture> --json [pinned] => exit 0; trusted=true; issuerAdmission=pass
+amc cert verify <fixture> --json [no pins] => exit 1; trusted=false; issuerAdmission=fail
+amc cert verify <fixture> --json [wrong purpose] => exit 1; trusted=false; issuerAdmission=fail
+amc passport verify <fixture> --json [pinned] => exit 0; trusted=true; issuerAdmission=pass
+amc passport verify <fixture> --json [no pins] => exit 1; trusted=false; issuerAdmission=fail
+amc passport verify <fixture> --json [wrong purpose] => exit 1; trusted=false; issuerAdmission=fail
+amc assurance cert-verify <fixture> --json [pinned] => exit 0; trusted=true; issuerAdmission=pass
+amc assurance cert-verify <fixture> --json [no pins] => exit 1; trusted=false; issuerAdmission=fail
+amc assurance cert-verify <fixture> --json [wrong purpose] => exit 1; trusted=false; issuerAdmission=fail
+$ trust-list stage-project ... --sequence 7 --root-threshold 2
+Staged unsigned amc-project list with release issuer 83c54336dcb21f3f2dc5e6c811c98cc8b472af5ed3f85cee76f29777b986c243; owner review and independent root signatures are required.
+$ trust-list verify --list <candidate> --root <root-a> --root <root-b> # only root-a signed
+exit 1: TRUST_LIST_SIGNATURE_INVALID: list "amc-project" has 1 valid signature(s) by pinned roots; 2 required (2 pinned)
+$ trust-list verify ... # both pinned fixture roots signed
+exit 0: OK amc-project sequence 7: 1 entries, 0 distrusted, expires 2027-03-01T14:35:58.684Z
+amc bundle verify <fixture> [expired] => exit 1; TRUST_LIST_EXPIRED
+amc bundle verify <fixture> [carried-root] => exit 1; TRUST_LIST_SIGNATURE_INVALID
+amc verify  => exit 0; Ledger verification PASSED
+amc verify  => exit 1; UNANCHORED
+amc verify --allow-unanchored => exit 2; UNTRUSTED:

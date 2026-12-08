@@ -11,6 +11,8 @@ P0-09 PR 1 added the trust-list format, issuer admission, the built-in distrust 
 
 Every portable row is wired. P0-09 wired its issue table; P0-51 wired the ten portable commands P0-09 left open (seven outside that table, and `domain pack verify`, `imports verify-profile` and `session verify-proof`, which already admitted only an operator-held key but lacked the flags). Every portable verify command now takes `--trust-list`, `--trust-root`, `--allow-unpinned`, `--allow-unanchored` and `--json`, and reports with the same exit codes. An artifact that names no signer (a proof certificate, a trust token, an unsigned external-evidence profile, a license signed with a shared secret) has no issuer to admit, so it is refused as `not-pinned` and exits 1 whatever the flags.
 
+The [staged project issuer list](../TRUST_LIST.md#project-issuer-list-staged-not-published) is release-only, unsigned and not installed by any verifier. The bundle, certificate, passport, assurance certificate and ledger checks still depend on independent operator pins for those issuers.
+
 23 of the 72 commands are portable artifact verifiers.
 
 | Command | Description | Kind | Pinning |
