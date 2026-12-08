@@ -225,16 +225,19 @@
       "id": "G14",
       "title": "No machine-readable control or assessment exchange; SARIF is the only GRC export",
       "severity": "High",
-      "evidence": "`exports/grcEvidenceExport.ts:114-117`",
+      "evidence": "`amc export oscal` exports an OSCAL catalog, profile and assessment results from the shipped catalog and verified inputs; the independent OSCAL 1.2.3 schema and Trestle consumption results are in `qualification/2026-12-01-P1-28/README.md`.",
       "fix": "OSCAL catalog, profiles and assessment results",
       "ownerKeys": [
         "P1-28",
         "P2-18"
       ],
-      "status": "open",
-      "closedBy": null,
-      "closingEvidence": null,
-      "closedAt": null
+      "status": "closed",
+      "closedBy": "Devin (G14 slice 14a)",
+      "closingEvidence": {
+        "path": "qualification/2026-12-01-P1-28/receipt.json",
+        "mergedSha": "380e4bcdca03a1eb8d44d9f2d158db24ebeca64e"
+      },
+      "closedAt": "2026-12-01"
     },
     {
       "id": "G15",
