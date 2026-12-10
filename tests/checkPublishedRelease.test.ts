@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkPublishedRelease, REQUIRED_RELEASE_ASSETS } from "../scripts/check-published-release.mjs";
+import { checkGoLive, checkPublishedRelease, REQUIRED_RELEASE_ASSETS } from "../scripts/check-published-release.mjs";
 
 const V = "2.0.1";
 const NPM = `https://registry.npmjs.org/agent-maturity-compass/${V}`;
@@ -82,5 +82,56 @@ describe("post-publish release check (P1-41)", () => {
     const { fetch, calls } = fakeFetch();
     await expect(checkPublishedRelease({ version: "2.0.1; rm -rf /", fetch, now: NOW })).rejects.toThrow(/X\.Y\.Z/);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("post-deploy go-live checks", () => {
+  const SITE = "https://agentmaturity.co/";
+  const DOCS = `${SITE}docs/content-manifest.json`;
+  const LATEST = "https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest";
+  const API = "https://api.example.test";
+  const SHA = "a".repeat(40);
+  const status = { sourceRevision: SHA, channels: { npm: { version: V }, githubRelease: { version: V } } };
+  const replies = {
+    [SITE]: { status: 200 },
+    [DOCS]: { status: 200, body: { sourceRevision: SHA } },
+    [LATEST]: { status: 302, headers: { location: `https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v${V}` } },
+    [`${API}/api/health`]: { status: 200, body: { status: "ok", version: V } }
+  };
+
+  test("checks the website and public publication state, without guessing an API origin", async () => {
+    const { fetch, calls } = fakeFetch(replies);
+    const receipt = await checkGoLive({ publication: status, fetch, now: NOW });
+    expect(receipt.result).toBe("pass");
+    expect(statuses(receipt)).toEqual({
+      "api-health": "not evaluated", "website": "pass", "website-manifest": "pass",
+      "website-revision": "pass", "npm-latest": "pass", "github-latest": "pass"
+    });
+    expect(calls.map(call => call.url).sort()).toEqual([SITE, DOCS, TAGS, LATEST].sort());
+  });
+
+  test("checks the supplied API and reports website revision drift without failing", async () => {
+    const { fetch } = fakeFetch({ ...replies, [DOCS]: { status: 200, body: { sourceRevision: "b".repeat(40) } } });
+    const receipt = await checkGoLive({ publication: status, apiOrigin: API, fetch });
+    expect(receipt.result).toBe("pass");
+    expect(statuses(receipt)).toMatchObject({ "api-health": "pass", "website-manifest": "pass", "website-revision": "info" });
+    expect(receipt.checks.find((entry: { name: string }) => entry.name === "website-revision")?.detail).toContain(SHA);
+  });
+
+  test("fails unhealthy API, broken website, unreadable manifest and both release drifts", async () => {
+    const { fetch } = fakeFetch({
+      ...replies,
+      [SITE]: { status: 503 },
+      [DOCS]: { status: 200, body: {} },
+      [`${API}/api/health`]: { status: 200, body: { status: "degraded" } },
+      [TAGS]: { status: 200, body: { latest: "2.0.2" } },
+      [LATEST]: { status: 302, headers: { location: `https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v2.0.2` } }
+    });
+    const receipt = await checkGoLive({ publication: status, apiOrigin: API, fetch });
+    expect(receipt.result).toBe("fail");
+    expect(statuses(receipt)).toMatchObject({
+      "api-health": "fail", "website": "fail", "website-manifest": "fail",
+      "website-revision": "not evaluated", "npm-latest": "fail", "github-latest": "fail"
+    });
   });
 });
