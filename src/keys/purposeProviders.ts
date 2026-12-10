@@ -32,11 +32,13 @@ import { azureKeyVaultProvider } from "./providers/azureKeyVault.js";
 import { fileKeyProvider } from "./providers/file.js";
 import { gcpKmsProvider } from "./providers/gcpKms.js";
 import { pkcs11Provider } from "./providers/pkcs11.js";
-import { popBytes, prepareProviderPurposeRotation, prepareArtifactBlobPurposeRotation, prepareReceiptPurposeRotation, assertProviderPurposeRotationCurrent, anchorProviderPurposeRotation } from "./purposeKeys.js";
+import { popBytes, prepareProviderPurposeRotation, prepareArtifactBlobPurposeRotation, prepareReceiptPurposeRotation, assertProviderPurposeRotationCurrent, anchorProviderPurposeRotation, anchorKeyRevocationCutover } from "./purposeKeys.js";
 import type { RotationReason } from "./rotationStatement.js";
 import { keyRevocationLocation } from "./keyRevocations.js";
-import { encodeSignedRevocationList, readAnchoredRevocationList, readStagedRevocationList } from "./revocationList.js";
-import { revocationListSigningBytes, signRevocationListWithProvider, type RevocationListV1, type SignedRevocationList } from "./revocationList.js";
+import {
+  encodeSignedRevocationList, nextRevocationList, readAnchoredRevocationList, readStagedRevocationList,
+  revocationListSha256, revocationListSigningBytes, signRevocationListWithProvider, type RevocationListV1, type SignedRevocationList
+} from "./revocationList.js";
 import { assertKeyUsableNow, assertLocal, assertSigningKeyUsable, DELEGATION_REL, getPurposeKeyHistory, getSigningKey, getSigningPublicKeyPem, readHistory } from "./signingKeys.js";
 import { logHistoryRevisions, preflightHistoryLog } from "./anchors.js";
 import { captureArtifactBlobAnchorBoundary, type ArtifactBlobAnchorBoundary } from "./artifactBlobAnchors.js";
@@ -46,11 +48,9 @@ import { readOperationalDelegationState, delegationArchiveRel, delegationIssuerR
 import { VAULT_LOCKED_NO_SIGN_MESSAGE } from "../vault/vaultLockedError.js";
 
 /**
- * Ledger rows use a vault delegate; session runtime uses the async purpose signer. Session history is signed by the
- * unchanged vault session anchor and admits only session issuers. Other purposes retain their current refusal until
- * their actual synchronous callers migrate; artifact-seal still has hot-path consumers outside this scoped blob-index stage.
+ * Ledger rows use a vault delegate; session and revocation-list use the async purpose signer without delegation.
  */
-const BINDABLE_PURPOSES: readonly LocalPurpose[] = ["ledger-row", "session"];
+const BINDABLE_PURPOSES: readonly LocalPurpose[] = ["ledger-row", "session", "revocation-list"];
 
 // ponytail: one fixed row cap per 24-hour delegation; make it a keys setting when a deployment's event rate needs another.
 const LEDGER_DELEGATION_MAX_EVENTS = 1_000_000;
@@ -170,6 +170,11 @@ async function purposeSigner(workspace: string, purpose: LocalPurpose, override?
 
 export interface PurposeSignature { provider: KeyProviderId; algorithm: SigningAlgorithm; keyId: string; publicKeyPem: string; signature: Buffer }
 
+function signProviderRevocationList(list: RevocationListV1, provider: KeyProvider, description: KeyDescription) {
+  const signatureVersion = provider.id === "aws-kms" && revocationListSigningBytes(list).length > 4096 ? 2 : 1;
+  return signRevocationListWithProvider(list, provider, description, { signatureVersion });
+}
+
 /** Preparation for the async owner revocation flow; no staging or publication occurs while the provider is awaited. */
 export async function signPurposeRevocationList(workspace: string, list: RevocationListV1, opts: { provider?: KeyProvider; beforeSign?: () => void } = {}): Promise<{ signed: SignedRevocationList; description: KeyDescription; provider: KeyProviderId }> {
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize revocation-list signing");
@@ -178,8 +183,7 @@ export async function signPurposeRevocationList(workspace: string, list: Revocat
   const { provider, description, recheck } = await purposeSigner(workspace, "revocation-list", providerOverride, beforeSign);
   beforeSign?.();
   recheck(); // The outer await is a separate continuation before the real Sign.
-  const signatureVersion = provider.id === "aws-kms" && revocationListSigningBytes(list).length > 4096 ? 2 : 1;
-  const signed = await signRevocationListWithProvider(list, provider, description, { signatureVersion });
+  const signed = await signProviderRevocationList(list, provider, description);
   beforeSign?.();
   recheck();
   return { signed, description, provider: description.ref.provider };
@@ -231,7 +235,7 @@ async function prepareProviderOwnerPlan(workspace: string, local: LocalPurpose, 
   const payload = unlockedPayloadForKeyChange(workspace, passphrase);
   const keyset = assertKeysetComplete(workspace);
   if (keyset === null) throw new Error("this workspace has no key set to bind a provider key into");
-  if (local === "session") preflightHistoryLog(workspace);
+  if (local === "session" || local === "revocation-list") preflightHistoryLog(workspace);
   const current = keyset.providers?.[local];
   const oldProvider = boundProviderKey(workspace, local);
   const previousPublicKeyPem = oldProvider?.publicKeyPem ?? publicKeyFromPrivate(payload.keys[local]!.privateKeyPem);
@@ -253,6 +257,9 @@ async function prepareProviderOwnerPlan(workspace: string, local: LocalPurpose, 
   if (!sameRef(description.ref, ref)) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", ref.provider, "the described key ref is not the selected signed-config ref");
   if (description.exportable) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", ref.provider, "an exportable key is never bound");
   const keyId = signingKeyId(description.publicKeyPem)!;
+  if (local === "revocation-list" && Object.values(keyset.keys).includes(keyId)) {
+    throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", ref.provider, "the revocation-list provider key must be distinct from the workspace vault keys");
+  }
   // Renewing: the full gate on the bound key. Binding a new key: revocation and distrust (no key set names it yet).
   if (renewing) {
     if (keyId !== current.keyId) throw new KeyProviderError("KEY_PROVIDER_KEY_REFUSED", ref.provider, "the provider no longer holds the bound key");
@@ -403,26 +410,42 @@ export async function bindPurposeProviderKey(workspace: string, purpose: KeyPurp
   }
   const { payload, keyset, current, oldProvider, locked, provider, ref, description, now, rotation, rotationWrites, rotationDigests, binding, recheck }
     = await prepareProviderOwnerPlan(workspace, local, opts);
-  if (local === "session") {
-    const privateKeyPem = payload.keys.session!.privateKeyPem;
+  if (local === "session" || local === "revocation-list") {
+    const privateKeyPem = payload.keys[local]!.privateKeyPem;
     const anchor = publicKeyFromPrivate(privateKeyPem);
-    if (getSigningPublicKeyPem(workspace, local) !== anchor) throw new Error("the unlocked vault session key differs from its committed public key");
-    const prior = readHistory(workspace, "session", anchor);
-    if (prior === null) throw new Error("session key history is not authenticated; explicitly migrate reviewed history before binding");
+    if (getSigningPublicKeyPem(workspace, local) !== anchor) throw new Error(`the unlocked vault ${local} key differs from its committed public key`);
+    const prior = readHistory(workspace, local, anchor);
+    if (prior === null) throw new Error(`${local} key history is not authenticated; explicitly migrate reviewed history before binding`);
     const entries = prior.entries.some(entry => entry.publicKeyPem === description.publicKeyPem)
       ? prior.entries : [...prior.entries, buildKeyHistoryEntry(description.publicKeyPem, prior.entries, "imported")];
-    // Session is its own exact purpose and role; no monitor, auditor, or lease admission changes.
-    const envelope = sealKeyHistory("session", entries, privateKeyPem, prior.revision + 1);
+    const envelope = sealKeyHistory(local, entries, privateKeyPem, prior.revision + 1);
     const writes = [
-      { path: join(vaultPaths(workspace).keysDir, "session-provider.pub"), bytes: description.publicKeyPem, mode: 0o644 },
-      { path: purposeKeyPaths(workspace, "session").historyFile, bytes: JSON.stringify(envelope, null, 2), mode: 0o600 },
+      { path: join(vaultPaths(workspace).keysDir, `${local}-provider.pub`), bytes: description.publicKeyPem, mode: 0o644 },
+      { path: purposeKeyPaths(workspace, local).historyFile, bytes: JSON.stringify(envelope, null, 2), mode: 0o600 },
       ...rotationWrites
     ];
+    let listAnchor: Parameters<typeof anchorKeyRevocationCutover>[0] | undefined;
+    if (local === "revocation-list") {
+      const location = keyRevocationLocation(workspace);
+      if (readStagedRevocationList(location) !== null) throw new Error("finish the pending key revocation before binding its signer");
+      const currentList = readAnchoredRevocationList(location);
+      if (currentList === null) throw new Error("restore the workspace key revocation list before binding its signer");
+      if (rotation !== null) {
+        const previous = { sequence: currentList.list.sequence, sha256: revocationListSha256(currentList.list) };
+        const list = nextRevocationList(location.listId, previous, currentList.list.revoked, 0);
+        const bytes = encodeSignedRevocationList(await signProviderRevocationList(list, provider, description));
+        writes.push({ path: join(workspace, location.rel), bytes, mode: 0o644 });
+        listAnchor = { workspace, type: "REVOCATION_LIST", id: list.listId, sequence: list.sequence,
+          sha256: revocationListSha256(list), fileSha256: sha256Hex(bytes) };
+      }
+    }
     const committed = locked(() => {
       recheck();
-      assertKeyUsableNow(workspace, local, payload.keys.session!.keyId, "file");
-      return commitKeyset(workspace, { expectedGeneration: keyset.generation, keys: keyset.keys, writes, statements: rotationDigests,
-        providers: { ...keyset.providers, session: binding } });
+      assertKeyUsableNow(workspace, local, payload.keys[local]!.keyId, "file");
+      const result = commitKeyset(workspace, { expectedGeneration: keyset.generation, keys: keyset.keys, writes, statements: rotationDigests,
+        providers: { ...keyset.providers, [local]: binding } });
+      if (listAnchor !== undefined) anchorKeyRevocationCutover(listAnchor);
+      return result;
     });
     logHistoryRevisions(workspace, markWrittenHistories(workspace, writes));
     anchorProviderPurposeRotation(workspace, rotation);
