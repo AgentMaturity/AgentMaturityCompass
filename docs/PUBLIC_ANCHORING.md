@@ -82,6 +82,19 @@ For a receipt, AMC checks that:
 
 A verifier with only the proof bundle and its pinned keys can repeat all of this with standard RFC 9162 and C2SP tooling.
 
+To verify a bundle on a separate machine without the producer workspace or a network connection, bring an auditor
+public key and signed trust list obtained independently of the bundle. Pin the trust-list root out of band:
+
+```sh
+amc transparency merkle verify-proof proof.amcproof --json \
+  --pubkey auditor.pub --trust-list operator-trust.json --trust-root "$ROOT_KEY_ID"
+```
+
+Check `report.anchoring.public.status` for `anchored`; exit 0 by itself does not establish public coverage.
+A valid proof can be `not-anchored`, including when its entry is newer than the newest tree with a valid receipt.
+An invalid anchor causes an integrity failure and exit 1. The loopback qualification uses fixture keys and proves
+this flow without making a permanent log entry; it does not establish trust in a live log.
+
 ## Not covered
 
 - SCITT. RFC 9943 and RFC 9942 leave the leaf construction of a registered statement to each transparency service, so an offline receipt verifier needs a service profile. The backend waits for a chosen service.
