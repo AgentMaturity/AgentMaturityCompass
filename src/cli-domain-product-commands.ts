@@ -235,9 +235,8 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
     .action(async (opts: { pack?: string; baseline: boolean; responses?: string; json?: boolean }) => {
       const packId = opts.pack ?? await askForPack();
       const { scoreIndustryPack } = await import("./domains/industryPacks.js");
-      const { packSelfAssessmentEnvelope } = await import("./domains/packSelfAssessment.js");
+      const { industryPackClaim } = await import("./claims/claimEligibilityService.js");
       const packRun = await import("./domains/packRunCli.js");
-      type PackIdType = Parameters<typeof scoreIndustryPack>[0];
       const pack = await packOrExit(packId);
       if (!opts.json) {
         console.log(chalk.bold.hex('#4AEF79')(`\n🏭  Running: ${pack.name}`));
@@ -289,10 +288,9 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
       }
 
       let result: ReturnType<typeof scoreIndustryPack>;
-      try { result = scoreIndustryPack(packId as PackIdType, responses); }
+      let claim: ReturnType<typeof industryPackClaim>["claim"];
+      try { ({ result, claim } = industryPackClaim(pack, responses)); }
       catch (e: unknown) { console.error(chalk.red(`Invalid --responses: ${toErrorMessage(e)}`)); process.exit(1); return; }
-      // The same envelope scoreIndustryPack derives its claimKind and eligibleLevel from.
-      const claim = packSelfAssessmentEnvelope(pack, responses, Date.now());
       if (opts.json) { console.log(JSON.stringify(withClaimFields(result, claim), null, 2)); return; }
 
       console.log(chalk.bold("  Results:"));

@@ -30,9 +30,9 @@ import {
 } from "../transparency/transparencyReport.js";
 import { claimFields, claimKindFromTrustTier, claimKindLabel, type ClaimKind } from "../claims/eligibility/index.js";
 import { effectiveTrustTier } from "../claims/evidenceProvenance.js";
-import { getPackById, INDUSTRY_PACKS, scoreIndustryPack } from "../domains/industryPacks.js";
+import { industryPackClaim } from "../claims/claimEligibilityService.js";
+import { getPackById, INDUSTRY_PACKS } from "../domains/industryPacks.js";
 import { QUESTIONNAIRE_NOTICE } from "../domains/questionnaireLabel.js";
-import { packSelfAssessmentEnvelope } from "../domains/packSelfAssessment.js";
 import { openLedger } from "../ledger/ledger.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
@@ -399,8 +399,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
       }
 
       try {
-        const result = scoreIndustryPack(pack.id, responses);
-        const envelope = packSelfAssessmentEnvelope(pack, responses, Date.now());
+        const { result, claim: envelope } = industryPackClaim(pack, responses);
         const gapList =
           result.complianceGaps.length > 0
             ? result.complianceGaps.slice(0, 5).map((g) => `  ⚠️ ${g}`).join("\n")

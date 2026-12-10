@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "key": "P0-23",
+  "date": "2026-12-01",
+  "commit": "f785f17342d90f955f795bd0f1529d7fdefb2b42",
+  "branch": "devin/1796134706-g26-claim-eligibility-service",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "npx vitest run tests/claims/claimSurfaceParity.test.ts",
+      "exit": 1,
+      "durationMs": 0
+    },
+    {
+      "cmd": "npm run build",
+      "exit": 0,
+      "durationMs": 0
+    },
+    {
+      "cmd": "npx vitest run tests/adminTokenCompare.test.ts tests/amc1471ApprovalDelivery.test.ts tests/apiClaimLabels.test.ts tests/apiRouterResponseParity.test.ts tests/auditEvidenceAccountingParity.test.ts tests/autoCompaction.test.ts tests/citationCorrections.test.ts tests/citationMetadata.test.ts tests/claimBadge.test.ts tests/claims/claimAdapters.test.ts tests/claims/claimEligibility.test.ts tests/claims/claimLabels.test.ts tests/claims/claimSurfaceParity.test.ts tests/claims/d03Gates.test.ts tests/claims/evidenceProvenance.test.ts tests/claims/evidenceProvenanceQualification.test.ts tests/claims/reviewerIndependenceClaim.test.ts tests/cliClaimLabels.e2e.test.ts tests/deepIndustryPacksStations.test.ts tests/domain-registry.test.ts tests/domainApply.test.ts tests/domainExampleMode.test.ts tests/domainRegistry.test.ts tests/domainReportAnnexIII.test.ts tests/f5DropDecisions.test.ts tests/f5DropReconciliation.test.ts tests/gap1058EpistemicFailureReviewerIndependenceBoundary.test.ts tests/gap1064CredoAiReviewerIndependenceBoundary.test.ts tests/gap1076ChildhoodSafetyReviewerIndependenceBoundary.test.ts tests/gap1086AiIndustryReviewerIndependenceBoundary.test.ts tests/gap1091ProductionEvaluationReviewerIndependenceBoundary.test.ts tests/genCountsSemantics.test.ts tests/industryAssuranceFixtures.test.ts tests/industryGuides.test.ts tests/industryPackAudit.test.ts tests/industryPackAuditReaderQualification.test.ts tests/industryPackAuditSigningQualification.test.ts tests/industryPackAuditV1Compat.test.ts tests/industryPackCitationChecks.education.test.ts tests/industryPackMcpClaims.test.ts tests/keys/asyncBackupCreate.test.ts tests/mcpClaimLabels.test.ts tests/nativeMcpClient.test.ts tests/oscalExport.test.ts tests/privateStoreLocatorVisibility.test.ts tests/studioClaimLabels.test.ts tests/studioRouteRoleContextParity.test.ts tests/studioVaultSigningContextParity.test.ts tests/trust/embeddedKeyForgery.test.ts",
+      "exit": 0,
+      "durationMs": 0
+    },
+    {
+      "cmd": "npm run lint && npm run typecheck && npm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 0
+    },
+    {
+      "cmd": "npm run check:architecture-boundaries && npm run check:freeze && npm run check:counts && npm run check:schemas && npm run check:package && npm run check:no-fabrication",
+      "exit": 0,
+      "durationMs": 0
+    },
+    {
+      "cmd": "for s in 1 2 3 4 5 6 7 8; do npx vitest run --exclude 'tests/performance/**' --shard=$s/8; done",
+      "exit": 1,
+      "durationMs": 11758000
+    },
+    {
+      "cmd": "node scripts/gen-counts.mjs --write && npx vitest run tests/publicStatsDrift.test.ts",
+      "exit": 0,
+      "durationMs": 0
+    }
+  ],
+  "tests": {
+    "total": 1830,
+    "passed": 1830,
+    "failed": 0,
+    "skipped": 0
+  },
+  "artifacts": [],
+  "notes": "The first command ran the new surface parity test against base 380e4bcdc source: 3 of its 5 stored-run cases failed because the API labelled current-unsealed, current-tampered and legacy-unsealed runs as unbound results while the CLI, MCP and Studio did not. The other commands ran on the candidate commit; test totals are from the third command (49 files). Durations were not recorded and are 0. The fourth command ran the whole suite locally in CI's eight shards on commit fb22df6fa: 44,674 tests, 44,497 passed, 92 failed, 85 skipped, 2,992 files. None of the 92 failures came from G26: 66 managedFloor tests failed only because the checkout was group-writable and pass after chmod g-w (67 passed); 24 fail the same way on current main 8d8f59c23 (17 deploymentPack: no helm binary; 2 executionApiParity: no pytest; comparisonCampaign, guardBeforeApprovalComposed x2, cosProduct03McpRecoveryMount, keys/workspaceWriter); 2 publicStatsDrift failures were the published test-file count, which the last command updated to 2,998. No PR CI run or merge is claimed."
+}
