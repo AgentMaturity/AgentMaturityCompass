@@ -131,12 +131,14 @@ For Codex the questions are the same, and then Codex itself must trust the hook 
 Choose "Just show my score" in the menu (or type `amc --no-menu`). The first lines look like this:
 
 ```text
-  Artifact seal: VALID | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED
+  Artifact seal: UNPINNED | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED
 
   Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS
   No range: not enough evidence to estimate one
   AMC has not seen your agent do anything yet, so this score is empty.
 ```
+
+**UNPINNED** on a new workspace means the record is intact but nobody has confirmed whose key signed it yet. Run `amc trust pin-monitor` once to pin this workspace's monitor key; every score after that shows `Artifact seal: VALID`.
 
 **Evidence.** A record of something your agent really did, saved by AMC as it happened. Watching your agent work is how evidence builds up.
 

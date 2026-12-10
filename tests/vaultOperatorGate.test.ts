@@ -221,7 +221,8 @@ describe("governance signing from the remembered store asks first", () => {
     unlockWithRememberedPassphrase(workspace, env);
     prompt.mockResolvedValue({ sign: true });
     for (const path of ["score", "vault status", "user list", "verify", "keys list", "firewall status", "firewall events", "tools list",
-      "gateway status", "policy controls", "policy test", "connect hooks health", "down", "integrations source observe"]) await confirmRememberedUnlock(workspace, path);
+      "gateway status", "policy controls", "policy test", "connect hooks health", "down", "integrations source observe",
+      "trust pin-monitor"]) await confirmRememberedUnlock(workspace, path);
     expect(prompt, "governance reads that sign nothing (skeptic SK-6)").not.toHaveBeenCalled();
     for (const path of ["policy sign", "lease issue", "studio lan enable", "connect hooks install", "integrations source admit"]) await confirmRememberedUnlock(workspace, path);
     expect(prompt).toHaveBeenCalledTimes(5);
@@ -296,7 +297,7 @@ describe("a signing command asks an interactive operator for the passphrase inst
     await askToUnlockForSigning(workspace, "firewall enable");
     setTTY(process.stdin, true);
     for (const name of AGENT_ENV_MARKERS) await askToUnlockForSigning(workspace, "firewall enable", { ...process.env, [name]: "1" });
-    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init"]) await askToUnlockForSigning(workspace, path);
+    for (const path of ["firewall status", "score", "keys rotate", "vault unlock", "init", "trust pin-monitor"]) await askToUnlockForSigning(workspace, path);
     expect(prompt).not.toHaveBeenCalled();
     expect(vaultStatus(workspace).unlocked).toBe(false);
   });
