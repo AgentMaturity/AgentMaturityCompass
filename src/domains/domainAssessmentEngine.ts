@@ -33,6 +33,7 @@ export interface DomainAssessmentResult {
 
 /** Station-level EU AI Act category plus each station pack's Annex III classification. */
 export interface EuAIActClassification {
+  applicability: "unresolved";
   domainCategory: DomainMetadata["euAIActCategory"];
   /** The pack classifications are AI-drafted and unreviewed (P1-42). */
   contentStatus: typeof QUESTIONNAIRE_CONTENT_STATUS;
@@ -245,6 +246,7 @@ export function parseAnnexIIIPoints(classification: string): { points: number[];
 
 function buildEuAIActClassification(domain: Domain, metadata: DomainMetadata): EuAIActClassification {
   return {
+    applicability: "unresolved",
     domainCategory: metadata.euAIActCategory,
     contentStatus: QUESTIONNAIRE_CONTENT_STATUS,
     packs: getIndustryPacksByStation(domain).map((pack) => {
