@@ -37,7 +37,7 @@ export interface FinanceToolsRun {
   following?: FinanceToolsRun["outcome"];
 }
 interface Operation {
-  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "tamper" | "block-preimages";
+  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "default-reconcile" | "tamper" | "block-preimages";
   name?: string; arguments?: Record<string, unknown>; approvalRequestIds?: string[]; agentId?: string;
   requestedMode?: "EXECUTE" | "SIMULATE"; aborted?: boolean; approvalRequestId?: string; executionId?: string;
   recorderFault?: boolean;
@@ -104,10 +104,12 @@ try {
       { name: "finops_execute_payment", actionClass: "FINANCIAL",
         bindingFields: { amount: "amount", currency: "currency", recipient: "payeeId", destination: "destinationTokenSha256",
           resourceId: "payeeId", resourceVersion: "payeeVersion" },
-        effects: { repeatable: false, idempotency: { carrier: "http-header", name: "Idempotency-Key" }, reconcile: { adapterId: "native" } } },
+        effects: { repeatable: false, idempotency: { carrier: "http-header", name: "Idempotency-Key" }, reconcile: { adapterId: "native",
+          ...(c.resumeReader ? { lighthouseFinance: { socketPath: c.apiSocket, readerSecretKey: "lighthouse-finance/reader-a" } } : {}) } } },
       { name: "finops_lookup_payment", actionClass: "READ_ONLY" }
     ] } });
     if (c.storeExecutorSecret) setVaultSecret(c.workspace, c.executorSecretKey, c.executorToken);
+    if (c.resumeReader === "available") setVaultSecret(c.workspace, "lighthouse-finance/reader-a", c.readerToken);
     const approvalsDir = join(getAgentPaths(c.workspace, "default").rootDir, "approvals");
     for (const suffix of ["", "requests", "decisions", "consumed"]) mkdirSync(join(approvalsDir, suffix), { recursive: true, mode: 0o700 });
     ledger = openLedger(c.workspace); // Actual native initialization, closed before any factory import.
@@ -137,6 +139,12 @@ try {
       result = { schema: "finance-tools-operation/1", refusals, request: loadApprovalRequestRecord({ workspace: c.workspace, agentId: "default", approvalRequestId: op.approvalRequestId }),
         decisions: listApprovalDecisions({ workspace: c.workspace, agentId: "default", approvalRequestId: request.approvalRequestId }),
         consumed: loadApprovalConsumed({ workspace: c.workspace, agentId: "default", approvalRequestId: request.approvalRequestId }) };
+    } else if (op.kind === "default-reconcile") {
+      const { defaultResumeAdapters } = await load("lighthouse/finance/financeResumeAdapter.js");
+      const { reconcile } = await load("actions/reconcile.js");
+      const reconciliation = await reconcile(op.executionId, { workspace: c.workspace,
+        adapters: defaultResumeAdapters(c.workspace, "default") });
+      result = { schema: "finance-tools-operation/1", reconciliation, view: getJournal().get(op.executionId) };
     } else if (op.kind === "block-preimages") {
       // Owned fixture fault only. Retain the real empty directory; no restoration or SQL mutation.
       const before = lstatSync(c.preimagesDir), entries = readdirSync(c.preimagesDir).sort();
@@ -290,6 +298,7 @@ function requireClosed(row: Child): void {
 
 export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>, options: {
   shadow?: boolean; storeExecutorSecret?: boolean; readerClientId?: "reader-a" | "reader-b"; financialBudget?: number;
+  resumeReader?: "available" | "missing";
 } = {}): Promise<void> {
   // /tmp keeps the run directory short enough for Unix socket paths; realpath gives the physical path on every OS.
   const root = realpathSync(mkdtempSync("/tmp/lhft-")); chmodSync(root, 0o700);
@@ -351,7 +360,7 @@ export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>
         const result = readJson(resultFile) as unknown as FinanceToolsRun; observations.push({ operation: extra.operation ?? "initializer", result }); return result;
       }
       const initialized = await invoke("init", { keys, executorToken: provider.token("executor-a"), storeExecutorSecret: options.storeExecutorSecret !== false,
-        financialBudget: options.financialBudget ?? 5 }) as unknown as Record<string, unknown>;
+        financialBudget: options.financialBudget ?? 5, resumeReader: options.resumeReader }) as unknown as Record<string, unknown>;
       if (initialized.monitor !== anchors.monitor.publicKeyPem || initialized.auditor !== anchors.auditor.publicKeyPem) throw new Error("Actual init changed pre-artifact keys");
       observations.push({ initializerClosedBeforeFactory: true, initialized, producerScriptSha256: sha(DRIVER) });
       await body({ root, workspace, provider,

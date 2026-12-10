@@ -68,6 +68,7 @@ import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } 
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { forkSession, resumeSession, type ResumeReport } from "../session/sessionResume.js";
 import { reconcileInterruptedCalls } from "../session/resumeRules.js";
+import { defaultResumeAdapters } from "../lighthouse/finance/financeResumeAdapter.js";
 import type { ReconcileAdapter } from "../actions/reconcile.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import type { SessionLineage } from "../session/sessionApiTypes.js";
@@ -210,7 +211,7 @@ export interface ComposedTurnOptions {
     readonly staleAfterMs?: number;
     /** Claim a remote or unresponsive writer whose lease lapsed one lease ago; the reason is recorded (P2-12). */
     readonly takeover?: { readonly reason: string };
-    /** Reconcile adapters by id for interrupted `reconcile-first` calls (P1-04); none leaves them unknown and blocking. */
+    /** Override the workspace's opt-in read-only resume adapters (P1-04). */
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
@@ -491,7 +492,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // P2-12: interrupted calls follow their resume rules before this turn's first request; nothing is dispatched again.
     if (resumed !== null) {
       resumed = { ...resumed, interruptedCalls: await reconcileInterruptedCalls({ workspace: options.workspace, session,
-        adapters: options.resume?.reconcileAdapters ?? new Map() }) };
+        adapters: options.resume?.reconcileAdapters ?? defaultResumeAdapters(options.workspace, options.agentId) }) };
     }
     const toolSession: ComposedToolSession = {
       sessionId,

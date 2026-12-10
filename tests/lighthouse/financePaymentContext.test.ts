@@ -68,6 +68,28 @@ describe("P1-19 actual durable finance payment context", () => {
         duplicate: duplicate.denied?.reason, claim: inspected.claim, posts: 1, commits: 1 });
     });
   });
+  test.each([
+    ["available", "completed", ["GET"]],
+    ["missing", "outcome_unknown", []],
+    ["unreachable", "outcome_unknown", ["GET"]]
+  ] as const)("the signed default resume reader (%s) never replays a committed payment", async (availability, state, methods) => {
+    await withFinanceTools(async f => {
+      const { executionId } = await paid(f, true);
+      if (availability === "unreachable") {
+        expect((await f.provider.admin("POST", "/admin/faults", { schemaVersion: "lighthouse-finance-faults/1",
+          faults: [{ id: "owned-unavailable-lookup", method: "GET", path: "/v1/payments", nth: 1, mode: "reset_before_body" }] })).status).toBe(200);
+      }
+      const before = requests(f).length;
+      const settled = await f.run({ kind: "default-reconcile", executionId });
+      expect(settled.reconciliation).toMatchObject({ before: "outcome_unknown", after: state });
+      expect(settled.view).toMatchObject({ state });
+      if (availability !== "available") expect(settled.reconciliation?.observation).toMatchObject({ kind: "unknown" });
+      if (availability === "missing") expect(settled.reconciliation?.observation).toEqual({ kind: "unknown", reason: "finance_reader_unavailable" });
+      expect(requests(f).slice(before).map(row => row.method)).toEqual(methods);
+      expect(f.provider.snapshot().posts).toHaveLength(1);
+      expect(f.provider.snapshot().commits).toHaveLength(1);
+    }, { resumeReader: availability === "missing" ? "missing" : "available" });
+  });
   test("expired provider key indexes use reference GET without treating absence as not_applied", async () => {
     await withFinanceTools(async f => {
       const { executionId, run } = await paid(f, true), key = run.execution!.idempotencyKey;
