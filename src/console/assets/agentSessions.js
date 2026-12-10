@@ -32,7 +32,7 @@ function when(ts) {
 }
 
 function actionLine(action) {
-  const outcome = OUTCOMES[action.outcome] || "no result recorded";
+  const outcome = action.simulated === true ? "simulated (did not execute)" : OUTCOMES[action.outcome] || "no result recorded";
   const approved = action.approvedBy ? `, approved by ${esc(action.approvedBy)}` : "";
   return `<li><strong>${esc(action.tool)}</strong> ${esc(outcome)}${approved} <span class="muted">${esc(when(action.at))}</span></li>`;
 }
