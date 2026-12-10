@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-28",
+  "date": "2026-12-01",
+  "commit": "380e4bcdca03a1eb8d44d9f2d158db24ebeca64e",
+  "branch": "devin/1796135104-g14-oscal-qualify",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "linux",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm run build && pnpm exec vitest run tests/oscalExport.test.ts tests/grcEvidenceExportTruth.test.ts tests/grcEvidenceExportUnsealed.test.ts", "exit": 0, "durationMs": 102012 },
+    { "cmd": "pnpm exec vitest run tests/catalog/evidence/decisive.test.ts", "exit": 0, "durationMs": 849 },
+    { "cmd": "node scripts/qualify-oscal.mjs /home/ubuntu/g14-export-final", "exit": 0, "durationMs": 6520 },
+    { "cmd": "check-jsonschema 0.38.2 against all three NIST schemas; Trestle 5.0.0 init, import, validate and profile-resolve; jq control-selection comparison (exact commands in README.md)", "exit": 0, "durationMs": 5265 }
+  ],
+  "tests": { "total": 84, "passed": 84, "failed": 0, "skipped": 0 },
+  "artifacts": [],
+  "notes": "G14 slice 14a qualified the unmodified exporter on the recorded, already merged main commit using the added reproduction harness. An initial Trestle profile-resolve probe from the repo root exited 1 because it looked for the relative href in the working directory; repeating from the export directory succeeded without editing any artifact. See README.md for output and boundaries. Durations other than the timed export are approximate log spans."
+}
