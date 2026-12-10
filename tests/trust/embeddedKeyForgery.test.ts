@@ -11,7 +11,7 @@ import { initWorkspace } from "../../src/workspace.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { exportEvidenceBundle } from "../../src/bundles/bundle.js";
-import { issueCertificate, revokeCertificate } from "../../src/assurance/certificate.js";
+import { issueCertificate, revokeCertificate, verifyCertificate } from "../../src/assurance/certificate.js";
 import { writeSignedGatePolicy } from "../../src/ci/gate.js";
 import { createPassportArtifact } from "../../src/passport/passportArtifact.js";
 import { defaultPassportPolicy } from "../../src/passport/passportPolicySchema.js";
@@ -21,7 +21,7 @@ import { buildBenchProofs, writeBenchProofFiles } from "../../src/bench/benchPro
 import { generateTrustCertificate } from "../../src/cert/trustCertificate.js";
 import { createReleaseBundle } from "../../src/release/releaseBundle.js";
 import { signReleaseManifest } from "../../src/release/releaseSigner.js";
-import { signTrustList, type DistrustEntry, type TrustListEntry } from "../../src/trust/index.js";
+import { loadTrustContext, signTrustList, type DistrustEntry, type TrustListEntry } from "../../src/trust/index.js";
 import { runAssurance } from "../../src/assurance/assuranceRunner.js";
 import { initAssurancePolicy, loadAssurancePolicy, saveAssurancePolicy } from "../../src/assurance/assurancePolicyStore.js";
 import { issueAssuranceCertificate } from "../../src/assurance/assuranceCertificates.js";
@@ -493,6 +493,87 @@ describe("verifyAssuranceCertificateFile (amc assurance cert-verify)", () => {
     const result = amc(signed.workspace, ["assurance", "cert-verify", spliceLaterRoot(signed.assurance, signed.workspace), "--pubkey", signed.auditorPub]);
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain("proofBindings.merkleRootSha256 mismatch");
+  });
+});
+
+describe("signed-list delivery to a clean consumer", () => {
+  beforeAll(async () => { signed ??= await signedArtifactFixture(); }, 180_000);
+
+  function entry(path: string, purposes: TrustListEntry["purposes"]): TrustListEntry {
+    const publicKeyPem = readFileSync(path, "utf8");
+    return listEntry({ publicKeyPem, keyId: sha(publicKeyPem), privateKeyPem: "" }, {
+      purposes, validFrom: new Date(Date.now() - 86_400_000).toISOString(), validTo: null
+    });
+  }
+
+  const fixtureEntries = (issuerPurpose: "artifact-seal" | "release") => [
+    entry(evidence.auditorPub, [issuerPurpose]),
+    entry(signed.auditorPub, [issuerPurpose]),
+    entry(join(evidence.workspace, ".amc", "keys", "monitor_ed25519.pub"), ["ledger-row"])
+  ];
+
+  function consumerHome(variant: "pinned" | "wrong-purpose" | "expired" | "carried-root") {
+    const root = testKey();
+    const home = dir("amc-clean-verifier-");
+    const store = join(home, "trust");
+    mkdirSync(store, { mode: 0o700 });
+    const now = Date.now();
+    const entries = fixtureEntries(variant === "wrong-purpose" ? "release" : "artifact-seal");
+    writeJson(join(store, "amc-trust-list.json"), signTrustList(trustList(entries, { listId: "test-distribution",
+      issuedAt: new Date(now - 3_600_000).toISOString(),
+      expiresAt: new Date(now + (variant === "expired" ? -1_000 : 86_400_000)).toISOString()
+    }), root.privateKeyPem));
+    if (variant !== "carried-root") {
+      writeJson(join(store, "trust-roots.json"), { type: "amc.trust-roots", version: 1, roots: [root.keyId] });
+    }
+    return home;
+  }
+
+  test("built CLI uses only independently pinned list issuers and monitor keys", () => {
+    const cwd = dir("amc-portable-consumer-");
+    const passportWorkspace = dir("amc-passport-consumer-");
+    initWorkspace({ workspacePath: passportWorkspace, trustBoundaryMode: "isolated" });
+    const pinned = consumerHome("pinned");
+    const empty = dir("amc-no-pins-");
+    const wrongPurpose = consumerHome("wrong-purpose");
+    for (const [command, file] of [
+      ["bundle verify", evidence.bundle], ["cert verify", evidence.certificate],
+      ["passport verify", signed.passport], ["assurance cert-verify", signed.assurance]
+    ] as const) {
+      const verify = (AMC_HOME: string) => amc(command === "passport verify" ? passportWorkspace : cwd,
+        [...command.split(" "), file, "--json"], { AMC_HOME });
+      for (const [policy, home, exit] of [["pinned", pinned, 0], ["no pins", empty, 1], ["wrong purpose", wrongPurpose, 1]] as const) {
+        const result = verify(home);
+        expect(result.status, result.output).toBe(exit);
+        const { report } = JSON.parse(result.stdout) as { report: { trusted: boolean; issuerAdmission: { status: string } } };
+        expect(report.trusted).toBe(exit === 0);
+        expect(report.issuerAdmission.status).toBe(exit === 0 ? "pass" : "fail");
+        console.log(`amc ${command} <fixture> --json [${policy}] => exit ${result.status}; trusted=${report.trusted}; issuerAdmission=${report.issuerAdmission.status}`);
+      }
+    }
+    for (const [variant, reason] of [["expired", "TRUST_LIST_EXPIRED"], ["carried-root", "TRUST_LIST_SIGNATURE_INVALID"]] as const) {
+      const result = amc(cwd, ["bundle", "verify", evidence.bundle], { AMC_HOME: consumerHome(variant) });
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(reason);
+      console.log(`amc bundle verify <fixture> [${variant}] => exit ${result.status}; ${reason}`);
+    }
+    for (const [AMC_HOME, args, exit, verdict] of [
+      [pinned, [], 0, "Ledger verification PASSED"],
+      [empty, [], 1, "UNANCHORED"],
+      [empty, ["--allow-unanchored"], 2, "UNTRUSTED:"]
+    ] as const) {
+      const result = amc(evidence.workspace, ["verify", ...args], { AMC_HOME });
+      expect(result.status, result.output).toBe(exit);
+      expect(result.output).toContain(verdict);
+      console.log(`amc verify ${args.join(" ")} => exit ${result.status}; ${verdict}`);
+    }
+  }, 180_000);
+
+  test("the library uses the same list and separately pinned root as the CLI", async () => {
+    const trust = loadTrustContext({ amcHome: consumerHome("pinned"), env: {} });
+    const unpinned = loadTrustContext({ amcHome: dir("amc-no-sdk-pins-"), env: {} });
+    expect((await verifyCertificate({ certFile: evidence.certificate, trust })).report.trusted).toBe(true);
+    expect((await verifyCertificate({ certFile: evidence.certificate, trust: unpinned })).report.trusted).toBe(false);
   });
 });
 

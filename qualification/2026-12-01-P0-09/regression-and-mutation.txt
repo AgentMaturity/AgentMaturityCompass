@@ -1,0 +1,18 @@
+Staging regression before the command existed (exit 1):
+  AssertionError: Usage: node scripts/trust-list.mjs <command> [options]
+  expected 1 to be +0
+  Test Files  1 failed (1)
+       Tests  1 failed | 7 skipped (8)
+
+Mutation: Node loader substitutes artifact-seal for release in the staged issuer purpose (exit 1):
+  AssertionError: expected { list: { …(9) }, signatures: [] } to match object { list: { …(5) }, signatures: [] }
+           "purposes": [
+  -           "release",
+  +           "artifact-seal",
+           ],
+  Test Files  1 failed (1)
+       Tests  1 failed | 7 skipped (8)
+
+Unmodified loader/process: npx vitest run tests/trust/trustListScript.test.ts (exit 0):
+  Test Files  1 passed (1)
+       Tests  8 passed (8)
