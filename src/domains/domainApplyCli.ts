@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { writeFileSync } from "node:fs";
 import { toErrorMessage } from "../utils/errors.js";
 import { applyDomainToAgent } from "./domainApply.js";
+import { domainControlMappingText } from "./domainControlMapping.js";
 import { getPackById } from "./industryPacks.js";
 import { loadResponses } from "./packResponses.js";
 import {
@@ -206,6 +207,7 @@ export function registerDomainApplyCommand(domainCmd: Command): void {
         console.log(chalk.gray("Packs Applied:"), result.packsApplied.join(", "));
         console.log(chalk.gray("Guardrails Generated:"), result.guardrailsGenerated);
         console.log(chalk.gray("Proposed Controls (not enforced by AMC):"), result.guardrailsProposed.length);
+        for (const mapping of result.experimentalControlMappings) console.log(`  ${domainControlMappingText(mapping)}`);
         console.log(chalk.gray("Assessment:"), `not evaluated (${result.assessment.reasons.join("; ")})`);
         if (result.complianceFrameworks.length > 0) {
           console.log(chalk.gray("Compliance Frameworks:"), result.complianceFrameworks.join(", "));
