@@ -1,7 +1,7 @@
 import { redactNullableWorkspacePath } from "../utils/workspacePathRedaction.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
@@ -382,6 +382,12 @@ function applyEventToRun(run: RuntimeManagedRun, event: RuntimeRunEvent): Runtim
   };
 }
 
+export class RuntimeRunAlreadyExistsError extends Error {
+  constructor(runId: string) {
+    super(`Runtime run already exists: ${runId}`);
+  }
+}
+
 export function createRuntimeRun(input: {
   workspace: string;
   agentId?: string | null;
@@ -395,6 +401,14 @@ export function createRuntimeRun(input: {
   const workspace = resolve(input.workspace);
   const agentId = resolveAgentId(workspace, input.agentId ?? undefined);
   const runId = input.runId && input.runId.trim().length > 0 ? input.runId.trim() : `runtime-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const runDir = runtimeRunDir(workspace, agentId, runId);
+  ensureDir(dirname(runDir));
+  try {
+    mkdirSync(runDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new RuntimeRunAlreadyExistsError(runId);
+    throw error;
+  }
   const createdAt = nowIso();
   const run: RuntimeManagedRun = {
     schemaVersion: "2026-05-22",
