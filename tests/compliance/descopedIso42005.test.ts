@@ -26,6 +26,7 @@ vi.mock("../../src/catalog/evidence/dimensions.js", async (importOriginal) => {
 const AGENT = "agent-a";
 const roots: string[] = [];
 const DESCOPED = ["iso42005_scope_and_stakeholders", "iso42005_severity_likelihood_uncertainty", "iso42005_mitigation_traceability"];
+const EVENTS_ONLY = "iso42001_clause_4_context";
 const REASON = "not evaluated: descoped (licensed text unavailable)";
 
 afterEach(() => {
@@ -67,13 +68,13 @@ describe("ISO/IEC 42005 descope in the compliance report", () => {
     const customIds = DESCOPED.map((id) => `synthetic_custom_${id}`);
     const mappings = builtInComplianceMappings.map((mapping) => DESCOPED.includes(mapping.id)
       ? { ...mapping, id: `synthetic_custom_${mapping.id}` } : mapping);
-    const workspace = workspaceWithBoundEvidence([...customIds, "iso42006_conformity_evidence_package"], mappings);
+    const workspace = workspaceWithBoundEvidence([...customIds, EVENTS_ONLY], mappings);
     const out = generateComplianceReport({ workspace, framework: "ISO_42001", window: "14d", agentId: AGENT });
     expect(out.configTrusted).toBe(true);
     expect(out.configReason).toBeNull();
     expect(out.familyReview).toMatchObject({ status: "experimental", expertSignOff: null });
     expect(out.categories.filter((row) => DESCOPED.includes(row.id))).toEqual([]);
-    expect(out.categories.find((row) => row.id === "iso42006_conformity_evidence_package")!.result).toBe("pass");
+    expect(out.categories.find((row) => row.id === EVENTS_ONLY)!.result).toBe("pass");
     for (const id of customIds) {
       const row = out.categories.find((entry) => entry.id === id)!;
       expect(row.category).toBe("ISO 42005 Impact Assessment");
@@ -91,7 +92,7 @@ describe("ISO/IEC 42005 descope in the compliance report", () => {
 
   // Display text changes cannot supply the unavailable source text for these three mapping IDs.
   test("stable iso42005 mapping IDs stay descoped under signed display-category renames", () => {
-    const workspace = workspaceWithBoundEvidence([...DESCOPED, "iso42006_conformity_evidence_package"]);
+    const workspace = workspaceWithBoundEvidence([...DESCOPED, EVENTS_ONLY]);
     const mappings = builtInComplianceMappings.map((mapping) => DESCOPED.includes(mapping.id)
       ? { ...mapping, category: `Synthetic renamed display category for ${mapping.id}` } : mapping);
     // Only display text changes; reuse the native schema/signature path for custom maps.
@@ -99,7 +100,7 @@ describe("ISO/IEC 42005 descope in the compliance report", () => {
     const out = generateComplianceReport({ workspace, framework: "ISO_42001", window: "14d", agentId: AGENT });
     expect(out.configTrusted).toBe(true);
     expect(out.configReason).toBeNull();
-    expect(out.categories.find((row) => row.id === "iso42006_conformity_evidence_package")!.result).toBe("pass");
+    expect(out.categories.find((row) => row.id === EVENTS_ONLY)!.result).toBe("pass");
     for (const id of DESCOPED) {
       const row = out.categories.find((entry) => entry.id === id)!;
       expect(row.category).toBe(`Synthetic renamed display category for ${id}`);
@@ -116,11 +117,11 @@ describe("ISO/IEC 42005 descope in the compliance report", () => {
   }, 300_000);
 
   test("the three iso42005 categories are listed, never evaluated and never counted, even with passing evidence", () => {
-    const workspace = workspaceWithBoundEvidence([...DESCOPED, "iso42006_conformity_evidence_package"]);
+    const workspace = workspaceWithBoundEvidence([...DESCOPED, EVENTS_ONLY]);
     const out = generateComplianceReport({ workspace, framework: "ISO_42001", window: "14d", agentId: AGENT });
 
     // The contrast: an events-only ISO_42001 category with the same kind of evidence passes under the seam.
-    expect(out.categories.find((row) => row.id === "iso42006_conformity_evidence_package")!.result).toBe("pass");
+    expect(out.categories.find((row) => row.id === EVENTS_ONLY)!.result).toBe("pass");
 
     for (const id of DESCOPED) {
       const row = out.categories.find((entry) => entry.id === id)!;

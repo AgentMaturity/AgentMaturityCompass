@@ -38,7 +38,7 @@ export function isBoundToControl(
   requirement: ComplianceEvidenceRequirement
 ): boolean {
   const controlIds = eventMeta(event).controlIds;
-  if (Array.isArray(controlIds) && controlIds.includes(mapping.id)) return true;
+  if (controlIds !== undefined) return Array.isArray(controlIds) && controlIds.includes(mapping.id);
   if (requirement.type !== "requires_evidence_event" || !requirement.auditTypes) return false;
   const auditType = auditTypeOf(event);
   return auditType !== null && requirement.auditTypes.includes(auditType);

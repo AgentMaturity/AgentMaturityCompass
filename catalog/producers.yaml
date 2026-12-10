@@ -33,6 +33,13 @@ producers:
     maxClaimKind: observed
     status: available
     plannedBy: null
+  - id: amc.complianceObservation
+    module: none yet
+    # Verified control-bound observation windows; ledger activity and denied audits are not coverage.
+    emits: [control_observation_window]
+    maxClaimKind: observed
+    status: planned
+    plannedBy: P1-11
   - id: amc.assuranceRunner
     module: src/assurance/assuranceRunner.ts
     # Assurance run reports sealed by the auditor key (runSealSig); compliance pack requirements read them (P1-11).
