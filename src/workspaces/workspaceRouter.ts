@@ -57,6 +57,13 @@ import {
   resolveIdentityRequestContext,
   setIdentityCookieHeader
 } from "../identity/identityApi.js";
+import { verifyIdentitySessionToken } from "../identity/session.js";
+import {
+  clearOidcCorrelationCookie,
+  identitySessionTokenFromCookie,
+  oidcCorrelationTokenFromCookie,
+  setOidcCorrelationCookie
+} from "../identity/sessionCookie.js";
 import { completeOidcCallback, startOidcLogin } from "../identity/oidc/oidcRoutes.js";
 import { completeSamlAcs, samlMetadataXml, startSamlLogin } from "../identity/saml/samlRoutes.js";
 import { handleScimRoute } from "../identity/scim/scimRoutes.js";
@@ -124,6 +131,34 @@ function hostSessionCookiePath(): string {
 
 function hostSessionCookieName(): string {
   return "amc_host_session";
+}
+
+function appendSetCookie(res: ServerResponse, cookie: string): void {
+  const existing = res.getHeader("set-cookie");
+  if (!existing) {
+    res.setHeader("set-cookie", cookie);
+    return;
+  }
+  if (Array.isArray(existing)) {
+    res.setHeader("set-cookie", [...existing, cookie]);
+    return;
+  }
+  res.setHeader("set-cookie", [String(existing), cookie]);
+}
+
+function existingIdentitySessionId(
+  hostDir: string,
+  config: ReturnType<typeof loadIdentityConfig>,
+  cookieHeader: string | undefined
+): string | null {
+  try {
+    const token = identitySessionTokenFromCookie(cookieHeader, config);
+    if (!token) return null;
+    const verified = verifyIdentitySessionToken({ hostDir, token });
+    return verified.ok && verified.payload ? verified.payload.sessionId : null;
+  } catch {
+    return null;
+  }
 }
 
 function setHostSessionCookie(res: ServerResponse, token: string, maxAgeSeconds: number, secure = false): void {
@@ -971,17 +1006,26 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
 
       if (pathname.startsWith("/host/api/auth/oidc/") && pathname.endsWith("/login") && req.method === "GET") {
         const providerId = pathname.split("/")[5] ?? "";
+        const priorSessionId = existingIdentitySessionId(options.hostDir, identityConfig, req.headers.cookie);
         let started;
         try {
           started = await startOidcLogin({
             hostDir: options.hostDir,
             config: identityConfig,
-            providerId
+            providerId,
+            priorSessionId
           });
         } catch (error) {
           writeControlError(res, 400, String(error));
           return;
         }
+        setOidcCorrelationCookie({
+          config: identityConfig,
+          providerId,
+          token: started.browserToken,
+          secure: trustedHttps,
+          res: { setHeader: (_name, value) => appendSetCookie(res, value) }
+        });
         res.statusCode = 302;
         res.setHeader("location", started.redirectUrl);
         res.end();
@@ -996,6 +1040,8 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 400, "missing code/state");
           return;
         }
+        const browserToken = oidcCorrelationTokenFromCookie(req.headers.cookie) ?? "";
+        const currentSessionId = existingIdentitySessionId(options.hostDir, identityConfig, req.headers.cookie);
         let completed;
         try {
           completed = await completeOidcCallback({
@@ -1003,7 +1049,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             config: identityConfig,
             providerId,
             code,
-            state
+            state,
+            browserToken,
+            currentSessionId
           });
         } catch (error) {
           const message = String(error);
@@ -1026,8 +1074,18 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           config: identityConfig,
           token: completed.token,
           maxAgeSeconds: identityConfig.identity.session.ttlMinutes * 60,
-          setHeader: (name, value) => res.setHeader(name, value)
+          setHeader: (_name, value) => appendSetCookie(res, value)
         });
+        clearOidcCorrelationCookie({
+          config: identityConfig,
+          providerId,
+          secure: trustedHttps,
+          res: { setHeader: (_name, value) => appendSetCookie(res, value) }
+        });
+        appendSetCookie(
+          res,
+          `${hostSessionCookieName()}=; HttpOnly${trustedHttps ? "; Secure" : ""}; SameSite=Strict; Path=${hostSessionCookiePath()}; Max-Age=0`
+        );
         res.statusCode = 302;
         res.setHeader("location", "/host/console");
         res.end();

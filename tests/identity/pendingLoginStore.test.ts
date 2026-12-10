@@ -245,15 +245,28 @@ async function authRouter(f: Fixture) {
   f.observations.push({ kind: "parent-router-started", port, hostDir: f.hostDir });
   return { port, base, idp, close, redirectUri };
 }
-async function authorize(f: Fixture, base: string): Promise<string> {
-  const login = await httpCall(f, `${base}/host/api/auth/oidc/${PROVIDER}/login`);
+function findSetCookie(headers: IncomingHttpHeaders, name: string): string | undefined {
+  const cookies = headers["set-cookie"] ?? [];
+  return cookies.find((value) => value.startsWith(`${name}=`));
+}
+
+async function authorize(
+  f: Fixture,
+  base: string,
+  headers: Record<string, string> = {}
+): Promise<{ callback: string; correlationCookie: string }> {
+  const login = await httpCall(f, `${base}/host/api/auth/oidc/${PROVIDER}/login`, headers);
   expect(login.status).toBe(302); expect(typeof login.headers.location).toBe("string");
+  const correlationSetCookie = findSetCookie(login.headers, "amc_oidc_state");
+  expect(correlationSetCookie).toMatch(
+    new RegExp(`^amc_oidc_state=[^;]+; HttpOnly; SameSite=Lax; Path=/host/api/auth/oidc/${PROVIDER}/callback; Max-Age=600$`)
+  );
   const authorized = await httpCall(f, login.headers.location!);
   expect(authorized.status).toBe(302); expect(typeof authorized.headers.location).toBe("string");
   const callback = new URL(authorized.headers.location!);
   expect(callback.origin).toBe(base); expect(callback.pathname).toBe(`/host/api/auth/oidc/${PROVIDER}/callback`);
   expect(callback.searchParams.get("state")).toBeTruthy(); expect(callback.searchParams.get("code")).toBeTruthy();
-  return callback.href;
+  return { callback: callback.href, correlationCookie: correlationSetCookie!.split(";")[0]! };
 }
 
 // This string is plain Node ESM. It imports only this physical checkout's compiled modules.
@@ -378,56 +391,147 @@ async function coldRouter(f: Fixture, port: number): Promise<void> {
 describe.sequential("P2-07 persisted pending OIDC state", () => {
   test("persisted login completes in a cold replacement router and cannot be reused", async () => {
     await owned("cold-router-and-replay", async f => {
-      const router = await authRouter(f), callback = await authorize(f, router.base);
+      const router = await authRouter(f), { callback, correlationCookie } = await authorize(f, router.base);
       expect(router.idp.counters.token).toBe(0);
       await router.close(); lockHostVault(f.hostDir);
       expect(hostVaultStatus(f.hostDir).unlocked).toBe(false);
       f.observations.push({ milestone: "parent-vault-locked-before-cold-child" });
       await coldRouter(f, router.port);
-      const completed = await httpCall(f, callback);
+      const completed = await httpCall(f, callback, { cookie: correlationCookie });
       expect(completed.status).toBe(302);
       const cookies = completed.headers["set-cookie"] ?? [];
-      expect(cookies.length).toBe(1); expect(/^amc_session=.+; HttpOnly;/.test(cookies[0] ?? "")).toBe(true);
-      const me = await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: cookies[0]!.split(";")[0]! });
+      const sessionSetCookie = findSetCookie(completed.headers, "amc_session");
+      const clearedCorrelation = findSetCookie(completed.headers, "amc_oidc_state");
+      const clearedLegacy = findSetCookie(completed.headers, "amc_host_session");
+      expect(cookies[0]).toBe(sessionSetCookie);
+      expect(/^amc_session=.+; HttpOnly;/.test(sessionSetCookie ?? "")).toBe(true);
+      expect(clearedCorrelation).toBe(
+        `amc_oidc_state=; HttpOnly; SameSite=Lax; Path=/host/api/auth/oidc/${PROVIDER}/callback; Max-Age=0`
+      );
+      expect(clearedLegacy).toBe("amc_host_session=; HttpOnly; SameSite=Strict; Path=/host; Max-Age=0");
+      const me = await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: sessionSetCookie!.split(";")[0]! });
       expect(me.status).toBe(200); expect(JSON.parse(me.body)).toMatchObject({ authMode: "IDENTITY", user: { username: USERNAME } });
       expect(router.idp.counters.token).toBe(1); expect(router.idp.counters.pkceVerified).toBe(1);
       f.observations.push({ milestone: "cold-callback-and-identity-session-passed", tokenPosts: router.idp.counters.token });
-      const replay = await httpCall(f, callback);
+      const replay = await httpCall(f, callback, { cookie: correlationCookie });
       expect(replay.status).toBe(400); expect(JSON.parse(replay.body)).toEqual({ error: "Error: OIDC state mismatch" });
       expect(replay.headers["set-cookie"] === undefined).toBe(true); expect(router.idp.counters.token).toBe(1);
       f.observations.push({ milestone: "cold-replay-refused-before-exchange", tokenPosts: router.idp.counters.token });
     });
   });
 
+  test("router rejects wrong-browser callbacks before token exchange without burning the initiating browser state", async () => {
+    await owned("router-wrong-browser", async f => {
+      const router = await authRouter(f);
+      const browserA = await authorize(f, router.base);
+      const browserB = await authorize(f, router.base);
+      expect(router.idp.counters.token).toBe(0);
+
+      const missingCookie = await httpCall(f, browserA.callback);
+      expect(missingCookie.status).toBe(400);
+      expect(JSON.parse(missingCookie.body)).toEqual({ error: "Error: OIDC state mismatch" });
+      expect(missingCookie.headers["set-cookie"]).toBeUndefined();
+      expect(router.idp.counters.token).toBe(0);
+
+      const wrongCookie = await httpCall(f, browserA.callback, { cookie: browserB.correlationCookie });
+      expect(wrongCookie.status).toBe(400);
+      expect(JSON.parse(wrongCookie.body)).toEqual({ error: "Error: OIDC state mismatch" });
+      expect(wrongCookie.headers["set-cookie"]).toBeUndefined();
+      expect(router.idp.counters.token).toBe(0);
+
+      const legitimate = await httpCall(f, browserA.callback, { cookie: browserA.correlationCookie });
+      expect(legitimate.status).toBe(302);
+      const sessionCookie = findSetCookie(legitimate.headers, "amc_session");
+      expect(sessionCookie).toBeTruthy();
+      expect(router.idp.counters.token).toBe(1);
+      const me = await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: sessionCookie!.split(";")[0]! });
+      expect(me.status).toBe(200);
+      expect(JSON.parse(me.body)).toMatchObject({ authMode: "IDENTITY", user: { username: USERNAME } });
+      f.observations.push({ milestone: "wrong-browser-refused-and-initiating-browser-succeeded", tokenPosts: router.idp.counters.token });
+    });
+  });
+
+  test("router revokes prior identity session on OIDC replacement including across restart", async () => {
+    await owned("router-session-replacement", async f => {
+      const router = await authRouter(f);
+
+      const login1 = await authorize(f, router.base);
+      const completed1 = await httpCall(f, login1.callback, { cookie: login1.correlationCookie });
+      expect(completed1.status).toBe(302);
+      const session1 = findSetCookie(completed1.headers, "amc_session")!.split(";")[0]!;
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session1 })).status).toBe(200);
+
+      // SameSite=Strict browser flow: prior session is sent on /login and withheld on cross-site /callback.
+      const login2 = await authorize(f, router.base, { cookie: session1 });
+      const completed2 = await httpCall(f, login2.callback, { cookie: login2.correlationCookie });
+      expect(completed2.status).toBe(302);
+      const session2 = findSetCookie(completed2.headers, "amc_session")!.split(";")[0]!;
+      expect(session2).not.toBe(session1);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session2 })).status).toBe(200);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session1 })).status).toBe(401);
+
+      // Failed callback from wrong browser must not revoke the existing active session.
+      const loginFailed = await authorize(f, router.base, { cookie: session2 });
+      const refused = await httpCall(f, loginFailed.callback);
+      expect(refused.status).toBe(400);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session2 })).status).toBe(200);
+
+      // Prior session presented only on /callback (e.g. SameSite=Lax session cookie) is also revoked.
+      const login3 = await authorize(f, router.base);
+      const completed3 = await httpCall(f, login3.callback, { cookie: `${session2}; ${login3.correlationCookie}` });
+      expect(completed3.status).toBe(302);
+      const session3 = findSetCookie(completed3.headers, "amc_session")!.split(";")[0]!;
+      expect(session3).not.toBe(session2);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session3 })).status).toBe(200);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session2 })).status).toBe(401);
+
+      // Prior session recorded at /login survives a cold router restart and is revoked upon replacement.
+      const login4 = await authorize(f, router.base, { cookie: session3 });
+      await router.close(); lockHostVault(f.hostDir);
+      await coldRouter(f, router.port);
+      const completed4 = await httpCall(f, login4.callback, { cookie: login4.correlationCookie });
+      expect(completed4.status).toBe(302);
+      const session4 = findSetCookie(completed4.headers, "amc_session")!.split(";")[0]!;
+      expect(session4).not.toBe(session3);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session4 })).status).toBe(200);
+      expect((await httpCall(f, `${router.base}/host/api/auth/me`, { cookie: session3 })).status).toBe(401);
+      f.observations.push({ milestone: "session-replacement-revoked-across-all-paths", tokenPosts: router.idp.counters.token });
+    });
+  });
+
   test("router rejects state at the exact TTL before token exchange", async () => {
     await owned("router-exact-ttl", async f => {
       const router = await authRouter(f), t0 = Date.now();
-      let callback = "";
+      let callback = "", correlationCookie = "";
       await withClock(t0, async set => {
-        callback = await authorize(f, router.base);
+        const auth = await authorize(f, router.base);
+        callback = auth.callback; correlationCookie = auth.correlationCookie;
         expect(router.idp.counters.token).toBe(0);
         set(t0 + TTL);
-        const expired = await httpCall(f, callback);
+        const expired = await httpCall(f, callback, { cookie: correlationCookie });
         f.observations.push({ milestone: "exact-ttl-router-response", status: expired.status, tokenPosts: router.idp.counters.token });
         expect(expired.status).toBe(400); expect(JSON.parse(expired.body)).toEqual({ error: "Error: OIDC state expired" });
         expect(expired.headers["set-cookie"] === undefined).toBe(true); expect(router.idp.counters.token).toBe(0);
       });
-      const retry = await httpCall(f, callback);
+      const retry = await httpCall(f, callback, { cookie: correlationCookie });
       expect(retry.status).toBe(400); expect(JSON.parse(retry.body)).toEqual({ error: "Error: OIDC state mismatch" });
       expect(retry.headers["set-cookie"] === undefined).toBe(true); expect(router.idp.counters.token).toBe(0);
       f.observations.push({ milestone: "expired-state-burned", clockRestoredBeforeRetry: true, tokenPosts: router.idp.counters.token });
     });
   });
 
-  test("public consume removes a valid state exactly once", async () => {
+  test("public consume removes a valid browser-bound state exactly once", async () => {
     await owned("public-single-use", async f => {
-      const t0 = Date.now(), state = randomUUID(), verifier = "v".repeat(43), nonce = randomUUID();
+      const t0 = Date.now(), state = randomUUID(), verifier = "v".repeat(43), nonce = randomUUID(), browserToken = randomUUID();
+      const priorSessionId = "ses_prior_123";
       await withClock(t0, async () => {
-        savePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, verifier, nonce });
-        expect(consumePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER })).toEqual({
-          providerId: PROVIDER, verifier, nonce, createdTs: t0, expiresTs: t0 + TTL });
+        savePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, verifier, nonce, browserToken, priorSessionId });
+        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, browserToken: randomUUID() }))
+          .toThrow(/^OIDC state mismatch$/);
+        expect(consumePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, browserToken })).toEqual({
+          providerId: PROVIDER, verifier, nonce, priorSessionId, createdTs: t0, expiresTs: t0 + TTL });
         f.observations.push({ milestone: "public-first-consume-passed", ttlMs: TTL });
-        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER })).toThrow(/^OIDC state mismatch$/);
+        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, browserToken })).toThrow(/^OIDC state mismatch$/);
         f.observations.push({ milestone: "public-second-consume-refused" });
       });
     });
@@ -435,17 +539,17 @@ describe.sequential("P2-07 persisted pending OIDC state", () => {
 
   test("public consume admits TTL minus one and rejects exact TTL", async () => {
     await owned("public-ttl-boundary", async f => {
-      const t0 = Date.now(), early = randomUUID(), exact = randomUUID(), verifier = "v".repeat(43), nonce = randomUUID();
+      const t0 = Date.now(), early = randomUUID(), exact = randomUUID(), verifier = "v".repeat(43), nonce = randomUUID(), browserToken = randomUUID();
       await withClock(t0, async set => {
-        for (const state of [early, exact]) savePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, verifier, nonce });
+        for (const state of [early, exact]) savePendingOidcLogin({ hostDir: f.hostDir, state, providerId: PROVIDER, verifier, nonce, browserToken });
         set(t0 + TTL - 1);
-        expect(consumePendingOidcLogin({ hostDir: f.hostDir, state: early, providerId: PROVIDER })).toEqual({
-          providerId: PROVIDER, verifier, nonce, createdTs: t0, expiresTs: t0 + TTL });
+        expect(consumePendingOidcLogin({ hostDir: f.hostDir, state: early, providerId: PROVIDER, browserToken })).toEqual({
+          providerId: PROVIDER, verifier, nonce, priorSessionId: null, createdTs: t0, expiresTs: t0 + TTL });
         f.observations.push({ milestone: "public-ttl-minus-one-passed", elapsedMs: TTL - 1 });
         set(t0 + TTL);
-        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state: exact, providerId: PROVIDER })).toThrow(/^OIDC state expired$/);
+        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state: exact, providerId: PROVIDER, browserToken })).toThrow(/^OIDC state expired$/);
         f.observations.push({ milestone: "public-exact-ttl-refused", elapsedMs: TTL });
-        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state: exact, providerId: PROVIDER })).toThrow(/^OIDC state mismatch$/);
+        expect(() => consumePendingOidcLogin({ hostDir: f.hostDir, state: exact, providerId: PROVIDER, browserToken })).toThrow(/^OIDC state mismatch$/);
         f.observations.push({ milestone: "public-expired-state-burned" });
       });
     });
