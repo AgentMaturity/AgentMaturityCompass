@@ -51,10 +51,13 @@ import {
   buildCommandInventory,
   cliDiscoverabilityFooter,
   flattenCommandPaths,
+  helpProfileNames,
   parseUnknownCommandToken,
   renderCommandInventoryMarkdown,
   renderGroupedHelp,
-  suggestCommandPaths
+  renderHelpProfile,
+  suggestCommandPaths,
+  type HelpProfileName
 } from "./cliUx.js";
 import {
   bindGatewayAgentAsync,
@@ -1986,7 +1989,18 @@ program
   .command("help [commandPath...]")
   .description("Show help for a command (for example: amc help run)")
   .option("--all", "Show the complete top-level command list")
-  .action((commandPath?: string[], opts?: { all?: boolean }) => {
+  .addOption(new Option("--profile <name>").choices(helpProfileNames).conflicts("all").hideHelp())
+  .addHelpText("after", `\nBrowse commands by task: amc help --profile <name>\nProfiles: ${helpProfileNames.join(", ")}`)
+  .action((commandPath?: string[], opts?: { all?: boolean; profile?: HelpProfileName }) => {
+    if (opts?.profile) {
+      if (commandPath?.length) {
+        console.error(chalk.red("--profile lists commands and cannot be combined with a command path."));
+        process.exitCode = 1;
+        return;
+      }
+      console.log(renderHelpProfile(program, opts.profile));
+      return;
+    }
     if (!commandPath || commandPath.length === 0) {
       if (opts?.all) {
         program.outputHelp();
