@@ -144,6 +144,7 @@ export async function requestTimestamp(input: {
   digestHex: string;
   config: Pick<TimeConfig, "tsa">;
   anchors: readonly TimestampAuthority[];
+  revocation?: Parameters<typeof verifyTimestampToken>[0]["revocation"];
   timeoutMs?: number;
 }, workspace?: string): Promise<{ grant: TimestampGrant | null; failures: string[] }> {
   const scope = workspace === undefined ? getWorkspaceScope() : workspace;
@@ -151,6 +152,7 @@ export async function requestTimestamp(input: {
   const tsas = input.config.tsa.map(tsa => ({ name: tsa.name, url: tsa.url, reqPolicy: tsa.reqPolicy, anchorIds: [...tsa.anchorIds] }));
   const pinned = input.anchors.map(anchor => ({ anchorId: anchor.anchorId, name: anchor.name, rootCertificatePem: anchor.rootCertificatePem,
     policyOids: anchor.policyOids ? [...anchor.policyOids] : undefined }));
+  const revocation = input.revocation && structuredClone(input.revocation);
   const failures: string[] = [];
   let firstBlocked: EgressBlocked | undefined;
   let denied = 0;
@@ -163,7 +165,7 @@ export async function requestTimestamp(input: {
     try {
       const { der, nonceHex } = buildTimestampRequest(digestHex, tsa.reqPolicy);
       const reply = await postTimestampQuery(new URL(tsa.url), der, timeoutMs, scope);
-      const verified = verifyTimestampToken({ token: reply, expectedDigestHex: digestHex, nonceHex, anchors });
+      const verified = verifyTimestampToken({ token: reply, expectedDigestHex: digestHex, nonceHex, anchors, revocation });
       if (!verified.ok) failures.push(`${tsa.name}: ${verified.code}: ${verified.detail}`);
       else if (tsa.reqPolicy && verified.attested.policyOid !== tsa.reqPolicy) failures.push(`${tsa.name}: token policy ${verified.attested.policyOid} is not the requested ${tsa.reqPolicy}`);
       else return { grant: { tsa: tsa.name, tokenDer: Buffer.from(verified.attested.tokenDerB64, "base64"), attested: verified.attested }, failures };
@@ -186,5 +188,8 @@ export async function timestampDigest(workspace: string, digestHex: string, trus
 }> {
   const config = loadTimeConfig(workspace);
   if (!config.tsa.length) return { config, grant: null, failures: [] };
-  return { config, ...await requestTimestamp({ digestHex, config, anchors: timestampAnchors(trust ?? loadTrustContext()) }, workspace) };
+  const context = trust ?? loadTrustContext();
+  return { config, ...await requestTimestamp({
+    digestHex, config, anchors: timestampAnchors(context), revocation: { lists: context.lists, asOf: context.asOf }
+  }, workspace) };
 }
