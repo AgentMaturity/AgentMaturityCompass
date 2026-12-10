@@ -52,9 +52,9 @@
       "reason": "Protected-profile enrollment checks the explicit workspace before publishing the sticky marker."
     },
     {
-      "siteId": "src/ledger/encryption/dataKeys.ts:98:1",
+      "siteId": "src/ledger/encryption/dataKeys.ts:99:1",
       "path": "src/ledger/encryption/dataKeys.ts",
-      "line": 98,
+      "line": 99,
       "call": "assertStorageAdmission(",
       "status": "gated",
       "reason": "Ledger DEK metadata publication checks the explicit workspace."
