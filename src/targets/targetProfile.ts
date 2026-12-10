@@ -125,10 +125,10 @@ export async function setTargetProfileInteractive(params: {
     target.observe();
     const response = await inquirer.prompt<{ level: number }>([
       {
-        type: "list",
+        type: "select",
         name: "level",
         message: `${question.id} ${question.title}`,
-        choices: [0, 1, 2, 3, 4, 5],
+        choices: [0, 1, 2, 3, 4, 5].map((value) => ({ name: String(value), value })),
         default: 3
       }
     ]);
