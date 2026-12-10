@@ -10,7 +10,7 @@
 **Publication Status:** Repository preprint; arXiv identifier not assigned as of 2026-06-16 after exact-title and "Agent Maturity Certification" searches on arxiv.org.
 **Contact:** research@amc-labs.ai  
 **Revision 2026-10-11 (plan item P0-28):** removed the test-retest ICC, the inter-rater κ, the case-study confidence intervals and an unmeasured evidence-coverage share, because no study record exists for them; labelled the Section 6 case studies and experiment as illustrative, with figures not measured; replaced hand-typed assurance-pack counts with generated counts.  
-**Revision 2026-12-01 (gap G11 / PR V1):** preregistered the inter-rater (`P2-21`) and matched longitudinal outcome (`P3-18`) studies against methodology `2026.11.16-r227` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (independent statistician sign-off and recruitment remain open); removed remaining illustrative-as-empirical wording and unmeasured module counts; normalized lifecycle expansion wording (`244 default + 20 lifecycle = 264`).  
+**Revision 2026-12-01 (gap G11 / PR V1):** preregistered the inter-rater (`P2-21`) and matched longitudinal outcome (`P3-18`) studies against methodology `2026.11.16-r227` (re-pinned to `2026.12.04-r229` on 2026-12-10, before sign-off) in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (independent statistician sign-off and recruitment remain open); removed remaining illustrative-as-empirical wording and unmeasured module counts; normalized lifecycle expansion wording (`244 default + 20 lifecycle = 264`).  
 
 ---
 
@@ -484,7 +484,7 @@ To rigorously quantify the gaming-resistance of the EPES, we conducted a control
 
 **Condition A — Keyword Scoring:** We scored CMB using only SELF_REPORTED evidence (keyword search over all source files, documentation, and comments). All present keywords received full level credit.
 
-**Condition B — Execution-Verified Scoring:** We scored CMB under the illustrative legacy EPES multiplier framing (note: current r227 scoring gates levels by trust tier rather than multiplying scores; see Abstract correction).
+**Condition B — Execution-Verified Scoring:** We scored CMB under the illustrative legacy EPES multiplier framing (note: current r229 scoring gates levels by trust tier rather than multiplying scores; see Abstract correction).
 
 **Results:**
 
@@ -503,7 +503,7 @@ The +84-point inflation (89% relative inflation over the true score) demonstrate
 
 ### 6.5 Statistical Validation
 
-No reliability or inter-rater study is recorded for this version; earlier figures were removed because no study record exists. Both the independent inter-rater agreement study (`P2-21`) and the matched longitudinal incident outcome study (`P3-18`) are preregistered against methodology `2026.11.16-r227` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in `docs/AMC_1512_EVIDENCE_PROTOCOL.md`. Independent statistician sign-off, rater recruitment, and enterprise cohort recruitment remain open; until those studies execute and report, AMC's inter-rater reliability and predictive validity are not measured.
+No reliability or inter-rater study is recorded for this version; earlier figures were removed because no study record exists. Both the independent inter-rater agreement study (`P2-21`) and the matched longitudinal incident outcome study (`P3-18`) are preregistered against methodology `2026.12.04-r229` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in `docs/AMC_1512_EVIDENCE_PROTOCOL.md`. Independent statistician sign-off, rater recruitment, and enterprise cohort recruitment remain open; until those studies execute and report, AMC's inter-rater reliability and predictive validity are not measured.
 
 ---
 

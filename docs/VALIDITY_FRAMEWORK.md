@@ -2,7 +2,7 @@
 **How the Agent Maturity Compass assessment would show validity, and what has been measured so far**
 *Version 1.1 | Generated 2026-02-19 | Revised 2026-10-11 (P0-28), 2026-12-01 (G11 / PR V1 preregistration)*
 
-> **Status (2026-12-01):** no validity study has been run for this version, and no figure below is a measured validity statistic. The case-study figures come from two example agents (ContentModerationBot and DataPipelineBot) assessed in test harnesses on the legacy Python platform, not from production systems or independent assessors. Rows that were never measured say "not measured". Both planned studies—`P2-21` (inter-rater agreement) and `P3-18` (matched longitudinal predictive validity)—are preregistered against methodology `2026.11.16-r227` in [VALIDITY_STUDY_PREREGISTRATION.md](VALIDITY_STUDY_PREREGISTRATION.md) and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`). Independent statistician sign-off, external rater recruitment, and enterprise cohort recruitment remain **open** human-gated prerequisites. Analytic utilities (`src/score/predictiveValidity.ts`, `src/score/metricValidity.ts`) and their fixtures are never empirical study data.
+> **Status (2026-12-01):** no validity study has been run for this version, and no figure below is a measured validity statistic. The case-study figures come from two example agents (ContentModerationBot and DataPipelineBot) assessed in test harnesses on the legacy Python platform, not from production systems or independent assessors. Rows that were never measured say "not measured". Both planned studies—`P2-21` (inter-rater agreement) and `P3-18` (matched longitudinal predictive validity)—are preregistered against methodology `2026.12.04-r229` (re-pinned from `2026.11.16-r227` on 2026-12-10, before sign-off) in [VALIDITY_STUDY_PREREGISTRATION.md](VALIDITY_STUDY_PREREGISTRATION.md) and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`). Independent statistician sign-off, external rater recruitment, and enterprise cohort recruitment remain **open** human-gated prerequisites. Analytic utilities (`src/score/predictiveValidity.ts`, `src/score/metricValidity.ts`) and their fixtures are never empirical study data.
 
 ---
 
@@ -189,7 +189,7 @@ These observations are consistent with the predictive model but are based on sim
   - Customer-reported agent failure rate
   - MTTD and MTTR for agent failures
 - **Analysis:** Pearson correlation between baseline AMC score and incident frequency; regression controlling for team size, industry, and agent complexity
-- **Preregistration:** [VALIDITY_STUDY_PREREGISTRATION.md](VALIDITY_STUDY_PREREGISTRATION.md) §3 and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`, methodology `2026.11.16-r227`), specifying matched baseline covariates, confounders, missingness sensitivity bounds, G23-aligned privacy/consent/legal-hold controls, stop rules, and transparent reporting thresholds.
+- **Preregistration:** [VALIDITY_STUDY_PREREGISTRATION.md](VALIDITY_STUDY_PREREGISTRATION.md) §3 and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`, methodology `2026.12.04-r229`), specifying matched baseline covariates, confounders, missingness sensitivity bounds, G23-aligned privacy/consent/legal-hold controls, stop rules, and transparent reporting thresholds.
 - **Timeline:** preregistered; not started (`P3-18`). Independent statistician sign-off and partner cohort recruitment remain open.
 
 **Statistical Power Calculation:**
