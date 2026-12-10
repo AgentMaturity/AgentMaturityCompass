@@ -208,13 +208,18 @@ Each pack carries a self-assessment target (the `certificationThreshold` data fi
 
 ## Scoring Model
 
-Domain assessment (`assessDomain` in `src/domains/domainAssessmentEngine.ts`) combines the base and domain-pack scores:
+The package's `assessDomain` calculates display scores from caller-provided inputs, not observed evidence. It needs a
+`Level0to5` for every base question (see `questionIds`) and a `Likert1to5` for every station rubric question
+(see `getDomainPackQuestions`). Use `level()` and `likert()` to validate and construct those inputs. Invalid values
+for required questions throw a `RangeError`; missing inputs return `null`, not a partial or default score.
 
 ```
 Composite Score = round(base_score × 0.6 + domain_score × 0.4)
 ```
 
-Sector packs are not weighted into that composite; each pack is scored on its own. Domain reports list each station pack's EU AI Act Annex III classification next to the self-reported scores; they print no certification or threshold verdict.
+Sector packs are not weighted into that composite; each pack is scored on its own. The deprecated `scoreDomainPack`
+scores the station rubric alone and also returns `null` for incomplete answers. Domain reports list each station pack's
+EU AI Act Annex III classification next to the self-reported display scores; they print no certification or threshold verdict.
 
 Pack scoring uses weighted question responses. Each answer is a self-declared Likert value, an integer 1–5; any other value throws a `RangeError` instead of being clamped. An unanswered question is not evaluated: it gets no level, no question result and no gap, it is listed in `notEvaluatedQuestionIds`, and `percentage`, `level` and `eligibleLevel` are `null` until every question is answered.
 

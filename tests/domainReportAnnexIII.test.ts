@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "vitest";
+import { questionIds } from "../src/diagnostic/questionBank.js";
 import { getDomainPackQuestions } from "../src/score/domainPacks.js";
 import { assessDomain, parseAnnexIIIPoints } from "../src/domains/domainAssessmentEngine.js";
 import { buildDomainReport, renderDomainReportMarkdown, renderNotEvaluatedDomainReport } from "../src/domains/domainReportBuilder.js";
@@ -13,10 +15,12 @@ const NOW = Date.UTC(2026, 9, 3, 12, 0, 0);
 /** Base answers are diagnostic levels 0-5 and domain answers Likert 1-5 (P0-21 units). */
 function uniform(domain: Domain, base: number, domainValue: number) {
   const baseScores: Record<string, Level0to5> = {};
-  for (let i = 1; i <= 42; i += 1) baseScores[`AMC-${i}`] = level(base);
+  for (const id of questionIds) baseScores[id] = level(base);
   const domainQuestionScores: Record<string, Likert1to5> = {};
   for (const q of getDomainPackQuestions(domain)) domainQuestionScores[q.id] = likert(domainValue);
-  return assessDomain({ agentId: "agent-s4", domain, baseScores, domainQuestionScores });
+  const result = assessDomain({ agentId: "agent-s4", domain, baseScores, domainQuestionScores });
+  assert.ok(result);
+  return result;
 }
 
 describe("domain assessment — EU AI Act classification", () => {

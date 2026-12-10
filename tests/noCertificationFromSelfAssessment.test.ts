@@ -1,8 +1,10 @@
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import YAML from "yaml";
+import { questionIds } from "../src/diagnostic/questionBank.js";
 import { assessDomain } from "../src/domains/domainAssessmentEngine.js";
 import { buildDomainReport } from "../src/domains/domainReportBuilder.js";
 import { buildIndustryPackAudit, renderIndustryPackAuditMarkdown } from "../src/domains/industryPackAudit.js";
@@ -109,9 +111,10 @@ describe("no certification from self-assessment (P0-21)", () => {
     const assessment = assessDomain({
       agentId: "agent-tech",
       domain: "technology",
-      baseScores: { "AMC-1.1": level(5), "AMC-1.2": level(5) },
+      baseScores: Object.fromEntries(questionIds.map((id) => [id, level(5)])),
       domainQuestionScores: Object.fromEntries(getDomainPackQuestions("technology").map((q) => [q.id, likert(5)]))
     });
+    assert.ok(assessment);
     const report = buildDomainReport(assessment);
     expect(certificationWords(JSON.stringify(report))).toEqual([]);
     expect(report.markdown).toContain("**Claim:** Self-reported · **Result:** not evaluated");

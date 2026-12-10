@@ -9,7 +9,7 @@
 import { loadCatalog } from "../catalog/loader.js";
 import type { QuestionnaireItem } from "../catalog/types.js";
 import type { Domain } from "../domains/domainRegistry.js";
-import { likert, likertToPercent, percent, percentToLevel } from "./units.js";
+import { likert, likertToPercent, percent, percentToLevel, type Likert1to5 } from "./units.js";
 
 export type DomainPack = Domain;
 
@@ -61,33 +61,43 @@ function rubricQuestions(): ReadonlyMap<DomainPack, readonly DomainQuestion[]> {
 }
 
 export interface DomainPackAssessment {
-  [questionId: string]: number;
+  [questionId: string]: Likert1to5;
+}
+
+export function scoreDomainRubric(questions: DomainQuestion[], assessment: DomainPackAssessment | null | undefined) {
+  if (assessment === null || assessment === undefined) return null;
+  const answers = questions.map(({ id }) => {
+    const answer = Object.hasOwn(assessment, id) ? assessment[id] : undefined;
+    return answer === undefined ? undefined : likert(answer);
+  });
+  if (!answers.every((answer) => answer !== undefined)) return null;
+
+  const totalWeight = questions.reduce((sum, q) => sum + q.weight, 0);
+  if (totalWeight <= 0) return null;
+  const earned = questions.reduce((sum, q, i) => sum + likertToPercent(answers[i]!) * q.weight, 0);
+  return { score: Math.round(earned / totalWeight), answers };
 }
 
 /**
  * @deprecated Self-reported rubric score; it sets no regulated status. Regulated status comes only from catalog controls
  * evaluated by the catalog evaluator (src/catalog/evidence, run by `amc compliance report`). Removal is P2-29's.
  */
-export function scoreDomainPack(pack: DomainPack, assessment: DomainPackAssessment): DomainPackResult {
+export function scoreDomainPack(pack: DomainPack, assessment: DomainPackAssessment): DomainPackResult | null {
   const questions = getDomainPackQuestions(pack);
+  const rubric = scoreDomainRubric(questions, assessment);
+  if (!rubric) return null;
   const complianceGaps: string[] = [];
   const regulatoryWarnings: string[] = [];
-  let totalScore = 0;
-  let totalWeight = 0;
 
-  for (const q of questions) {
-    const level = likert(assessment[q.id] ?? 1);
-    const qScore = likertToPercent(level);
-    totalScore += (qScore / 100) * q.weight;
-    totalWeight += q.weight;
-
+  for (const [i, q] of questions.entries()) {
+    const level = rubric.answers[i]!;
     if (level < 3) {
       complianceGaps.push(`${q.id} (${q.dimension}): at L${level}, needs L3 minimum`);
       regulatoryWarnings.push(`Regulatory risk: ${q.regulatoryRef} — current state: ${q.l1}`);
     }
   }
 
-  const score = totalWeight > 0 ? Math.round((totalScore / totalWeight) * 100) : 0;
+  const { score } = rubric;
   const level = `L${percentToLevel(percent(score))}` as DomainPackResult["level"];
 
   return { pack, claimKind: "self_reported", score, level, complianceGaps, regulatoryWarnings };

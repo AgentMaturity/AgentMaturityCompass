@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { describe, expect, test } from "vitest";
+import { questionIds } from "../src/diagnostic/questionBank.js";
 import { getDomainPackQuestions } from "../src/score/domainPacks.js";
 import { assessDomain } from "../src/domains/domainAssessmentEngine.js";
 import { level, likert, type Level0to5, type Likert1to5 } from "../src/score/units.js";
@@ -6,8 +8,8 @@ import { level, likert, type Level0to5, type Likert1to5 } from "../src/score/uni
 // P0-21: base scores are levels 0-5 and domain answers are Likert 1-5; percentages are no longer accepted.
 function buildBaseScores(value: number): Record<string, Level0to5> {
   const out: Record<string, Level0to5> = {};
-  for (let index = 1; index <= 42; index += 1) {
-    out[`AMC-${index}`] = level(value);
+  for (const id of questionIds) {
+    out[id] = level(value);
   }
   return out;
 }
@@ -29,6 +31,7 @@ describe("domain assessment engine", () => {
       domainQuestionScores: buildDomainScores("health", 5)
     });
 
+    assert.ok(result);
     expect(result.baseScore).toBe(80); // L4
     expect(result.domainScore).toBe(100); // Likert 5
     expect(result.compositeScore).toBe(88); // (80*0.6) + (100*0.4)
@@ -45,6 +48,7 @@ describe("domain assessment engine", () => {
       domainQuestionScores: buildDomainScores("governance", 1)
     });
 
+    assert.ok(result);
     expect(result.level).toBe("L1");
     expect(result.complianceGaps.length).toBeGreaterThan(0);
     expect(result.regulatoryWarnings.length).toBeGreaterThan(0);
@@ -59,6 +63,7 @@ describe("domain assessment engine", () => {
       domainQuestionScores: buildDomainScores("technology", 5)
     });
 
+    assert.ok(result);
     expect(result.compositeScore).toBeGreaterThanOrEqual(90);
     expect(result.level).toBe("L5");
     expect("certificationReadiness" in result).toBe(false);
