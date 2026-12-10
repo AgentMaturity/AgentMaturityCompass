@@ -42,7 +42,8 @@ describe("docs truth reset (P0-28)", () => {
     expect(readme).not.toContain("img.shields.io/badge/AMC-L3_(72.5)");
     expect(readme).not.toContain("142 Assurance");
     expect(readme).not.toContain("142 attack");
-    expect(readme).toContain("Badges and certification marks will only come from a public registry (Gate G3).");
+    // The comparison badge is a local result; AMC issues no program marks, and Gate G3 is still a draft boundary.
+    expect(readme).toContain("It is not a certification mark, endorsement, or independent assessment. AMC does not issue program marks; see the [draft assessor and mark program](docs/program/assessor-and-mark-program.md) for the proposed Gate G3 boundary.");
     // A pack count outside a gen-counts marker is hand-typed.
     const unmarked = (text: string) => text.replace(/<!-- amc:count:\w+ -->[^<]*<!-- \/amc:count -->/g, "");
     for (const surface of ["README.md", "whitepaper/AMC_WHITEPAPER_v1.md", "website/index.html", "docs/PRICING.md",
