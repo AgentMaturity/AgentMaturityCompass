@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "5e5a86400ae3a8c2575c1f7964b00ba8bd719a76",
+  "sourceCommit": "6e3471b5e27de5aa7eb8c62644c14b8204e601cc",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -2880,7 +2880,6 @@
     {"id":"8fbddf7e3d87478d9542b0cdfd43a271ce5516d339124d6d8bf711b5a62c846d","file":"src/release/releaseCli.ts","kind":"exports"},
     {"id":"bad14c397b6848c97c48f3dedb1c945bb709d0a7bf4be7f42e2012d5021c6f84","file":"src/release/releaseCli.ts","kind":"exports"},
     {"id":"eb5e668adf519dfb65f1fe7e68a620c9e2f23ba8f7c8f521f722c43cc7825fe3","file":"src/release/releaseCli.ts","kind":"exports"},
-    {"id":"c0268ebea7c5170bf1fc23190978755320f96884bf9f3accebd31bcfad826881","file":"src/residency/destinationRegistry.ts","kind":"exports"},
     {"id":"22e356de030c9ebf948e7fac5f7062b9357ef73557968b7008ac8b1b190c41b3","file":"src/residency/types.ts","kind":"types"},
     {"id":"2ffe6c4905c54377e111b2eed334094fa772ca8982466baa0c1a74192761a033","file":"src/residency/types.ts","kind":"types"},
     {"id":"08e7b4daccf1f020f540d4f823117c499485a567741d121007016176683aa161","file":"src/runtime/autonomyBoundary.ts","kind":"exports"},
@@ -3709,6 +3708,7 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"ba9e84f150c5e4d083f7e36637669da3bfd3a47fa6c108978806a818abf197ca","configTo":"d4ee95368e4617867efcae7a72d7cd0454e997d0806119b5c67fc43a9a652d45","added":0,"reason":"knip.json gains src/console/assets/ops.js as an entry (ops.html loads it as a module script and sw.js precaches it); with takeNativeTaskLease moved to src/acp/nativeTaskLease.ts this drops the 2 findings the deploy merge left and adds none (follow-up 9)","rebaselinedBy":"AgentMaturity","date":"2026-11-08"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"d4ee95368e4617867efcae7a72d7cd0454e997d0806119b5c67fc43a9a652d45","configTo":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","added":0,"reason":"knip.json lists src/console/assets/pageTransition.js as an entry: every console page loads it as a classic head script","rebaselinedBy":"AgentMaturity","date":"2026-11-17"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"}
   ]
 }

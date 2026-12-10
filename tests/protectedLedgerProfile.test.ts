@@ -10,6 +10,7 @@ import { assertSchemaNotNewer } from "../src/ledger/ledgerSchema.js";
 import { closeLedgerDataKeys, readDataKeyFile, rotateDataKey } from "../src/ledger/encryption/dataKeys.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { evidenceForSessionVerification, evidenceWithOpenedMetadata, isEncryptedField, LedgerFieldAuthError, MalformedStoredMetadata, openSealedMetadata } from "../src/ledger/encryption/ledgerCipher.js";
+import { protectedLedgerEnabled } from "../src/ledger/encryption/protectedProfile.js";
 import { verifyEvents } from "../src/ledger/ledgerEventChecks.js";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
@@ -66,6 +67,29 @@ function policy(root: string, protectedLedger: boolean, ledgerEncryptionEnabled 
 }
 
 const event = { runtime: "unknown", eventType: "stdout", payload: canary, meta: { source: "test", reason: canary } } as const;
+
+it("reuses policy parsing only for identical bytes and keeps returned policies isolated", () => {
+  const root = workspace(), path = opsPolicyPath(root);
+  const configured = loadOpsPolicy(root);
+  configured.opsPolicy.encryption.protectedLedger = true;
+  configured.opsPolicy.retention.maxBlobBytes = 11001;
+  writeFileSync(path, YAML.stringify(configured));
+  const parse = vi.spyOn(YAML, "parse");
+  try {
+    const loaded = loadOpsPolicy(root);
+    loaded.opsPolicy.encryption.protectedLedger = false;
+    expect(protectedLedgerEnabled(root)).toBe(true);
+    expect(parse).toHaveBeenCalledTimes(1);
+    configured.opsPolicy.retention.maxBlobBytes = 11002;
+    writeFileSync(path, YAML.stringify(configured));
+    expect(loadOpsPolicy(root).opsPolicy.retention.maxBlobBytes).toBe(11002);
+    expect(parse).toHaveBeenCalledTimes(2);
+    writeFileSync(path, "opsPolicy: [");
+    expect(() => protectedLedgerEnabled(root)).toThrow();
+    rmSync(path);
+    expect(protectedLedgerEnabled(root)).toBe(false);
+  } finally { parse.mockRestore(); }
+});
 
 it("preserves native writer fencing and records the seal checkpoint without exposing session metadata", async () => {
   const root = workspace();

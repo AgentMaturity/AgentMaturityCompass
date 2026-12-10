@@ -37,7 +37,7 @@ Verify a real signed evidence bundle yourself: https://agentmaturity.co/verify.h
 Watching uses hooks. Observe mode records each tool call. Claude Code control mode can deny a tool call and needs Claude Code settings with no enabled plugin and no other hook that can change a tool call.
 
 ## Key Concepts
-- L0-L5 maturity scale based on execution evidence; today L2 is the highest level, 240 of the 244 questions cannot rise above L1, and L3 to L5 are not evaluated
+- L0-L5 maturity scale based on evidence. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. These are per-question levels, not overall scores.
 - Ed25519 signatures and hash-chained records (a signature shows who wrote a record and that it is unchanged, not that it is true)
 - 244 default diagnostic questions across 5 trust dimensions, plus a 264-question lifecycle-expanded set
 - 16 framework adapters (LangChain, CrewAI, AutoGen, etc.)

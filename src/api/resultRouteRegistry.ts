@@ -202,7 +202,7 @@ export function claimResponseSchema(route: ResultRoute, envelope: boolean, exist
 type Operation = { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> };
 
 /** A documented-only-by-registry operation: the route, its path parameters and its claim-labelled 200 response. */
-export function claimResultOperation(route: ResultRoute, envelope: boolean): Record<string, unknown> {
+function claimResultOperation(route: ResultRoute, envelope: boolean): Record<string, unknown> {
   const parameters = [...route.path.matchAll(/:(\w+)/g)].map(([, name]) => ({ name, in: "path", required: true, schema: { type: "string" } }));
   return { summary: `${route.method} ${route.path}`, description: "Claim-labelled result route. Its request and full response schemas are not documented yet; the claim fields are.",
     ...(parameters.length > 0 ? { parameters } : {}),

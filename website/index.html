@@ -99,12 +99,12 @@
         </div>
         <div class="story" data-story>
           <div class="story-figure">
-            <div class="figure-slot figure-slot-recorder" data-figure-src="figures/recorder.json?v=1" role="img" aria-label="A bench with four stations along one track: a terminal for your agent, a gate, a stamp press and a scale with a dial. A card for each action is stamped and lands on the scale. The dial stops at L2."></div>
+            <div class="figure-slot figure-slot-recorder" data-figure-src="figures/recorder.json?v=2" role="img" aria-label="A bench with four stations along one track: a terminal for your agent, a gate, a stamp press and a scale with a dial. A card for each action is stamped and lands on the scale. The demo dial stops at L2."></div>
           </div>
           <ol class="story-steps">
             <li class="story-step" data-step="watch"><span class="story-num">01 · watch</span><h3>Your agent acts. AMC records it.</h3><p>After you say yes, AMC adds one small hook to your project. From then on it records each action the agent takes.</p><code class="cmd-chip">amc connect hooks install --provider claude-code --mode observe --agent default</code></li>
             <li class="story-step" data-step="sign"><span class="story-num">02 · sign</span><h3>Each record gets a signature.</h3><p>AMC signs every record with keys that stay on your machine. If someone changes a record later, the check fails.</p><p class="path-note">A signature shows who wrote a record and that it has not changed. It does not show that the record is true.</p></li>
-            <li class="story-step" data-step="score"><span class="story-num">03 · score</span><h3>The score comes from the records.</h3><p>A new folder scores L0, because AMC has seen nothing yet. The score rises only as AMC records your agent at work.</p><p class="path-note">Highest level today: L2. Levels L3 to L5 are not evaluated yet.</p></li>
+            <li class="story-step" data-step="score"><span class="story-num">03 · score</span><h3>The score comes from the records.</h3><p>A new folder scores L0, because AMC has seen nothing yet. The score rises as AMC gathers and verifies evidence of your agent at work.</p><p class="path-note">Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.</p></li>
             <li class="story-step" data-step="stop"><span class="story-num">04 · stop, if you choose</span><h3>You can also stop an action.</h3><p>By default AMC only records. In control mode it checks each action against your rules before the action runs, and signs its decision.</p><p class="path-note">Control mode works with Claude Code and Gemini CLI. Codex is observe only.</p></li>
           </ol>
         </div>
@@ -131,8 +131,8 @@
           <p class="big-number-desc gs">In one worked example, an agent's <span class="text-w">paperwork</span> scored 100. What AMC <span class="hl">recorded</span> scored 16. This is one example, <a href="blog/the-84-point-gap.html" class="card-link">the 84-point gap</a>, not an average across agents.</p>
           <div class="gap-details gs">
             <div class="gap-detail"><span class="gap-detail-val">L1</span><span class="gap-detail-label">self-reported, at most</span></div>
-            <div class="gap-detail"><span class="gap-detail-val">L2</span><span class="gap-detail-label">highest today, observed</span></div>
-            <div class="gap-detail"><span class="gap-detail-val">L3–L5</span><span class="gap-detail-label">not evaluated yet</span></div>
+            <div class="gap-detail"><span class="gap-detail-val">L2</span><span class="gap-detail-label">4 of 244 questions</span></div>
+            <div class="gap-detail"><span class="gap-detail-val">L3–L5</span><span class="gap-detail-label">AMC-5.29 only</span></div>
           </div>
         </div>
         <div class="gap-figure gs">
@@ -258,7 +258,7 @@
           <div class="stat gs"><span class="stat-value">1,513</span><span class="stat-label">CLI commands</span></div>
           <div class="stat gs"><span class="stat-value"><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --></span><span class="stat-label">registered assurance packs</span></div>
           <div class="stat gs"><span class="stat-value">41</span><span class="stat-label">industry packs</span></div>
-          <div class="stat gs"><span class="stat-value">3,100</span><span class="stat-label">test source files</span></div>
+          <div class="stat gs"><span class="stat-value">3,102</span><span class="stat-label">test source files</span></div>
         </div>
       </div>
     </section>
@@ -503,7 +503,7 @@
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">My first score was terrible. Is that normal?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes, and that is the point. A new agent that AMC has not seen do anything starts at L0, the lowest level. The score grows as AMC watches your agent actually work.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What does a signed score mean?<span class="faq-icon">+</span></button><div class="faq-a"><p>Every report carries a cryptographic signature. Change one character and verification fails, so someone who has your public key can check that the report is unchanged and who signed it. A signature shows who wrote it, not that it is true: the score is only as good as the evidence behind it. <a href="verify.html">Try it on a real bundle we published</a>.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">What is the 84-point gap?<span class="faq-icon">+</span></button><div class="faq-a"><p>In one worked example, an agent's documentation scored 100 out of 100, and the same agent scored 16 when AMC looked at what it actually did. The 84 points between them are the gap, sometimes called documentation inflation. These numbers come from one worked example, <a href="blog/the-84-point-gap.html">the 84-point gap</a>, not an average across agents.</p></div></div>
-          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">How is AMC different from other evaluation tools?<span class="faq-icon">+</span></button><div class="faq-a"><p>Most tools score what you tell them. AMC scores what it sees. Where a record came from decides how high a question can go: what an agent or its makers report about themselves reaches <span class="hl">L1 at most</span>, and only behaviour AMC observed itself can reach <span class="hl">L2</span>, the highest level AMC gives today. 240 of the 244 questions cannot rise above L1 yet, and L3 to L5 are not evaluated. AMC then shows the gaps, runs attack tests (assurance packs), and keeps records you can check later. The method is set out in the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a>.</p></div></div>
+          <div class="faq-item gs"><button class="faq-q" aria-expanded="false">How is AMC different from other evaluation tools?<span class="faq-icon">+</span></button><div class="faq-a"><p>Most tools score what you tell them. AMC scores what it can verify. Self-reported claims reach <span class="hl">L1 at most</span>. Four of the 244 default questions can reach <span class="hl">L2</span> with records AMC observed. Only AMC-5.29 can reach L3–L5, if it meets the evidence requirements for each level. AMC then shows the gaps, runs attack tests (assurance packs), and keeps records you can check later. See <a href="methodology.html">how AMC scores evidence</a> and the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md">Agent Maturity Compass whitepaper</a>.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Which frameworks does AMC support?<span class="faq-icon">+</span></button><div class="faq-a"><p><span class="hl">16 adapters</span>: AutoGen, Claude Code, CrewAI, DeepSeek Harness, Gemini CLI, Generic CLI, Hermes Agent, LangChain for Node and Python, LangGraph, LlamaIndex, OpenAI Agents SDK, OpenClaw, OpenHands, Python AMC SDK, and Semantic Kernel. OpenAI-compatible endpoints use the Generic CLI adapter with the <code>/openai</code> gateway route. Optional DeepSeek Harness capture requires a reviewed, signed launcher and does not prove internal tool or provider coverage. <code>amc adapters capabilities --agent &lt;id&gt;</code> writes a signed receipt of what an adapter can and cannot capture for that agent.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Can I use AMC in CI/CD?<span class="faq-icon">+</span></button><div class="faq-a"><p>Yes. <code>amc gate --bundle &lt;file&gt; --policy &lt;path&gt;</code> checks an exported run bundle against a gate policy you write, and fails the build when the bundle does not pass, so a change cannot quietly lower the result.</p></div></div>
           <div class="faq-item gs"><button class="faq-q" aria-expanded="false">Do Industry Packs require an account?<span class="faq-icon">+</span></button><div class="faq-a"><p>No. All 41 Industry Packs are free in the current source build, with no account, licence or payment. The published 1.1.1 release still locks them behind the earlier licence gate. Pack results are self-reported questionnaires, and access never changes a result.</p></div></div>
@@ -551,6 +551,6 @@
 
   <script src="particles.js?v=11"></script>
   <script src="script.js?v=14"></script>
-  <script src="anatomy.js?v=2"></script>
+  <script src="anatomy.js?v=3"></script>
 </body>
 </html>

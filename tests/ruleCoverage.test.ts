@@ -1039,11 +1039,12 @@ const ACCEPTANCE_CONFIGS: Readonly<Record<string, Config>> = {
     { name: "process.spawn", actionClass: "WRITE_HIGH", allow: { binariesAllowlist: ["git", "npm"] } }, HTTP_FETCH] } }
 };
 type Listed = RuleCoverage["sentences"][number];
-/** The printed lines of one listed sentence, with its place and text taken out of the first line. */
+/** Check the sentence's heading, then return its detail lines. */
 function printedAbout(printed: readonly string[], rule: Listed): string[] {
-  const start = printed.findIndex(text => text.startsWith(`  ${rule.file}:${rule.line}  `));
-  expect(start, rule.text).toBeGreaterThanOrEqual(0);
-  const block = [printed[start]!.replace(`${rule.file}:${rule.line}`, "").replace(rule.text, "").trimEnd()];
+  const headingPrefix = `  ${rule.file}:${rule.line}  `;
+  const start = printed.findIndex(text => text.startsWith(headingPrefix));
+  expect(printed[start], rule.text).toBe(`${headingPrefix}${rule.text}`);
+  const block: string[] = [];
   for (let at = start + 1; at < printed.length && printed[at]!.startsWith("      "); at++) block.push(printed[at]!);
   return block;
 }
@@ -1159,10 +1160,11 @@ describe("each printed word list is the reader's own pattern (FLOOR2 test 2)", (
     return parse(plain, 0)[0];
   }
   const listIn = (text: string, before: string, after: string): string[] => {
-    const start = text.indexOf(before);
-    expect(start, before).toBeGreaterThanOrEqual(0);
-    const body = text.slice(start + before.length, text.indexOf(after, start + before.length));
-    return body.split(/, | or /).map(word => word.trim());
+    expect(text).toContain(before);
+    const start = text.indexOf(before) + before.length;
+    const end = text.indexOf(after, start);
+    expect(end, `Expected a non-empty word list between "${before}" and "${after}"`).toBeGreaterThan(start);
+    return text.slice(start, end).split(/, | or /).map(word => word.trim());
   };
   const sorted = (words: Iterable<string>) => [...words].sort();
   it("rule words, prohibitions, condition words and set-aside words", () => {
@@ -1190,7 +1192,7 @@ describe("the reasons for NOT CHECKED and the set-aside note (FLOOR2 2a, 2b)", (
     expect(result.sentences.map(rule => rule.notChecked ?? rule.check)).toEqual(["path", "not_prohibition", "not_prohibition", "no_target", "condition", "checked", "checked"]);
     const printed = renderRuleCoverage(result);
     for (const [line, reason] of [[1, "path"], [2, "not_prohibition"], [3, "not_prohibition"], [4, "no_target"], [5, "condition"]] as const) {
-      expect(printedAbout(printed, ruleAt(result, line)!).slice(1), lines[line - 1]).toEqual([`      ${"NOT CHECKED".padEnd(12)} ${NOT_CHECKED_TEXT[reason]}`]);
+      expect(printedAbout(printed, ruleAt(result, line)!), lines[line - 1]).toEqual([`      ${"NOT CHECKED".padEnd(12)} ${NOT_CHECKED_TEXT[reason]}`]);
     }
     // "Only run `sudo`." is not a prohibition, and the reader did read `sudo` from it: the reason says nothing about what was read.
     expect(readRuleStatements("AGENTS.md", "Only run `sudo`.")[0]?.targets).toEqual(["sudo"]);
