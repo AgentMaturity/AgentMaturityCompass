@@ -897,6 +897,17 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
         method: "GET"
       });
       expect(authProviders.status).toBe(503);
+      const passwordLogin = await httpCall({
+        url: `http://127.0.0.1:${routerPort}/host/api/auth/login`,
+        method: "POST",
+        body: JSON.stringify({ username: "admin", password: "admin-pass-123" })
+      });
+      expect(passwordLogin.status).toBe(503);
+      const session = await httpCall({
+        url: `http://127.0.0.1:${routerPort}/host/api/auth/me`,
+        method: "GET"
+      });
+      expect(session.status).toBe(503);
       const scim = await httpCall({
         url: `http://127.0.0.1:${routerPort}/host/scim/v2/Users`,
         method: "GET"

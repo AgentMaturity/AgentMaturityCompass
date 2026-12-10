@@ -5,6 +5,7 @@ import { renameSync } from "node:fs";
 import { URL } from "node:url";
 import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
+import { serveConsolePath } from "../console/consoleServer.js";
 import {
   assertNativeBrowserAdmission, assertNativeApprovalIdentity, isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins,
   nativeCsrfTokenForSession, NativeAdmissionError
@@ -21,7 +22,7 @@ import { WorkspaceManager } from "./workspaceManager.js";
 import { proxyStudioWorkspaceRequest } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
-import { DEFAULT_WORKSPACE_ID, normalizeWorkspaceId } from "./workspaceId.js";
+import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
 import {
   appendHostAudit,
   authenticateHostUser,
@@ -819,11 +820,17 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       }
 
       const identitySig = verifyIdentityConfigSignature(options.hostDir);
+      const hostPasswordSessionRoute = (req.method === "POST" && (
+        pathname === "/host/api/auth/login" || pathname === "/host/api/auth/logout"
+      )) || (req.method === "GET" && pathname === "/host/api/auth/me");
+      if (!identitySig.valid && pathname.startsWith("/host/api/auth/") &&
+          !(hostPasswordSessionRoute && identitySig.reason === "identity config missing")) {
+        json(res, 503, { error: "IDENTITY_CONFIG_UNTRUSTED", reason: identitySig.reason });
+        return;
+      }
       const identityConfig = loadIdentityConfig(options.hostDir);
 
-      const identityUntrusted =
-        pathname.startsWith("/host/api/auth/") || pathname.startsWith(identityConfig.identity.scim.basePath);
-      if (identityUntrusted && !identitySig.valid) {
+      if (!identitySig.valid && pathname.startsWith(identityConfig.identity.scim.basePath)) {
         json(res, 503, {
           error: "IDENTITY_CONFIG_UNTRUSTED",
           reason: identitySig.reason
@@ -1193,6 +1200,32 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         json(res, 200, {
           workspaces: enriched
         });
+        return;
+      }
+
+      const workspaceOpen = /^\/host\/api\/workspaces\/([^/]+)\/open$/.exec(pathname);
+      if (workspaceOpen && req.method === "GET") {
+        const auth = requireHostAccess(req, options.hostDir);
+        if (!auth.ok || !auth.username || !auth.userId) {
+          writeControlError(res, auth.ok ? 401 : auth.status, auth.error ?? "unauthorized");
+          return;
+        }
+        const workspaceId = workspaceOpen[1]!;
+        if (!isWorkspaceId(workspaceId)) {
+          writeControlError(res, 404, "workspace not found");
+          return;
+        }
+        const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, workspaceId, auth);
+        if (roles.length === 0) {
+          writeControlError(res, 403, "membership required");
+          return;
+        }
+        if (!getWorkspaceRecord(options.hostDir, workspaceId)) {
+          writeControlError(res, 404, "workspace not found");
+          return;
+        }
+        if (!await mintHostUserWorkspaceSession(res, workspaceId, { userId: auth.userId, username: auth.username }, roles, trustedHttps)) return;
+        res.writeHead(302, { location: `/w/${workspaceId}/console/` }).end();
         return;
       }
 
@@ -1698,6 +1731,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             req.headers.cookie = replaceSessionCookie(req.headers.cookie, issued.token);
           }
         } else if (!workspaceSessionValid) {
+          if (req.method === "GET" && rest === workspacePath &&
+              (workspacePath === "/console/login" || workspacePath === "/console/login.html" || workspacePath.startsWith("/console/assets/")) &&
+              serveConsolePath(workspacePath, res, `/w/${urlWorkspaceId}/console`)) return;
           writeControlError(res, 401, "missing workspace session");
           return;
         }
