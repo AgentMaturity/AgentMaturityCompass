@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "key": "P0-18",
+  "date": "2026-12-01",
+  "commit": "5f2d0a3e29f2221844b0fd27455da6bd768d07de",
+  "branch": "rtd/p0-18-import-provenance",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Linux 6.8.0-1060-aws",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "pnpm run build",
+      "exit": 0,
+      "durationMs": 82129
+    },
+    {
+      "cmd": "npm run typecheck",
+      "exit": 0,
+      "durationMs": 119471
+    },
+    {
+      "cmd": "npm run typecheck:tests",
+      "exit": 0,
+      "durationMs": 170104
+    },
+    {
+      "cmd": "npm run lint",
+      "exit": 0,
+      "durationMs": 20593
+    },
+    {
+      "cmd": "npm run check:counts",
+      "exit": 0,
+      "durationMs": 5141
+    },
+    {
+      "cmd": "npm run check:docs-drift",
+      "exit": 0,
+      "durationMs": 870
+    },
+    {
+      "cmd": "npm run check:architecture-boundaries",
+      "exit": 0,
+      "durationMs": 11171
+    },
+    {
+      "cmd": "npm run check:freeze",
+      "exit": 0,
+      "durationMs": 11336
+    },
+    {
+      "cmd": "npm run check:clean-source",
+      "exit": 0,
+      "durationMs": 160970
+    },
+    {
+      "cmd": "npx vitest run tests/outcomeIngestTrust.test.ts -t 'a legacy elevated tier cannot satisfy' (temporary mutation)",
+      "exit": 1,
+      "durationMs": 23009
+    },
+    {
+      "cmd": "npx vitest run --disableConsoleIntercept --maxWorkers=3 tests/evalImportTrust.test.ts tests/ingestAttestation.test.ts tests/trustTierWriteGuard.test.ts tests/trustTierWriteValidation.test.ts tests/outcomeIngestTrust.test.ts tests/claims/evidenceProvenance.test.ts tests/claims/evidenceProvenanceQualification.test.ts tests/evidenceRouterWorkspace.test.ts tests/migration/legacyRelabel.test.ts",
+      "exit": 0,
+      "durationMs": 99881
+    }
+  ],
+  "tests": {
+    "total": 127,
+    "passed": 127,
+    "failed": 0,
+    "skipped": 0
+  },
+  "artifacts": [
+    {
+      "path": "observations.txt",
+      "sha256": "308decbde3468c34e0e90ca38dd3bc3a8ea92eaaeea3b1036129c7f77532d5d3"
+    },
+    {
+      "path": "mutation.txt",
+      "sha256": "4d1ebd428af81c6e84d915254659ee2a815ffb2e513da7b1498b3fd43c3ad658"
+    }
+  ],
+  "notes": "The focused mutation exited 1 as planned: accepting the stored tier made the webhook fixture reach L5. The source blob was restored byte-for-byte before the final nine-file run; totals are for that run only. The clean-source check cloned this commit, did a frozen install, built it, and ran local keyless native verification. The targeted run emitted AmcSessionSealWarning: The session seal checkpoint could not be recorded. Verification will report its status. This packet does not qualify that checkpoint. Full Vitest, Node 24, hosted CI and release gates were not run. No public log submission; the gap register is unchanged."
+}
