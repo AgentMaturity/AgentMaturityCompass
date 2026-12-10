@@ -32,11 +32,15 @@ export interface FinanceToolsRun {
   preimage?: Record<string, unknown> | null; reconciliation?: Record<string, unknown>;
   visible?: Array<{ name: string; parameters: Record<string, unknown> | null }>; adapterKeys?: string[];
   mutation?: Record<string, unknown>;
+  chain?: { ok: boolean; errors: string[] };
+  claim?: { trustTier: string; claimKind: string; resolution: string };
+  following?: FinanceToolsRun["outcome"];
 }
 interface Operation {
   kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "tamper" | "block-preimages";
   name?: string; arguments?: Record<string, unknown>; approvalRequestIds?: string[]; agentId?: string;
   requestedMode?: "EXECUTE" | "SIMULATE"; aborted?: boolean; approvalRequestId?: string; executionId?: string;
+  recorderFault?: boolean;
   queryChanges?: Record<string, unknown>; tamper?: "missing" | "arguments" | "record";
   /** The factory's authenticated initiator (P1-78); a fixed fixture operator unless a test names one. */
   initiator?: string;
@@ -53,6 +57,7 @@ interface Fixture {
   root: string; workspace: string; provider: FinanceFixture;
   run(operation: Operation): Promise<FinanceToolsRun>;
   approve(approvalRequestId: string, actors?: Operation["actors"]): Promise<FinanceToolsRun>;
+  resolve(executionId: string, approvalRequestId?: string): Promise<Record<string, unknown>>;
   oracle(): Promise<{ schemaVersion: string; verdict: string; checks: Array<{ id: string; passed: boolean; evidence: string }> }>;
 }
 
@@ -168,8 +173,15 @@ try {
         if (after) writeFileSync(join(c.root, "context-after.bin"), after, { flag: "wx", mode: 0o600 });
         result = { schema: "finance-tools-operation/1", mutation: { path, kind: op.tamper,
           beforeSha256: digest(before), afterSha256: after && digest(after), beforeBase64: before.toString("base64"), afterBase64: after?.toString("base64") ?? null } };
-      } else result = { schema: "finance-tools-operation/1", view, intent: view.intent,
-        preimage: existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null };
+      } else {
+        const { ok, errors } = getJournal().verifyReceiptChain(op.executionId);
+        ledger = openLedger(c.workspace);
+        const row = ledger.db.prepare("SELECT e.meta_json FROM action_transitions t JOIN evidence_events e ON e.id=t.evidence_event_id"
+          + " WHERE t.execution_id=? ORDER BY t.seq DESC LIMIT 1").get(op.executionId);
+        const { trustTier, claimKind, resolution } = JSON.parse(row.meta_json);
+        result = { schema: "finance-tools-operation/1", view, intent: view.intent, chain: { ok, errors },
+          claim: { trustTier, claimKind, resolution }, preimage: existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null };
+      }
     } else {
       // This is the first new-factory import, after the separate genuine init child has closed.
       const { createFinanceOpsTools } = await load("lighthouse/finance/financeOpsTools.js");
@@ -188,7 +200,9 @@ try {
           observedExecution = { name: execution.name, agentId: execution.agentId, arguments: execution.arguments,
             executionId: execution.executionId ?? null, idempotencyKey: execution.idempotencyKey ?? null,
             authorization: execution.authorization ?? null, effectiveMode: execution.effectiveMode, sessionId };
-          try { ledger.appendEvidenceBatch(toolEvidenceFor({ ...execution, appliedGuards: factory.registry.guardLabelsFor(execution) }, outcome)
+          try {
+            if (op.recorderFault) throw new Error("owned recorder unavailable");
+            ledger.appendEvidenceBatch(toolEvidenceFor({ ...execution, appliedGuards: factory.registry.guardLabelsFor(execution) }, outcome)
             .map(row => ({ sessionId, runtime: "unknown", eventType: row.eventType, payload: row.payload, inline: true, meta: row.meta }))); }
           catch (error) { recorderErrors.push(error); throw error; }
         } });
@@ -198,7 +212,10 @@ try {
           requestedMode: op.requestedMode ?? "EXECUTE", signal: controller.signal,
           ...(op.approvalRequestIds ? { authority: { approvalRequestIds: op.approvalRequestIds } } : {}) });
         const view = outcome.action ? getJournal().get(outcome.action.executionId) : null;
-        result = { schema: "finance-tools-operation/1", outcome, execution: observedExecution, view,
+        const execution = observedExecution;
+        const following = op.recorderFault ? await factory.pipeline.execute({ name: "finops_list_transactions", agentId: "default",
+          arguments: {}, requestedMode: "EXECUTE" }) : undefined;
+        result = { schema: "finance-tools-operation/1", outcome, execution, view, following,
           visible: [...factory.registry.visible(op.agentId ?? "default").values()].map(tool => ({ name: tool.name, parameters: tool.parameters ?? null })),
           adapterKeys: [...factory.adapters.keys()] };
       } else if (op.kind === "context") {
@@ -214,10 +231,11 @@ try {
         result = { schema: "finance-tools-operation/1", context, query, observation, intent };
       } else if (op.kind === "reconcile") {
         const { reconcile } = await load("actions/reconcile.js");
-        const reconciliation = await reconcile(op.executionId, { workspace: c.workspace, adapters: factory.adapters });
+        const reconciliation = await reconcile(op.executionId, { workspace: c.workspace, adapters: factory.adapters,
+          signal: op.aborted ? AbortSignal.abort() : undefined });
         result = { schema: "finance-tools-operation/1", reconciliation, view: getJournal().get(op.executionId) };
       } else throw new Error("Unknown finite operation");
-      assert.deepEqual(recorderErrors, []); if (op.kind === "call") ledger.sealSession(sessionId);
+      assert.equal(recorderErrors.length, op.recorderFault ? 2 : 0); if (op.kind === "call") ledger.sealSession(sessionId);
     }
   } else throw new Error("Unknown producer stage");
 } catch (error) { failure = error; }
@@ -339,6 +357,14 @@ export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>
       await body({ root, workspace, provider,
         async run(operation) { if (stopped) throw new Error("Provider already stopped for final cold oracle"); return await invoke("operation", { operation }); },
         async approve(approvalRequestId, actors) { return await invoke("operation", { operation: { kind: "approve", approvalRequestId, ...(actors ? { actors } : {}) } }); },
+        async resolve(executionId, approvalRequestId) {
+          unchanged();
+          const child = await childRun(`resolve-${++number}`, [cli, "action", "resolve", executionId, "--effect", "applied",
+            "--operator", "finance-operator", "--note", "Reviewed the owned provider's payment log",
+            "--json", ...(approvalRequestId ? ["--approval", approvalRequestId] : [])], workspace, env);
+          children.push(child); requireClosed(child); unchanged();
+          return JSON.parse(child.stdout) as Record<string, unknown>;
+        },
         async oracle() {
           if (stopped) throw new Error("Oracle may run only once after final dispatch");
           await provider.stop(); stopped = true;

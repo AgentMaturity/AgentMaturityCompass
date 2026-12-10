@@ -1,0 +1,11 @@
+Detached base: ac87f8b018bcb3b1ca8fd182dcfccdedc61e1b08
+Change: removed deadline.throwIfAborted() immediately before adapter.lookup.
+Command: npx vitest run tests/actions/reconcile.test.ts -t 'an already-aborted signal'
+Exit: 1
+
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 1 times
+-   "after": "outcome_unknown",
++   "after": "completed",
++     "reasonCode": "reconciled:applied",
+Test Files  1 failed (1)
+     Tests  1 failed | 50 skipped (51)
