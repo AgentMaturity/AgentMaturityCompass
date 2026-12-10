@@ -150,7 +150,7 @@ describe("container source build and runtime contracts", () => {
 
     const action = YAML.parse(read(".github/actions/qualify-image-index/action.yml"));
     const stage = action.runs.steps.find((step: any) => step.id === "stage");
-    expect(stage.run).toContain('"$REPOSITORY@$AMD64" "$REPOSITORY@$ARM64"');
+    expect(stage.run).toMatch(/docker buildx imagetools create .*"\$REPOSITORY@\$AMD64" "\$REPOSITORY@\$ARM64"/);
     expect(stage.run).toContain('[ "$LISTED" = "linux/amd64=$AMD64,linux/arm64=$ARM64" ]');
     expect(stage.run).not.toContain("docker push");
     const promote = action.runs.steps.at(-1);
