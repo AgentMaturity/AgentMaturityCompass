@@ -14,6 +14,7 @@ import { level, likert } from "../src/score/units.js";
 import { generateTransparencyReport, renderTransparencyReportMarkdown } from "../src/transparency/transparencyReport.js";
 import { envelopeForSyntheticExample } from "../src/claims/eligibility/adapters.js";
 import { renderClaimLegend } from "../src/claims/eligibility/render.js";
+import { generateBadgeSvg } from "../src/cert/badgeGenerator.js";
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 const mcpTools = vi.hoisted(() => new Map<string, ToolHandler>());
@@ -66,6 +67,14 @@ function highScoringWorkspace(): { workspace: string; agentId: string } {
 }
 
 describe("no certification from self-assessment (P0-21)", () => {
+  test("high local scores and comparisons are visibly local badges, not program marks", () => {
+    for (const badge of [generateBadgeSvg(100, 5, "agent-x"), generateBadgeSvg(100, 5, "agent-x", "L4 → L5")]) {
+      expect(badge).toMatch(/<text [^>]*>AMC local<\/text>/);
+      expect(badge).toContain('aria-label="AMC local:');
+      expect(certificationWords(badge)).toEqual([]);
+    }
+  });
+
   test("all-5 answers on every registered pack are a complete self-assessment, not a certification", () => {
     const packs = listIndustryPacks();
     expect(packs.length).toBeGreaterThan(0);

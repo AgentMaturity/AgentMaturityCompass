@@ -254,8 +254,10 @@ function renderPdfFromLines(lines: string[]): Buffer {
 }
 
 function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
+  const signatureLines = envelope.signature.match(/.{1,52}/g) ?? [];
   const lines = [
     "AMC Execution-Proof Trust Certificate",
+    "Local evidence artifact, not independent assessment or certification.",
     "",
     `Certificate ID: ${envelope.payload.certificateId}`,
     `Agent ID: ${envelope.payload.agentId}`,
@@ -266,7 +268,7 @@ function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
     `Certificate Status: ${envelope.signatureStatus}`,
     envelope.signatureStatus === "UNSIGNED_PREVIEW"
       ? `Claim Boundary: ${envelope.claimBoundary ?? PREVIEW_CLAIM_BOUNDARY}`
-      : "Claim Boundary: Signed AMC trust certificate; verify before relying on it.",
+      : "Claim Boundary: Signed evidence; verify the JSON sidecar against a pinned key.",
     "",
     "Evidence Hash Chain",
     `  Event Count: ${envelope.payload.evidenceHashChain.eventCount}`,
@@ -279,7 +281,8 @@ function renderTrustCertificatePdf(envelope: TrustCertificateEnvelope): Buffer {
     `  Key Fingerprint: ${envelope.payload.signingKey.fingerprint}`,
     `  Signature Algorithm: ${envelope.signatureAlgorithm}`,
     `  Payload SHA256: ${envelope.payloadSha256}`,
-    `  Signature (base64): ${envelope.signature}`,
+    "  Signature (base64):",
+    ...signatureLines.map((line) => `    ${line}`),
     "",
     "Validity Period",
     `  Not Before: ${new Date(envelope.payload.validity.notBeforeTs).toISOString()}`,

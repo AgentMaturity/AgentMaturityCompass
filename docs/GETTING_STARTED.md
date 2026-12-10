@@ -184,7 +184,7 @@ The status command is pure inspection. It does not mint a lease, call a provider
 amc badge    # one line from the agent's passport; the claim line goes to stderr
 ```
 
-`amc badge` shows only what AMC recorded for the agent: it takes no level or score. It is not a certification mark; badges for a README will only come from a public registry (Gate G3).
+`amc badge` shows only what AMC recorded for the agent: it takes no level or score. It is a workspace-generated passport summary, not a certification mark or an independent assessment.
 
 **Telemetry: there is none.**
 

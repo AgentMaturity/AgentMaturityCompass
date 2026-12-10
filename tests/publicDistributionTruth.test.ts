@@ -165,6 +165,16 @@ describe("truthful public distribution and brand contract", () => {
     expect(dynamicDocs).toContain("irm https://agentmaturity.co/install.ps1 | iex");
   });
 
+  test("both CLI reference entries describe the badge as a local passport summary", () => {
+    const cli = read("website/docs/cli.html");
+    const descriptions = [...cli.matchAll(/<tr><td><code>amc badge<\/code><\/td><td>([^<]+)<\/td>/g)]
+      .map(([, description]) => description);
+    expect(descriptions).toEqual([
+      "Show a local passport summary",
+      "Show a local passport summary. It is not a certification mark or an independent assessment."
+    ]);
+  });
+
   test("does not promote unavailable registry commands from public adoption front doors", () => {
     const publicFrontDoors = [
       "README.md",
