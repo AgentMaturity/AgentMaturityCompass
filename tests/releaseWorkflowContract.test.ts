@@ -450,7 +450,7 @@ describe("release supply chain", () => {
     const attest = steps.findIndex(step => step.uses?.startsWith("actions/attest@"));
     const verify = steps.findIndex(step => step.run?.includes("gh attestation verify"));
     const promote = steps.findIndex(step => step.name === "Promote the verified index");
-    expect(stage).toBeGreaterThanOrEqual(0);
+    expect(steps.filter(step => step.id === "stage")).toHaveLength(1);
     expect(sign).toBeGreaterThan(stage);
     expect(attest).toBeGreaterThan(sign);
     expect(verify).toBeGreaterThan(attest);

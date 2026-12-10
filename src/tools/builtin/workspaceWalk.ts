@@ -294,7 +294,7 @@ export function forMatching(path: string): string {
   return sep === "/" ? path : path.split(sep).join("/");
 }
 
-export interface DirectoryEntry {
+interface DirectoryEntry {
   readonly name: string;
   readonly kind: "file" | "directory" | "symlink" | "other";
   /** Bytes for a file; null otherwise. */

@@ -16,14 +16,14 @@ export type ToolApprovalAsker = (execution: ToolExecution) => Promise<ToolApprov
 export type ToolApprovalAnswer = "allow" | "deny" | "unavailable";
 
 /** Rewrites output after the body. Cannot change whether the call was denied. */
-export type ToolOutputFilter = (output: string, execution: ToolExecution) => string;
+type ToolOutputFilter = (output: string, execution: ToolExecution) => string;
 
 /**
  * `native` is one tool call per turn. `code` collapses every direct call onto
  * `run_code`, which dispatches the rest as SUB-CALLS through this same
  * pipeline.
  */
-export type ToolDispatchMode = "native" | "code";
+type ToolDispatchMode = "native" | "code";
 
 /** Approvals named by trusted composition: the approval gate, the pipeline's own gate stage, ToolHub. */
 export interface ToolAuthority {

@@ -13,7 +13,7 @@ import { boundProviderKey } from "../dist/keys/keyset.js";
 import { ensureLeaseRevocationStore } from "../dist/leases/leaseCli.js";
 import { startStudioApiServer } from "../dist/studio/studioServer.js";
 import { firstTraceReceipt } from "../dist/watch/otlpFirstReceipt.js";
-import { COLLECTOR_VERSION, traceCollectorConfig, writeTraceLease } from "../dist/watch/otlpSetup.js";
+import { traceCollectorConfig, writeTraceLease } from "../dist/watch/otlpSetup.js";
 import { listProjectedSpans } from "../dist/watch/traceProjection.js";
 import { initWorkspace } from "../dist/workspace.js";
 
@@ -160,7 +160,6 @@ if (mode === "verify") {
   const deps = realpathSync(process.env.AMC_QUAL_TS_MODULES ?? join(fixture, "typescript", "node_modules"));
   const go = process.env.AMC_QUAL_GO ?? "go";
   const version = (await exec(collector, ["--version"])).stdout.trim();
-  assert(version.includes(COLLECTOR_VERSION), "Collector differs from the fixture version");
   const goBin = join(root, "send-go"),
     tsFile = join(root, "send-trace.mts");
   await exec(go, ["build", "-mod=readonly", "-o", goBin, "."], { cwd: join(fixture, "go"), timeout: 120000 });
@@ -212,7 +211,7 @@ if (mode === "verify") {
     const config = join(root, "collector.yaml");
     writeFileSync(
       config,
-      traceCollectorConfig(workspace)
+      traceCollectorConfig(workspace, version)
         .replace("127.0.0.1:4317", "127.0.0.1:" + grpc)
         .replace("127.0.0.1:4318", "127.0.0.1:" + http),
       { mode: 0o600 }

@@ -63,9 +63,11 @@ We tested a content moderation agent with two methods:
 | **L0** | Absent | Not evidenced | Major control gaps |
 | **L1** | Initial | Self-declared | Early baseline; 240 of 244 questions cannot rise above L1 today |
 | **L2** | Developing | Configuration evidence AMC observed | Reachable today for 4 questions |
-| **L3** | Defined | Runtime evidence AMC observed | No question can reach it yet |
-| **L4** | Managed | Continuity, anchoring and sampling | Not evaluated yet |
-| **L5** | Optimizing | Independently attested | Not evaluated yet |
+| **L3** | Defined | Native per-step tool evidence | AMC-5.29 only |
+| **L4** | Managed | Verified anchored sampling | AMC-5.29 only |
+| **L5** | Optimizing | Verified independent scoped attestation | AMC-5.29 only |
+
+The table shows which levels individual questions can reach, not the overall score.
 
 No AMC level is a legal compliance threshold. A `VALID` signature shows artifact integrity; only evidence readiness `READY` permits AMC trust claims, and AMC does not certify legal compliance. The European Commission's current high-risk timeline applies Annex III rules from 2 December 2027 and product-integrated high-risk rules from 2 August 2028 under Regulation (EU) 2024/1689 as amended by Regulation (EU) 2026/1744 (Digital Omnibus on AI). See the [official high-risk guidance](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-high-risk-systems) and [AI Act policy page](https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai).
 

@@ -32,8 +32,8 @@ import { managedFirewallFloor, managedFirewallOn } from "../managed/managedFloor
 
 export type RuntimeFirewallMode = "observe" | "warn" | "block";
 export type RuntimeFirewallDirection = "request" | "response";
-export type RuntimeFirewallAction = "allow" | "warn" | "block";
-export type RuntimeFirewallSeverity = "info" | "low" | "medium" | "high" | "critical";
+type RuntimeFirewallAction = "allow" | "warn" | "block";
+type RuntimeFirewallSeverity = "info" | "low" | "medium" | "high" | "critical";
 
 export interface RuntimeFirewallPolicy {
   schemaVersion: "2026-05-22";
@@ -108,7 +108,7 @@ export interface RuntimeFirewallDecision {
   rollout?: RuntimeFirewallRolloutBinding;
 }
 
-export interface RuntimeFirewallRolloutBinding {
+interface RuntimeFirewallRolloutBinding {
   schemaVersion: "2026-07-12";
   mode: RuntimeFirewallDecision["mode"];
   sourceIntegrity: RuntimeFirewallPolicyInspection["integrity"];
@@ -120,7 +120,7 @@ export interface RuntimeFirewallRolloutBinding {
   enforcementSuppressed: boolean;
 }
 
-export interface RuntimeFirewallRolloutEvidenceCounts {
+interface RuntimeFirewallRolloutEvidenceCounts {
   totalEvaluations: number;
   trustedEvaluations: number;
   invalidEvaluations: number;
@@ -128,7 +128,7 @@ export interface RuntimeFirewallRolloutEvidenceCounts {
   otherPolicyEvaluations: number;
 }
 
-export interface RuntimeFirewallRolloutCounters {
+interface RuntimeFirewallRolloutCounters {
   evaluations: number;
   matchedEvaluations: number;
   nonMatchedEvaluations: number;
@@ -141,7 +141,7 @@ export interface RuntimeFirewallRolloutCounters {
   enforcementSuppressed: number;
 }
 
-export interface RuntimeFirewallRolloutRuleCounters {
+interface RuntimeFirewallRolloutRuleCounters {
   matches: number;
   wouldWarn: number;
   wouldBlock: number;

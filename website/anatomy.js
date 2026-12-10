@@ -210,7 +210,7 @@
     return { pose: pose, end: 8.8, hold: 2.2 };
   };
 
-  /* Fig 6 · level stairs. The claim hops to L1. The record hops to L1, then L2, and stops at the barrier. */
+  /* Fig 6 · level stairs. The claim hops to L1. The observed-evidence example hops to L1, then L2. */
   DRIVERS.levels = function (figure, m) {
     var svg = figure.querySelector('svg');
     var claim = svg.querySelector('[data-part="claim"]'), record = svg.querySelector('[data-part="record"]');
@@ -220,7 +220,7 @@
       var a = ease(span(T, 0.6, 1.4)), b = ease(span(T, 1.8, 2.6)), c = ease(span(T, 3.0, 3.8));
       hop(claim, a, 7 * Math.sin(Math.PI * a));
       hop(record, b + c, 7 * (Math.sin(Math.PI * b) + Math.sin(Math.PI * c)));
-      var text = T < 0.6 ? 'both start at L0' : T < 1.8 ? 'self-reported · L1 at most' : T < 3.8 ? 'observed by AMC · climbing' : 'observed · L2 · the highest level today';
+      var text = T < 0.6 ? 'both start at L0' : T < 1.8 ? 'self-reported · L1 at most' : T < 3.8 ? 'observed by AMC · climbing' : 'observed-evidence example · L2';
       if (readout && readout.textContent !== text) readout.textContent = text;
     }
     return { pose: pose, end: 4.2, hold: 2.4 };
