@@ -6,13 +6,13 @@ import {
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
-export type StudyClaimKind =
+type StudyClaimKind =
   | "synthetic_example"
   | "self_reported"
   | "observed"
   | "independently_reviewed";
 
-export type StudyDataOrigin =
+type StudyDataOrigin =
   | "empirical_observed"
   | "independently_reviewed"
   | "analytic_fixture"
@@ -21,20 +21,20 @@ export type StudyDataOrigin =
   | "stub"
   | "unit_test";
 
-export type SignOffStatus = "pending" | "signed";
-export type RecruitmentStatus = "open" | "in_progress" | "closed";
-export type PreregistrationStatus =
+type SignOffStatus = "pending" | "signed";
+type RecruitmentStatus = "open" | "in_progress" | "closed";
+type PreregistrationStatus =
   | "preregistered_awaiting_signoff"
   | "signed_ready"
   | "superseded";
 
-export interface DependencyPin {
+interface DependencyPin {
   gapId: string;
   requirement: string;
   status: "open" | "pinned" | "resolved";
 }
 
-export interface MethodologySnapshotPin {
+interface MethodologySnapshotPin {
   methodologyId: string;
   methodologyVersion: string;
   releaseDate: string;
@@ -48,7 +48,7 @@ export interface MethodologySnapshotPin {
   dependencies: DependencyPin[];
 }
 
-export interface InterRaterProtocol {
+interface InterRaterProtocol {
   studyId: "P2-21";
   recruitmentStatus: RecruitmentStatus;
   blinding: {
@@ -89,7 +89,7 @@ export interface InterRaterProtocol {
   };
 }
 
-export interface LongitudinalOutcomeProtocol {
+interface LongitudinalOutcomeProtocol {
   studyId: "P3-18";
   recruitmentStatus: RecruitmentStatus;
   cohort: {
@@ -139,7 +139,7 @@ export interface LongitudinalOutcomeProtocol {
   };
 }
 
-export interface ProviderQualificationProtocol {
+interface ProviderQualificationProtocol {
   protocolRef: string;
   datedPilotDisposition: {
     date: string;
@@ -159,7 +159,7 @@ export interface ProviderQualificationProtocol {
   };
 }
 
-export interface StatisticianSignOff {
+interface StatisticianSignOff {
   role: "independent_statistician";
   status: SignOffStatus;
   reviewerId: string | null;
@@ -188,7 +188,7 @@ export interface ValidityPreregistration {
   };
 }
 
-export interface EmpiricalStudyRow {
+interface EmpiricalStudyRow {
   rowId: string;
   studyId: "P2-21" | "P3-18" | "AMC-1512";
   claimKind: StudyClaimKind;

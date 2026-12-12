@@ -22,7 +22,7 @@ const scopeGrantSchema = targetSchema.extend({
   evidenceProducerOrganizationId: nonEmpty,
   workspaceKeyIds: z.array(sha256HexSchema)
 });
-export const assessorRecordV1Schema = z.strictObject({
+const assessorRecordV1Schema = z.strictObject({
   type: z.literal("amc.assessor"),
   version: z.literal(1),
   assessorId: nonEmpty,
@@ -34,7 +34,7 @@ export const assessorRecordV1Schema = z.strictObject({
   grants: z.array(scopeGrantSchema).min(1)
 });
 
-export const assessorRegistryV1Schema = z.strictObject({
+const assessorRegistryV1Schema = z.strictObject({
   type: z.literal("amc.assessor-registry"),
   version: z.literal(1),
   trustListId: nonEmpty,

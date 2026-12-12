@@ -59,9 +59,7 @@ import type { LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
-import {
-  type AgentPromptProfileOptions
-} from "../prompt/agentPromptProfile.js";
+import type { AgentPromptProfileOptions } from "../prompt/agentPromptProfile.js";
 import type { SessionService } from "../session/sessionService.js";
 import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
 import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";

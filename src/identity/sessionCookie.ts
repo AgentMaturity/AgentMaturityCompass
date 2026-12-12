@@ -1,13 +1,13 @@
 import { parseCookieHeader } from "../auth/sessionTokens.js";
 import type { IdentityConfig } from "./identityConfig.js";
 
-export const OIDC_CORRELATION_COOKIE_NAME = "amc_oidc_state";
+const OIDC_CORRELATION_COOKIE_NAME = "amc_oidc_state";
 
 function identityCookieName(config: IdentityConfig): string {
   return config.identity.session.cookieName;
 }
 
-export function oidcCorrelationCookiePath(providerId: string): string {
+function oidcCorrelationCookiePath(providerId: string): string {
   return `/host/api/auth/oidc/${encodeURIComponent(providerId)}/callback`;
 }
 

@@ -6,7 +6,6 @@ import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import inquirer from "inquirer";
 import { z } from "zod";
 import { loadContextGraph, summarizeContextGraphForPrompt } from "../context/contextGraph.js";
 import { detectTrustBoundaryViolation, openLedger } from "../ledger/ledger.js";
@@ -57,7 +56,7 @@ import {
 } from "./levelSemantics.js";
 import { countAttestedOnce, evidenceProducer, readerTrustFor, type ReaderTrust } from "../claims/evidenceProvenance.js";
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
-import { loadTargetProfile, verifyTargetProfileSignature } from "../targets/targetProfile.js";
+import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
 import { loadAMCConfig } from "../workspace.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
@@ -134,16 +133,7 @@ async function getClaimedLevels(params: {
   if (params.mode === "owner") {
     const out: Record<string, number> = {};
     for (const question of params.questions) {
-      const answer = await inquirer.prompt<{ level: number }>([
-        {
-          type: "select",
-          name: "level",
-          message: `Claimed level for ${question.id} ${question.title}`,
-          choices: [0, 1, 2, 3, 4, 5].map((value) => ({ name: String(value), value })),
-          default: 3
-        }
-      ]);
-      out[question.id] = answer.level;
+      out[question.id] = await promptMaturityLevel(`Claimed level for ${question.id} ${question.title}`);
     }
     return { levels: out, humanPasted: false };
   }

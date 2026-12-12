@@ -69,9 +69,7 @@ import { completeOidcCallback, startOidcLogin } from "../identity/oidc/oidcRoute
 import { completeSamlAcs, samlMetadataXml, startSamlLogin } from "../identity/saml/samlRoutes.js";
 import { handleScimRoute } from "../identity/scim/scimRoutes.js";
 import { rolesForUserIdInWorkspace } from "./hostDb.js";
-import { loadLatestForecastArtifact } from "../forecast/forecastStore.js";
-import { benchComparisonLatestForApi, benchImportsForApi } from "../bench/benchApi.js";
-import { loadBinderCache } from "../audit/binderStore.js";
+import { summarizeWorkspaceAudit, summarizeWorkspaceBench, summarizeWorkspaceForecast } from "./workspacePortfolioSummaries.js";
 
 interface WorkspaceApiRuntime {
   workspaceId: string;
@@ -162,6 +160,15 @@ function existingIdentitySessionId(
   }
 }
 
+/** A completed single sign-on gets the identity session cookie for the configured session lifetime. */
+function setSingleSignOnCookie(
+  config: ReturnType<typeof loadIdentityConfig>,
+  token: string,
+  setHeader: (name: string, value: string) => void
+): void {
+  setIdentityCookieHeader({ config, token, maxAgeSeconds: config.identity.session.ttlMinutes * 60, setHeader });
+}
+
 function setHostSessionCookie(res: ServerResponse, token: string, maxAgeSeconds: number, secure = false): void {
   res.setHeader(
     "set-cookie",
@@ -231,187 +238,6 @@ function summarizeWorkspaceReadiness(manager: WorkspaceManager, workspaceId: str
     ready: ready.ok,
     reasons: ready.reasons
   };
-}
-
-function summarizeWorkspaceForecast(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  generatedTs: number | null;
-  status: "OK" | "INSUFFICIENT_EVIDENCE" | "MISSING";
-  maturityOverall: number | null;
-  integrityIndex: number | null;
-  riskIndexComposite: number | null;
-  valueComposite: number | null;
-  advisoryCount: number;
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = loadLatestForecastArtifact(context.workspaceDir, {
-        type: "WORKSPACE",
-        id: "workspace"
-      });
-      if (!latest) {
-        return {
-          workspaceId,
-          generatedTs: null,
-          status: "MISSING" as const,
-          maturityOverall: null,
-          integrityIndex: null,
-          riskIndexComposite: null,
-          valueComposite: null,
-          advisoryCount: 0
-        };
-      }
-      const maturityOverall =
-        latest.series.maturityOverall.points[latest.series.maturityOverall.points.length - 1]?.value ?? null;
-      const integrityIndex =
-        latest.series.integrityIndex.points[latest.series.integrityIndex.points.length - 1]?.value ?? null;
-      const riskIds = [
-        "EcosystemFocusRisk",
-        "ClarityPathRisk",
-        "EconomicSignificanceRisk",
-        "RiskAssuranceRisk",
-        "DigitalDualityRisk"
-      ] as const;
-      const riskValues = riskIds
-        .map((id) => latest.series.indices[id]?.points.at(-1)?.value)
-        .filter((value): value is number => typeof value === "number");
-      const riskIndexComposite =
-        riskValues.length > 0 ? Number((riskValues.reduce((sum, value) => sum + value, 0) / riskValues.length).toFixed(6)) : null;
-      const valueIds = ["EmotionalValue", "FunctionalValue", "EconomicValue", "BrandValue", "LifetimeValue"] as const;
-      const valueValues = valueIds
-        .map((id) => latest.series.value[id]?.points.at(-1)?.value)
-        .filter((value): value is number => typeof value === "number");
-      const valueComposite =
-        valueValues.length > 0 ? Number((valueValues.reduce((sum, value) => sum + value, 0) / valueValues.length).toFixed(6)) : null;
-      return {
-        workspaceId,
-        generatedTs: latest.generatedTs,
-        status: latest.status,
-        maturityOverall,
-        integrityIndex,
-        riskIndexComposite,
-        valueComposite,
-        advisoryCount: latest.advisories.length
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      generatedTs: null,
-      status: "MISSING",
-      maturityOverall: null,
-      integrityIndex: null,
-      riskIndexComposite: null,
-      valueComposite: null,
-      advisoryCount: 0
-    };
-  }
-}
-
-function summarizeWorkspaceBench(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  comparisonTs: number | null;
-  ecosystemPercentile: number | null;
-  peerGroup: string | null;
-  warnings: string[];
-  importsCount: number;
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = benchComparisonLatestForApi(context.workspaceDir).latest;
-      const importsCount = benchImportsForApi(context.workspaceDir).length;
-      if (!latest) {
-        return {
-          workspaceId,
-          comparisonTs: null,
-          ecosystemPercentile: null,
-          peerGroup: null,
-          warnings: ["NO_COMPARISON"],
-          importsCount
-        };
-      }
-      return {
-        workspaceId,
-        comparisonTs: latest.generatedTs,
-        ecosystemPercentile: latest.percentiles.overall ?? null,
-        peerGroup: latest.peerGroup.id,
-        warnings: latest.warnings,
-        importsCount
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      comparisonTs: null,
-      ecosystemPercentile: null,
-      peerGroup: null,
-      warnings: ["BENCH_UNAVAILABLE"],
-      importsCount: 0
-    };
-  }
-}
-
-function summarizeWorkspaceAudit(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  generatedTs: number | null;
-  trustLabel: "LOW" | "MEDIUM" | "HIGH" | null;
-  controls: { pass: number; fail: number; insufficient: number };
-  binderId: string | null;
-  status: "OK" | "INSUFFICIENT_EVIDENCE" | "MISSING";
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = loadBinderCache({
-        workspace: context.workspaceDir,
-        scopeType: "WORKSPACE",
-        scopeId: "workspace"
-      });
-      if (!latest) {
-        return {
-          workspaceId,
-          generatedTs: null,
-          trustLabel: null,
-          controls: {
-            pass: 0,
-            fail: 0,
-            insufficient: 0
-          },
-          binderId: null,
-          status: "MISSING" as const
-        };
-      }
-      const controls = latest.sections.controls.families.reduce(
-        (acc, family) => {
-          acc.pass += family.statusSummary.pass;
-          acc.fail += family.statusSummary.fail;
-          acc.insufficient += family.statusSummary.insufficient;
-          return acc;
-        },
-        { pass: 0, fail: 0, insufficient: 0 }
-      );
-      return {
-        workspaceId,
-        generatedTs: latest.generatedTs,
-        trustLabel: latest.trust.trustLabel,
-        controls,
-        binderId: latest.binderId,
-        status: latest.sections.maturity.status
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      generatedTs: null,
-      trustLabel: null,
-      controls: {
-        pass: 0,
-        fail: 0,
-        insufficient: 0
-      },
-      binderId: null,
-      status: "MISSING"
-    };
-  }
 }
 
 function leasePresentForRequest(req: IncomingMessage, url: URL): boolean {
@@ -1077,12 +903,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 401, message);
           return;
         }
-        setIdentityCookieHeader({
-          config: identityConfig,
-          token: completed.token,
-          maxAgeSeconds: identityConfig.identity.session.ttlMinutes * 60,
-          setHeader: (_name, value) => appendSetCookie(res, value)
-        });
+        setSingleSignOnCookie(identityConfig, completed.token, (_name, value) => appendSetCookie(res, value));
         clearOidcCorrelationCookie({
           config: identityConfig,
           providerId,
@@ -1162,12 +983,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 401, message);
           return;
         }
-        setIdentityCookieHeader({
-          config: identityConfig,
-          token: completed.token,
-          maxAgeSeconds: identityConfig.identity.session.ttlMinutes * 60,
-          setHeader: (name, value) => res.setHeader(name, value)
-        });
+        setSingleSignOnCookie(identityConfig, completed.token, (name, value) => res.setHeader(name, value));
         res.statusCode = 302;
         res.setHeader("location", "/host/console");
         res.end();

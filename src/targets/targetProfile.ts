@@ -111,6 +111,20 @@ export function verifyTargetProfileSignature(workspace: string, profile: TargetP
   return verifyRawConfigSignature(workspace, digest, profile.signature);
 }
 
+/** One 0-5 maturity-level prompt, shared by the target wizard and owner-mode diagnostics. */
+export async function promptMaturityLevel(message: string): Promise<number> {
+  const response = await inquirer.prompt<{ level: number }>([
+    {
+      type: "select",
+      name: "level",
+      message,
+      choices: [0, 1, 2, 3, 4, 5].map((value) => ({ name: String(value), value })),
+      default: 3
+    }
+  ]);
+  return response.level;
+}
+
 export async function setTargetProfileInteractive(params: {
   workspace: string;
   name: string;
@@ -123,16 +137,7 @@ export async function setTargetProfileInteractive(params: {
 
   for (const question of questionBank) {
     target.observe();
-    const response = await inquirer.prompt<{ level: number }>([
-      {
-        type: "select",
-        name: "level",
-        message: `${question.id} ${question.title}`,
-        choices: [0, 1, 2, 3, 4, 5].map((value) => ({ name: String(value), value })),
-        default: 3
-      }
-    ]);
-    mapping[question.id] = response.level;
+    mapping[question.id] = await promptMaturityLevel(`${question.id} ${question.title}`);
     target.observe();
   }
 
