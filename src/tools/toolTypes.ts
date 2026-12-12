@@ -244,6 +244,8 @@ export interface ToolDefinition {
   readonly modelAlias?: string;
   readonly actionClass: ActionClass;
   readonly description: string;
+  /** This binding needs durable intent even when its action class would not normally be journaled. */
+  readonly requiresActionJournal?: boolean;
   /**
    * JSON Schema for the arguments, as published to the model.
    *

@@ -9,7 +9,6 @@ import {
 } from "../actions/authorize.js";
 import { ActionBlocked, blockReason, type BlockCode, type EffectState, type ReceiptState } from "../actions/receiptStates.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
-import type { ActionClass } from "../types.js";
 import { lifecycleAdmission } from "../lifecycle/reassessment.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -150,10 +149,10 @@ export class ToolPipeline {
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
     const definition = this.init.registry.visible(input.agentId).get(input.name);
     // HP-22: a class the organisation floor requires approval for is bound too, so the person approves this exact call.
-    if (!definition || (!this.authorizes(definition.actionClass) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
+    if (!definition || (!this.authorizes(definition) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
     return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
-      effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
+      effectiveMode: this.entryMode(definition, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
@@ -163,19 +162,19 @@ export class ToolPipeline {
     if (!definition || this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null) !== undefined
       || argumentSchemaError(definition.parameters, arguments_) !== null) return null;
     return this.earlyGuardDenial({ token: `tok_${randomUUID()}`, callId, rootCallId: callId, name: definition.name, agentId: input.agentId,
-      workspace: this.init.workspace, ...this.boundary(), actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition.name, definition.actionClass, input, true),
-      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) }, gated);
+      workspace: this.init.workspace, ...this.boundary(), actionClass: definition.actionClass, requestedMode: input.requestedMode, effectiveMode: this.entryMode(definition, input, true),
+      arguments: arguments_, parentToken: input.parentToken ?? null, ...(input.signal === undefined ? {} : { signal: input.signal }) }, definition, gated);
   }
 
   /** The early look at one execution: entry refusals, then every guard, on a SIMULATE copy bound like the real call. */
-  private async earlyGuardDenial(execution: ToolExecution, gated?: true): Promise<ToolDenial | null>;
-  private async earlyGuardDenial(execution: ToolExecution, gated: boolean): Promise<ToolDenial | "ask" | null>;
-  private async earlyGuardDenial(execution: ToolExecution, gated = true): Promise<ToolDenial | "ask" | null> {
-    const draft: ToolExecution = { ...execution, effectiveMode: "SIMULATE", preApproval: { mode: execution.effectiveMode } }, entered = await this.enter(draft, undefined, undefined);
+  private async earlyGuardDenial(execution: ToolExecution, definition: ToolDefinition, gated?: true): Promise<ToolDenial | null>;
+  private async earlyGuardDenial(execution: ToolExecution, definition: ToolDefinition, gated: boolean): Promise<ToolDenial | "ask" | null>;
+  private async earlyGuardDenial(execution: ToolExecution, definition: ToolDefinition, gated = true): Promise<ToolDenial | "ask" | null> {
+    const draft: ToolExecution = { ...execution, effectiveMode: "SIMULATE", preApproval: { mode: execution.effectiveMode } }, entered = await this.enter(draft, definition, undefined, undefined);
     if (entered.refused !== null) return entered.refused;
     const look = entered.bound?.ok ? boundExecution(draft, entered.bound) : draft;
     // Selected like the real call (the sandbox permit reads it); a look that cannot finish only asks: the later stage decides.
-    selectedDefinitions.set(look, selectedDefinitions.get(execution) ?? this.init.registry.visible(execution.agentId).get(execution.name)!);
+    selectedDefinitions.set(look, definition);
     selectedAvailability.set(look, selectedAvailability.get(execution) ?? this.init.registry.admissionCheck(execution.name, execution.agentId, execution.parentToken !== null));
     const denied = await Promise.resolve(this.init.prepareGuards?.(look)).then(() => this.init.registry.guardReason(look)).catch(() => undefined)
       .finally(() => { selectedDefinitions.delete(look); selectedAvailability.delete(look); });
@@ -184,13 +183,14 @@ export class ToolPipeline {
     return gated && hooked === "ask" ? null : hooked;
   }
 
-  private entryMode(name: string, actionClass: ActionClass, input: Pick<ToolCallInput, "agentId" | "requestedMode">, approved: boolean): ToolMode {
+  private entryMode(definition: ToolDefinition, input: Pick<ToolCallInput, "agentId" | "requestedMode">, approved: boolean): ToolMode {
+    const { name, actionClass } = definition;
     return input.requestedMode === "EXECUTE" && this.init.narrowMode?.({ name, agentId: input.agentId, actionClass, requestedMode: "EXECUTE",
-      approved: approved && this.authorizes(actionClass) }) === "SIMULATE" ? "SIMULATE" : input.requestedMode;
+      approved: approved && this.authorizes(definition) }) === "SIMULATE" ? "SIMULATE" : input.requestedMode;
   }
 
-  private authorizes(actionClass: string): boolean {
-    return (this.init.authorizeClasses ?? DEFAULT_AUTHORIZE_CLASSES).has(actionClass);
+  private authorizes(definition: ToolDefinition): boolean {
+    return definition.requiresActionJournal === true || (this.init.authorizeClasses ?? DEFAULT_AUTHORIZE_CLASSES).has(definition.actionClass);
   }
 
   async execute(input: ToolCallInput): Promise<ToolOutcome> {
@@ -235,7 +235,7 @@ export class ToolPipeline {
         ...this.boundary(),
         actionClass: definition.actionClass,
         requestedMode: input.requestedMode,
-        effectiveMode: this.entryMode(definition.name, definition.actionClass, input, approved),
+        effectiveMode: this.entryMode(definition, input, approved),
         arguments: freezeToolArguments(input.arguments),
         parentToken: input.parentToken ?? null,
         ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
@@ -246,11 +246,16 @@ export class ToolPipeline {
       // Before entry, approval and guards (PXA-22): an invalid call is a failed call, recorded, never one anyone is asked about.
       const invalid = argumentSchemaError(definition.parameters, draft.arguments);
       if (invalid !== null) return this.recordUnresolved(input, definition.actionClass, thrownOutcome(invalid));
+      const journal = this.init.journal;
+      if (definition.requiresActionJournal && journal === undefined) {
+        return this.refuseUnresolved(input, definition.actionClass, "journal_unavailable: the tool requires a durable action journal", "authorization");
+      }
 
       // A journaled sub-call must be admitted before its bound gate can ask. Other paths keep their existing entry order.
-      const deferEntry = this.init.journal !== undefined && this.authorizes(definition.actionClass)
+      const journaled = journal !== undefined && this.authorizes(definition);
+      const deferEntry = journaled
         && draft.parentToken !== null && gate !== undefined;
-      const authorization = deferEntry ? null : await this.enter(draft, input.authority, gate);
+      const authorization = deferEntry ? null : await this.enter(draft, definition, input.authority, gate);
       const bound = authorization?.bound;
       let execution: ToolExecution = bound?.ok ? boundExecution(draft, bound) : draft;
       selectedDefinitions.set(execution, definition);
@@ -259,9 +264,9 @@ export class ToolPipeline {
       let outcome: ToolOutcome;
       try {
         outcome = release === null ? notDispatched()
-          : this.init.journal !== undefined && this.authorizes(definition.actionClass)
-          ? await this.runJournaled(this.init.journal, execution, definition.body, authorization,
-            () => this.enter(draft, input.authority, gate), (fresh) => {
+          : journaled
+          ? await this.runJournaled(journal, execution, definition.body, authorization,
+            () => this.enter(draft, definition, input.authority, gate), (fresh) => {
               selectedDefinitions.delete(execution);
               selectedAvailability.delete(execution);
               execution = fresh;
@@ -380,15 +385,15 @@ export class ToolPipeline {
    * so the human wait is never inside the record's lifetime. Binding failures are held until after the guards, so a
    * guard's denial is still the one reported for a call the guards refuse.
    */
-  private async enter(draft: ToolExecution, supplied: ToolAuthority | undefined, gate: BoundApprovalGate | undefined): Promise<CallAuthorization> {
+  private async enter(draft: ToolExecution, definition: ToolDefinition, supplied: ToolAuthority | undefined, gate: BoundApprovalGate | undefined): Promise<CallAuthorization> {
     const managed = this.init.managedApproval?.(draft) ?? null;
-    const authorizes = this.authorizes(draft.actionClass) || managed !== null;
+    const authorizes = this.authorizes(definition) || managed !== null;
     let authority = supplied;
-    const forced = gate === undefined ? await this.forcedPermission(draft) : null;
+    const forced = gate === undefined ? await this.forcedPermission(draft, definition) : null;
     if (forced !== null && "refused" in forced) return { refused: forced.refused, context: null, bound: null, required: false };
     const asking = forced?.gate ?? gate;
     if (asking !== undefined && draft.parentToken !== null) {
-      const early = await this.earlyGuardDenial(draft);
+      const early = await this.earlyGuardDenial(draft, definition);
       if (early !== null) return { refused: early, context: null, bound: null, required: false };
       const intent = authorizes ? authorizationIntentFor(draft, this.init.authorizationContext?.()) : null;
       // An intent that cannot bind is not put to a human; the authorization stage denies it after the guards.
@@ -419,10 +424,10 @@ export class ToolPipeline {
    * already put to them by the gate). Every guard runs first. A refusal stops the call; an "ask" goes to the bound gate
    * only when a person can answer it there, and is refused at once otherwise.
    */
-  private async forcedPermission(draft: ToolExecution): Promise<{ readonly refused: ToolDenial } | { readonly gate: BoundApprovalGate } | null> {
+  private async forcedPermission(draft: ToolExecution, definition: ToolDefinition): Promise<{ readonly refused: ToolDenial } | { readonly gate: BoundApprovalGate } | null> {
     if (draft.preApproval !== undefined || (draft.parentToken === null && this.gates.length > 0)
       || this.init.approvalRequiredFor?.has(draft.actionClass) === true || this.init.permissionHooksFor?.(draft.name) !== true) return null;
-    const answer = await this.earlyGuardDenial(draft, false);
+    const answer = await this.earlyGuardDenial(draft, definition, false);
     if (answer === null) return null;
     if (answer !== "ask") return { refused: answer };
     const gate = draft.parentToken === null ? undefined : [...this.gates].reverse().find(candidate => candidate.forcedQuestions === true);
@@ -705,7 +710,7 @@ export class ToolPipeline {
         guardLabel: null
       });
     }
-    const early = await this.earlyGuardDenial(execution); if (early !== null) return denialOutcome(early);
+    const early = await this.earlyGuardDenial(execution, selectedDefinitions.get(execution)!); if (early !== null) return denialOutcome(early);
     const approve = this.init.approve;
     const answer = await waitingOnApproval(execution, () => approve(execution)).catch((): ToolApprovalAnswer => "unavailable");
     if (answer === "allow") return null;

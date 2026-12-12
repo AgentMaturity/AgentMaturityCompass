@@ -35,9 +35,13 @@ export interface FinanceToolsRun {
   chain?: { ok: boolean; errors: string[] };
   claim?: { trustTier: string; claimKind: string; resolution: string };
   following?: FinanceToolsRun["outcome"];
+  recovery?: { outcomeUnknown: string[]; cancelled: string[]; integrityFailures: string[] };
+  states?: string[];
+  crash?: { signal: string | null; pidAbsent: boolean };
 }
 interface Operation {
-  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "default-reconcile" | "tamper" | "block-preimages";
+  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "default-reconcile" | "tamper" | "block-preimages" | "recover";
+  fault?: "start-unavailable" | "crash-before-completion";
   name?: string; arguments?: Record<string, unknown>; approvalRequestIds?: string[]; agentId?: string;
   requestedMode?: "EXECUTE" | "SIMULATE"; aborted?: boolean; approvalRequestId?: string; executionId?: string;
   recorderFault?: boolean;
@@ -123,7 +127,13 @@ try {
     const { openActionJournal } = await load("actions/actionJournal.js");
     const getJournal = () => journal ??= openActionJournal(c.workspace);
     const op = c.operation;
-    if (op.kind === "approve" || op.kind === "approval") {
+    if (op.kind === "recover") {
+      const recovered = getJournal();
+      const [id] = recovered.recovery.outcomeUnknown;
+      const chain = id === undefined ? null : recovered.verifyReceiptChain(id);
+      if (chain) assert.deepEqual({ ok: chain.ok, errors: chain.errors }, { ok: true, errors: [] });
+      result = { schema: "finance-tools-operation/1", recovery: recovered.recovery, states: chain?.receipts.map(row => row.state) ?? [] };
+    } else if (op.kind === "approve" || op.kind === "approval") {
       const request = loadApprovalRequestRecord({ workspace: c.workspace, agentId: "default", approvalRequestId: op.approvalRequestId });
       const refusals = [];
       if (op.kind === "approve") {
@@ -203,7 +213,12 @@ try {
       const factory = createFinanceOpsTools({ workspace: c.workspace, agentId: "default", shadow: c.shadow,
         sessionId, initiator: op.initiator ?? "finance-operator",
         reader: { socketPath: c.apiSocket, token: c.readerToken, timeoutMs: 2000 }, executorSecretKey: c.executorSecretKey,
-        journal: getJournal, authorizationContext: () => ({ sessionId }),
+        journal: () => {
+          const real = getJournal();
+          if (op.fault === "start-unavailable") return { ...real, start() { throw new Error("fixture start unavailable"); } };
+          if (op.fault === "crash-before-completion") return { ...real, complete() { process.kill(process.pid, "SIGKILL"); } };
+          return real;
+        }, authorizationContext: () => ({ sessionId }),
         record(execution, outcome) {
           observedExecution = { name: execution.name, agentId: execution.agentId, arguments: execution.arguments,
             executionId: execution.executionId ?? null, idempotencyKey: execution.idempotencyKey ?? null,
@@ -290,8 +305,8 @@ async function childRun(label: string, args: string[], root: string, env: NodeJS
   }
   return row;
 }
-function requireClosed(row: Child): void {
-  if (row.exit !== 0 || row.signal !== null || row.spawnError !== null || !row.streamsClosed || !row.absentByESRCH || row.truncated || row.captureErrors.length) {
+function requireClosed(row: Child, signal: NodeJS.Signals | null = null): void {
+  if (row.exit !== (signal === null ? 0 : null) || row.signal !== signal || row.spawnError !== null || !row.streamsClosed || !row.absentByESRCH || row.truncated || row.captureErrors.length) {
     throw new Error(`Owned ${row.label} failed: exit=${row.exit}, signal=${row.signal}, PID absent=${row.absentByESRCH}, capture errors=${row.captureErrors.length}, spawn error=${row.spawnError !== null}, truncated=${row.truncated}`);
   }
 }
@@ -356,7 +371,10 @@ export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>
       async function invoke(stage: "init" | "operation", extra: Record<string, unknown>): Promise<FinanceToolsRun> {
         unchanged(); const label = `${stage}-${++number}`, resultFile = join(root, `${label}.json`), config = join(root, `${label}-config.json`);
         writeFileSync(config, JSON.stringify({ ...base, ...extra, resultFile }) + "\n", { flag: "wx", mode: 0o600 });
-        const child = await childRun(label, [script, stage, config], root, env); children.push(child); requireClosed(child); unchanged();
+        const crashed = (extra.operation as Operation | undefined)?.fault === "crash-before-completion";
+        const child = await childRun(label, [script, stage, config], root, env);
+        children.push(child); requireClosed(child, crashed ? "SIGKILL" : null); unchanged();
+        if (crashed) return { schema: "finance-tools-operation/1", crash: { signal: child.signal, pidAbsent: child.absentByESRCH } };
         const result = readJson(resultFile) as unknown as FinanceToolsRun; observations.push({ operation: extra.operation ?? "initializer", result }); return result;
       }
       const initialized = await invoke("init", { keys, executorToken: provider.token("executor-a"), storeExecutorSecret: options.storeExecutorSecret !== false,
