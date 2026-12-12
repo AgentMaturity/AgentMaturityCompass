@@ -23,7 +23,7 @@ import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import type { RecordedReplayResponse } from "./recordedReplayModel.js";
 import { recordedFailedAttempts, recordedRetryConfig, RetryRefused, type RecordedFailedAttempt } from "./recordedReplayRetry.js";
-import { checkSpilledResult, isToolResultSpillCommitment, type SpillDifference } from "./recordedReplaySpill.js";
+import { checkFullCapture, checkSpilledResult, isFullCaptureCommitment, isToolResultSpillCommitment, type FullCaptureStatus, type SpillDifference } from "./recordedReplaySpill.js";
 import type { ToolCallOutcome } from "./toolSeam.js";
 
 const MAX_PAYLOAD_BYTES = 512 * 1024;
@@ -131,6 +131,8 @@ export interface RecordedReplayStep extends RecordedReplayResponse {
   readonly endingDigest: string;
   /** Request-boundary retries before the final, successful attempt, in recorded order. */
   readonly failures: readonly RecordedFailedAttempt[];
+  /** HL-20: each kept shell capture of this step and what the verified read found (replay runs no shell). */
+  readonly fullCaptures: readonly { readonly callId: string; readonly status: FullCaptureStatus }[];
 }
 
 export interface RecordedReplayTape {
@@ -163,7 +165,7 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
 
 function addHistoryRow(spans: Map<StepKey, Span>, endings: number[], row: EvidenceEvent, harness: HarnessRow | null): void {
   const envelope = extractEnvelope(row.meta_json);
-  if (row.event_type === "tool/spill-commitment" && !isToolResultSpillCommitment(row)) throw new ReplayUnavailable("unsupported-spill");
+  if (row.event_type === "tool/spill-commitment" && !isToolResultSpillCommitment(row) && !isFullCaptureCommitment(row)) throw new ReplayUnavailable("unsupported-spill");
   const meta = JSON.parse(row.meta_json);
   if (row.event_type === "request/failure" && meta.failure?.code === LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED) {
     throw new ReplayUnavailable("unsupported-overflow-retry");
@@ -235,7 +237,7 @@ function recordedTool(call: EvidenceEvent, result: EvidenceEvent | undefined, sc
 function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestResponseMeta, schemas: readonly ToolSchema[] | null, read: Read) {
   const blockRows = rows.filter(row => row.event_type === "assistant/block" || row.event_type === "tool/call");
   const resultRows = rows.filter(row => row.event_type === "tool/result");
-  const commitments = rows.filter(row => row.event_type === "tool/spill-commitment");
+  const commitments = rows.filter(row => row.event_type === "tool/spill-commitment" && !isFullCaptureCommitment(row));
   const chunks: StreamChunk[] = [];
   const tools: RecordedReplayTool[] = [];
   if (blockRows.length !== response.blocks.length) throw new ReplayUnavailable("unsupported-history");
@@ -258,13 +260,19 @@ function recordedBlocks(rows: readonly EvidenceEvent[], response: RequestRespons
   if (commitments.some(row => !tools.some(tool => tool.id === JSON.parse(row.meta_json).toolCallId))) {
     throw new ReplayUnavailable("inconsistent-record");
   }
+  // HL-20: a kept shell capture is history only when it names a call of this step; any other is refused as before.
+  if (rows.some(row => isFullCaptureCommitment(row) && !tools.some(tool => tool.id === JSON.parse(row.meta_json).callId))) {
+    throw new ReplayUnavailable("unsupported-spill");
+  }
+  const fullCaptures = rows.filter(isFullCaptureCommitment)
+    .map(row => ({ callId: String(JSON.parse(row.meta_json).callId), status: checkFullCapture(read.workspace, row) }));
   const u = response.usage;
   if (u.reported && u.complete) chunks.push({ type: "usage", usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens,
     ...(u.cacheReadTokens === null ? {} : { cacheReadTokens: u.cacheReadTokens }),
     ...(u.cacheWriteTokens === null ? {} : { cacheWriteTokens: u.cacheWriteTokens }),
     ...(u.reasoningTokens === null ? {} : { reasoningTokens: u.reasoningTokens }) } });
   chunks.push({ type: "finish", reason: { kind: response.finishReason } });
-  return { chunks, tools };
+  return { chunks, tools, fullCaptures };
 }
 
 function loadStep(span: Span, index: number, prompts: ReadonlySet<string>, read: Read): RecordedReplayStep {
