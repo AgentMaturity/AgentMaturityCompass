@@ -2131,6 +2131,16 @@
       "reason": "The session spill store writes the selected file-backed content under the owning workspace or supplied spill root, with non-following writes and inode checks. The actual filesystem/mount is not bound to signed storage admission."
     },
     {
+      "siteId": "src/session/spill/spillStore.ts:openSync:f36eb8a1d66e9d52:1",
+      "path": "src/session/spill/spillStore.ts",
+      "line": 281,
+      "call": "openSync",
+      "source": "const fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, OBJECT_FILE_MODE);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "HL-20 scratch file for a kept shell capture (openUnlinkedSessionScratch): created owner-only with O_EXCL and O_NOFOLLOW in the session's checked spill folder under the owning workspace or supplied spill root, and unlinked before its descriptor is returned. As with the other spill store writes, the actual filesystem/mount is not bound to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
+    },
+    {
       "siteId": "src/skills/pluginGitFetch.ts:spawnSync:de175d9ee7567e9c:1",
       "path": "src/skills/pluginGitFetch.ts",
       "line": 44,

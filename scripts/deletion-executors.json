@@ -2313,9 +2313,29 @@
       "reason": "SessionSpillStore.purge removes this checked session directory inside a fresh withDeletionGate callback using this.workspace and broad spill scope. The gate conservatively considers all session holds rather than trusting only the locator owner."
     },
     {
+      "siteId": "src/session/spill/spillStore.ts:unlinkSync:93a6cdaefeafdf4e:3",
+      "path": "src/session/spill/spillStore.ts",
+      "line": 286,
+      "call": "unlinkSync",
+      "source": "unlinkSync(path);",
+      "status": "blocked-pending",
+      "targetPR": "R3b",
+      "reason": "HL-20 unlinks the scratch file it has just created, after an inode identity check, before returning the descriptor (openUnlinkedSessionScratch). The source comment states the unlink is deliberately not behind the deletion gate: the file is no spill object, no commitment names it, and a hold that kept it would keep unredacted bytes. The file can hold captured shell output, so no non-data exemption is asserted here and that rationale is not reviewed against the G23 rules. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
+    },
+    {
+      "siteId": "src/session/spill/spillStore.ts:unlinkSync:93a6cdaefeafdf4e:4",
+      "path": "src/session/spill/spillStore.ts",
+      "line": 289,
+      "call": "unlinkSync",
+      "source": "try { if (sameIdentity(fstatSync(fd), lstatSync(path))) unlinkSync(path); } catch { /* already gone or replaced: keep the first error */ }",
+      "status": "blocked-pending",
+      "targetPR": "R3b",
+      "reason": "Error-path cleanup of the same HL-20 scratch file (openUnlinkedSessionScratch): it unlinks only while the open descriptor and the path still name the same inode, then closes the descriptor and rethrows. Same deliberate no-gate rationale as the success path, equally unreviewed against the G23 rules. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
+    },
+    {
       "siteId": "src/session/spill/spillStore.ts:removeObjectAtPath:ed47651bb824bbec:1",
       "path": "src/session/spill/spillStore.ts",
-      "line": 348,
+      "line": 371,
       "call": "removeObjectAtPath",
       "source": "withDeletionGate({ workspace, executor: \"spill-store.remove-object\", target: { kind: \"spills\" } }, () => removeObjectAtPath(path));",
       "status": "gated",
