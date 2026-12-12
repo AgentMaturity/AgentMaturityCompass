@@ -134,7 +134,9 @@ describe("release gate execution and qualification scope", () => {
     expect(coverage.args[coverage.args.indexOf("--exclude") + 1]).toBe("tests/performance/**");
     const performance = f.calls.filter((call) => call.id === "performance-floors");
     expect(performance).toHaveLength(1);
-    expect(performance[0]).toMatchObject({ command: "npx", cwd: f.root, timeoutMs: 600_000 });
+    expect(performance[0]).toMatchObject({ command: "npx", cwd: f.root, timeoutMs: 600_000,
+      env: { AMC_SUBJECT_SEARCH_PERF: "1" } });
+    expect(f.calls.filter((call) => call.env?.AMC_SUBJECT_SEARCH_PERF !== undefined)).toEqual(performance);
     expect(performance[0]!.args.slice(0, 4)).toEqual(["vitest", "run", "tests/performance", "--no-file-parallelism"]);
     expect(performance[0]!.args).not.toContain("--coverage");
     expect(performance[0]!.args).toContain("--reporter=json");

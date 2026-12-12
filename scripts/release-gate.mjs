@@ -233,7 +233,8 @@ export async function releaseGate({
     add("full-test-suite", () => vitestStep("full-test-suite", ["--coverage", "--coverage.reportOnFailure", "--exclude", "tests/performance/**"],
       7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release."), quick ? [] : ["build"]);
     add("performance-floors", () => vitestStep("performance-floors", ["tests/performance", "--no-file-parallelism"],
-      600_000, "Quick mode skips serial performance floors; run the full release gate."), quick ? [] : ["build"]);
+      600_000, "Quick mode skips serial performance floors; run the full release gate.",
+      { env: { AMC_SUBJECT_SEARCH_PERF: "1" } }), quick ? [] : ["build"]);
     add("per-file-coverage", () => quick
       ? skippedStep("per-file-coverage", "Quick mode omits coverage measurement and per-file enforcement.")
       : step("per-file-coverage", "npm", ["run", "check:coverage"], {
