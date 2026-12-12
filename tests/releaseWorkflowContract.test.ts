@@ -120,6 +120,10 @@ function gateContract(gate: Job | undefined): string[] {
   if (!gate.steps.some(step => step.uses?.startsWith("actions/setup-python@")) || !all.includes('python3 -m pip install --require-hashes -r sdk/python/requirements-ci.txt')) {
     failures.push("gate does not install pytest for the parity test");
   }
+  const helm = gate.steps.find(step => step.uses?.startsWith("azure/setup-helm@") && /^v\d+\.\d+\.\d+$/.test(String(step.with?.version ?? "")));
+  if (!helm || !gateStep || gate.steps.indexOf(helm) > gate.steps.indexOf(gateStep)) {
+    failures.push("gate does not install pinned Helm before deployment tests");
+  }
   const notes = all.search(/node scripts\/check-release-notes\.mjs "docs\/releases\/\$\{AMC_RELEASE_TAG#v\}\.md"/);
   if (notes < 0 || notes > all.search(/\bnpm pack\b/)) failures.push("gate does not check the tag's release notes for banned claim words before packing");
   for (const command of ["check-release-candidate.mjs", "release-record.mjs tag", "release-record.mjs write", "release-record.mjs verify"]) {
@@ -402,6 +406,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(mutate("--pubkey trust/amc-release-signing.pub", "").some(failure => failure.startsWith("release verify without the pinned key"))).toBe(true);
     expect(mutate(/environment: release\n(\s+timeout-minutes: 15)/, "environment: staging\n$1")).toContain("release job environment is staging");
     expect(mutate(/AMC_PACKED_INSTALL_TARBALL: [^\n]+/, 'AMC_PACKED_INSTALL_TARBALL: ""')).toContain("release gate does not run on the packed tarball");
+    expect(mutate(/\n\s+- name: Set up Helm for full test suite\n(?:[^\n]*\n){3}/, "\n"))
+      .toContain("gate does not install pinned Helm before deployment tests");
     expect(mutate(/(\n  release:\n[\s\S]*?    timeout-minutes: 15\n    env:\n)/, "$1      LEAKED: ${{ secrets.NPM_TOKEN }}\n"))
       .toContain("release: a secret is in the job env");
     expect(mutate(/(GHCR_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\})/, "$1\n          SIGNING: ${{ secrets.AMC_RELEASE_SIGNING_KEY }}"))
