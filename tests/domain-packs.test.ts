@@ -4,6 +4,7 @@ import {
   getDomainPackQuestions,
   listDomainPacks,
   scoreDomainPack,
+  scoreDomainRubric,
   type DomainPack,
   type DomainPackAssessment
 } from "../src/score/domainPacks.js";
@@ -91,5 +92,27 @@ describe("domain packs", () => {
   test("a partial rubric has no display score or gap verdict", () => {
     const firstId = getDomainPackQuestions("health")[0]!.id;
     expect(scoreDomainPack("health", { [firstId]: 5 } as DomainPackAssessment)).toBeNull();
+  });
+
+  // The rubric arithmetic fails closed: no answers, or questions that carry no weight, give no score, never 0 or NaN.
+  test("a rubric nobody answered has no score", () => {
+    const questions = getDomainPackQuestions("health");
+    expect(scoreDomainRubric(questions, null)).toBeNull();
+    expect(scoreDomainRubric(questions, undefined)).toBeNull();
+  });
+
+  test("questions that carry no weight have no score, whatever the answers", () => {
+    const unweighted = getDomainPackQuestions("education").map((question) => ({ ...question, weight: 0 }));
+    const answers = Object.fromEntries(unweighted.map((question) => [question.id, 5])) as DomainPackAssessment;
+    expect(scoreDomainRubric(unweighted, answers)).toBeNull();
+    expect(scoreDomainRubric([], {})).toBeNull();
+  });
+
+  test("a heavier question moves the rubric score more", () => {
+    const [light, heavy] = getDomainPackQuestions("technology");
+    const questions = [{ ...light!, weight: 1 }, { ...heavy!, weight: 3 }];
+    // Likert 5 is 100% and Likert 1 is 0%: (100 x 1 + 0 x 3) / 4 = 25 and (0 x 1 + 100 x 3) / 4 = 75.
+    expect(scoreDomainRubric(questions, { [light!.id]: 5, [heavy!.id]: 1 } as DomainPackAssessment)).toEqual({ score: 25, answers: [5, 1] });
+    expect(scoreDomainRubric(questions, { [light!.id]: 1, [heavy!.id]: 5 } as DomainPackAssessment)).toEqual({ score: 75, answers: [1, 5] });
   });
 });
