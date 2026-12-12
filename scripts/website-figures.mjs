@@ -233,7 +233,7 @@ function recorder() {
       { mark: "raised", label: "Press: signs the record" },
       { mark: "flat", label: "Pin on the dial: L2 (demo limit)" },
     ],
-    caption: "An illustration of the flow, not a measured score. The gate closes only in control mode, for Claude Code and Gemini CLI.",
+    caption: "An illustration of the flow, not a measured score. The gate closes only when you give AMC rules, for Claude Code and Gemini CLI.",
     stage: `role="group" aria-label="Recorder bench. It plays as you scroll."`,
   };
 }
