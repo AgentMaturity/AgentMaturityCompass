@@ -59,12 +59,8 @@ import {
   setIdentityCookieHeader
 } from "../identity/identityApi.js";
 import { verifyIdentitySessionToken } from "../identity/session.js";
-import {
-  clearOidcCorrelationCookie,
-  identitySessionTokenFromCookie,
-  oidcCorrelationTokenFromCookie,
-  setOidcCorrelationCookie
-} from "../identity/sessionCookie.js";
+import { clearOidcCorrelationCookie, oidcCorrelationTokenFromCookie, setOidcCorrelationCookie } from "../identity/oidcCorrelationCookie.js";
+import { identitySessionTokenFromCookie } from "../identity/sessionCookie.js";
 import { completeOidcCallback, startOidcLogin } from "../identity/oidc/oidcRoutes.js";
 import { completeSamlAcs, samlMetadataXml, startSamlLogin } from "../identity/saml/samlRoutes.js";
 import { handleScimRoute } from "../identity/scim/scimRoutes.js";
