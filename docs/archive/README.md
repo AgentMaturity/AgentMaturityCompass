@@ -10,6 +10,19 @@ These files are kept for the record. They are not product documentation, they ar
 | --- | --- |
 | `REAL_PEOPLE_COUNCIL.md` | Ratings and verdicts produced by 20 simulated AI personas, not real people. |
 
+## Moved on 2026-12-01 (gap G18, docs consolidation)
+
+| File | Why it is archived |
+| --- | --- |
+| `ECOSYSTEM_VIEW.md` | Older duplicate of [`ECOSYSTEM_COMPARATIVE_VIEW.md`](../ECOSYSTEM_COMPARATIVE_VIEW.md); it named a developer's local path and console routes that are not the current `benchCompare`/`benchmarks` pages. |
+| `PAIRING_LAN_PWA.md` | Merged into [`PAIRING.md`](../PAIRING.md); its `amc pair create --ttl 10m` example used a flag that is not registered (the flag is `--ttl-min`). |
+| `COMPATIBILITY_OVERVIEW.md` | Positioning note listing framework names; the maintained answer is [`COMPATIBILITY_MATRIX.md`](../COMPATIBILITY_MATRIX.md). |
+| `HOMEPAGE_TRUST_SIGNALS.md` | Website copy note, not product documentation. |
+| `CONTENT_CALENDAR.md` | Blank marketing calendar template. |
+| `BENCHMARK_VULNERABLE_VS_HARDENED.md` | Superseded in 2.0.0 (P0-18): its recorded run was removed and the page only said so; the QA harness it names is described in [`EVIDENCE_TRUST.md`](../EVIDENCE_TRUST.md). |
+
+`SOURCE_REVIEW_GAP_0591.md` was not archived: it moved beside the other source reviews as [`source-reviews/GAP-0591-langchain-go-vs-python.md`](../source-reviews/GAP-0591-langchain-go-vs-python.md).
+
 ## Moved on 2026-10-11 (plan item P0-28, docs truth reset)
 
 | File | Why it is archived |

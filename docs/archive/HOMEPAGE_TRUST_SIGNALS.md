@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # HOMEPAGE_TRUST_SIGNALS.md — What trust/proof should be surfaced
 
 AMC already has strong technical substance. The problem is packaging it visibly.
