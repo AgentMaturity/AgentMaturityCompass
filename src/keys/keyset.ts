@@ -453,6 +453,7 @@ function pinned(rel: string, providers?: Keyset["providers"]): boolean {
     || (providers?.receipt !== undefined && rel === "keys/receipt_history.json")
     || (providers?.["artifact-seal"] !== undefined && rel === "keys/artifact-seal_history.json")
     || (providers?.session !== undefined && rel === "keys/session_history.json")
+    || (providers?.["revocation-list"] !== undefined && rel === "keys/revocation-list_history.json")
     || (providers?.["config-signature"] !== undefined && rel === "keys/config-signature_history.json");
 }
 

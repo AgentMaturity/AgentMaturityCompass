@@ -120,6 +120,10 @@ function gateContract(gate: Job | undefined): string[] {
   if (!gate.steps.some(step => step.uses?.startsWith("actions/setup-python@")) || !all.includes('python3 -m pip install --require-hashes -r sdk/python/requirements-ci.txt')) {
     failures.push("gate does not install pytest for the parity test");
   }
+  const helm = gate.steps.find(step => step.uses?.startsWith("azure/setup-helm@") && /^v\d+\.\d+\.\d+$/.test(String(step.with?.version ?? "")));
+  if (!helm || !gateStep || gate.steps.indexOf(helm) > gate.steps.indexOf(gateStep)) {
+    failures.push("gate does not install pinned Helm before deployment tests");
+  }
   const notes = all.search(/node scripts\/check-release-notes\.mjs "docs\/releases\/\$\{AMC_RELEASE_TAG#v\}\.md"/);
   if (notes < 0 || notes > all.search(/\bnpm pack\b/)) failures.push("gate does not check the tag's release notes for banned claim words before packing");
   for (const command of ["check-release-candidate.mjs", "release-record.mjs tag", "release-record.mjs write", "release-record.mjs verify"]) {
@@ -288,6 +292,11 @@ function postPublishContract(text: string, releaseName: string | undefined): str
   }
   const verify = workflow.jobs.verify;
   if (!verify || !runsOf(verify).some(run => run.includes("node scripts/check-published-release.mjs"))) failures.push("no job runs check-published-release.mjs");
+  if (!verify || !runsOf(verify).some(run =>
+    /npm install[^\n]*--registry=https:\/\/registry\.npmjs\.org[^\n]*"agent-maturity-compass@\$VERSION"/.test(run) &&
+    run.includes('mktemp -d') && run.includes('"$prefix/node_modules/.bin/amc" --version'))) {
+    failures.push("verify does not install and smoke-test the exact npm release in a fresh prefix");
+  }
   for (const guard of ["github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'",
     "github.event.workflow_run.head_repository.full_name == github.repository"]) {
     if (!verify?.if?.includes(guard)) failures.push(`verify does not require ${guard}`);
@@ -358,6 +367,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(postPublish("on:\n", "on:\n  pull_request_target:\n")).toContain("post-publish triggers are pull_request_target, schedule, workflow_dispatch, workflow_run");
     expect(postPublish(/node scripts\/check-published-release\.mjs "\$VERSION"/, 'node scripts/check-published-release.mjs "${{ inputs.version }}"'))
       .toContain("verify: an expression is interpolated into a script");
+    expect(postPublish('"agent-maturity-compass@$VERSION"', '"agent-maturity-compass@latest"'))
+      .toContain("verify does not install and smoke-test the exact npm release in a fresh prefix");
 
     const ci = mutated("ci.yml", ciNotesContract);
     expect(ci(/\n\s+- name: Release notes claim words\n[^\n]*\n/, "\n")).toContain("CI does not check every release notes file for banned claim words");
@@ -395,6 +406,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(mutate("--pubkey trust/amc-release-signing.pub", "").some(failure => failure.startsWith("release verify without the pinned key"))).toBe(true);
     expect(mutate(/environment: release\n(\s+timeout-minutes: 15)/, "environment: staging\n$1")).toContain("release job environment is staging");
     expect(mutate(/AMC_PACKED_INSTALL_TARBALL: [^\n]+/, 'AMC_PACKED_INSTALL_TARBALL: ""')).toContain("release gate does not run on the packed tarball");
+    expect(mutate(/\n\s+- name: Set up Helm for full test suite\n(?:[^\n]*\n){3}/, "\n"))
+      .toContain("gate does not install pinned Helm before deployment tests");
     expect(mutate(/(\n  release:\n[\s\S]*?    timeout-minutes: 15\n    env:\n)/, "$1      LEAKED: ${{ secrets.NPM_TOKEN }}\n"))
       .toContain("release: a secret is in the job env");
     expect(mutate(/(GHCR_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\})/, "$1\n          SIGNING: ${{ secrets.AMC_RELEASE_SIGNING_KEY }}"))
@@ -450,7 +463,7 @@ describe("release supply chain", () => {
     const attest = steps.findIndex(step => step.uses?.startsWith("actions/attest@"));
     const verify = steps.findIndex(step => step.run?.includes("gh attestation verify"));
     const promote = steps.findIndex(step => step.name === "Promote the verified index");
-    expect(stage).toBeGreaterThanOrEqual(0);
+    expect(steps.filter(step => step.id === "stage")).toHaveLength(1);
     expect(sign).toBeGreaterThan(stage);
     expect(attest).toBeGreaterThan(sign);
     expect(verify).toBeGreaterThan(attest);

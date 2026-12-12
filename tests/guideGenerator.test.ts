@@ -132,6 +132,16 @@ describe("guideGenerator", () => {
     expect(guideToHumanMarkdown(guide)).not.toContain("Benchmark-submission receipt");
   });
 
+  it("names both provider requirements when guiding AMC-5.29 from L3 to L5", () => {
+    const guide = generateGuide({ overall: 3, questionScores: [makeScore("AMC-5.29", 3)], targetLevel: 5 });
+    const section = guide.sections[0];
+    expect(section?.notEvaluated).toBeUndefined();
+    for (const evidence of ["reviewer-signed sampling", "independent scoped attestation"]) {
+      expect(section?.evidenceNeeded.join(" ")).toContain(evidence);
+      expect(section?.agentInstruction).toContain(evidence);
+    }
+  });
+
   it("surfaces GAP-0616 eval-score proof fields in guide sections and markdown", () => {
     const guide = generateGuide({
       overall: 2,

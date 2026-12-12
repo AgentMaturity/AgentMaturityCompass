@@ -26,9 +26,8 @@ Evidence in AMC carries a trust tier. No trust weight is applied to a maturity l
 
 ### Scoring Rules
 
-- Only OBSERVED evidence (OBSERVED_HARDENED counts as OBSERVED) can support L2 and above
-- SELF_REPORTED and ATTESTED evidence support L1 at most
-- Levels are cumulative and earned only from runtime evidence; in this release no question scores above L2, and L3 to L5 read "not evaluated"
+- L2 requires observed evidence (OBSERVED_HARDENED counts as OBSERVED); SELF_REPORTED and ATTESTED ledger rows support L1 at most
+- Levels are cumulative. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3 with native per-step tool evidence, L4 with verified anchored sampling, and L5 with a verified independent scoped attestation. These are question levels, not overall scores.
 - Evidence without independent attestation defaults to SELF_REPORTED
 
 ## Tamper-Evident Evidence Chain

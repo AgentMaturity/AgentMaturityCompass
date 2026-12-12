@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import YAML from "yaml";
 import { applyDomainToAgent } from "../src/domains/domainApply.js";
 import { testIndustryPackLicence, type TestIndustryPackLicence } from "./helpers/industryPackLicence.js";
 
@@ -67,11 +68,38 @@ describe("domain apply", () => {
 
     expect(result.domain).toBe("health");
     expect(result.packsApplied).toEqual(["clinical-trials"]);
+    expect(result.experimentalControlMappings).toEqual([]);
 
     const targetFile = join(workspace, "AGENTS.md");
     const content = readFileSync(targetFile, "utf8");
     expect(content).toContain("[PACK: clinical-trials]");
     expect(content).not.toContain("[PACK: digital-health-record]");
+  });
+
+  test("links only the DHR identity question without enforcing or evaluating the proposal", async () => {
+    const workspace = createWorkspace();
+    const opts = { agentId: "default", packId: "digital-health-record", workspacePath: workspace };
+    const dry = await applyDomainToAgent({ ...opts, dryRun: true });
+    const result = await applyDomainToAgent(opts);
+    expect(result.experimentalControlMappings).toEqual([{
+      packId: "digital-health-record",
+      questionId: "HLT-DHR-1",
+      controlId: "L0-IDN-01",
+      status: "experimental",
+      scope: expect.stringContaining("AMC's own lease and principal checks"),
+      limits: expect.stringContaining("Does not cover EHR-side authentication or establish HIPAA compliance")
+    }]);
+    expect(dry.experimentalControlMappings).toEqual(result.experimentalControlMappings);
+    expect(result.guardrailsEnabled).toEqual([]);
+    expect(result.assessment.status).toBe("not_evaluated");
+    const proposals = YAML.parse(readFileSync(join(workspace, ".amc", "guardrails.yaml"), "utf8")).domainRuleProposals;
+    expect(proposals.filter((row: { experimentalControlMapping?: unknown }) => row.experimentalControlMapping)).toEqual([
+      expect.objectContaining({ id: "digital-health-record:HLT-DHR-1", status: "proposed", enforcement: "none",
+        experimentalControlMapping: result.experimentalControlMappings[0] })
+    ]);
+    const markdown = readFileSync(join(workspace, "AGENTS.md"), "utf8");
+    expect(markdown).toContain("experimental mapping: HLT-DHR-1 → L0-IDN-01. Covers only AMC's own lease and principal checks");
+    expect(markdown).toContain("Does not cover EHR-side authentication or establish HIPAA compliance");
   });
 
   test("dry-run mode does not write files", async () => {

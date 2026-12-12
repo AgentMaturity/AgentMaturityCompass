@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { canonicalSigningKey } from "../keys/algorithmPolicy.js";
 import { assertKeysetComplete, boundProviderKey, keysetCommittedMark } from "../keys/keyset.js";
 import { configuredRef, keyPolicy, loadKeysConfig } from "../keys/keysConfig.js";
@@ -28,7 +28,7 @@ interface InputObservation {
 }
 function observeInput(root: string, path: string): InputObservation {
   try {
-    const first = lstatSync(path), bytes = readContained(root, relative(root, path), INPUT_LIMIT), last = lstatSync(path);
+    const first = lstatSync(path), bytes = readContained(root, relative(root, path).split(sep).join("/"), INPUT_LIMIT), last = lstatSync(path);
     if (first.dev !== last.dev || first.ino !== last.ino || first.size !== last.size || first.mtimeMs !== last.mtimeMs
       || first.ctimeMs !== last.ctimeMs || bytes.length !== last.size)
       throw new Error("approval input changed during its bounded read");

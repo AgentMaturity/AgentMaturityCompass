@@ -107,13 +107,21 @@ export function createFinanceOpsTools(options: FinanceOpsOptions): {
     throw new Error("Finance composition cannot enforce declared execution tickets or byte limits");
   }
   const executeDefinition = allowed.find(tool => tool.name === EXECUTE)!;
-  if (!same(executeDefinition.bindingFields, financePaymentBindingFields) || !same(executeDefinition.effects, effects)) {
+  const configuredEffects = executeDefinition.effects;
+  const resumeReader = configuredEffects?.reconcile?.lighthouseFinance;
+  if (!same(executeDefinition.bindingFields, financePaymentBindingFields)
+    || !same(configuredEffects, resumeReader === undefined ? effects
+      : { ...effects, reconcile: { ...effects.reconcile, lighthouseFinance: resumeReader } })) {
     throw new Error("Finance execute requires exact signed bindings, Idempotency-Key header and native reconciliation");
+  }
+  if (resumeReader !== undefined && (options.reader.socketPath !== resumeReader.socketPath || options.reader.baseUrl !== resumeReader.baseUrl)) {
+    throw new Error("Finance dispatch must use the provider configured in the signed resume policy");
   }
   // Every request is checked for this workspace and agent (checkScopedEgress), never for values from the reader options.
   const readerOptions = Object.freeze({ ...options.reader, workspace, agentId: options.agentId });
   const reader = createPaymentServiceClient(readerOptions);
-  const context = createFinancePaymentContext({ workspace, agentId: options.agentId, journal: options.journal });
+  const context = createFinancePaymentContext({ workspace, agentId: options.agentId, journal: options.journal,
+    ...(resumeReader === undefined ? {} : { toolsConfigDigest: snapshot.digestSha256 }) });
   const readerAdapter = createPaymentAdapter({ client: reader, adapterId: "native", resolveLookupContext: context.resolveLookupContext });
   const registry = new ToolRegistry();
   const refreshed = new WeakMap<ToolExecution, string | null>();

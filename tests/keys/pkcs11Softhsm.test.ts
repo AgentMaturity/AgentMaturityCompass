@@ -5,13 +5,21 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes, verify } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import YAML from "yaml";
 import { signingKeyId } from "../../src/keys/algorithmPolicy.js";
+import { keyRevocationLocation } from "../../src/keys/keyRevocations.js";
+import { revokeKeyAsync, rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
+import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { CK, pkcs11Provider } from "../../src/keys/providers/pkcs11.js";
+import { readAnchoredRevocationList, revocationListSha256 } from "../../src/keys/revocationList.js";
+import { getSigningKey, getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
+import { lockVault } from "../../src/vault/vault.js";
+import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 
 const MODULE = process.env.AMC_TEST_PKCS11_MODULE;
 const CKM_EC_KEY_PAIR_GEN = 0x1040;
@@ -35,7 +43,7 @@ describe.runIf(enabled)("PKCS#11 provider on SoftHSM2 (P2-08)", () => {
     mkdirSync(join(dir, "tokens"));
     writeFileSync(join(dir, "softhsm2.conf"), `directories.tokendir = ${join(dir, "tokens")}\nobjectstore.backend = file\nlog.level = ERROR\n`);
     process.env.SOFTHSM2_CONF = join(dir, "softhsm2.conf");
-    const init = spawnSync("softhsm2-util", ["--init-token", "--free", "--label", "amc", "--pin", pin, "--so-pin", randomBytes(8).toString("hex")], { encoding: "utf8" });
+    const init = spawnSync("softhsm2-util", ["--module", MODULE!, "--init-token", "--free", "--label", "amc", "--pin", pin, "--so-pin", randomBytes(8).toString("hex")], { encoding: "utf8" });
     expect(init.status, init.stderr).toBe(0);
     // Keys generated on the token through pkcs11js itself, then the library is finalized for the provider to initialize.
     const pkcs11js = createRequire(import.meta.url)("pkcs11js") as { PKCS11: new () => Record<string, (...args: unknown[]) => unknown> };
@@ -92,5 +100,40 @@ describe.runIf(enabled)("PKCS#11 provider on SoftHSM2 (P2-08)", () => {
     const dek = randomBytes(32);
     const wrapped = await provider.wrapKey!(ref, dek);
     expect(Buffer.from(await provider.unwrapKey!(ref, wrapped))).toEqual(dek);
+  });
+
+  it.each(cases)("binds the SoftHSM P-256 key, publishes an anchored revocation, and refuses when the module is unavailable%s", async () => {
+    const workspace = join(dir, "workspace"), passphrase = "owned-softhsm-revocation-fixture";
+    vi.stubEnv("AMC_HOME", join(dir, "amc-home"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);
+    try {
+      initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+      rotatePurposeKeys({ workspace, purposes: ["receipt"], passphrase });
+      const retired = signingKeyId(getSigningPublicKeyPem(workspace, "receipt"))!;
+      rotatePurposeKeys({ workspace, purposes: ["receipt"], passphrase });
+      const ref = { provider: "pkcs11" as const, id: "pkcs11:token=amc;object=seal-ec" };
+      const provider = pkcs11Provider({ env }), description = await provider.describe(ref);
+      const configPath = join(workspace, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8"));
+      config.keys = { refs: { "revocation-list": ref } };
+      writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(workspace);
+      await expect(bindPurposeProviderKey(workspace, "revocation-list", { provider, passphrase })).resolves.toMatchObject({ keyId: description.keyId, delegation: null });
+      const location = keyRevocationLocation(workspace), cutover = readAnchoredRevocationList(location)!;
+      expect(location.trustedPublicKeyPems).toEqual([description.publicKeyPem]);
+      expect(cutover.signature.keyId).toBe(description.keyId);
+      await expect(revokeKeyAsync(workspace, "receipt", retired, "superseded", passphrase, { provider })).resolves.toMatchObject({ sequence: cutover.list.sequence + 1 });
+      const published = readAnchoredRevocationList(location)!;
+      expect(published.signature.keyId).toBe(description.keyId);
+      expect(published.list.previousSha256).toBe(revocationListSha256(cutover.list));
+      expect(published.list.revoked).toMatchObject([{ id: retired, kind: "key" }]);
+      expect(published.anchor).not.toBeNull();
+      const listPath = join(workspace, location.rel), bytes = readFileSync(listPath);
+      const unavailable = pkcs11Provider({ env: { ...env, AMC_PKCS11_MODULE: join(dir, "missing-module.so") } });
+      await expect(revokeKeyAsync(workspace, "receipt", retired, "superseded", passphrase, { provider: unavailable })).rejects.toMatchObject({ code: "KEY_PROVIDER_UNAVAILABLE" });
+      expect(() => getSigningKey(workspace, "revocation-list")).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" }));
+      expect(readFileSync(listPath)).toEqual(bytes);
+    } finally {
+      lockVault(workspace);
+      vi.unstubAllEnvs();
+    }
   });
 });

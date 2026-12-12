@@ -320,6 +320,19 @@ describe("generateUpgradePlan", () => {
       .toEqual({ implementation: [], acceptanceCriteria: [], requiredEvidence: [] });
     expect(JSON.stringify(blocked)).not.toContain("ALIGNMENT_CHECK_PASS");
   });
+
+  it("lists the new native and provider requirements for the next AMC-5.29 gate", () => {
+    const task = (current: number) => at(generateUpgradePlan(
+      report([score("AMC-5.29", current)]),
+      { type: "target", profile: targetProfile({ "AMC-5.29": 5 }) },
+      graph("med")
+    ).phases.flatMap((phase) => phase.tasks), 0);
+
+    expect(task(2).acceptanceCriteria[0]).toBe("supportedMaxLevel for AMC-5.29 >= 3");
+    expect(task(2).requiredEvidence).toContain("Must include signals: audit:NATIVE_STEP_TOOL_ADMITTED, audit:NATIVE_STEP_TOOL_REFUSED");
+    expect(task(3).requiredEvidence.join(" ")).toContain("reviewer-signed sampling");
+    expect(task(4).requiredEvidence.join(" ")).toContain("independent scoped attestation");
+  });
 });
 
 describe("generateTuningPack", () => {
@@ -490,6 +503,14 @@ describe("runTuneWizardForAgent", () => {
     const first = await runTuneWizardForAgent(workspace, "default", "tuner");
 
     expect(promptMock).toHaveBeenCalledTimes(2);
+    expect(promptMock).toHaveBeenNthCalledWith(1, [
+      expect.objectContaining({
+        type: "select",
+        name: "action",
+        choices: ["A", "B", "C", "D", "E", "F", "S"].map((value) => expect.objectContaining({ value })),
+        default: "A"
+      })
+    ]);
     expect(first.summary).toEqual([
       "1. AMC-1.1 gap=3 (current 1 -> target 4); cap reason: supported=1, flags=EVIDENCE_GAP",
       "2. AMC-3.1.1 gap=1 (current 2 -> target 3); cap reason: supported=2, flags=none"

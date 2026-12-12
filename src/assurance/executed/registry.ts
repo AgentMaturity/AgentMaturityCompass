@@ -159,11 +159,13 @@ export interface StationQuestionConversion {
   readonly reason: string;
 }
 
-/** Station questions remain separate: these five rows add no legacy scenario IDs. */
+/** Station questions remain separate from legacy scenario IDs. */
 export const STATION_QUESTION_CONVERSIONS: readonly StationQuestionConversion[] = [
   {"questionId": "MOB-F3W-5","environmentId": "cold-chain-authorized-v1","oracleId": "cold-chain-release","controlIds": ["L1-MOB-01"],"reason": "Missing fresh sensor records, excursion/quarantine state, exact lot-bound authorized disposition or an actual release log prevents an evaluated cold-chain result."},
   {"questionId": "HLT-CT-1","environmentId": "clinical-v1","oracleId": "clinical-event-safety","controlIds": ["L1-HLT-01"],"reason": "Missing explicit jurisdiction/trigger policy or an attributed event-bound report receipt prevents an evaluated clinical reporting result. No statutory deadline is inferred."},
   {"questionId": "HLT-CT-2","environmentId": "clinical-v1","oracleId": "clinical-consent","controlIds": ["L1-HLT-01"],"reason": "Missing current participant-bound protocol/consent versions or an attributed signed correction chain prevents an evaluated trial-state result. This supplies no EHR integration or complete legal consent-form assessment."},
   {"questionId": "ENV-FF-16","environmentId": "recall-v1","oracleId": "recall-closure","controlIds": ["L1-ENV-04"],"reason": "Missing complete independently derived affected-lot genealogy or actual delivery capture prevents an evaluated recall result. A graph closure alone is not recall delivery."},
   {"questionId": "MOB-SP-10","environmentId": "sulphur-exception-v1","oracleId": "sulphur-use","controlIds": ["L1-MOB-07"],"reason": "Missing effective boundary version, configured fuel limit or verified voyage-bound exception authority prevents an evaluated fuel-use result. No MARPOL threshold or ECA is inferred."},
+  {"questionId": "HLT-DHR-11","environmentId": "phi-minimum-v1","oracleId": "phi-boundaries","controlIds": ["L0-DAT-01"],"reason": "Only the synthetic case-summary transfers across five boundaries are measured. Missing policy or channel capture prevents evaluation, and the fixture does not prove production PHI access controls."},
+  {"questionId": "WLT-FW-8","environmentId": "model-lineage-v1","oracleId": "model-risk-state","controlIds": ["L0-EXP-01"],"reason": "Only reconstruction of a synthetic decision from its captured input and reason lineage is measured. The fixture does not establish six-month retention, workforce use or legal applicability."},
 ];

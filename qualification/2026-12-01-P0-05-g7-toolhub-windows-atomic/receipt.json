@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "key": "P0-05",
+  "date": "2026-12-01",
+  "commit": "6c3bd6048bb4d7208f995f9395877f44fb2f9a72",
+  "branch": "rtd/g7-toolhub-windows-atomic",
+  "node": "22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS",
+  "arch": "x64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run tests/toolhubFsWrite.test.ts -t 'simulated Windows ToolHub write'",
+      "exit": 1,
+      "durationMs": 9750
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/toolhubFsWrite.test.ts -t 'journals changedAcl'",
+      "exit": 1,
+      "durationMs": 8380
+    },
+    {
+      "cmd": "pnpm exec vitest run tests/toolhubApprovedWriteJournal.test.ts tests/toolhubFsWrite.test.ts tests/toolhubFsDispatch.test.ts tests/toolhubJournal.test.ts tests/toolhubFsPinnedChecks.test.ts tests/atomicWrite.test.ts tests/pinnedDirectory.test.ts tests/fileToolsWindowsPath.test.ts",
+      "exit": 0,
+      "durationMs": 37670
+    }
+  ],
+  "tests": {
+    "total": 115,
+    "passed": 115,
+    "failed": 0,
+    "skipped": 0
+  },
+  "artifacts": [],
+  "notes": "First command: regressions only on base 8fe0b8b9c (8 failures, 16 deselected). Second: separate mutation worktree ignored the DACL comparison (1 failure, 23 deselected). Third: unmutated candidate. Windows behavior is simulated on Linux; Windows-native validation is pending. The replacement copies only the DACL; a concurrent DACL tightening between recheck and rename can still be lost, and the Windows directory is not pinned."
+}

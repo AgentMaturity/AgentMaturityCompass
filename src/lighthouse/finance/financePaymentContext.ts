@@ -111,6 +111,7 @@ function directory(root: string, create: boolean): string {
 export function createFinancePaymentContext(options: {
   readonly workspace: string;
   readonly agentId: string;
+  readonly toolsConfigDigest?: string;
   /** The caller owns this journal and its lifecycle; opening it can perform writable recovery. */
   readonly journal: () => ActionJournal;
 }): {
@@ -138,6 +139,7 @@ export function createFinancePaymentContext(options: {
       assertMatch(execution.effectiveMode === "EXECUTE" && execution.name === "finops_execute_payment");
       const envelope = normalizeFinancePaymentEnvelope(input);
       const record = authorizationRecordV1Schema.parse(execution.authorization.record);
+      assertMatch(options.toolsConfigDigest === undefined || record.policy.toolsConfigDigest === options.toolsConfigDigest);
       const { view, intent } = viewFor(execution.executionId);
       assertMatch(view.state === "started" && record.executionId === execution.executionId);
       assertMatch(execution.authorization.authorizationId === record.authorizationId);
@@ -181,6 +183,7 @@ export function createFinancePaymentContext(options: {
         const preimage = preimageSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
         const envelope = normalizeFinancePaymentEnvelope(preimage.arguments);
         matchIntent(preimage.authorizationRecord, envelope, intent, workspaceId, options.agentId);
+        assertMatch(options.toolsConfigDigest === undefined || preimage.authorizationRecord.policy.toolsConfigDigest === options.toolsConfigDigest);
         if (signal.aborted) return null;
         return { executionId: intent.executionId, argumentsDigest: intent.argumentsDigest,
           reference: envelope.reference, paymentBodySha256: paymentArgsDigest(financePaymentArgs(envelope)) };

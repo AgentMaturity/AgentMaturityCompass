@@ -1,10 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { buildOidcAuthStart, exchangeOidcCode, resolveProviderEndpoints } from "./oidcClient.js";
 import { verifyJwtIdToken, validateOidcUrl } from "./jwtVerify.js";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
 import { applyMembershipRolesFromSource, appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
-import { createIdentitySession } from "../sessionStore.js";
+import { createIdentitySession, revokeIdentitySession } from "../sessionStore.js";
 import { consumePendingOidcLogin, savePendingOidcLogin } from "../pendingLoginStore.js";
 
 type OidcProvider = Extract<IdentityProvider, { type: "OIDC" }>;
@@ -23,14 +24,23 @@ export async function startOidcLogin(params: {
   hostDir: string;
   config: IdentityConfig;
   providerId: string;
-}): Promise<{ redirectUrl: string; state: string }> {
+  priorSessionId?: string | null;
+}): Promise<{ redirectUrl: string; state: string; browserToken: string }> {
   try {
     const provider = findProvider(params.config, params.providerId);
     const start = await buildOidcAuthStart({ provider });
-    savePendingOidcLogin({ hostDir: params.hostDir, state: start.state, providerId: provider.id,
-      verifier: start.verifier, nonce: start.nonce });
+    const browserToken = randomBytes(32).toString("base64url");
+    savePendingOidcLogin({
+      hostDir: params.hostDir,
+      state: start.state,
+      providerId: provider.id,
+      verifier: start.verifier,
+      nonce: start.nonce,
+      browserToken,
+      priorSessionId: params.priorSessionId ?? null
+    });
     appendHostAudit(params.hostDir, "OIDC_LOGIN_STARTED", null, { providerId: provider.id });
-    return { redirectUrl: start.authorizationUrl, state: start.state };
+    return { redirectUrl: start.authorizationUrl, state: start.state, browserToken };
   } catch { throw new Error("OIDC login could not be started"); }
 }
 
@@ -40,10 +50,17 @@ export async function completeOidcCallback(params: {
   providerId: string;
   code: string;
   state: string;
-}): Promise<{ token: string; sessionId: string; userId: string; username: string }> {
+  browserToken: string;
+  currentSessionId?: string | null;
+}): Promise<{ token: string; sessionId: string; userId: string; username: string; revokedPriorSessionIds: string[] }> {
   try {
     const provider = findProvider(params.config, params.providerId);
-    const pending = consumePendingOidcLogin({ hostDir: params.hostDir, state: params.state, providerId: provider.id });
+    const pending = consumePendingOidcLogin({
+      hostDir: params.hostDir,
+      state: params.state,
+      providerId: provider.id,
+      browserToken: params.browserToken
+    });
     const endpoints = await resolveProviderEndpoints(provider);
     const clientSecret = resolveIdentitySecretRef(params.hostDir, provider.oidc.clientSecretRef);
     const exchanged = await exchangeOidcCode({
@@ -126,15 +143,27 @@ export async function completeOidcCallback(params: {
       providerId: provider.id,
       ttlMinutes: params.config.identity.session.ttlMinutes
     });
+    const priorSessionIds = Array.from(
+      new Set(
+        [pending.priorSessionId, params.currentSessionId ?? null].filter(
+          (id): id is string => typeof id === "string" && id.length > 0 && id !== session.payload.sessionId
+        )
+      )
+    );
+    for (const priorSessionId of priorSessionIds) {
+      revokeIdentitySession(params.hostDir, priorSessionId);
+    }
     appendHostAudit(params.hostDir, "OIDC_LOGIN_COMPLETED", user.username, {
       providerId: provider.id,
-      workspaceGrantCount: grants.workspaceGrants.length
+      workspaceGrantCount: grants.workspaceGrants.length,
+      revokedPriorSessionCount: priorSessionIds.length
     });
     return {
       token: session.token,
       sessionId: session.payload.sessionId,
       userId: user.userId,
-      username: user.username
+      username: user.username,
+      revokedPriorSessionIds: priorSessionIds
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

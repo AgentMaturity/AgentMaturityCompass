@@ -9,7 +9,7 @@ Layer 1: Express + WebSocket (real-time updates)
 Layer 2: RESTful API (bot, releases, integrations, webhooks, test runs)
 Layer 3: Bot Engine (Anthropic Claude tool-calling loop)
 Layer 4: GitHub Integration (PRs, releases, CI workflows)
-Layer 5: Vitest Runner (5031 AMC tests, 336 test files)
+Layer 5: Vitest Runner (<!-- amc:count:testFiles -->3,114<!-- /amc:count --> Vitest test source files)
 Layer 6: PostgreSQL (releases, test runs, job queue, audit trail)
 ```
 
@@ -17,7 +17,7 @@ Layer 6: PostgreSQL (releases, test runs, job queue, audit trail)
 
 - **AI Bot Engine** — Chat-based QA assistant with tool-calling (Anthropic Claude)
 - **GitHub Integration** — PRs, releases, CI workflow monitoring for AgentMaturity/AgentMaturityCompass
-- **Vitest Runner** — Run full 5031-test suite or filtered subsets
+- **Vitest Runner** — Run full Vitest suite (<!-- amc:count:testFiles -->3,114<!-- /amc:count --> test source files) or filtered subsets
 - **AI Triage** — Auto-classify failures as real_bug / flaky / env_issue
 - **Release Gates** — Automated go/no-go checks (bugs zero, tests green, all triaged)
 - **Job Queue** — PostgreSQL-backed background task processing

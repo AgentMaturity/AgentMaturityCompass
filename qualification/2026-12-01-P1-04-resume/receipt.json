@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-04",
+  "date": "2026-12-01",
+  "commit": "0bfa3397cdb2d02403446acad5acd0e6f8c5c202",
+  "branch": "rtd/p1-04-resume-reconciliation",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "linux",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 0 },
+    { "cmd": "pnpm exec vitest run --maxWorkers=4 --reporter=verbose tests/actions tests/toolPipeline.test.ts tests/lighthouse/financePaymentContext.test.ts tests/resumeReconciliation.test.ts tests/agentSessionSurface.test.ts tests/agentSessionMultiTurn.test.ts tests/acpAgentServer.test.ts", "exit": 0, "durationMs": 287150 }
+  ],
+  "tests": { "total": 328, "passed": 328, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "README.md", "sha256": "6a968dc3b99d645d3c34328040d8468ce267c72a18a472d57e5ea58ddf3dda6f" },
+    { "path": "observations.json", "sha256": "9c77d2a680b30a384b77cf6c5fced9ee3648cf6faa4ec7782e334ddabf428f4e" }
+  ],
+  "notes": "The build ran at 2c20a20846aa6e9d46ec0f11f05322ea77834c8e; only test source changed after it. A broader pre-split run passed 477 of 478 tests and reproduced the interrupted-workspace-write timeout. The reported pair of fault-matrix failures did not reproduce. No hosted CI, live-provider qualification or G24 closure is claimed. Receipt repaired 2026-12-12: Command 0 was not timed in the recorded run and now carries durationMs 0, the value the 2026-10-31 receipt repairs use for untimed commands, because qualification/receipt.schema.json requires the field; nothing else changed. The original receipt is in git at 42e621f0ec8d:qualification/2026-12-01-P1-04-resume/receipt.json."
+}

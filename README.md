@@ -14,7 +14,7 @@
   <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases"><img src="https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass?labelColor=0a0a0a&color=4AEF79&label=release" alt="GitHub release" /></a>
   <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases"><img src="https://img.shields.io/github/downloads/AgentMaturity/AgentMaturityCompass/total?labelColor=0a0a0a&color=4AEF79&label=downloads" alt="verified release downloads" /></a>
   <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AgentMaturity/AgentMaturityCompass/ci.yml?branch=main&labelColor=0a0a0a&color=4AEF79&label=CI" alt="CI" /></a>
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/test%20source%20files-3%2C100-4AEF79?labelColor=0a0a0a" alt="test source files" /></a>
+  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/test%20source%20files-3%2C114-4AEF79?labelColor=0a0a0a" alt="test source files" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4AEF79?labelColor=0a0a0a" alt="MIT" /></a>
 </p>
 
@@ -123,7 +123,7 @@ In Compass Console, open **Run a task** to run the same native AMC runtime from 
 
 ## Assess agent maturity
 
-AMC also assesses an agent from L0 to L5 using attributable evidence. An imported claim, an execution outcome and an independently verified record carry different authority. A score is an assessment of the available evidence; signing the report does not make every underlying claim true.
+AMC also scores an agent from L0 to L5 using attributable evidence. An imported claim and an observed execution outcome carry different authority. A score describes the available evidence; signing the report is not independent assessment and does not make the underlying claims true.
 
 ```bash
 amc up        # current source build; install it first (see Install above)
@@ -443,11 +443,11 @@ The tier decides how high a question can go; a maturity level applies no trust w
 | **L0** | Absent | Not evidenced | 244 of 244 |
 | **L1** | Initial | Self-declared: rows tagged to the question from a registered source | 244 of 244 |
 | **L2** | Developing | Configuration evidence AMC observed | 4 of 244 |
-| **L3** | Defined | Runtime evidence AMC observed | 0 of 244 |
-| **L4** | Managed | Continuity, anchoring and sampling (not evaluated yet) | 0 of 244 |
-| **L5** | Optimizing | Independently attested (not evaluated yet) | 0 of 244 |
+| **L3** | Defined | Native per-step tool evidence | 1 of 244 (AMC-5.29) |
+| **L4** | Managed | Verified anchored sampling | 1 of 244 (AMC-5.29) |
+| **L5** | Optimizing | Verified independent scoped attestation | 1 of 244 (AMC-5.29) |
 
-So 240 of the 244 default questions cannot rise above L1 today, and a self-reported answer never counts above L1. `amc methodology` prints this table from the code.
+So 240 of the 244 default questions cannot rise above L1 today, and a self-reported answer never counts above L1. These are limits for individual questions, not an overall score. `amc methodology` prints the counts from the code.
 
 No AMC maturity level is a legal compliance threshold. Compliance depends on the system, role, use case, jurisdiction, obligations, and current evidence.
 
@@ -517,7 +517,7 @@ amc run                           # explicit 8-surface maturity run
 amc run --question-set lifecycle  # opt-in 264-question lifecycle expansion
 ```
 
-Need a fast pulse check for a demo or README badge? Use `amc quickscore --rapid` explicitly.
+Need a fast local pulse check for a demo? Use `amc quickscore --rapid` explicitly. Treat the result as a local assessment, not an endorsement or independent finding.
 
 Need a CI-safe score without terminal prompts? Use `amc quickscore --answers answers.json --json`, where `answers.json` maps question IDs to L0-L5 numbers.
 
@@ -805,7 +805,7 @@ amc compare <run-a> <run-b> --output compare.json --badge
 # writes compare-badge.svg beside the report; to compare models, run the agent with each model and compare the two runs
 ```
 
-The comparison badge shows two of your own runs; it is not a maturity or certification mark. Badges and certification marks will only come from a public registry (Gate G3).
+The comparison badge displays local run results. It is not a certification mark, endorsement, or independent assessment. AMC does not issue program marks; see the [draft assessor and mark program](docs/program/assessor-and-mark-program.md) for the proposed Gate G3 boundary.
 
 ---
 
@@ -923,7 +923,7 @@ AMC is **free and MIT licensed**, and in the current source build all 41 Industr
 
 | Tier | What you get |
 |---|---|
-| **Free / Open Source** | Everything — Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, all 41 Industry Packs, all <!-- amc:count:adapters -->16<!-- /amc:count --> adapters, 1,513 registered CLI command paths, browser playground, CI gates |
+| **Free / Open Source** | Everything — Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, all 41 Industry Packs, all <!-- amc:count:adapters -->16<!-- /amc:count --> adapters, 1,514 registered CLI command paths, browser playground, CI gates |
 | **Enterprise (contact-first; not self-serve)** | Planned priority support, custom pack development, and deployment assistance; not needed for any feature or pack |
 
 > Industry Packs are 41 sector-specific questionnaires (healthcare, finance, education, logistics, government, etc.) that need ongoing regulatory research and expert review; their content stays experimental until a named expert signs it. See [`website/publication-status.json`](website/publication-status.json) for what each distribution channel publishes before making any availability claim.
@@ -958,7 +958,7 @@ AMC is **free and MIT licensed**, and in the current source build all 41 Industr
 | [Community Demo Kit](docs/COMMUNITY_DEMO_KIT.md) | [Why AMC One-Pager](docs/WHY_AMC_ONE_PAGER.md) |
 | [Solo Dev Quickstart](docs/SOLO_DEV_QUICKSTART.md) | [Platform Engineer Quickstart](docs/PLATFORM_ENGINEER_QUICKSTART.md) |
 | [Security & Compliance Quickstart](docs/SECURITY_COMPLIANCE_QUICKSTART.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
-| [CLI Reference (1,513 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
+| [CLI Reference (1,514 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
 | [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md) | [Starter Blueprints](docs/STARTER_BLUEPRINTS.md) |
 | [Install Packages](docs/INSTALL_PACKAGES.md) | [Support Policy](docs/SUPPORT_POLICY.md) |
 | [Release Cadence](docs/RELEASE_CADENCE.md) | [CI Templates](docs/CI_TEMPLATES.md) |
@@ -1073,7 +1073,7 @@ AMC is MIT licensed. We welcome contributions — especially new **assurance pac
 
 ```bash
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,100<!-- /amc:count --> test source files; Vitest reports run outcomes
+cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,114<!-- /amc:count --> test source files; Vitest reports run outcomes
 ```
 
 **→ [CONTRIBUTING.md](CONTRIBUTING.md)** — includes guides for writing packs, mapping research papers, and adding adapters.
@@ -1094,6 +1094,6 @@ cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- a
 ---
 
 <p align="center">
-  <strong><!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> default diagnostic questions + 20 lifecycle expansion questions · <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> assurance packs · 41 domain packs · <!-- amc:count:adapters -->16<!-- /amc:count --> adapters · 1,513 CLI command paths</strong><br>
+  <strong><!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> default diagnostic questions + 20 lifecycle expansion questions · <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> assurance packs · 41 domain packs · <!-- amc:count:adapters -->16<!-- /amc:count --> adapters · 1,514 CLI command paths</strong><br>
   <em>Stop trusting. Start verifying.</em>
 </p>

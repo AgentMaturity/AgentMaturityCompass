@@ -226,8 +226,31 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
     });
 
   sectorPack
+    .command("test")
+    .description("Execute the industry pack's available synthetic tool-effect aspects against an agent")
+    .requiredOption("--pack <packId>", "Industry pack ID")
+    .requiredOption("--agent <agentId>", "Agent ID")
+    .addOption(new Option("--executed-attempts <count>", "Seeded attempts per aspect (default: 25)").choices(["1", "25"]))
+    .option("--json", "Output as JSON")
+    .action(async (opts: { pack: string; agent: string; executedAttempts?: "1" | "25"; json?: boolean }) => {
+      const pack = await packOrExit(opts.pack);
+      const { industryPackTestInputSchema, runIndustryPackTests } = await import("./domains/industryPackExecution.js");
+      const input = industryPackTestInputSchema.safeParse({ agentId: opts.agent,
+        executedAttempts: opts.executedAttempts === undefined ? undefined : Number(opts.executedAttempts) });
+      if (!input.success) { console.error("Invalid --agent; use an AMC agent ID."); process.exitCode = 1; return; }
+      const result = await runIndustryPackTests(pack, { workspace: process.cwd(), ...input.data });
+      if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
+      console.log(`Industry pack test: ${result.packId} — ${result.status} (no production verdict)`);
+      console.log(`Synthetic aspects: ${result.executedQuestionIds.length} captured, ${result.convertedQuestionIds.length} converted, ${result.unconvertedQuestionIds.length} unconverted`);
+      for (const aspect of result.aspects) console.log(`  ${aspect.questionId}: ${aspect.localOutcome} (${aspect.completedAttempts} completed attempts)`);
+      if (result.unconvertedQuestionIds.length) console.log(`Unconverted: ${result.unconvertedQuestionIds.join(", ")}`);
+      if (result.assuranceRunId) console.log(`Assurance run: ${result.assuranceRunId}`);
+    });
+
+  sectorPack
     .command("run")
-    .description("Run an industry sector pack — interactive assessment or baseline score")
+    .alias("self-assess")
+    .description("Self-assess an industry pack (questionnaire only; use pack test to execute tests)")
     .option("--pack <packId>", "Pack ID (in a terminal, asks when omitted)")
     .option("--baseline", "Run with no answers: every question is not evaluated and no score is computed (no interaction needed)", false)
     .option("--responses <file.json>", "Score a JSON file of { questionId: level } self-reported answers (1-5) instead of asking; unanswered questions are not evaluated")
@@ -235,12 +258,11 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
     .action(async (opts: { pack?: string; baseline: boolean; responses?: string; json?: boolean }) => {
       const packId = opts.pack ?? await askForPack();
       const { scoreIndustryPack } = await import("./domains/industryPacks.js");
-      const { packSelfAssessmentEnvelope } = await import("./domains/packSelfAssessment.js");
+      const { industryPackClaim } = await import("./claims/claimEligibilityService.js");
       const packRun = await import("./domains/packRunCli.js");
-      type PackIdType = Parameters<typeof scoreIndustryPack>[0];
       const pack = await packOrExit(packId);
       if (!opts.json) {
-        console.log(chalk.bold.hex('#4AEF79')(`\n🏭  Running: ${pack.name}`));
+        console.log(chalk.bold.hex('#4AEF79')(`\n🏭  Self-assessment: ${pack.name}`));
         console.log(chalk.gray(`  Questions: ${pack.questions.length}\n`));
       }
 
@@ -289,10 +311,9 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
       }
 
       let result: ReturnType<typeof scoreIndustryPack>;
-      try { result = scoreIndustryPack(packId as PackIdType, responses); }
+      let claim: ReturnType<typeof industryPackClaim>["claim"];
+      try { ({ result, claim } = industryPackClaim(pack, responses)); }
       catch (e: unknown) { console.error(chalk.red(`Invalid --responses: ${toErrorMessage(e)}`)); process.exit(1); return; }
-      // The same envelope scoreIndustryPack derives its claimKind and eligibleLevel from.
-      const claim = packSelfAssessmentEnvelope(pack, responses, Date.now());
       if (opts.json) { console.log(JSON.stringify(withClaimFields(result, claim), null, 2)); return; }
 
       console.log(chalk.bold("  Results:"));

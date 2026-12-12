@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { importEvalResults, type EvalImportFormat } from "../src/eval/evalImporters.js";
+import { evalImportCoverageStatus, importEvalResults, type EvalCoverageStatus, type EvalImportFormat, type EvalImportResult } from "../src/eval/evalImporters.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -29,6 +29,13 @@ function workspace(): string {
 function write(dir: string, value: unknown): string {
   writeFileSync(join(dir, "eval.json"), JSON.stringify(value), "utf8");
   return "eval.json";
+}
+
+function evalCli(dir: string, ...args: string[]) {
+  return spawnSync(process.execPath, [resolve("dist/cli.js"), "eval", ...args], {
+    cwd: dir, encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, NO_COLOR: "1", AMC_VAULT_PASSPHRASE: PASSPHRASE }
+  });
 }
 
 function importedRows(dir: string): Array<{ ts: number; meta: Record<string, unknown> }> {
@@ -70,6 +77,48 @@ describe("eval import trust tier", () => {
     expect(run.stderr).toContain("--trust-tier was removed in 2.0.0: trust tiers are derived from provenance, and imported results are SELF_REPORTED. See docs/EVIDENCE_TRUST.md.");
     expect(importedRows(dir)).toEqual([]);
   }, 90_000);
+
+  test("all seven public imports keep declared tier and historical time out of trust and ledger metadata", () => {
+    const dir = workspace();
+    const claimedTs = Date.now() - 72 * HOUR;
+    const beforeImport = Date.now();
+    for (const [format, fixture] of Object.entries(FIXTURES)) {
+      const [container, cases] = Object.entries(fixture as Record<string, Record<string, unknown>[]>)[0]!;
+      const file = write(dir, { [container]: cases.map((item) => ({
+        ...item, trustTier: "OBSERVED", timestamp: new Date(claimedTs).toISOString()
+      })) });
+      const args = ["import", "--format", format, "--file", file, "--agent", "default", "--json"];
+      const rejected = evalCli(dir, ...args);
+      expect(rejected.status, rejected.stderr).toBe(1);
+      expect(rejected.stderr).toContain(String(cases[0]!.id));
+      expect(importedRows(dir).some((row) => row.meta.framework === format)).toBe(false);
+
+      const imported = evalCli(dir, ...args, "--historical");
+      expect(imported.status, imported.stderr).toBe(0);
+      const result = JSON.parse(imported.stdout) as EvalImportResult & { claimKind: string };
+      expect(result).toMatchObject({ format, caseCount: 1, claimKind: "self_reported" });
+      const persisted = importedRows(dir).filter((row) => row.meta.framework === format);
+      expect(persisted.length).toBeGreaterThan(0);
+      const timed = persisted.filter((row) => row.meta.caseId === cases[0]!.id);
+      expect(timed.length).toBeGreaterThan(0);
+      expect(timed.every((row) => row.meta.claimedTs === claimedTs && row.meta.historical === true)).toBe(true);
+      expect(persisted.every((row) => row.ts >= beforeImport && row.meta.trustTier === "SELF_REPORTED")).toBe(true);
+      console.log("P0-18", JSON.stringify({ format, refusedExit: rejected.status, acceptedExit: imported.status,
+        claimKind: result.claimKind, caseCount: result.caseCount, claimedTs: timed[0]!.meta.claimedTs,
+        recordedTs: timed[0]!.ts, historical: timed[0]!.meta.historical, trustTier: timed[0]!.meta.trustTier }));
+    }
+    const result = evalCli(dir, "status", "--agent", "default", "--window", "1h", "--json");
+    expect(result.status, result.stderr).toBe(0);
+    const status = JSON.parse(result.stdout) as EvalCoverageStatus;
+    expect(status.totalImportedCases).toBe(7);
+    const tiers = status.frameworks.map(({ framework, importedEvents, trustTierBreakdown }) => {
+      expect(trustTierBreakdown).toEqual({ SELF_REPORTED: importedEvents, ATTESTED: 0, OBSERVED: 0, OBSERVED_HARDENED: 0 });
+      return { framework, trustTierBreakdown };
+    });
+    expect(tiers).toHaveLength(7);
+    expect(evalImportCoverageStatus({ workspace: dir, agentId: "different-agent", sinceTs: beforeImport }).totalImportedEvents).toBe(0);
+    console.log("P0-18", JSON.stringify({ command: "eval status", exit: result.status, window: "1h", tiers }));
+  }, 180_000);
 });
 
 describe("eval import time policy", () => {

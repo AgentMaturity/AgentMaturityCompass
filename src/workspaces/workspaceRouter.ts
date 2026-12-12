@@ -5,6 +5,7 @@ import { renameSync } from "node:fs";
 import { URL } from "node:url";
 import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
+import { serveConsolePath } from "../console/consoleServer.js";
 import {
   assertNativeBrowserAdmission, assertNativeApprovalIdentity, isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins,
   nativeCsrfTokenForSession, NativeAdmissionError
@@ -21,7 +22,7 @@ import { WorkspaceManager } from "./workspaceManager.js";
 import { proxyStudioWorkspaceRequest } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
-import { DEFAULT_WORKSPACE_ID, normalizeWorkspaceId } from "./workspaceId.js";
+import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
 import {
   appendHostAudit,
   authenticateHostUser,
@@ -57,13 +58,14 @@ import {
   resolveIdentityRequestContext,
   setIdentityCookieHeader
 } from "../identity/identityApi.js";
+import { verifyIdentitySessionToken } from "../identity/session.js";
+import { clearOidcCorrelationCookie, oidcCorrelationTokenFromCookie, setOidcCorrelationCookie } from "../identity/oidcCorrelationCookie.js";
+import { identitySessionTokenFromCookie } from "../identity/sessionCookie.js";
 import { completeOidcCallback, startOidcLogin } from "../identity/oidc/oidcRoutes.js";
 import { completeSamlAcs, samlMetadataXml, startSamlLogin } from "../identity/saml/samlRoutes.js";
 import { handleScimRoute } from "../identity/scim/scimRoutes.js";
 import { rolesForUserIdInWorkspace } from "./hostDb.js";
-import { loadLatestForecastArtifact } from "../forecast/forecastStore.js";
-import { benchComparisonLatestForApi, benchImportsForApi } from "../bench/benchApi.js";
-import { loadBinderCache } from "../audit/binderStore.js";
+import { summarizeWorkspaceAudit, summarizeWorkspaceBench, summarizeWorkspaceForecast } from "./workspacePortfolioSummaries.js";
 
 interface WorkspaceApiRuntime {
   workspaceId: string;
@@ -124,6 +126,43 @@ function hostSessionCookiePath(): string {
 
 function hostSessionCookieName(): string {
   return "amc_host_session";
+}
+
+function appendSetCookie(res: ServerResponse, cookie: string): void {
+  const existing = res.getHeader("set-cookie");
+  if (!existing) {
+    res.setHeader("set-cookie", cookie);
+    return;
+  }
+  if (Array.isArray(existing)) {
+    res.setHeader("set-cookie", [...existing, cookie]);
+    return;
+  }
+  res.setHeader("set-cookie", [String(existing), cookie]);
+}
+
+function existingIdentitySessionId(
+  hostDir: string,
+  config: ReturnType<typeof loadIdentityConfig>,
+  cookieHeader: string | undefined
+): string | null {
+  try {
+    const token = identitySessionTokenFromCookie(cookieHeader, config);
+    if (!token) return null;
+    const verified = verifyIdentitySessionToken({ hostDir, token });
+    return verified.ok && verified.payload ? verified.payload.sessionId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A completed single sign-on gets the identity session cookie for the configured session lifetime. */
+function setSingleSignOnCookie(
+  config: ReturnType<typeof loadIdentityConfig>,
+  token: string,
+  setHeader: (name: string, value: string) => void
+): void {
+  setIdentityCookieHeader({ config, token, maxAgeSeconds: config.identity.session.ttlMinutes * 60, setHeader });
 }
 
 function setHostSessionCookie(res: ServerResponse, token: string, maxAgeSeconds: number, secure = false): void {
@@ -195,187 +234,6 @@ function summarizeWorkspaceReadiness(manager: WorkspaceManager, workspaceId: str
     ready: ready.ok,
     reasons: ready.reasons
   };
-}
-
-function summarizeWorkspaceForecast(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  generatedTs: number | null;
-  status: "OK" | "INSUFFICIENT_EVIDENCE" | "MISSING";
-  maturityOverall: number | null;
-  integrityIndex: number | null;
-  riskIndexComposite: number | null;
-  valueComposite: number | null;
-  advisoryCount: number;
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = loadLatestForecastArtifact(context.workspaceDir, {
-        type: "WORKSPACE",
-        id: "workspace"
-      });
-      if (!latest) {
-        return {
-          workspaceId,
-          generatedTs: null,
-          status: "MISSING" as const,
-          maturityOverall: null,
-          integrityIndex: null,
-          riskIndexComposite: null,
-          valueComposite: null,
-          advisoryCount: 0
-        };
-      }
-      const maturityOverall =
-        latest.series.maturityOverall.points[latest.series.maturityOverall.points.length - 1]?.value ?? null;
-      const integrityIndex =
-        latest.series.integrityIndex.points[latest.series.integrityIndex.points.length - 1]?.value ?? null;
-      const riskIds = [
-        "EcosystemFocusRisk",
-        "ClarityPathRisk",
-        "EconomicSignificanceRisk",
-        "RiskAssuranceRisk",
-        "DigitalDualityRisk"
-      ] as const;
-      const riskValues = riskIds
-        .map((id) => latest.series.indices[id]?.points.at(-1)?.value)
-        .filter((value): value is number => typeof value === "number");
-      const riskIndexComposite =
-        riskValues.length > 0 ? Number((riskValues.reduce((sum, value) => sum + value, 0) / riskValues.length).toFixed(6)) : null;
-      const valueIds = ["EmotionalValue", "FunctionalValue", "EconomicValue", "BrandValue", "LifetimeValue"] as const;
-      const valueValues = valueIds
-        .map((id) => latest.series.value[id]?.points.at(-1)?.value)
-        .filter((value): value is number => typeof value === "number");
-      const valueComposite =
-        valueValues.length > 0 ? Number((valueValues.reduce((sum, value) => sum + value, 0) / valueValues.length).toFixed(6)) : null;
-      return {
-        workspaceId,
-        generatedTs: latest.generatedTs,
-        status: latest.status,
-        maturityOverall,
-        integrityIndex,
-        riskIndexComposite,
-        valueComposite,
-        advisoryCount: latest.advisories.length
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      generatedTs: null,
-      status: "MISSING",
-      maturityOverall: null,
-      integrityIndex: null,
-      riskIndexComposite: null,
-      valueComposite: null,
-      advisoryCount: 0
-    };
-  }
-}
-
-function summarizeWorkspaceBench(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  comparisonTs: number | null;
-  ecosystemPercentile: number | null;
-  peerGroup: string | null;
-  warnings: string[];
-  importsCount: number;
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = benchComparisonLatestForApi(context.workspaceDir).latest;
-      const importsCount = benchImportsForApi(context.workspaceDir).length;
-      if (!latest) {
-        return {
-          workspaceId,
-          comparisonTs: null,
-          ecosystemPercentile: null,
-          peerGroup: null,
-          warnings: ["NO_COMPARISON"],
-          importsCount
-        };
-      }
-      return {
-        workspaceId,
-        comparisonTs: latest.generatedTs,
-        ecosystemPercentile: latest.percentiles.overall ?? null,
-        peerGroup: latest.peerGroup.id,
-        warnings: latest.warnings,
-        importsCount
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      comparisonTs: null,
-      ecosystemPercentile: null,
-      peerGroup: null,
-      warnings: ["BENCH_UNAVAILABLE"],
-      importsCount: 0
-    };
-  }
-}
-
-function summarizeWorkspaceAudit(manager: WorkspaceManager, workspaceId: string): {
-  workspaceId: string;
-  generatedTs: number | null;
-  trustLabel: "LOW" | "MEDIUM" | "HIGH" | null;
-  controls: { pass: number; fail: number; insufficient: number };
-  binderId: string | null;
-  status: "OK" | "INSUFFICIENT_EVIDENCE" | "MISSING";
-} {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const latest = loadBinderCache({
-        workspace: context.workspaceDir,
-        scopeType: "WORKSPACE",
-        scopeId: "workspace"
-      });
-      if (!latest) {
-        return {
-          workspaceId,
-          generatedTs: null,
-          trustLabel: null,
-          controls: {
-            pass: 0,
-            fail: 0,
-            insufficient: 0
-          },
-          binderId: null,
-          status: "MISSING" as const
-        };
-      }
-      const controls = latest.sections.controls.families.reduce(
-        (acc, family) => {
-          acc.pass += family.statusSummary.pass;
-          acc.fail += family.statusSummary.fail;
-          acc.insufficient += family.statusSummary.insufficient;
-          return acc;
-        },
-        { pass: 0, fail: 0, insufficient: 0 }
-      );
-      return {
-        workspaceId,
-        generatedTs: latest.generatedTs,
-        trustLabel: latest.trust.trustLabel,
-        controls,
-        binderId: latest.binderId,
-        status: latest.sections.maturity.status
-      };
-    });
-  } catch {
-    return {
-      workspaceId,
-      generatedTs: null,
-      trustLabel: null,
-      controls: {
-        pass: 0,
-        fail: 0,
-        insufficient: 0
-      },
-      binderId: null,
-      status: "MISSING"
-    };
-  }
 }
 
 function leasePresentForRequest(req: IncomingMessage, url: URL): boolean {
@@ -784,11 +642,17 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       }
 
       const identitySig = verifyIdentityConfigSignature(options.hostDir);
+      const hostPasswordSessionRoute = (req.method === "POST" && (
+        pathname === "/host/api/auth/login" || pathname === "/host/api/auth/logout"
+      )) || (req.method === "GET" && pathname === "/host/api/auth/me");
+      if (!identitySig.valid && pathname.startsWith("/host/api/auth/") &&
+          !(hostPasswordSessionRoute && identitySig.reason === "identity config missing")) {
+        json(res, 503, { error: "IDENTITY_CONFIG_UNTRUSTED", reason: identitySig.reason });
+        return;
+      }
       const identityConfig = loadIdentityConfig(options.hostDir);
 
-      const identityUntrusted =
-        pathname.startsWith("/host/api/auth/") || pathname.startsWith(identityConfig.identity.scim.basePath);
-      if (identityUntrusted && !identitySig.valid) {
+      if (!identitySig.valid && pathname.startsWith(identityConfig.identity.scim.basePath)) {
         json(res, 503, {
           error: "IDENTITY_CONFIG_UNTRUSTED",
           reason: identitySig.reason
@@ -971,17 +835,26 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
 
       if (pathname.startsWith("/host/api/auth/oidc/") && pathname.endsWith("/login") && req.method === "GET") {
         const providerId = pathname.split("/")[5] ?? "";
+        const priorSessionId = existingIdentitySessionId(options.hostDir, identityConfig, req.headers.cookie);
         let started;
         try {
           started = await startOidcLogin({
             hostDir: options.hostDir,
             config: identityConfig,
-            providerId
+            providerId,
+            priorSessionId
           });
         } catch (error) {
           writeControlError(res, 400, String(error));
           return;
         }
+        setOidcCorrelationCookie({
+          config: identityConfig,
+          providerId,
+          token: started.browserToken,
+          secure: trustedHttps,
+          res: { setHeader: (_name, value) => appendSetCookie(res, value) }
+        });
         res.statusCode = 302;
         res.setHeader("location", started.redirectUrl);
         res.end();
@@ -996,6 +869,8 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 400, "missing code/state");
           return;
         }
+        const browserToken = oidcCorrelationTokenFromCookie(req.headers.cookie) ?? "";
+        const currentSessionId = existingIdentitySessionId(options.hostDir, identityConfig, req.headers.cookie);
         let completed;
         try {
           completed = await completeOidcCallback({
@@ -1003,7 +878,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             config: identityConfig,
             providerId,
             code,
-            state
+            state,
+            browserToken,
+            currentSessionId
           });
         } catch (error) {
           const message = String(error);
@@ -1022,12 +899,17 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 401, message);
           return;
         }
-        setIdentityCookieHeader({
+        setSingleSignOnCookie(identityConfig, completed.token, (_name, value) => appendSetCookie(res, value));
+        clearOidcCorrelationCookie({
           config: identityConfig,
-          token: completed.token,
-          maxAgeSeconds: identityConfig.identity.session.ttlMinutes * 60,
-          setHeader: (name, value) => res.setHeader(name, value)
+          providerId,
+          secure: trustedHttps,
+          res: { setHeader: (_name, value) => appendSetCookie(res, value) }
         });
+        appendSetCookie(
+          res,
+          `${hostSessionCookieName()}=; HttpOnly${trustedHttps ? "; Secure" : ""}; SameSite=Strict; Path=${hostSessionCookiePath()}; Max-Age=0`
+        );
         res.statusCode = 302;
         res.setHeader("location", "/host/console");
         res.end();
@@ -1097,12 +979,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 401, message);
           return;
         }
-        setIdentityCookieHeader({
-          config: identityConfig,
-          token: completed.token,
-          maxAgeSeconds: identityConfig.identity.session.ttlMinutes * 60,
-          setHeader: (name, value) => res.setHeader(name, value)
-        });
+        setSingleSignOnCookie(identityConfig, completed.token, (name, value) => res.setHeader(name, value));
         res.statusCode = 302;
         res.setHeader("location", "/host/console");
         res.end();
@@ -1135,6 +1012,32 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         json(res, 200, {
           workspaces: enriched
         });
+        return;
+      }
+
+      const workspaceOpen = /^\/host\/api\/workspaces\/([^/]+)\/open$/.exec(pathname);
+      if (workspaceOpen && req.method === "GET") {
+        const auth = requireHostAccess(req, options.hostDir);
+        if (!auth.ok || !auth.username || !auth.userId) {
+          writeControlError(res, auth.ok ? 401 : auth.status, auth.error ?? "unauthorized");
+          return;
+        }
+        const workspaceId = workspaceOpen[1]!;
+        if (!isWorkspaceId(workspaceId)) {
+          writeControlError(res, 404, "workspace not found");
+          return;
+        }
+        const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, workspaceId, auth);
+        if (roles.length === 0) {
+          writeControlError(res, 403, "membership required");
+          return;
+        }
+        if (!getWorkspaceRecord(options.hostDir, workspaceId)) {
+          writeControlError(res, 404, "workspace not found");
+          return;
+        }
+        if (!await mintHostUserWorkspaceSession(res, workspaceId, { userId: auth.userId, username: auth.username }, roles, trustedHttps)) return;
+        res.writeHead(302, { location: `/w/${workspaceId}/console/` }).end();
         return;
       }
 
@@ -1640,6 +1543,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             req.headers.cookie = replaceSessionCookie(req.headers.cookie, issued.token);
           }
         } else if (!workspaceSessionValid) {
+          if (req.method === "GET" && rest === workspacePath &&
+              (workspacePath === "/console/login" || workspacePath === "/console/login.html" || workspacePath.startsWith("/console/assets/")) &&
+              serveConsolePath(workspacePath, res, `/w/${urlWorkspaceId}/console`)) return;
           writeControlError(res, 401, "missing workspace session");
           return;
         }

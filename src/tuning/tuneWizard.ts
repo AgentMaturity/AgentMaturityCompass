@@ -152,7 +152,7 @@ export async function runTuneWizardForAgent(
   for (const gap of gaps) {
     const choice = await inquirer.prompt<{ action: string }>([
       {
-        type: "list",
+        type: "select",
         name: "action",
         message: `${gap.questionId}: choose tuning action`,
         choices: [

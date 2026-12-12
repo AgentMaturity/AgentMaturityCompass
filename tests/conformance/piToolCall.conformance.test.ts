@@ -61,9 +61,10 @@ function piPrefixes(): Array<{ version: string; prefix: string }> {
   if (given) return given.split(",").map((pair) => { const [version, prefix] = pair.split("="); return { version: version!, prefix: resolve(prefix!) }; });
   return QUALIFIED_PI_VERSIONS.map((version) => {
     const prefix = mkdtempSync(join(tmpdir(), `amc-pi-${version}-`));
+    const cache = join(prefix, "npm-cache");
     writeFileSync(join(prefix, "package.json"), '{"name":"amc-pi-conformance","private":true}\n');
-    const installed = spawnSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", `@earendil-works/pi-coding-agent@${version}`],
-      { cwd: prefix, encoding: "utf8", timeout: 300_000 });
+    const installed = spawnSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", "--cache", cache, `@earendil-works/pi-coding-agent@${version}`],
+      { cwd: prefix, encoding: "utf8", timeout: 300_000, env: { ...process.env, npm_config_cache: cache, NPM_CONFIG_CACHE: cache } });
     if (installed.status !== 0) throw new Error(`npm install of Pi ${version} failed: ${installed.stderr}`);
     return { version, prefix };
   });

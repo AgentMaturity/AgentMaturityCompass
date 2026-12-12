@@ -37,6 +37,45 @@ P0-09 lands in three pull requests. PR 1 added the library, exported as `agent-m
 
 For a single artifact, `--pubkey <path>` pins one key without a list, and `--expect-monitor <sha256>` or `AMC_EXPECTED_MONITOR_FINGERPRINT` pins the ledger's monitor key.
 
+## Project issuer list: staged, not published
+
+Maintainers can prepare a release-issuer candidate without keys or network access after building the source checkout:
+
+```sh
+node scripts/trust-list.mjs stage-project --out "$STAGING/amc-trust-list.json" \
+  --valid-from "$ISSUER_VALID_FROM" --sequence "$NEXT_SEQUENCE" --root-threshold "$THRESHOLD"
+```
+
+`STAGING` is a private local directory, not an AMC home or a release upload location. The command writes a **new, unsigned**
+`amc-project` list; it never overwrites a file, signs, installs or publishes. Its only initial entry is the checked-in
+`trust/amc-release-signing.pub`, for `release` only. That pin cannot verify a customer bundle, certificate, passport,
+assurance certificate or workspace ledger. Those issuers still need independently verified, purpose-specific operator pins.
+The candidate expires in 90 days by default; choose a shorter validity with `--days` if needed.
+
+**Owner-only handoff (not performed for this release):**
+
+1. Independently confirm the release issuer's fingerprint and recorded UTC start time. Review the current public list
+   if one exists, including the highest published sequence, all unexpired entries and prior distrust/revocation
+   decisions. Stage sequence 1 only for first issuance. For renewals preserve the existing trust history and mark
+   retired or compromised keys explicitly; do not replace an existing list with a fresh, empty history.
+2. Approve the root holders and threshold, record the public root fingerprints and threshold independently of the
+   list and its download location, and have each authorized holder sign the reviewed bytes. Use the `sign` options
+   below; don't use the release issuer or workspace keys as roots. Only the signed list and public pin information
+   may leave the ceremony. Keep root signing keys offline or in the holder's approved provider.
+3. In a clean verifier home, pin the independently recorded roots/threshold. Run
+   `node scripts/trust-list.mjs verify --list <signed-list> --root <root-id>` (repeat `--root` for each root).
+   Then run `amc release verify <release-bundle> --trust-list <signed-list> --trust-root <root-id> --json`
+   (repeat `--trust-root` as needed) without a direct issuer pin or allow flags. Require trusted exit 0, and refusal
+   without the independently pinned roots or with an expired or altered list. Do not install an unverified list
+   or overwrite an operator's own list: pass the project list alongside operator lists where both are needed.
+4. Only with publication approval, publish the exact verified signed bytes as an AMC release asset and give consumers
+   the independently authenticated root/threshold record, expected list ID, sequence, and expiry. Assign an owner to
+   renew before expiry and publish distrust or a root rotation promptly under the [key lifecycle](KEY_LIFECYCLE.md).
+   Record public retrieval and verification from a fresh consumer before treating distribution as complete.
+
+This is a maintainer preflight, not a new default trust root or a signed release asset. G1 remains open in the gap
+register until the owner-controlled distribution step is complete.
+
 ## Default paths and permissions
 
 | File | Default location | Mode |
@@ -218,6 +257,6 @@ A bundle or certificate carries its own ledger, so it is anchored only when its 
 
 ## Maintainer tool
 
-`scripts/trust-list.mjs` is not shipped in the npm package. Its subcommands are `keygen`, `init`, `add`, `distrust`, `sign`, `verify`, `root-rotate`, `root-sign` and `root-apply`; run `node scripts/trust-list.mjs --help` (or `npm run trust-list -- --help`). `add` and `distrust` validate the list before writing and remove existing signatures, so sign again after every edit. The first edit after a signed version also raises `sequence` by one, because verifiers refuse other content at a sequence they already accepted. `sign` adds or replaces one root's signature, so roots of an m-of-n set sign the same file in turn.
+`scripts/trust-list.mjs` is not shipped in the npm package. Its subcommands are `keygen`, `init`, `stage-project`, `add`, `distrust`, `sign`, `verify`, `root-rotate`, `root-sign` and `root-apply`; run `node scripts/trust-list.mjs --help` (or `npm run trust-list -- --help`). `add` and `distrust` validate the list before writing and remove existing signatures, so sign again after every edit. The first edit after a signed version also raises `sequence` by one, because verifiers refuse other content at a sequence they already accepted. `sign` adds or replaces one root's signature, so roots of an m-of-n set sign the same file in turn.
 
 To rotate the root set, `root-rotate --roots <trust-roots.json> --new-pub <pem>... --new-threshold <n> [--previous <last applied rotation>] --out <file>` writes an `amc.root-rotation` statement; each holder then runs `root-sign --statement <file> --key <key> --as current|new` on their own machine. `root-apply --statement <file> --root-pub <pem>...` checks it against the pinned set and applies it to `<AMC home>/trust/trust-roots.json` ([KEY_LIFECYCLE.md](KEY_LIFECYCLE.md#trust-roots)).

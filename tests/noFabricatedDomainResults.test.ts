@@ -23,6 +23,7 @@ vi.mock("../src/assurance/packs/index.js", async (importOriginal) => {
 });
 
 const { assessDomainForAgent, runDomainAssurance } = await import("../src/domains/domainCliIntegration.js");
+const { loadDomainEvidence } = await import("../src/domains/domainEvidence.js");
 const { initWorkspace } = await import("../src/workspace.js");
 const { openLedger } = await import("../src/ledger/ledger.js");
 const { canonicalize } = await import("../src/utils/json.js");
@@ -136,6 +137,18 @@ describe("domain assessment without evidence", () => {
     const assessment = assessDomainForAgent({ agentId: "agent-p015", domain: "health", workspace });
     expect(assessment.base.status).toBe("not_evaluated");
     expect(assessment.base.reasons.join(" ")).toMatch(/not sealed/);
+  });
+
+  test("a complete synthetic questionnaire does not replace a sealed run's observed levels", () => {
+    const workspace = sealedRunWorkspace(true);
+    const params = { agentId: "agent-p015", domain: "health" as const, workspace };
+    const observed = Object.fromEntries(questionBank.slice(0, 5).map(({ id }) => [id, 3]));
+    const example = assessDomainForAgent({ ...params, example: true });
+    expect(example.claimKind).toBe("synthetic_example");
+    expect(example.result?.compositeScore).toEqual(expect.any(Number));
+    expect(assessDomainForAgent(params)).toMatchObject({ base: { runId: "run-observed", claimKind: "observed" } });
+    expect(assessDomainForAgent(params).result).toBeUndefined();
+    expect(loadDomainEvidence(workspace, params.agentId).baseScores).toEqual(observed);
   });
 });
 

@@ -141,16 +141,18 @@ describe("container source build and runtime contracts", () => {
       const pushIndex = steps.findIndex((step) => String(step.run ?? "").includes('docker push "$tag"'));
       expect(pushIndex).toBeGreaterThan(qualifyIndex);
       expect(String(steps[pushIndex].run)).toContain("docker image inspect --format '{{.Id}}'");
-      const publishIndex = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? [])
-        .find((step: any) => step.uses === "./.github/actions/qualify-image-index") as any;
+      const publicationSteps = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? []);
+      const publishIndex = publicationSteps.find((step: any) => step.uses === "./.github/actions/qualify-image-index");
       const expectedDirectory = file.endsWith("docker-runner.yml") ? "tmp/runner-digests" : "tmp/image-digests";
       expect(publishIndex?.with["digests-directory"]).toBe(expectedDirectory);
+      expect(publicationSteps.some((step) => String(step.run ?? "").includes("docker buildx imagetools create"))).toBe(false);
     }
 
     const action = YAML.parse(read(".github/actions/qualify-image-index/action.yml"));
     const stage = action.runs.steps.find((step: any) => step.id === "stage");
-    expect(stage.run).toContain('"$REPOSITORY@$AMD64" "$REPOSITORY@$ARM64"');
+    expect(stage.run).toMatch(/docker buildx imagetools create .*"\$REPOSITORY@\$AMD64" "\$REPOSITORY@\$ARM64"/);
     expect(stage.run).toContain('[ "$LISTED" = "linux/amd64=$AMD64,linux/arm64=$ARM64" ]');
+    expect(stage.run).not.toContain("docker push");
     const promote = action.runs.steps.at(-1);
     expect(promote.env.INDEX).toBe("${{ steps.stage.outputs.digest }}");
     expect(promote.run).toContain('"${args[@]}" "$IMAGE_REF"');

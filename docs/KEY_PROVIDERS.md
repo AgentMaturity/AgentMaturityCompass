@@ -8,7 +8,7 @@ This page covers the provider interface, algorithm policy, purpose binding and r
 
 - **The vault stays the default.** Without a `keys` section in `.amc/amc.config.yaml`, every purpose signs with the vault exactly as before.
 - **A provider-held purpose has no vault fallback.** `getSigningKey` refuses direct private-key use with `KEY_PROVIDER_HELD`, whether or not the configured provider is reachable or already bound. The explicit exception is the bound ledger-row purpose: its local delegate is served only under the current provider-signed scoped delegation, live key gates and quota. That authorization is not a fallback when remote signing fails.
-- **Binding has a limited owner surface.** `bindPurposeProviderKey` supports `ledger-row` and `session`; `config-signature` has a separate candidate-config owner transition. This does not enable every purpose or every consumer. Synchronous private-key consumers refuse a provider-held purpose. Removing an editable ref never releases a committed binding or enables a vault fallback.
+- **Binding has a limited owner surface.** `bindPurposeProviderKey` supports `ledger-row`, `session` and `revocation-list`; `config-signature` has a separate candidate-config owner transition. This does not enable every purpose or every consumer. Synchronous private-key consumers refuse a provider-held purpose. Removing an editable ref never releases a committed binding or enables a vault fallback.
 - **Artifact signatures can come from a provider through the notary.** In `trust.mode: NOTARY`, the notary's `KEY_PROVIDER` backend signs allowed kinds with an Ed25519 or ECDSA P-256 key held by the provider. `signDigestWithPolicyAsync` supplies the asynchronous policy/transport path; the trust-certificate CLI and HTTP producer use it and bind their signed issuer metadata to the actual described signer. Existing synchronous policy and SDK APIs remain. Each other producer and admission edge needs its own integration evidence; support in the notary alone does not qualify every artifact producer or bind the workspace's `artifact-seal` purpose.
 - **Protection labels are never "attested".** `protectionBasis` says where a label came from: `provider-metadata` (the provider's own key metadata) or `configured` (the operator's statement). Verifying a provider's key attestation is a follow-up.
 
@@ -104,7 +104,7 @@ amc keys rotate --purpose ledger-row
 amc keys list
 ```
 
-For `ledger-row` or `session` whose `keys.refs` names a provider key, `amc keys rotate` binds that key instead of generating one. The generic provider branch refuses `--reason`, `--overlap-days` and `--root-key`; it does not silently ignore them. `config-signature` uses its separate candidate-config transition and supports ordinary rotation reasons/overlap, while provider compromise and pinned-root recovery remain explicitly refused.
+For `ledger-row`, `session` or `revocation-list` whose `keys.refs` names a provider key, `amc keys rotate` binds that key instead of generating one. The generic provider branch refuses `--reason`, `--overlap-days` and `--root-key`; it does not silently ignore them. `config-signature` uses its separate candidate-config transition and supports ordinary rotation reasons/overlap, while provider compromise and pinned-root recovery remain explicitly refused.
 
 1. AMC reads the ref from the signed config (or, to renew, from the binding), then the provider describes the key; AMC checks it is a canonical Ed25519 or P-256 key whose algorithm and id derive from its key bytes, allowed by `keys.algorithmPolicy`, not exportable and not revoked.
 2. The provider signs a proof of possession (`AMC_KEY_POP_V1`) for the purpose, and AMC verifies it.
@@ -121,6 +121,12 @@ From then on:
 - `amc keys export-public --purpose <p>` prints the provider's public key, key id, algorithm and a proof of possession signed by the provider, and nothing else.
 - `amc keys revoke` refuses the bound key as a key still in use; re-bind first.
 - `amc keys list` shows, per purpose, `provider`, `algorithm`, `protection`, `protectionBasis` and `providerKeyId`, as the key set recorded them at binding (no provider call).
+
+### Workspace key revocation authority
+
+Set `keys.refs.revocation-list` in the signed workspace config and run `amc keys rotate --purpose revocation-list` in owner mode with the vault passphrase. Use a provider key distinct from the workspace vault keys. A change of signer carries the existing workspace revocations forward to the next sequence and commits the new provider-signed list and key binding together. The live workspace list accepts only the current provider pin after cutover; former signers in purpose history are not live-list authority.
+
+`amc keys revoke` (without `--passport`) and the async certificate revoker use the pinned provider; there is no vault signer, delegate, or shared-secret fallback. A provider outage refuses writes; offline checks of the last committed workspace list do not need the provider. Ordinary rotation requires both holders. This does not enable provider-backed compromise recovery, signed passport revocation, or synchronous lease-revocation writers such as A4.
 
 ## Ledger-row delegation and verification
 
@@ -244,9 +250,9 @@ interface KeyProvider {
 
 ## Not in this release
 
-- General binding of every workspace purpose, provider-to-vault unbinding, delegate-key rotation, or provider compromise/root recovery. Direct `artifact-seal`, `revocation-list`, `receipt` and `lease` binding is not enabled by low-level async APIs.
+- General binding of every workspace purpose, provider-to-vault unbinding, delegate-key rotation, or provider compromise/root recovery. Direct `artifact-seal`, `receipt` and `lease` binding is not enabled by low-level async APIs.
 - Complete provider-backed producer integration and truthful signer metadata for every artifact format; shared-envelope support does not substitute for those producer checks.
-- Complete reserved A4/approval/lease integration and portable transport of global delegated-use context. Provider trust-list/root authoring, rotation statements and async key/certificate revocation have implemented paths; this does not release reserved owners or qualify normal revocation-list provider binding.
+- Complete reserved A4/approval/lease integration and portable transport of global delegated-use context. Provider trust-list/root authoring, rotation statements and async key/certificate revocation have implemented paths; this does not release reserved owners.
 - Verifying provider key attestations: labels stay `provider-metadata` or `configured`.
 - Live tests against real cloud or hardware providers and an executed Ubuntu SoftHSM CI job. The local job definition is not a CI pass.
 

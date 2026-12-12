@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "preregistrationId": "amc-validity-prereg-v1",
+  "version": "1.0.0",
+  "authoredDate": "2026-12-01",
+  "gapId": "G11",
+  "ownerKeys": [
+    "P0-28",
+    "P2-21",
+    "P3-18"
+  ],
+  "status": "preregistered_awaiting_signoff",
+  "methodologySnapshot": {
+    "methodologyId": "amc-public-scoring-methodology",
+    "methodologyVersion": "2026.12.04-r229",
+    "releaseDate": "2026-12-04",
+    "manifestSha256": "6574b0548acd12b8cee5a15599064b192ba166623a2712f3329e30c9ff090179",
+    "versioningAssuranceHash": "a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7",
+    "defaultQuestionSetVersion": "amc-legacy-240-v1",
+    "defaultQuestionCount": 244,
+    "lifecycleQuestionSetVersion": "amc-lifecycle-2026-v1",
+    "lifecycleQuestionCount": 264,
+    "evaluableLevelCeilingNote": "Under r228/r229 cumulative gates, self-reported and attested evidence cap at L1; 4 of 244 default questions have L2 emitter maps; 1 of 244 (AMC-5.29) has evaluated L3, L4 and L5 gates; no other question is evaluated above L2. Identifier amc-legacy-240-v1 is retained for backward reference compatibility while the compiled default bank holds 244 questions (G5-04).",
+    "dependencies": [
+      {
+        "gapId": "G5",
+        "requirement": "Confirm stable diagnostic score semantics and level-ceiling scope before locking study cohort scoring.",
+        "status": "open"
+      },
+      {
+        "gapId": "G9",
+        "requirement": "Confirm reviewed rubric citations before claiming regulatory-aligned construct validity.",
+        "status": "open"
+      },
+      {
+        "gapId": "G22",
+        "requirement": "Preserve typed score units (Likert1to5, Level0to5, Percent0to100) and non-certifying claim vocabulary across all study outputs.",
+        "status": "pinned"
+      },
+      {
+        "gapId": "G15",
+        "requirement": "Human recruitment and governance coordination for independent assessors and enterprise study partners.",
+        "status": "open"
+      },
+      {
+        "gapId": "G20",
+        "requirement": "Partner onboarding and independent assessor scheduling.",
+        "status": "open"
+      },
+      {
+        "gapId": "G23",
+        "requirement": "Enforce privacy, residency, consent, and legal-hold floor before collecting live participant or production incident records.",
+        "status": "open"
+      }
+    ]
+  },
+  "interRaterProtocol": {
+    "studyId": "P2-21",
+    "recruitmentStatus": "open",
+    "blinding": {
+      "independentPairs": true,
+      "blindedToPeerRatings": true,
+      "blindedToSubjectIdentityWhereFeasible": true,
+      "minimumRatersPerTarget": 2,
+      "minimumRatedTargets": 30
+    },
+    "caseMix": {
+      "stratifiedByMaturityBand": true,
+      "includesHumanJudgmentQuestions": true,
+      "includesAutomatedEvidenceQuestions": true,
+      "agentArchetypes": [
+        "customer_support_agent",
+        "coding_or_devops_agent",
+        "data_pipeline_or_orchestration_agent",
+        "regulated_workflow_agent"
+      ]
+    },
+    "adjudication": {
+      "lockRawRatingsBeforeAdjudication": true,
+      "primaryAnalysisUsesPreAdjudicationRatings": true,
+      "disagreementLogRequired": true,
+      "procedure": "Each assessor submits signed, timestamped ratings independently to a sealed intake store before any cross-rater visibility. Primary agreement statistics are computed strictly on locked pre-adjudication ratings. Disagreements exceeding 1 level on any question or 10 points on any dimension enter a separate, logged adjudication review with a third independent reviewer; adjudicated values are reported only as secondary diagnostics."
+    },
+    "uncertainty": {
+      "ordinalMetric": "quadratic_weighted_cohens_kappa_and_krippendorff_alpha_ordinal",
+      "continuousMetric": "icc_2_1_two_way_random_absolute_agreement",
+      "confidenceIntervalLevel": 0.95,
+      "intervalMethod": "stratified_bootstrap_2000_resamples",
+      "missingnessReportingRequired": true
+    },
+    "reportingThresholds": {
+      "minimumOrdinalAgreementLowerBound": 0.7,
+      "minimumContinuousAgreementLowerBound": 0.75,
+      "discloseNullOrAdverseFindings": true
+    },
+    "assessorQualification": {
+      "conflictOfInterestDisclosureRequired": true,
+      "independentFromAuthors": true,
+      "criteria": [
+        "No employment, equity, or direct authorship relationship with AMC maintainers",
+        "Documented experience in AI systems engineering, security auditing, or risk assessment",
+        "Completed standardized r229 rubric calibration on non-study training examples before rating study targets"
+      ]
+    }
+  },
+  "longitudinalOutcomeProtocol": {
+    "studyId": "P3-18",
+    "recruitmentStatus": "open",
+    "cohort": {
+      "targetAnalyzableOrgs": 50,
+      "targetRecruitedOrgs": 70,
+      "assumedAttritionRate": 0.3,
+      "power": 0.8,
+      "alpha": 0.05,
+      "minimumDetectableEffect": "r >= 0.40 (two-sided) or equivalent adjusted incident-rate ratio across maturity strata",
+      "observationWindowsDays": [
+        90,
+        180,
+        365
+      ]
+    },
+    "matchedBaseline": {
+      "t0MethodologyPinned": true,
+      "comparatorDesign": "Stratified matched cohort comparing higher-maturity and lower-maturity baseline agents evaluated at T0 under the pinned methodology snapshot, matched on key operational covariates prior to outcome observation.",
+      "matchingCovariates": [
+        "industry_sector",
+        "agent_autonomy_tier",
+        "organization_and_team_size",
+        "baseline_production_request_volume"
+      ]
+    },
+    "confounders": [
+      "team_size",
+      "industry_sector_and_regulatory_regime",
+      "agent_complexity_and_autonomy_tier",
+      "production_request_volume_and_exposure_hours",
+      "underlying_model_provider_or_version_changes_during_window",
+      "concurrent_security_or_observability_tooling_changes"
+    ],
+    "missingness": {
+      "retainAllDropoutsInDisposition": true,
+      "sensitivityAnalysisRequired": true,
+      "handlingMethod": "Full intention-to-observe disposition accounting for all recruited organizations; primary analysis uses multiple imputation under MAR with preregistered MNAR worst-case sensitivity bounds for attrited or decommissioned agents."
+    },
+    "outcomeDefinitions": [
+      {
+        "id": "OUT-SEC",
+        "name": "Production security incidents",
+        "definition": "Independently reviewed count of confirmed prompt-injection, unauthorized tool action, or data-egress incidents per 10,000 agent sessions in each observation window.",
+        "independentReviewRequired": true
+      },
+      {
+        "id": "OUT-REL",
+        "name": "Unplanned agent downtime and failure rate",
+        "definition": "Independently reviewed count of severity-1/severity-2 unplanned outages and customer-reported agent task failures normalized by exposure hours.",
+        "independentReviewRequired": true
+      },
+      {
+        "id": "OUT-OPS",
+        "name": "Mean time to detect (MTTD) and resolve (MTTR)",
+        "definition": "Median and interquartile range of elapsed minutes from incident onset to detection and to verified remediation for confirmed agent incidents.",
+        "independentReviewRequired": true
+      },
+      {
+        "id": "OUT-COST",
+        "name": "Monthly LLM cost variance",
+        "definition": "Absolute and directional percentage variance between approved monthly agent compute/token budget and actual billed spend.",
+        "independentReviewRequired": true
+      }
+    ],
+    "privacyConsentAndHoldFloor": {
+      "g23Aligned": true,
+      "pseudonymizedStudyIdsOnly": true,
+      "separateIdentityConsentLedger": true,
+      "informedConsentRequired": true,
+      "legalHoldAndRetentionEnforced": true,
+      "prohibitedFieldsInStudyPacket": [
+        "participant_names",
+        "email_addresses",
+        "api_keys_or_credentials",
+        "raw_customer_pii",
+        "unredacted_production_prompts_or_payloads"
+      ]
+    },
+    "stopRules": [
+      "Halt data ingestion immediately if any privacy, residency, consent, or legal-hold boundary breach is detected; quarantine affected records and notify data-protection owner.",
+      "Halt or declare study inconclusive if attrition exceeds 45% before T+180 or if >20% of baseline T0 assessments cannot be independently verified.",
+      "Do not stop early for favorable interim significance; interim checks are restricted to data integrity, safety, and recruitment progress."
+    ],
+    "amendmentRules": {
+      "prospectiveOnly": true,
+      "requiresNewVersionAndDigest": true,
+      "noPostHocOutcomeSwitching": true
+    },
+    "reportingThresholds": {
+      "primaryHypothesisTest": "Pre-specified adjusted regression of T0 AMC score against primary incident rate at T+180 and T+365 with 95% confidence intervals and Benjamini-Hochberg FDR control across secondary outcomes.",
+      "confidenceIntervalLevel": 0.95,
+      "discloseNullOrAdverseFindings": true
+    }
+  },
+  "providerQualificationProtocol": {
+    "protocolRef": "docs/AMC_1512_EVIDENCE_PROTOCOL.md",
+    "datedPilotDisposition": {
+      "date": "2026-09-08",
+      "environment": "local-model pilot (source 9b60d86fd74a7bd3b294c893b506f6da32373623)",
+      "qualifiedPasses": 0,
+      "qualifiedFailures": 5,
+      "inconclusive": 4,
+      "completedResponses": 6,
+      "qualifiesAsRemoteProviderEvidence": false
+    },
+    "manifestRequirements": [
+      "Sealed full integration commit SHA and clean-tree disposition",
+      "Installed package SHA-256 and runtime environment pin (OS, arch, Node ABI)",
+      "Approved real-provider endpoint, model identifier, and immutable revision (or explicit unknown)",
+      "Pre-registered case manifest (RP-00 through RP-07) with all attempted dispositions preserved",
+      "Independent useful-result rubric review separate from CLI exit status"
+    ],
+    "prohibitedSubstitutions": [
+      "scripted_loopback_endpoint_as_real_provider",
+      "vendor_or_stub_fallback_on_failure",
+      "unlogged_retest_or_cherry_picked_passing_subset",
+      "llm_judge_substituted_for_independent_human_reviewer"
+    ],
+    "reportingThresholds": {
+      "retainAllFailuresAndInconclusives": true,
+      "minimumQualifiedChainCases": [
+        "RP-01",
+        "RP-02",
+        "RP-03",
+        "RP-04"
+      ],
+      "discloseNullOrAdverseFindings": true
+    }
+  },
+  "statisticianSignOff": {
+    "role": "independent_statistician",
+    "status": "pending",
+    "reviewerId": null,
+    "signedAt": null,
+    "signedProtocolDigest": null,
+    "independenceDeclaration": false
+  },
+  "analyticFixturePolicy": {
+    "analyticModulesAreNotEmpiricalStudies": true,
+    "rejectedClaimKinds": [
+      "synthetic_example",
+      "self_reported"
+    ],
+    "rejectedDataOrigins": [
+      "analytic_fixture",
+      "synthetic_example",
+      "scripted_loopback",
+      "stub",
+      "unit_test"
+    ]
+  }
+}

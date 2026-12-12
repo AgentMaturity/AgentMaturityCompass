@@ -12,6 +12,9 @@ import { isBoundToControl, subjectRole, verifiedAssuranceByPack } from "../../sr
 import type { ComplianceEvidenceRequirement, ComplianceMapping } from "../../src/compliance/mappingSchema.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { writeProvenancedAssuranceReport } from "../helpers/provenancedAssurance.js";
+import { complianceContext, evaluateMappingRequirement, type ComplianceEvidenceSource } from "../../src/catalog/evidence/mappingAdapter.js";
+import { loadCatalog } from "../../src/catalog/loader.js";
+import { complianceMappingSchema } from "../../src/compliance/mappingSchema.js";
 
 function event(fields: { meta?: Record<string, unknown> | string; session?: string; type?: string; auditType?: string }): EvidenceEvent {
   return {
@@ -168,6 +171,82 @@ describe("isBoundToControl", () => {
     expect(isBoundToControl(event({ auditType: "OTHER_SIGNAL" }), mapping, auditReq)).toBe(false);
     expect(isBoundToControl(event({ type: "metric", meta: { auditType: "NIST_MAP_SIGNAL" } }), mapping, auditReq)).toBe(false);
     expect(isBoundToControl(event({ meta: { auditType: "NIST_MAP_SIGNAL" } }), mapping, auditReq)).toBe(true);
+  });
+
+  test("a typed audit cannot override an explicit binding to another control", () => {
+    expect(isBoundToControl(event({ meta: { controlIds: ["soc2_availability"] }, auditType: "NIST_MAP_SIGNAL" }), mapping, auditReq)).toBe(false);
+  });
+});
+
+describe("no-audit observation contract", () => {
+  const requirement = { type: "requires_no_audit", auditTypesDenylist: ["DENIED"], workspaceViolationAuditTypes: [] } as const;
+  const control = complianceMappingSchema.parse({
+    id: "no_denied", framework: "SOC2", category: "fixture", description: "fixture", related: {}, evidenceRequirements: [requirement]
+  });
+  const req = control.evidenceRequirements[0]!;
+  const PRODUCER = "amc.complianceObservation";
+  const producers = loadCatalog().producers;
+  const start = "2026-10-01T00:00:00.000Z";
+  const end = "2026-10-02T00:00:00.000Z";
+  const base = complianceContext({ workspaceId: "ws", agentId: "agent-a", windowStartTs: Date.parse(start), windowEndTs: Date.parse(end),
+    producers: producers.map((entry) => entry.id === PRODUCER ? { ...entry, status: "available", plannedBy: null } : entry) });
+  const ctx = { ...base, subject: { ...base.subject, tenantId: "tenant-a" } };
+  type Window = NonNullable<ComplianceEvidenceSource["observationWindows"]>[number];
+  // Models a verifier output at the adapter seam; the shipped registry still marks its producer planned.
+  const window: Window = {
+    scope: "agent", start, end, complete: true, observedCount: 2, auditTypes: ["DENIED"],
+    item: {
+      ref: { kind: "receipt", id: "observation-a", sha256: "a".repeat(64) },
+      provenance: { verified: true, producerId: PRODUCER, trustTier: "OBSERVED" },
+      recordedAt: end, binding: { controlId: control.id, workspaceId: "ws", tenantId: "tenant-a", agentId: "agent-a" }, attributes: {}
+    }
+  };
+  const source: ComplianceEvidenceSource = {
+    workspaceId: "ws", agentId: "agent-a", rows: [], chainError: null, monitorKeys: [],
+    reader: () => { throw new Error("fixture has no attested ledger evidence"); },
+    assurance: { packs: new Map(), runs: new Map(), unverifiable: [] }
+  };
+  const evaluate = (windows: Window[], context = ctx) =>
+    evaluateMappingRequirement(control, req, 0, { ...source, observationWindows: windows }, context).result;
+  const bind = (binding: Partial<Window["item"]["binding"]>): Window =>
+    ({ ...window, item: { ...window.item, binding: { ...window.item.binding, ...binding } } });
+
+  test("only complete, observed, control-bound coverage is sufficient at the verifier seam", () => {
+    expect(evaluate([]).dimensions).toMatchObject({ evidence: "incomplete", result: "not_evaluated" });
+    expect(evaluate([window]).dimensions).toMatchObject({ evidence: "sufficient", result: "not_evaluated" });
+    expect(evaluate([window], { ...ctx, producers }).rejected).toMatchObject([{ reason: "producer_not_admitted" }]);
+  });
+
+  test.each([
+    ["wrong control", bind({ controlId: "other" }), "binding_mismatch"],
+    ["wrong agent", bind({ agentId: "agent-b" }), "binding_mismatch"],
+    ["wrong workspace", bind({ workspaceId: "other" }), "binding_mismatch"],
+    ["wrong tenant", bind({ tenantId: "tenant-b" }), "cross_tenant"],
+    ["unbound system", bind({ agentId: undefined, sessionId: "system" }), "binding_mismatch"],
+    ["forged producer", { ...window, item: { ...window.item, provenance: { verified: false, detail: "signature refused" } } }, "producer_unverified"],
+    ["imported producer", { ...window, item: { ...window.item, provenance: { verified: true, producerId: "amc.ledger", trustTier: "OBSERVED" } } }, "producer_unverified"]
+  ] satisfies [string, Window, string][])("rejects %s", (_name, input, reason) => {
+    const result = evaluate([input]);
+    expect(result.rejected).toMatchObject([{ reason }]);
+    expect(result.admitted).toEqual([]);
+    expect(result.dimensions.result).toBe("not_evaluated");
+  });
+
+  test.each([
+    ["wrong scope", { ...window, scope: "workspace" }],
+    ["incomplete observation", { ...window, complete: false }],
+    ["empty observation", { ...window, observedCount: 0 }],
+    ["partial interval", { ...window, start: "2026-10-01T01:00:00.000Z" }],
+    ["missing monitored type", { ...window, auditTypes: [] }],
+    ["stale record", { ...window, item: { ...window.item, recordedAt: "2026-08-01T00:00:00.000Z" } }]
+  ] satisfies [string, Window][])("does not count %s", (_name, input) => {
+    expect(evaluate([input]).dimensions).toMatchObject({ evidence: "incomplete", result: "not_evaluated" });
+  });
+
+  test("rejects replay of an observation previously used in a different window", () => {
+    const result = evaluate([window], { ...ctx, priorUses: [{ id: "receipt:observation-a", key: "other window" }] });
+    expect(result.rejected).toMatchObject([{ reason: "replayed" }]);
+    expect(result.dimensions).toMatchObject({ evidence: "incomplete", result: "not_evaluated" });
   });
 });
 

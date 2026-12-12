@@ -184,7 +184,7 @@ The status command is pure inspection. It does not mint a lease, call a provider
 amc badge    # one line from the agent's passport; the claim line goes to stderr
 ```
 
-`amc badge` shows only what AMC recorded for the agent: it takes no level or score. It is not a certification mark; badges for a README will only come from a public registry (Gate G3).
+`amc badge` shows only what AMC recorded for the agent: it takes no level or score. It is a workspace-generated passport summary, not a certification mark or an independent assessment.
 
 **Telemetry: there is none.**
 
@@ -206,18 +206,18 @@ Scores, evidence and the ledger stay in your workspace under `.amc/`. Keep `.amc
 
 The maturity level and evidence-readiness status answer different questions. Maturity describes the controls demonstrated by the score. `READY`, `LIMITED`, `INSUFFICIENT_EVIDENCE`, or `UNVERIFIED` describes whether the underlying evidence can support claims. Never treat `VALID` or signed artifact status as a substitute for `READY`.
 
-AMC scores agents on a 5-level scale:
+AMC scores agents on a six-level scale:
 
 | Level | Name | What a question needs |
 |-------|------|---------------|
 | L0 | Absent | Not evidenced |
 | L1 | Initial | Self-declared: rows tagged to the question from a registered source |
 | L2 | Developing | Configuration evidence AMC observed (4 of the 244 questions can reach it today) |
-| L3 | Defined | Runtime evidence AMC observed (no question can reach it yet) |
-| L4 | Managed | Continuity, anchoring and sampling (not evaluated yet) |
-| L5 | Optimizing | Independently attested (not evaluated yet) |
+| L3 | Defined | Native per-step tool evidence (AMC-5.29 only) |
+| L4 | Managed | Verified anchored sampling (AMC-5.29 only) |
+| L5 | Optimizing | Verified independent scoped attestation (AMC-5.29 only) |
 
-Today 240 of the 244 questions cannot rise above L1. Each score shows a range next to the overall level. It shows how much the question levels differ inside each layer, not how far the score could move as AMC sees more evidence. When AMC has no evidence yet, or every question sits at the same level, it says "no range" instead.
+Today 240 of the 244 default questions cannot rise above L1. The limits in the table apply to individual questions, not the overall score. Each score shows a range next to the overall level. It shows how much the question levels differ inside each layer, not how far the score could move as AMC sees more evidence. When AMC has no evidence yet, or every question sits at the same level, it says "no range" instead.
 
 ## What Gets Scored
 
@@ -297,7 +297,7 @@ amc
 
 ### Common improvements by level
 
-Today 240 of the 244 questions cannot rise above L1 and no question can reach L3, so the commands below are side scores that show where to work; they do not raise a level by themselves.
+The commands below are side scores that show where to work; they do not raise a level by themselves. Higher levels for AMC-5.29 still require the evidence listed above.
 
 **L0 → L1** (the basics):
 ```bash
@@ -344,7 +344,7 @@ amc score density-map
 amc score gaming-resistance
 ```
 
-**L4 → L5** (not evaluated yet):
+**L4 → L5** (independent attestation):
 ```bash
 # Cryptographic evidence chains
 amc score output-attestation

@@ -39,7 +39,7 @@ Without `time.tsa`, nothing changes: no request is made and no checkpoint is wri
 
 ## Requests
 
-For each configured TSA, in order, AMC sends one DER `TimeStampReq` (version 1, SHA-256 message imprint, a random 64-bit nonce, `certReq: true`, optional `reqPolicy`) as an HTTP(S) POST with `Content-Type: application/timestamp-query` (RFC 3161 §3.4). It accepts only an HTTP 200 reply with `Content-Type: application/timestamp-reply`, refuses redirects, stops after 10 seconds and refuses replies over 64 KiB. The first reply whose token verifies (imprint, nonce, requested policy, a pinned anchor named in `anchorIds`) wins; otherwise AMC tries the next TSA.
+For each configured TSA, in order, AMC sends one DER `TimeStampReq` (version 1, SHA-256 message imprint, a random 64-bit nonce, `certReq: true`, optional `reqPolicy`) as an HTTP(S) POST with `Content-Type: application/timestamp-query` (RFC 3161 §3.4). It accepts only an HTTP 200 reply with `Content-Type: application/timestamp-reply`, refuses redirects, stops after 10 seconds and refuses replies over 64 KiB. The first reply whose token verifies (imprint, nonce, requested policy, a pinned anchor named in `anchorIds`, and no known revocation at the token time) wins; otherwise AMC tries the next TSA.
 
 The destination goes through the same egress decision as the gateway and the shell proxy (`decideEgress`): a TSA host name must resolve only to public addresses, and AMC connects to the address it checked. A non-public address (loopback, private, link-local, metadata) is reachable only when the URL names that exact IP literal. A URL with credentials is refused.
 
@@ -92,6 +92,7 @@ Limits, stated plainly:
 - Only a block in the list that pins the matched anchor can show a certificate not revoked. A revocation in any loaded list counts.
 - There is no acceptance flag: exit 3 means "renew the revocation data", and `amc cert verify` has no accept flag of its own.
 - Because the block must be issued at or after the token time, a token newer than the block reads as not checked until the operator signs a newer block.
+- Checkpoint and certificate writers refuse replies with a known revocation, even from a stale block, and try the next configured TSA. A block that does not cover the new token time does not prevent acquisition by itself; certificate verification still exits 3 when a required revocation check is incomplete.
 - X.509 CRLs and OCSP responses are not read. AMC's DER reader (`src/time/der.ts`) reads TLVs only, and CRL handling (issuer matching, partitioned and indirect CRLs, delta CRLs, critical extensions) would be a new parser on a trust path. Convert a CRL to a block by hand and sign it.
 - Exit 3 applies to `amc cert verify`, the only verify command with three outcomes for a timestamp. The Rekor v2 anchor check and ledger checkpoint windows (when they are given a trust context) refuse a token revoked before its time; a not-checked outcome there changes nothing, and the anchor detail says whether revocation was checked.
 

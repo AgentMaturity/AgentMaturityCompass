@@ -1,0 +1,63 @@
+[
+  {
+    "caseId": "CHECKPOINT-REVOKED-GRANT",
+    "initialLedger": {
+      "count": 1,
+      "ok": true
+    },
+    "restart": null,
+    "certificate": null,
+    "revoked": {
+      "genTime": "2026-12-01T15:31:35.000Z",
+      "digest": "19a3fc86cf98895bd9ea055e92f874b366d041d27fbe904eeb195e204af7df89",
+      "tokenStored": false,
+      "ledgerReceiptAdded": false,
+      "independentlyVerifiedSignature": true
+    }
+  },
+  {
+    "caseId": "CHECKPOINT-RESTART",
+    "initialLedger": {
+      "count": 1,
+      "ok": true
+    },
+    "restart": {
+      "initial": {
+        "ran": true,
+        "anchors": []
+      },
+      "resumed": {
+        "ran": false,
+        "anchors": []
+      },
+      "checkpointSha256": "0dca51a0ed4b98c1eae0053dc2d0d1c43d587c809116d71f295d6c391c021f46",
+      "tokenSha256": "98978078b6623b47a5f75eec6494c77ee7faf6dc89764a22c8773485c6a7b4da",
+      "genTime": "2026-12-01T15:31:16.000Z",
+      "before": "claimed",
+      "after": "attested-upper-bound",
+      "openSslVerified": true
+    },
+    "certificate": {
+      "exit": 0,
+      "ok": true,
+      "basis": "attested-upper-bound",
+      "claimedAt": "2026-12-01T15:31:19.687Z",
+      "genTime": "2026-12-01T15:31:19.000Z",
+      "digest": "17fb2e2f66eb9d26e88d95bc358ce6535ce038cd6f9d160f0cafbed623e63969",
+      "openSslVerified": true,
+      "unpinned": {
+        "exit": 0,
+        "basis": "claimed"
+      },
+      "stale": {
+        "exit": 3,
+        "status": "tsa-revocation-not-checked"
+      },
+      "revoked": {
+        "exit": 1,
+        "status": "revoked-before-token"
+      }
+    },
+    "revoked": null
+  }
+]

@@ -170,6 +170,53 @@ describe("requests a VIEWER or the demo session is always refused", () => {
   });
 });
 
+describe("Live runs", () => {
+  test("Create requires a name even when the latest run exists", async () => {
+    const create = {};
+    const stage = { value: "" };
+    const name = { value: "  " };
+    const controls = { runtimeCreateBtn: create, runtimeRunId: name, runtimeStage: stage };
+    let click: (() => Promise<void>) | undefined;
+    const requests: unknown[] = [];
+    const latest = { runId: "finished-run", status: "completed", currentStage: "finished" };
+    const context = vm.createContext({
+      root: { innerHTML: "" },
+      currentAgent: () => "agent-api",
+      apiGet: async (path: string) => path.includes("/status?") ? { latest } : { runs: [latest] },
+      apiPayload: (value: unknown) => value,
+      apiPost: async (path: string, body: unknown) => requests.push({ path, body }),
+      pageIntroHtml: () => "",
+      statRowHtml: () => "",
+      runCardsHtml: () => "",
+      renderRuntimeEventRows: () => "",
+      renderRuntimeRunRows: () => "",
+      renderAgentSessionsInto: () => {},
+      toolRatesHtml: () => "",
+      plainCodeHtml: () => "",
+      showResult: () => {},
+      formatTime: () => "",
+      htmlEscape: escape,
+      moreInfo,
+      document: { getElementById: (id: keyof typeof controls) => controls[id] },
+      onAction: (control: unknown, _event: string, handler: () => Promise<void>) => {
+        if (control === create) click = handler;
+      }
+    });
+    vm.runInContext(bodyOf(app, "async function renderRuntimeRuns()"), context);
+    await context.renderRuntimeRuns();
+    expect(click).toBeDefined();
+    await expect(click!()).rejects.toThrow("Enter a run name to create a run.");
+    expect(requests).toEqual([]);
+
+    name.value = " new-run ";
+    await click!();
+    expect(requests).toEqual([{
+      path: "/api/v1/runtime/runs",
+      body: { agentId: "agent-api", runId: "new-run", source: "studio", stage: "gateway.connected" }
+    }]);
+  });
+});
+
 describe("operator inbox", () => {
   const source = readFileSync("src/console/assets/operator.js", "utf8");
   const start = source.indexOf("const previewOff =");

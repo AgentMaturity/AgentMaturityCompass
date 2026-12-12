@@ -105,17 +105,20 @@
       "id": "G7",
       "title": "Unsafe harness defaults: the shell is unconfined on macOS (argv deny-patterns only) and missing on Windows; `$` corruption in `fs.edit`; non-atomic writes",
       "severity": "Critical",
-      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205` (historical); current shell, literal edit and native atomic write evidence: `qualification/2026-12-01-P0-05-g7-atomic-writes/README.md`. ToolHub Windows still writes directly; atomic publication there requires ACL preservation and journal refusal classification.",
+      "evidence": "`agentToolset.ts:221`, `bashTool.ts:83`, `fsTools.ts:161-205` (historical); shell, literal edit and native atomic write evidence: `qualification/2026-12-01-P0-05-g7-atomic-writes/receipt.json`. Windows ToolHub follow-up: `qualification/2026-12-01-P0-05-g7-toolhub-windows-atomic/receipt.json`. A concurrent DACL tightening between recheck and rename can still be lost; Windows-native validation is pending.",
       "fix": "Refuse the unconfined shell by default; literal edits; atomic writes; per-OS containment with a domain egress allowlist follows in Play 1",
       "ownerKeys": [
         "P0-05",
         "P0-06",
         "P1-05"
       ],
-      "status": "open",
-      "closedBy": null,
-      "closingEvidence": null,
-      "closedAt": null
+      "status": "closed",
+      "closedBy": "P0-05",
+      "closingEvidence": {
+        "path": "qualification/2026-12-01-P0-05-g7-atomic-writes/receipt.json",
+        "mergedSha": "1a74d0fbe2d51a8fc3c366ae6a28cfcc034b3c22"
+      },
+      "closedAt": "2026-12-01"
     },
     {
       "id": "G8",
@@ -225,16 +228,19 @@
       "id": "G14",
       "title": "No machine-readable control or assessment exchange; SARIF is the only GRC export",
       "severity": "High",
-      "evidence": "`exports/grcEvidenceExport.ts:114-117`",
+      "evidence": "`amc export oscal` exports an OSCAL catalog, profile and assessment results from the shipped catalog and verified inputs; the independent OSCAL 1.2.3 schema and Trestle consumption results are in `qualification/2026-12-01-P1-28/README.md`.",
       "fix": "OSCAL catalog, profiles and assessment results",
       "ownerKeys": [
         "P1-28",
         "P2-18"
       ],
-      "status": "open",
-      "closedBy": null,
-      "closingEvidence": null,
-      "closedAt": null
+      "status": "closed",
+      "closedBy": "Devin (G14 slice 14a)",
+      "closingEvidence": {
+        "path": "qualification/2026-12-01-P1-28/receipt.json",
+        "mergedSha": "380e4bcdca03a1eb8d44d9f2d158db24ebeca64e"
+      },
+      "closedAt": "2026-12-01"
     },
     {
       "id": "G15",
@@ -382,7 +388,7 @@
       "id": "G26",
       "title": "Each surface makes its own claims: CLI, MCP, API and Studio compute or show status separately, behind a paid gate, without a shared synthetic label; an uncommitted reviewer-independence helper accepts any non-empty decision",
       "severity": "Medium",
-      "evidence": "`cli-domain-product-commands.ts:401-550`, `studio/studioServer.ts:8487-8616`, `audit/reviewerIndependence.ts:149-165` (uncommitted)",
+      "evidence": "`cli-domain-product-commands.ts:401-550`, `studio/studioServer.ts:8487-8616`, `audit/reviewerIndependence.ts:149-165` (uncommitted) (historical); current shared service, surface parity and reviewer decision evidence: `qualification/2026-12-01-P0-23-g26-claim-eligibility-service/README.md`",
       "fix": "One shared claim-eligibility service behind every surface; reuse the signed approval engine",
       "ownerKeys": [
         "P0-08",

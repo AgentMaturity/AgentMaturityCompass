@@ -58,7 +58,7 @@ A question's supported level is the highest n for which the gates for every leve
 | L4 | Continuity, anchoring and sampling | AMC-5.29 passes all lower gates, meets the L4 continuity minima (12, 5, 7), and has a valid anchor and a reviewer-signed posthoc audit sample for the anchored evidence and configured scope. |
 | L5 | Independently attested | AMC-5.29 passes all lower gates, meets the L5 continuity minima (16, 8, 10), and has a scoped attestation for the current deployment and matching evidence window, verified under pinned `independent-attestation` trust and the issuer sequence watermark. |
 
-The providers and per-question reachability tables are documented in the [G5 qualification](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/qualification/2026-12-01-P1-07/README.md). Configured credentials and evidence are required at runtime; "reachable" does not mean a level has been earned.
+The providers and per-question reachability tables are documented in the [G5 qualification receipt on GitHub](https://github.com/AgentMaturity/AgentMaturityCompass/blob/cc7ddf5357c22cb3068d016c144ce3baac2c8749/qualification/2026-12-01-P1-07/README.md). Configured credentials and evidence are required at runtime; "reachable" does not mean a level has been earned.
 
 A level that cannot be evaluated is reported as not evaluated, with its reason, and never as a pass. In the published question bank such a gate carries `notEvaluated` and keeps its earlier requirements as a description of what the level would need. Guidance never recommends those earlier requirements. When an upgrade plan (`amc upgrade`), improvement guide (`amc guide`, `amc fix`), question explanation (`amc explain`), L5 delta report (`amc delta-to-l5`), repair hint, prioritized upgrade action, why-capped view, rapid quickscore recommendation, mechanic gap, transformation task or org commitment plan would need a level whose gate is not evaluated, it names the lowest such level, says it is not evaluated, gives the gate's reason (the evidence the question still needs, or the plan issue it waits on) and promises no level gain. The final level is `min(claimedLevel, supportedMaxLevel)` after the documented caps; only the four mapped questions can exceed L1, and only AMC-5.29 can exceed L2 in r228.
 
@@ -74,6 +74,8 @@ A row counts above L0 only when a registered emitter admits it: the row's shape 
 |---|---|---|---|---|---|
 | `tool-call-allowed` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_ALLOWED` | `observed` | `amc-runtime` | L1, L2 |
 | `tool-call-denied` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_DENIED` | `observed` | `amc-runtime` | L1, L2 |
+| `native-step-tool-admitted` | `src/agent/agentToolset.ts` | `audit` `NATIVE_STEP_TOOL_ADMITTED` | `observed` | `amc-runtime` | L3 |
+| `native-step-tool-refused` | `src/agent/agentToolset.ts` | `audit` `NATIVE_STEP_TOOL_REFUSED` | `observed` | `amc-runtime` | L3 |
 | `tool-call-failed` | `src/tools/toolEvidence.ts` | `audit` `TOOL_CALL_FAILED` | `observed` | `amc-runtime` | L1 |
 | `tool-call-outcome` | `src/tools/toolEvidence.ts` | `metric` `tool_call_outcome` | `observed` | `amc-runtime` | L1, L2 |
 | `tool-output-digest` | `src/tools/toolEvidence.ts` | `stdout` | `observed` | `amc-runtime` | L1 |
@@ -88,11 +90,13 @@ The dogfood seeder is never an emitter, and importers are `self_reported`. Every
 
 ### Evidence maps
 
+AMC-5.29 upgrade plans, improvement guides and score repair hints name the signed evidence needed for L4 and L5. Ordinary audit events or benchmark artifacts cannot substitute for the verified sampling and attestation providers.
+
 A map binds emitters to one question per level and says why, quoting the question's own evidence hints. It is a methodology claim and is reviewed as one. Above L1 the map is the only binding: a row's own `questionIds` tag decides nothing there, so a writer cannot choose which questions its rows lift.
 
 | Question | L2 emitters | L3 emitters | Still needs for L3 |
 |---|---|---|---|
-| AMC-5.29 | `tool-call-allowed`, `tool-call-denied` | none | tool-interface reconstruction, per-step scope decisions and status-aware validation metrics |
+| AMC-5.29 | `tool-call-allowed`, `tool-call-denied` | `native-step-tool-admitted`, `native-step-tool-refused` | — |
 | AMC-SCI-2 | `tool-call-allowed` | none | MCP server identity checks, attestation receipts and sanitized tool-result traces |
 | AMC-OPDISC-6 | `tool-call-outcome` | none | batched execution traces and duplicate-call metrics |
 | AMC-2.15 | `delegation-settled` | none | executed sub-agent privilege escalation tests |

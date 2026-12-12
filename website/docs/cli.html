@@ -94,7 +94,7 @@
 
       <div class="callout callout-green">
         <strong>By the numbers</strong>
-        The AMC CLI currently registers 1,513 command paths. Every command supports <code>--help</code> for inline documentation.
+        The AMC CLI currently registers 1,514 command paths. Every command supports <code>--help</code> for inline documentation.
       </div>
 
       <!-- Common workflow commands -->
@@ -123,7 +123,7 @@
           <tr><td><code>amc proof check</code></td><td>Check a claim against a declared source-to-rule manifest and emit an <code>amcproof</code> artifact</td><td><code>amc proof check --domain governance --manifest fixtures/domain-proof/toy-governance/source-rule-manifest.json --input examples/domain-proof/toy-governance/proven.json</code></td></tr>
           <tr><td><code>amc evidence finding-proofs</code></td><td>Trace findings to evidence, resources, receipts, and recommendations</td><td><code>amc evidence finding-proofs list</code></td></tr>
           <tr><td><code>amc report</code></td><td>Render diagnostic report by run ID, alias, prefix, or latest</td><td><code>amc report q1-assessment --share --public-base-url https://reports.example.com/amc</code></td></tr>
-          <tr><td><code>amc badge</code></td><td>Print a one-line maturity badge</td><td><code>amc badge --agent my-agent</code></td></tr>
+          <tr><td><code>amc badge</code></td><td>Show a local passport summary</td><td><code>amc badge --agent my-agent</code></td></tr>
           <tr><td><code>amc assurance run</code></td><td>Run red team assurance packs</td><td><code>amc assurance run --all</code></td></tr>
           <tr><td><code>amc compliance report</code></td><td>Generate compliance mapping report</td><td><code>amc compliance report --framework EU_AI_ACT</code></td></tr>
           <tr><td><code>amc domain assess</code></td><td>Assess against an industry domain</td><td><code>amc domain assess --domain health</code></td></tr>
@@ -258,7 +258,7 @@
             <tr><td><code>amc quickscore --rapid</code></td><td>Run the lightweight pulse-check mode explicitly</td></tr>
             <tr><td><code>amc quickscore --json</code></td><td>Machine-readable JSON output</td></tr>
             <tr><td><code>amc compliance report --framework EU_AI_ACT</code></td><td>Generate EU AI Act mapping from evidence</td></tr>
-            <tr><td><code>amc badge</code></td><td>Print a one-line badge from the latest local score. It is self-made, not a certification mark</td></tr>
+            <tr><td><code>amc badge</code></td><td>Show a local passport summary. It is not a certification mark or an independent assessment.</td></tr>
           </tbody>
         </table>
       </div>
@@ -581,7 +581,7 @@
             <tr><td><code>amc guide --interactive</code></td><td>Cherry-pick which gaps to fix</td></tr>
             <tr><td><code>amc guide --watch</code></td><td>Continuous monitoring + auto-update</td></tr>
             <tr><td><code>amc guide --diff</code></td><td>What improved since last run</td></tr>
-            <tr><td><code>amc guide --ci --target 2</code></td><td>CI gate: fail the build if below L2, the highest level today</td></tr>
+            <tr><td><code>amc guide --ci --target 2</code></td><td>CI gate: fail the build if below the selected target, L2</td></tr>
             <tr><td><code>amc fix --dry-run</code></td><td>Preview what would be generated</td></tr>
             <tr><td><code>amc budgets init|verify|status</code></td><td>Usage budget management</td></tr>
             <tr><td><code>amc drift check|report</code></td><td>Drift/regression detection</td></tr>

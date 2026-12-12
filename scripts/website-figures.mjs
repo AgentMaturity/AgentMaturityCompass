@@ -74,7 +74,7 @@ function labelPlate(P, plan) {
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Fig 1 · the recorder bench. One card is one action the agent takes. It leaves the terminal, passes the gate,
 // is stamped by the press (a signed record) and lands on the scale. The dial rises only from landed cards and
-// stops at the L2 pin (docs: the highest level a question can reach today). The gate closes only in control mode.
+// stops at the L2 pin for this demo. The gate closes only in control mode.
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function recorder() {
   const W = 640, H = 372;
@@ -215,7 +215,7 @@ function recorder() {
   const needleAt = (a) => k.lineOnTop([DIAL.x - Math.sin(a) * 2.6, DIAL.y + Math.cos(a) * 2.6], [DIAL.x + Math.sin(a) * NEEDLE, DIAL.y - Math.cos(a) * NEEDLE], DIAL_TOP + 0.2, P);
   out.push(`<path data-part="needle" class="iso-line" data-tone="lit" data-free="start" d="${needleAt(A0)}"/>`);
 
-  const label = "A bench with four stations along one track. A terminal on the left stands for your agent. A card for each action leaves it, passes a gate, is stamped by a press, and lands on a scale. The scale's dial rises with each stamped card and stops at a pin on the L2 mark.";
+  const label = "A bench with four stations along one track. A terminal on the left stands for your agent. A card for each action leaves it, passes a gate, is stamped by a press, and lands on a scale. The demo dial rises with each stamped card and stops at a pin on the L2 mark.";
   const svg = k.figureSvg({ width: W, height: H, label, body: out });
   const model = {
     X: vec(P, [1, 0, 0]), Z: vec(P, [0, 0, 1]),
@@ -231,9 +231,9 @@ function recorder() {
     keys: [
       { mark: "lit", label: "A card: one action your agent takes" },
       { mark: "raised", label: "Press: signs the record" },
-      { mark: "flat", label: "Pin on the dial: L2, the highest level today" },
+      { mark: "flat", label: "Pin on the dial: L2 (demo limit)" },
     ],
-    caption: "An illustration of the flow, not a measured score. The gate closes only in control mode, for Claude Code and Gemini CLI.",
+    caption: "An illustration of the flow, not a measured score. The gate closes only when you give AMC rules, for Claude Code and Gemini CLI.",
     stage: `role="group" aria-label="Recorder bench. It plays as you scroll."`,
   };
 }
@@ -562,7 +562,7 @@ function forge() {
 
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Fig 6 · the level stairs (methodology page). Six steps, L0 to L5. A self-reported claim climbs to L1 and stops.
-// A record AMC observed climbs to L2 and meets a barrier: L3 to L5 are not evaluated yet.
+// The observed-evidence example reaches L2; only AMC-5.29 can reach L3 to L5.
 // ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function levels() {
   const W = 640, H = 380;
@@ -576,37 +576,27 @@ function levels() {
   const out = [basePlate(P, PLATE)];
   out.push(labelPlate(P, { x: 64, y: 22, w: 38, d: 15, r: 1.5 }));
   for (let level = 5; level >= 0; level--) {
-    const open = level <= 2;
+    const illustrated = level <= 2;
     const plan = { x: stepX(level) - RUN, y: -DEPTH / 2, w: RUN, d: DEPTH, r: 1.2 };
-    out.push(S(t.slab(plan, 0, stepZ(level), 0.5, 3), { tone: open ? "hi" : "lo", crease: open ? "lo" : "faint" }));
+    out.push(S(t.slab(plan, 0, stepZ(level), 0.5, 3), { tone: illustrated ? "hi" : "lo", crease: illustrated ? "lo" : "faint" }));
     out.push(L(k.lineOnTop([plan.x, 0], [plan.x + RUN, 0], stepZ(level), P), { tone: "faint" }));
     // the level's number, as dots on the riser
     const z = stepZ(level) - 4.5;
-    out.push(D(Array.from({ length: level }, (_, dot) => at([stepX(level), -DEPTH / 2 + 8 + dot * 4, z])), { size: 0.6, tone: open ? "hi" : "lo" }));
-    if (level === 3) {
-      // the barrier on the edge of L3
-      const bx = stepX(3) - 3;
-      for (const y of [-DEPTH / 2 + 4, DEPTH / 2 - 4]) {
-        out.push(S(t.cyl(bx, y, 2.6, stepZ(3), 1.6, 16), { tone: "mid" }));
-        out.push(S(t.cyl(bx, y, 1.5, stepZ(3) + 1.6, 15, 14), { tone: "mid", crease: "none" }));
-        out.push(S(t.cyl(bx, y, 2.1, stepZ(3) + 16.6, 1.6, 14), { tone: "mid" }));
-      }
-      out.push(S(t.slab({ x: bx - 1, y: -DEPTH / 2 + 4, w: 2, d: DEPTH - 8, r: 0.8 }, stepZ(3) + 11, 3, 0, 2), { tone: "hi", crease: "lo" }));
-    }
+    out.push(D(Array.from({ length: level }, (_, dot) => at([stepX(level), -DEPTH / 2 + 8 + dot * 4, z])), { size: 0.6, tone: illustrated ? "hi" : "lo" }));
   }
   const puck = (y, lit) => S(t.cyl(stepX(0) - RUN / 2, y, 6, stepZ(0), 3.4, 26, 0.5), { tone: "hi", lit, crease: "lo" })
     + L(k.ring(stepX(0) - RUN / 2, y, 3.4, stepZ(0) + 3.4, P, 20), { tone: lit ? "lit" : "mid" })
     + D([at([stepX(0) - RUN / 2, y, stepZ(0) + 3.4])], { size: 0.7, tone: "hi" });
   out.push(`<g data-part="claim">${puck(-15, false)}</g>`);
   out.push(`<g data-part="record">${puck(15, true)}</g>`);
-  const label = "Six steps, L0 at the front and L5 at the back. Two pucks start on L0. The plain puck, a self-reported claim, climbs to L1 and stops. The green puck, a record AMC observed, climbs to L2 and stops at a barrier. The steps for L3, L4 and L5 are dim: AMC does not evaluate them yet.";
+  const label = "Six steps, L0 at the front and L5 at the back. Two pucks start on L0. The plain puck, a self-reported claim, climbs to L1 and stops. The green puck shows an example that reaches L2 with observed evidence. Only AMC-5.29 can reach L3 to L5, with additional evidence.";
   return {
     name: "levels", svg: k.figureSvg({ width: W, height: H, label, body: out }),
     model: { X: vec(P, [1, 0, 0]), Z: vec(P, [0, 0, 1]), run: RUN, rise: RISE },
-    fig: "Fig", title: "How high a record can go", hint: "L0 at the front", readout: "both start at L0",
-    keys: [{ mark: "raised", label: "Self-reported: L1 at most" }, { mark: "lit", label: "Observed by AMC: L2, the highest level today" }, { mark: "dim", label: "L3 to L5: not evaluated yet" }],
+    fig: "Fig", title: "How evidence supports a question’s level", hint: "L0 at the front", readout: "both start at L0",
+    keys: [{ mark: "raised", label: "Self-reported: L1 at most" }, { mark: "lit", label: "Observed-evidence example: L2" }, { mark: "dim", label: "L3 to L5: only AMC-5.29, with additional evidence" }],
     caption: "",
-    stage: `role="group" aria-label="Level stairs. A self-reported claim stops at L1. An observed record stops at L2."`,
+    stage: `role="group" aria-label="Level stairs. A self-reported claim stops at L1. The observed-evidence example reaches L2. Only AMC-5.29 can reach L3 to L5."`,
   };
 }
 

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "freezeActive": true,
-  "measuredAt": "2026-12-04T19:44:50.388Z",
-  "measuredOn": "1a86d2c7dc3d766043db1e139a2afcf75a37fcc5",
+  "measuredAt": "2026-12-12T10:44:18.642Z",
+  "measuredOn": "90c394ce0490d642993cc5cb776ddb8eec0ae564",
   "counts": {
-    "cliCommandPaths": 1513,
-    "cliInventoryPaths": 1513,
+    "cliCommandPaths": 1514,
+    "cliInventoryPaths": 1514,
     "stationPacks": 41,
     "stationPackQuestions": 723
   },
@@ -36,6 +36,7 @@
     "P1-32",
     "P2-09d",
     "P2-25",
+    "P2-27",
     "P2-30",
     "P3-14",
     "LIVE-VAULT",

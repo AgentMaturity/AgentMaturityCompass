@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-04",
+  "date": "2026-12-01",
+  "commit": "2c6644c2639edda496002c7dbed8790f569b2ca8",
+  "branch": "rtd/p1-04-action-reconciliation",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "linux",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "npx vitest run tests/actions tests/toolPipeline.test.ts tests/lighthouse tests/resumeReconciliation.test.ts", "exit": 0, "durationMs": 378143 },
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 131086 },
+    { "cmd": "npm run typecheck && npm run typecheck:tests", "exit": 0, "durationMs": 303408 },
+    { "cmd": "npm run lint", "exit": 0, "durationMs": 26452 },
+    { "cmd": "npm run check:counts", "exit": 0, "durationMs": 4307 },
+    { "cmd": "npm run check:docs-drift", "exit": 0, "durationMs": 1269 },
+    { "cmd": "npm run check:architecture-boundaries", "exit": 0, "durationMs": 9016 },
+    { "cmd": "npm run check:clean-source", "exit": 0, "durationMs": 189183 },
+    { "cmd": "npm run check:freeze", "exit": 0, "durationMs": 8915 },
+    { "cmd": "npx vitest run tests/actions/reconcile.test.ts -t 'an already-aborted signal'", "exit": 1, "durationMs": 34863 }
+  ],
+  "tests": { "total": 442, "passed": 442, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "cancellation-control.txt", "sha256": "22f8a4889e9c82e4874f3d88b867afa25f0fa3d1a8669ea80fd5f8b56758ec29" },
+    { "path": "provider-observations.json", "sha256": "da4891aca9ee1b916c5ca364baad982acf1513e85340301258187f33df206901" }
+  ],
+  "notes": "The negative control intentionally failed in a detached checkout of ac87f8b018bcb3b1ca8fd182dcfccdedc61e1b08 with the pre-abort guard removed; the production branch was not mutated. The clean-source smoke includes a frozen install and used 2a72986eba889042ba719216d1fdca9dc43d14f9, before the lost-reply assertions moved to the existing context test; build, source typecheck, lint and docs drift inputs did not change in that test-only follow-up. Provider observations are selected records from the final targeted run. No full Vitest, Node 24, hosted CI, live provider or production-resume qualification is claimed."
+}

@@ -17,10 +17,10 @@ import {
   type ClaimMethod,
   type DiagnosticReportClaimInput
 } from "../claims/eligibility/index.js";
-import { envelopeForComplianceReport, envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
+import { storedRunClaim } from "../claims/claimEligibilityService.js";
+import { envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
 import type { ComplianceReportJson } from "../compliance/mappingSchema.js";
 import type { DiagnosticReport } from "../types.js";
-import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { pathParam } from "./apiHelpers.js";
 
 /**
@@ -134,11 +134,11 @@ function isComplianceReport(data: unknown): data is ComplianceReportJson {
     && Array.isArray(row.claimReasons) && Array.isArray(row.admitted));
 }
 
-/** A run counts as evidence only when this workspace's auditor key sealed it (as in P0-15's domain evidence). */
+/** A run counts as evidence only when this workspace's auditor key sealed it: the stored-run claim every surface gives (G26). */
 export function resultEnvelope(route: ResultRoute, data: unknown, workspace: string, now = Date.now()): ClaimEnvelope {
-  if (route.source === "diagnostic_report" && isDiagnosticReport(data) && sealedRunReportVerifies(workspace, data)) {
-    // The stored-run policy every surface uses: a sealed 1.x run is still a legacy, self-reported result (P1-35).
-    return envelopeForStoredRun(data as unknown as DiagnosticReport, { sealVerified: true, now });
+  if (route.source === "diagnostic_report" && isDiagnosticReport(data)) {
+    // A sealed 1.x run is still a legacy, self-reported result (P1-35); an unsealed or tampered run is untrusted.
+    return storedRunClaim(workspace, data as unknown as DiagnosticReport, now);
   }
   // In-process only: the route's handler passes the report generateComplianceReport returned, never a stored file.
   if (route.source === "compliance_report" && isComplianceReport(data)) return envelopeForComplianceReport(data, now);
@@ -202,7 +202,7 @@ export function claimResponseSchema(route: ResultRoute, envelope: boolean, exist
 type Operation = { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> };
 
 /** A documented-only-by-registry operation: the route, its path parameters and its claim-labelled 200 response. */
-export function claimResultOperation(route: ResultRoute, envelope: boolean): Record<string, unknown> {
+function claimResultOperation(route: ResultRoute, envelope: boolean): Record<string, unknown> {
   const parameters = [...route.path.matchAll(/:(\w+)/g)].map(([, name]) => ({ name, in: "path", required: true, schema: { type: "string" } }));
   return { summary: `${route.method} ${route.path}`, description: "Claim-labelled result route. Its request and full response schemas are not documented yet; the claim fields are.",
     ...(parameters.length > 0 ? { parameters } : {}),

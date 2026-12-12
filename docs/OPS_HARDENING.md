@@ -112,9 +112,9 @@ The synthetic finance payment client, the faithfulness LLM judge and the steer r
 
 ## Remaining P2-01 work
 
-`scripts/egress-call-sites.json` records gated sites, justified exemptions, and explicitly deferred routes. It is a source inventory, not executed coverage evidence. Remaining native final-hop transports, the caller-owned SDK exporter and other deferred sites must be reviewed before claiming complete egress enforcement.
+`scripts/egress-call-sites.json` records gated paths, non-data exemptions, and paths blocked pending R2 implementation. R2a owns missing transport gates (including SDK and signer clients). R2b, in coordination with G19, must bind the actual destination for local storage, backup publication/restoration, Postgres session stores and ledger mirrors, and WORM exports to the admitted workspace. Session-entry storage admission, TLS and object locks are not proof of where bytes go.
 
-Tests, architecture acceptance, qualification and legal approval were not performed for these source slices. P2-01 remains partial and unqualified.
+`npm run check:g23-inventory` is also part of the architecture-boundaries gate. It rejects unmanaged recognized effects and stale rows. Reviewers still need to trace entry-point authority, generated/indirect execution, and third-party final hops. These inventories cover the npm product source, not the separately packaged Python SDK, and they are not executed coverage or legal approval. A `blocked-pending` inventory row does not mean that the current runtime denies the effect. P2-01 remains partial and unqualified.
 
 ## Legal-hold registry and deletion admission
 
@@ -136,7 +136,7 @@ Console cache pruning touches only `.amc/studio/console-snapshot.json` and its `
 
 Failed spill publication also places its existing synchronous inode check and unlink inside a fresh broad spill deletion gate. A signed commitment can already precede that cleanup, so it receives no unpublished-staging exemption. Hold or audit refusal retains any incomplete orphan bytes and preserves the publication error through the existing swallowed cleanup-error path. An allowed admission records permission to attempt cleanup, not proof that an inode was removed. Existing filesystem identity checks and same-user directory-replacement limits remain.
 
-Direct spill APIs cannot establish every signed reference from an object's owning session alone. They therefore check workspace-wide spill holds, even when a lifecycle caller also checked its authenticated session list. This can retain additional unrelated spill objects. Other destructive routes are explicitly deferred in `scripts/deletion-executors.json`; an inventory row is not an executed acceptance result.
+Direct spill APIs cannot establish every signed reference from an object's owning session alone. They therefore check workspace-wide spill holds, even when a lifecycle caller also checked its authenticated session list. This can retain additional unrelated spill objects. Remaining destructive routes in `scripts/deletion-executors.json` are blocked pending R3, or R4 for guard evidence with unresolved workspace scope. Unpublished data-bearing staging is not a non-data exemption.
 
 For retention blobs, admission is acknowledged before the evidence database's immediate transaction. Inside that transaction, the executor rereads the complete ordered reference snapshot and retains the blob if it differs from the admitted snapshot or is no longer eligible. Only a matching snapshot proceeds to unlink while both the hold lock and database write lock remain held. A skipped transaction writes `RETENTION_BLOB_DELETE_SKIPPED` afterward, with `removed: false` and its reason; the admission row does not establish deletion. This avoids calling the audit's separate database connection while holding the write transaction. Filesystem publication outside that transaction, uncoordinated imports, rollback after unlink and concurrent-reference qualification remain open; SQLite rollback cannot restore deleted bytes.
 

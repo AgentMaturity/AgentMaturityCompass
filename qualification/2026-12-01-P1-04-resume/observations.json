@@ -1,0 +1,19 @@
+{
+  "interruptedWrite": {
+    "timeoutMsPerTest": 30000,
+    "beforeSplit": { "status": "timed_out", "durationMs": 30065 },
+    "afterSplit": {
+      "unchangedFile": { "status": "passed", "durationMs": 10477 },
+      "changedFile": { "status": "passed", "durationMs": 8653 }
+    }
+  },
+  "faultMatrix": {
+    "nominalCells": 16,
+    "observedCells": 16,
+    "complete": true,
+    "allCellsPassed": true,
+    "failedCells": 0,
+    "duplicateEffects": 0,
+    "effectsWithoutIntent": 0
+  }
+}

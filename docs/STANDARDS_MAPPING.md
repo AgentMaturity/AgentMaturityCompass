@@ -1,5 +1,5 @@
 # AMC Standards Mapping
-**Agent Maturity Certification — Cross-Standard Alignment Reference**
+**Agent Maturity Compass — Cross-Standard Evidence Reference**
 *Version 1.0 | Generated 2026-02-19*
 
 ---
@@ -17,7 +17,7 @@ AMC is a **superset** of existing AI and software maturity standards. Each major
 | **Microsoft Responsible AI** | Principles-based guidelines | Operational enforcement modules, not just principles |
 | **Google/HF Model Cards** | Single-model documentation | Org-level agent maturity, multi-model environments, operating model coverage |
 
-**Bottom line:** AMC operationalizes these standards into 5 dimensions, 126 scored questions, and executable evidence modules. It is the only framework that combines *assessment*, *evidence*, *improvement*, and *certification* in a single automated system.
+**Bottom line:** AMC maps questions and executable evidence modules to parts of these standards. The mappings are experimental until signed off by a named expert; they are not independent assessments or compliance verdicts.
 
 ---
 
@@ -311,9 +311,9 @@ This crosswalk aligns AMC's L1-L5 progression with CMMI while preserving AMC's s
 
 ## How to Use This Document
 
-**For compliance teams:** Use this mapping to demonstrate that AMC certification satisfies requirements across multiple standards simultaneously. An AMC L3 score provides documented evidence for NIST AI RMF MAP/MEASURE functions, ISO 42001 Clauses 6–9, and EU AI Act Articles 9–15.
+**For compliance teams:** Use this mapping to locate candidate evidence for specific requirements. Review that evidence and its scope against the applicable requirements; an AMC maturity level alone does not show that a requirement is met.
 
-**For procurement:** Request AMC scores as a proxy for multi-standard compliance readiness without requiring separate assessments for each standard.
+**For procurement:** Request scoped evidence and its provenance. Do not substitute an AMC score for an independent assessment or a legal determination.
 
 **For engineering teams:** Use the dimension-to-article mapping to prioritize improvements based on which regulatory requirement each module addresses.
 

@@ -59,15 +59,14 @@ import type { LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
-import {
-  type AgentPromptProfileOptions
-} from "../prompt/agentPromptProfile.js";
+import type { AgentPromptProfileOptions } from "../prompt/agentPromptProfile.js";
 import type { SessionService } from "../session/sessionService.js";
 import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
 import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { forkSession, resumeSession, type ResumeReport } from "../session/sessionResume.js";
 import { reconcileInterruptedCalls } from "../session/resumeRules.js";
+import { defaultResumeAdapters } from "../lighthouse/finance/financeResumeAdapter.js";
 import type { ReconcileAdapter } from "../actions/reconcile.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import type { SessionLineage } from "../session/sessionApiTypes.js";
@@ -174,7 +173,7 @@ export interface ComposedToolSession {
   readonly sessionId: string;
   readonly recordProjectedEvidence: SessionService["recordProjectedEvidence"];
   readonly assertWritable: SessionService["assertWritable"];
-  readonly retainFileCheckpoint: SessionService["retainFileCheckpoint"];
+  readonly retainFileCheckpoint: SessionService["retainFileCheckpoint"]; readonly retainOversizeInput: SessionService["retainOversizeInput"]; // HL-20
   readonly readEvents: SessionService["readEvents"];
 }
 
@@ -210,7 +209,7 @@ export interface ComposedTurnOptions {
     readonly staleAfterMs?: number;
     /** Claim a remote or unresponsive writer whose lease lapsed one lease ago; the reason is recorded (P2-12). */
     readonly takeover?: { readonly reason: string };
-    /** Reconcile adapters by id for interrupted `reconcile-first` calls (P1-04); none leaves them unknown and blocking. */
+    /** Override the workspace's opt-in read-only resume adapters (P1-04). */
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
@@ -491,13 +490,13 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // P2-12: interrupted calls follow their resume rules before this turn's first request; nothing is dispatched again.
     if (resumed !== null) {
       resumed = { ...resumed, interruptedCalls: await reconcileInterruptedCalls({ workspace: options.workspace, session,
-        adapters: options.resume?.reconcileAdapters ?? new Map() }) };
+        adapters: options.resume?.reconcileAdapters ?? defaultResumeAdapters(options.workspace, options.agentId) }) };
     }
     const toolSession: ComposedToolSession = {
       sessionId,
       recordProjectedEvidence: (row) => session.recordProjectedEvidence(row),
       assertWritable: () => session.assertWritable(),
-      retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents()
+      retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents(), retainOversizeInput: (what, bytes, cap, subject) => session.retainOversizeInput(what, bytes, cap, subject)
     };
     options.bindToolSession?.(toolSession);
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.

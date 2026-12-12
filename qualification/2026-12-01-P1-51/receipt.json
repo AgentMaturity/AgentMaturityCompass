@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-51",
+  "date": "2026-12-01",
+  "commit": "8bb9124936e866c5e07db11505f17e4939c63e0f",
+  "branch": "rtd/p1-51-industry-packs-free-path",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "linux",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 0 },
+    { "cmd": "pnpm run build:pages", "exit": 0, "durationMs": 0 },
+    { "cmd": "pnpm exec vitest run tests/websiteHomePacks.test.ts tests/websiteStationPages.test.ts tests/industryPackEntitlement.test.ts tests/industryPacksPaywallSurfaces.test.ts tests/industryPackWeightingPaymentInvariance.test.ts tests/industryPackMcpClaims.test.ts tests/industryPackCli.test.ts", "exit": 0, "durationMs": 82440 },
+    { "cmd": "AMC_E2E_PAGES_ORIGIN=http://127.0.0.1:8807/ AMC_IP_SCREENSHOT_DIR=/home/ubuntu/amc-industry-screens pnpm exec playwright test --config tests/e2e/playwright.config.ts homepage.spec.ts -g 'Industry Packs free path'", "exit": 0, "durationMs": 3700 }
+  ],
+  "tests": { "total": 61, "passed": 61, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "README.md", "sha256": "63e622fb1d184f7a10273422fb7dd029627154e1bcb612648be787e093229ebd" },
+    { "path": "390px-catalogue-viewport.png", "sha256": "681ad04f31622fd58157e3dbd0784a86d485187e11d22f16e5ff0265c924d3be" }
+  ],
+  "notes": "Local Chromium against the staged Pages artifact (235 guides), not deployed. The prior source-only Vitest attempt lacked a compiled CLI; the recorded suite ran after the build. No checkout, deployment, or published-release change. Receipt repaired 2026-12-12: Commands 0 and 1 were not timed in the recorded run and now carry durationMs 0, the value the 2026-10-31 receipt repairs use for untimed commands, because qualification/receipt.schema.json requires the field; nothing else changed. The original receipt is in git at 224711fb5f82:qualification/2026-12-01-P1-51/receipt.json."
+}

@@ -1,5 +1,5 @@
 /**
- * Badge SVG generator for AMC Trust Certificates
+ * Badge SVG generator for local AMC scores and run comparisons.
  * Produces shields.io-style flat badges.
  */
 
@@ -21,7 +21,7 @@ function escapeXml(input: string): string {
 }
 
 /**
- * Generate a shields.io-style SVG badge showing AMC trust level + score.
+ * Generate a shields.io-style SVG badge showing AMC maturity level + score.
  *
  * @param score  0–100 score
  * @param level  L0–L5 maturity level
@@ -29,7 +29,7 @@ function escapeXml(input: string): string {
  */
 /** `valueText` replaces the "L<level> (<score>)" value, as a comparison badge does ("L2.6 → L3.9"); the colour stays the level's. */
 export function generateBadgeSvg(score: number, level: number, agentId: string, valueText?: string): string {
-  const label = "AMC";
+  const label = "AMC local";
   const value = valueText ?? `L${level} (${score.toFixed(1)})`;
   const color = levelToColor(level);
 

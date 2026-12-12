@@ -25,6 +25,14 @@ function echoTool(overrides: Partial<Parameters<typeof defineTool>[0]> = {}) {
 }
 
 describe("a call traverses the full pipeline", () => {
+  it("refuses a journal-required binding with no composed journal", async () => {
+    const registry = new ToolRegistry();
+    registry.define(echoTool({ actionClass: "WRITE_LOW", requiresActionJournal: true, body: () => { throw new Error("unexpected dispatch"); } }));
+    const pipeline = new ToolPipeline({ registry, workspace: WORKSPACE });
+    const outcome = await pipeline.execute({ name: "echo", agentId: "a", arguments: {}, requestedMode: "EXECUTE" });
+    expect(outcome.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining("journal_unavailable") });
+  });
+
   it("is denied, then proceeds once approval is granted", async () => {
     const registry = new ToolRegistry();
     registry.define(echoTool({ name: "deploy", actionClass: "DEPLOY" }));

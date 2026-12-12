@@ -163,7 +163,7 @@ async function selectProvider(params: {
 
   const answers = await inquirer.prompt<{ providerId: ProviderId }>([
     {
-      type: "list",
+      type: "select",
       name: "providerId",
       message: "Which provider do you want to configure?",
       choices: PROVIDERS.map((row) => ({

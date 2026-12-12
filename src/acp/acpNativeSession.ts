@@ -1,4 +1,4 @@
-import { openAgentSession, resumeAgentSession, type AgentSession, type AgentSessionInit } from "../agent/agentSession.js";
+import { openAgentSession, resumeAgentSession, type OrderedAgentSession, type AgentSessionInit } from "../agent/agentSession.js";
 import type { AgentToolset } from "../agent/agentToolset.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
 import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/approvalGate.js";
@@ -59,7 +59,7 @@ export async function prepareAcpNativeSession(options: {
       return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };
-  let session: AgentSession;
+  let session: OrderedAgentSession;
   try { session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init); }
   catch (error) {
     if (error instanceof NativeUpdatePolicyRefused) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code });
@@ -70,6 +70,7 @@ export async function prepareAcpNativeSession(options: {
   options.signal.addEventListener("abort", abortPreparation, { once: true });
   const mounts: MountedNativeMcpServer[] = [];
   try {
+    if (options.claimant) await session.reconcileOnResume(options.signal);
     if (reviewed.length) {
       const context = binding.value;
       const toolset = context?.toolset;
