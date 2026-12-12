@@ -9,14 +9,14 @@
   "os": "linux",
   "arch": "x64",
   "commands": [
-    { "cmd": "pnpm run build", "exit": 0 },
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 0 },
     { "cmd": "pnpm exec vitest run --maxWorkers=2 tests/domainApply.test.ts tests/catalog/l0/identity.test.ts tests/policy/compiledPolicyGuard.test.ts tests/operatingProfiles.test.ts tests/industryPackEngineUpgrade.test.ts", "exit": 0, "durationMs": 118490 },
-    { "cmd": "node <checkout>/dist/cli.js domain apply --agent default --pack digital-health-record --dry-run", "exit": 0 },
-    { "cmd": "node <checkout>/dist/cli.js domain apply --agent default --pack digital-health-record --dry-run --json", "exit": 0 }
+    { "cmd": "node <checkout>/dist/cli.js domain apply --agent default --pack digital-health-record --dry-run", "exit": 0, "durationMs": 0 },
+    { "cmd": "node <checkout>/dist/cli.js domain apply --agent default --pack digital-health-record --dry-run --json", "exit": 0, "durationMs": 0 }
   ],
   "tests": { "total": 81, "passed": 81, "failed": 0, "skipped": 0 },
   "artifacts": [
     { "path": "README.md", "sha256": "3c8bfa0be9264ba2d6202d8597377a27b936eb089d9d87fed40ecf396cf809ff" }
   ],
-  "notes": "The single experimental HLT-DHR-1 to L0-IDN-01 mapping covers only AMC's own lease and principal checks under an active compiled plan. It does not cover EHR-side authentication or establish HIPAA compliance. Domain apply still proposes only; G25 stays open."
+  "notes": "The single experimental HLT-DHR-1 to L0-IDN-01 mapping covers only AMC's own lease and principal checks under an active compiled plan. It does not cover EHR-side authentication or establish HIPAA compliance. Domain apply still proposes only; G25 stays open. Receipt repaired 2026-12-12: Commands 0, 2 and 3 were not timed in the recorded run and now carry durationMs 0, the value the 2026-10-31 receipt repairs use for untimed commands, because qualification/receipt.schema.json requires the field; nothing else changed. The original receipt is in git at 0ccb4a869605:qualification/2026-12-01-P1-12/receipt.json."
 }
