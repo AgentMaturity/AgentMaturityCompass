@@ -168,10 +168,12 @@ test.each(["reproduced", "reproduced (with recorded decisions)"] as const)("prin
   vi.mocked(replayNativeSession).mockResolvedValueOnce(reproduced);
   const stdout = vi.spyOn(console, "log").mockImplementation(() => {});
   await replayCommand("--json");
-  expect(JSON.parse(String(stdout.mock.lastCall?.[0]))).toEqual({ ...reproduced, sourceAuthoritySelfReported: false });
+  // HL-20: the command also prints what the verified read found about kept full outputs; this mocked run has none.
+  expect(JSON.parse(String(stdout.mock.lastCall?.[0]))).toEqual({ ...reproduced, sourceAuthoritySelfReported: false, fullCaptures: [] });
   expect(process.exitCode).toBeUndefined();
   expect(replayNativeSession).toHaveBeenCalledWith({
-    sessionId: "source", workspace: "origin", replayWorkspace: process.cwd(), expectedMonitorFingerprint: digest
+    sessionId: "source", workspace: "origin", replayWorkspace: process.cwd(), expectedMonitorFingerprint: digest,
+    onFullCaptures: expect.any(Function)
   });
 });
 
@@ -246,7 +248,8 @@ test.each([
   const program = new Command().exitOverride();
   registerSessionCommands(program);
   await program.parseAsync(["node", "amc", "session", "replay-request", "source", "--run", "--source-workspace", "origin", ...options]);
-  expect(replayNativeSession).toHaveBeenLastCalledWith({ sessionId: "source", workspace: "origin", replayWorkspace: process.cwd(), ...expected });
+  expect(replayNativeSession).toHaveBeenLastCalledWith({ sessionId: "source", workspace: "origin", replayWorkspace: process.cwd(), ...expected,
+    onFullCaptures: expect.any(Function) });
 });
 
 test("does not print a replay workspace exception", async () => {
