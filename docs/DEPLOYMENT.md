@@ -144,6 +144,6 @@ Studio owns `/console`, `/api/v1/*`, native Studio API routes and gateway traffi
 
 For a Node host, `pnpm build` includes the compiled standalone API. Run `PORT=3220 pnpm api:start:production` alongside Studio. The production API requires runtime dependencies, neither TypeScript source nor `tsx`. Existing Railway and Vercel configurations serve only the standalone API. They stay documented but unqualified (decision D-03): neither serves Studio or the gateway, so neither can pass the post-deploy verifier in [`DEPLOYMENT_CONFIRMATION_RUNBOOK.md`](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DEPLOYMENT_CONFIRMATION_RUNBOOK.md).
 
-See [Hosted API latency budget](deploy/reference/HOSTED_API_LATENCY.md) for local benchmarks and provisional targets for health and scoring.
+See [Hosted API latency budget](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/HOSTED_API_LATENCY.md) for local benchmarks and provisional targets for health and scoring.
 
 Qualify installed packages, containers, TLS, restart and rollback on the chosen host before exposure. Hosting identity and required key-rotation proof remain operator prerequisites. These commands are instructions, not evidence of an executed deployment.
