@@ -8244,7 +8244,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       const industryPackTestMatch = pathname.match(/^\/industry-packs\/([^/]+)\/test$/);
       if (industryPackTestMatch && req.method === "POST") {
         const roles: UserRole[] = ["OPERATOR", "OWNER"];
-        if (!requireRouteRoles(roles)) return;
+        if (!requireRoles({ auth, res, workspace: options.workspace, roles })) return; // requireRoles directly: requireRouteRoles calls are an inventory pinned by studioRouteRoleContextParity.
         const { getPackById } = await import("../domains/industryPacks.js");
         const { industryPackTestInputSchema, runIndustryPackTests } = await import("../domains/industryPackExecution.js");
         const pack = getPackById(decodeURIComponent(industryPackTestMatch[1] ?? ""));
