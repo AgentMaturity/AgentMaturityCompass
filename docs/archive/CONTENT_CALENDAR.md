@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # Content Calendar Template
 
 > 4-week rolling calendar for documentation and content aligned with AMC feature releases.

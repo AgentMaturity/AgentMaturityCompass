@@ -83,6 +83,10 @@ Open http://localhost:8080/docs/ and select a guide. The npm command runs `scrip
 
 To build into a different directory, run `npm run build:pages -- --out <dir>` with a new or empty directory, then serve that directory.
 
+## Where a doc belongs
+
+Every Markdown file under `docs/` has one tier (guide, internal, reference, record, archive) in [DOCS_SURFACE.md](./DOCS_SURFACE.md). `npm run check:docs-drift` fails when a new top-level doc has no tier or the tier counts are stale.
+
 ## Conventions
 
 - **Tone**: Direct, practical. Write for a developer who has 5 minutes.

@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # COMPATIBILITY_OVERVIEW.md — Where AMC fits
 
 AMC should answer one question quickly:
