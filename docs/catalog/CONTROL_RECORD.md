@@ -218,12 +218,13 @@ coverage from denied audit records; `requires_assurance_pack` admits verified, s
   requirements. Four built-in requirements instead bind typed audits: the native tool pipeline writes
   `AUTHORIZATION_RECORD`; the delegation spine projection writes `DELEGATION_SETTLED`. A typed audit does not override
   an explicit control binding.
-- **Denied audits:** The ledger supplies violation records, not positive coverage. Built-in agent mappings require
-  agent attribution except for a workspace-wide configuration violation explicitly listed in the mapping. Older signed
-  maps without `workspaceViolationAuditTypes` preserve their existing system-session denial behavior. An unbound
-  finding cannot supply positive coverage. Several deny types (such as `GOVERNANCE_BYPASS_SUCCEEDED`) are assurance
-  outcome labels, not standalone ledger emitters; they are read as pack outcomes only where the mapping also
-  requires the corresponding eligible assurance pack.
+- **Denied audits:** The ledger supplies violation records, not positive coverage. A denied audit counts when it is
+  attributed to the agent, or when it is recorded in the system session without an agent; one bound through
+  `meta.controlIds` to another control does not count. An agent-scoped map can narrow the system-session case to the
+  types it lists in `workspaceViolationAuditTypes`. Built-in mappings and older signed maps do not set it, so every
+  denied type recorded there still fails the requirement. An unbound finding cannot supply positive coverage. Several
+  deny types (such as `GOVERNANCE_BYPASS_SUCCEEDED`) are assurance outcome labels, not standalone ledger emitters;
+  they are read as pack outcomes only where the mapping also requires the corresponding eligible assurance pack.
 - **Observation windows:** The no-audit contract requires verified observed coverage for the named control and
   subject, all its denied types, and the whole requested window. `amc.complianceObservation` is a planned producer;
   no shipping reader supplies those windows. Without an admitted violation or verified coverage, a no-audit
