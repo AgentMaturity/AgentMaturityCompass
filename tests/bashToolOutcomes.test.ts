@@ -24,7 +24,7 @@ describe("confined shell outcomes", () => {
   it("says how much output was dropped, and that a timed-out tree was killed", async () => {
     const result = await run(confined({ stdout: "head", droppedBytes: 512, timedOut: true, exitCode: 137 }), { command: "yes", timeoutMs: 50 });
     expect(result).toEqual({ ok: false, exitCode: 137, timedOut: true,
-      output: "head\n[amc: 512 bytes of output not shown; head and tail retained]\n[amc: killed after 50ms]\n[amc: exit 137]" });
+      output: "head\n[amc: 512 bytes of output not shown; head and tail retained; the cap is 64000 per stream]\n[amc: killed after 50ms]\n[amc: exit 137]" });
   });
 
   it("names one stopped background process, or how many", async () => {
