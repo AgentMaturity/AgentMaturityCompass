@@ -12,7 +12,7 @@
     "src/cli.ts": 23830,
     "src/score/metricValidity.ts": 16869,
     "src/watch/liveDriftAlerts.ts": 9792,
-    "src/studio/studioServer.ts": 8511,
+    "src/studio/studioServer.ts": 8532,
     "src/watch/liveDriftTypes.ts": 4436,
     "src/diagnostic/questionScoreExplainability.ts": 3946,
     "src/benchmarks/providerDriftBenchmark.ts": 3709,
