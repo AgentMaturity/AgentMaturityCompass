@@ -35,10 +35,10 @@ function tracked(ws: string): string {
 // ---------------------------------------------------------------------------
 
 describe("MCP_TOOL_METADATA", () => {
-  it("exports the 15 core tools plus the A4 preview tools", () => {
+  it("exports the 16 core tools plus the A4 preview tools", () => {
     // P1-17 added amc_incident_clocks and P1-44 the four industry pack tools; both count changes are intended.
-    // AMC_A4_PREVIEW=1 adds a4ToolMetadata()'s five tools (20 in all); without it there are none.
-    expect(MCP_TOOL_METADATA).toHaveLength(15 + a4ToolMetadata().length);
+    // AMC_A4_PREVIEW=1 adds a4ToolMetadata()'s five tools (21 in all); without it there are none.
+    expect(MCP_TOOL_METADATA).toHaveLength(16 + a4ToolMetadata().length);
     const names = MCP_TOOL_METADATA.map((t) => t.name);
     expect(names).toContain("amc_list_agents");
     expect(names).toContain("amc_quickscore");
@@ -51,7 +51,7 @@ describe("MCP_TOOL_METADATA", () => {
     expect(names).toContain("amc_query_diagnostic");
     expect(names).toContain("amc_get_recommendations");
     expect(names).toContain("amc_incident_clocks");
-    for (const name of ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary"]) {
+    for (const name of ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary", "amc_test_industry_pack"]) {
       expect(names).toContain(name);
     }
   });
@@ -64,7 +64,7 @@ describe("MCP_TOOL_METADATA", () => {
 
   it("all tool descriptions include (read-only), except the named write tools, which say what they write", () => {
     // amc_a4_comment (AMC_A4_PREVIEW=1) posts a self-reported comment through Studio; any other write tool must be added here.
-    const writeTools = new Set(["amc_a4_comment"]);
+    const writeTools = new Set(["amc_a4_comment", "amc_test_industry_pack"]);
     for (const tool of MCP_TOOL_METADATA) {
       expect(tool.description).toMatch(writeTools.has(tool.name) ? /\(writes [^)]+\)/ : /\(read-only\)/);
     }

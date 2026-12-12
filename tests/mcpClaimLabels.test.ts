@@ -31,7 +31,7 @@ const DEFAULT_TOOL_NAMES = [
   "amc_query_diagnostic", "amc_get_recommendations", "amc_incident_clocks",
 ];
 /** P1-44's industry pack tools, also listed by default; their claims are covered by tests/industryPackMcpClaims.test.ts. */
-const INDUSTRY_PACK_TOOL_NAMES = ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary"];
+const INDUSTRY_PACK_TOOL_NAMES = ["amc_list_industry_packs", "amc_get_industry_pack", "amc_score_industry_pack", "amc_industry_station_summary", "amc_test_industry_pack"];
 const AGENT_ID = "sdk-claim-agent";
 const fieldsSchema = z.object({ claimKind: claimKindSchema, statusDimensions: statusDimensionsSchema, claimLabel: z.string() });
 const LICENSE_ENV_KEYS = [

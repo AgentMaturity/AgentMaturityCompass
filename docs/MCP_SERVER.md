@@ -236,11 +236,14 @@ Example pack IDs (`amc_list_industry_packs` lists every pack):
 ### Industry pack tools
 `amc_list_industry_packs`, `amc_get_industry_pack`, `amc_score_industry_pack` and `amc_industry_station_summary` list, show and score the industry packs. Industry Packs are free, so every tool works without a licence; access never changes a result. `amc_score_industry_pack` returns the same scorer's result: unanswered questions are listed in `notEvaluatedQuestionIds`, and `percentage` and `level` are `null` until every question is answered. See [MCP_INDUSTRY_PACKS.md](MCP_INDUSTRY_PACKS.md).
 
+`amc_test_industry_pack` is separate from the questionnaire. It runs available synthetic tool-effect aspects against a configured workspace agent, without issuing a production verdict.
+
 ```
 amc_list_industry_packs       { station?: string }
 amc_get_industry_pack         { packId: string }
 amc_score_industry_pack       { packId: string, responses: Record<questionId, integer 1-5> }
 amc_industry_station_summary  { station: string }
+amc_test_industry_pack        { packId: string, agentId: string, executedAttempts?: 1 | 25 }
 ```
 
 ---
@@ -332,18 +335,18 @@ amc mcp list-tools --json
 
 The AMC MCP server runs as a subprocess of your IDE in **stdio mode** — it reads JSON-RPC messages from stdin and writes responses to stdout. Your IDE manages the lifecycle: starting it when needed, reusing the connection, and stopping it when the IDE closes.
 
-No network ports are opened. No data leaves your machine. The server reads from your local AMC workspace (`.amc/` directory). The one request it makes is the A4 preview's `amc_a4_comment`, which it sends to the workspace's running Studio, and only while the Studio process recorded in `.amc/studio/state.json` is alive and its recorded address is on this machine.
+No network ports are opened by the stdio server. The A4 preview's `amc_a4_comment` only contacts the running local Studio process recorded in `.amc/studio/state.json`. The optional industry-pack execution tool uses the configured gateway; it is disabled by default.
 
 ---
 
 ## Security Notes
 
 - **Local only by default** — stdio transport, no network exposure
-- **Read-mostly** — the MCP server reads AMC data; it does not run diagnostics or modify agent configs
-- **Read-only tools** — no tool modifies agent configs or runs diagnostics; the only write is the A4 preview's `amc_a4_comment`, which asks the running Studio to record a self-reported comment as the configured signed-in user
+- **Read-mostly** — the MCP server reads AMC data and does not modify agent configs
+- **Write tools** — the A4 preview's `amc_a4_comment` records a self-reported comment through Studio. Industry-pack execution can write assurance reports when `AMC_MCP_ENABLE_INDUSTRY_PACK_TESTS=1` is set on a trusted operator-controlled MCP server; leave it off on agent hosts.
 - **Workspace-scoped** — all data comes from the local `.amc/` directory in your project
-- **Credentials** — the fifteen core tools need none, the pack-content tools (`amc_score_sector_pack`, `amc_get_industry_pack`, `amc_score_industry_pack`) included, because Industry Packs are free. The A4 preview's `amc_a4_comment` needs the `amc approvals login --a4-comment-only` session file named by `AMC_A4_SESSION_TOKEN_FILE`, and when it is set the A4 reads verify it too. The agent host can read that file, so the server accepts only a comment-scoped session of a `VIEWER`-only user, which Studio admits for A4 reads and comments and nothing else (see A4 Forge tools)
-- **No vault in the agent host** — never set `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE` in the MCP server's environment (its MCP config `env` or the agent host's shell). The passphrase, or the file holding it, opens the vault that holds the auditor key signing users.yaml, so an agent host holding it could make itself an `OWNER`. The server signs nothing: `amc_a4_comment` is signed by Studio, and every A4 tool refuses with 403 `A4_SIGNING_KEY_IN_AGENT_HOST` while either variable is set
+- **Credentials** — the read-only core tools need none. Optional industry-pack execution requires the operator's configured assurance workspace. The A4 preview's `amc_a4_comment` needs the `amc approvals login --a4-comment-only` session file named by `AMC_A4_SESSION_TOKEN_FILE`, and when it is set the A4 reads verify it too. The agent host can read that file, so the server accepts only a comment-scoped session of a `VIEWER`-only user, which Studio admits for A4 reads and comments and nothing else (see A4 Forge tools)
+- **No vault in the agent host** — never set `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE` on an agent-hosted MCP server. The passphrase, or the file holding it, opens the vault that holds the auditor key signing users.yaml, so an agent host holding it could make itself an `OWNER`. `amc_a4_comment` is signed by Studio, and every A4 tool refuses with 403 `A4_SIGNING_KEY_IN_AGENT_HOST` while either variable is set
 
 ---
 

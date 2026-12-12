@@ -38,7 +38,7 @@ CLI:
 amc domain pack list      # every pack, all included
 amc domain pack access    # source build: Price: free, Status: active (1.1.1 without a licence: locked)
 amc domain pack describe --pack <packId>
-amc domain pack run --pack <packId>
+amc domain pack self-assess --pack <packId>
 ```
 
 `amc domain pack checkout` is kept for scripts that call it: it prints the free message and exits 0, and with `--json` it returns `checkoutUrl: null`. Studio `GET|POST /industry-packs/checkout` and the hosted API's `POST /api/industry-packs/checkout` answer 200 with `checkoutUrl: null`.
