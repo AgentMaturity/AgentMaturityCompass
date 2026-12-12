@@ -3,9 +3,11 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { checkG23Inventories } from "./g23-inventory-check.mjs";
 
 const root = process.cwd();
 const failures = [];
+failures.push(...checkG23Inventories());
 
 function fail(message) {
   failures.push(message);
