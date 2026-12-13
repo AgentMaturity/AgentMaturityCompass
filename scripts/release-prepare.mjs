@@ -9,7 +9,7 @@
  *        section in changesets' default format, and the consumed changesets removed. The changesets CLI cannot do
  *        this here: pnpm-workspace.yaml lists only vendor/* and packages/*, so it never sees the root package.
  *     2. Fold CHANGELOG sections of never-published versions (1.2.0) into the release section: one heading.
- *     3. Sync the version-coupled files (install channel, Helm appVersion, "<version> source" prose, the action and
+ *     3. Sync the version-coupled files (publication status, install channel, Helm appVersion, "<version> source" prose, the action and
  *        workflow version defaults, the changelog page and sbom.json), build, and run check-release-candidate.
  *     4. Pack the npm tarball once (tmp/npm-release/), then run the full release gate, check-pack-contents, the
  *        packed-install check and `npm publish <that tarball> --dry-run` against that one file, as release.yml does.
@@ -160,6 +160,10 @@ export function prepareRelease({ root = process.cwd(), version, versionOnly = fa
   }
   const listed = [...readFileSync(join(root, "CHANGELOG.md"), "utf8").matchAll(/^## \[?(\d+\.\d+\.\d+)/gm)].map((match) => match[1]);
   rewrite(root, "website/changelog.html", (page) => dropUnlistedPageEntries(page, listed));
+  rewrite(root, "website/publication-status.json", (text) => {
+    const status = JSON.parse(text);
+    return status.sourceVersion === target ? text : JSON.stringify({ ...status, sourceVersion: target }, null, 2) + "\n";
+  });
   rewrite(root, "website/install-channel.json", (text) => text.replace(/("packageVersion":\s*")[^"]+(")/, `$1${target}$2`));
   rewrite(root, "deploy/helm/amc/Chart.yaml", (text) => text.replace(/^appVersion: .*$/m, `appVersion: "${target}"`));
   for (const path of SOURCE_PROSE) rewrite(root, path, (text) => syncVersionText(text, target));

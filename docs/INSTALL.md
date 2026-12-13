@@ -19,7 +19,7 @@
 
 ## Option A: Verified GitHub Release Install
 
-The published npm package and GitHub release are **1.1.1**. The current repository is **1.2.0 source**; use [Option B](#option-b-from-github-development) for its native agent workflow and to continue development on another device. Public 1.1.1 installation does not provide the current `agent-loop guide` or chat workflow. See [publication evidence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/website/publication-status.json).
+The published npm package and GitHub release are **1.1.1**. The current repository is **2.0.0 source**; use [Option B](#option-b-from-github-development) for its native agent workflow and to continue development on another device. Public 1.1.1 installation does not provide the current `agent-loop guide` or chat workflow. See [publication evidence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/website/publication-status.json).
 
 macOS or Linux:
 

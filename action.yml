@@ -20,7 +20,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        VERSION="1.2.0"
+        VERSION="2.0.0"
         bash "$GITHUB_ACTION_PATH/amc-action/install-cli.sh" "$VERSION" "$VERSION" "$GITHUB_ACTION_PATH"
     - name: Run AMC assessment
       shell: bash
