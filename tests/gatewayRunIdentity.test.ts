@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { handleCodexObserveHttp } from "../src/bridge/codexObserveHttp.js";
 import { handleSessionHookHttp } from "../src/bridge/sessionObservations.js";
@@ -67,7 +67,17 @@ test("model receipts bind the verified principal on both sides of a request with
     };
     try {
       expect((await request("")).status).toBe(401);
+      const past = Date.now() - 900_000;
+      const clock = vi.spyOn(Date, "now").mockReturnValue(past);
+      let expired: string;
+      try { expired = issueLeaseToken(input).token; } finally { clock.mockRestore(); }
+      expect((await request(expired)).status).toBe(401);
       expect((await request(issueLeaseToken({ ...input, agentId: "other" }).token)).status).toBe(403);
+      const refused = read(workspace);
+      expect(refused.filter(r => r.type === "llm_request" || r.meta.runIdentity)).toEqual([]);
+      expect(refused.map(r => r.meta.auditType).filter(type => type?.startsWith("LEASE_"))).toEqual([
+        "LEASE_INVALID_OR_MISSING", "LEASE_INVALID_OR_MISSING", "LEASE_AGENT_MISMATCH"
+      ]);
       const anonymous = issueLeaseToken(input);
       const keys = getPublicKeyHistory(workspace, "monitor");
       for (const response of [await request(token), await request(token, {
@@ -86,7 +96,8 @@ test("model receipts bind the verified principal on both sides of a request with
         for (const { meta } of rows.slice(0, 2)) {
           expect(meta).toMatchObject({ agentId: "default", leaseId: identity.credential.leaseId, providerId: "test", model: "fixture", trustTier: "OBSERVED" });
           expect.soft(meta.runIdentity).toEqual(identity);
-          expect.soft(meta.lease_carrier).toBe("x-amc-lease");
+          if (type === "llm_request") expect.soft(meta.lease_carrier).toBe("x-amc-lease");
+          else expect(meta).not.toHaveProperty("lease_carrier");
         }
         expect.soft(rows[2]!.meta.runIdentity).toMatchObject({ triggering: null, triggeringBasis: "none-named" });
       }

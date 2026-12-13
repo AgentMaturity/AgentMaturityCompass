@@ -1433,7 +1433,6 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 
       const llmResponseMeta: Record<string, unknown> = {
         runIdentity,
-        lease_carrier: leaseCarrier.leaseCarrier,
         request_id: requestId,
         upstreamId: route.upstream,
         providerId,

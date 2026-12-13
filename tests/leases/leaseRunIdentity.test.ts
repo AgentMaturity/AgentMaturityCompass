@@ -47,6 +47,21 @@ test("a declared service is distinct from a user", async () => {
   expect(identify(issued.token)).toMatchObject({ triggering: { kind: "service", serviceId: "svc-nightly" }, triggeringBasis: "delegation-chain" });
 });
 
+test("private or credential-shaped identifiers are pseudonymized before recording", async () => {
+  const { workspace, input, identify } = fixture();
+  const privateId = "example.person@example.invalid";
+  await publishWorkloadTrustConfig(workspace, workloadTrustConfigSchema.parse({ v: 1, services: [privateId] }));
+  const service = issueSessionLease({ ...input, principalKey: null, serviceId: privateId });
+  const identity = identify(service.token);
+  expect(identity.triggering).toMatchObject({ kind: "service", serviceId: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
+  expect(JSON.stringify(identity)).not.toContain(privateId);
+  for (const userId of [privateId, "Example Person", "sk-test-should-never-reach-the-evidence"]) {
+    const user = identify(issueLeaseToken({ ...input, principal: { userId } }).token);
+    expect(user.triggering).toMatchObject({ kind: "user", subject: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
+    expect(JSON.stringify(user)).not.toContain(userId);
+  }
+});
+
 test("a version-one credential can name a local account without proving that it is human", () => {
   const { input, userId, identify } = fixture();
   expect(identify(issueLeaseToken({ ...input, principal: { userId } }).token)).toMatchObject({

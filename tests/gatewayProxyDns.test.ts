@@ -143,6 +143,7 @@ test("CONNECT falls back across the checked addresses and records the address it
   });
   expect(upstreamConnections).toBe(1);
   const tunnels = auditRows("tunnel");
+  expect(tunnels[0]).not.toHaveProperty("runIdentity");
   expect(tunnels).toEqual([expect.objectContaining({ destinationHost: "dual.example", resolvedAddresses: ["::1", "127.0.0.1"], connectedAddress: "127.0.0.1" })]);
 });
 

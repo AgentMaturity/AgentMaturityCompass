@@ -186,7 +186,9 @@ The entry follows the shape of the OpenID AuthZEN Authorization API 1.0 evaluati
 
 Subject fields come only from AMC's own records. The record's `agentSuppliedMetadata` is never read.
 
-Principal subjects are personal data. The new run identity holds user and service IDs and omits usernames.
+Principal subjects are personal data. AMC keeps local user UUIDs and short `svc-` service labels in run
+identities. It substitutes a `sha256:` digest for other subjects and service IDs, including email addresses.
+Use opaque technical names for agents, providers and workloads. A digest can still identify a person.
 Pseudonymize `subject.properties.principal` and `runIdentity.triggering.subject` in copies that leave the
 operator's control. Keep the original signed records intact for verification.
 
