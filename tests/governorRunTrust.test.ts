@@ -26,15 +26,18 @@ import { installObservedRun, observedRunReport, permitAgentActions, signPermissi
  */
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
 const SESSION = "run-trust-session";
 
 function workspace(): string {
-  process.env["AMC_VAULT_PASSPHRASE"] ??= "governor-run-trust-pass";
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "governor-run-trust-pass");
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-run-trust-")));
   dirs.push(dir);
+  // This new installation has its own monitor. Never compare it to the previous fixture's operator pin.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   initBudgets(dir, "default");

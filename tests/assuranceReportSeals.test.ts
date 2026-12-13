@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { assuranceReadinessGate } from "../src/assurance/assuranceControlPlane.js";
 import { latestAssuranceByPack } from "../src/assurance/assuranceRunner.js";
 import { issueCertificate, verifyCertificate } from "../src/assurance/certificate.js";
@@ -23,12 +23,15 @@ import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.j
  */
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
 function workspace(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-assurance-seals-")));
   dirs.push(dir);
+  // This new installation has its own monitor. Never compare it to the previous fixture's operator pin.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
