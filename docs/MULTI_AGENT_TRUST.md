@@ -332,7 +332,9 @@ The fleet policy owner (workspace owner or designated governance role via RBAC).
 
 ### "Do chains update together or influence each other?"
 
-No. Each agent's evidence chain is independent and append-only. Chains influence each other only through delegation receipts (recorded in both chains) and fleet-level scoring (which reads across chains). A corruption in Agent A's chain does not affect Agent B's chain.
+Not above self-declared. Agents in different workspaces keep separate append-only ledgers. Inside one workspace, all agents write to the same append-only ledger, each row labelled with the agent it was recorded for, and fleet-level scoring reads across agents.
+
+From methodology `2026.12.13-r230`, a diagnostic level above L1 counts only the rows labelled with the agent being scored, outside the workspace `system` session, so rows labelled for Agent A do not raise Agent B's level above self-declared. The rule checks the agent label a row carries; it does not prove that label is true, because a process running as an agent records that agent's label. A delegated child records its rows under its root agent, so they count for the root. Rows that fail the rule can still support L1: for a named agent, rows from the workspace `system` session and audit rows that name no agent; for `default` with no rows of its own, the rows of other agents too. Name the agent to score its own evidence.
 
 ### "What changes if AMC is centralized vs. decentralized?"
 

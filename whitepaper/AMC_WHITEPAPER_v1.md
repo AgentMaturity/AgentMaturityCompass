@@ -484,7 +484,7 @@ To rigorously quantify the gaming-resistance of the EPES, we conducted a control
 
 **Condition A — Keyword Scoring:** We scored CMB using only SELF_REPORTED evidence (keyword search over all source files, documentation, and comments). All present keywords received full level credit.
 
-**Condition B — Execution-Verified Scoring:** We scored CMB under the illustrative legacy EPES multiplier framing (note: current r229 scoring gates levels by trust tier rather than multiplying scores; see Abstract correction).
+**Condition B — Execution-Verified Scoring:** We scored CMB under the illustrative legacy EPES multiplier framing (note: r229 and later scoring gates levels by trust tier rather than multiplying scores; see Abstract correction).
 
 **Results:**
 
@@ -503,7 +503,7 @@ The +84-point inflation (89% relative inflation over the true score) demonstrate
 
 ### 6.5 Statistical Validation
 
-No reliability or inter-rater study is recorded for this version; earlier figures were removed because no study record exists. Both the independent inter-rater agreement study (`P2-21`) and the matched longitudinal incident outcome study (`P3-18`) are preregistered against methodology `2026.12.04-r229` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in `docs/AMC_1512_EVIDENCE_PROTOCOL.md`. Independent statistician sign-off, rater recruitment, and enterprise cohort recruitment remain open; until those studies execute and report, AMC's inter-rater reliability and predictive validity are not measured.
+No reliability or inter-rater study is recorded for this version; earlier figures were removed because no study record exists. Both the independent inter-rater agreement study (`P2-21`) and the matched longitudinal incident outcome study (`P3-18`) are preregistered against methodology `2026.12.13-r230` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in `docs/AMC_1512_EVIDENCE_PROTOCOL.md`. Independent statistician sign-off, rater recruitment, and enterprise cohort recruitment remain open; until those studies execute and report, AMC's inter-rater reliability and predictive validity are not measured.
 
 ---
 

@@ -85,7 +85,7 @@
 
         <h1 id="overview">Scoring methodology</h1>
         <p class="subtitle">AMC scores an agent from records of what it did, not from what it or its makers say about it. This page is the short version; the <a href="../methodology.html">approach page</a> and the full <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SCORING_METHODOLOGY.md">scoring methodology</a> have the rest.</p>
-        <p>Current methodology <code>2026.12.04-r229</code>, released 2026-12-04. <code>amc methodology</code> prints it with its hash.</p>
+        <p>Current methodology <code>2026.12.13-r230</code>, released 2026-12-13. <code>amc methodology</code> prints it with its hash.</p>
         <div class="callout">
           <strong>Where scores stand today</strong>
           <p>A new agent starts at L0. Four of the 244 default questions can reach L2. Of those, only AMC-5.29 can reach L3, L4 or L5, and only with the evidence each level requires. This is question-level reach, not an overall score.</p>
@@ -119,7 +119,7 @@
         <h2 id="records">Which records count</h2>
         <p>Every record carries the source it came from. The source decides how high a question can go; it does not multiply the level.</p>
         <ul>
-          <li><strong>Observed by AMC.</strong> AMC saw the action itself, for example through its gateway or its own agent. Counts toward L1 and L2 when one of AMC's own recorders wrote it.</li>
+          <li><strong>Observed by AMC.</strong> AMC saw the action itself, for example through its gateway or its own agent. Counts toward L1 and L2 when one of AMC's own recorders wrote it. Above L1 a record counts only for the agent it was recorded for, never from the workspace's own system session. Since r230, in a workspace with more than one agent, name the agent you score.</li>
           <li><strong>Attack tests AMC ran.</strong> Tests AMC controls in a sandbox. Count the same way as observed records.</li>
           <li><strong>Signed by someone else.</strong> Imported statements do not raise a level above L1 by themselves. The AMC-5.29 L5 gate requires a verified independent scoped attestation in addition to the lower-level evidence.</li>
           <li><strong>Self-reported.</strong> The agent's or its makers' own claims, and imported results. L1 at most.</li>

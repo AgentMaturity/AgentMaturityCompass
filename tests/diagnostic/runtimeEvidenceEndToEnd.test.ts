@@ -353,7 +353,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       facts.allWriterSignaturesValid = events.every((event) => verifyHexDigest(event.event_hash, event.writer_sig, monitorPem));
       const question = questionBank.find((entry) => entry.id === "AMC-5.29");
       if (!question) throw new Error("shipped AMC-5.29 question is absent");
-      const evaluation = evaluateLevels(question, parsed);
+      const evaluation = evaluateLevels(question, parsed, undefined, undefined, "default");
       for (const id of ["native-step-tool-admitted", "native-step-tool-refused"]) {
         const emitter = emitterById(id)!;
         const observed = parsed.filter(row => emitterAdmits(emitter, row));

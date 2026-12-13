@@ -53,7 +53,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <main id="main-content" tabindex="-1">
 <h1>🧭 AMC Methodology</h1>
 <p>How Agent Maturity Compass decides how far you can trust an AI agent.</p>
-<p><strong>Current public methodology:</strong> <code>2026.12.04-r229</code> · released <time datetime="2026-12-04">2026-12-04</time>. <code>amc methodology</code> prints it.</p>
+<p><strong>Current public methodology:</strong> <code>2026.12.13-r230</code> · released <time datetime="2026-12-13">2026-12-13</time>. <code>amc methodology</code> prints it.</p>
 
 <h2>Core idea: what the agent did counts more than what it says</h2>
 <div class="card">
@@ -91,7 +91,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p>Every record carries the source it came from. The source decides how high a question can go. It does not multiply the level.</p>
 <table>
 <tr><th>Source</th><th>How high it can take a question</th></tr>
-<tr><td>Observed by AMC</td><td>Counts toward L1 and L2 when one of AMC's own recorders wrote it.</td></tr>
+<tr><td>Observed by AMC</td><td>Counts toward L1 and L2 when one of AMC's own recorders wrote it. Above L1 it counts only for the agent it was recorded for, never from the workspace's own system session. Since r230, in a workspace with more than one agent, name the agent you score.</td></tr>
 <tr><td>Attack tests AMC ran</td><td>Counts the same way as observed records.</td></tr>
 <tr><td>Signed by someone else</td><td>A verified independent attestation scoped to AMC-5.29 can support L5 for that question. A signature alone does not qualify.</td></tr>
 <tr><td>Self-reported</td><td>The agent's or its makers' own claims, and imported results. L1 at most.</td></tr>

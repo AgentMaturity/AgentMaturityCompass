@@ -18,7 +18,7 @@ function evidence(tier: TrustTier): ParsedEvidenceEvent[] {
   ];
   for (let day = 0; day < 3; day += 1) {
     kinds.forEach(([type, meta], index) => {
-      const fullMeta = { questionId: QUESTION, ...meta };
+      const fullMeta = { questionId: QUESTION, agentId: "default", ...meta };
       events.push({
         id: `e-${day}-${index}`, ts: BASE + day * DAY, session_id: `s-${day}`, runtime: "unknown",
         event_type: type, payload_path: null, payload_inline: "evidence", payload_sha256: `sha-${day}-${index}`,
@@ -32,7 +32,8 @@ function evidence(tier: TrustTier): ParsedEvidenceEvent[] {
 
 /** The cumulative level, as the diagnostic runner computes it. */
 function supportedLevel(events: ParsedEvidenceEvent[]): number {
-  return evaluateLevels(questionBank.find((q) => q.id === QUESTION)!, events).level;
+  // T-122A: rows count above L1 only for the scored agent they name.
+  return evaluateLevels(questionBank.find((q) => q.id === QUESTION)!, events, undefined, undefined, "default").level;
 }
 
 describe("self-reported evidence caps at L1 (P0-21)", () => {

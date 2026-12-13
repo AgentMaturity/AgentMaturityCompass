@@ -1,0 +1,141 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { handleScoreRoute } from "../../src/api/scoreRouter.js";
+import { getPublicKeyPem } from "../../src/crypto/keys.js";
+import { setCurrentAgent } from "../../src/fleet/paths.js";
+import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { lockVault } from "../../src/vault/vault.js";
+import { initWorkspace } from "../../src/workspace.js";
+
+/**
+ * T-122A: the score run routes score the workspace's current agent when no agent is named, so the routes that read a
+ * run report back must resolve the agent the same way, or a client that runs and reads without naming an agent gets
+ * a 404 or another agent's run.
+ */
+const QUESTION = "AMC-5.29";
+const roots: string[] = [];
+
+beforeEach(() => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-t122a-read-routes-test");
+  vi.stubEnv("AMC_NO_SIGN", "0");
+  vi.stubEnv("AMC_AGENT_ID", "");
+});
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    try { lockVault(join(root, "ws")); } catch { /* a workspace that never initialised has no vault */ }
+    rmSync(root, { recursive: true, force: true });
+  }
+  vi.unstubAllEnvs();
+});
+
+function workspaceFixture(agents: readonly string[]): string {
+  const root = mkdtempSync(join(tmpdir(), "amc-t122a-read-"));
+  roots.push(root);
+  const workspace = join(root, "ws");
+  mkdirSync(workspace);
+  vi.stubEnv("AMC_HOME", join(root, "home"));
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  for (const agentId of agents) {
+    scaffoldAgent(workspace, buildAgentConfig({ agentId, agentName: `Read routes ${agentId}`, role: "assistant", domain: "general",
+      primaryTasks: ["fixture"], stakeholders: ["fixture-owner"], riskTier: "med", templateId: "openai",
+      baseUrl: "http://127.0.0.1:1", routePrefix: `/${agentId}`, auth: { type: "none" } }));
+  }
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(getPublicKeyPem(workspace, "monitor")));
+  return workspace;
+}
+
+async function call(workspace: string, method: "GET" | "POST", url: string, body?: Record<string, unknown>):
+  Promise<{ status: number; data: Record<string, unknown> }> {
+  const pathname = url.split("?")[0]!;
+  const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
+  const req = Object.assign(Readable.from(chunks), { method, url, headers: {} }) as unknown as IncomingMessage;
+  let status = 0;
+  let payload = "";
+  const res = { headersSent: false, writeHead: (code: number) => { status = code; return res; }, setHeader: () => res,
+    end: (chunk?: string) => { payload += chunk ?? ""; } } as unknown as ServerResponse;
+  expect(await handleScoreRoute(pathname, method, req, res, workspace)).toBe(true);
+  const parsed = JSON.parse(payload) as { data?: Record<string, unknown> };
+  return { status, data: parsed.data ?? {} };
+}
+
+/** Two runs through POST /api/v1/score/run with the given body; returns their run ids. */
+async function twoRuns(workspace: string, body: Record<string, unknown>): Promise<[string, string]> {
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const run = await call(workspace, "POST", "/api/v1/score/run", body);
+    expect(run.status, JSON.stringify(run.data)).toBe(200);
+    ids.push(run.data.runId as string);
+  }
+  return [ids[0]!, ids[1]!];
+}
+
+/** Every read route, called with `suffix` (empty, or `agentId=...`) as its only agent selection. */
+async function readAll(workspace: string, runA: string, runB: string, suffix: string): Promise<Record<string, { status: number; data: Record<string, unknown> }>> {
+  const q = (base: string, extra = ""): string => {
+    const parts = [extra, suffix].filter(part => part.length > 0).join("&");
+    return parts.length > 0 ? `${base}?${parts}` : base;
+  };
+  const agentId = suffix.startsWith("agentId=") ? suffix.slice("agentId=".length) : undefined;
+  return {
+    latest: await call(workspace, "GET", q("/api/v1/score/latest")),
+    runs: await call(workspace, "GET", q("/api/v1/score/runs")),
+    run: await call(workspace, "GET", q(`/api/v1/score/run/${runB}`)),
+    reportPath: await call(workspace, "GET", q(`/api/v1/score/report/${runB}`)),
+    reportQuery: await call(workspace, "GET", q("/api/v1/score/report", `runId=${runB}`)),
+    drilldown: await call(workspace, "GET", q(`/api/v1/score/evidence-drilldown/${runB}/${QUESTION}`)),
+    compareGet: await call(workspace, "GET", q("/api/v1/score/compare", `runA=${runA}&runB=${runB}`)),
+    comparePost: await call(workspace, "POST", "/api/v1/score/compare", { runA, runB, ...(agentId === undefined ? {} : { agentId }) }),
+  };
+}
+
+function expectReadsOf(reads: Awaited<ReturnType<typeof readAll>>, agentId: string, runA: string, runB: string): void {
+  for (const [route, read] of Object.entries(reads)) expect.soft(read.status, `${route} ${JSON.stringify(read.data).slice(0, 200)}`).toBe(200);
+  expect.soft(reads.latest!.data.agentId, "latest agent").toBe(agentId);
+  // "Latest" picks by report file name, not by time, so either of the two runs may come back.
+  expect.soft([runA, runB], "latest run").toContain(reads.latest!.data.runId);
+  expect.soft(reads.runs!.data.agentId, "runs agent").toBe(agentId);
+  expect.soft(reads.runs!.data.runIds, "runs list").toContain(runB);
+  for (const route of ["run", "reportPath", "reportQuery"]) {
+    expect.soft(reads[route]!.data.agentId, `${route} agent`).toBe(agentId);
+    expect.soft(reads[route]!.data.runId, `${route} run`).toBe(runB);
+  }
+  expect.soft(reads.drilldown!.data.agentId, "drilldown agent").toBe(agentId);
+  for (const route of ["compareGet", "comparePost"]) {
+    expect.soft(reads[route]!.data.runA, `${route} runA`).toBe(runA);
+    expect.soft(reads[route]!.data.runB, `${route} runB`).toBe(runB);
+    expect.soft(Array.isArray(reads[route]!.data.questionDeltas), `${route} question deltas`).toBe(true);
+  }
+}
+
+describe("score read routes that name no agent read the workspace's current agent", () => {
+  test("a run made with no agent named is read back with no agent named on every read route", async () => {
+    const workspace = workspaceFixture(["alpha"]);
+    setCurrentAgent(workspace, "alpha");
+    const [runA, runB] = await twoRuns(workspace, {});
+    expectReadsOf(await readAll(workspace, runA, runB, ""), "alpha", runA, runB);
+  }, 240_000);
+
+  test("an agent named by the caller still wins on every read route", async () => {
+    const workspace = workspaceFixture(["alpha", "beta"]);
+    setCurrentAgent(workspace, "alpha");
+    const [runA, runB] = await twoRuns(workspace, { agentId: "beta" });
+    expectReadsOf(await readAll(workspace, runA, runB, "agentId=beta"), "beta", runA, runB);
+    const unnamed = await readAll(workspace, runA, runB, "");
+    for (const route of ["run", "reportPath", "reportQuery", "drilldown", "compareGet", "comparePost"]) {
+      expect.soft(unnamed[route]!.status, `${route} without agentId`).not.toBe(200);
+    }
+    expect.soft(unnamed.latest!.status, "latest without agentId").toBe(404);
+    expect.soft(unnamed.runs!.data.runIds, "runs without agentId").toEqual([]);
+  }, 240_000);
+
+  test("with no current agent and no AMC_AGENT_ID every read route still reads `default`", async () => {
+    const workspace = workspaceFixture([]);
+    const [runA, runB] = await twoRuns(workspace, {});
+    expectReadsOf(await readAll(workspace, runA, runB, ""), "default", runA, runB);
+  }, 240_000);
+});

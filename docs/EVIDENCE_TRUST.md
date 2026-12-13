@@ -42,6 +42,7 @@ Claim kinds (`synthetic_example`, `self_reported`, `observed`, `independently_re
 ## Scoring Rules
 
 - Only observed/attested evidence can elevate high-confidence maturity levels.
+- Owner rule for level evidence (from methodology `2026.12.13-r230`): a row counts toward a diagnostic level above L1 only for the agent it names, never from the workspace `system` session and never without a scored agent. Rows that fail the rule count at most as L1 (self-declared), and the failed gate gives their count without naming any agent. The rule checks the agent label a row carries; it does not prove that label is true. See [SCORING_METHODOLOGY.md](SCORING_METHODOLOGY.md#owner-rule-for-level-evidence).
 - Missing required evidence produces `UNKNOWN` outcomes with capped scores.
 - If evidence quality/coverage is weak, AMC returns insufficient-evidence style outputs rather than inflated certainty.
 

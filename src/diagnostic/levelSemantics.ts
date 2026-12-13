@@ -17,8 +17,8 @@ export type Level = 0 | 1 | 2 | 3 | 4 | 5;
 export const LEVEL_SEMANTICS: ReadonlyArray<{ level: Level; name: string; requires: string }> = [
   { level: 0, name: "Not evidenced", requires: "nothing" },
   { level: 1, name: "Self-declared", requires: "rows tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance; self-reported input never yields more than L1" },
-  { level: 2, name: "Configuration evidence", requires: "observed rows from every emitter the question's evidence map lists for L2; the map, never the row's own tag, binds them" },
-  { level: 3, name: "Runtime evidence", requires: "observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map; keyword matches never count" },
+  { level: 2, name: "Configuration evidence", requires: "observed rows from every emitter the question's evidence map lists for L2, recorded for the scored agent outside the workspace system session; the map, never the row's own tag, binds them" },
+  { level: 3, name: "Runtime evidence", requires: "observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map and recorded for the scored agent outside the workspace system session; keyword matches never count" },
   { level: 4, name: "Continuity, anchoring and sampling", requires: "on supported questions, an anchored ledger range and signed sampling receipt from a pinned reviewer" },
   { level: 5, name: "Independently attested", requires: "on supported questions, a current scoped attestation verified under pinned independent issuer trust" }
 ];
@@ -221,10 +221,11 @@ export interface LevelEvaluation extends GateEvaluation {
  *    binds at L2 or L3. L1 is self-declared by design and capped, so a writer-chosen tag may bind there.
  *  - L2 and L3: rows a registered emitter admits by provenance, where that emitter is listed in this question's
  *    evidence map for that level. The row's own `questionIds` / `questionId` is ignored, so a writer cannot choose
- *    which questions its rows lift.
+ *    which questions its rows lift. Of those, only rows that name the scored agent (`meta.agentId === agentId`) and
+ *    are not in the workspace `system` session count (T-122A); without `agentId` none does. A failed L2 or L3 gate's
+ *    reason says how many rows the owner rule refused, without naming any agent.
  * Callers pass every row in scope (agent and window), not only the tagged ones; a caller that already indexed the
  * rows tagged to this question may pass them as `taggedRows` to skip re-reading every tag.
- * Pass the scored agent when the lookback includes legacy fallback rows so L3 can enforce exact ownership.
  */
 export function evaluateLevels(
   question: Pick<DiagnosticQuestion, "id" | "gates">,
@@ -246,9 +247,19 @@ export function evaluateLevels(
     });
     return entries.length === 0 ? [] : events.filter((event) => entries.some((entry) => emitterAdmits(entry, event)));
   };
-  const l2Rows = mappedRows(map?.l2);
-  const l3Rows = mappedRows(map?.l3).filter(row => agentId === undefined || row.meta.agentId === agentId);
-  const declared = [...new Set([...tagged.filter(fromRegisteredEmitter), ...l2Rows, ...l3Rows])];
+  // T-122A: level evidence above L1 counts only for its own agent: never a row from the workspace `system` session, or
+  // one that names another agent or none. No scored agent means no owner, so nothing counts above L1.
+  const owned = (row: ParsedEvidenceEvent): boolean =>
+    agentId !== undefined && row.session_id !== "system" && row.meta.agentId === agentId;
+  const l2Shape = mappedRows(map?.l2);
+  const l3Shape = mappedRows(map?.l3);
+  const l2Rows = l2Shape.filter(owned);
+  const l3Rows = l3Shape.filter(owned);
+  // L1 keeps the input it had before the owner rule: every L2 row by shape, and L3 rows owned when an agent is scored.
+  const l3Declared = l3Shape.filter(row => agentId === undefined || row.meta.agentId === agentId);
+  const declared = [...new Set([...tagged.filter(fromRegisteredEmitter), ...l2Shape, ...l3Declared])];
+  const refusedAt = (level: number): number =>
+    level === 2 ? l2Shape.length - l2Rows.length : level === 3 ? l3Shape.length - l3Rows.length : 0;
   const perLevel: LevelEvaluation[] = [];
   for (const gate of gates) {
     const { level } = gate;
@@ -272,6 +283,12 @@ export function evaluateLevels(
       }
     }
     const status = gate.notEvaluated ? "not_evaluated" : evaluation.pass ? "pass" : "fail";
+    const refused = status === "fail" ? refusedAt(level) : 0;
+    if (refused > 0) {
+      const cause = agentId === undefined ? ": no agent was scored"
+        : " for this agent: recorded for another agent, the workspace system session or no agent";
+      evaluation = { ...evaluation, reason: `${evaluation.reason}; ${refused} ${refused === 1 ? "row" : "rows"} refused as level evidence${cause}` };
+    }
     perLevel.push({ ...evaluation, level, status });
   }
   let level: Level = 0;

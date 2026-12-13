@@ -6769,6 +6769,7 @@ paths:
               properties:
                 agentId:
                   type: string
+                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
                 window:
                   type: string
                   default: '14d'
@@ -6872,6 +6873,7 @@ paths:
       parameters:
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
       responses:
@@ -6934,6 +6936,7 @@ paths:
             type: string
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
       responses:
@@ -6959,6 +6962,7 @@ paths:
                   type: string
                 agentId:
                   type: string
+                  description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
       responses:
         '200':
           description: Comparison result
@@ -6979,6 +6983,7 @@ paths:
               properties:
                 agentId:
                   type: string
+                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
                 window:
                   type: string
       responses:
@@ -7001,6 +7006,7 @@ paths:
               properties:
                 agentId:
                   type: string
+                  description: The agent to score. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`). The response's agentId names the agent scored. The routes that read a run back, such as /api/v1/score/latest, use the same current agent when no agentId is given.
       responses:
         '200':
           description: Adversarial test result
@@ -7016,6 +7022,7 @@ paths:
       parameters:
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
         - name: limit
@@ -7042,6 +7049,7 @@ paths:
             type: string
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
       responses:
@@ -7066,6 +7074,7 @@ paths:
             type: string
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
         - name: format
@@ -7098,6 +7107,7 @@ paths:
             type: string
         - name: agentId
           in: query
+          description: The agent whose runs to read. When omitted, the workspace's current agent (AMC_AGENT_ID, then .amc/current-agent, then `default`), the same agent the score run routes use.
           schema:
             type: string
         - name: format

@@ -2313,7 +2313,7 @@ program
         default: true
       }]);
       if (runNow) {
-        const agentId = activeAgent(program) ?? "default";
+        const agentId = resolveAgentId(process.cwd(), activeAgent(program));
         await runInstantFullScoreForAgent({ workspace: process.cwd(), agentId });
       }
     }

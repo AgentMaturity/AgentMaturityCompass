@@ -4,6 +4,12 @@ Each public methodology version, newest first. The machine-readable copy is the 
 
 Entries for `2026.08.27-r225` and earlier remain in the "Methodology Changelog" section of [SCORING_METHODOLOGY.md](../SCORING_METHODOLOGY.md) for now. More than a hundred existing test assertions read that history there, so it moves here together with those tests rather than ahead of them.
 
+## 2026.12.13-r230 (2026-12-13)
+
+Level evidence above self-declared counts only for its own agent. A row counts toward L2 or L3, and through them L4 and L5, only when it names the agent being scored and is not in the workspace system session. A row that names another agent or no agent, or that comes from the system session, still counts at most as L1 (self-declared). With no scored agent nothing counts above L1. A failed L2 or L3 gate says how many rows this rule refused, without naming any agent. The score API (`/api/v1/score/run`, `/api/v1/score/formal-spec`, `/api/v1/score/adversarial`) and the score-now step of `amc init` score the workspace's current agent when no agent is named; a named agent still wins. L0 and L1, gates, bands and arithmetic are unchanged. [Owner rule](../SCORING_METHODOLOGY.md#owner-rule-for-level-evidence)
+
+**Migration.** In a workspace with more than one agent, or one scored without naming the agent whose rows it holds, the four mapped questions (AMC-5.29, AMC-SCI-2, AMC-OPDISC-6 and AMC-2.15) no longer count another agent's rows or the system session's rows above "self-declared"; name the agent to score its own evidence. An honest single-agent workspace scores the same. Reports made under `2026.12.04-r229` keep their version; re-score under r230 before comparing.
+
 ## 2026.12.04-r229 (2026-12-04)
 
 AMC uses neutral identifiers for the trace evaluation boundary, its validation gate and its evidence fields. Numeric thresholds and scoring formulas retain their previous values. Archived source references can be resolved through the independent catalog. [Migration and provenance](../source-reviews/TRACE_EVALUATION_ARCHIVE.md)
