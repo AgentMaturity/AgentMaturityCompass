@@ -208,8 +208,9 @@ function renderReview(ctx) {
     is an integrity self-check under this workspace's keys (the Integrity panel), never a claim about the agent.</p>
     ${review?.wording ? `<p><strong>${esc(review.wording)}</strong></p>` : ""}
     ${table(["Session", "Provider", "Validation", "Action evidence", "Integrity", "Effective policy (downgrades)"], sessions, "Not reviewed yet.")}
-    ${phases.length ? `<h4>Execution phases</h4><p class="muted">${esc(view.TRUTH.admission)}. The prompt each session ran is not compared with the approved plan
-      (<code>${esc(list(review?.sessions)[0]?.promptBinding)}</code>).</p>${table(["Session", "Phase", "Status", "Detail", "Source"], phases, "")}` : ""}
+    ${phases.length ? `<h4>Execution phases</h4><p class="muted">${esc(view.TRUTH.admission)}. ${list(review?.sessions).every(session => session.promptBinding === "signed_first_submission_matched")
+      ? "The signed first submission, including its prompt, matched each approved build request. Later turns are separate."
+      : "This review did not verify every first submission against the approved build requests."}</p>${table(["Session", "Phase", "Status", "Detail", "Source"], phases, "")}` : ""}
     ${isObject(review?.external) ? `<p class="muted">External path recorded at this revision: ${esc(review.external.scaffold)} scaffold(s),
       ${esc(review.external.connect)} connect(s), ${esc(review.external.import)} import(s) (self-reported).</p>` : ""}
     ${review ? `<p class="muted">Enforce: <code>${esc(review.enforce?.state)}</code> decision <code>${esc(review.enforce?.decision)}</code>,

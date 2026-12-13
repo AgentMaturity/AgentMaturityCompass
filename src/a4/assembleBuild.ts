@@ -34,7 +34,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { readPresets, savePresets } from "../presets/agentPresets.js";
 import { registryStatus, residencyRefusalWords } from "../residency/admissionWords.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
-import { nativeTaskId } from "../studio/nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
 import { nativeTaskStartSchema } from "../studio/nativeTaskInput.js";
 import { assertNativeStorageAdmission, isResidencyTurnWords } from "../studio/nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskView } from "../studio/nativeTaskTypes.js";
@@ -366,7 +366,7 @@ function executionPhases(workspace: string, view: NativeTaskView, integrity: Awa
 /**
  * The fields of a task that must be the start Build journaled (the approved plan's bytes): the task id is only the
  * owner's principal and the recorded request id, so a task started under that id with another body is someone else's
- * build. The prompt is not exposed by the view (its first submission's bodyHash is not), so it is not compared here.
+ * build. For closed sessions we also check the signed first submission below.
  */
 function bindingMismatch(view: NativeTaskView, start: NativeTaskStartRequest): string[] {
   const selection = (value: { configSha256: string; checkIds: readonly string[] } | null | undefined) =>
@@ -377,8 +377,8 @@ function bindingMismatch(view: NativeTaskView, start: NativeTaskStartRequest): s
     toolsDigest: view.toolsDigest, validationSelection: selection(view.validationSelection), maxSteps: view.maxSteps, maxTokens: view.maxTokens };
   return Object.keys(expected).filter((key) => expected[key] !== actual[key]);
 }
-/** What Review records about the prompt binding until the native task lane exposes the first submission's bodyHash. */
-const PROMPT_BINDING = "not_evaluated (the native task view exposes no submission bodyHash to compare with the journaled start)";
+/** This binds the admitted request only. Later turns and provider-side processing remain separate evidence. */
+const PROMPT_BINDING = "signed_first_submission_matched";
 
 /**
  * A build session with no session to resume (never started, or failed before the runtime opened one): Build may run again
@@ -434,6 +434,14 @@ function settledView(ctx: A4ProducerContext, planned: PlannedSession): NativeTas
   if (view.state !== "closed") {
     throw fail(409, "A4_NOT_READY", `Close the build session before Review: on Studio's Native Tasks page, open task ${planned.taskId} and press Close and verify (resume a released one first), `
       + "which closes it, so it takes no turn after what is reviewed.", { reasonCodes: ["BUILD_SESSION_OPEN", `TASK:${planned.taskId}`, `STATE:${view.state}`] });
+  }
+  const start = nativeTaskStartSchema.safeParse(planned.start);
+  const descriptor = new NativeTaskDescriptors(ctx.workspace).read(planned.taskId);
+  if (!start.success || !descriptor || descriptor.principalId !== native.principalId || descriptor.agentId !== planned.start.agentId ||
+      descriptor.sessionId !== view.sessionId || descriptor.taskId !== view.taskId || descriptor.trial || descriptor.forkedFrom ||
+      descriptor.submissions[0]?.bodyHash !== taskBodyHash(start.data)) {
+    throw fail(409, "BUILD_SESSION_MISMATCH", "The signed first submission does not match this build. Request changes and build again.",
+      { reasonCodes: ["BUILD_SESSION_MISMATCH", "FIELD:firstSubmission", `TASK:${planned.taskId}`] });
   }
   return view;
 }

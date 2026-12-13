@@ -597,3 +597,21 @@ test("a one-time key only reaches its selected trial child and leaves no credent
     expect(spy.mock.calls[1]![0].env?.ANTHROPIC_API_KEY).toBe("configured-key");
   } finally { spy.mockRestore(); }
 }, 40_000);
+
+test("A4 Review accepts only the exact first submission recorded for a closed native build", async () => {
+  const { reviewRefusals } = await import("../src/a4/assembleBuild.js");
+  const who = { ...actor, demo: false };
+  const s = service(), start = input("Write one fictional reminder.");
+  const { taskId } = await s.start(who, start);
+  const settled = await idle(s, taskId, who);
+  const closed = await s.verify(who, taskId, settled.revision);
+  expect(closed.state).toBe("closed");
+  const check = (prompt: string) => {
+    const session = { taskId, planTaskId: "build", ownerKey: "LOCAL_USER:owner", ownerUsername: "owner", start: { ...start, prompt } };
+    const state = { project: { stage: "assemble", step: "built", agent_id: who.agentId },
+      revisions: [{ stage: "assemble", revision_no: 3, spec_json: JSON.stringify({ build: { sessions: [session] } }) }] };
+    return reviewRefusals({ ...who, service: s } as never, state as never, { key: session.ownerKey } as never, root);
+  };
+  expect(check("Write one fictional reminder.")).toEqual([]);
+  expect(check("Write two fictional reminders.")).toEqual(["BUILD_SESSION_MISMATCH"]);
+}, 60_000);

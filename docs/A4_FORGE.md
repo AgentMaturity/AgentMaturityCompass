@@ -464,9 +464,10 @@ framework through a scaffold, connect instructions and a trace import.
   such as `docs -> .amc` cannot lead either into `.amc/`. A bounded first task through `createForeignRunner` is not run: a foreign
   child runs only under `spawnSubagent`, which Studio's native tasks cannot do (`NATIVE_TASKS_NO_DELEGATION`); the plan
   gives a supervised command for you to run.
-- **Review** is run by the session's owner and refuses a session that is not the start Build journaled
-  (`BUILD_SESSION_MISMATCH`; the prompt itself is not comparable yet and is recorded as not evaluated), one that runs
-  or has failed, and one that is still open (`BUILD_SESSION_OPEN`): verify the session on the native tasks page, which
+- **Review** checks that the signed first submission matches the request recorded at Build, including the prompt.
+  A mismatch stops Review with `BUILD_SESSION_MISMATCH`. This check covers the first accepted request only. Inspect
+  subsequent turns and provider processing separately. The owner must resolve a running, failed or still open session
+  (`BUILD_SESSION_OPEN`). Verify the session on the native tasks page, which
   closes it, so it takes no turn after what approvers approve. AMC's `verifyAgentRun` is an integrity self-check (`workspace-key-consistency`, `SELF_CHECK`) with its
   verifier report attached; a session with no head event is not evaluated. Review also records each session's
   effective-policy receipts and their downgrades, listed from the session's signed `EFFECTIVE_POLICY` ledger rows (a
