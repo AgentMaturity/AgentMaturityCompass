@@ -4,7 +4,7 @@ import { resolveIdentitySecretRef } from "../identityConfig.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
 import { applyMembershipRolesFromSource, appendHostAudit, upsertIdentityUser } from "../../workspaces/hostDb.js";
 import { createIdentitySession } from "../sessionStore.js";
-import { parseCompactSamlResponse, verifyCompactSamlAssertion } from "./samlVerify.js";
+import { MAX_COMPACT_ASSERTION_LIFETIME_MS, parseCompactSamlResponse, verifyCompactSamlAssertion } from "./samlVerify.js";
 
 interface PendingSamlRequest {
   providerId: string;
@@ -89,7 +89,7 @@ export function completeSamlAcs(params: {
     throw new Error("unknown or expired SAML relay state");
   }
   pendingRequests.delete(key);
-  if (Date.now() - pending.createdTs > 10 * 60_000) {
+  if (Date.now() - pending.createdTs > MAX_COMPACT_ASSERTION_LIFETIME_MS) {
     throw new Error("SAML request expired");
   }
   const assertion = parseCompactSamlResponse(params.samlResponseB64);

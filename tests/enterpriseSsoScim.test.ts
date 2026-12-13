@@ -791,6 +791,61 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     }
   }, 40_000);
 
+  test("compact sign-in ACS refuses a signed assertion without an expiry and creates no session", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-saml-noexp-");
+    const routerPort = await pickPort();
+    const idpIssuer = `http://127.0.0.1:${await pickPort()}`;
+    const keyPair = generateKeyPairSync("ed25519");
+    const idpPrivatePem = keyPair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+    const certPath = join(hostDir, "idp-cert.pem");
+    writeFileSync(certPath, keyPair.publicKey.export({ format: "pem", type: "spki" }).toString());
+    const audience = `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/metadata`;
+    identityInitCli(hostDir);
+    identityProviderAddSamlCli({
+      hostDir,
+      providerId: "samltest",
+      displayName: "Compact Test",
+      entryPoint: `${idpIssuer}/saml/login`,
+      issuer: idpIssuer,
+      idpCertFile: certPath,
+      spEntityId: audience,
+      acsUrl: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`
+    });
+    identityMappingAddCli({ hostDir, group: "amc-ws-default-owner", workspaceId: "default", roles: ["OWNER"] });
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: routerPort, defaultWorkspaceId: "default" });
+    try {
+      const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/login`, method: "GET" });
+      expect(login.status).toBe(302);
+      const redirectUrl = new URL(String(login.headers.location ?? ""));
+      const relayState = redirectUrl.searchParams.get("RelayState") ?? "";
+      const requestJson = JSON.parse(Buffer.from(redirectUrl.searchParams.get("SAMLRequest") ?? "", "base64").toString("utf8")) as { requestId: string };
+      const base = {
+        issuer: idpIssuer,
+        audience,
+        inResponseTo: requestJson.requestId,
+        subject: "saml-noexp-1",
+        email: "saml-noexp@example.com",
+        groups: ["amc-ws-default-owner"],
+        notBefore: Date.now() - 60_000
+      };
+      const signature = sign(null, Buffer.from(canonicalize({ ...base, signature: undefined }), "utf8"), idpPrivatePem);
+      const samlResponse = Buffer.from(JSON.stringify({ ...base, signature: b64url(signature) }), "utf8").toString("base64");
+      const acs = await httpCall({
+        url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`,
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `SAMLResponse=${encodeURIComponent(samlResponse)}&RelayState=${encodeURIComponent(relayState)}`
+      });
+      expect(acs.status).toBe(401);
+      expect(acs.body).toContain("invalid SAML response");
+      expect(acs.headers["set-cookie"]).toBeUndefined();
+      const { listHostUsers } = await import("../src/workspaces/hostDb.js");
+      expect(listHostUsers(hostDir).some((user) => user.username.includes("saml-noexp"))).toBe(false);
+    } finally {
+      await host.close();
+    }
+  }, 40_000);
+
   test("SCIM users/groups provisioning applies and revokes workspace memberships by group source", async () => {
     const { hostDir } = initHostWorkspace("amc-identity-scim-");
     const routerPort = await pickPort();

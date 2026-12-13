@@ -1,10 +1,12 @@
-# SSO SAML (SP in AMC)
+# Compact signed-JSON sign-in (not SAML 2.0)
 
 AMC currently accepts only its own compact JSON assertion. Standard SAML 2.0 responses with XML signatures are not supported yet, so identity providers such as Azure AD cannot sign in through these endpoints until real SAML lands (P2-07).
 
+This document calls the feature the compact sign-in. OIDC is the supported single sign-on path; see [OIDC login](SSO_OIDC.md).
+
 The endpoints below run at host scope. Like [OIDC login](SSO_OIDC.md), this login is unqualified: no interoperability with any identity provider has been recorded.
 
-## Add a SAML Provider
+## Add a compact sign-in provider
 
 The command shows the configuration shape only. `azuread` and the URLs are placeholders; an Azure AD tenant cannot complete a login against this configuration (see above).
 
@@ -36,14 +38,23 @@ The Assertion Consumer Service base64-decodes the posted `SAMLResponse` as a JSO
 - a signature over AMC's compact JSON assertion, checked with the configured IdP certificate (not a SAML XML signature)
 - issuer equals the configured IdP issuer, and audience equals the SP entity ID
 - `InResponseTo` equals the pending login request, whose relay state is single-use and expires after 10 minutes
-- `notBefore` and `notOnOrAfter`, when the assertion carries them, within the configured clock-skew window
+- `notBefore` and `notOnOrAfter`, both required as numbers, with `notOnOrAfter` after `notBefore` and a lifetime of at most 10 minutes, and the current time inside that window within the configured clock skew, which is capped at 5 minutes
 - a non-empty subject and email
 
 After validation, AMC maps groups/claims through signed role mapping rules and issues the host session cookie.
 
 ## Security Notes
 
-- SAML trust material (`idpCertPem`) is stored in host vault.
+- Compact sign-in trust material (`idpCertPem`) is stored in host vault.
 - Role assignment is mapping-driven, not assertion-string-driven.
-- If `identity.yaml` signature is invalid, SAML endpoints fail closed with `503`.
+- If `identity.yaml` signature is invalid, the compact sign-in endpoints fail closed with `503`.
 
+## Names kept for compatibility
+
+These names still say SAML so that existing configurations, identity-provider registrations and API clients keep working; they name the compact sign-in, not SAML 2.0:
+
+- the `saml` provider type argument of `amc identity provider add` and `amc sso configure`, and the provider options `--entry-point`, `--idp-cert-file`, `--sp-entity-id` and `--acs-url`
+- `type: "SAML"` and the `saml:` block in the signed `identity.yaml`, and its settings
+- the `/host/api/auth/saml/:providerId/...` endpoints, `POST /api/v1/identity/provider/add-saml`, and the form fields `SAMLRequest`, `SAMLResponse` and `RelayState`
+- the HTTP error text `invalid SAML response`, `unknown or expired SAML relay state`, `SAML request expired`, `SAML assertion missing required subject/email`, `SAML provider not enabled` and `SAML provider add failed`, which API clients and the router match
+- the `SAML` account type, the audit events `SAML_LOGIN_STARTED` and `SAML_LOGIN_COMPLETED`, and the `urn:oasis:names:tc:SAML:2.0:*` names in the service-provider metadata

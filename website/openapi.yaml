@@ -6289,7 +6289,7 @@ tags:
   - name: runtime
     description: Connected-agent runtime run state and redacted event streams
   - name: identity
-    description: Identity, SCIM tokens, OIDC/SAML providers, group mapping
+    description: Identity, SCIM tokens, OIDC providers (the supported single sign-on path), compact signed-JSON sign-in providers (not SAML 2.0), group mapping
   - name: adapters
     description: Adapter management — init, verify, list, detect, configure, and portable signed capability receipts
   - name: assurance
@@ -9986,7 +9986,7 @@ paths:
   /v1/identity/provider/add-saml:
     post:
       tags: [identity]
-      summary: Add SAML identity provider
+      summary: Add a compact signed-JSON sign-in identity provider (not SAML 2.0)
       requestBody:
         content:
           application/json:
@@ -10010,7 +10010,7 @@ paths:
                   type: string
       responses:
         '201':
-          description: SAML provider added
+          description: Compact sign-in provider added
 
   /v1/identity/mapping/add:
     post:

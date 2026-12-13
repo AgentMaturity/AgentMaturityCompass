@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "vitest";
-import { findTruthClaims, findUnknownCommands, loadKnownCommands } from "../scripts/docs-drift-check.mjs";
+import { findSamlNamingClaims, findTruthClaims, findUnknownCommands, loadKnownCommands } from "../scripts/docs-drift-check.mjs";
 
 const root = resolve(process.cwd());
 const temporaryDirectories: string[] = [];
@@ -301,6 +301,41 @@ describe("truthful public distribution and brand contract", () => {
     expect(claims("Run `amc certified-thing` in code.")).toEqual([]);
     expect(findTruthClaims("website/fixture.html", "<p>Fully <b>certified</b> agents.</p>").map((c) => c.match)).toEqual(["certified"]);
     expect(findTruthClaims("website/fixture.html", "<script>/certified/.test(x)</script>")).toEqual([]);
+  });
+
+  test("docs-drift fails the bare name SAML for the compact sign-in and passes an honest or code use", () => {
+    const named = (text: string) => findSamlNamingClaims("docs/FIXTURE.md", text).map((claim) => claim.match);
+    expect(named("Sign in with SAML.")).toEqual(["SAML"]);
+    expect(named("AMC supports SAML for enterprise sign-in.")).toEqual(["SAML"]);
+    expect(named("AMC supports SAML2 and SAMLv2 sign-in.")).toEqual(["SAML2", "SAMLv2"]);
+    expect(named("Standard SAML 2.0 responses with XML signatures are not supported")).toEqual([]);
+    expect(named("AMC's compact signed-JSON sign-in (not SAML 2.0) accepts only its own assertion.")).toEqual([]);
+    expect(named("Run `amc identity provider add saml` to configure it.")).toEqual([]);
+    expect(named("Post to /host/api/auth/saml/x/acs with add-saml, SSO_SAML and SAMLResponse.")).toEqual([]);
+    expect(findSamlNamingClaims("website/fixture.html", "<p>Enterprise <b>SAML</b> login.</p>").map((c) => c.match)).toEqual(["SAML"]);
+    expect(named("Sign in with Saml.")).toEqual(["Saml"]);
+  });
+
+  test("the SAML naming rule does not exempt double-quoted values in OpenAPI or script files", () => {
+    const named = (file: string, text: string) => findSamlNamingClaims(file, text).map((claim) => claim.match);
+    expect(named("website/openapi.yaml", '      summary: "Add SAML identity provider"\n')).toEqual(["SAML"]);
+    expect(named("website/fixture.js", 'label: "Enterprise SAML SSO"')).toEqual(["SAML"]);
+    expect(named("docs/FIXTURE.md", 'Never write "Enterprise SAML SSO" here.')).toEqual([]);
+  });
+
+  test("CLI help and error text does not call the compact sign-in SAML", () => {
+    const literal = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+    const found: string[] = [];
+    for (const file of ["src/cli.ts", "src/identity/identityCli.ts"]) {
+      read(file).split("\n").forEach((line, index) => {
+        for (const match of line.matchAll(literal)) {
+          // The stored provider type literal is an identifier existing signed configurations depend on, not prose.
+          if (match[0] === '"SAML"' && /\btype:\s*"SAML"/.test(line)) continue;
+          if (findSamlNamingClaims(file, match[0].slice(1, -1)).length > 0) found.push(`${file}:${index + 1}: ${match[0]}`);
+        }
+      });
+    }
+    expect(found).toEqual([]);
   });
 
   test("docs-drift fails an amc command the CLI inventory does not register (P0-28)", () => {

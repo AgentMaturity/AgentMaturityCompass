@@ -6911,9 +6911,9 @@ const proof = program.command("proof").description("Domain Proof Lane source-to-
 const mode = program.command("mode").description("Switch CLI role mode");
 const loop = program.command("loop").description("Continuous self-serve maturity loop");
 registerUserCommands(program);
-const identity = program.command("identity").description("Enterprise identity (OIDC/SAML) configuration");
+const identity = program.command("identity").description("Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0)");
 registerWorkloadTrustCommands(identity);
-const sso = program.command("sso").description("SSO setup shortcuts for OIDC and SAML providers");
+const sso = program.command("sso").description("SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0)");
 const scim = program.command("scim").description("SCIM token management");
 const pair = program.command("pair").description("LAN pairing code operations");
 const transparency = program.command("transparency").description("Append-only transparency log operations");
@@ -7506,7 +7506,7 @@ admin
     console.log(chalk.bold("Admin namespace"));
     console.log("  amc admin status                     Runtime + signature + trust status");
     console.log("  amc user <subcommand>               RBAC user lifecycle");
-    console.log("  amc identity <subcommand>           OIDC/SAML/SCIM identity controls");
+    console.log("  amc identity <subcommand>           OIDC, compact sign-in and SCIM identity controls");
     console.log("  amc trust status                    Trust mode and notary enforcement");
     console.log("  amc vault <subcommand>              Vault key lifecycle");
   });
@@ -11995,7 +11995,7 @@ function configureIdentityProviderFromCli(type: string, opts: IdentityProviderCo
   }
   if (normalized === "saml") {
     if (!opts.entryPoint || !opts.issuer || !opts.idpCertFile || !opts.spEntityId || !opts.acsUrl) {
-      throw new Error("SAML requires --entry-point, --issuer, --idp-cert-file, --sp-entity-id, and --acs-url.");
+      throw new Error("Compact sign-in requires --entry-point, --issuer, --idp-cert-file, --sp-entity-id, and --acs-url.");
     }
     const out = identityProviderAddSamlCli({
       hostDir,
@@ -12007,7 +12007,7 @@ function configureIdentityProviderFromCli(type: string, opts: IdentityProviderCo
       spEntityId: opts.spEntityId,
       acsUrl: opts.acsUrl
     });
-    console.log(chalk.green(`SAML provider configured: ${opts.id}`));
+    console.log(chalk.green(`Compact sign-in provider configured: ${opts.id}`));
     console.log(`Identity config: ${out.path}`);
     console.log(`Signature: ${out.sigPath}`);
     return;
@@ -12020,7 +12020,7 @@ const identityProvider = identity.command("provider").description("Identity prov
 identityProvider
   .command("add")
   .description("Add an identity provider")
-  .argument("<type>", "oidc|saml")
+  .argument("<type>", "oidc|saml (saml is AMC's compact signed-JSON sign-in, not SAML 2.0)")
   .requiredOption("--host-dir <path>", "host directory")
   .requiredOption("--id <providerId>", "provider ID")
   .option("--display-name <name>", "display name")
@@ -12033,16 +12033,16 @@ identityProvider
   .option("--authorization-endpoint <url>", "OIDC authorization endpoint")
   .option("--token-endpoint <url>", "OIDC token endpoint")
   .option("--jwks-uri <url>", "OIDC JWKS URI")
-  .option("--entry-point <url>", "SAML IdP entry point")
-  .option("--idp-cert-file <path>", "SAML IdP certificate file")
-  .option("--sp-entity-id <id>", "SAML SP entity ID")
-  .option("--acs-url <url>", "SAML ACS URL")
+  .option("--entry-point <url>", "Compact sign-in IdP entry point")
+  .option("--idp-cert-file <path>", "Compact sign-in IdP certificate file")
+  .option("--sp-entity-id <id>", "Compact sign-in SP entity ID")
+  .option("--acs-url <url>", "Compact sign-in ACS URL")
   .action((type: string, opts: IdentityProviderConfigureCliOptions) => configureIdentityProviderFromCli(type, opts));
 
 sso
   .command("configure")
-  .description("Configure an OIDC or SAML SSO provider")
-  .argument("<type>", "oidc|saml")
+  .description("Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0)")
+  .argument("<type>", "oidc|saml (saml is AMC's compact signed-JSON sign-in, not SAML 2.0)")
   .requiredOption("--host-dir <path>", "host directory")
   .requiredOption("--id <providerId>", "provider ID")
   .option("--display-name <name>", "display name")
@@ -12055,10 +12055,10 @@ sso
   .option("--authorization-endpoint <url>", "OIDC authorization endpoint")
   .option("--token-endpoint <url>", "OIDC token endpoint")
   .option("--jwks-uri <url>", "OIDC JWKS URI")
-  .option("--entry-point <url>", "SAML IdP entry point")
-  .option("--idp-cert-file <path>", "SAML IdP certificate file")
-  .option("--sp-entity-id <id>", "SAML SP entity ID")
-  .option("--acs-url <url>", "SAML ACS URL")
+  .option("--entry-point <url>", "Compact sign-in IdP entry point")
+  .option("--idp-cert-file <path>", "Compact sign-in IdP certificate file")
+  .option("--sp-entity-id <id>", "Compact sign-in SP entity ID")
+  .option("--acs-url <url>", "Compact sign-in ACS URL")
   .action((type: string, opts: IdentityProviderConfigureCliOptions) => configureIdentityProviderFromCli(type, opts));
 
 const identityMapping = identity.command("mapping").description("Signed group-to-role mapping rules");

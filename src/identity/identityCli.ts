@@ -133,7 +133,7 @@ export function identityProviderAddSamlCli(params: {
   }
   const certPem = readFileSync(resolve(params.idpCertFile), "utf8").trim();
   if (!certPem) {
-    throw new Error("SAML IdP cert file is empty.");
+    throw new Error("Compact sign-in IdP cert file is empty.");
   }
   setHostVaultSecret(params.hostDir, `identity/${params.providerId}/saml/idpCertPem`, certPem);
   return nextConfig(params.hostDir, (config) => {

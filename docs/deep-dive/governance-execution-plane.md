@@ -26,7 +26,7 @@ Without this plane, AMC could still observe and score. With it, AMC can shape an
 - `src/leases/` handles lease issuance, signing, verification, storage, and carrier mappings.
 - `src/plugins/` manages plugin manifests, verification, registry flows, sandbox limits, and store behavior.
 - `src/auth/` provides API keys, sessions, RBAC, password hashing, and auth-facing APIs.
-- `src/identity/` extends identity into OIDC, SAML, SCIM, session handling, and host vault integration.
+- `src/identity/` extends identity into OIDC, AMC's compact signed-JSON sign-in (not SAML 2.0), SCIM, session handling, and host vault integration.
 - `src/tickets/` and `src/workorders/` create structured execution artifacts.
 - `src/budgets/budgets.ts` provides runtime budget control.
 

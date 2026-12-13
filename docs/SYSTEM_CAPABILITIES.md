@@ -21,7 +21,7 @@ This is the go-live contract for AMC integration state.
 | Release engineering | `amc release *` | Deterministic `.amcrelease` bundles + offline verification |
 | Trust boundary / Notary | `amc trust *`, `amc notary *` | Fail-closed signing boundary and runtime attestations |
 | Multi-workspace host mode | `amc host *`, `amc host workspace *` | Tenant isolation, host portfolio, workspace-scoped ops |
-| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC/SAML login, SCIM provisioning |
+| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC login (the supported single sign-on path), compact signed-JSON sign-in (not SAML 2.0), SCIM provisioning |
 | End-to-end smoke | `amc e2e smoke --mode local|docker|helm-template --json` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
 
 ## Console Capability Matrix
