@@ -42,6 +42,10 @@ export function identityVerifyCli(hostDir: string): {
   };
 }
 
+/** Every setting the add-oidc command and route accept; any other key (a misspelled level setting) is refused, not dropped. */
+const OIDC_PROVIDER_SETTINGS = new Set(["hostDir", "providerId", "displayName", "issuer", "clientId", "clientSecretFile", "redirectUri",
+  "scopes", "useWellKnown", "authorizationEndpoint", "tokenEndpoint", "jwksUri", "requiredAcr", "requiredAmr"]);
+
 export function identityProviderAddOidcCli(params: {
   hostDir: string;
   providerId: string;
@@ -55,7 +59,16 @@ export function identityProviderAddOidcCli(params: {
   authorizationEndpoint?: string;
   tokenEndpoint?: string;
   jwksUri?: string;
+} & {
+  /** The authentication level the provider must state in the ID token (`acr`, exact match). Omitted keeps the current one; null removes it. */
+  requiredAcr?: string | null;
+  /** The authentication methods the provider must state in the ID token (`amr`, all of them). Omitted keeps them; null removes them. */
+  requiredAmr?: string[] | null;
 }): { path: string; sigPath: string } {
+  const unknown = Object.keys(params).filter((key) => !OIDC_PROVIDER_SETTINGS.has(key));
+  if (unknown.length > 0) {
+    throw new Error(`Unknown OIDC provider setting: ${unknown.join(", ")}. Nothing was changed.`);
+  }
   if (!hostVaultExists(params.hostDir)) {
     initHostVault(params.hostDir);
   } else {
@@ -65,38 +78,41 @@ export function identityProviderAddOidcCli(params: {
   if (!clientSecret) {
     throw new Error("OIDC client secret file is empty.");
   }
+  // Re-adding a provider (for example to rotate its secret) keeps a required level unless the caller sets or removes it.
+  const previous = loadIdentityConfig(params.hostDir).identity.providers.find((provider) => provider.id === params.providerId);
+  const kept = previous?.type === "OIDC" ? previous.oidc : undefined;
+  const record = identityProviderSchema.parse({
+    id: params.providerId,
+    type: "OIDC",
+    displayName: params.displayName ?? params.providerId,
+    enabled: true,
+    oidc: {
+      issuer: params.issuer,
+      clientId: params.clientId,
+      clientSecretRef: `vault:identity/${params.providerId}/oidc/clientSecret`,
+      redirectUri: params.redirectUri,
+      scopes: params.scopes && params.scopes.length > 0 ? params.scopes : ["openid", "email", "profile", "groups"],
+      discovery: {
+        useWellKnown: params.useWellKnown ?? true,
+        authorizationEndpoint: params.authorizationEndpoint,
+        tokenEndpoint: params.tokenEndpoint,
+        jwksUri: params.jwksUri
+      },
+      claims: {
+        subject: "sub",
+        email: "email",
+        emailVerified: "email_verified",
+        name: "name",
+        groups: "groups"
+      },
+      requiredAcr: params.requiredAcr === undefined ? kept?.requiredAcr : params.requiredAcr ?? undefined,
+      requiredAmr: params.requiredAmr === undefined ? kept?.requiredAmr : params.requiredAmr ?? undefined
+    }
+  });
+  // The record is valid before the stored secret is replaced, so a refused setting leaves both as they were.
   setHostVaultSecret(params.hostDir, `identity/${params.providerId}/oidc/clientSecret`, clientSecret);
   return nextConfig(params.hostDir, (config) => {
-    const providers = config.identity.providers.filter((provider) => provider.id !== params.providerId);
-    providers.push(
-      identityProviderSchema.parse({
-        id: params.providerId,
-        type: "OIDC",
-        displayName: params.displayName ?? params.providerId,
-        enabled: true,
-        oidc: {
-          issuer: params.issuer,
-          clientId: params.clientId,
-          clientSecretRef: `vault:identity/${params.providerId}/oidc/clientSecret`,
-          redirectUri: params.redirectUri,
-          scopes: params.scopes && params.scopes.length > 0 ? params.scopes : ["openid", "email", "profile", "groups"],
-          discovery: {
-            useWellKnown: params.useWellKnown ?? true,
-            authorizationEndpoint: params.authorizationEndpoint,
-            tokenEndpoint: params.tokenEndpoint,
-            jwksUri: params.jwksUri
-          },
-          claims: {
-            subject: "sub",
-            email: "email",
-            emailVerified: "email_verified",
-            name: "name",
-            groups: "groups"
-          }
-        }
-      })
-    );
-    config.identity.providers = providers;
+    config.identity.providers = [...config.identity.providers.filter((provider) => provider.id !== params.providerId), record];
   });
 }
 

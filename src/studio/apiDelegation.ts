@@ -84,6 +84,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   let browserOwnerId: string | undefined;
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
+  let adminToken = false;
   if (!isPublicApiRoute(params.pathname)) {
     const apiAuth = params.authenticate(params.req, params.workspace, params.token);
     if (!apiAuth) {
@@ -108,6 +109,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
       return true;
     }
     principal = principalFromAuth(apiAuth) ?? undefined;
+    adminToken = apiAuth.isAdmin;
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
     const proposal = params.pathname === "/api/v1/agents/proposals" && params.method.toUpperCase() === "POST";
     revalidateAuthority = () => {
@@ -168,6 +170,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     principal,
     nativeTasks,
     revalidateAuthority,
+    adminToken,
     browserOwnerId
   );
 }

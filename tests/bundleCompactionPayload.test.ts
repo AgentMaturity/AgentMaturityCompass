@@ -1,12 +1,14 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportEvidenceBundle, verifyEvidenceBundle } from "../src/bundles/bundle.js";
-import { runDiagnostic } from "../src/diagnostic/runner.js";
+import { reportMarkdownForSignedCopy } from "../src/bundles/bundleRunMarkdown.js";
+import { generateReport, loadRunReport, runDiagnostic } from "../src/diagnostic/runner.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
 import { initWorkspace } from "../src/workspace.js";
 import { pinWorkspaceMonitor, workspaceKeyTrust } from "./helpers/trustContext.js";
 
@@ -56,6 +58,17 @@ describe("evidence bundles carry every payload a bundled row references", () => 
     const verified = await verifyEvidenceBundle(bundle, workspaceKeyTrust(workspace));
     expect(verified.errors).toEqual([]);
     expect(verified.ok).toBe(true);
+    // T-107: the written report states the public log anchor as it was then; the signed bundle copy leaves that line out.
+    const dir = join(workspace, "..", "extract-md");
+    mkdirSync(dir);
+    expect(spawnSync("tar", ["-xzf", bundle, "-C", dir]).status).toBe(0);
+    expect(readFileSync(join(getAgentPaths(workspace, run.agentId).reportsDir, `${run.runId}.md`), "utf8")).toContain("Public log anchor, checked by this workspace when this report was written (run amc verify all for the state now):");
+    expect(readFileSync(join(dir, "run.md"), "utf8")).not.toContain("Public log anchor");
+    // The bundle copy is the stored report minus only the anchor line; with no stored report it is a fresh render.
+    const stored = readFileSync(join(getAgentPaths(workspace, run.agentId).reportsDir, `${run.runId}.md`), "utf8");
+    expect(readFileSync(join(dir, "run.md"), "utf8")).toBe(stored.split("\n").filter(row => !row.startsWith("- Public log anchor")).join("\n"));
+    const report = loadRunReport(workspace, run.runId, run.agentId);
+    expect(reportMarkdownForSignedCopy(join(workspace, "..", "no-reports"), run.runId, report)).toBe(generateReport(report, "md"));
   });
 
   it("a bundle with one payload removed fails verification, naming that payload", async () => {

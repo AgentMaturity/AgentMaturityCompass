@@ -114,7 +114,7 @@ import {
   unverifiedClaim, withClaimFields, withClaimFieldsEach
 } from "./cli/claimOutput.js";
 import { addRiskClassifyOptions, riskClassifyAction } from "./compliance/euAiActCli.js";
-import { printExecutiveSummary, renderDiagnosticReportHtml } from "./cli/reportRenderers.js"; import { emitScoreEvidenceResult } from "./cli/scoreEvidenceOutput.js";
+import { printExecutiveSummary, publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, renderDiagnosticReportHtml } from "./cli/reportRenderers.js"; import { emitScoreEvidenceResult } from "./cli/scoreEvidenceOutput.js";
 import { envelopeForComplianceReport } from "./claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "./claims/eligibility/render.js";
 import { listDecisionReceipts, loadDecisionReceipt, observeDecisionOutcomes, writeDecisionReceipts, type DecisionReceipt } from "./lifecycle/decisionReceipt.js";
@@ -290,7 +290,7 @@ import {
   auditMapShowCliAsync,
   auditMapVerifyCli,
   auditPrintPolicyCliAsync,
-  auditRequestApproveCli,
+  auditRequestApproveCli, auditRequestApproveSummary,
   auditRequestCreateCliAsync as auditRequestCreateCli,
   auditRequestFulfillCli,
   auditRequestListCli,
@@ -322,7 +322,7 @@ import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
-import { ensureUpVaultPassphrase, printConsoleSignInStep, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
+import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
 import { agentRunFiles, latestRunSummary, readRunReportBytes } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
@@ -674,7 +674,7 @@ import {
   verifyTrustConfigSignature
 } from "./trust/trustConfig.js";
 import { registerTrustResignCommand } from "./cli-trust-resign-command.js";
-import { offerMonitorPin, registerTrustPinCommand } from "./cli-trust-pin-command.js";
+import { offerMonitorPin, pinPromptAllowed, registerTrustPinCommand } from "./cli-trust-pin-command.js";
 import {
   computeTemporalDecayReport,
   decayConfigSchema,
@@ -739,6 +739,7 @@ import {
   pluginVerifyCli,
   pluginWorkspaceVerifyCli
 } from "./plugins/pluginCli.js";
+import { registerRegistryRotateKey } from "./registry/registryKeyCommands.js";
 import { verifyAll, verifyAllTopReasons } from "./verify/verifyAll.js";
 import { smokeCli } from "./e2e/smokeCli.js";
 import { workspaceIdFromDirectory } from "./workspaces/workspaceId.js";
@@ -1496,7 +1497,7 @@ async function renderInstantFullScore(
     reportJsonPath?: string;
     reportMarkdownPath?: string;
     studioEvidenceUrl?: string | null;
-    nextStep?: string;
+    nextStep?: string; workspace?: string;
   } = {}
 ): Promise<void> {
   const avgLevel = diagnosticAverageLevel(report);
@@ -1556,7 +1557,7 @@ async function renderInstantFullScore(
       findingProofsPath: opts.findingProofsPath ?? null,
       lifecycleReceiptsPath: opts.lifecycleReceiptsPath ?? null,
       observabilityPath: opts.observabilityPath ?? null,
-      studioEvidenceUrl: opts.studioEvidenceUrl ?? null
+      studioEvidenceUrl: opts.studioEvidenceUrl ?? null, publicLogAnchor: publicAnchorStatus(opts.workspace ?? process.cwd())
     }, null, 2));
     return;
   }
@@ -1564,7 +1565,7 @@ async function renderInstantFullScore(
   console.log(chalk.bold.hex('#4AEF79')("  AMC Full Score"));
   console.log(chalk.gray(`  Agent: ${report.agentId} | Run: ${report.runId}`));
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
-  console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
+  console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}\n  ${publicAnchorLine(publicAnchorStatus(opts.workspace ?? process.cwd()))}`));
   console.log("");
   console.log(chalk.bold(`  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`));
   console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
@@ -1820,7 +1821,7 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
       studioEvidenceUrl: refs.studioEvidenceUrl
     });
     await renderInstantFullScore(report, elapsedMs, state, {
-      json: params.json,
+      json: params.json, workspace: params.workspace,
       nextStep: params.nextStep,
       ...refs
     });
@@ -1925,7 +1926,7 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
         });
       }
       await renderInstantFullScore(report, elapsedMs, unsignedState, {
-        json: params.json,
+        json: params.json, workspace: params.workspace,
         nextStep: params.nextStep,
         ...refs
       });
@@ -2203,7 +2204,7 @@ async function initializeMinimalStartupWorkspace(opts: {
 /** One What's next list: the plain first steps, the optional monitor-key pin last. */
 function printFirstRunActions(fmt: typeof import("./cliFormat.js")): void {
   console.log(fmt.info("What to do next (no account or key needed):"));
-  console.log(fmt.nextSteps(firstRunActions().map((action) => ({ cmd: action.cmd, desc: action.desc }))));
+  console.log([fmt.nextSteps(firstRunActions().map((action) => ({ cmd: action.cmd, desc: action.desc }))), ...publicAnchorInitHint(process.cwd()).map((line) => fmt.colors.dim(line))].join("\n"));
 }
 
 program
@@ -2299,7 +2300,7 @@ program
     if (skip.generated) console.log(fmt.info(rememberInitPassphrase(init.workspacePath, skip.generated)));
     if (rememberAfterInit) for (const line of rememberOrShowOnce(init.workspacePath, rememberAfterInit)) console.log(fmt.info(line));
     printFirstRunActions(fmt);
-    await offerMonitorPin(process.cwd(), process.stdin.isTTY === true && typedPassphrase);
+    await offerMonitorPin(process.cwd(), pinPromptAllowed(typedPassphrase));
     console.log(fmt.colors.dim("  Full guide: https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GETTING_STARTED.md"));
     console.log("");
 
@@ -3132,7 +3133,7 @@ program
         console.log(chalk.bold("\n🧭 AMC Auto-Score — from execution evidence"));
         printClaimResult(claim, opts);
         console.log(chalk.gray(`Agent: ${agentId} | Artifact: ${report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
-        console.log(chalk.gray(`Integrity: ${report.integrityIndex.toFixed(3)} | ${statusExplanation.claimBoundary}`));
+        console.log(chalk.gray(`Integrity: ${report.integrityIndex.toFixed(3)} | ${statusExplanation.claimBoundary}\n${publicAnchorLine(publicAnchorStatus(process.cwd()))}`));
         console.log("");
         console.log(chalk.bold(`  Overall: L${overallLevel} (${report.trustLabel})`));
         console.log("");
@@ -3626,9 +3627,9 @@ program
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);
       console.log(chalk.gray("  To restart it: amc down, then amc up."));
-      return;
+      return offerMonitorPin(workspace, false); // prints the pin step only when the key is not pinned
     }
-    await ensureUpVaultPassphrase(workspace, opts.remember !== false);
+    const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false);
     await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     const actionPolicyFile = join(workspace, ".amc", "action-policy.yaml");
     if (!pathExists(actionPolicyFile)) {
@@ -3726,7 +3727,7 @@ program
     if (state.untrustedConfig) {
       console.log(chalk.yellow("UNTRUSTED CONFIG: one or more signed config files are invalid."));
     }
-    printConsoleSignInStep(workspace, `http://${state.host}:${state.apiPort}/console`);
+    await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase);
   });
 
 const hostCmd = program.command("host").description("Multi-workspace host mode operations");
@@ -4770,12 +4771,9 @@ pluginRegistry
   .requiredOption("--dir <dir>", "registry directory")
   .option("--registry-id <id>", "registry id")
   .option("--registry-name <name>", "registry display name")
-  .action((opts: { dir: string; registryId?: string; registryName?: string }) => {
-    const out = pluginRegistryInitCli({
-      dir: opts.dir,
-      registryId: opts.registryId,
-      registryName: opts.registryName
-    });
+  .option("--key-out <file>", "private key file, outside the registry directory (default: AMC home registry-keys)")
+  .action((opts: { dir: string; registryId?: string; registryName?: string; keyOut?: string }) => {
+    const out = pluginRegistryInitCli(opts);
     console.log(chalk.green(`Registry initialized: ${out.dir}`));
     console.log(`index: ${out.indexPath}`);
     console.log(`sig: ${out.sigPath}`);
@@ -4835,6 +4833,7 @@ pluginRegistry
       process.on("SIGTERM", shutdown);
     });
   });
+registerRegistryRotateKey(pluginRegistry, "plugin");
 
 plugin
   .command("search")
@@ -5428,7 +5427,7 @@ program
         console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
         printClaimResult(claim, opts);
-        console.log(`IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})`);
+        console.log(`IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})\n${publicAnchorLine(publicAnchorStatus(workspace))}`);
         if (!statusExplanation.strongClaimsAllowed) {
           console.log(chalk.yellow(`Next evidence step: ${statusExplanation.nextStep}`));
         }
@@ -5580,7 +5579,7 @@ program
     }
 
     if (opts.executive) {
-      printExecutiveSummary({ report, runId: resolved.resolvedRunId, alias: resolved.alias, statusExplanation, claim });
+      printExecutiveSummary({ report, runId: resolved.resolvedRunId, alias: resolved.alias, statusExplanation, claim, workspace: process.cwd() });
       return;
     }
     printLabelledReport(generateReport(report, "md", claim) as string);
@@ -16908,8 +16907,9 @@ auditRequest
   .requiredOption("--scope <scope>", "workspace|node|agent")
   .requiredOption("--items <csv>", "e.g. control:ACCESS_CONTROL.SSO_SCIM,proof:inc_abc")
   .option("--id <id>", "scope id for node/agent")
-  .option("--requester <id>", "requester user id", "auditor")
-  .action(async (opts: { scope: string; items: string; id?: string; requester: string }) => {
+  .option("--session-token-file <path>", "private session token from `amc approvals login`; the requester is its user (AUDITOR)")
+  .option("--requester <id>", "must name the signed-in user (id or username)")
+  .action(async (opts: { scope: string; items: string; id?: string; sessionTokenFile?: string; requester?: string }) => {
     const scope = opts.scope.toLowerCase();
     if (!["workspace", "node", "agent"].includes(scope)) {
       throw new Error(`invalid scope: ${opts.scope}`);
@@ -16919,7 +16919,7 @@ auditRequest
       scope: scope as "workspace" | "node" | "agent",
       id: opts.id,
       items: opts.items,
-      requesterUserId: opts.requester
+      sessionTokenFile: opts.sessionTokenFile, requester: opts.requester
     });
     console.log(chalk.green("Evidence request created"));
     console.log(`requestId: ${out.request.requestId}`);
@@ -16936,19 +16936,18 @@ auditRequest
   .command("approve")
   .description("Owner approves request (starts dual-control approval flow)")
   .argument("<requestId>")
-  .requiredOption("--actor <id>", "owner user id")
+  .option("--session-token-file <path>", "private session token from `amc approvals login`; the approver is its user (OWNER)")
+  .option("--actor <id>", "must name the signed-in user (id or username)")
   .option("--reason <text>", "approval reason", "owner approved evidence request")
-  .action((requestId: string, opts: { actor: string; reason: string }) => {
-    assertOwnerMode(process.cwd(), "audit request approve");
+  .action((requestId: string, opts: { sessionTokenFile?: string; actor?: string; reason: string }) => {
     const out = auditRequestApproveCli({
       workspace: process.cwd(),
       requestId,
-      actorUserId: opts.actor,
-      actorUsername: opts.actor,
+      sessionTokenFile: opts.sessionTokenFile,
+      actor: opts.actor,
       reason: opts.reason
     });
-    console.log(chalk.green("Evidence request approval flow started"));
-    console.log(`approvalRequestId: ${out.approvalRequestId}`);
+    console.log(auditRequestApproveSummary(out));
   });
 
 auditRequest
@@ -17160,17 +17159,16 @@ benchRegistry
   .requiredOption("--dir <dir>", "registry directory")
   .option("--id <id>", "registry id")
   .option("--name <name>", "registry display name")
-  .action((opts: { dir: string; id?: string; name?: string }) => {
+  .option("--key-out <file>", "private key file, outside the registry directory (default: AMC home registry-keys)")
+  .action((opts: { dir: string; id?: string; name?: string; keyOut?: string }) => {
     assertOwnerMode(process.cwd(), "bench registry init");
-    const out = benchRegistryInitCli({
-      dir: opts.dir,
-      registryId: opts.id,
-      registryName: opts.name
-    }, { beforePublish: () => assertOwnerMode(process.cwd(), "bench registry init") });
+    const out = benchRegistryInitCli({ dir: opts.dir, registryId: opts.id, registryName: opts.name, keyOut: opts.keyOut },
+      { beforePublish: () => assertOwnerMode(process.cwd(), "bench registry init") });
     console.log(chalk.green("Bench registry initialized"));
     console.log(`Index: ${out.indexPath}`);
     console.log(`Signature: ${out.sigPath}`);
     console.log(`Public key: ${out.pubPath}`);
+    console.log(`Private key: ${out.keyPath}`);
   });
 
 benchRegistry
@@ -17223,6 +17221,7 @@ benchRegistry
       process.once("SIGTERM", stop);
     });
   });
+registerRegistryRotateKey(benchRegistry, "bench");
 
 bench
   .command("search")

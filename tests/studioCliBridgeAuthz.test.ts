@@ -104,10 +104,9 @@ describe("an agent token cannot reach the CLI bridge", () => {
     // The fix must not close the route to the principal it exists for.
     const { url } = await studio();
 
-    const response = await post(`${url}/cli/exec`, { command: "version" }, { "x-amc-token": "admin-secret" });
+    const response = await post(`${url}/cli/exec`, { command: "help" }, { "x-amc-admin-token": "admin-secret" });
 
-    expect(response.status, "an operator with the admin token keeps the bridge")
-      .not.toBe(403);
+    expect(response.status, "an operator with the admin token keeps the bridge").toBe(200);
   }, 30_000);
 });
 

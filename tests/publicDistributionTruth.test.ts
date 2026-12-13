@@ -249,11 +249,44 @@ describe("truthful public distribution and brand contract", () => {
     expect(exampleWorkflow).toContain("--answers ./amc-ci-answers.json --json");
   });
 
-  test("does not require gitignored internal workspaces in a clean release checkout", () => {
-    const docsDriftCheck = read("scripts/docs-drift-check.mjs");
-
+  test("docs checks separate local archives from new docs and tracked records", () => {
     expect(read(".gitignore")).toMatch(/^AMC_OS\/$/m);
-    expect(docsDriftCheck).toContain("if (!existsSync(full)) return [];");
+    const cwd = temporaryDirectory();
+    const git = (...args: string[]) => {
+      const run = spawnSync("git", args, { cwd, encoding: "utf8" });
+      expect(run.status, run.stderr).toBe(0);
+    };
+    const check = (script: string, ...args: string[]) =>
+      spawnSync(process.execPath, [resolve(root, "scripts", script), ...args], { cwd, encoding: "utf8" });
+    const archive = "AMC_OS";
+    git("init", "--quiet");
+    mkdirSync(join(cwd, archive));
+    mkdirSync(join(cwd, "docs/private"), { recursive: true });
+    mkdirSync(join(cwd, "website/docs"), { recursive: true });
+    writeFileSync(join(cwd, ".gitignore"), `${archive}/\n`);
+    writeFileSync(join(cwd, ".git/info/exclude"), "docs/private/\n");
+    writeFileSync(join(cwd, "website/docs/docs.js"), "globalThis.AMC_DOCS_BUILD_MANIFEST = { publicDocs: [], internalDocs: [] };");
+    writeFileSync(join(cwd, "docs/CLI_COMMAND_INVENTORY.md"), "| `amc start` | Start |  |\n");
+    writeFileSync(join(cwd, "docs/docs-surface.json"), JSON.stringify({
+      topLevelReference: ["CLI_COMMAND_INVENTORY", "DOCS_SURFACE"], directories: {}
+    }));
+    writeFileSync(join(cwd, "docs/DOCS_SURFACE.md"), "<!-- amc:docs-surface -->\n<!-- /amc:docs-surface -->");
+    writeFileSync(join(cwd, "docs/private/internal.md"), "Local only");
+    writeFileSync(join(cwd, archive, "history.md"), "Run `amc quickscore` to begin");
+    const drift = check("docs-drift-check.mjs");
+    expect(drift.status, drift.stderr).toBe(0);
+    const classify = () => check("check-docs-surface.mjs", "--write");
+    const initial = classify();
+    expect(initial.status, initial.stderr).toBe(0);
+
+    git("add", "-f", "AMC_OS/history.md");
+    const tracked = check("docs-drift-check.mjs");
+    expect(tracked.status).toBe(1);
+    expect(tracked.stderr).toContain("AMC_OS/history.md: stale primary command");
+    writeFileSync(join(cwd, "docs/new.md"), "Unregistered");
+    const unregistered = classify();
+    expect(unregistered.status).toBe(1);
+    expect(unregistered.stderr).toContain("docs/new.md has no tier");
   });
 
   test("docs-drift fails a banned claim word used as a status and passes a negation, a quote or code (P0-28)", () => {

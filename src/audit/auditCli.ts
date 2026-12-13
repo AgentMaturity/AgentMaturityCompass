@@ -5,6 +5,11 @@ import { auditMapActivePath } from "./auditMapStore.js";
 import { physicalPathWithMissingSuffix, safeIdSchema } from "../utils/pathSafety.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
 import { assertOwnerMode } from "../mode/mode.js";
+import { readStatedSessionActor } from "../setup/nativeApprovalIdentity.js";
+import type { UserRole } from "../auth/roles.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { loadEvidenceRequest } from "./evidenceRequestStore.js";
 import { resolve } from "node:path";
 import YAML from "yaml";
 import { readUtf8 } from "../utils/fs.js";
@@ -25,7 +30,7 @@ import {
   auditPolicyApplyForApi, auditPolicyApplyForApiAsync,
   auditPolicyForApi, auditPolicyForApiAsync,
   auditRequestApproveForApi,
-  auditRequestCreateForApi, auditRequestCreateForApiAsync,
+  auditRequestCreateForApiAsync,
   auditRequestFulfillForApi,
   auditRequestListForApi,
   auditRequestRejectForApi, auditRequestRejectForApiAsync,
@@ -42,6 +47,16 @@ export function assertAuditCliOwnerMode(workspace: string, commandPath: string):
     if (!(cause instanceof Error) || cause.message !== "Command 'ops init' is blocked in agent mode. Switch to owner mode with: amc mode owner") throw cause;
     throw new Error(`Command '${commandPath}' is blocked in agent mode. Switch to owner mode with: amc mode owner`, { cause });
   }
+}
+
+/**
+ * The signed-in user behind an audit request command. A typed name only restates who that user is, because the requester
+ * and the approver decide who may approve the request; the role is the one the matching Studio route requires.
+ */
+function auditRequestSessionActor(workspace: string, input: { command: string; sessionTokenFile?: string; flag: string; typed?: string; role: UserRole }) {
+  const actor = readStatedSessionActor(workspace, input);
+  if (!actor.roles.includes(input.role)) throw new Error(`${input.command} requires the ${input.role} role`);
+  return actor;
 }
 
 function parseJsonOrYaml(raw: string): unknown {
@@ -158,22 +173,6 @@ export function auditBindersCli(workspace: string) {
   return auditBindersForApi(workspace);
 }
 
-export function auditRequestCreateCli(params: {
-  workspace: string;
-  scope: "workspace" | "node" | "agent";
-  id?: string;
-  items: string;
-  requesterUserId: string;
-}) {
-  return auditRequestCreateForApi({
-    workspace: params.workspace,
-    scopeType: params.scope.toUpperCase(),
-    scopeId: params.id,
-    requestedItems: parseRequestedItems(params.items),
-    requesterUserId: params.requesterUserId
-  });
-}
-
 export function auditRequestListCli(workspace: string) {
   return auditRequestListForApi(workspace);
 }
@@ -181,20 +180,35 @@ export function auditRequestListCli(workspace: string) {
 export function auditRequestApproveCli(params: {
   workspace: string;
   requestId: string;
-  actorUserId: string;
-  actorUsername: string;
+  sessionTokenFile?: string;
+  actor?: string;
   reason: string;
 }) {
+  assertAuditCliOwnerMode(params.workspace, "audit request approve");
+  const actor = auditRequestSessionActor(params.workspace, { command: "audit request approve", sessionTokenFile: params.sessionTokenFile,
+    flag: "--actor", typed: params.actor, role: "OWNER" });
+  // Refuse the requester here, before the engine signs an approval request it would then refuse this decision on.
+  const request = loadEvidenceRequest(params.workspace, safeIdSchema.parse(params.requestId));
+  if (request.status === "OPEN" && isApprovalInitiator({ initiator: `sha256-16:${request.requesterUserIdHash}` }, actor)
+    && approvalRuleForAction(loadApprovalPolicy(params.workspace), "SECURITY").requireDistinctUsers) {
+    throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
+  }
   return auditRequestApproveForApi({
     workspace: params.workspace,
     requestId: params.requestId,
-    actorUserId: params.actorUserId,
-    actorUsername: params.actorUsername,
-    actorRoles: ["OWNER"],
+    actorUserId: actor.userId,
+    actorUsername: actor.username,
+    actorRoles: actor.roles,
     reason: params.reason,
-    // `--actor` is self-asserted: the request is raised, and its approvals come from signed-in reviewers (H-1).
-    actorAuthentication: "self-asserted"
+    actorAuthentication: "authenticated"
   });
+}
+
+/** What `audit request approve` did: an existing approval flow records no decision, so the output says so. */
+export function auditRequestApproveSummary(out: { created: boolean; approvalRequestId: string }): string {
+  const head = out.created ? "Evidence request approval flow started; your approval is recorded"
+    : "An approval flow already exists for this request; no decision was recorded. If it is still pending, approve it with: amc approvals approve";
+  return `${head}\napprovalRequestId: ${out.approvalRequestId}`;
 }
 
 export function auditRequestRejectCli(params: {
@@ -277,10 +291,14 @@ export async function auditMapApplyCliAsync(params: Parameters<typeof auditMapAp
   beforePublish(); return auditMapApplyForApiAsync({ workspace: input.workspace, map }, { beforePublish, assertPreparationInputsCurrent() { assertOrgPairsCurrent(before); } });
 }
 
-export function auditRequestCreateCliAsync(params: Parameters<typeof auditRequestCreateCli>[0], options: AuditPublicationOptions = {}) {
+export async function auditRequestCreateCliAsync(params: { workspace: string; scope: "workspace" | "node" | "agent"; id?: string; items: string;
+  sessionTokenFile?: string; requester?: string }, options: AuditPublicationOptions = {}) {
   const input = { ...params, workspace: resolve(params.workspace) };
+  const actor = auditRequestSessionActor(input.workspace, { command: "audit request create", sessionTokenFile: input.sessionTokenFile,
+    flag: "--requester", typed: input.requester, role: "AUDITOR" });
+  // Keyed by username, as Studio create keys it: every approval path records the real username, so the initiator check matches on each.
   return auditRequestCreateForApiAsync({ workspace: input.workspace, scopeType: input.scope.toUpperCase(), scopeId: input.id,
-    requestedItems: parseRequestedItems(input.items), requesterUserId: input.requesterUserId }, { ...options });
+    requestedItems: parseRequestedItems(input.items), requesterUserId: actor.username }, { ...options });
 }
 export function auditRequestRejectCliAsync(params: Parameters<typeof auditRequestRejectCli>[0], options: AuditPublicationOptions = {}) {
   const requestId = safeIdSchema.parse(params.requestId), input = { ...params, requestId, workspace: resolve(params.workspace) }, caller = options.beforePublish;

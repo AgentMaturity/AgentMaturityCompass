@@ -4,17 +4,14 @@ import type { Socket } from "node:net";
 import { URL } from "node:url";
 import { join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
-import { CLI_BRIDGE_ROLES,
-  execCliCommand as cliBridgeExec,
-  execCliBatch as cliBridgeBatch,
-  listCliCommands as cliBridgeList,
-  validateCliExec as cliBridgeValidate,
-} from "./cliBridge.js";
+import { CLI_BRIDGE_ROLES, cliBatchRefusal, cliExecRefusal, type CliBatchRequest, type CliBridgeAccess, type CliExecRequest,
+  execCliCommand as cliBridgeExec, execCliBatch as cliBridgeBatch, listCliCommands as cliBridgeList } from "./cliBridge.js";
+import { HOST_MODE_SCORE_REFUSAL, isCliBridgePath } from "./cliBridge.js";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
 import { listAgents } from "../fleet/registry.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
+import { fullScoreForApi, onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
 import { runDiagnostic, generateReport, loadRunReport } from "../diagnostic/runner.js";
 import { agentLastStatus } from "./agentLastStatus.js";
 import { autoAnswerFromLatestRun, runAutoAnswer } from "../diagnostic/autoAnswer/autoAnswerEngine.js";
@@ -266,6 +263,7 @@ import {
   applyTransformMapForApiAsync,
   attestAgentTransformTaskForApiAsync,
   attestNodeTransformTaskForApiAsync,
+  transformAttestRole,
   createAgentTransformPlanForApiAsync,
   createNodeTransformPlanForApiAsync,
   getLatestAgentTransformPlanForApi,
@@ -1306,6 +1304,12 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 429, { error: "too many write requests" });
           return;
         }
+      }
+
+      // T-094: no CLI bridge behind the host router, for any role. A workspace owner is scoped to one workspace; a bridged command is not.
+      if (options.routerSecret !== undefined && isCliBridgePath(pathname)) {
+        json(res, 404, { error: "not found" });
+        return;
       }
 
       // Browsers ask for /favicon.ico by themselves: answer with the console's icon instead of a 401 (C-14).
@@ -2886,7 +2890,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: "taskId and statement are required" });
           return;
         }
-        const role: "OWNER" | "AUDITOR" = auth.roles.has("AUDITOR") ? "AUDITOR" : "OWNER";
+        const role = transformAttestRole(auth);
         const out = await attestAgentTransformTaskForApiAsync({
           workspace: options.workspace,
           agentId,
@@ -3046,7 +3050,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           json(res, 400, { error: "taskId and statement are required" });
           return;
         }
-        const role: "OWNER" | "AUDITOR" = auth.roles.has("AUDITOR") ? "AUDITOR" : "OWNER";
+        const role = transformAttestRole(auth);
         const out = await attestNodeTransformTaskForApiAsync({
           workspace: options.workspace,
           nodeId,
@@ -4276,7 +4280,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           actorUsername: auth.username ?? "owner",
           actorRoles: Array.from(auth.roles) as Array<"OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" | "AGENT">,
           reason: typeof parsed.reason === "string" && parsed.reason.trim().length > 0 ? parsed.reason.trim() : "owner approved evidence request",
-          actorAuthentication: "authenticated" // requireRouteRoles resolved the session
+          actorAuthentication: auth.isAdmin ? "admin-token" : "authenticated" // requireRouteRoles resolved the session; the admin token is refused
         });
         emitAuditSse({
           hub: orgSse,
@@ -8393,6 +8397,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/onboarding/run" && method === "POST") {
+        if (options.routerSecret !== undefined) { json(res, 404, { error: HOST_MODE_SCORE_REFUSAL }); return; }
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
         const result = await onboardingRunForApi({
           workspace: options.workspace,
@@ -8402,36 +8407,30 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
+      // The console's full score names its agent; a fixed argv, not the CLI bridge.
+      const fullScoreMatch = pathname.match(/^\/agents\/([^/]+)\/full-score$/);
+      if (fullScoreMatch && method === "POST") {
+        if (options.routerSecret !== undefined) { json(res, 404, { error: HOST_MODE_SCORE_REFUSAL }); return; }
+        if (!requireRoles({ auth, res, workspace: options.workspace, roles: ["OWNER", "OPERATOR"] })) return;
+        const result = await fullScoreForApi(options.workspace, fullScoreMatch[1] ?? ""); json(res, result.status, result.body); return;
+      }
+
       /* ════════════════════════════════════════════════
-         CLI BRIDGE — exposes all CLI commands via API
+         CLI BRIDGE — caller-supplied CLI commands; ./cliBridge.ts decides what each caller may run
          ════════════════════════════════════════════════ */
-      // One handler for both, so the authorisation check has ONE home: these
-      // grant the same authority and differ only in whether it is applied once
-      // or in a loop. AUTHORISED, not merely authenticated -- see the header of
-      // ./cliBridge.ts for why an AGENT-role principal must never reach here.
-      if ((pathname === "/cli/exec" || pathname === "/cli/batch") && method === "POST") {
+      // One gate for the four routes. AUTHORISED, not merely authenticated: see ./cliBridge.ts for why an AGENT must never
+      // reach here. The admin token or an OWNER gets the full bridge; an OPERATOR gets the read-only allow list.
+      if (["POST /cli/exec", "POST /cli/batch", "GET /cli/commands", "POST /cli/validate"].includes(`${method} ${pathname}`)) {
         if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const parsed = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576));
-        const result = pathname === "/cli/exec"
-          ? await cliBridgeExec(options.workspace, parsed)
-          : await cliBridgeBatch(options.workspace, parsed);
+        const access: CliBridgeAccess = auth.isAdmin || hasAnyRole([...auth.roles], ["OWNER"]) ? "full" : "restricted";
+        if (method === "GET") { json(res, 200, { commands: await cliBridgeList(options.workspace, access) }); return; }
+        const parsed: unknown = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576));
+        const refusal = pathname === "/cli/batch" ? cliBatchRefusal(parsed, access) : cliExecRefusal(parsed, access);
+        if (pathname === "/cli/validate") { json(res, 200, { valid: !refusal, error: refusal?.error ?? null, status: refusal?.status ?? 200 }); return; }
+        if (refusal) { json(res, refusal.status, { ok: false, error: refusal.error }); return; }
+        const result = pathname === "/cli/exec" ? await cliBridgeExec(options.workspace, parsed as CliExecRequest, access)
+          : await cliBridgeBatch(options.workspace, parsed as CliBatchRequest, access);
         json(res, result.ok ? 200 : 422, result);
-        return;
-      }
-
-      if (pathname === "/cli/commands" && method === "GET") {
-        if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const commands = await cliBridgeList(options.workspace);
-        json(res, 200, { commands });
-        return;
-      }
-
-      if (pathname === "/cli/validate" && method === "POST") {
-        if (!requireRoles({ auth, res, workspace: options.workspace, roles: [...CLI_BRIDGE_ROLES] })) return;
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = JSON.parse(body);
-        const err = cliBridgeValidate(parsed);
-        json(res, 200, { valid: !err, error: err });
         return;
       }
 

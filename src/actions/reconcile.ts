@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExecution, type ApprovalRequestInput } from "../approvals/approvalEngine.js";
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { authorizationRecordV1Schema } from "../contracts/v1/authorizationRecord.js";
 import { assertOwnerMode } from "../mode/mode.js";
@@ -277,12 +278,14 @@ export function resolveManually(executionId: string, input: ManualResolutionInpu
     const approval = verifyApprovalForExecution({ workspace: input.workspace, approvalId: input.approvalRequestId, expectedAgentId: head.agentId,
       expectedToolName: RESOLVE_TOOL, expectedActionClass: payload.actionClass, expectedIntentHash: intentHash });
     if (!approval.ok) throw new Error(`resolution_not_approved: ${approval.error ?? approval.status ?? "unknown"}`);
-    const approverIds = [...new Set(listApprovalDecisions({ workspace: input.workspace, agentId: head.agentId,
-      approvalRequestId: input.approvalRequestId }).filter((decision) => decision.decision === "APPROVE_EXECUTE").map((decision) => decision.userId))].sort();
+    const approvals = listApprovalDecisions({ workspace: input.workspace, agentId: head.agentId,
+      approvalRequestId: input.approvalRequestId }).filter((decision) => decision.decision === "APPROVE_EXECUTE");
+    const approverIds = [...new Set(approvals.map((decision) => decision.userId))].sort();
     // Dual control follows the signed approval policy: a class whose rule requires distinct users needs an approver other
     // than the operator who states the resolution. A single-user workspace sets requireDistinctUsers false for that class.
+    // The operator is matched as the engine matches an initiator, on user id or username, since callers key it either way.
     const rule = approvalRuleForAction(loadApprovalPolicy(input.workspace), payload.actionClass as ActionClass);
-    if (rule.requireDistinctUsers && !approverIds.some((id) => id !== stated.operatorId)) {
+    if (rule.requireDistinctUsers && !approvals.some((decision) => !isApprovalInitiator({ initiator: stated.operatorId }, decision))) {
       throw new Error("dual_control: this action class requires an approver other than the operator who states the resolution (approval policy requireDistinctUsers)");
     }
     const spent = consumeApprovedExecution({ workspace: input.workspace, approvalId: input.approvalRequestId,

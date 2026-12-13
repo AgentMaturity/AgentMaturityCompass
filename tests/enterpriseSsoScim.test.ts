@@ -19,6 +19,8 @@ import {
 } from "../src/identity/identityCli.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { loadIdentityConfig, saveIdentityConfig } from "../src/identity/identityConfig.js";
+import { getHostVaultSecret } from "../src/identity/hostVault.js";
+import YAML from "yaml";
 
 const roots: string[] = [];
 
@@ -145,6 +147,8 @@ function createFakeOidcProvider(params: {
   clientSecret: string;
   kid?: string;
   emailVerified?: boolean | "missing";
+  /** Claims added to every ID token, read at token time so one provider can answer with different ones. */
+  extraClaims?: () => Record<string, unknown>;
 }): {
   server: ReturnType<typeof createServer>;
   close: () => Promise<void>;
@@ -236,6 +240,7 @@ function createFakeOidcProvider(params: {
       if (code !== "noemail") {
         payload.email = "sso-user@example.com";
       }
+      Object.assign(payload, params.extraClaims?.() ?? {});
       const idToken = jwtSignRs256({
         privateKeyPem,
         kid,
@@ -382,6 +387,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       expect(oidcCookie).toContain("amc_oidc_state=");
       const providerRedirect = String(login.headers.location ?? "");
       expect(providerRedirect).toContain("/authorize");
+      expect(new URL(providerRedirect).searchParams.has("acr_values"), "no required level: none is asked for").toBe(false);
 
       const authorize = await httpCall({
         url: providerRedirect,
@@ -590,6 +596,122 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       await provider.close();
     }
   }, 40_000);
+
+  test("OIDC refuses a sign-in below a provider's required acr or amr, and asks the provider for the required acr", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-");
+    const routerPort = await pickPort();
+    const oidcPort = await pickPort();
+    const issuer = `http://127.0.0.1:${oidcPort}`;
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "oidc-level-secret");
+    identityInitCli(hostDir);
+    const add = (providerId: string, level: { requiredAcr?: string; requiredAmr?: string[] }) => identityProviderAddOidcCli({ hostDir, providerId,
+      issuer, clientId: "oidc-level-client", clientSecretFile, redirectUri: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/callback`, ...level });
+    add("acrlevel", { requiredAcr: "urn:example:loa:mfa" });
+    add("amrlevel", { requiredAmr: ["pwd", "otp"] });
+    expect(loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "acrlevel")).toMatchObject({ oidc: { requiredAcr: "urn:example:loa:mfa" } });
+
+    let claims: Record<string, unknown> = {};
+    const provider = createFakeOidcProvider({ issuerBase: issuer, clientId: "oidc-level-client", clientSecret: "oidc-level-secret", extraClaims: () => claims });
+    await new Promise<void>((resolvePromise) => provider.server.listen(oidcPort, "127.0.0.1", () => resolvePromise()));
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: routerPort, defaultWorkspaceId: "default" });
+    const signIn = async (providerId: string, tokenClaims: Record<string, unknown>) => {
+      claims = tokenClaims;
+      const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/login`, method: "GET" });
+      expect(login.status).toBe(302);
+      const authorizeUrl = String(login.headers.location ?? "");
+      const authorize = await httpCall({ url: authorizeUrl, method: "GET" });
+      const callback = await httpCall({ url: String(authorize.headers.location ?? ""), method: "GET",
+        headers: { cookie: parseSetCookie(login.headers).split(";")[0] ?? "" } });
+      return { acrValues: new URL(authorizeUrl).searchParams.get("acr_values"), status: callback.status, body: callback.body,
+        session: parseSetCookie(callback.headers).includes("amc_session=") };
+    };
+    try {
+      // This fake IdP is the test's subject and listens on literal 127.0.0.1 over HTTP.
+      vi.stubEnv("AMC_IDENTITY_ALLOW_INSECURE_LOOPBACK", "1");
+      for (const [label, tokenClaims] of [["a lower acr", { acr: "urn:example:loa:pwd" }], ["no acr", {}], ["an acr list", { acr: ["urn:example:loa:mfa"] }]] as const) {
+        const refused = await signIn("acrlevel", tokenClaims);
+        expect(refused.acrValues, label).toBe("urn:example:loa:mfa");
+        expect(refused.status, label).toBe(401);
+        expect(refused.body, label).toContain("OIDC authentication level insufficient");
+        expect(refused.session, label).toBe(false);
+      }
+      const acrOk = await signIn("acrlevel", { acr: "urn:example:loa:mfa" });
+      expect(acrOk.status, acrOk.body).toBe(302);
+      expect(acrOk.session).toBe(true);
+
+      for (const [label, tokenClaims] of [["only a password", { amr: ["pwd"] }], ["no amr", {}], ["amr as a string", { amr: "pwd otp" }]] as const) {
+        const refused = await signIn("amrlevel", tokenClaims);
+        expect(refused.acrValues, label).toBeNull();
+        expect(refused.status, label).toBe(401);
+        expect(refused.body, label).toContain("OIDC authentication level insufficient");
+        expect(refused.session, label).toBe(false);
+      }
+      // A second provider's user is a second identity: one email address belongs to one provider's subject.
+      const amrOk = await signIn("amrlevel", { amr: ["otp", "pwd", "hwk"], email: "amr-user@example.com", sub: "oidc-user-2" });
+      expect(amrOk.status, amrOk.body).toBe(302);
+      expect(amrOk.session).toBe(true);
+    } finally {
+      await host.close();
+      await provider.close();
+    }
+  }, 60_000);
+
+  test("the add-oidc route answers a misspelled provider setting with 400, not a server error", async () => {
+    const { handleIdentityRoute } = await import("../src/api/identityRouter.js");
+    const server = createServer((req, res) => { void handleIdentityRoute(req.url ?? "", req.method ?? "", req, res, process.cwd()); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = server.address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/identity/provider/add-oidc`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ hostDir: "unused-host", providerId: "misspelled",
+          issuer: "https://idp.example", clientId: "client", clientSecretFile: "unused-secret.txt", redirectUri: "https://amc.example/cb", requireAcr: "x" }) });
+      expect(response.status).toBe(400);
+      expect((await response.json() as { error: string }).error).toContain("Unknown OIDC provider setting: requireAcr");
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  test("re-adding an OIDC provider keeps its required level unless told otherwise, and a bad setting changes nothing", () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-keep-");
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "first-secret");
+    identityInitCli(hostDir);
+    const base = { hostDir, providerId: "keeplevel", issuer: "https://idp.example", clientId: "keep-client", clientSecretFile,
+      redirectUri: "https://amc.example/host/api/auth/oidc/keeplevel/callback" };
+    const oidc = () => {
+      const provider = loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "keeplevel");
+      return provider?.type === "OIDC" ? provider.oidc : undefined;
+    };
+    identityProviderAddOidcCli({ ...base, requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+
+    // The terminal command has no flag for the level, so re-running it (to rotate the secret) must not drop it.
+    writeFileSync(clientSecretFile, "second-secret");
+    identityProviderAddOidcCli(base);
+    expect(oidc()).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+    expect(getHostVaultSecret(hostDir, "identity/keeplevel/oidc/clientSecret")).toBe("second-secret");
+
+    // A malformed setting or a misspelled key is refused before the stored secret or the config changes.
+    writeFileSync(clientSecretFile, "third-secret");
+    for (const bad of [{ requiredAmr: [] }, { requiredAmr: "otp" }, { requiredAcr: "" }, { requireAcr: "urn:example:loa:pwd" }, { required_amr: ["pwd"] }]) {
+      expect(() => identityProviderAddOidcCli({ ...base, ...bad } as Parameters<typeof identityProviderAddOidcCli>[0]), JSON.stringify(bad)).toThrow();
+      expect(getHostVaultSecret(hostDir, "identity/keeplevel/oidc/clientSecret"), JSON.stringify(bad)).toBe("second-secret");
+      expect(oidc(), JSON.stringify(bad)).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+    }
+
+    // An explicit null removes a setting.
+    identityProviderAddOidcCli({ ...base, requiredAcr: null, requiredAmr: null });
+    expect(oidc()?.requiredAcr).toBeUndefined();
+    expect(oidc()?.requiredAmr).toBeUndefined();
+
+    // A misspelled level key in a hand-written config is refused, not silently dropped.
+    const { path } = identityProviderAddOidcCli(base);
+    const written = YAML.parse(readFileSync(path, "utf8")) as { identity: { providers: Array<{ oidc: Record<string, unknown> }> } };
+    written.identity.providers[0]!.oidc.requireAcr = "urn:example:loa:mfa";
+    writeFileSync(path, YAML.stringify(written));
+    expect(() => loadIdentityConfig(hostDir)).toThrow(/requireAcr/);
+  });
 
   test("SAML ACS path verifies signed compact assertion and grants mapped roles", async () => {
     const { hostDir } = initHostWorkspace("amc-identity-saml-");

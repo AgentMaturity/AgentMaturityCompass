@@ -30,10 +30,11 @@ export const PROVIDER_KEY_ENV_NAMES = [
 /**
  * AMC's own secrets read from the environment (vault, notary, backup and bootstrap passphrases, signing, private,
  * license and API keys, admin and session tokens, auth secrets, credential files, a parent's lease, the Postgres
- * connection string, hash salts) and the `_FILE` variants that point at them. No launched agent needs them; the one agent-facing name is AGENT_FACING_AMC_ENV.
+ * connection string, hash salts, the PKCS#11 user PIN of the signing key) and the `_FILE` variants that point at them.
+ * No launched agent needs them; the one agent-facing name is AGENT_FACING_AMC_ENV.
  */
 const AMC_SECRET_ENV_PATTERN =
-  /^AMC_[A-Z0-9_]*(PASSPHRASE|PASSWORD|SECRET|SIGNING_KEY|PRIVATE_KEY|API_KEY|LICENSE_KEY|TOKEN|AUTH|CREDENTIAL|LEASE|POSTGRES_URL|SALT)[A-Z0-9_]*$/;
+  /^AMC_[A-Z0-9_]*(PASSPHRASE|PASSWORD|SECRET|SIGNING_KEY|PRIVATE_KEY|API_KEY|LICENSE_KEY|TOKEN|AUTH|CREDENTIAL|LEASE|POSTGRES_URL|SALT|PKCS11_PIN(?![A-Z0-9]))[A-Z0-9_]*$/;
 
 /**
  * Deliberately inherited by a wrapped agent: AMC_TOKEN is the agent's own bridge bearer token (sdk/amcClient.ts reads
@@ -95,11 +96,27 @@ export function dummyProviderKeyEnv(): Record<string, string> {
 }
 
 /**
- * AMC secrets the runtime child itself needs: it signs its evidence with the workspace vault and reads AMC's credential
- * store. The child is AMC, not a model command; its shells get an allow-listed environment without these.
+ * AMC secrets the runtime child itself needs: it signs its evidence with the workspace key (the vault, or a PKCS#11 token
+ * and its PIN) and reads AMC's credential store. The child is AMC, not a model command; its shells get an allow-listed
+ * environment without these.
  */
 const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+  "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE",
   "AMC_POSTGRES_URL_FILE", "AMC_PRIVACY_HASH_SALT"]; // its evidence store, and the salt its own trace hashes use
+
+/** Dropped from a Studio CLI-bridge child: the vault unlock variables, the credential-store pointer and the HSM PIN. */
+const BRIDGED_CLI_CHILD_DROPS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+  "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE"];
+
+/**
+ * The environment of a child Studio spawns for a caller-supplied CLI command: the allow-listed base and AMC's non-secret
+ * settings, plus the evidence-store pointer and hash salt so it reads Studio's store the same way, but no vault unlock,
+ * credential store, HSM PIN, provider key or unrelated secret. The child has no terminal, so it cannot unlock the vault: a
+ * command that signs is refused with the CLI's own signing refusal and must be run in a terminal.
+ */
+export function bridgedCliChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(runtimeChildEnv(parent, false)).filter(([key]) => !BRIDGED_CLI_CHILD_DROPS.includes(key)));
+}
 
 /** The SDK child changes to its workspace. Anchor inherited home settings in the caller's cwd before that change. */
 export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): NodeJS.ProcessEnv {

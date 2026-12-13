@@ -10,6 +10,7 @@ export const NATIVE_STUDIO_SCENARIOS = Object.freeze([
   "real-pending-approval-link-and-denial",
   "cancel-actual-turn-waiting-for-approval",
   "browser-verification-control-reports-actual-verdict",
+  "console-task-counted-on-live-runs-and-first-steps",
   "explicit-closed-task-archive-retains-inspection",
   "native-write-browser-proof-and-agent-binding",
   "demo-stub-only-and-approval-refusal"

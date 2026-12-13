@@ -21,6 +21,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { observedRates, readObservedRows } from "../watch/observedTraffic.js";
 import { activateKillSwitch, killSwitchStatus, releaseKillSwitch, type KillSwitchRecord } from "../runtime/killSwitch.js";
+import { ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 
 function numericLimit(value: unknown, fallback: number): number {
   const parsed = Number.parseInt(String(value ?? fallback), 10);
@@ -267,10 +268,12 @@ export async function handleRuntimeRoute(
 /**
  * GET /api/v1/runtime/kill-switch (status, any human role), POST /api/v1/runtime/kill-switch { scope, mode, reason,
  * incidentId } and POST /api/v1/runtime/kill-switch/release { killId, incidentId } (OWNER, accessPolicy.ts). The issuer
- * and releaser are the authenticated principal, never a body field.
+ * and releaser are the authenticated principal, never a body field. The admin token may stop but never release: a release
+ * lifts a safety stop and is signed in the releaser's name, and the token is a shared secret, not a person.
  */
 export async function handleKillSwitchRoute(
-  pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string, principal: string | undefined
+  pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string, principal: string | undefined,
+  adminToken = false
 ): Promise<boolean> {
   if (pathname === "/api/v1/runtime/kill-switch" && method === "GET") {
     const status = killSwitchStatus(workspace);
@@ -280,6 +283,10 @@ export async function handleKillSwitchRoute(
   if (method !== "POST" || (pathname !== "/api/v1/runtime/kill-switch" && pathname !== "/api/v1/runtime/kill-switch/release")) return false;
   if (!principal) {
     apiError(res, 403, "the kill switch needs an authenticated OWNER principal");
+    return true;
+  }
+  if (adminToken && pathname.endsWith("/release")) {
+    apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED);
     return true;
   }
   const body = await bodyJson<Record<string, unknown>>(req);

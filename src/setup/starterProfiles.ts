@@ -11,6 +11,7 @@
  * it needs a plan review approved by two OWNER or AUDITOR users other than its requester. Nothing is activated here.
  */
 import { askFolderTrust, folderStartedEmpty } from "../workspaceInitializationAsync.js";
+import { publicAnchorInitHint } from "../transparency/anchors/anchorStatus.js";
 import { readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, relative } from "node:path";
@@ -320,6 +321,7 @@ function printReport(workspace: string, report: StarterProfileReport): void {
   console.log(`Next: ${report.nextCommand}`);
   console.log("  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
   console.log("  TypeScript SDK quickstart: docs/sdk/TYPESCRIPT_SDK.md");
+  for (const line of publicAnchorInitHint(workspace)) console.log(line);
 }
 
 /**

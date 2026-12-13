@@ -25,6 +25,17 @@ Optional:
 - `--token-endpoint ...`
 - `--jwks-uri ...`
 
+### Require an authentication level
+
+A provider can carry two optional settings that make sign-in require a stronger authentication, for example a second factor:
+
+- `requiredAcr`: one `acr` value. Sign-in sends it to the provider as `acr_values`, and the callback refuses an ID token whose `acr` claim is not exactly this value.
+- `requiredAmr`: a list of `amr` values. The callback refuses an ID token whose `amr` claim is not a list that holds every one of them.
+
+The identity provider enforces the factor. AMC only checks the provider's statement of it in the signed ID token, after the token is verified and before any user, role or session is created. A missing or malformed claim is a refusal: the browser gets 401 "OIDC authentication level insufficient" and no session cookie. When neither setting is present, sign-in is unchanged. Which `acr` and `amr` values mean a second factor depends on the provider; read its documentation and test a sign-in before you rely on the setting.
+
+The `amc identity provider add oidc` command has no flag for these settings yet. Set them through the Studio API, `POST /api/v1/identity/provider/add-oidc` (OWNER), with `requiredAcr` and `requiredAmr` in the body beside the other provider fields. It writes the signed identity configuration. Adding the same provider again, from the command (for example to rotate the client secret) or from the API, keeps both settings unless the body gives a new value; `null` removes a setting. A malformed value or an unknown setting name is refused before the stored secret or the configuration changes, and a signed configuration with an unknown key in a provider's `oidc` block fails to load.
+
 ## Login Flow
 
 1. `GET /host/api/auth/oidc/:providerId/login`
@@ -38,8 +49,9 @@ Optional:
    - exact issuer, audience and authorized party (`azp`)
    - required finite `exp` and `iat`, a non-empty `sub`, and optional `nbf`
    - an allowed asymmetric signature and a compatible JWKS key
-6. AMC maps roles from signed `identity.roleMapping.rules`.
-7. AMC creates a new host identity session, revokes any prior identity session recorded at login start or presented on callback, clears the correlation cookie and any legacy host session cookie, sets the new session cookie, and redirects to `/host/console`.
+6. When the provider has `requiredAcr` or `requiredAmr`, AMC refuses an ID token that does not state that level.
+7. AMC maps roles from signed `identity.roleMapping.rules`.
+8. AMC creates a new host identity session, revokes any prior identity session recorded at login start or presented on callback, clears the correlation cookie and any legacy host session cookie, sets the new session cookie, and redirects to `/host/console`.
 
 ## Security Notes
 
@@ -64,7 +76,7 @@ The pending-state store requires verifiable POSIX ownership and enforces owner-o
 
 The router binds pending OIDC state to the initiating browser with an `HttpOnly`, `SameSite=Lax` correlation cookie scoped to `/host/api/auth/oidc/<providerId>/callback` and revokes any prior identity session recorded at login start or presented on callback when issuing the replacement session. Browser correlation, process-restart survival, wrong-browser refusal, and prior-session revocation are verified through the host router against a local emulated OIDC provider.
 
-This change adds no provider configuration knobs or CLI commands. Existing signed identity YAML remains valid. It does not add standard SAML, SCIM fixes or recorded live Okta/Entra interoperability.
+The only provider settings beyond the connection details are `requiredAcr` and `requiredAmr` (see [Require an authentication level](#require-an-authentication-level)). Signed identity YAML that AMC wrote remains valid. A file edited by hand with any other key in a provider's `oidc` block now fails to load, so that a misspelled level setting cannot silently turn the check off. It does not add standard SAML, SCIM fixes or recorded live Okta/Entra interoperability.
 
 The claim policy follows [OpenID Connect Core's ID token and validation sections](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation). The ten-minute issuance window and algorithm restriction are AMC policy. AMC does not use the returned access token, so this login path does not add `at_hash` validation.
 

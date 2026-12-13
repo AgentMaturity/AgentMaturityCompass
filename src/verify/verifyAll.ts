@@ -6,6 +6,7 @@ import { verifyPluginWorkspace } from "../plugins/pluginApi.js";
 import { transparencyLogPath, transparencySealPath, transparencySealSigPath, verifiedTransparencyLog } from "../transparency/logChain.js";
 import { A4_PROJECT_CREATED, FORECAST_SCHEDULER_CONFIGURED, PASSPORT_POLICY_WITNESSES, PROMPT_PACK_CREATED, PROMPT_SCHEDULER_CONFIGURED, WITNESS_GROUPS, WITNESSING_ENABLED } from "../transparency/configWitness.js";
 import { verifyTransparencyMerkle } from "../transparency/merkleIndexStore.js";
+import { publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 import { verifyLedgerIntegrity, type Ledger } from "../ledger/ledger.js";
 import { LEDGER_UNANCHORED_MESSAGE } from "../ledger/ledgerVerification.js";
 import { describeOpenSessions } from "../ledger/sessionLiveness.js";
@@ -663,6 +664,15 @@ export async function verifyAll(params: {
         : fail("release-bundles", false, releaseErrors)
     );
   }
+
+  // T-107: whether a public log anchor exists. Non-critical: a workspace that never opted in keeps its headline; an
+  // anchor that does not verify fails, as other stored evidence that does not verify does.
+  const anchor = publicAnchorStatus(workspace, params.trust);
+  const anchorDetails = [publicAnchorLine(anchor), ...(anchor.status === "anchored" ? [anchor.detail] : [])];
+  checks.push(anchor.status === "anchored" ? pass("public-anchor", false, anchorDetails)
+    : anchor.status === "invalid" ? fail("public-anchor", false, anchorDetails)
+    : anchor.reason === "not-configured" ? notConfigured("public-anchor", false, anchorDetails)
+    : { id: "public-anchor", status: "WARN", critical: false, details: anchorDetails });
 
   const esign = esignVerifyCheck(workspace); // HP-40: no row unless the workspace uses electronic signatures
   if (esign !== null) checks.push(esign);

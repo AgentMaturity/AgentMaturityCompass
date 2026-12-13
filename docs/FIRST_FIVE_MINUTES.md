@@ -140,7 +140,7 @@ Choose "Just show my score" in the menu (or type `amc --no-menu`). The first lin
   AMC has not seen your agent do anything yet, so this score is empty.
 ```
 
-**UNPINNED** on a new workspace means the record is intact but nobody has confirmed whose key signed it yet. Run `amc trust pin-monitor` once to pin this workspace's monitor key; every score after that shows `Artifact seal: VALID`.
+**UNPINNED** on a new workspace means the record is intact but nobody has confirmed whose key signed it yet. Run `amc trust pin-monitor` once at a terminal to pin this workspace's monitor key; every score after that shows `Artifact seal: VALID`. `amc init` and `amc up` offer this pin at the end, and print the step when they cannot ask (no terminal, or a passphrase you did not type in that command). Without a terminal (CI, a script), set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the fingerprint you recorded outside the workspace when you created it; `amc trust pin-monitor --status` shows the fingerprint to compare. Studio reads that variable when it starts, so for the console set it, then run `amc down` and `amc up`. Until the key is pinned, a task's "Close and verify" in the console shows **Recorded, not yet verified** with this step, not a failed check; once the key is pinned, Close and verify again passes.
 
 **Evidence.** A record of something your agent really did, saved by AMC as it happened. Watching your agent work is how evidence builds up.
 

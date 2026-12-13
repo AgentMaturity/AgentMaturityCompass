@@ -121,12 +121,15 @@ recorded as its claim; the receipt's `at` is AMC's clock.
 
 A tool with no adapter stays `outcome_unknown` until an operator resolves it under dual control:
 
-1. `amc action resolve <executionId> --effect applied|not_applied --operator <id> --note <text> [--external-ref <ref>]`
+1. `amc action resolve <executionId> --effect applied|not_applied --session-token-file <file> --note <text> [--external-ref <ref>]`
    files an approval request (tool `amc.action.resolve`, the execution's action class and that class's quorum) bound to
-   the exact receipt being settled and to everything the operator stated.
+   the exact receipt being settled and to everything the operator stated. The operator is the signed-in user of the
+   session token file written by `amc approvals login`; the command refuses to run without one. `--operator` is optional
+   and, when given, must name that user (id or username); any other name is refused and nothing is filed.
 2. Someone other than the operator approves it: `amc approvals approve <approvalRequestId> --agent <agentId> --mode execute ...`.
-3. The same `amc action resolve` command with `--approval <approvalRequestId>` records the resolution and consumes the
-   approval.
+   Where the class's rule requires distinct users, the engine refuses the operator's own approval.
+3. The same `amc action resolve` command with the same session token file and `--approval <approvalRequestId>` records
+   the resolution and consumes the approval.
 
 The resolution is a `completed` receipt with `resolution: "operator"`, written in the verified chain at AMC's clock, on
 a `SELF_REPORTED` evidence row whose meta names the operator, the approvers, the approval and the note (claim kind

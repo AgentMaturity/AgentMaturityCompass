@@ -33,7 +33,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc acp providers` | Describe bundled native adapters and usage/cache contracts without provider calls | `--provider <id>`<br>`--json` | - |
 | `amc acp sign-hosts` | Review the program of each ACP delegate in .amc/hosts.yaml, pin it, and sign the file | `--allow-unpinned`<br>`--json` | - |
 | `amc action` | Journaled consequential actions | - | - |
-| `amc action resolve` | Settle a blocking outcome_unknown action by an operator's statement under dual control (self-reported, not observed) | `--effect <effect>`<br>`--operator <id>`<br>`--note <text>`<br>`--external-ref <ref>`<br>`--approval <approvalRequestId>`<br>`--json` | - |
+| `amc action resolve` | Settle a blocking outcome_unknown action by an operator's statement under dual control (self-reported, not observed) | `--effect <effect>`<br>`--session-token-file <file>`<br>`--operator <id>`<br>`--note <text>`<br>`--external-ref <ref>`<br>`--approval <approvalRequestId>`<br>`--json` | - |
 | `amc action-queue` | Show prioritized actions sorted by risk-reduction-per-effort | `--limit <n>` | - |
 | `amc adapters` | Built-in adapter system for one-line agent integration | - | - |
 | `amc adapters capabilities` | Issue a signed Passport receipt for declared and effective adapter capabilities | `--agent <agentId>`<br>`--adapter <adapterId>`<br>`--out <path>`<br>`--json` | - |
@@ -160,8 +160,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc audit policy apply` | Apply and sign audit policy from file | `--file <path>` | - |
 | `amc audit policy print` | Print effective audit policy | - | - |
 | `amc audit request` | Audit evidence request operations | - | - |
-| `amc audit request approve` | Owner approves request (starts dual-control approval flow) | `--actor <id>`<br>`--reason <text>` | - |
-| `amc audit request create` | Create auditor evidence request | `--scope <scope>`<br>`--items <csv>`<br>`--id <id>`<br>`--requester <id>` | - |
+| `amc audit request approve` | Owner approves request (starts dual-control approval flow) | `--session-token-file <path>`<br>`--actor <id>`<br>`--reason <text>` | - |
+| `amc audit request create` | Create auditor evidence request | `--scope <scope>`<br>`--items <csv>`<br>`--id <id>`<br>`--session-token-file <path>`<br>`--requester <id>` | - |
 | `amc audit request fulfill` | Fulfill approved evidence request by exporting restricted binder | `--out <file.amcaudit>` | - |
 | `amc audit request list` | List audit evidence requests | - | - |
 | `amc audit request reject` | Reject evidence request | - | - |
@@ -197,8 +197,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc bench registries` | Print signed bench registry allowlist | - | - |
 | `amc bench registries-apply` | Apply bench registries config from JSON file | `--in <file>` | - |
 | `amc bench registry` | Manage static bench registries | - | - |
-| `amc bench registry init` | - | `--dir <dir>`<br>`--id <id>`<br>`--name <name>` | - |
+| `amc bench registry init` | - | `--dir <dir>`<br>`--id <id>`<br>`--name <name>`<br>`--key-out <file>` | - |
 | `amc bench registry publish` | - | `--dir <dir>`<br>`--file <bench.amcbench>`<br>`--registry-key <file>`<br>`--version <version>` | - |
+| `amc bench registry rotate-key` | Replace the registry signing key and re-sign the index with the new key | `--dir <dir>`<br>`--registry-key <file>`<br>`--key-out <file>` | - |
 | `amc bench registry serve` | - | `--dir <dir>`<br>`--port <port>`<br>`--host <host>` | - |
 | `amc bench registry verify` | - | `--dir <dir>`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc bench search` | Browse a bench registry index | `--registry <pathOrUrl>`<br>`--query <text>` | - |
@@ -1023,8 +1024,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc plugin registries` | List signed workspace registry configuration | - | - |
 | `amc plugin registries-apply` | Apply and sign workspace registries.yaml from JSON or YAML file | `--file <path>` | - |
 | `amc plugin registry` | Manage plugin registries | - | - |
-| `amc plugin registry init` | Initialize local signed plugin registry directory | `--dir <dir>`<br>`--registry-id <id>`<br>`--registry-name <name>` | - |
+| `amc plugin registry init` | Initialize local signed plugin registry directory | `--dir <dir>`<br>`--registry-id <id>`<br>`--registry-name <name>`<br>`--key-out <file>` | - |
 | `amc plugin registry publish` | Publish plugin package into registry and re-sign index | `--dir <dir>`<br>`--file <plugin>`<br>`--registry-key <key>` | - |
+| `amc plugin registry rotate-key` | Replace the registry signing key and re-sign the index with the new key | `--dir <dir>`<br>`--registry-key <file>`<br>`--key-out <file>` | - |
 | `amc plugin registry serve` | Serve plugin registry over local HTTP | `--dir <dir>`<br>`--host <host>`<br>`--port <port>` | - |
 | `amc plugin registry verify` | Verify registry signature and package hashes | `--dir <dir>`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc plugin registry-fingerprint` | Compute registry public key fingerprint | `--pubkey <path>` | - |

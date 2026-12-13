@@ -2327,12 +2327,15 @@ components:
       required: [eventId, eventType, receiptId, receiptSha256, observedAt, source, studioPath]
       properties:
         eventId: { type: string }
-        eventType: { type: string, enum: [llm_request, tool_action, audit] }
-        receiptId: { type: string }
-        receiptSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        eventType: { type: string, enum: [llm_request, tool_action, audit, turn/seal] }
+        receiptId: { type: string, nullable: true, description: 'Null when the proof is a sealed turn of a native session, which has no ledger receipt.' }
+        receiptSha256: { type: string, nullable: true, pattern: '^[a-f0-9]{64}$' }
         observedAt: { type: string, format: date-time }
-        source: { type: string, enum: [gateway, hook, hook_control, toolhub] }
+        source: { type: string, enum: [gateway, hook, hook_control, toolhub, native_session] }
         studioPath: { type: string, pattern: '^/console/evidence\?' }
+        sessionId: { type: string, description: 'The native session whose sealed turn is the proof (source native_session only).' }
+        sealEventId: { type: string, description: 'The turn seal row of that session (source native_session only).' }
+        sealEventHash: { type: string, pattern: '^[a-f0-9]{64}$', description: 'The hash of that seal row (source native_session only).' }
 
     OnboardingActivationMilestone:
       type: object
@@ -9956,9 +9959,19 @@ paths:
                   type: string
                 redirectUri:
                   type: string
+                requiredAcr:
+                  type: string
+                  description: Sign-in asks the provider for this acr value and refuses an ID token whose acr is not exactly it. Omitted keeps the current value; null removes it.
+                requiredAmr:
+                  type: array
+                  items:
+                    type: string
+                  description: Sign-in refuses an ID token whose amr list lacks any of these values. Omitted keeps the current values; null removes them.
       responses:
         '201':
           description: OIDC provider added
+        '400':
+          description: A required field is missing or a provider setting is unknown; nothing was changed.
 
   /v1/identity/provider/add-saml:
     post:

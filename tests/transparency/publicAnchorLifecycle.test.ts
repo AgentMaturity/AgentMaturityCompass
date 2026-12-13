@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, verify } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { getPublicKeyPem } from "../../src/crypto/keys.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { anchorCheckpoints, checkpointLedger, readCheckpointChain } from "../../src/time/checkpoint.js";
 import { anchorReceiptPath, checkpointNotePath, type AnchorReceiptV1 } from "../../src/transparency/anchors/anchor.js";
+import { publicAnchorStatus } from "../../src/transparency/anchors/anchorStatus.js";
 import { signNote } from "../../src/transparency/checkpointNote.js";
 import { appendTransparencyEntry } from "../../src/transparency/logChain.js";
 import { exportTransparencyProofBundle, type verifyTransparencyProofBundle } from "../../src/transparency/merkleIndexStore.js";
@@ -17,6 +18,7 @@ import { loadTrustContext } from "../../src/trust/trustContext.js";
 import type { TrustList } from "../../src/trust/trustList.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
+import { verifyAll } from "../../src/verify/verifyAll.js";
 import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { ANCHOR_ID, optionalTsaTest, POLICY, withGrantFixture } from "../time/tsaTestFixture.js";
 import { rawSignature, testKey, trustList } from "../trust/trustFixtures.js";
@@ -213,6 +215,28 @@ optionalAnchorTest("anchors only the covered prefix and verifies the receipt and
         timestampRevocations: { issuedAt: new Date(now).toISOString(), nextUpdate: new Date(now + 86_400_000).toISOString(),
           certificates: [{ certSha256: verifiedTime.tsa.certSha256, revokedAt: new Date(now - 60_000).toISOString(), revocationReason: "key-compromise" }] }
       }));
+      // T-107: the workspace's own anchor state, read offline from the stored files: the newest receipt covers checkpoint 1.
+      expect(publicAnchorStatus(workspace, trust)).toMatchObject({ status: "anchored", sequence: 1, log: "fixture" });
+      // The same verifying receipt stored under a name transparency.anchors does not hold is never read as anchored there.
+      const unlisted = anchorReceiptPath(workspace, checkpoint.sequence, "a-unlisted");
+      copyFileSync(anchorReceiptPath(workspace, checkpoint.sequence, "fixture"), unlisted);
+      expect(publicAnchorStatus(workspace, trust)).toMatchObject({ status: "unanchored", reason: "not-verified",
+        detail: expect.stringContaining("a-unlisted is not a public log configured in transparency.anchors") });
+      unlinkSync(unlisted);
+      const anchorCheck = async (context: typeof trust) => (await verifyAll({ workspace, trust: context })).checks.find(check => check.id === "public-anchor");
+      expect(await anchorCheck(trust)).toEqual({ id: "public-anchor", status: "PASS", critical: false,
+        details: ["Public log anchor: verified, covers checkpoint 1 in fixture", expect.stringContaining("holds the checkpoint at index 1 of 2")] });
+      const unpinnedLog = loadTrustContext({ trustLists: [signList("t107-unpinned-log", { transparencyLogs: [] })], trustRoots: [authority.keyId],
+        expectMonitor: sha256Hex(getPublicKeyPem(workspace, "monitor")), pubkey: { path: auditorFile, purposes: ["artifact-seal"] } });
+      expect(publicAnchorStatus(workspace, unpinnedLog)).toMatchObject({ status: "unanchored", reason: "not-verified" });
+      expect(await anchorCheck(unpinnedLog)).toMatchObject({ status: "WARN", details: [expect.stringMatching(/^Public log anchor: not verified \(unanchored\): /)] });
+      const storedReceipt = anchorReceiptPath(workspace, checkpoint.sequence, "fixture");
+      const tampered = structuredClone(response!);
+      tampered.inclusionProof.hashes[0] = asB64(sha256Hex("changed sibling"));
+      writeFileSync(storedReceipt, JSON.stringify({ ...parse<AnchorReceiptV1>(storedReceipt), responseB64: Buffer.from(JSON.stringify(tampered)).toString("base64") }));
+      expect(publicAnchorStatus(workspace, trust)).toMatchObject({ status: "invalid", detail: expect.stringContaining("inclusion proof does not verify") });
+      expect(await anchorCheck(trust)).toMatchObject({ status: "FAIL", critical: false,
+        details: [expect.stringMatching(/^Public log anchor: INVALID \(.*inclusion proof does not verify.*\)$/)] });
       expect(requests).toHaveLength(1);
       expect(tsa.requests.map(request => request.path)).toEqual(["/anchor", "/anchor", "/anchor"]);
       if (process.env.AMC_P126_KEEP_FIXTURE === "1") writeFileSync(join(workspace, "public-anchor-evidence.json"), JSON.stringify({ noteDigest, checkpointDigest,

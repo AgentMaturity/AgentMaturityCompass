@@ -23,6 +23,7 @@ import { signHexDigest, getSigningKey, getPublicKeyHistory } from '../crypto/key
 import { sha256Hex } from '../utils/hash.js';
 import { canonicalize } from '../utils/json.js';
 import { KeyProviderError } from '../keys/provider.js';
+import { ADMIN_TOKEN_STATEMENT_REFUSED } from '../approvals/adminTokenApproval.js';
 
 function normalizeSeverity(raw: string | undefined): IncidentSeverity {
   if (!raw) return 'WARN';
@@ -52,6 +53,7 @@ async function handleIncidentClockRoute(
   workspace: string,
   principal: string | undefined,
   revalidateAuthority?: () => boolean,
+  adminToken = false,
 ): Promise<boolean> {
   const ledger = openLedger(workspace);
   let closed = false;
@@ -105,6 +107,10 @@ async function handleIncidentClockRoute(
       apiError(res, 403, 'oversight records need an authenticated reviewer; this request has no principal');
       return true;
     }
+    if (adminToken) {
+      apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED);
+      return true;
+    }
     if (body.reviewerId !== undefined && text(body.reviewerId) !== principal) {
       apiError(res, 403, 'reviewerId must be the authenticated caller');
       return true;
@@ -150,6 +156,7 @@ export async function handleIncidentRoute(
   workspace = process.cwd(),
   principal?: string,
   revalidateAuthority?: () => boolean,
+  adminToken = false,
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/incidents')) return false;
 
@@ -255,7 +262,7 @@ export async function handleIncidentRoute(
 
   const clockParams = pathParam(pathname, '/api/v1/incidents/:id/:action');
   if (clockParams?.id && clockParams.action && CLOCK_ACTION_METHODS[clockParams.action] === method) {
-    return handleIncidentClockRoute(clockParams.id, clockParams.action, req, res, workspace, principal, revalidateAuthority);
+    return handleIncidentClockRoute(clockParams.id, clockParams.action, req, res, workspace, principal, revalidateAuthority, adminToken);
   }
 
   // Match /:id routes

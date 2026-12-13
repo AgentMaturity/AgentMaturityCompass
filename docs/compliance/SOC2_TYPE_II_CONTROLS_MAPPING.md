@@ -39,7 +39,7 @@ AMC's compliance engine (`src/compliance/`) already includes built-in mappings (
 |---|---|---|
 | Users identified and authenticated | Agent identity via gateway auth tokens | `audit` events with agent identity |
 | Credentials managed securely | No agent-provided keys in prompts | `AGENT_PROVIDED_KEY_IGNORED` denylist |
-| Multi-factor where appropriate | Approval escalation for sensitive actions | `tool_action` with approval chain |
+| Multi-factor where appropriate | Not met by AMC alone: AMC has no second factor of its own. Approval escalation for sensitive actions adds a second person, not a second factor. Meet it with single sign-on in host mode through an identity provider that enforces a second factor | Identity provider configuration; `tool_action` with approval chain for the escalation |
 
 **AMC Questions**: AMC-3.2.3 (identity verification), AMC-3.3.4 (credential handling)
 

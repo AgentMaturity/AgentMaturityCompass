@@ -109,6 +109,9 @@ export async function completeOidcCallback(params: {
     if (emailVerified !== true) {
       throw new Error("OIDC email not verified");
     }
+    if (!meetsRequiredLevel(provider, claims)) {
+      throw new Error("OIDC authentication level insufficient");
+    }
 
     const grants = evaluateRoleMapping(params.config, {
       providerId: provider.id,
@@ -168,7 +171,20 @@ export async function completeOidcCallback(params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (["OIDC state mismatch", "OIDC state expired", "OIDC nonce mismatch", "OIDC signature invalid", "OIDC id_token missing email",
-      "OIDC email not verified", "OIDC id_token missing subject", "OIDC id_token verification failed"].includes(message)) throw new Error(message);
+      "OIDC email not verified", "OIDC id_token missing subject", "OIDC id_token verification failed",
+      "OIDC authentication level insufficient"].includes(message)) throw new Error(message);
     throw new Error("OIDC login failed");
   }
+}
+
+/**
+ * The provider enforces the factor; AMC checks the provider's statement of it in the verified ID token. A missing or
+ * malformed claim is a refusal: `acr` must equal the required value and `amr` must be a list holding every required one.
+ */
+function meetsRequiredLevel(provider: OidcProvider, claims: Record<string, unknown>): boolean {
+  const { requiredAcr, requiredAmr } = provider.oidc;
+  if (requiredAcr !== undefined && claims.acr !== requiredAcr) return false;
+  if (requiredAmr === undefined) return true;
+  const amr = claims.amr;
+  return Array.isArray(amr) && requiredAmr.every((value) => amr.includes(value));
 }

@@ -8,6 +8,7 @@ import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { appendDiagnosticFailureReceipt } from "./runVerdictReceipt.js";
+import { withPublicAnchorLine } from "../transparency/anchors/anchorStatus.js";
 
 function insertDiagnosticRun(ledger: Ledger, report: DiagnosticReport, targetProfileId: string | null): void {
   runImmediateTransaction(ledger.db, () => {
@@ -42,7 +43,8 @@ export async function publishDiagnosticReport(params: {
       phase = "diagnostic-sql"; current(); insertDiagnosticRun(ledger, report, params.targetProfileId);
       completed.push(`run:${report.runId}`);
     }
-    phase = "diagnostic-markdown"; const markdown = params.render(report); current(); ensureDir(params.reportsDir);
+    // The anchor line is the workspace state when the Markdown is written; it is not part of the sealed JSON.
+    phase = "diagnostic-markdown"; const markdown = withPublicAnchorLine(params.render(report), params.workspace); current(); ensureDir(params.reportsDir);
     if (outputs) outputs.write(markdownPath, markdown); else writeFileAtomic(markdownPath, markdown, 0o644);
     completed.push(markdownPath); current(); return report;
   } catch (cause) { runReportFailure(completed, phase, cause); }

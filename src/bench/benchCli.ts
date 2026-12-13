@@ -81,11 +81,13 @@ export function benchRegistryInitCli(params: {
   dir: string;
   registryId?: string;
   registryName?: string;
+  keyOut?: string;
 }, options: BenchRegistryOptions = {}) {
   return initBenchRegistry({
     dir: resolve(params.dir),
     registryId: params.registryId,
-    registryName: params.registryName
+    registryName: params.registryName,
+    keyOut: params.keyOut
   }, options);
 }
 

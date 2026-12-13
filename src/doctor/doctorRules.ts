@@ -1,5 +1,6 @@
 import { hookReleaseDoctorChecks } from "../watch/hookReleaseCheck.js";
-import { monitorPinStatus } from "../trust/monitorPin.js";
+import { MONITOR_PIN_CHECK_LIST, monitorPinStatus } from "../trust/monitorPin.js";
+import { monitorPinStep } from "../ledger/ledgerIssuanceVerdict.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -209,7 +210,8 @@ function monitorPinCheck(workspace: string): DoctorCheck {
   try {
     const status = monitorPinStatus(workspace);
     return status.pinned ? { id: "monitor-key-pin", status: "PASS", message: `monitor key ${status.fingerprint.slice(0, 16)}… ${status.how}` }
-      : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`, fixHint: "Run: amc trust pin-monitor" };
+      : { id: "monitor-key-pin", status: "WARN", message: `monitor key not pinned: verified artefacts will be refused (${status.how})`,
+        fixHint: status.admission === "not-pinned" ? monitorPinStep(status.fingerprint) : MONITOR_PIN_CHECK_LIST };
   } catch (error) {
     return { id: "monitor-key-pin", status: "WARN", message: `monitor key could not be read: ${safeDoctorError(error, workspace)}`, fixHint: "Run: amc trust pin-monitor --status" };
   }

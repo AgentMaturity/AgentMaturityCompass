@@ -315,6 +315,27 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       await expect(page.locator("#nativeTaskVerification")).toContainText(text);
       return {sessionId:before.sessionId,verification:verified.verification,note:"Checks faithful presentation of the actual verifier result; cold cryptographic acceptance is independently required after shutdown."};
     });
+    await step("console-task-counted-on-live-runs-and-first-steps", async () => {
+      await ui.newTask();
+      await ui.create(`Counted console task ${randomUUID()}`); const ready = await ui.ready(); sessions.add(ready.sessionId);
+      await ui.control("release");
+      await page.goto(ui.url("runtime"));
+      await expect(page.locator(`li.agent-session[data-session="${ready.sessionId}"]`)).toBeVisible();
+      const figures = Object.fromEntries(await page.locator(".stat-row li").evaluateAll(items => items.map(item => [item.querySelector("span")?.textContent?.split(",")[0], Number(item.querySelector("strong")?.textContent)])));
+      const agentQuery = `agentId=${encodeURIComponent(ui.agent)}`;
+      const runtime = await ui.json(`/api/v1/runtime/status?${agentQuery}`);
+      const listedSessions = await ui.json(`/api/v1/evidence/sessions?${agentQuery}&limit=50`);
+      const inAll = figures["in all"], listed = await page.locator("li.agent-session").count();
+      assert.equal(inAll, Number(runtime.total || 0) + listedSessions.total, `Live runs counts ${inAll} in all; runtime runs and the sessions route say otherwise`);
+      assert.equal(figures.open + figures.finished + (figures["could not be read"] ?? 0), listedSessions.sessions.length + Number(runtime.completed || 0),
+        "Open, finished and unreadable sessions must add up to the sessions the route lists");
+      assert.equal(await page.getByText("No live runs yet.").count(), 0);
+      await page.goto(ui.url("home"));
+      const firstAction = page.locator('ol.route[aria-label="First steps"] li.route-step', { hasText: "First action" });
+      await expect(firstAction).toHaveClass(/is-done/);
+      await page.goto(ui.url()); await expect(page.locator("#nativeTasksTitle")).toBeVisible();
+      return { sessionId: ready.sessionId, liveRunsInAll: inAll, agentSessionsListed: listed, firstAction: "done" };
+    });
     await step("explicit-closed-task-archive-retains-inspection", async () => {
       await ui.newTask();
       const prompt = `Archived retained conversation ${randomUUID()}`;

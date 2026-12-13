@@ -1,5 +1,6 @@
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
+import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
 
 /**
  * C-08: refusals about what the caller sent that some routes throw as plain Errors deep inside (an advisory, plugin,
@@ -10,8 +11,9 @@ const NOT_FOUND = /^(?:advisory not found|plugin is not installed|registry not c
 const BAD_INPUT = /^(?:Unknown org role\(s\))/i;
 const SAID_PLAINLY = /^Username must be /;
 
-export function studioInputError(pathname: string, error: unknown): { status: 400 | 404 | 409; body: { error: string; code?: string } } | null {
+export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
   if (error instanceof RunReportReadError) return { status: error.statusCode, body: { error: error.message } };
+  if (error instanceof AdminTokenApprovalRefusedError) return { status: 403, body: { error: error.message, code: error.code } };
   const message = error instanceof Error ? error.message : String(error);
   if (NOT_FOUND.test(message)) return { status: 404, body: { error: message, code: "NOT_FOUND" } };
   if (SAID_PLAINLY.test(message)) return { status: 400, body: { error: message, code: "BAD_INPUT" } };

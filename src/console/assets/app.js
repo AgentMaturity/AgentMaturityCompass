@@ -7,18 +7,21 @@ import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubH
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
-import { approvalCallHtml, offersApprove } from "./approvalCallView.js";
+import { liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath } from "./liveRunCounts.js";
+import { approvalTileRefresher, reloadsWhenRestored, reloadWhenRestored } from "./consoleRefresh.js";
+import { approvalCallHtml, approveControlsHtml, offersApprove } from "./approvalCallView.js";
 import { bindSignButtons } from "./approvalSign.js";
 import { renderGovernorOutcomes } from "./governorOutcomes.js";
 import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
-import { apiGet, apiPost, applyRoleGates, firstOwnerStatus, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
 import { renderBars, renderLine } from "./charts.js";
-import { decorateNav, primaryActionHref, primaryActionLabel, renderTopbar } from "./shell.js";
+import { decorateNav, primaryActionHref, primaryActionLabel, renderTopbar, setNavBadge } from "./shell.js";
 import { loginCardHtml, loginFailureText, safeNextPage } from "./loginView.js";
+import { replaceInHostMode } from "./hostModeActions.js";
 import { BANNER_TIPS, activationHelpHtml, bannerHelpHtml, installWelcomeGuide, progressLineText } from "./welcomeGuide.js";
 import { renderQrLike } from "./qr.js";
 import { renderPluginTable } from "./components/pluginTable.js";
@@ -28,6 +31,7 @@ import { renderPluginDiff } from "./components/pluginDiff.js";
 import { renderTrustPage } from "./trust.js";
 import { renderForecastScopePage } from "./forecast.js";
 import { renderAdvisoriesPage } from "./advisories.js";
+import { awaitingEvidence, notYetScoredReason } from "./firstScore.js";
 import { renderPortfolioForecastPage } from "./portfolioForecast.js";
 import { renderCompassPage } from "./compass.js";
 import { renderContextGraphPage } from "./contextGraph.js";
@@ -107,7 +111,7 @@ function errText(error) {
   return plainErrorText(error);
 }
 
-/** /cli/exec failures carry the command's output, not an `error`; show its last line instead of "HTTP 422" (H2). */
+/** Full-score failures carry the command's output, not an `error`; show its last line instead of "HTTP 422" (H2). */
 function cliFailureText(error) {
   const output = `${error?.data?.stderr || ""}\n${error?.data?.stdout || ""}`.split("\n").map((line) => line.trim()).filter(Boolean);
   return output.find((line) => /error|fail|refus|not found|cannot/i.test(line)) || output[0] || errText(error);
@@ -144,13 +148,14 @@ function onAction(target, type, handler) {
 // Bare `amc` scores the agent named by --agent, else AMC_AGENT_ID in Studio's environment, else the workspace's current
 // agent, else "default" (resolveAgentId in src/fleet/paths.ts), so the console always names the agent the page shows.
 function bindFullScore(id, rerender, agentId = currentAgent()) {
+  if (replaceInHostMode(document.getElementById(id), window.location.pathname, getCurrentUser()?.userId === "local-demo")) return;
   onAction(document.getElementById(id), "click", async (event) => {
     const button = event.currentTarget;
     const original = button.textContent;
     button.textContent = "running...";
     button.disabled = true;
     try {
-      await apiPost("/cli/exec", { command: "amc", format: "json", timeout: 120000, args: { agent: agentId } });
+      await apiPost(`/agents/${encodeURIComponent(agentId)}/full-score`, {});
       setStatus("Full score generated.");
       await rerender();
     } catch (error) {
@@ -1396,8 +1401,14 @@ async function renderHome() {
   if (homeStart) homeStart.innerHTML = homeStartHtml({ agentId, demoMode, activation: onboarding?.activation });
   const waitingApprovals = document.getElementById("homeWaitingApprovals");
   if (waitingApprovals) {
-    waitingApprovals.innerHTML = approvalsTileHtml(await pendingApprovalCount());
+    const firstCount = await pendingApprovalCount();
+    waitingApprovals.innerHTML = approvalsTileHtml(firstCount);
     syncWaiting(document);
+    if (firstCount !== null) subscribeOrgSse(approvalTileRefresher({ forget: forgetPendingCount, count: pendingApprovalCount, draw: (count) => {
+      waitingApprovals.innerHTML = approvalsTileHtml(count);
+      syncWaiting(document);
+      setNavBadge(document, "./approvals", count);
+    } }), "approvalsTile");
   }
   // The claim strip moves under "More" below; take it out of #app first so this re-render does not destroy it.
   const claimStrip = document.getElementById("claimStrip");
@@ -1505,7 +1516,7 @@ async function renderHome() {
         <div class="studio-kicker">Desktop app</div>
         <h3>Native macOS shell, same AMC evidence-first surface.</h3>
         <p class="muted">
-          The macOS app now starts local demo-mode Studio and renders this Console inside a native WebKit window. Windows still launches the same local URL in the system browser. Both keep the same flow: 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs, and 1,505 CLI paths.
+          The macOS app now starts local demo-mode Studio and renders this Console inside a native WebKit window. Windows still launches the same local URL in the system browser. Both keep the same flow: 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs, and 1,507 CLI paths.
         </p>
       </div>
       <div class="row wrap">
@@ -1533,7 +1544,7 @@ async function renderHome() {
     renderLine(document.getElementById("integrityTrend"), [latestRun.integrityIndex, latestRun.integrityIndex]);
   }
   bindFullScore("studioRunFullScore", renderHome);
-  onAction(document.getElementById("studioRunOnboarding"), "click", async (event) => {
+  if (!replaceInHostMode(document.getElementById("studioRunOnboarding"), window.location.pathname, getCurrentUser()?.userId === "local-demo")) onAction(document.getElementById("studioRunOnboarding"), "click", async (event) => {
     const button = event.currentTarget;
     const original = button.textContent;
     button.textContent = "running...";
@@ -1584,11 +1595,15 @@ async function renderAgent() {
   }
   // A run whose seal fails shows nothing taken from its file: no score, coverage, readiness, chart or pass state.
   const sealFails = runSealFails(row.latestRun);
+  // No accepted evidence yet is "Not yet scored." with the reason; an invalid or unverified run keeps its red warning.
+  const awaiting = awaitingEvidence(report, sealFails);
+  const notScoredReason = awaiting
+    ? notYetScoredReason(await apiGet(`/forecast/latest?scope=agent&targetId=${encodeURIComponent(agentId)}`).catch(() => null)) : "";
   const layers = report?.layerScores || [];
   const overall = layers.reduce((s, x) => s + x.avgFinalLevel, 0) / Math.max(1, layers.length);
   const trust = sealFails ? UNTRUSTED_SEAL_LABEL : String(report?.trustLabel ?? "");
   // The score in ink with its labels, the layers as ink bars and the first gaps; the run's full wording one click away.
-  const score = report && !sealFails ? `<div class="agent-score">${scoreDialHtml(overall, { notes: [trust, report.evidenceReadiness?.label] })}
+  const score = report && !sealFails && !awaiting ? `<div class="agent-score">${scoreDialHtml(overall, { notes: [trust, report.evidenceReadiness?.label] })}
       <div class="agent-score-side">${statRowHtml([["Integrity, out of 1", Number(report.integrityIndex || 0).toFixed(3)], ["Evidence coverage", `${(Number(report.evidenceCoverage || 0) * 100).toFixed(1)}%`],
           ["Claims", report.evidenceReadiness?.claimEligible === true ? "Allowed" : "Blocked"]])}
         ${layerBarsHtml(layers)}</div></div>
@@ -1610,10 +1625,11 @@ async function renderAgent() {
       <a href="./fleet">All agents</a>
     </div>
     <section class="card agent-card">
-      ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
+      ${awaiting ? emptyState({ pictureName: "check", line: "Not yet scored.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
-        action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })}
-      ${runStateWarning(row.latestRun)}
+        action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })
+        + `<p class="muted" id="agentNotScoredReason">${htmlEscape(notScoredReason)}</p>` : ""}
+      ${awaiting && report ? "" : runStateWarning(row.latestRun)}
       ${score}
       ${report ? moreInfo("About this score", details) : details}
     </section>
@@ -1819,11 +1835,10 @@ async function renderApprovals(fromEvent = false) {
       row.contextIntegrity?.valid === true;
     if (canDecide) {
       return `<div class="row" data-agent="${htmlEscape(row.agentId || agentId)}" data-intent="${htmlEscape(row.intentId || "")}" data-digest="${htmlEscape(row.requestDigestSha256 || "")}">
-            ${offersApprove(row, a4Rows.includes(row) || Boolean(a4.a4ProjectOf(row.intentId)) || row.approvalRequestId.startsWith("a4gate_")) ? `<button data-approve="${htmlEscape(row.approvalRequestId)}">Approve</button>
-            <button class="secondary" data-sim="${htmlEscape(row.approvalRequestId)}" title="Records a simulation-only decision. It does not start a preview or count toward approval to run.">Dry run only</button>`
-              : selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`}
+            ${approveControlsHtml(row, { isProjectRequest: a4Rows.includes(row) || Boolean(a4.a4ProjectOf(row.intentId)) || row.approvalRequestId.startsWith("a4gate_"), adminToken: Boolean(getAdminToken()) })
+              ?? (selectedApprovalId ? "" : `<a class="button secondary" href="./approvals?agent=${encodeURIComponent(row.agentId || agentId)}&approval=${encodeURIComponent(row.approvalRequestId)}">See the call to decide</a>`)}
             <button class="danger" data-deny="${htmlEscape(row.approvalRequestId)}">Deny</button>
-            ${a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
+            ${getAdminToken() || a4Rows.includes(row) || a4.a4ProjectOf(row.intentId) || row.approvalRequestId.startsWith("a4gate_") ? "" : `<button class="secondary" data-sign="${htmlEscape(row.approvalRequestId)}" data-sign-approve="${offersApprove(row, false) ? "1" : "0"}" title="Record this decision with your electronic signature">Sign…</button>`}
           </div><p class="action-error status-bad" data-appr-decision-error role="alert" hidden></p>`;
     }
     return approvalActorAllowed && row.status === "PENDING"
@@ -2880,22 +2895,32 @@ async function renderExperiments() {
 }
 
 let orgEventStream = null;
-function subscribeOrgSse(onUpdate) {
+// One handler per key, all fed by one stream: a page subscribes under "page" (again on each redraw, replacing its own),
+// and a part of the page such as the Home approvals tile under its own key.
+const orgSseHandlers = new Map();
+function subscribeOrgSse(onUpdate, key = "page") {
+  if (typeof onUpdate === "function") orgSseHandlers.set(key, onUpdate);
   if (orgEventStream || typeof EventSource === "undefined") {
     return;
   }
   try {
     orgEventStream = new EventSource(orgEventsPath(), { withCredentials: true });
     const handler = (event) => {
+      let payload;
       try {
-        const payload = JSON.parse(event.data || "{}");
-        window.__amcOrgSseVersion = Number(window.__amcOrgSseVersion || 0) + 1;
-        window.__amcOrgSseLastEvent = payload.type || "UNKNOWN";
-        if (typeof onUpdate === "function") {
-          onUpdate(payload);
-        }
+        payload = JSON.parse(event.data || "{}");
       } catch {
-        // ignore malformed events
+        return; // ignore malformed events
+      }
+      window.__amcOrgSseVersion = Number(window.__amcOrgSseVersion || 0) + 1;
+      window.__amcOrgSseLastEvent = payload.type || "UNKNOWN";
+      for (const onEvent of orgSseHandlers.values()) {
+        try {
+          onEvent(payload);
+        } catch (error) {
+          // One view's failure does not stop the others from redrawing.
+          console.error("A view could not redraw after a live update:", error);
+        }
       }
     };
     [
@@ -2991,12 +3016,14 @@ function renderRuntimeEventRows(events) {
 
 async function renderRuntimeRuns() {
   const agentId = currentAgent();
-  const [statusEnvelope, runsEnvelope, ratesEnvelope] = await Promise.all([
+  const [statusEnvelope, runsEnvelope, ratesEnvelope, sessionsEnvelope] = await Promise.all([
     apiGet(`/api/v1/runtime/status?agentId=${encodeURIComponent(agentId)}`).catch((error) => ({ error: errText(error) })),
     apiGet(`/api/v1/runtime/runs?agentId=${encodeURIComponent(agentId)}&limit=20`).catch(() => ({ runs: [] })),
-    apiGet(`/api/v1/runtime/tool-rates?agentId=${encodeURIComponent(agentId)}&window=24h`).catch(() => null)
+    apiGet(`/api/v1/runtime/tool-rates?agentId=${encodeURIComponent(agentId)}&window=24h`).catch(() => null),
+    apiGet(sessionsCountPath(agentId)).catch((error) => ({ error: errText(error) }))
   ]);
   const status = apiPayload(statusEnvelope) || {};
+  const counted = liveRunCounts(status, apiPayload(sessionsEnvelope));
   const runsPayload = apiPayload(runsEnvelope) || {};
   const runs = Array.isArray(runsPayload.runs) ? runsPayload.runs : [];
   const latest = status.latest || runs[0] || null;
@@ -3005,10 +3032,11 @@ async function renderRuntimeRuns() {
     : null;
   const events = Array.isArray(latestDetail?.events) ? latestDetail.events : [];
   root.innerHTML = `
-    ${pageIntroHtml("What is running now", "Your connected agents' runs, as they happen.", { id: "runtimeIntro" })}
-    ${statRowHtml([["running", Number(status.running || 0)], ["need a look", Number(status.degraded || 0)], ["finished", Number(status.completed || 0)], ["in all", Number(status.total || 0)]])}
+    ${pageIntroHtml("What is running now", "Runs recorded by your connected agents, and agent sessions from the console and the terminal.", { id: "runtimeIntro" })}
+    ${statRowHtml(counted.stats)}
+    ${liveRunNoteHtml(counted)}
     <section class="card">
-      ${runs.length ? runCardsHtml(runs, formatTime) : emptyState({ pictureName: "empty", line: "No live runs yet.", action: `<p class="muted">To connect an agent, run <code>${htmlEscape(`amc connect --agent='${String(agentId).replaceAll("'", "'\\''")}'`)}</code> in a terminal.</p>` })}
+      ${runs.length ? runCardsHtml(runs, formatTime) : liveRunEmptyHtml(counted, agentId)}
     </section>
     <div class="records-folds">
       ${moreInfo("What is a live run?", "<p>Runs of your connected agents as they happen: status, events, alerts and receipts. A run that stopped can be picked up again.</p>")}
@@ -3888,6 +3916,7 @@ async function renderPage() {
   }
   decorateShell();
   document.getElementById("claimStrip")?.removeAttribute("hidden");
+  if (reloadsWhenRestored(page)) reloadWhenRestored();
 
   const me = getCurrentUser();
   if (me) {
@@ -4205,7 +4234,8 @@ async function renderPage() {
         root,
         card,
         apiGet,
-        apiPost
+        apiPost,
+        adminToken: Boolean(getAdminToken())
       });
     }
     if (page === "value") {

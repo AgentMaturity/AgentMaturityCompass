@@ -117,7 +117,7 @@ function actionsOf(workspace: string, agentId: string | null, rows: readonly Evi
 }
 
 /** The store's files: when none changed, the verified list built from them is reused instead of loading the history again. */
-function storeKey(workspace: string): string {
+export function storeKey(workspace: string): string {
   return ["evidence.sqlite", "evidence.sqlite-wal", join("jsonl", "events.jsonl"), "session-store.json"].map((file) => {
     try { const stat = statSync(join(workspace, ".amc", file)); return `${stat.size}:${stat.mtimeMs}`; } catch { return "-"; }
   }).join("|");

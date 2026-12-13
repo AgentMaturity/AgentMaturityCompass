@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { validateCliExec } from "../src/studio/cliBridge.js";
+import { validateCliExec as validate } from "../src/studio/cliBridge.js";
+
+// These cases describe the full bridge (the admin token or an OWNER); tests/cliBridgeLeastPrivilege.test.ts covers the restricted caller.
+const validateCliExec = (req: Parameters<typeof validate>[0]) => validate(req, "full");
 
 describe("CLI Bridge", () => {
   describe("validateCliExec", () => {
@@ -20,13 +23,13 @@ describe("CLI Bridge", () => {
     });
 
     it("rejects dangerous commands without confirm", () => {
-      expect(validateCliExec({ command: "vault seal" })).toContain("confirm:true");
-      expect(validateCliExec({ command: "vault destroy" })).toContain("confirm:true");
+      expect(validateCliExec({ command: "vault forget" })).toContain("confirm:true");
+      expect(validateCliExec({ command: "vault rotate-keys" })).toContain("confirm:true");
       expect(validateCliExec({ command: "down" })).toContain("confirm:true");
     });
 
     it("matches dangerous and interactive commands on the argv that runs, not the raw string", () => {
-      for (const command of ["vault  seal", "vault\tseal", '"vault" seal', "'vault' 'seal'", "--json vault seal", "vault --json seal", "amc  vault   seal"]) {
+      for (const command of ["vault  forget", "vault\tforget", '"vault" forget', "'vault' 'forget'", "--json vault forget", "vault --json forget", "amc  vault   forget"]) {
         expect(validateCliExec({ command }), command).toContain("confirm:true");
         expect(validateCliExec({ command, confirm: true }), command).toBeNull();
       }
@@ -39,6 +42,9 @@ describe("CLI Bridge", () => {
 
     it("applies both lists to args too, and refuses an args key that is not an option name", () => {
       expect(validateCliExec({ command: "--no-color", args: { json: "down" } })).toContain("confirm:true");
+      // A parent command's option value inside the path does not hide the guarded command Commander runs.
+      expect(validateCliExec({ command: "connect --agent a hooks remove" })).toContain("confirm:true");
+      expect(validateCliExec({ command: "connect --agent a hooks remove", confirm: true })).toBeNull();
       expect(validateCliExec({ command: "--no-color", args: { json: "quickscore" } })).toContain("cannot run headless");
       expect(validateCliExec({ command: "--json", args: { "--": "down" } })).toContain("not an option name");
       expect(validateCliExec({ command: "status", args: { "": "down" } })).toContain("not an option name");
@@ -46,7 +52,7 @@ describe("CLI Bridge", () => {
     });
 
     it("allows dangerous commands with confirm", () => {
-      expect(validateCliExec({ command: "vault seal", confirm: true })).toBeNull();
+      expect(validateCliExec({ command: "vault forget", confirm: true })).toBeNull();
       expect(validateCliExec({ command: "down", confirm: true })).toBeNull();
     });
 
@@ -94,7 +100,7 @@ describe("CLI entry (H2)", () => {
     const { execCliCommand } = await import("../src/studio/cliBridge.js");
     const workspace = mkdtempSync(join(tmpdir(), "amc-clibridge-"));
     try {
-      const result = await execCliCommand(workspace, { command: "amc --version", format: "text", timeout: 60_000 });
+      const result = await execCliCommand(workspace, { command: "amc --version", format: "text", timeout: 60_000 }, "full");
       expect(result.stderr).not.toContain(resolve(workspace, "dist/cli.js"));
       expect(result.ok, result.stderr).toBe(true);
       expect(result.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);

@@ -2,11 +2,13 @@
  * `amc verify all` on optional features: a feature the workspace never configured reads NOT_CONFIGURED and does not
  * withhold the headline, while a configured feature that fails verification still fails it.
  */
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { initWorkspace } from "../src/workspace.js";
+import YAML from "yaml";
+import { initWorkspace, signAmcConfig } from "../src/workspace.js";
+import { anchorReceiptPath, anchorsDir, checkpointNotePath } from "../src/transparency/anchors/anchor.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import { verifyAllExit } from "../src/cli-trust-flags.js";
 import { passportPolicyPath, savePassportPolicy } from "../src/passport/passportStore.js";
@@ -48,7 +50,8 @@ const run = (workspace: string) => verifyAll({ workspace, trust: workspaceKeyTru
 /** Every optional part a fresh workspace has not set up, in report order. */
 const FRESH_NOT_CONFIGURED = [
   "prompt-scheduler-signature", "prompt-packs", "audit-binder-exports", "passport-policy-signature", "passport-workspace-integrity",
-  "standard-schema-bundle", "a4-projects", "eval-results", "forecast-signatures", "bench-artifacts", "backup-manifests", "release-bundles"
+  "standard-schema-bundle", "a4-projects", "eval-results", "forecast-signatures", "bench-artifacts", "backup-manifests", "release-bundles",
+  "public-anchor"
 ];
 const status = (report: Awaited<ReturnType<typeof run>>, id: string) => report.checks.find((check) => check.id === id)?.status;
 
@@ -64,6 +67,35 @@ describe("verify all: not configured is not INCOMPLETE", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     verifyAllExit(report, workspaceKeyTrust(ws));
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  // T-107: verify all says whether a public log anchor exists; only an anchor that does not verify changes the headline.
+  test("public-anchor names the anchor state and withholds nothing while unanchored", async () => {
+    const ws = fresh();
+    const anchorCheck = (report: Awaited<ReturnType<typeof run>>) => report.checks.find((check) => check.id === "public-anchor");
+    const none = await run(ws);
+    expect(anchorCheck(none)).toEqual({ id: "public-anchor", status: "NOT_CONFIGURED", critical: false,
+      details: [expect.stringMatching(/^Public log anchor: none \(unanchored\): no public log is configured/)] });
+    const config = join(ws, ".amc", "amc.config.yaml");
+    writeFileSync(config, YAML.stringify({ ...YAML.parse(readFileSync(config, "utf8")),
+      transparency: { anchors: [{ name: "rekor", backend: "rekor-v2", url: "https://log.invalid/", logIds: ["rekor-v2-shard"] }] } }));
+    signAmcConfig(ws);
+    const pending = await run(ws);
+    expect(anchorCheck(pending)).toMatchObject({ status: "WARN", critical: false,
+      details: [expect.stringMatching(/^Public log anchor: none \(unanchored\): a public log is configured \(rekor\)/)] });
+    // The headline and exit are what they were before the check existed.
+    expect(pending.status).toBe("PASS");
+    expect(pending.ok).toBe(true);
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+    verifyAllExit(pending, workspaceKeyTrust(ws));
+    expect(exit).not.toHaveBeenCalled();
+    mkdirSync(anchorsDir(ws), { recursive: true });
+    writeFileSync(anchorReceiptPath(ws, 1, "rekor"), "{}");
+    writeFileSync(checkpointNotePath(ws, 1), "not a signed note");
+    const forged = await run(ws);
+    expect(anchorCheck(forged)).toMatchObject({ status: "FAIL", critical: false, details: [expect.stringMatching(/^Public log anchor: INVALID \(.+\)$/)] });
+    expect(forged.status).toBe("FAIL");
+    expect(forged.criticalFail).toBe(false);
   });
 
   // HL-47 (b): recorded eval suite runs, recounted from their signed rows on the verified handle.

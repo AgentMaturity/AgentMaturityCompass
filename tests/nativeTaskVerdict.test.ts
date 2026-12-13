@@ -3,6 +3,7 @@ import type { AgentRunVerification } from "../src/agent/runReport.js";
 import { nativeEvidenceVerdict, verifyNativeTaskEvidence } from "../src/studio/nativeTaskVerdict.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { renderTaskVerification } from "../src/console/assets/nativeTasksView.js";
+import { monitorPinStep } from "../src/ledger/ledgerIssuanceVerdict.js";
 
 // Studio's native-task verify (P0-14): the only caller that enables the live scope, and fail-closed on every branch.
 const base: AgentRunVerification = {
@@ -20,7 +21,7 @@ describe("Studio native-task evidence verdict", () => {
 
   it("fails closed on an unanchored prefix, a failed prefix and every inconsistent or unexpected shape", () => {
     const unanchored = { ...prefix, prefixVerified: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } };
-    expect(nativeEvidenceVerdict(unanchored)).toMatchObject({ verification: "failed", scope: null, error: expect.stringMatching(/^NOT PINNED: .*Next step: run amc trust pin-monitor/) });
+    expect(nativeEvidenceVerdict(unanchored)).toMatchObject({ verification: "failed", scope: null, error: expect.stringMatching(/^NOT PINNED: .*Pin it: at a terminal, run amc trust pin-monitor/) });
     const distrusted = { ...unanchored, trustRoot: { ...unanchored.trustRoot, monitorAdmission: { status: "distrusted", keyId: "k" } } };
     expect(nativeEvidenceVerdict(distrusted)).toMatchObject({ verification: "failed", error: expect.stringMatching(/^UNTRUSTED: .*\(distrusted k\)/) });
     expect(nativeEvidenceVerdict({ ...prefix, prefixVerified: false, integrityOk: false })).toMatchObject({ verification: "failed", scope: null });
@@ -31,6 +32,37 @@ describe("Studio native-task evidence verdict", () => {
       { ...prefix, ok: true }, { ...prefix, unfinalizedSessions: [] }, { ...prefix, unfinalizedSessions: [1] }, { ...prefix, scope: "complete-ledger" }
     ]) {
       expect(nativeEvidenceVerdict(odd), JSON.stringify(odd)).toMatchObject({ verification: "failed", scope: null });
+    }
+  });
+
+  it("names a missing pin with both routes and the fingerprint, keeping its prefix, only when it is the sole reason", () => {
+    const unpinned = { ...base, ok: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } };
+    const verdict = nativeEvidenceVerdict(unpinned);
+    expect(verdict.verification).toBe("failed");
+    expect(verdict.error).toMatch(/^NOT PINNED: /);
+    expect(verdict.error).toContain(monitorPinStep("f".repeat(64)));
+    expect(verdict.error).toContain("amc trust pin-monitor");
+    expect(verdict.error).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
+    expect(verdict.error).toContain("f".repeat(64));
+    // Studio copies its environment when it starts, so the unattended route there needs a restart.
+    expect(verdict.error).toContain("Studio reads AMC_EXPECTED_MONITOR_FINGERPRINT when it starts: set it, then amc down and amc up.");
+    // No fingerprint in the report: the step still names both routes.
+    expect(nativeEvidenceVerdict({ ...unpinned, trustRoot: { ...unpinned.trustRoot, monitorFingerprint: null, expectedFingerprint: null } }).error).toContain(monitorPinStep(null));
+    // A missing pin beside another finding is not shown as only waiting for the pin.
+    for (const other of [{ erasedReferences: [{}] }, { restoredAfterErasure: [{}] }, { unanchoredErasureRecords: [{}] }, { trustRoot: { ...unpinned.trustRoot, anchored: true } }]) {
+      const mixed = nativeEvidenceVerdict({ ...unpinned, ...other });
+      expect(mixed.verification, JSON.stringify(other)).toBe("failed");
+      expect(mixed.error, JSON.stringify(other)).not.toMatch(/^NOT PINNED:/);
+    }
+  });
+
+  it("an expected fingerprint the key does not match is UNTRUSTED with the mismatch named, never NOT PINNED", () => {
+    const unpinned = { ...base, ok: false, trustRoot: { ...base.trustRoot, anchored: false, expectedFingerprint: null, monitorAdmission: { status: "not-pinned" } } };
+    expect(nativeEvidenceVerdict(unpinned).error).toMatch(/^NOT PINNED: /);
+    for (const verdict of [nativeEvidenceVerdict(unpinned, true), nativeEvidenceVerdict({ ...unpinned, trustRoot: { ...unpinned.trustRoot, expectedFingerprint: "e".repeat(64) } })]) {
+      expect(verdict.verification).toBe("failed");
+      expect(verdict.error).toMatch(/^UNTRUSTED: /);
+      expect(verdict.error).toContain("does not match");
     }
   });
 
@@ -45,8 +77,10 @@ describe("Studio native-task evidence verdict", () => {
   it("the console shows not pinned and not evaluated in their own words with the next step, never as a pass or as tamper", () => {
     const unpinned = nativeEvidenceVerdict({ ...base, ok: false, trustRoot: { ...base.trustRoot, anchored: false, monitorAdmission: { status: "not-pinned" } } });
     const pinned = renderTaskVerification({ agentId: "a", verification: unpinned.verification, error: unpinned.error });
-    expect(pinned).toContain("<strong>Not verified: the monitor key is not pinned</strong>");
-    expect(pinned).toContain("Next step: run amc trust pin-monitor");
+    expect(pinned).toContain("<strong>Recorded, not yet verified</strong>");
+    expect(pinned).toContain("run amc trust pin-monitor");
+    expect(pinned).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
+    expect(pinned).not.toContain("status-bad");
     expect(pinned).not.toContain("Evidence verification failed");
     const locked = nativeEvidenceVerdict({ ...base, ok: false, payloadsNotEvaluated: ["Event e1 payload not evaluated: x"] });
     expect(renderTaskVerification({ agentId: "a", verification: locked.verification, error: locked.error })).toContain("<strong>Not verified: some payloads could not be read</strong>");
@@ -63,7 +97,7 @@ describe("Studio native-task evidence verdict", () => {
 
   it("is the only place the live scope is enabled, and a thrown verifier is failed, not verified", async () => {
     const verify = vi.fn(async () => prefix);
-    const trust = { mode: "pinned" } as never;
+    const trust = { mode: "pinned", explicitPins: [] } as never;
     expect(await verifyNativeTaskEvidence("/w", "s1", trust, verify)).toMatchObject({ verification: "anchored-prefix" });
     expect(verify).toHaveBeenCalledWith("/w", "s1", trust, { allowLiveLegacySessions: true });
     const thrown = await verifyNativeTaskEvidence("/w", "s1", trust, async () => { throw new Error("unable to open database file"); });

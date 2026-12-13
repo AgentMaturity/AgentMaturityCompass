@@ -1,7 +1,8 @@
 /** `amc trust pin-monitor`: the operator pins this workspace's monitor key so verified artefacts can be issued (src/trust/monitorPin.ts). */
 import chalk from "chalk";
 import type { Command } from "commander";
-import { monitorPinStatus, PIN_MONITOR_VOUCHING, pinMonitorKey } from "./trust/monitorPin.js";
+import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
+import { MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, pinMonitorKey } from "./trust/monitorPin.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
 
 export function registerTrustPinCommand(trust: Command): void {
@@ -29,22 +30,40 @@ export function registerTrustPinCommand(trust: Command): void {
         }
         console.log("Rerun this command before the list expires (one year); every session start on this machine stops while it is expired.");
       } catch (error) {
-        console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(chalk.red(message));
+        // Refused only for want of a person at a terminal (confirmOperatorFactor's refusal): name the unattended route.
+        if (status.admission === "not-pinned" && message.includes("must be run at an interactive terminal")) console.log(chalk.yellow(monitorPinStep(status.fingerprint)));
         process.exitCode = 1;
       }
     });
 }
 
+/** The one rule for when amc init and amc up ask about the pin: a person at a terminal who typed the vault passphrase in this command. */
+export function pinPromptAllowed(typedPassphrase: boolean): boolean {
+  return process.stdin.isTTY === true && typedPassphrase;
+}
+
 /**
- * End of first setup (`amc init`): offer the pin to a person at a terminal who typed the vault passphrase in this init,
- * since the pin asks for it again at its own prompt; otherwise print the one command to run.
+ * End of `amc init` and `amc up`: nothing when the key is already pinned; otherwise offer the pin when pinPromptAllowed
+ * (the pin asks for the passphrase again at its own prompt), or print both routes with the fingerprint.
  */
 export async function offerMonitorPin(workspace: string, canPrompt: boolean): Promise<void> {
-  const line = "Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once: run amc trust pin-monitor at a terminal.";
-  if (!canPrompt) { console.log(chalk.yellow(line)); return; }
+  let status: ReturnType<typeof monitorPinStatus> | null = null;
+  try { status = monitorPinStatus(workspace); } catch { /* an unreadable key still gets the step, without a fingerprint */ }
+  if (status?.pinned) return;
+  // A trust list that does not load (bad signature, rollback, expiry) is not "never pinned": say why, and do not offer to pin over it.
+  if (status !== null && status.admission === null) { console.error(chalk.red(`Monitor key pin not checked: ${status.how}`)); return; }
+  // Revoked, expired, distrusted and the rest are a decision someone made about this key: name it, never offer to pin over it.
+  if (status !== null && status.admission !== "not-pinned") {
+    console.error(chalk.red(`Monitor key not admitted (${status.admission}): ${status.detail ?? "no detail"}. ${MONITOR_PIN_CHECK_LIST}`));
+    return;
+  }
+  const line = `Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. ${monitorPinStep(status?.fingerprint ?? null)}`;
+  if (!canPrompt || status === null) { console.log(chalk.yellow(line)); return; }
   const { default: inquirer } = await import("inquirer");
   const { pin } = await inquirer.prompt([{ type: "confirm", name: "pin", default: true,
-    message: `Pin this workspace's monitor key (${monitorPinStatus(workspace).fingerprint.slice(0, 16)}…) now, so verified artefacts can be issued?` }]);
+    message: `Pin this workspace's monitor key (${status.fingerprint.slice(0, 16)}…) now, so verified artefacts can be issued?` }]);
   if (!pin) { console.log(chalk.yellow(line)); return; }
   console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
   // Init exported the passphrase it just took; the pin takes it typed at its own prompt, never from the environment.

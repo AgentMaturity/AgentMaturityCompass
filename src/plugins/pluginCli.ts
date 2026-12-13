@@ -68,8 +68,9 @@ export function pluginRegistryInitCli(params: {
   dir: string;
   registryId?: string;
   registryName?: string;
+  keyOut?: string;
 }) {
-  return initPluginRegistry(params);
+  return initPluginRegistry({ dir: params.dir, registryId: params.registryId, registryName: params.registryName, keyOut: params.keyOut });
 }
 
 export function pluginRegistryPublishCli(params: {

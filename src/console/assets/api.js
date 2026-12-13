@@ -268,7 +268,9 @@ export function pendingApprovalCount() {
   if (!me || me.userId === "local-demo" || !(me.roles || []).some((role) => APPROVER_ROLES.includes(role))) return Promise.resolve(null);
   const agent = new URLSearchParams(window.location.search).get("agent") || "default";
   try {
-    const kept = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+    // A reload asks Studio again: the person reloads because they expect the current count.
+    const reloaded = performance.getEntriesByType("navigation")[0]?.type === "reload";
+    const kept = reloaded ? null : JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
     if (kept && kept.user === me.userId && kept.agent === agent && Date.now() - kept.at < 60_000) return Promise.resolve(kept.count);
   } catch { /* no storage: ask Studio */ }
   pending ??= countPending(agent).then((count) => {
@@ -278,7 +280,7 @@ export function pendingApprovalCount() {
   return pending;
 }
 
-function forgetPendingCount() {
+export function forgetPendingCount() {
   pending = null;
   try { sessionStorage.removeItem(PENDING_KEY); } catch { /* no storage */ }
 }

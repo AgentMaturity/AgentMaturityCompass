@@ -106,6 +106,7 @@ the whole loop with no provider.
 - another evolve loop is running in the same evaluation workspace;
 - the workspace holds test claims from a pre-release version of the case digest (use a fresh evaluation workspace);
 - the test split would hold fewer than five case families (the message gives the numbers);
+- the suite or the safety suite holds a case tagged `amc-bench:holdout` (AMC-Bench held-out cases are never used for tuning);
 - the evaluation workspace tree (up to 32 folders deep and 200,000 entries; deeper or larger refuses) or any fixture
   folder of either suite holds an instruction or memory file (AGENTS.md, CLAUDE.md, AMC.md, GEMINI.md, .cursorrules,
   or a `.local.md` overlay, in any letter case), or the workspace or the AMC home has a hooks file, skills or MCP

@@ -68,7 +68,8 @@ export async function handleIdentityRoute(
       const out = identityProviderAddOidcCli(body);
       apiSuccess(res, out, 201);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'OIDC provider add failed');
+      const message = err instanceof Error ? err.message : 'OIDC provider add failed';
+      apiError(res, message.startsWith('Unknown OIDC provider setting') ? 400 : 500, message);
     }
     return true;
   }

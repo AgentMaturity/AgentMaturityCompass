@@ -2,7 +2,8 @@
 // open the full notices.
 import { describe, expect, test } from "vitest";
 import { taskRouteSteps, renderTaskRoute, answerShown, turnEndingWords, renderTaskRecovery, renderTaskIdentity, renderOutcomeChips, nativeTasksShell, providerLabel, RUN_SUGGESTIONS,
-  STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel } from "../../src/console/assets/nativeTasksView.js";
+  STAND_IN_NOTICE, CORRECTNESS_NOTICE, submitButtonLabel, renderTaskVerification } from "../../src/console/assets/nativeTasksView.js";
+import { nativeEvidenceVerdict } from "../../src/studio/nativeTaskVerdict.js";
 
 const base = { state: "idle", turnEndReason: "complete", approvals: [], history: { status: "authenticated" }, verification: "not-verified" };
 const states = (task: unknown, options?: { stale?: boolean }) => taskRouteSteps(task, options).map((step: { state: string }) => step.state);
@@ -37,6 +38,29 @@ describe("taskRouteSteps", () => {
     expect(states({ ...base, state: "cancel-requested" })).toEqual(["done", "stop", "todo", "todo"]);
     expect(states({ ...base, turnEndReason: "error" })).toEqual(["done", "done", "stop", "todo"]);
     expect(taskRouteSteps({ ...base, state: "closed", verification: "failed" })[3]).toEqual({ label: "Check failed", state: "stop" });
+  });
+
+  test("a check that failed only for a missing monitor pin waits with the pin step; every other failed check stops", () => {
+    const pinStep = nativeEvidenceVerdict({ ok: false, prefixVerified: false, integrityOk: true, scope: "complete-ledger", unfinalizedSessions: [],
+      trustRoot: { anchored: false, monitorFingerprint: "f".repeat(64), expectedFingerprint: null, monitorAdmission: { status: "not-pinned" } } }).error as string;
+    expect(pinStep).toMatch(/^NOT PINNED: /);
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: pinStep })[3])
+      .toEqual({ label: "Recorded, not yet verified", state: "wait", hint: pinStep });
+    for (const error of ["UNTRUSTED: the trust list does not admit the key.", "Cold native verification refused this evidence.", "NOT EVALUATED: 1 payload(s).", null, "not pinned: lower case is not the server's prefix"]) {
+      expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error })[3], String(error)).toEqual({ label: "Check failed", state: "stop" });
+    }
+    // Text appended to the verdict (a lease that could not be revoked) is another failure: it stops, in the failure style.
+    const withLease = `${pinStep} The runtime's lease could not be revoked (store locked). It lapses within an hour of the runtime's start; fix that, then archive the task to revoke it.`;
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "failed", error: withLease })[3]).toEqual({ label: "Check failed", state: "stop" });
+    expect(renderTaskVerification({ ...base, agentId: "a", verification: "failed", error: withLease })).toContain("status-bad");
+    // The verification panel still shows that error, pin step included, under the failed label.
+    expect(renderTaskVerification({ ...base, agentId: "a", verification: "failed", error: withLease })).toContain(`<p>${withLease.replaceAll("'", "&#39;")}</p>`);
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: withLease })).toContain("status-bad");
+    // Once the key is pinned and the check passes, the panel is gone: it is derived from the server's verdict only.
+    expect(taskRouteSteps({ ...base, state: "closed", verification: "externally-anchored", error: null })[3]).toMatchObject({ label: "Checked", state: "done" });
+    // Task details show the step without the failure style; a real failure keeps it.
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: pinStep })).not.toContain("status-bad");
+    expect(renderTaskIdentity({ ...base, state: "closed", agentId: "a", taskId: "t", verification: "failed", error: "Cold native verification refused this evidence." })).toContain("status-bad");
   });
 
   test("Checked is done only for a full verification verdict", () => {

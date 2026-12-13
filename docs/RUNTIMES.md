@@ -44,7 +44,7 @@ runtimes:
     command: ""
     argsTemplate: []
 security:
-  trustBoundaryMode: shared
+  trustBoundaryMode: isolated   # the operator's declaration that agents cannot reach AMC home; AMC checks it, it does not enforce it
 supervise:
   extraEnv: {}
   includeProxyEnv: true

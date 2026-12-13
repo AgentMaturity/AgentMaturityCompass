@@ -402,12 +402,15 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   function receive(view) {
     const next = taskView(view);
     if (task && (next.taskId !== task.taskId || next.agentId !== task.agentId)) throw new Error("Task or agent identity changed unexpectedly. Refresh under the original identity.");
+    // When the selected task's run ends, other rows of "Your tasks" may have changed too: read the list once more.
+    const runEnded = Boolean(task) && ACTIVE.has(task.state) && !ACTIVE.has(next.state);
     task = next; selectedAgent = task.agentId; updateUrl(task.taskId);
     const index = tasks.findIndex(item=>item.taskId===task.taskId);
     if (task.archived && !el("nativeTaskIncludeArchived").checked) {
       if (index >= 0) tasks.splice(index,1);
     } else if (index < 0) tasks.unshift(task); else tasks[index] = task;
     confirmSubmission(task); project();
+    if (runEnded) void list().catch(showError);
   }
   function schedule() {
     clearTimer();

@@ -436,6 +436,19 @@ describe("genuine signed operator resolution", () => {
     expect(() => resolve(h)).toThrow(/resolution_not_approved/); unspent(h); noDispatch(f, before);
   });
 
+  test("recording matches the operator by username, as `amc action resolve` keys it, against a decision that records the user id", () => {
+    const f = fixture({ configureTools: config => { config.tools.allowedTools.push({ name: "owned.write-low", actionClass: "WRITE_LOW", effects: { repeatable: false } }); } });
+    const id = stateControl(f, "outcome_unknown", "owned.write-low"), before = snapshot(f), h = resolutionRequest(f, id, { effect: "not_applied", externalRef: null, operatorId: "ada" });
+    expect(h.request).toMatchObject({ requiredApprovals: 1, requireDistinctUsers: false });
+    // A session-token approval records the generated user id and the username; the operator is filed by username.
+    expect(decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: f.workspace, agentId: "default", approvalId: h.created.approvalRequestId,
+      decision: "APPROVED", mode: "EXECUTE", reason: "operator approves own filing", userId: "usr_ada_generated", username: "ada",
+      userRoles: ["OWNER"], expectedRequestDigestSha256: approvalRequestBindingDigest(h.request) }).approval.status).toBe("QUORUM_MET");
+    const policy = loadApprovalPolicy(f.workspace); policy.approvalPolicy.actionClasses.WRITE_LOW!.requireDistinctUsers = true;
+    initApprovalPolicy(f.workspace, policy); signedArtifact(join(f.workspace, ".amc", "approval-policy.yaml"), f.auditor);
+    expect(() => resolve(h)).toThrow(/dual_control/); unspent(h); noDispatch(f, before);
+  });
+
   test("a grant for another execution cannot settle this execution", () => {
     const f = fixture(), first = stateControl(f, "started"), second = stateControl(f, "started");
     f.journal.markUnknown(first, "owned first ambiguous control"); f.journal.markUnknown(second, "owned second ambiguous control");

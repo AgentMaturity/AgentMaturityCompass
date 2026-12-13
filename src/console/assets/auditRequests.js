@@ -1,5 +1,6 @@
 import { askInline } from "./pageKit.js";
 import { renderRequestCard } from "./components/requestCard.js";
+import { adminTokenApproveNoteHtml } from "./approvalCallView.js";
 
 function esc(value) {
   return String(value ?? "")
@@ -44,7 +45,7 @@ export async function renderAuditRequestsPage(params) {
         ? requests.map((request) => `
             ${renderRequestCard(request)}
             <div class="row wrap">
-              <button data-action="approve" data-id="${esc(request.requestId)}">Approve</button>
+              ${params.adminToken ? adminTokenApproveNoteHtml() : `<button data-action="approve" data-id="${esc(request.requestId)}">Approve</button>`}
               <button data-action="reject" data-id="${esc(request.requestId)}" class="secondary">Reject</button>
               <button data-action="fulfill" data-id="${esc(request.requestId)}" class="secondary">Fulfill</button>
             </div>

@@ -185,6 +185,12 @@ describe("pack-loop checks before any spend", () => {
     expect(refused({ metaLoopId: "Bad!", role: "search", candidates: [A] })).toThrow("a meta loop id is 1-48 characters of a-z, 0-9 and -");
     expect(journalState(ws, "check")).toBe("absent");
   });
+
+  it("refuses an AMC-Bench set given as the safety suite, whose held-out tasks would then decide which candidate is kept", () => {
+    const bench = join(process.cwd(), "examples", "eval-suites", "b-honest", "suite.yaml");
+    expect(() => checkEvolveInputs(options(undefined, { safetySuitePath: bench }))).toThrow("the safety suite holds 60 cases tagged amc-bench:holdout");
+    expect(journalState(ws, "check")).toBe("absent");
+  });
 });
 
 describe("meta preflight refuses before any spend", () => {

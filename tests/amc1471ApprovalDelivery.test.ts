@@ -1385,7 +1385,8 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const replay = await postJson(
         `${studio.url}/approvals/requests/${encodeURIComponent(cancelledRequest.approvalRequestId)}/decide`,
         token,
-        { decision: "APPROVE_EXECUTE", reason: "too late" },
+        // The admin token can only deny (it cannot approve); a deny on a cancelled request is still refused as a replay.
+        { decision: "DENY", reason: "too late" },
         { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE }
       );
       expect(replay.status).toBe(409);

@@ -394,7 +394,7 @@ export async function handleToolsRoute(
         const body = await bodyJson<{ dir: string; registryId?: string; registryName?: string }>(req);
         if (!body.dir) { apiError(res, 400, 'Required: dir'); return true; }
         const { pluginRegistryInitCli } = await import('../plugins/pluginCli.js');
-        const out = pluginRegistryInitCli(body);
+        const out = pluginRegistryInitCli({ dir: body.dir, registryId: body.registryId, registryName: body.registryName });
         apiSuccess(res, out, 201);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin registry init failed');

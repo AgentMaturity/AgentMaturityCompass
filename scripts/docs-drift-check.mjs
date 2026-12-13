@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
+import { repositoryDocFiles } from "./lib/repository-doc-files.mjs";
 
 const root = process.cwd();
 
@@ -17,8 +18,7 @@ const checkedRoots = [
   "docs/SOLO_DEV_QUICKSTART.md",
   "docs/TROUBLESHOOTING.md",
   "website",
-  "src/console",
-  "AMC_OS"
+  "src/console"
 ];
 
 export const forbiddenSourceNames = [
@@ -66,9 +66,8 @@ const allowedQuickscoreOptional = new Set([
   "website/openapi.yaml"
 ]);
 
-const internalClaimScopes = [
-  "AMC_OS/"
-];
+const archiveRoot = "AMC_OS";
+const docExtension = /\.(md|html|js|yaml|yml|txt)$/;
 
 function filesUnder(entry) {
   const full = join(root, entry);
@@ -83,7 +82,7 @@ function filesUnder(entry) {
       const childStat = statSync(childFull);
       if (childStat.isDirectory()) {
         walk(childFull);
-      } else if (/\.(md|html|js|yaml|yml|txt)$/.test(child)) {
+      } else if (docExtension.test(child)) {
         out.push(relative(root, childFull).replaceAll("\\", "/"));
       }
     }
@@ -252,7 +251,7 @@ function legacyFailures(files) {
         failures.push(`${file}: stale primary command matched ${pattern}`);
       }
     }
-    if (!internalClaimScopes.some((prefix) => file.startsWith(prefix))) {
+    if (!file.startsWith(archiveRoot + "/")) {
       for (const pattern of prohibitedPublicCapabilityClaims) {
         if (pattern.test(body)) {
           failures.push(`${file}: prohibited public capability claim matched ${pattern}`);
@@ -267,7 +266,8 @@ function legacyFailures(files) {
 }
 
 async function main() {
-  const files = [...new Set(checkedRoots.flatMap(filesUnder))];
+  const records = repositoryDocFiles(root, archiveRoot, docExtension) ?? filesUnder(archiveRoot);
+  const files = [...new Set([...checkedRoots.flatMap(filesUnder), ...records])];
   const failures = legacyFailures(files);
   const known = loadKnownCommands(readFileSync(join(root, "docs/CLI_COMMAND_INVENTORY.md"), "utf8"));
   const surfaces = await truthSurfaces();

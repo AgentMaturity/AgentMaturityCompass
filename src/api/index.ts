@@ -71,6 +71,8 @@ export interface ApiRouteContext {
    * person must read it from here rather than trusting a body field.
    */
   principal?: string;
+  /** True when the caller authenticated with the Studio admin token (a shared secret, not a person), set by the auth layer. */
+  adminToken?: boolean;
   /** Trusted authentication layer only: rereads the same credential/current roles before an awaited write returns. */
   revalidateAuthority?: () => boolean;
   /** Present only after Studio has checked native-task browser admission. */
@@ -249,7 +251,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleKillSwitchRoute(pathname, method, req, res, context.workspace, context.principal)
+    handler: (pathname, method, req, res, context) => handleKillSwitchRoute(pathname, method, req, res, context.workspace, context.principal, context.adminToken)
   },
   {
     id: 'runtime',
@@ -313,7 +315,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'router-local',
     // The oversight route signs a record naming its reviewer: it needs the authenticated principal (P1-17).
-    handler: (pathname, method, req, res, context) => handleIncidentRoute(pathname, method, req, res, context.workspace, context.principal, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleIncidentRoute(pathname, method, req, res, context.workspace, context.principal, context.revalidateAuthority, context.adminToken)
   },
   {
     id: 'assurance',
@@ -571,6 +573,7 @@ export async function handleApiRoute(
   principal?: string,
   nativeTasks?: NativeTaskApiContext,
   revalidateAuthority?: () => boolean,
+  adminToken = false,
   browserOwnerId?: string
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
@@ -586,7 +589,7 @@ export async function handleApiRoute(
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, browserOwnerId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, adminToken, browserOwnerId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import { recordApprovalDecisionMetric } from "../ops/metrics/metricsMiddleware.js";
+import { ADMIN_TOKEN_APPROVAL_REFUSED } from "./adminTokenApproval.js";
 import {
   approvalRequestBindingDigest,
   cancelApprovalRequest,
@@ -185,7 +186,8 @@ export async function decideApprovalInStudio(params: {
   // The inbox path: a reviewed digest that no longer names this request refuses. The decision of a signed-in, active
   // users.yaml user then binds the engine's digest, so consumers that count only bound decisions (governance records,
   // src/governor/boundRecords.ts) count it, as they count `amc approvals decide --session-token-file`. The admin token
-  // names no person and a workspace-router session is not checked against users.yaml: both stay unbound, as before.
+  // names no person and can only deny (refused below for any approval); a workspace-router session is not checked against
+  // users.yaml. Both decisions stay unbound.
   let boundDigest = params.expectedRequestDigestSha256;
   const reviewed = params.input.expectedRequestDigestSha256;
   if (boundDigest === undefined && reviewed !== undefined) {
@@ -211,6 +213,9 @@ export async function decideApprovalInStudio(params: {
   const mode = decision === "APPROVE_SIMULATE" ? "SIMULATE" : decision === "APPROVE_EXECUTE" ? "EXECUTE" : "SIMULATE";
   if (params.input.mode && decision !== "DENY" && params.input.mode !== mode) {
     throw new ApprovalStudioError(400, "decision and mode conflict");
+  }
+  if (params.actor.isAdmin && decision !== "DENY") {
+    throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED);
   }
 
   const inbox = requireTrustedPendingApproval({

@@ -4,7 +4,7 @@ AMC signs with one key per purpose, rotates and revokes keys with signed, chaine
 
 Workspace keys are not only an audit trail: live authorization checks verify against them, among them lease verification, execution tickets, approvals and policy guards. On a machine that committed a key set, every public key AMC reads must be the key that key set names, and the key set must be the exact generation this machine committed (its mark in AMC home). A writer that can change only the workspace therefore cannot swap a public key, restore older keys or roll the key set back.
 
-That binding lives in AMC home. Under `trustBoundaryMode: shared`, an agent that can also write AMC home can rewrite the marks and defeats it. The remedy is the `isolated` mode, which keeps agents out of AMC home, or keys a verifier pinned: a trust list, `--pubkey` or `--expect-monitor` ([TRUST_LIST.md](TRUST_LIST.md)). A portable verdict, on any machine, always needs pinned keys.
+That binding lives in AMC home. An agent that can also write AMC home can rewrite the marks and defeats it. `security.trustBoundaryMode: isolated` is the operator's signed declaration that agents cannot reach AMC home: AMC records the declaration and checks its signature, and it does not enforce it, so the operator must actually keep agents out of AMC home. Keys live in the same place in both modes, and the AMC process signs with them in-process; the setting moves no key. Process isolation of the signing key is the notary mode (`trust.mode: NOTARY`, [NOTARY.md](NOTARY.md)). The other remedy is keys a verifier pinned: a trust list, `--pubkey` or `--expect-monitor` ([TRUST_LIST.md](TRUST_LIST.md)). A portable verdict, on any machine, always needs pinned keys.
 
 ## Purposes
 

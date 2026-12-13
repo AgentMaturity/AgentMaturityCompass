@@ -412,7 +412,12 @@ export function calculateForecast(input: ForecastCreationParams) {
         riskScore,
         valueDrop,
         thresholds: policy.forecastPolicy.advisories.thresholds,
-        insufficientEvidenceReasons: gateReasons
+        insufficientEvidenceReasons: gateReasons,
+        observedRuns: signals.evidence.observedRuns,
+        minObservedRuns: policy.forecastPolicy.evidenceGates.minObservedRuns,
+        integrityLowFromMissingEvidence: signals.evidence.integrityLowFromMissingEvidence,
+        runsWithEvidence: signals.evidence.runsWithEvidence,
+        inputsClean: signals.evidence.inputsClean
       })
     : [];
 

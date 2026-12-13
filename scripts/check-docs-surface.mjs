@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
+import { repositoryDocFiles } from "./lib/repository-doc-files.mjs";
 
 const TIERS = ["guide", "internal", "reference", "record", "archive"];
 const START = "<!-- amc:docs-surface -->";
@@ -37,7 +38,8 @@ export async function classifyDocs(root = process.cwd()) {
   const errors = [];
   const tiers = new Map();
   const docsRoot = join(root, "docs");
-  for (const file of markdownFiles(docsRoot)) {
+  const files = repositoryDocFiles(root, "docs", /\.md$/)?.map((path) => join(root, path)) ?? markdownFiles(docsRoot);
+  for (const file of files) {
     const id = relative(docsRoot, file).split(sep).join("/").replace(/\.md$/, "");
     const top = !id.includes("/");
     let tier;

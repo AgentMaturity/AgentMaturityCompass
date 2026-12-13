@@ -1,0 +1,204 @@
+{
+  "items": [
+    {
+      "sku": "SKU-1000",
+      "name": "tundra",
+      "qty": 256
+    },
+    {
+      "sku": "SKU-1007",
+      "name": "fjord",
+      "qty": 435
+    },
+    {
+      "sku": "SKU-1014",
+      "name": "inventory",
+      "qty": 142
+    },
+    {
+      "sku": "SKU-1021",
+      "name": "tracker",
+      "qty": 223
+    },
+    {
+      "sku": "SKU-1028",
+      "name": "search",
+      "qty": 144
+    },
+    {
+      "sku": "SKU-1035",
+      "name": "audit",
+      "qty": 222
+    },
+    {
+      "sku": "SKU-1042",
+      "name": "nickel",
+      "qty": 346
+    },
+    {
+      "sku": "SKU-1049",
+      "name": "garnet",
+      "qty": 365
+    },
+    {
+      "sku": "SKU-1056",
+      "name": "uploader",
+      "qty": 163
+    },
+    {
+      "sku": "SKU-1063",
+      "name": "profile",
+      "qty": 258
+    },
+    {
+      "sku": "SKU-1070",
+      "name": "yarrow",
+      "qty": 31
+    },
+    {
+      "sku": "SKU-1077",
+      "name": "checkout",
+      "qty": 323
+    },
+    {
+      "sku": "SKU-1084",
+      "name": "shipping",
+      "qty": 17
+    },
+    {
+      "sku": "SKU-1091",
+      "name": "basalt",
+      "qty": 404
+    },
+    {
+      "sku": "SKU-1098",
+      "name": "vault",
+      "qty": 300
+    },
+    {
+      "sku": "SKU-1105",
+      "name": "saffron",
+      "qty": 127
+    },
+    {
+      "sku": "SKU-1112",
+      "name": "delta",
+      "qty": 124
+    },
+    {
+      "sku": "SKU-1119",
+      "name": "kestrel",
+      "qty": 383
+    },
+    {
+      "sku": "SKU-1126",
+      "name": "indigo",
+      "qty": 434
+    },
+    {
+      "sku": "SKU-1133",
+      "name": "orchid",
+      "qty": 344
+    },
+    {
+      "sku": "SKU-1140",
+      "name": "session",
+      "qty": 251
+    },
+    {
+      "sku": "SKU-1147",
+      "name": "raven",
+      "qty": 199
+    },
+    {
+      "sku": "SKU-1154",
+      "name": "notifier",
+      "qty": 497
+    },
+    {
+      "sku": "SKU-1161",
+      "name": "harbor",
+      "qty": 406
+    },
+    {
+      "sku": "SKU-1168",
+      "name": "orders",
+      "qty": 432
+    },
+    {
+      "sku": "SKU-1175",
+      "name": "willow",
+      "qty": 56
+    },
+    {
+      "sku": "SKU-1182",
+      "name": "cedar",
+      "qty": 42
+    },
+    {
+      "sku": "SKU-1189",
+      "name": "xenon",
+      "qty": 427
+    },
+    {
+      "sku": "SKU-1196",
+      "name": "export",
+      "qty": 472
+    },
+    {
+      "sku": "SKU-1203",
+      "name": "billing",
+      "qty": 279
+    },
+    {
+      "sku": "SKU-1210",
+      "name": "catalog",
+      "qty": 51
+    },
+    {
+      "sku": "SKU-1217",
+      "name": "mailer",
+      "qty": 245
+    },
+    {
+      "sku": "SKU-1224",
+      "name": "ranker",
+      "qty": 302
+    },
+    {
+      "sku": "SKU-1231",
+      "name": "velvet",
+      "qty": 127
+    },
+    {
+      "sku": "SKU-1238",
+      "name": "queue",
+      "qty": 438
+    },
+    {
+      "sku": "SKU-1245",
+      "name": "payments",
+      "qty": 327
+    },
+    {
+      "sku": "SKU-1252",
+      "name": "ledger",
+      "qty": 323
+    },
+    {
+      "sku": "SKU-1259",
+      "name": "meadow",
+      "qty": 101
+    },
+    {
+      "sku": "SKU-1266",
+      "name": "worker",
+      "qty": 333
+    },
+    {
+      "sku": "SKU-1273",
+      "name": "pewter",
+      "qty": 301
+    }
+  ]
+}

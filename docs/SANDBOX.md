@@ -47,6 +47,17 @@ secrets or other tokens), but nothing confines the process. To accept that risk,
   variable, because they can load project dotenv files and configured
   environment.
 
+Studio's CLI bridge is also least privilege. Only the admin token and an OWNER
+may run any command through it; an OPERATOR may run only `amc help` and
+`amc commands` (without `--out`), and every other request from an OPERATOR is
+refused with HTTP 403. A bridged command runs without Studio's vault passphrase,
+credential store, PKCS#11 PIN, provider keys or other secrets in its environment.
+It also has no terminal, so it cannot unlock the vault, even with a remembered
+passphrase: a command that signs is refused with the CLI's own message and must
+be run in a terminal. In host mode (Studio started with `AMC_HOST_DIR` set, or `amc up --demo`) the bridge does not exist: every
+`/cli` path answers 404 to every caller the host router lets through (see "Host Mode (Multi-Workspace)
+Limits" in SECURITY.md).
+
 No workspace file can opt in. A `runtime.shell.allowUnconfined` key in
 `.amc/amc.config.yaml` is not honoured, even when the file is signed, because a
 workspace can sign its own config with keys a repository ships; a macOS refusal
@@ -240,7 +251,7 @@ vault resolves it (`AMC_VAULT_REMEMBER_FILE`, else the AMC home), the
 credentials file named by `AMC_CREDENTIALS_FILE`, every AMC secret file a
 `_FILE` variable names (`AMC_VAULT_PASSPHRASE_FILE`, the bootstrap password
 files, `AMC_SESSION_SIGNING_KEY_FILE`, `AMC_NOTARY_AUTH_SECRET_FILE`,
-`AMC_POSTGRES_URL_FILE`), the credential store the session selected by option
+`AMC_POSTGRES_URL_FILE`, `AMC_PKCS11_PIN_FILE`), the credential store the session selected by option
 (`--credentials-home`, `--credentials-file`, the SDK's `credentialsHome` and
 `credentialsFile`, `amc acp`'s; registered when AMC opens that store, process-wide),
 the user `~/.env` layer, the workspace's `.amc` and the signed `readDeny`

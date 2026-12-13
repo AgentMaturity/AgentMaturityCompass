@@ -20,7 +20,7 @@ import { verifyBenchmarkArtifact } from "../src/benchmarks/benchVerify.js";
 import { ingestBenchmarks } from "../src/benchmarks/benchImport.js";
 import { benchmarkStats } from "../src/benchmarks/benchStats.js";
 import { scaffoldAgent } from "../src/fleet/registry.js";
-import { initUsersConfig } from "../src/auth/authApi.js";
+import { createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { enableLanMode } from "../src/pairing/lanMode.js";
 import { createPairingCode } from "../src/pairing/pairingCodes.js";
 import { exportEvidenceBundle } from "../src/bundles/bundle.js";
@@ -38,7 +38,7 @@ import { verifyToolsConfigSignature } from "../src/toolhub/toolhubValidators.js"
 import { verifyBudgetsConfigSignature } from "../src/budgets/budgets.js";
 import { verifyAlertsConfigSignature } from "../src/drift/alerts.js";
 import { verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
-import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
+import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { pinnedTrust, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
@@ -319,11 +319,22 @@ describe("console + approvals + what-if + benchmarks", () => {
       expect(poll.body).not.toContain("x-amc-admin-token");
       expect(poll.body).not.toContain(lease);
 
-      const approve = await httpRequestJson({
+      // The admin token cannot approve: a signed-in OWNER records the decision that counts.
+      const adminApprove = await httpRequestJson({
         url: `http://127.0.0.1:${port}/approvals/${encodeURIComponent(intent.approvalId!)}/approve`,
         method: "POST",
         adminToken: token,
         headers: { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE },
+        body: { mode: "EXECUTE", reason: "Approved for test" }
+      });
+      expect(adminApprove.status).toBe(403);
+      const ownerSession = createSession({ workspace, user: initUsersConfig({ workspace, username: "approval-owner", password: "approval-owner-password" }).owner });
+      const approve = await httpRequestJson({
+        url: `http://127.0.0.1:${port}/approvals/${encodeURIComponent(intent.approvalId!)}/approve`,
+        method: "POST",
+        cookie: `amc_session=${ownerSession.token}`,
+        headers: { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE, [NATIVE_CSRF_HEADER]: nativeCsrfTokenForSession(ownerSession.payload),
+          origin: `http://127.0.0.1:${port}` },
         body: {
           mode: "EXECUTE",
           reason: "Approved for test"

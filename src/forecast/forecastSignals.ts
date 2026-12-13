@@ -7,6 +7,7 @@ import { loadVerifiedOrgScorecardFile } from "../org/orgScorecard.js";
 import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { listTrustedRuns } from "../governor/runTrust.js";
+import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { listAgents } from "../fleet/registry.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { computeFailureRiskIndices } from "../assurance/indices.js";
@@ -44,6 +45,19 @@ export interface ForecastSignalBundle {
     latestIntegrityIndex: number;
     /** Null when the latest run measured no correlation (no receipted trace); never read as 0 or as passing. */
     latestCorrelationRatio: number | null;
+    /**
+     * True only when the latest integrity index is low because nothing was scored yet: no input at all, or a run whose
+     * readiness says no evidence was accepted and no receipt failed. A failed verification or boundary leaves it false.
+     */
+    integrityLowFromMissingEvidence: boolean;
+    /** Trusted runs in the window that accepted evidence, observed or not (for an org scope: its scorecards). */
+    runsWithEvidence: number;
+    /**
+     * False when any run in the look-back window crossed the trust boundary, had an invalid receipt, was unsigned, or did
+     * not verify for any reason other than an unpinned monitor key. True when there is no run; an org scorecard comes only
+     * through a verified loader.
+     */
+    inputsClean: boolean;
   };
   runRefs: string[];
   transformPlanInput: ForecastTransformPlanInput;
@@ -124,6 +138,16 @@ function listAgentIds(workspace: string): string[] {
     ids.push("default");
   }
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+}
+
+function runInputClean(run: DiagnosticReport): boolean {
+  const verified = (run.status === "VALID" && run.verificationPassed) || run.ledgerUnpinnedOnly === true;
+  return verified && run.status !== "UNSIGNED" && run.trustBoundaryViolated !== true && (run.invalidReceiptsCount ?? 0) === 0;
+}
+
+function noEvidenceAcceptedYet(run: DiagnosticReport): boolean {
+  const readiness = evaluateDiagnosticEvidenceReadiness(run);
+  return readiness.status === "INSUFFICIENT_EVIDENCE" && readiness.reasonCodes.includes("NO_ACCEPTED_EVIDENCE") && (run.invalidReceiptsCount ?? 0) === 0;
 }
 
 /** Trusted runs only: a signed forecast refuses to project from an edited, copied or unanchored run or a thinned history. */
@@ -380,6 +404,10 @@ function collectForecastSignalsAt(params: {
   let latestIntegrityIndex = 0;
   let latestCorrelationRatio: number | null = null;
   let orgQuestionCount = 67;
+  // An org scorecard carries no verification detail, so only the absence of any scorecard explains a low index.
+  let integrityLowFromMissingEvidence = true;
+  let inputsClean = true;
+  let runsWithEvidence = 0;
   const ignoredInputs: string[] = [];
   let targetProgress = {
     gapPoints: 0,
@@ -397,6 +425,11 @@ function collectForecastSignalsAt(params: {
       .filter((report) => report.generatedTs >= earliestTs)
       .sort((a, b) => a.generatedTs - b.generatedTs);
     targetProgress = computeTargetProgress(params.workspace, params.scope.id, runs, transformPlan, ignoredInputs);
+    const latestRun = runs[runs.length - 1];
+    const emptyRuns = new Set(runs.filter(noEvidenceAcceptedYet));
+    integrityLowFromMissingEvidence = latestRun === undefined || emptyRuns.has(latestRun);
+    inputsClean = runs.every(runInputClean);
+    runsWithEvidence = runs.length - emptyRuns.size;
 
     for (const run of runs) {
       const trustTier = runTrustTier(run);
@@ -450,7 +483,8 @@ function collectForecastSignalsAt(params: {
       observedAccumulator += run.evidenceTrustCoverage?.observed ?? 0;
       attestedAccumulator += run.evidenceTrustCoverage?.attested ?? 0;
       selfAccumulator += run.evidenceTrustCoverage?.selfReported ?? 0;
-      if ((run.evidenceTrustCoverage?.observed ?? 0) >= 0.5) {
+      // A run that accepted no evidence still reports an observed share (of its recorded events), so it is not an observed run, clean or not.
+      if ((run.evidenceTrustCoverage?.observed ?? 0) >= 0.5 && run.evidenceCoverage > 0) {
         observedRuns += 1;
       }
       runCount += 1;
@@ -568,6 +602,7 @@ function collectForecastSignalsAt(params: {
       runCount += 1;
       latestIntegrityIndex = node.integrityIndex;
       latestCorrelationRatio = node.evidenceCoverage.medianCorrelationRatio;
+      integrityLowFromMissingEvidence = false;
     }
 
     targetProgress = {
@@ -596,7 +631,10 @@ function collectForecastSignalsAt(params: {
       selfReportedShare: safeDiv(selfAccumulator, runCount),
       observedRuns,
       latestIntegrityIndex: Number((latestIntegrityIndex ?? 0).toFixed(6)),
-      latestCorrelationRatio: latestCorrelationRatio === null ? null : Number(latestCorrelationRatio.toFixed(6))
+      latestCorrelationRatio: latestCorrelationRatio === null ? null : Number(latestCorrelationRatio.toFixed(6)),
+      integrityLowFromMissingEvidence,
+      runsWithEvidence: params.scope.type === "AGENT" ? runsWithEvidence : runCount,
+      inputsClean
     },
     runRefs: [...new Set(runRefs)],
     transformPlanInput,

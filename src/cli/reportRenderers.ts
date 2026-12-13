@@ -9,6 +9,9 @@ import type { DiagnosticReport } from "../types.js";
 import chalk from "chalk";
 import { scoreSummary, scoreSummaryLines } from "../diagnostic/scoreSummary.js";
 import { printClaimResult } from "./claimOutput.js";
+import { publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
+
+export { publicAnchorInitHint, publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 
 /** The report escaper: `&`, `<`, `>`, both quotes. Also used by the eval results page (src/eval/resultsHtml.ts). */
 export function escapeReportHtml(value: string): string {
@@ -26,6 +29,8 @@ export interface DiagnosticReportHtmlInput {
   alias?: string;
   statusExplanation: ReturnType<typeof explainDiagnosticReportStatus>;
   claim: ClaimEnvelope;
+  /** The workspace whose public log anchor the executive summary reports, read at display time. */
+  workspace?: string;
 }
 
 /** The overall (mean of layer scores), its whole level and the risk label both report views show. */
@@ -156,6 +161,7 @@ export function printExecutiveSummary(input: DiagnosticReportHtmlInput): void {
   console.log(chalk.gray("  Claims:       "), statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED");
   console.log(chalk.gray("  Claim Boundary:"), statusExplanation.claimBoundary);
   console.log(chalk.gray("  Evidence Next:"), statusExplanation.nextStep);
+  if (input.workspace !== undefined) console.log(chalk.gray(`  ${publicAnchorLine(publicAnchorStatus(input.workspace))}`));
   console.log("");
   // Every report says which questions were left out of this number, and why (P1), and how wide its range is (P8).
   for (const line of scoreSummaryLines(report, "  ")) console.log(chalk.gray(line));

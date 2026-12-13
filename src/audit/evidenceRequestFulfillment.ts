@@ -2,6 +2,9 @@ import { join, resolve } from "node:path";
 import { rmSync } from "node:fs";
 import { captureApprovedExecutionConsumptionEntry, consumeApprovedExecution } from "../approvals/approvalEngine.js";
 import type { ApprovalConsumptionProgress } from "../approvals/approvalConsumptionPublication.js";
+import { countedApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
+import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -27,6 +30,15 @@ class AuditEvidenceFulfillmentError extends AuditBinderExecutionError {
       progress.consumption?.consumed ?? null, progress.pendingRemoveAcknowledged, cause); this.name = "AuditEvidenceFulfillmentError";
     this.message = "audit fulfillment did not finish; inspect binder/request effects and actual approval-call return uncertainty";
   }
+}
+/**
+ * The decision rows the quorum counted, in the order it counts them: a row is kept only when adding it raises the count.
+ * The grant was verified before this runs, so expiry is not re-judged here.
+ */
+function quorumCountedApprovals(request: ApprovalRequestRecord, rows: readonly ApprovalDecisionRecord[]): ApprovalDecisionRecord[] {
+  const ordered = countedApprovalDecisions([...rows].sort((a, b) => a.decisionTs - b.decisionTs));
+  const received = (decisions: ApprovalDecisionRecord[]) => evaluateApprovalQuorum({ request, decisions, now: request.expiresTs }).received;
+  return ordered.filter((_, index) => received(ordered.slice(0, index + 1)) > received(ordered.slice(0, index)));
 }
 /** Actual maintained fulfillment attempt; no caller can inject a binder result, signature, approval or positive handle. */
 export async function fulfillAuditEvidenceRequestAsync(input: { workspace: string; requestId: string; outFile?: string | null }, options: AuditPublicationOptions = {}) {
@@ -57,8 +69,7 @@ export async function fulfillAuditEvidenceRequestAsync(input: { workspace: strin
   const consume = entry.selectGrant({ ...execution, executionId: requestId }, {
     beforePublish() { inputsCurrent(); requestAttempt?.assertCurrent(); }, assertOutputsSafe: caller.assertOutputsSafe
   });
-  const decisions = consume.decisions;
-  const approvals: EvidenceRequest["approvals"] = decisions.filter(row => row.decision === "APPROVE_EXECUTE" || row.decision === "APPROVE_SIMULATE").map(row => ({
+  const approvals: EvidenceRequest["approvals"] = quorumCountedApprovals(consume.request, consume.decisions).map(row => ({
     approvalEventHash: sha256Hex(row.approvalDecisionId), userIdHash: sha256Hex(row.userId).slice(0, 16),
     role: (row.roles.find(role => role === "OWNER" || role === "AUDITOR" || role === "APPROVER" || role === "OPERATOR" || role === "VIEWER") ?? "APPROVER") as "OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" }));
   // Intrinsic currentness never invokes the above callback, so request stable -> base -> intrinsic terminates.

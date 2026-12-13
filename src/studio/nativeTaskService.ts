@@ -773,11 +773,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const sameHead = refresh(entry) && verificationHead !== undefined && verificationHead === entry.projection?.storeHeadEventHash;
         const passed = verdict.verification !== "failed";
         // The verdict and finalization come from the verifier's one read; it counts only if the authenticated store head
-        // was the same before and after that read. A writer appending meanwhile makes it fail, never pass (P0-62).
+        // was the same before and after that read. A writer appending meanwhile makes it fail, never pass, and says so beside any verdict (P0-62).
         entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
         entry.verificationStoreHead = sameHead ? verificationHead : undefined;
         entry.verificationScope = verdict.scope;
-        entry.error = passed && !sameHead ? "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current." : verdict.error;
+        entry.error = sameHead ? verdict.error : [verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
       } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
       finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
       return view(entry);

@@ -1,0 +1,139 @@
+/**
+ * The console views agree after a task, an approval and a refresh without a manual reload, using the refresh paths the
+ * console already has: the org event stream, the task page's own reads, page load and a page restored from the
+ * back-forward cache.
+ */
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { describe, expect, test, vi } from "vitest";
+import { approvalTileRefresher, reloadsWhenRestored, reloadWhenRestored } from "../../src/console/assets/consoleRefresh.js";
+
+const app = readFileSync("src/console/assets/app.js", "utf8");
+const api = readFileSync("src/console/assets/api.js", "utf8");
+const native = readFileSync("src/console/assets/nativeTasks.js", "utf8");
+/** A top-level declaration up to its closing brace at column `indent`. */
+const bodyOf = (source: string, signature: string, indent = ""): string => {
+  const start = source.indexOf(signature);
+  expect(start, signature).toBeGreaterThan(-1);
+  const end = `\n${indent}}\n`;
+  return source.slice(start, source.indexOf(end, start) + end.length);
+};
+
+describe("org event stream", () => {
+  function stream() {
+    const listeners = new Map<string, (event: { data: string }) => void>();
+    let opened = 0;
+    class FakeEventSource { constructor() { opened += 1; } addEventListener(type: string, fn: (event: { data: string }) => void) { listeners.set(type, fn); } }
+    const context = vm.createContext({ EventSource: FakeEventSource, window: {}, orgEventsPath: () => "/events/org" });
+    const start = app.indexOf("let orgEventStream = null;");
+    vm.runInContext(app.slice(start, app.indexOf("\n}\n", app.indexOf("function subscribeOrgSse(", start)) + 3), context);
+    const subscribe = context.subscribeOrgSse as (fn: (event: { type: string }) => void, key?: string) => void;
+    const send = (type: string) => listeners.get(type)!({ data: JSON.stringify({ type }) });
+    return { subscribe, send, opened: () => opened };
+  }
+
+  test("two subscribers on one page both receive an approval event, over one stream", () => {
+    const { subscribe, send, opened } = stream();
+    const page = vi.fn(), tile = vi.fn();
+    subscribe(page);
+    subscribe(tile, "approvalsTile");
+    send("APPROVAL_QUORUM_MET");
+    expect(page).toHaveBeenCalledWith({ type: "APPROVAL_QUORUM_MET" });
+    expect(tile).toHaveBeenCalledWith({ type: "APPROVAL_QUORUM_MET" });
+    expect(opened()).toBe(1);
+  });
+
+  test("a view that subscribes again on each redraw replaces its handler instead of adding one", () => {
+    const { subscribe, send } = stream();
+    const first = vi.fn(), again = vi.fn();
+    subscribe(first);
+    subscribe(again);
+    send("APPROVAL_DENIED");
+    expect(first).not.toHaveBeenCalled();
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Home 'Waiting for you' tile", () => {
+  function counter(navigation: string) {
+    const kept = JSON.stringify({ user: "owner-1", agent: "default", at: Date.now(), count: 3 });
+    const context = vm.createContext({
+      state: { me: { userId: "owner-1", roles: ["OWNER"] } }, APPROVER_ROLES: ["APPROVER", "OWNER", "AUDITOR"], PENDING_KEY: "amc-pending-approvals", pending: null,
+      URLSearchParams, window: { location: { search: "" } }, sessionStorage: { getItem: () => kept, setItem: () => {} },
+      performance: { getEntriesByType: (type: string) => (type === "navigation" ? [{ type: navigation }] : []) },
+      countPending: async () => 7
+    });
+    vm.runInContext(bodyOf(api, "export function pendingApprovalCount()").replace("export function", "function"), context);
+    return context.pendingApprovalCount as () => Promise<number | null>;
+  }
+
+  test("a reload asks Studio again instead of showing the count kept in this tab", async () => {
+    expect(await counter("reload")()).toBe(7);
+  });
+
+  test("moving between pages still uses the count kept for a minute", async () => {
+    expect(await counter("navigate")()).toBe(3);
+  });
+
+  test("an approval event drops the kept count and redraws the tile; other events change nothing", async () => {
+    const node = { innerHTML: "old" };
+    const forget = vi.fn();
+    const handler = approvalTileRefresher({ forget, count: async () => 0, draw: (count: number | null) => { node.innerHTML = `waiting ${count}`; } });
+    await handler({ type: "ORG_SCORECARD_UPDATED" });
+    expect([forget.mock.calls.length, node.innerHTML]).toEqual([0, "old"]);
+    await handler({ type: "APPROVAL_QUORUM_MET" });
+    expect([forget.mock.calls.length, node.innerHTML]).toEqual([1, "waiting 0"]);
+  });
+});
+
+describe("a page restored from the back-forward cache", () => {
+  test("reloads its data once restored, and registers one listener however often it is asked", () => {
+    const listeners: Array<(event: { persisted: boolean }) => void> = [];
+    const win = { addEventListener: (_type: string, fn: (event: { persisted: boolean }) => void) => listeners.push(fn), location: { reload: vi.fn() } };
+    const asWindow = win as unknown as Window & typeof globalThis;
+    reloadWhenRestored(asWindow);
+    reloadWhenRestored(asWindow);
+    expect(listeners).toHaveLength(1);
+    listeners[0]!({ persisted: false });
+    expect(win.location.reload).not.toHaveBeenCalled();
+    listeners[0]!({ persisted: true });
+    expect(win.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("only the views that show task and approval state reload; a page holding unsent input keeps it", () => {
+    for (const page of ["home", "runtime", "evidence", "approvals"]) expect(reloadsWhenRestored(page), page).toBe(true);
+    for (const page of ["native-tasks", "industrypacks", "users", "budgets"]) expect(reloadsWhenRestored(page), page).toBe(false);
+  });
+});
+
+describe("Your tasks on the task page", () => {
+  test("when the selected task's run ends, the list is read once more so every row is current", () => {
+    const list = vi.fn(async () => true);
+    const context = vm.createContext({
+      task: { taskId: "task-1", agentId: "default", state: "running", archived: false }, tasks: [], selectedAgent: "default",
+      ACTIVE: new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]), taskView: (view: unknown) => view,
+      updateUrl: () => {}, el: () => ({ checked: false }), confirmSubmission: () => {}, project: () => {}, list, showError: () => {}
+    });
+    vm.runInContext(bodyOf(native, "function receive(view) {", "  "), context);
+    const receive = context.receive as (view: unknown) => void;
+    receive({ taskId: "task-1", agentId: "default", state: "running", archived: false });
+    expect(list).not.toHaveBeenCalled();
+    receive({ taskId: "task-1", agentId: "default", state: "idle", archived: false });
+    expect(list).toHaveBeenCalledTimes(1);
+    receive({ taskId: "task-1", agentId: "default", state: "idle", archived: false });
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("where app.js wires the refresh paths", () => {
+  test("only the named views reload when restored from the back-forward cache", () => {
+    expect(bodyOf(app, "async function renderPage()")).toContain("if (reloadsWhenRestored(page)) reloadWhenRestored();");
+  });
+
+  test("Home subscribes its approvals tile to the org event stream only for a person who has a count", () => {
+    const home = bodyOf(app, "async function renderHome()");
+    expect(home).toMatch(/if \(firstCount !== null\) subscribeOrgSse\(approvalTileRefresher\(/);
+    expect(home).toContain('"approvalsTile")');
+    expect(home, "the nav Approvals badge shows the same fresh count as the tile").toMatch(/draw: \(count\) => \{[^}]*setNavBadge\(document, "\.\/approvals", count\);/);
+  });
+});

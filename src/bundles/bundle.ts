@@ -12,12 +12,13 @@ import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, ensureDir, writeFileAtomic, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { loadRunReport, generateReport } from "../diagnostic/runner.js";
+import { loadRunReport } from "../diagnostic/runner.js";
 import { getAuthenticatedKeyHistory, getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { authenticatedHistoryFromBundle, bundleKeyHistory, collectAuditorKeysFromBundle } from "./bundleKeys.js";
 import { verifyLedgerIntegrity } from "../ledger/ledger.js"; import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { openSessionsAt, unsealedLegacySessionIds, verifyInstantFor } from "../ledger/verifyAsOf.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { reportMarkdownForSignedCopy } from "./bundleRunMarkdown.js";
 import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
 import { admitKey, buildVerifierReport, checkDigestSignature, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
 import { carriedLedgerAnchoring } from "../trust/signatureCheck.js";
@@ -634,9 +635,7 @@ export function exportEvidenceBundle(params: {
     if (!pathExists(reportJsonPath)) throw new Error(`Run JSON not found: ${reportJsonPath}`);
     writeFileAtomic(join(root, "run.json"), readFileSync(reportJsonPath));
 
-    const reportMdPath = join(agentPaths.reportsDir, `${params.runId}.md`);
-    const markdown = pathExists(reportMdPath) ? readUtf8(reportMdPath) : (generateReport(report, "md") as string);
-    writeFileAtomic(join(root, "run.md"), markdown, 0o644);
+    writeFileAtomic(join(root, "run.md"), reportMarkdownForSignedCopy(agentPaths.reportsDir, params.runId, report), 0o644);
 
     writeFileAtomic(join(root, "context-graph.json"), readFileSync(agentPaths.contextGraph));
 

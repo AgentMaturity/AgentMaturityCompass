@@ -13,6 +13,7 @@ import {
   verifyApprovalForExecution
 } from "../approvals/approvalEngine.js";
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { type UserRole } from "../auth/roles.js";
@@ -155,9 +156,13 @@ export function requestAuditEvidenceApproval(params: {
   actorUsername: string;
   actorRoles: UserRole[];
   reason: string;
-  /** H-1: only an authenticated owner's decision is recorded; a self-asserted actor only raises the request. */
-  actorAuthentication: "authenticated" | "self-asserted";
+  /**
+   * H-1: only an authenticated owner's decision is recorded; a self-asserted actor only raises the request. The Studio
+   * admin token names no person, so it is refused before anything is filed.
+   */
+  actorAuthentication: "authenticated" | "self-asserted" | "admin-token";
 }) {
+  if (params.actorAuthentication === "admin-token") throw new AdminTokenApprovalRefusedError();
   const request = loadEvidenceRequest(params.workspace, params.requestId);
   if (request.status !== "OPEN") {
     throw new Error(`request is not OPEN: ${request.status}`);

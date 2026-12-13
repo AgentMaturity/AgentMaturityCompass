@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { approvalCallHtml, offersApprove } from "../../src/console/assets/approvalCallView.js";
+import { ADMIN_TOKEN_APPROVE_NOTE, adminTokenApproveNoteHtml, approvalCallHtml, approveControlsHtml, offersApprove } from "../../src/console/assets/approvalCallView.js";
 
 /** UX-04 (H2, M3): the console offers Approve only from the server's `approveHere` flag, on every card and list row. */
 describe("approval controls from the server's flag", () => {
@@ -27,6 +28,25 @@ describe("approval controls from the server's flag", () => {
       adjusted: "AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) <b>." } };
     expect(approvalCallHtml(row)).toContain("AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) &lt;b&gt;.");
     expect(offersApprove(row)).toBe(true);
+  });
+  it("shows an admin-token session a sentence in place of the approve controls, and a signed-in user the controls", () => {
+    const row = { ...base, call: { title: "Run a shell command", lines: ["Command: ls"], complete: true, folder: ".", digest: "e".repeat(64), approveHere: true } };
+    const admin = String(approveControlsHtml(row, { adminToken: true }));
+    expect(admin).toContain("Approving needs a signed-in user");
+    expect(admin).toContain("amc user init --username &lt;you&gt;");
+    expect(admin).not.toMatch(/<button|data-approve|data-sim/);
+    expect(String(approveControlsHtml(row, { isProjectRequest: true, adminToken: true }))).not.toMatch(/data-approve/);
+    const user = String(approveControlsHtml(row));
+    expect(user).toContain('data-approve="apprreq_x"');
+    expect(user).toContain('data-sim="apprreq_x"');
+    expect(approveControlsHtml(base), "a row with no call shown whole leaves the fallback to the page").toBeNull();
+    const app = readFileSync("src/console/assets/app.js", "utf8");
+    expect(app).toContain("approveControlsHtml(row, { isProjectRequest:");
+    expect(app).toContain("adminToken: Boolean(getAdminToken())");
+    expect(app, "Sign… is hidden from the admin token, which cannot sign").toContain('${getAdminToken() || a4Rows.includes(row)');
+    const audit = readFileSync("src/console/assets/auditRequests.js", "utf8");
+    expect(audit).toContain("params.adminToken ? adminTokenApproveNoteHtml()");
+    expect(adminTokenApproveNoteHtml()).toContain(ADMIN_TOKEN_APPROVE_NOTE.slice(0, 40));
   });
   it("distinguishes the requested tool from its approval rule and describes a denied call without implying execution", () => {
     const row = { ...base, toolName: "fs.read", actionClass: "WRITE_LOW", status: "DENIED",

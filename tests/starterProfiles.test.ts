@@ -284,6 +284,9 @@ describe("runStarterInit (P1-40)", () => {
     expect(out).toContain(report.monitorFingerprint);
     expect(out).toContain("synthetic");
     expect(out).not.toMatch(/\b(certified|compliant)\b/i);
+    // T-107: a starter workspace has no public log configured, so init points at the anchoring guide.
+    expect(out).toContain("This ledger has no public log anchor");
+    expect(out).toContain("docs/PUBLIC_ANCHORING.md");
   });
 });
 

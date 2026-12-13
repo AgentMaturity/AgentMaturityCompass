@@ -98,8 +98,8 @@ export function bannerHelpHtml() {
 export const ACTIVATION_HELP = {
   connected_agent: ["AMC knows your agent and can see what it does.",
     (agent) => `On Home, press "Connect an agent" under First steps, or run <code>amc connect --agent ${esc(agent)}</code> in your terminal.`],
-  observed_action: ["AMC has recorded at least one real action by your agent.",
-    (agent) => `Run one task with a real model: open <a href="./native-tasks?agent=${encodeURIComponent(agent)}">Run a task</a>, or use your connected agent once. Only actions AMC records with a signed receipt count, so a task on the stand-in model does not.`],
+  observed_action: ["AMC has recorded at least one action by your agent.",
+    (agent) => `Run one task: open <a href="./native-tasks?agent=${encodeURIComponent(agent)}">Run a task</a>, or use your connected agent once. A console task counts once its turn completes and is sealed, on the stand-in model too; an action of your connected agent counts once AMC records it with a signed receipt.`],
   control_decision: ["An AMC guardrail checked an action and allowed or stopped it. Text detectors use pattern checks. Accuracy not measured.",
     (agent) => `Turn on control mode: run <code>amc connect hooks install --provider claude-code --agent ${esc(agent)} --mode control</code> in your terminal (use <code>gemini-cli</code> or <code>pi</code> as the provider if that is your agent), then run one action.`],
   signed_proof: ["AMC has sealed that decision in a signed record you can show to others.",
@@ -126,8 +126,8 @@ export function activationHelpHtml(row, agentId) {
 }
 
 const NEXT_STEP = {
-  connected_agent: "run one task with a real model or your connected agent (the stand-in model does not count)",
-  observed_action: "run one task with a real model or your connected agent (the stand-in model does not count)",
+  connected_agent: "run one task in the console or with your connected agent",
+  observed_action: "run one task in the console or with your connected agent",
   control_decision: "turn on control mode",
   signed_proof: "look at the signed record on the Evidence page"
 };

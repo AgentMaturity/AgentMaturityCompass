@@ -22,7 +22,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { confirmOperatorFactor, type OperatorFactorIo } from "../vault/operatorContext.js";
 import { readPinnedTrustRoots } from "./rootRotation.js";
-import { admitKey } from "./admission.js";
+import { admitKey, type IssuerAdmission } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
 import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
 
@@ -30,6 +30,8 @@ const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
 export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
   + "with. Compare the fingerprint with one you recorded outside the workspace when you created it; a key read from the workspace alone proves "
   + "only that the workspace is consistent with itself.";
+/** For a key the trust context refuses for any reason other than "nothing pins it": look before pinning anything. */
+export const MONITOR_PIN_CHECK_LIST = "Check the AMC home trust list (docs/TRUST_LIST.md) and run amc trust pin-monitor --status before pinning anything.";
 const LIST_DAYS = 365;
 
 export interface MonitorKeyFact { fingerprint: string; publicKeyPem: string; source: string }
@@ -44,15 +46,23 @@ export function workspaceMonitorKey(workspace: string): MonitorKeyFact {
   return { fingerprint, publicKeyPem: canonical, source: bound ? `provider-bound ledger-row key (${bound.binding.provider})` : ".amc/keys/monitor_ed25519.pub" };
 }
 
+export interface MonitorPinStatus extends MonitorKeyFact {
+  pinned: boolean;
+  how: string;
+  /** The admission status; null when the trust context could not be loaded. Callers branch on this, never on `how`. */
+  admission: IssuerAdmission["status"] | null;
+  detail: string | null;
+}
+
 /** Whether the operator's trust context (environment pin or AMC home trust list) admits this workspace's monitor key. */
-export function monitorPinStatus(workspace: string): MonitorKeyFact & { pinned: boolean; how: string } {
+export function monitorPinStatus(workspace: string): MonitorPinStatus {
   const key = workspaceMonitorKey(workspace);
   try {
     const admission = admitKey({ publicKeyPem: key.publicKeyPem, purpose: "ledger-row", signature: "ledger monitor key", context: loadTrustContext() });
     const pinned = admission.status === "admitted" && admission.source !== "workspace-self";
-    return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})` };
+    return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})`, admission: admission.status, detail: admission.detail };
   } catch (error) {
-    return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}`, admission: null, detail: null };
   }
 }
 

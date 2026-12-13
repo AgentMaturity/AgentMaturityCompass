@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compareRuns, generateReport, runDiagnostic } from "../src/diagnostic/runner.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
 
 let ws: string;
 let report: DiagnosticReport;
@@ -63,6 +64,13 @@ function withLenses(): DiagnosticReport {
 }
 
 describe("diagnostic report rendering", () => {
+  // T-107: the Markdown written with the run says whether a public log anchor existed then; the signed JSON does not carry it.
+  test("the written Markdown report states the public log anchor, outside the signed report", () => {
+    const markdown = readFileSync(join(getAgentPaths(ws, "default").reportsDir, `${report.runId}.md`), "utf8");
+    expect(markdown).toMatch(/\n- Trust Boundary Message: [^\n]*\n- Public log anchor, checked by this workspace when this report was written \(run amc verify all for the state now\): none \(unanchored\): no public log is configured/);
+    expect(JSON.stringify(report)).not.toContain("Public log anchor");
+  });
+
   test("json format returns the report object itself", () => {
     expect(generateReport(report, "json")).toBe(report);
   });

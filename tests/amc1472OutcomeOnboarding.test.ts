@@ -457,6 +457,19 @@ describe("AMC-1472 outcome-based onboarding", () => {
       expect(spec.components.schemas.OnboardingSetupDetail.properties).not.toHaveProperty("workspace");
       expect(spec.components.schemas.OnboardingStatusResponse.properties.state.$ref)
         .toBe("#/components/schemas/OnboardingSetupDetail");
+      // A receipt-backed reference keeps its shape; a native session's reference has null receipt fields and names its seal.
+      const ref = spec.components.schemas.OnboardingActivationEvidenceRef;
+      expect(ref.additionalProperties).toBe(false);
+      expect(ref.required).toEqual(["eventId", "eventType", "receiptId", "receiptSha256", "observedAt", "source", "studioPath"]);
+      expect(ref.properties.receiptSha256.pattern).toBe("^[a-f0-9]{64}$");
+      expect(ref.properties.source.enum).toEqual(["gateway", "hook", "hook_control", "toolhub", "native_session"]);
+      expect(ref.properties.eventType.enum).toEqual(["llm_request", "tool_action", "audit", "turn/seal"]);
+      expect([ref.properties.receiptId.nullable, ref.properties.receiptSha256.nullable]).toEqual([true, true]);
+      expect(ref.properties.sealEventHash.pattern).toBe("^[a-f0-9]{64}$");
+      for (const name of ["sessionId", "sealEventId", "sealEventHash"]) {
+        expect(ref.properties[name].type).toBe("string");
+        expect(ref.required).not.toContain(name);
+      }
     }
     const studioSource = readFileSync("src/console/assets/app.js", "utf8");
     expect(studioSource).toContain("Activation path");

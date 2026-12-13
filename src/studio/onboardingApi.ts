@@ -7,7 +7,15 @@ import {
   type OnboardingSetupDetail,
   type OnboardingStatus,
 } from "../setup/onboardingState.js";
-import { execCliCommand } from "./cliBridge.js";
+import { runtimeChildEnv } from "../utils/providerKeys.js";
+import { runAmcCommand } from "./cliBridge.js";
+
+const STUDIO_SCORE_TIMEOUT_MS = 120_000;
+
+/** Studio's own fixed score runs keep Studio's environment: the score is signed with the workspace vault. */
+function studioScoreRun(argv: string[]) {
+  return { argv, env: runtimeChildEnv(process.env, true), timeoutMs: STUDIO_SCORE_TIMEOUT_MS, label: ["amc", ...argv].join(" ") };
+}
 
 export interface StudioOnboardingApiResult {
   status: number;
@@ -67,11 +75,7 @@ export async function onboardingRunForApi(input: {
   workspace: string;
   authAgentId: string | null;
 }): Promise<StudioOnboardingApiResult> {
-  const result = await execCliCommand(input.workspace, {
-    command: "amc",
-    format: "json",
-    timeout: 120_000,
-  });
+  const result = await runAmcCommand(input.workspace, studioScoreRun(["--json"]));
   const agentId = resolveAgentId(input.workspace, input.authAgentId ?? undefined);
   return {
     status: result.ok ? 200 : 422,
@@ -85,4 +89,20 @@ export async function onboardingRunForApi(input: {
       activation: projectOnboardingActivation({ workspace: input.workspace, agentId }),
     },
   };
+}
+
+/**
+ * The console's "Run the full score" for one agent: bare `amc --json --agent <id>`. The id must already be in
+ * resolveAgentId's normal form, so the run names exactly the agent the path names; nothing else reaches argv.
+ */
+export async function fullScoreForApi(workspace: string, rawAgentId: string): Promise<StudioOnboardingApiResult> {
+  let agentId: string;
+  try {
+    agentId = decodeURIComponent(rawAgentId);
+    if (resolveAgentId(workspace, agentId) !== agentId) throw new Error("not a normalized agent id");
+  } catch {
+    return { status: 400, body: { error: "invalid agentId" } };
+  }
+  const result = await runAmcCommand(workspace, studioScoreRun(["--json", "--agent", agentId]));
+  return { status: result.ok ? 200 : 422, body: { ...result } };
 }

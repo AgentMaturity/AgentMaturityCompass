@@ -1426,11 +1426,13 @@ amc bench publish request \
   --agent default \
   --file .amc/bench/exports/workspace/workspace/latest.amcbench \
   --registry ./bench-registry \
-  --registry-key ./bench-registry/registry.key \
+  --registry-key <private key path printed by bench registry init> \
   --ack
 
 amc bench publish execute --approval-request <apprreq_id>
 ```
+
+`bench registry init` writes the registry key outside the registry directory; if a registry made by an earlier build was ever served to another machine, or its directory was ever copied or uploaded with `registry.key` in it, replace its key with `amc bench registry rotate-key` and have every client pin the new fingerprint again (see `docs/BENCH_REGISTRY.md`).
 
 ## Autonomy Span
 

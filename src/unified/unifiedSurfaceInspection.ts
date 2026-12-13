@@ -21,7 +21,7 @@ import {
 } from "../passport/passportStore.js";
 import { verifyPassportArtifactFile } from "../passport/passportVerifier.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { projectOnboardingActivation } from "../setup/onboardingActivation.js";
+import { connectionReadiness, projectOnboardingActivation } from "../setup/onboardingActivation.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { pathExists } from "../utils/fs.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -97,8 +97,12 @@ function inspectEnforce(workspace: string, agentId: string): UnifiedSurfaceModul
   }
 
   const milestone = (id: string) => activation.milestones.find((item) => item.id === id);
-  const connected = ["READY", "COMPLETE"].includes(milestone("connected_agent")?.status ?? "WAITING");
-  const observed = milestone("observed_action")?.status === "COMPLETE";
+  // A native session shows the agent ran, not that a gateway, hook or ToolHub saw or controlled it: it earns no points here.
+  const bySession = milestone("observed_action")?.evidence?.source === "native_session";
+  const connected = bySession
+    ? connectionReadiness(workspace, agentId).ready
+    : ["READY", "COMPLETE"].includes(milestone("connected_agent")?.status ?? "WAITING");
+  const observed = !bySession && milestone("observed_action")?.status === "COMPLETE";
   const decision = milestone("control_decision")?.status === "COMPLETE";
   const proof = milestone("signed_proof")?.status === "COMPLETE";
   const verifiedConfigs = signatures.filter(([, check]) => check.valid).length;
@@ -116,7 +120,7 @@ function inspectEnforce(workspace: string, agentId: string): UnifiedSurfaceModul
     summary: `${verifiedConfigs}/3 signed control configs verified; runtime activation ${activation.progress.completed}/4 (${activation.status}).`,
     issues,
     upgradePath: activation.nextAction?.command ?? "Keep control receipts current with real governed actions.",
-    evidenceRefs: activation.milestones.flatMap((item) => item.evidence ? [item.evidence.eventId, item.evidence.receiptId] : []),
+    evidenceRefs: activation.milestones.flatMap((item) => item.evidence ? [item.evidence.eventId, item.evidence.receiptId ?? item.evidence.sealEventHash ?? ""].filter(Boolean) : []),
   });
 }
 
@@ -195,7 +199,9 @@ function inspectWatch(workspace: string, agentId: string): UnifiedSurfaceModuleR
       evidenceRefs: [],
     });
   }
-  const observedAction = activation.milestones.find((item) => item.id === "observed_action")?.status === "COMPLETE";
+  const observedMilestone = activation.milestones.find((item) => item.id === "observed_action");
+  // A native session is not an observed monitoring signal; only receipt-backed traffic earns these points.
+  const observedAction = observedMilestone?.status === "COMPLETE" && observedMilestone.evidence?.source !== "native_session";
   const observedSignals = records.reduce(
     (count, record) => count + record.experienceCorpus.filter((signal) => signal.trustTier === "observed").length,
     0,

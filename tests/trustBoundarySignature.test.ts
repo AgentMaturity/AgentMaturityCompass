@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { initWorkspace, signAmcConfig, verifyAmcConfigSignature } from "../src/workspace.js";
+import YAML from "yaml";
+import { initWorkspace, loadAMCConfig, runDoctor, signAmcConfig, verifyAmcConfigSignature } from "../src/workspace.js";
 
 /**
  * G6-20: amc.config.yaml carries security.trustBoundaryMode, and the ledger
@@ -55,6 +56,21 @@ describe("security config signature", () => {
     expect(unsigned.signatureExists).toBe(false);
     expect(unsigned.reason).toMatch(/signature missing/);
   });
+
+  // T-107: only the declarative schema default moved to isolated; a runtime config that declares shared, or nothing, keeps the weaker claim.
+  it("a configuration that declares shared, or no trust boundary, reads shared and doctor warns", () => {
+    const ws = workspace();
+    const configPath = join(ws, ".amc", "amc.config.yaml");
+    const warning = "WARNING trust boundary is set to shared.";
+    expect(loadAMCConfig(ws).security.trustBoundaryMode).toBe("shared");
+    expect(runDoctor(ws).lines.some((line) => line.startsWith(warning))).toBe(true);
+    const config = YAML.parse(readFileSync(configPath, "utf8"));
+    delete config.security.trustBoundaryMode;
+    writeFileSync(configPath, YAML.stringify(config));
+    signAmcConfig(ws);
+    expect(loadAMCConfig(ws).security.trustBoundaryMode).toBe("shared");
+    expect(runDoctor(ws).lines.some((line) => line.startsWith(warning))).toBe(true);
+  }, 60_000);
 
   it("re-signing after a legitimate edit restores validity", () => {
     const ws = workspace();

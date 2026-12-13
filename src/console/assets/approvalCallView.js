@@ -24,6 +24,27 @@ export function offersApprove(row, isProjectRequest = false) {
   return isProjectRequest || row?.call?.approveHere === true;
 }
 
+/** Shown in place of the approve controls to an admin-token session: Studio refuses the token's approvals. */
+export const ADMIN_TOKEN_APPROVE_NOTE = "Approving needs a signed-in user, because the admin token names no person. Sign out, then "
+  + "sign in with your username and password. If this workspace has no account yet, create the owner account in a terminal "
+  + "with amc user init --username <you>.";
+
+export function adminTokenApproveNoteHtml() {
+  return `<p class="muted" data-admin-token-approve-note>${esc(ADMIN_TOKEN_APPROVE_NOTE)}</p>`;
+}
+
+/**
+ * Approve and Dry run only for one request row; for an admin-token session the sentence above instead, never a button
+ * that can only fail. Null when the row offers no approval here, so the caller draws its own fallback.
+ */
+export function approveControlsHtml(row, { isProjectRequest = false, adminToken = false } = {}) {
+  if (adminToken) return adminTokenApproveNoteHtml();
+  if (!offersApprove(row, isProjectRequest)) return null;
+  const id = esc(row.approvalRequestId);
+  return `<button data-approve="${id}">Approve</button>
+            <button class="secondary" data-sim="${id}" title="Records a simulation-only decision. It does not start a preview or count toward approval to run.">Dry run only</button>`;
+}
+
 const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
 
 /** The card shown above one request's decision buttons: facts as short rows, the call itself, the fine print folded. */

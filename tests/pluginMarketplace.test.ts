@@ -111,9 +111,8 @@ async function httpGet(url: string): Promise<{ status: number; body: string }> {
   };
 }
 
-function reSignRegistryIndex(registryDir: string): void {
+function reSignRegistryIndex(registryDir: string, keyPath: string): void {
   const indexPath = join(registryDir, "index.json");
-  const keyPath = join(registryDir, "registry.key");
   const index = JSON.parse(readUtf8(indexPath)) as unknown;
   const payload = Buffer.from(canonicalize(index), "utf8");
   const signature = sign(null, payload, createPrivateKey(readUtf8(keyPath))).toString("base64");
@@ -214,11 +213,11 @@ describe("plugin marketplace", () => {
     pluginPack({ inputDir: source, keyPath: keys.privateKeyPath, outFile: packageFile });
 
     const registryDir = join(ws, "registry");
-    initPluginRegistry({ dir: registryDir, registryId: "local", registryName: "Local Registry" });
+    const registryInit = initPluginRegistry({ dir: registryDir, registryId: "local", registryName: "Local Registry" });
     publishPluginToRegistry({
       dir: registryDir,
       pluginFile: packageFile,
-      registryKeyPath: join(registryDir, "registry.key")
+      registryKeyPath: registryInit.keyPath
     });
     const verified = verifyPluginRegistry(registryDir, pinnedTrust([{ publicKeyPem: readFileSync(join(registryDir, "registry.pub"), "utf8"), purposes: ["artifact-seal"] }]));
     expect(verified.ok).toBe(true);
@@ -255,7 +254,7 @@ describe("plugin marketplace", () => {
     publishPluginToRegistry({
       dir: registryDir,
       pluginFile: packageFile,
-      registryKeyPath: join(registryDir, "registry.key")
+      registryKeyPath: registryInit.keyPath
     });
 
     const indexPath = join(registryDir, "index.json");
@@ -264,7 +263,7 @@ describe("plugin marketplace", () => {
     };
     index.plugins[0]!.versions[0]!.publisherFingerprint = "b".repeat(64);
     writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`);
-    reSignRegistryIndex(registryDir);
+    reSignRegistryIndex(registryDir, registryInit.keyPath);
 
     savePluginRegistriesConfig(ws, {
       pluginRegistries: {
@@ -319,7 +318,7 @@ describe("plugin marketplace", () => {
     publishPluginToRegistry({
       dir: registryDir,
       pluginFile: packageFile,
-      registryKeyPath: join(registryDir, "registry.key")
+      registryKeyPath: registryInit.keyPath
     });
     savePluginRegistriesConfig(ws, {
       pluginRegistries: {
@@ -438,7 +437,7 @@ describe("plugin marketplace", () => {
     publishPluginToRegistry({
       dir: registryDir,
       pluginFile: packageFile,
-      registryKeyPath: join(registryDir, "registry.key")
+      registryKeyPath: registryInit.keyPath
     });
     savePluginRegistriesConfig(ws, {
       pluginRegistries: {
@@ -518,7 +517,7 @@ describe("plugin marketplace", () => {
     const packed = pluginPack({ inputDir: source, keyPath: keys.privateKeyPath, outFile: packageFile });
     const registryDir = join(ws, "registry");
     const registryInit = initPluginRegistry({ dir: registryDir, registryId: "local", registryName: "Local Registry" });
-    publishPluginToRegistry({ dir: registryDir, pluginFile: packageFile, registryKeyPath: join(registryDir, "registry.key") });
+    publishPluginToRegistry({ dir: registryDir, pluginFile: packageFile, registryKeyPath: registryInit.keyPath });
     savePluginRegistriesConfig(ws, { pluginRegistries: { version: 1, registries: [{ id: "local", type: "file", base: registryDir,
       pinnedRegistryPubkeyFingerprint: registryInit.fingerprint, allowPluginPublishers: [packed.manifest.signing.pubkeyFingerprint],
       allowRiskCategories: ["LOW", "MEDIUM", "HIGH", "CRITICAL"], autoUpdate: false }] } });

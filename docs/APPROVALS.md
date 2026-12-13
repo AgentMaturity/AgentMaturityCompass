@@ -86,14 +86,21 @@ The engine enforces this for every caller. `decideApprovalForIntent` requires `r
 other than `"authenticated"` is refused an EXECUTE approval, so a caller that omits it fails closed. Only callers that
 verified the reviewer pass `"authenticated"`: the CLI's session-token path (and through it native chat and one-shot
 prompts, ACP, and the TypeScript and Python SDKs' `approve`), Studio's decision routes (the signed-in session and its
-live roles, or the admin token), and Studio's audit evidence approval. `amc audit request approve --actor <id>` is
-self-asserted: it raises the dual-control request but records no owner decision; signed-in reviewers decide it.
+live roles), and the audit evidence approval in Studio and in the CLI. The Studio admin token cannot approve: it names no
+person, so Studio answers 403 to its approving decisions on every route, before anything is written, and it can only deny.
+Sign in as a user with the needed role instead; on a workspace with no user yet, create the owner account with
+`amc user init --username <you>`. `amc audit request approve
+<requestId> --session-token-file <file>` records the signed-in OWNER's decision, and `amc audit request create
+--session-token-file <file>` makes the signed-in AUDITOR the requester, who can never approve that request. Both refuse to
+run without a session token file and refuse a `--actor` or `--requester` that names anyone but the signed-in user.
 
 Each signed decision records `authentication: "authenticated" | "self-asserted" | "terminal"` ("terminal" is described under "Approving in native chat at the terminal"). A self-asserted reviewer may still
 **deny** and approve **simulate**, but only a DENY or an authenticated approval is read by the engine and its consumers
 (`listApprovalDecisions`, `countedApprovalDecisions`): quorum, the distinct-user check, the native gate, assurance
 waiver publication (its OWNER and AUDITOR approvals), audit evidence fulfilment, authorization records and A4 effect
-approvals. A self-asserted approval of either mode, and a legacy row without the field, never attests to an identity
+approvals. A fulfilled evidence request lists only the approvals the quorum counted. Consuming an approval still
+compares every signed decision row on disk for it, so while an uncounted approval row is present, evidence fulfilment is
+refused and the request stays open. A self-asserted approval of either mode, and a legacy row without the field, never attests to an identity
 or role; a deny only ever stops an action. Inbox and Studio displays still list every signed row.
 
 `--expect-request-digest` accepts the inbox digest or the engine's binding digest of the request (the one P2-24 break-glass prints, which leaves the request's initiator out), and the decision binds the binding digest. `--username` and `--roles` are required for decisions; `--user-id` can bind a stable identity distinct from its display name. Unknown roles and a repeated reviewer on a distinct-user request fail closed. CLI decisions use the same lifecycle delivery path as Studio. `APPROVED` remains an input compatibility alias for canonical `QUORUM_MET`.

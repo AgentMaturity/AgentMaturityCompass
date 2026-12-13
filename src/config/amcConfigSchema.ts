@@ -255,7 +255,11 @@ export const amcDeclarativeConfigSchema = z.object({
 
   /** Security settings */
   security: z.object({
-    trustBoundaryMode: z.enum(["isolated", "shared"]).default("shared"),
+    /**
+     * The operator's declaration that agents cannot reach AMC home; AMC records and checks it, it does not enforce it.
+     * The default matches what every first-run command writes. Process isolation of the signing key is trust.mode NOTARY.
+     */
+    trustBoundaryMode: z.enum(["isolated", "shared"]).default("isolated"),
   }).optional(),
 
   /** Extra environment variables for all agents */

@@ -33,6 +33,12 @@ const ENDING_STEPS = { cancelled: "Stopped", blocked: "Blocked", max_tokens: "Cu
 const CHECK_STEPS = { "workspace-key-consistency": { label: "Checked", state: "done" }, "externally-anchored": { label: "Checked", state: "done" },
   "anchored-prefix": { label: "Partly checked", state: "done", hint: "Only the first part of the record was checked" },
   failed: { label: "Check failed", state: "stop" } };
+/**
+ * A check that failed only because the monitor key is not pinned: the server's NOT PINNED: verdict, whole. Any text the
+ * server appended after it (a lease it could not revoke) changes the ending, so the task shows as failed.
+ */
+const waitingForPin = task => task?.verification === "failed" && typeof task.error === "string" && task.error.startsWith("NOT PINNED:")
+  && task.error.endsWith("Then use Close and verify again. No verified result is claimed.");
 
 /**
  * The task as a route of four waypoints, from the task's own fields only. A read that is not confirmed (stale, or
@@ -55,6 +61,7 @@ export function taskRouteSteps(task, { stale = false } = {}) {
   if (!answerShown(task)) steps[2] = { label: ENDING_STEPS[ending] || "No answer", state: "stop" };
   else steps[2] = state === "idle" ? { label: "Answer", state: "now", hint: "Read it, send a follow-up, or close and check" } : { ...steps[2], state: "done" };
   if (state === "verifying") steps[3].state = "now";
+  else if (waitingForPin(task)) steps[3] = { label: "Recorded, not yet verified", state: "wait", hint: task.error };
   else if (CHECK_STEPS[task.verification]) steps[3] = { ...CHECK_STEPS[task.verification] };
   else if (["closed", "released"].includes(state)) steps[3].hint = "Not checked yet";
   return steps;
@@ -134,7 +141,7 @@ export function renderTaskIdentity(task) {
   if (!task) return '<p class="muted">No task has been started.</p>';
   return `<dl class="native-task-identity"><dt>Agent</dt><dd>${esc(task.agentId)}</dd><dt>Provider / model</dt><dd>${esc(providerLabel(task.provider))} / ${esc(task.model ?? "stand-in model")}</dd><dt>Tools</dt><dd>${task.tools === "workspace" ? "Signed workspace scope" : "None"}</dd><dt>Task ID</dt><dd><code>${esc(task.taskId)}</code></dd><dt>Session ID</dt><dd><code>${esc(task.sessionId || "not accepted yet")}</code></dd><dt>Task last changed</dt><dd>${esc(time(task.updatedAt))}</dd><dt>Last recorded turn ending</dt><dd>${esc(task.turnEndReason ?? "not yet known")}</dd></dl>
     ${task.history ? `<p>Persisted history: <strong>${esc(task.history.status)}</strong>${task.history.backend ? ` · ${esc(task.history.backend)}` : ""}</p><p class="muted">${esc(task.history.message)}</p>` : ""}
-    ${task.resumeBlockedReason ? `<p class="muted">${esc(task.resumeBlockedReason)}</p>` : ""}${task.error ? `<p class="status-bad">${esc(task.error)}</p>` : ""}${renderTaskDelegation(task.delegation)}`;
+    ${task.resumeBlockedReason ? `<p class="muted">${esc(task.resumeBlockedReason)}</p>` : ""}${task.error ? `<p class="${waitingForPin(task) ? "muted" : "status-bad"}">${esc(task.error)}</p>` : ""}${renderTaskDelegation(task.delegation)}`;
 }
 /** Whether the session can be picked up again, beside Resume (it used to sit in Task details, out of sight). */
 export function renderTaskRecovery(task) {
@@ -209,10 +216,10 @@ export function renderTaskVerification(task) {
     ? `<p class="muted">Scope: verified prefix. Sessions not finalized: ${esc(task.verificationScope.unfinalizedSessions.join(", "))}. This task's session is sealed and every recorded row was checked; nothing is claimed about how the listed sessions end.</p>` : "";
   // Not pinned and not evaluated are not tampering: each has its own words and its next step, and neither is a pass.
   const distinct = task.verification === "failed" && typeof task.error === "string"
-    ? (task.error.startsWith("NOT PINNED:") ? "Not verified: the monitor key is not pinned" : task.error.startsWith("NOT EVALUATED:") ? "Not verified: some payloads could not be read" : null) : null;
+    ? (waitingForPin(task) ? "Recorded, not yet verified" : task.error.startsWith("NOT EVALUATED:") ? "Not verified: some payloads could not be read" : null) : null;
   const label = distinct ?? labels[task.verification] ?? "Verification unavailable";
-  const step = distinct ? `<p>${esc(task.error)}</p>` : "";
-  return `<p class="${task.verification === "failed" ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
+  const step = distinct || (typeof task.error === "string" && task.error.startsWith("NOT PINNED:")) ? `<p>${esc(task.error)}</p>` : "";
+  return `<p class="${task.verification === "failed" && !waitingForPin(task) ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
 }
 export function renderTaskList(tasks, selectedId) {
   return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.agentId)} · ${esc(providerLabel(task.provider))}</strong><span>${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';

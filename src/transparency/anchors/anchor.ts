@@ -115,17 +115,17 @@ export function verifyAnchorReceipt(receiptBytes: Buffer, note: Buffer, trust: P
 }
 
 /** The latest stored anchor, or the anchor for an explicitly requested checkpoint. */
-export function latestAnchorFiles(workspace: string, sequence?: number): { note: Buffer; receipt: Buffer; treeSize: number; rootHash: string } | null {
+export function latestAnchorFiles(workspace: string, sequence?: number): { sequence: number; name: string; note: Buffer; receipt: Buffer; treeSize: number; rootHash: string } | null {
   if (!pathExists(anchorsDir(workspace))) return null;
   const receipts = readdirSync(anchorsDir(workspace)).flatMap(name => {
     const match = /^([1-9][0-9]*)\.([a-z0-9][a-z0-9._-]{0,63})\.json$/.exec(name);
-    return match && (sequence === undefined || Number(match[1]) === sequence) ? [{ sequence: Number(match[1]), name }] : [];
+    return match && (sequence === undefined || Number(match[1]) === sequence) ? [{ sequence: Number(match[1]), name, anchor: match[2]! }] : [];
   }).sort((a, b) => b.sequence - a.sequence || a.name.localeCompare(b.name));
   const newest = receipts[0];
   if (!newest) return null;
   const note = boundedFile(checkpointNotePath(workspace, newest.sequence), NOTE_MAX_BYTES);
   const { treeSize, rootHash } = parseCheckpoint(parseSignedNote(note).text);
-  return { note, receipt: boundedFile(join(anchorsDir(workspace), newest.name), RECEIPT_MAX_BYTES), treeSize, rootHash };
+  return { sequence: newest.sequence, name: newest.anchor, note, receipt: boundedFile(join(anchorsDir(workspace), newest.name), RECEIPT_MAX_BYTES), treeSize, rootHash };
 }
 
 /**

@@ -117,7 +117,7 @@ describe("actual Studio approval signing requires authenticated browser authorit
     expect(getApprovalInboxItem(p.selection).quorum.received).toBe(1);
   });
 
-  it("binds an inbox decision to the digest the reviewer was shown; a stale digest records nothing; the admin token stays unbound", async () => {
+  it("binds an inbox decision to the digest the reviewer was shown; a stale digest records nothing; the admin token cannot approve", async () => {
     const p = pending();
     const shown = getApprovalInboxItem(p.selection).requestDigestSha256;
     const stale = await post(`/approvals/requests/${p.approvalRequestId}/decide`, owner, {}, { decision: "APPROVE_EXECUTE", reason: "Reviewed.", expectedRequestDigestSha256: "0".repeat(64) });
@@ -131,8 +131,9 @@ describe("actual Studio approval signing requires authenticated browser authorit
     const admin = await fetch(`${origin}/approvals/requests/${q.approvalRequestId}/decide`, { method: "POST",
       headers: { "content-type": "application/json", "x-amc-admin-token": "approval-fixture-admin", [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE },
       body: JSON.stringify({ decision: "APPROVE_EXECUTE", reason: "Reviewed.", expectedRequestDigestSha256: getApprovalInboxItem(q.selection).requestDigestSha256 }) });
-    expect(admin.status).toBe(200);
-    expect(listApprovalDecisions(q.selection)[0]?.requestDigestSha256).toBeUndefined();
+    expect(admin.status).toBe(403);
+    expect(listApprovalDecisions(q.selection)).toEqual([]);
+    expect(getApprovalInboxItem(q.selection).status).toBe("PENDING");
   });
 
   it("denies approval signing in read-only mode even to an explicit bootstrap admin", async () => {

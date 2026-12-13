@@ -141,7 +141,7 @@ ci:
 
 # ─── Security ────────────────────────────────────────────────────────────────
 # security:
-#   trustBoundaryMode: shared  # shared | isolated
+#   trustBoundaryMode: isolated  # isolated (default) | shared
 
 # ─── Global Environment Variables ────────────────────────────────────────────
 # env:

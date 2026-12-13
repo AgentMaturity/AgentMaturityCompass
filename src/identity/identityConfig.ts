@@ -42,8 +42,12 @@ const oidcProviderSchema = providerBase.extend({
       emailVerified: z.string().default("email_verified"),
       name: z.string().default("name"),
       groups: z.string().default("groups")
-    })
-  })
+    }),
+    /** Sign-in asks the provider for this `acr` and refuses an ID token whose `acr` is not exactly this value. */
+    requiredAcr: z.string().min(1).optional(),
+    /** Sign-in refuses an ID token whose `amr` list lacks any of these values. */
+    requiredAmr: z.array(z.string().min(1)).min(1).optional()
+  }).strict()
 });
 
 const samlProviderSchema = providerBase.extend({

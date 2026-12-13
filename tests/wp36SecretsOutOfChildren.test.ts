@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
-import { runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { bridgedCliChildEnv, isAmcSecretEnv, runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
 import { initWorkspace } from "../src/workspace.js";
 import { adaptersConfigureCli } from "../src/adapters/adapterCli.js";
 import { runAdapterCommand } from "../src/adapters/adapterRunner.js";
@@ -120,6 +120,17 @@ describe("secrets the WP36 name pattern missed (secsweep 2026-10-31)", () => {
     expect(Object.keys(stripProviderKeys(parent))).toEqual(["PATH"]);
     expect(Object.keys(stripAmcSecrets(parent))).toEqual(["PATH"]);
     expect(runtimeChildEnv(parent)).toMatchObject({ AMC_POSTGRES_URL_FILE: "/run/secrets/pg-url", AMC_PRIVACY_HASH_SALT: "wp36-salt-value" });
+  });
+
+  test("the PKCS#11 PIN reaches no launched agent or bridged child; the AMC runtime child, which signs, keeps it", () => {
+    const pins = { AMC_PKCS11_PIN: "wp36-pin-value", AMC_PKCS11_PIN_FILE: "/run/secrets/hsm-pin" };
+    const parent = { ...pins, AMC_PKCS11_MODULE: "/usr/lib/softhsm.so", AMC_PKCS11_PROTECTION: "hsm", PATH: "/bin" };
+    for (const name of Object.keys(pins)) expect(isAmcSecretEnv(name), name).toBe(true);
+    for (const name of ["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "AMC_PKCS11_PINNED_SLOT"]) expect(isAmcSecretEnv(name), name).toBe(false);
+    expect(Object.keys(stripProviderKeys(parent)).sort()).toEqual(["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "PATH"]);
+    expect(Object.keys(stripAmcSecrets(parent)).sort()).toEqual(["AMC_PKCS11_MODULE", "AMC_PKCS11_PROTECTION", "PATH"]);
+    expect(runtimeChildEnv(parent, false)).toMatchObject(pins);
+    expect(Object.keys(bridgedCliChildEnv(parent)).filter(name => name in pins)).toEqual([]);
   });
 });
 

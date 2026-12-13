@@ -183,6 +183,14 @@ describe("amcDeclarativeConfigSchema", () => {
     expect(result.security?.trustBoundaryMode).toBe("isolated");
   });
 
+  it("defaults the declared trust boundary to isolated, as every first-run command writes", () => {
+    const result = amcDeclarativeConfigSchema.parse({ version: "1.0", agents: [{ id: "a" }], security: {} });
+    expect(result.security?.trustBoundaryMode).toBe("isolated");
+    // An explicit shared declaration is kept, never upgraded.
+    expect(amcDeclarativeConfigSchema.parse({ version: "1.0", agents: [{ id: "a" }], security: { trustBoundaryMode: "shared" } })
+      .security?.trustBoundaryMode).toBe("shared");
+  });
+
   it("rejects invalid riskTier", () => {
     expect(() =>
       amcDeclarativeConfigSchema.parse({
@@ -620,6 +628,7 @@ describe("configInit", () => {
     expect(content).toContain("agents:");
     expect(content).toContain("thresholds:");
     expect(content).toContain("assurance:");
+    expect(content).toContain("#   trustBoundaryMode: isolated  # isolated (default) | shared");
   });
 
   it("creates at custom output path", () => {

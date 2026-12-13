@@ -1,8 +1,9 @@
-import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
+import { createPrivateKey, sign } from "node:crypto";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
-import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { dirname, join, normalize, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { assertRegistryKeyMatches, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
 import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -16,6 +17,8 @@ import {
 } from "./pluginRegistrySchema.js";
 import { publisherFingerprintFromPublicPem } from "./pluginSigner.js";
 
+const PLUGIN_LAYOUT = { content: "packages", artifact: "plugin.amcplug" } as const;
+
 function registryIndexPath(dir: string): string {
   return join(dir, "index.json");
 }
@@ -26,10 +29,6 @@ function registryIndexSigPath(dir: string): string {
 
 function registryPubPath(dir: string): string {
   return join(dir, "registry.pub");
-}
-
-function registryKeyPath(dir: string): string {
-  return join(dir, "registry.key");
 }
 
 function signIndex(index: PluginRegistryIndex, privatePem: string) {
@@ -76,10 +75,12 @@ function packageTargetPath(dir: string, pluginId: string, version: string): stri
   return join(dir, "packages", pluginId, version, "plugin.amcplug");
 }
 
+/** The private key is written outside `dir` (see storeRegistryKey), so `serve` can never publish it. */
 export function initPluginRegistry(params: {
   dir: string;
   registryId?: string;
   registryName?: string;
+  keyOut?: string;
 }): {
   dir: string;
   indexPath: string;
@@ -87,16 +88,15 @@ export function initPluginRegistry(params: {
   pubPath: string;
   keyPath: string;
   fingerprint: string;
+  movedLegacyKeyTo: string | null;
 } {
   const dir = resolve(params.dir);
   ensureDir(dir);
   ensureDir(join(dir, "packages"));
-  const pair = generateKeyPairSync("ed25519");
-  const privatePem = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
-  const publicPem = pair.publicKey.export({ format: "pem", type: "spki" }).toString();
-  const keyPath = registryKeyPath(dir);
+  const movedLegacyKeyTo = moveLegacyRegistryKey("plugin", dir);
+  const { privatePem, publicPem } = newRegistryKeyPair();
+  const keyPath = storeRegistryKey("plugin", dir, privatePem, params.keyOut);
   const pubPath = registryPubPath(dir);
-  writeFileAtomic(keyPath, privatePem, 0o600);
   writeFileAtomic(pubPath, publicPem, 0o644);
 
   const index = pluginRegistryIndexSchema.parse({
@@ -116,7 +116,8 @@ export function initPluginRegistry(params: {
     sigPath: registryIndexSigPath(dir),
     pubPath,
     keyPath,
-    fingerprint: index.registry.issuerFingerprint
+    fingerprint: index.registry.issuerFingerprint,
+    movedLegacyKeyTo
   };
 }
 
@@ -211,6 +212,7 @@ export function publishPluginToRegistry(params: {
   const dir = resolve(params.dir);
   const pluginFile = resolve(params.pluginFile);
   const registryKey = readUtf8(resolve(params.registryKeyPath));
+  assertRegistryKeyMatches(dir, registryKey);
   // Integrity only: publishing is the registry operator vouching for this publisher, by signing the index that names it.
   const verified = verifyPluginPackage({ file: pluginFile, trust: { ...loadTrustContext(), allowUnpinned: true } });
   if (verdictExitCode(verified.report) === 1 || !verified.manifest || !verified.publisherFingerprint) {
@@ -285,10 +287,12 @@ export async function servePluginRegistry(params: {
 }): Promise<{
   host: string;
   port: number;
+  movedLegacyKeyTo: string | null;
   close: () => Promise<void>;
 }> {
   const dir = resolve(params.dir);
   const host = params.host ?? "127.0.0.1";
+  const movedLegacyKeyTo = moveLegacyRegistryKey("plugin", dir);
   const server = createServer((req, res) => {
     const method = (req.method ?? "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") {
@@ -296,15 +300,8 @@ export async function servePluginRegistry(params: {
       res.end("method not allowed");
       return;
     }
-    const urlPath = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "/");
-    const normalized = normalize(urlPath.replace(/^\/+/, ""));
-    if (normalized.includes("..") || normalized.endsWith("/")) {
-      res.statusCode = 404;
-      res.end("not found");
-      return;
-    }
-    const file = normalized.length === 0 ? join(dir, "index.json") : join(dir, normalized);
-    if (!pathExists(file) || statSync(file).isDirectory()) {
+    const file = resolveRegistryRequest(dir, PLUGIN_LAYOUT, req.url);
+    if (file === null) {
       res.statusCode = 404;
       res.end("not found");
       return;
@@ -319,17 +316,33 @@ export async function servePluginRegistry(params: {
     }
     res.end(readFileSync(file));
   });
-  await new Promise<void>((resolvePromise) => server.listen(params.port, host, () => resolvePromise()));
-  const address = server.address();
-  const port = typeof address === "object" && address ? address.port : params.port;
+  const port = await listenRegistryServer(server, params.port, host);
   return {
     host,
     port,
+    movedLegacyKeyTo,
     close: () =>
       new Promise<void>((resolvePromise, rejectPromise) =>
         server.close((error) => (error ? rejectPromise(error) : resolvePromise()))
       )
   };
+}
+
+/** `plugin registry rotate-key`: the current index must verify under registry.pub before it is re-signed. */
+export function rotatePluginRegistryKey(params: { dir: string; registryKeyPath: string; keyOut?: string }) {
+  const dir = resolve(params.dir);
+  const index = loadIndex(dir);
+  const sig = pluginRegistryIndexSignatureSchema.parse(JSON.parse(readUtf8(registryIndexSigPath(dir))) as unknown);
+  if (!verifyIndex(index, sig.signature, readUtf8(registryPubPath(dir)))) throw new Error("registry index signature does not verify under registry.pub");
+  return rotateRegistryKey({ kind: "plugin", dir, registryKeyPath: params.registryKeyPath, keyOut: params.keyOut, index,
+    write: (next, keys) => {
+      // Validate and sign before the first write, so a schema or signing failure leaves the registry unchanged.
+      const parsed = pluginRegistryIndexSchema.parse(next);
+      const signature = signIndex(parsed, keys.privatePem);
+      writeFileAtomic(registryPubPath(dir), keys.publicPem, 0o644);
+      writeFileAtomic(registryIndexPath(dir), `${canonicalize(parsed)}\n`, 0o644);
+      writeFileAtomic(registryIndexSigPath(dir), `${canonicalize(signature)}\n`, 0o644);
+    } });
 }
 
 export function readRegistryPublicKey(dirRaw: string): string {

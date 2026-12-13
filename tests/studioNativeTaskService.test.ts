@@ -313,6 +313,18 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });
   } finally { ledger.restore(); }
 });
+test("a NOT PINNED verdict read while a writer appended also says history changed, so it is not shown as only waiting for the pin", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Synthetic moved unpinned verify."))).taskId);
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  try {
+    ledger.appendOnCall(8, () => appendForeignSession(root));
+    const verified = await s.verify(actor, task.taskId, 1);
+    expect(ledger.appended).toBe(true);
+    expect(verified).toMatchObject({ verification: "failed", error: expect.stringMatching(/^NOT PINNED: /) });
+    expect(verified.error).toContain("Recorded history changed during verification");
+  } finally { ledger.restore(); }
+});
 test("a release that completes the task while its turn waits for settled history wins; the turn is not dispatched (P0-62 review)", async () => {
   const s = service();
   const task = await idle(s, (await s.start(actor, input("Synthetic CAS turn one."))).taskId);

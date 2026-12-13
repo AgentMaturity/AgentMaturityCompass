@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -18,7 +18,12 @@ vi.mock("../src/vault/passphraseStore.js", () => ({
   rememberVaultPassphrase: () => { seam.events.push("store"); return { backend: "file", location: "/home/x/.config/amc/vault-credentials.json" }; }
 }));
 
-import { ensureUpVaultPassphrase, printConsoleSignInStep } from "../src/studio/oneCommandUp.js";
+vi.mock("../src/cli-trust-pin-command.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli-trust-pin-command.js")>()),
+  offerMonitorPin: async (workspace: string, canPrompt: boolean) => { seam.events.push(`offer ${workspace} ${canPrompt}`); }
+}));
+
+import { ensureUpVaultPassphrase, finishUp, printConsoleSignInStep } from "../src/studio/oneCommandUp.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 
 const roots: string[] = [];
@@ -42,6 +47,75 @@ function logged(): string[] {
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { const line = stripVTControlCharacters(args.join(" ")); lines.push(line); seam.events.push(line); });
   return lines;
 }
+
+// T-143: amc up asks about the monitor pin by the rule amc init uses, which needs to know whether the person typed the
+// passphrase in this command (the pin asks for it again at its own prompt).
+describe("whether amc up's passphrase was typed by the person", () => {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  afterEach(() => {
+    if (original) Object.defineProperty(process.stdin, "isTTY", original);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  });
+
+  it("is true for an entered or chosen-own passphrase, false for an exported, generated, remembered or saved one", async () => {
+    logged();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true, writable: true });
+    seam.vaultExists = true; seam.opensWith = "the-real-vault-pass"; seam.answers = { entered: "the-real-vault-pass", rememberChoice: false };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(true);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.vaultExists = false; seam.answers = { choice: "custom", value: "my-own-passphrase", rememberChoice: false };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(true);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.answers = { choice: "auto" };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "exported");
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.remembered = { passphrase: "remembered-pass", backend: "file" }; seam.vaultExists = false;
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.remembered = null;
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true, writable: true });
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+  });
+});
+
+// T-143: the fresh start of amc up ends with the console sign-in step, then the pin offer last (the offer clears
+// AMC_VAULT_PASSPHRASE), asked by the one rule amc init uses.
+describe("the end of amc up", () => {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  afterEach(() => {
+    if (original) Object.defineProperty(process.stdin, "isTTY", original);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  });
+
+  it("prints the sign-in step, then offers the pin, prompting only a person at a terminal who typed the passphrase", async () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-up-finish-"));
+    roots.push(root);
+    logged();
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true, writable: true });
+    await finishUp(root, "http://127.0.0.1:1/console", true);
+    expect(seam.events.length).toBe(2);
+    expect(seam.events[0]).toContain("Sign in to the Compass Console");
+    expect(seam.events[1]).toBe(`offer ${root} true`);
+    seam.events = [];
+    await finishUp(root, "http://127.0.0.1:1/console", false);
+    expect(seam.events.at(-1)).toBe(`offer ${root} false`);
+    seam.events = [];
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true, writable: true });
+    await finishUp(root, "http://127.0.0.1:1/console", true);
+    expect(seam.events.at(-1)).toBe(`offer ${root} false`);
+  });
+
+  // A fresh amc up starts a real Studio daemon, so the wiring is checked in the source: the up action ends with finishUp.
+  it("is what the fresh-start path of the amc up action ends with", () => {
+    const cli = readFileSync(join(process.cwd(), "src", "cli.ts"), "utf8");
+    const upAction = cli.slice(cli.indexOf('.command("up")'), cli.indexOf('const hostCmd = program.command("host")'));
+    expect(upAction.trimEnd()).toMatch(/await finishUp\(workspace, `http:\/\/\$\{state\.host\}:\$\{state\.apiPort\}\/console`, typedPassphrase\);\n\s*\}\);$/);
+    expect(cli).not.toContain("printConsoleSignInStep(");
+  });
+});
 
 describe("amc up in a non-interactive shell (B1)", () => {
   const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -164,7 +238,7 @@ describe("amc up in a terminal with a vault that already exists", () => {
   it("offers the passphrase bare amc saved only when it opens the vault, and uses it on a yes", async () => {
     seam.answers = { useSaved: true, rememberChoice: false };
     logged();
-    await ensureUpVaultPassphrase(workspaceWithSavedFile("the-real-vault-pass"), true);
+    expect(await ensureUpVaultPassphrase(workspaceWithSavedFile("the-real-vault-pass"), true), "a saved passphrase was not typed").toBe(false);
     expect(seam.asked.map((question) => question.name)).toEqual(["useSaved", "rememberChoice"]);
     // No key set committed on this machine (a clone, a copy, a 1.x vault): "no" is the default answer (SH-SANDBOX-07).
     expect((seam.asked[0] as { default?: boolean }).default).toBe(false);

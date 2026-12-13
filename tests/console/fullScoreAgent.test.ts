@@ -2,25 +2,71 @@
  * studio-ui inherit slice: "Run the full score" ran bare `amc` and was offered only on the default agent, on the
  * assumption that bare `amc` scores "default". It scores resolveAgentId(cwd, --agent): --agent, else AMC_AGENT_ID in
  * Studio's environment, else the workspace's current agent, else "default" (src/cli.ts program.action,
- * src/fleet/paths.ts). The console now names the agent with --agent. Since 2026-11-19 the page reads the run with
+ * src/fleet/paths.ts). The console now names the agent. Since 2026-11-19 the page reads the run with
  * /runs/:id/report?agentId=<agent> (that agent's records), so the button is offered for every agent the page shows.
+ * Since T-002 the button calls the typed route POST /agents/:id/full-score, which runs `amc --json --agent <id>`; the
+ * CLI bridge is no longer involved (tests/cliBridgeLeastPrivilege.test.ts covers the route).
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
-import { validateCliExec } from "../../src/studio/cliBridge.js";
+import { describe, expect, test, vi } from "vitest";
+import { HOST_MODE_SCORE_NOTE, replaceInHostMode } from "../../src/console/assets/hostModeActions.js";
 
 const app = readFileSync("src/console/assets/app.js", "utf8");
 
 describe("Run the full score", () => {
-  test("sends the page's agent as --agent", () => {
-    expect(app).toContain('apiPost("/cli/exec", { command: "amc", format: "json", timeout: 120000, args: { agent: agentId } })');
+  test("calls the typed route for the page's agent", () => {
+    expect(app).toContain("await apiPost(`/agents/${encodeURIComponent(agentId)}/full-score`, {});");
     expect(app).toContain('bindFullScore("agentRunScore", renderAgent, agentId);');
     expect(app).toContain("action: '<button id=\"agentRunScore\"");
     expect(app).toContain("/report?agentId=${encodeURIComponent(agentId)}`");
     expect(readFileSync("src/cli.ts", "utf8")).toContain("const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program) ?? undefined);");
+    expect(readFileSync("src/studio/onboardingApi.ts", "utf8")).toContain('studioScoreRun(["--json", "--agent", agentId])');
   });
 
-  test("the CLI bridge accepts the agent option", () => {
-    expect(validateCliExec({ command: "amc", format: "json", args: { agent: "helper-1" } } as never)).toBeNull();
+  test("no longer posts to the CLI bridge", () => {
+    expect(app).not.toContain("/cli/exec");
+  });
+});
+
+// T-094: behind the host router the score routes answer 404, so a /w/<id>/ console offers no button that can only fail.
+describe("Run the full score and Run baseline in host mode", () => {
+  const fakeButton = () => {
+    const note: Record<string, unknown> = {};
+    const button = { id: "studioRunFullScore", ownerDocument: { createElement: vi.fn(() => note) }, replaceWith: vi.fn() };
+    return { button, note };
+  };
+
+  test("a /w/<id>/ console replaces the button with one plain sentence", () => {
+    const { button, note } = fakeButton();
+    expect(replaceInHostMode(button, "/w/ws-a/console/home")).toBe(true);
+    expect(button.replaceWith).toHaveBeenCalledWith(note);
+    expect(note.textContent).toBe(HOST_MODE_SCORE_NOTE);
+    expect(HOST_MODE_SCORE_NOTE).toMatch(/host mode.*terminal in the workspace folder/);
+  });
+
+  test("the note keeps the button's id, so the first-use link 'score them' opens and shows the sentence", () => {
+    const { button, note } = fakeButton();
+    replaceInHostMode(button, "/w/ws-a/console/home");
+    expect(note.id).toBe(button.id);
+    expect(app).toContain('const button = document.getElementById("studioRunOnboarding");');
+  });
+
+  test("a single-workspace console keeps the button", () => {
+    const { button } = fakeButton();
+    expect(replaceInHostMode(button, "/console/home")).toBe(false);
+    expect(replaceInHostMode(null, "/w/ws-a/console/home")).toBe(false);
+    expect(button.replaceWith).not.toHaveBeenCalled();
+  });
+
+  test("the view-only demo keeps the button, although it runs behind the router", () => {
+    const { button } = fakeButton();
+    expect(replaceInHostMode(button, "/w/demo/console/home", true)).toBe(false);
+    expect(button.replaceWith).not.toHaveBeenCalled();
+    expect(replaceInHostMode(button, "/w/demo/console/home", false)).toBe(true);
+  });
+
+  test("both score actions check host mode before they bind", () => {
+    expect(app).toContain('if (replaceInHostMode(document.getElementById(id), window.location.pathname, getCurrentUser()?.userId === "local-demo")) return;');
+    expect(app).toContain('if (!replaceInHostMode(document.getElementById("studioRunOnboarding"), window.location.pathname, getCurrentUser()?.userId === "local-demo")) onAction(document.getElementById("studioRunOnboarding"), "click", async (event) => {');
   });
 });

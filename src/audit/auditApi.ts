@@ -510,7 +510,7 @@ export function auditRequestApproveForApi(params: {
   actorUsername: string;
   actorRoles: Array<"OWNER" | "AUDITOR" | "APPROVER" | "OPERATOR" | "VIEWER" | "AGENT">;
   reason: string;
-  actorAuthentication: "authenticated" | "self-asserted";
+  actorAuthentication: "authenticated" | "self-asserted" | "admin-token";
 }) {
   return requestAuditEvidenceApproval({
     workspace: params.workspace,
