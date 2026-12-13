@@ -27,7 +27,7 @@ export function capabilityRoute(route: string, adapter: Pick<LlmAdapter, "id" | 
   const capabilities = adapter.capabilities;
   if (capabilities === undefined) throw new Error(`route ${route} declares no capabilities`);
   return { route, protocol: capabilities.protocol, adapter: `${adapter.id}@${adapter.version}`,
-    encoder: `${adapter.encoderId}@${adapter.encoderVersion}`, declared: { ...capabilities.features },
+    encoder: `${adapter.encoderId}@${adapter.encoderVersion}`, declared: { ...capabilities.features, "validated-output": "unknown" },
     ...(library === undefined ? {} : { library }) };
 }
 

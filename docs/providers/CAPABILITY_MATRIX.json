@@ -117,6 +117,16 @@
           "support": "unknown",
           "declared": "supported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > anthropic: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -231,6 +241,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -345,6 +365,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openai-responses: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -459,6 +489,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > deepseek: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -573,6 +613,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > gemini: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -687,6 +737,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -801,6 +861,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > ollama: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -915,6 +985,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > groq: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1029,6 +1109,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > mistral: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1143,6 +1233,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > xai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1257,6 +1357,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > openrouter: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1371,6 +1481,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > together: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1485,6 +1605,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > fireworks: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1599,6 +1729,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > lmstudio: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1713,6 +1853,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > vllm: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1827,6 +1977,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > llamacpp: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -1941,6 +2101,16 @@
           "support": "unknown",
           "declared": "unsupported",
           "tests": []
+        },
+        "validated-output": {
+          "support": "supported",
+          "declared": "unknown",
+          "tests": [
+            {
+              "test": "tests/nativeCapabilityContract.test.ts > azure-openai: validate a native reply and retry an invalid output once",
+              "status": "passed"
+            }
+          ]
         }
       }
     },
@@ -2067,6 +2237,11 @@
           "tests": []
         },
         "prompt-cache-control": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
+        },
+        "validated-output": {
           "support": "unknown",
           "declared": "unknown",
           "tests": []
@@ -2199,6 +2374,11 @@
           "support": "unknown",
           "declared": "unknown",
           "tests": []
+        },
+        "validated-output": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
         }
       }
     },
@@ -2325,6 +2505,11 @@
           "tests": []
         },
         "prompt-cache-control": {
+          "support": "unknown",
+          "declared": "unknown",
+          "tests": []
+        },
+        "validated-output": {
           "support": "unknown",
           "declared": "unknown",
           "tests": []

@@ -71,6 +71,7 @@ import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
+import { structuredOutput, type StructuredResult } from "./structuredOutput.js";
 
 /** One model call, as a caller describes it. */
 export interface LlmCallSpec {
@@ -292,6 +293,11 @@ export class LlmRuntime {
   /** Prepare and dispatch in one call — the direct `ctx.llm.stream()` path. */
   stream(spec: LlmCallSpec): AsyncIterable<StreamChunk> {
     return this.prepare(spec).stream();
+  }
+
+  /** One validated object or a typed refusal. An invalid answer permits one additional billed request. */
+  structured(spec: LlmCallSpec, schema: Record<string, unknown>): Promise<StructuredResult> {
+    return structuredOutput(this, this.init.session, spec, schema);
   }
 
   /**

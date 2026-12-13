@@ -10,6 +10,7 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
   `unknown (declared supported)` means the adapter declares more than this suite proves; other tests may cover it.
   `unknown (test failed)` means the claiming test failed in the run that produced this file.
 - `not run`: the claiming test did not run.
+- `validated-output` tests the runtime's structured method. It offers one native function with the caller's object schema, validates the reply locally and allows one retry. Each attempt can incur charges. It never runs a model-suggested action. The test makes no claim about vendor-side constrained decoding.
 - Live provider: not run. No cell was checked against a real provider or model; that needs credentials.
 - The stub route is excluded: it is a synthetic demonstration, never a real-model result.
 
@@ -59,43 +60,61 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
 | cache-read-usage | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 | cache-write-usage | unknown (declared supported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 | prompt-cache-control | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
+| validated-output | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | unknown | unknown | unknown |
 
 ## Passing tests cited
 
 - tests/nativeCapabilityContract.test.ts > anthropic: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > anthropic: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > anthropic: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > azure-openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > azure-openai: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > azure-openai: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > deepseek: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > deepseek: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > deepseek: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > fireworks: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > fireworks: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > fireworks: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > gemini-audio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > gemini-audio: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > gemini-audio: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > gemini: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > gemini: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > gemini: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > groq: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > groq: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > groq: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > llamacpp: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > llamacpp: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > llamacpp: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > lmstudio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > lmstudio: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > lmstudio: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > mistral: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > mistral: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > mistral: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > ollama: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > ollama: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > ollama: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > openai-responses: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > openai-responses: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > openai-responses: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > openai: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > openai: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > openrouter: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > openrouter: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > openrouter: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > together: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > together: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > together: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > vllm: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > vllm: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > vllm: validate a native reply and retry an invalid output once
 - tests/nativeCapabilityContract.test.ts > xai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
 - tests/nativeCapabilityContract.test.ts > xai: a tool call decodes under the offered name
+- tests/nativeCapabilityContract.test.ts > xai: validate a native reply and retry an invalid output once
 - tests/piAi/piAiAdapterContract.test.ts > groq: a failed tool result is refused before a header, because the pinned encoding cannot carry it
 - tests/piAi/piAiAdapterContract.test.ts > groq: a streamed tool call decodes under the offered name and replays as history
 - tests/piAi/piAiAdapterContract.test.ts > groq: the fixture receives exactly the bytes the signed header commits to, and text and usage decode

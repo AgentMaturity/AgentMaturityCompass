@@ -186,6 +186,7 @@ export {
   type LlmRuntimeInit,
   PreparedCall
 } from "./adapter/llmRuntime.js";
+export type { StructuredResult } from "./adapter/structuredOutput.js";
 export {
   LlmRecordingError,
   type SettledStream,
