@@ -27,28 +27,20 @@ export interface OpenApiContractIssue {
   method?: string;
 }
 
-function okJson(description: string, schemaRef: string, example?: Record<string, unknown>): Record<string, unknown> {
-  return {
-    description,
-    content: {
-      "application/json": {
-        schema: { $ref: schemaRef },
-        ...(example ? { example } : {}),
-      },
-    },
-  };
+function jsonResponse(description: string, schemaRef: string, example?: Record<string, unknown>): Record<string, unknown> {
+  const media = { schema: { $ref: schemaRef }, ...(example ? { example } : {}) };
+  return { description, content: { "application/json": media } };
 }
 
 /** GET one approval request: the observing read and its `/view` twin, which writes nothing, answer alike. */
 function approvalDetailGet(summary: string): Record<string, OpenApiOperation> {
   return { get: { summary, tags: ["Studio", "Approvals", "Enforce"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-    security: [{ adminToken: [] }, { sessionCookie: [] }], responses: { "200": okJson("Canonical approval request", "#/components/schemas/ApprovalDetailResponse"),
+    security: [{ adminToken: [] }, { sessionCookie: [] }], responses: { "200": jsonResponse("Canonical approval request", "#/components/schemas/ApprovalDetailResponse"),
       "401": errJson("Unauthorized"), "404": errJson("Approval request not found") } } };
 }
 
 function errJson(description = "Request failed"): Record<string, unknown> {
-  return { description, content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" },
-    example: { error: "forbidden", message: "Missing or invalid credentials" } } } };
+  return jsonResponse(description, "#/components/schemas/ErrorResponse", { error: "forbidden", message: "Missing or invalid credentials" });
 }
 
 // ---------------------------------------------------------------------------
@@ -62,7 +54,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         summary: "Readiness probe",
         tags: ["Studio"],
         responses: {
-          "200": okJson("Workspace readiness status (reason messages and checks for signed-in callers only)", "#/components/schemas/ReadinessResponse", {
+          "200": jsonResponse("Workspace readiness status (reason messages and checks for signed-in callers only)", "#/components/schemas/ReadinessResponse", {
             status: "READY",
             reasons: [],
             checks: { workspace: "ok", db: "ok" },
@@ -79,7 +71,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string" } },
         ],
         responses: {
-          "200": okJson("Workspace setup state and read-only activation projection", "#/components/schemas/OnboardingStatusResponse"),
+          "200": jsonResponse("Workspace setup state and read-only activation projection", "#/components/schemas/OnboardingStatusResponse"),
           "400": errJson("Invalid agent ID"),
           "401": errJson("Unauthorized"),
           "403": errJson("Agent scope denied"),
@@ -111,7 +103,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
-          "200": okJson("Agent status with latest run", "#/components/schemas/AgentSummary"),
+          "200": jsonResponse("Agent status with latest run", "#/components/schemas/AgentSummary"),
           "401": errJson("Unauthorized"),
           "404": errJson("Agent not found"),
         },
@@ -127,7 +119,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/DiagnosticRunRequest" } } },
         },
         responses: {
-          "200": okJson("Diagnostic run result", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("Diagnostic run result", "#/components/schemas/RunAcceptedResponse"),
           "400": errJson("Invalid request"),
         },
       },
@@ -139,7 +131,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         parameters: [{ name: "runId", in: "path", required: true, schema: { type: "string" } }],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
-          "200": okJson("Diagnostic report", "#/components/schemas/DiagnosticReport"),
+          "200": jsonResponse("Diagnostic report", "#/components/schemas/DiagnosticReport"),
           "403": errJson("Agent scope does not include this report"),
           "404": errJson("Diagnostic report not found"),
         },
@@ -155,7 +147,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default" } },
         ],
         responses: {
-          "200": okJson("Evidence drilldown with source artifact links, evidence previews, and fail-closed empty/error state metadata", "#/components/schemas/ScoreEvidenceDrilldownResponse"),
+          "200": jsonResponse("Evidence drilldown with source artifact links, evidence previews, and fail-closed empty/error state metadata", "#/components/schemas/ScoreEvidenceDrilldownResponse"),
           "404": errJson("Evidence drilldown not found"),
         },
       },
@@ -170,7 +162,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/AssuranceRunRequest" } } },
         },
         responses: {
-          "200": okJson("Assurance run results", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("Assurance run results", "#/components/schemas/RunAcceptedResponse"),
           "400": errJson("Invalid request"),
         },
       },
@@ -181,7 +173,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Assurance"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("List of assurance runs", "#/components/schemas/RunHistoryResponse"),
+          "200": jsonResponse("List of assurance runs", "#/components/schemas/RunHistoryResponse"),
         },
       },
     },
@@ -191,7 +183,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("CGX build result", "#/components/schemas/RunAcceptedResponse"),
+          "200": jsonResponse("CGX build result", "#/components/schemas/RunAcceptedResponse"),
         },
       },
     },
@@ -201,7 +193,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "CGX"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Latest CGX graph JSON", "#/components/schemas/CgxGraphResponse"),
+          "200": jsonResponse("Latest CGX graph JSON", "#/components/schemas/CgxGraphResponse"),
         },
       },
     },
@@ -226,7 +218,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
             },
           },
         },
-        responses: { "200": okJson("Issued lease token", "#/components/schemas/LeaseToken") },
+        responses: { "200": jsonResponse("Issued lease token", "#/components/schemas/LeaseToken") },
       },
     },
     "/api/leases/revoke": {
@@ -246,7 +238,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
             },
           },
         },
-        responses: { "200": okJson("Lease revoked", "#/components/schemas/LeaseRevocationResponse") },
+        responses: { "200": jsonResponse("Lease revoked", "#/components/schemas/LeaseRevocationResponse") },
       },
     },
     "/toolhub/tools": {
@@ -255,7 +247,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Enforce", "Fleet", "ToolHub"],
         security: [{ adminToken: [] }, { sessionCookie: [] }, { agentToken: [] }],
         responses: {
-          "200": okJson("Fail-closed read-only ToolHub context projection", "#/components/schemas/ToolContextProjection"),
+          "200": jsonResponse("Fail-closed read-only ToolHub context projection", "#/components/schemas/ToolContextProjection"),
           "401": errJson("Unauthorized")
         }
       }
@@ -291,7 +283,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         ],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Fail-closed derived view of canonical signed approval activity", "#/components/schemas/ApprovalListResponse"),
+          "200": jsonResponse("Fail-closed derived view of canonical signed approval activity", "#/components/schemas/ApprovalListResponse"),
           "400": errJson("Invalid approval activity filters"),
           "401": errJson("Unauthorized")
         },
@@ -324,7 +316,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         },
         responses: {
-          "200": okJson("Decision recorded", "#/components/schemas/DecisionResponse"),
+          "200": jsonResponse("Decision recorded", "#/components/schemas/DecisionResponse"),
           "400": errJson("Invalid decision"),
           "401": errJson("Unauthorized"),
           "403": errJson("Reviewer role, browser check (CSRF token and Origin), demo or read-only policy refused the decision, or a signature without a signed-in user, with a wrong password, or over plain HTTP from a LAN address"),
@@ -344,7 +336,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, ...nativeMutationParameters],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
+          "200": jsonResponse("Approval request cancelled", "#/components/schemas/ApprovalCancelResponse"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role, browser check (CSRF token and Origin), demo or read-only policy refused cancellation"),
           "404": errJson("Approval request not found"),
@@ -374,7 +366,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         },
         responses: {
-          "201": okJson("Signed declaration, effective-state, lossiness, and verification receipt", "#/components/schemas/AdapterCapabilityReceiptResponse"),
+          "201": jsonResponse("Signed declaration, effective-state, lossiness, and verification receipt", "#/components/schemas/AdapterCapabilityReceiptResponse"),
           "400": errJson("Invalid adapter receipt request"),
           "401": errJson("Unauthorized"),
           "404": errJson("Adapter not found"),
@@ -387,7 +379,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Enforce", "Policy"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Read-only verified control projection", "#/components/schemas/ControlProjectionResponse"),
+          "200": jsonResponse("Read-only verified control projection", "#/components/schemas/ControlProjectionResponse"),
           "401": errJson("Unauthorized"),
           "500": errJson("Control projection failed"),
         },
@@ -405,7 +397,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           schema: { $ref: "#/components/schemas/ActionClass" },
         }],
         responses: {
-          "200": okJson("Read-only evidence-logic inspection", "#/components/schemas/ActionEvidenceLogicInspectionResponse"),
+          "200": jsonResponse("Read-only evidence-logic inspection", "#/components/schemas/ActionEvidenceLogicInspectionResponse"),
           "400": errJson("Unknown Action Policy rule"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed Action Policy baseline is untrusted or changed"),
@@ -423,7 +415,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ActionEvidenceLogicCompileRequest" } } },
         },
         responses: {
-          "200": okJson("Deterministic read-only evidence-logic preview", "#/components/schemas/ActionEvidenceLogicCompilationResponse"),
+          "200": jsonResponse("Deterministic read-only evidence-logic preview", "#/components/schemas/ActionEvidenceLogicCompilationResponse"),
           "400": errJson("Invalid tree, gate coverage, or Action Policy rule"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed Action Policy baseline is untrusted or changed"),
@@ -441,7 +433,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ActionEvidenceLogicApplyRequest" } } },
         },
         responses: {
-          "200": okJson("No-op or signed evidence-logic apply result", "#/components/schemas/ActionEvidenceLogicApplyResponse"),
+          "200": jsonResponse("No-op or signed evidence-logic apply result", "#/components/schemas/ActionEvidenceLogicApplyResponse"),
           "400": errJson("Invalid tree, gate coverage, or Action Policy rule"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required or read-only mode active"),
@@ -457,7 +449,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         tags: ["Studio", "Enforce", "Fleet", "Policy"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
         responses: {
-          "200": okJson("Bounded scope template catalog", "#/components/schemas/ScopeTemplateCatalogResponse"),
+          "200": jsonResponse("Bounded scope template catalog", "#/components/schemas/ScopeTemplateCatalogResponse"),
           "401": errJson("Unauthorized"),
           "500": errJson("Scope template catalog unavailable"),
         },
@@ -473,7 +465,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ScopeTemplateCompileRequest" } } },
         },
         responses: {
-          "200": okJson("Deterministic read-only scope preview", "#/components/schemas/ScopeTemplateCompilationResponse"),
+          "200": jsonResponse("Deterministic read-only scope preview", "#/components/schemas/ScopeTemplateCompilationResponse"),
           "400": errJson("Unknown template, Policy Pack, or invalid policy schema"),
           "401": errJson("Unauthorized"),
           "409": errJson("Current signed policy baseline is untrusted or changed"),
@@ -491,7 +483,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/ScopeTemplateApplyRequest" } } },
         },
         responses: {
-          "200": okJson("No-op or signed scope apply result", "#/components/schemas/ScopeTemplateApplyResponse"),
+          "200": jsonResponse("No-op or signed scope apply result", "#/components/schemas/ScopeTemplateApplyResponse"),
           "400": errJson("Unknown template, Policy Pack, or invalid policy schema"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required or read-only mode active"),
@@ -510,7 +502,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default" } },
         ],
         responses: {
-          "200": okJson("Bounded signed resource lifecycle status", "#/components/schemas/EnforceResourceLifecycleStatusResponse"),
+          "200": jsonResponse("Bounded signed resource lifecycle status", "#/components/schemas/EnforceResourceLifecycleStatusResponse"),
           "401": errJson("Unauthorized"),
         },
       },
@@ -525,7 +517,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "manifestPath", in: "query", required: false, schema: { type: "string", description: "Workspace-relative canonical manifest reference" } },
         ],
         responses: {
-          "200": okJson("Manifest and workspace state match", "#/components/schemas/EnforceResourceVerificationResponse"),
+          "200": jsonResponse("Manifest and workspace state match", "#/components/schemas/EnforceResourceVerificationResponse"),
           "401": errJson("Unauthorized"),
           "409": errJson("Manifest integrity failed or workspace drift was detected"),
         },
@@ -541,8 +533,8 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/EnforceResourceApplyRequest" } } },
         },
         responses: {
-          "200": okJson("Activation preview", "#/components/schemas/EnforceResourceMutationResponse"),
-          "201": okJson("Signed resource version activated", "#/components/schemas/EnforceResourceMutationResponse"),
+          "200": jsonResponse("Activation preview", "#/components/schemas/EnforceResourceMutationResponse"),
+          "201": jsonResponse("Signed resource version activated", "#/components/schemas/EnforceResourceMutationResponse"),
           "400": errJson("Exact activation manifest confirmation required"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required"),
@@ -560,7 +552,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           content: { "application/json": { schema: { $ref: "#/components/schemas/EnforceResourceRollbackRequest" } } },
         },
         responses: {
-          "200": okJson("Rollback preview or signed rollback result", "#/components/schemas/EnforceResourceMutationResponse"),
+          "200": jsonResponse("Rollback preview or signed rollback result", "#/components/schemas/EnforceResourceMutationResponse"),
           "400": errJson("Exact rollback manifest confirmation required"),
           "401": errJson("Unauthorized"),
           "403": errJson("Owner role required"),
@@ -580,7 +572,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         },
         responses: {
-          "200": okJson("Read-only evaluator-backed control simulation", "#/components/schemas/ControlSimulationResponse"),
+          "200": jsonResponse("Read-only evaluator-backed control simulation", "#/components/schemas/ControlSimulationResponse"),
           "400": errJson("Invalid control simulation request"),
           "401": errJson("Unauthorized"),
           "500": errJson("Control simulation failed"),
@@ -601,7 +593,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           },
         ],
         responses: {
-          "200": okJson("Read-only signed hook health projection", "#/components/schemas/HookHealthResponse"),
+          "200": jsonResponse("Read-only signed hook health projection", "#/components/schemas/HookHealthResponse"),
           "400": errJson("Unsupported provider"),
           "401": errJson("Unauthorized"),
         },
@@ -617,7 +609,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
           { name: "agentId", in: "query", required: false, schema: { type: "string", default: "default", minLength: 1, maxLength: 160 } },
         ],
         responses: {
-          "200": okJson("Verified request, decision, and terminal lifecycle projection", "#/components/schemas/HookActionLifecycleResponse"),
+          "200": jsonResponse("Verified request, decision, and terminal lifecycle projection", "#/components/schemas/HookActionLifecycleResponse"),
           "400": errJson("Invalid agent or action identifier"),
           "401": errJson("Unauthorized"),
         },
@@ -628,7 +620,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         summary: "List installed plugins",
         tags: ["Studio", "Plugins"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        responses: { "200": okJson("Installed plugin list", "#/components/schemas/PluginListResponse") },
+        responses: { "200": jsonResponse("Installed plugin list", "#/components/schemas/PluginListResponse") },
       },
     },
     "/api/forecast/latest": {
@@ -636,7 +628,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         summary: "Get latest forecast",
         tags: ["Studio", "Forecast"],
         security: [{ adminToken: [] }, { sessionCookie: [] }],
-        responses: { "200": okJson("Latest forecast data", "#/components/schemas/ForecastResponse") },
+        responses: { "200": jsonResponse("Latest forecast data", "#/components/schemas/ForecastResponse") },
       },
     },
     "/openapi.yaml": {
