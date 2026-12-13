@@ -132,7 +132,7 @@ jobs:
 
       # Tests must use temp workspaces; a write to a tracked or untracked path fails here.
       - name: Tests left the checkout clean
-        if: github.event_name != 'pull_request' || matrix.node-version == '22'
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Upload shard report
@@ -318,11 +318,15 @@ jobs:
       # Coverage thresholds were pinned at 0, so the gate could never fail and
       # whole subsystems could lose their tests silently. Now enforced.
       # The eight test-shard reports together supply test outcomes and global/per-file coverage; a missing
-      # shard or a failed test fails this step.
-      - name: Full suite and coverage thresholds
+      # shard or a failed test fails this step. Thresholds are off here and checked in their own step; the
+      # summary is written even when a test fails. The coverage, near-timeout, performance and clean-tree
+      # checks below still run after a failed test; the repository checks after the upload do not yet.
+      - name: Merge shard reports (all tests must pass)
         if: github.event_name != 'pull_request' || matrix.node-version == '22'
         timeout-minutes: 20
         shell: bash
+        env:
+          AMC_COVERAGE_THRESHOLDS: "off"
         # The full output goes to the log artifact; the runner log gets lines cut at
         # 4,096 bytes. A test once teed a 5 MiB single-line answer to stdout, and a
         # line that long stalls the Actions runner until the job times out with no
@@ -331,21 +335,32 @@ jobs:
           set -o pipefail # as in the shard step
           mkdir -p tmp/ci-coverage
           test "$(ls tmp/shards/vitest-blobs/blob-*.json | wc -l)" -eq 8
-          npx vitest run --merge-reports tmp/shards/vitest-blobs --coverage --reporter=default --reporter=json --outputFile.json=tmp/ci-coverage/tests.json 2>&1 | tee tmp/ci-coverage/tests.log | cut -c1-4096
+          npx vitest run --merge-reports tmp/shards/vitest-blobs --coverage --coverage.reportOnFailure --reporter=default --reporter=json --outputFile.json=tmp/ci-coverage/tests.json --reporter=./scripts/lib/near-timeout-reporter.ts 2>&1 | tee tmp/ci-coverage/tests.log | cut -c1-4096
+
+      - name: Coverage thresholds
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
+        run: npm run check:coverage-totals
+
+      # Report only: lists tests that used 80 percent or more of their time limit and never fails.
+      - name: Tests near their time limit
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
+        run: npm run report:near-timeout
 
       # Throughput floors hold for uninstrumented code with the CPU to itself. Under
       # coverage, with every worker busy, the 500 ev/s control-plane floor measured
       # 477-496 ev/s on hosted runners, so the performance files run here instead.
       - name: Performance floors (no coverage, one file at a time)
+        if: ${{ !cancelled() }}
         run: npx vitest run tests/performance --no-file-parallelism
 
       # Tests must use temp workspaces; a write to a tracked or untracked path
       # (for example .amc/keys/*) fails here. Ignored dist/, tmp/ and coverage/ do not show.
       - name: Tests left the checkout clean
+        if: ${{ !cancelled() }}
         run: git status --porcelain=v1 --untracked-files=all > /tmp/after-tests.txt; if [ -s /tmp/after-tests.txt ]; then cat /tmp/after-tests.txt; exit 1; fi
 
       - name: Per-file coverage floors
-        if: github.event_name != 'pull_request' || matrix.node-version == '22'
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || matrix.node-version == '22') }}
         run: npm run check:coverage
 
       - name: Upload coverage diagnostics
