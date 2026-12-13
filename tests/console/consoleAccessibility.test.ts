@@ -1,12 +1,28 @@
 import { readdirSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "vitest";
+import { CANONICAL_NAV } from "../../src/console/assets/shell.js";
 import { withStudio } from "./withStudio.js";
 
+// A new owner's next step must be in the page itself. A global help or menu link is insufficient.
+const firstSteps = new Map([
+  ["home", "a#homeRunTile[href^='./native-tasks']"],
+  ["a4", "button[data-a4-q-next]:enabled"],
+  ["native-tasks", "textarea#nativeTaskPrompt:enabled:not([readonly])"],
+  ["agent", "button#agentRunScore:enabled"],
+  ["approvals", "button#approvalShowAll:enabled"],
+  ["evidence", "button#evidenceRunScore:enabled"],
+  ["industrypacks", "button[data-station='']:enabled"],
+  ["runtime", "code:has-text('amc connect --agent=')"],
+]);
 const routes = readdirSync("src/console/pages").filter(file => file.endsWith(".html")).sort();
 test("the browser gate includes all console pages and the four mobile journeys", () => {
   expect(routes.length).toBeGreaterThanOrEqual(73);
   expect(routes).toEqual(expect.arrayContaining(["home.html", "a4.html", "evidence.html", "users.html"]));
+  const primary = CANONICAL_NAV.filter(link => !("group" in link && link.group) && !("person" in link && link.person))
+    .map(link => link.href.replace(/^\.\//, "").replace(/\.html$/, ""));
+  expect([...firstSteps.keys()].sort()).toEqual(primary.sort());
+  expect(routes).toEqual(expect.arrayContaining(primary.map(name => name + ".html")));
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes axe and mobile controls are large enough", async () => {
@@ -29,6 +45,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes
       // Dashboard is the documented permanent redirect to Home. Extensionless score redirects to My agent.
       const expected = "/console/" + (file === "dashboard.html" ? "home" : file.slice(0, -5));
       if (actual !== expected) failures.push(file + " unexpected destination " + actual);
+      const step = firstSteps.get(file.slice(0, -5));
+      if (step && !await page.locator("main").locator(step).first().isVisible()) {
+        failures.push(file + " missing first step " + step);
+      }
       const { violations } = await new AxeBuilder({ page }).analyze();
       for (const rule of violations) {
         if (!["serious", "critical"].includes(rule.impact ?? "") && !/^(landmark-|heading-order)/.test(rule.id)) continue;
