@@ -9,8 +9,12 @@ export async function renderDiagnosticViewPage(params) {
   const agentId = params.currentAgent();
   const [rendered, auto] = await Promise.all([
     params.apiGet(`/diagnostic/render?agentId=${encodeURIComponent(agentId)}`),
-    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}`)
+    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}&empty=ok`)
   ]);
+  if (auto?.empty === true) {
+    params.root.innerHTML = '<section class="card"><h2>No score yet</h2><p><a href="./agent">Open My agent</a> to run a score and see which records support it.</p></section>';
+    return;
+  }
 
   const scoreById = new Map((auto.questions ?? []).map((row) => [row.questionId, row]));
   const unknownReasons = new Map((auto.unknownReasons ?? []).map((row) => [row.questionId, row.reasons]));

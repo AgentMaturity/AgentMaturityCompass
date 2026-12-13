@@ -12,6 +12,14 @@ test("the browser gate includes all console pages and the four mobile journeys",
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("every Studio route passes axe and mobile controls are large enough", async () => {
   await withStudio(async (page, base) => {
     const failures: string[] = [];
+    const location = () => new URL(page.url()).pathname;
+    page.on("console", msg => {
+      if (msg.type() === "error") failures.push(location() + " console " + msg.text().slice(0, 160));
+    });
+    page.on("response", response => {
+      if (response.status() >= 400) failures.push(location() + " " + response.status() + " " + new URL(response.url()).pathname);
+    });
+    page.on("requestfailed", request => failures.push(location() + " " + new URL(request.url()).pathname + " " + request.failure()?.errorText));
     page.on("pageerror", error => failures.push(new URL(page.url()).pathname + " " + (error.stack ?? error.message).slice(0, 380)));
     for (const file of routes) {
       const response = await page.goto(base + "/console/" + file);

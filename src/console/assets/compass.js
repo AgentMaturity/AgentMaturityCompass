@@ -13,11 +13,15 @@ function cardRow(label, value) {
 export async function renderCompassPage(params) {
   const agentId = params.currentAgent();
   const [auto, forecast, scheduler, render] = await Promise.all([
-    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}`),
+    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}&empty=ok`),
     params.apiGet(`/forecast/latest?scope=agent&targetId=${encodeURIComponent(agentId)}`),
     params.apiGet("/forecast/scheduler/status").catch(() => null),
     params.apiGet(`/diagnostic/render?agentId=${encodeURIComponent(agentId)}`)
   ]);
+  if (auto?.empty === true) {
+    params.root.innerHTML = '<section class="card"><h2>No score yet</h2><p><a href="./agent">Open My agent</a> to run a score and see which records support it.</p></section>';
+    return;
+  }
   const measured = auto.measuredScores ?? {};
   const byDimension = new Map((render.dimensions ?? []).map((row) => [row.dimensionId ?? row.id, row.name]));
   const dimensionScores = new Map();

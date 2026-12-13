@@ -126,7 +126,7 @@ import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddres
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
 import { routerSecretValid } from "./routerSecret.js";
 import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js";
-import { missingOutcomeContract, missingStandardSchema, missingValueInput, type EmptyState } from "./emptyStates.js";
+import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
 import { listenWithTimeouts } from "./serverTimeouts.js";
 import { createNativeTaskService } from "./nativeTaskService.js";
 import { isNativeApprovalMutationPath, isNativeStudioPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
@@ -1831,7 +1831,12 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       const initiator = auth.userId ?? (auth.agentId ? `agent:${auth.agentId}` : "unknown");
       const requireRouteRoles = (roles: UserRole[]): boolean =>
         requireRoles({ auth, res, workspace: options.workspace, roles });
-      const answerEmpty = (state: EmptyState | null): boolean => (state ? (json(res, state.status, state.body), true) : false);
+      const answerEmpty = (state: EmptyState | null): boolean => {
+        if (!state) return false;
+        const { status, body } = optionalRead(url, state);
+        json(res, status, body);
+        return true;
+      };
       const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, options.token, auth, roles);
       const assurancePublication = (roles: UserRole[], readOnly = false, vault = false) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (readOnly && requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; };
       const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
@@ -2400,7 +2405,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const latest = loadLatestOrgScorecard(options.workspace);
         if (!latest) {
-          json(res, 404, { error: "no scorecard computed yet" });
+          answerEmpty({ status: 404, body: { error: "no scorecard computed yet", code: "NO_SCORECARD" } });
           return;
         }
         json(res, 200, latest);
@@ -4553,7 +4558,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         const out = valueSnapshotStoredForApi({ workspace: options.workspace, scopeType: query.scopeType, scopeId: query.scopeId });
         if (out === null) {
           const command = query.scopeType === "WORKSPACE" ? "amc value snapshot --scope workspace" : `amc value snapshot --scope ${query.scopeType.toLowerCase()} --id <its id>`;
-          json(res, 404, { error: `No value report yet. Press "Make a value report" on the Value page, or run ${command} in the workspace folder.`, code: "NO_SNAPSHOT" });
+          answerEmpty({ status: 404, body: { error: `No value report yet. Press "Make a value report" on the Value page, or run ${command} in the workspace folder.`, code: "NO_SNAPSHOT" } });
           return;
         }
         if (out.status === "INSUFFICIENT_EVIDENCE") {
@@ -5569,7 +5574,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         // Reading only: the answers of the latest recorded run. POST /diagnostic/run records a new run.
         const out = autoAnswerFromLatestRun(options.workspace, url.searchParams.get("agentId") ?? undefined);
-        json(res, out ? 200 : 404, out ?? { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" });
+        if (out) json(res, 200, out);
+        else answerEmpty({ status: 404, body: { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" } });
         return;
       }
 
@@ -6558,7 +6564,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         // Reading only: the gap to the latest recorded run. `amc mechanic gap` records a gap report.
         const out = mechanicGapFromLatestRun({ workspace: options.workspace, scopeType: scopeRaw.toUpperCase() as "WORKSPACE" | "NODE" | "AGENT", scopeId: url.searchParams.get("targetId") ?? undefined });
-        json(res, out ? 200 : 404, out ?? { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" });
+        if (out) json(res, 200, out);
+        else answerEmpty({ status: 404, body: { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" } });
         return;
       }
 

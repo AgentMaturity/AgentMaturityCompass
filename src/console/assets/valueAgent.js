@@ -6,9 +6,9 @@ export async function renderValueAgentPage(params) {
   const agentId = typeof params.currentAgent === "function" ? params.currentAgent() : "default";
   const encodedId = encodeURIComponent(agentId);
   // Reading only (C-01): the latest snapshot. A new value report is made on the Value page's button.
-  const snapshot = await params.apiGet(`/value/snapshot/latest?scope=agent&id=${encodedId}`).catch(() => null);
+  const snapshot = await params.apiGet(`/value/snapshot/latest?scope=agent&id=${encodedId}&empty=ok`).catch(() => null);
 
-  if (!snapshot) {
+  if (!snapshot || snapshot.empty === true) {
     await renderValuePage(params);
     return;
   }

@@ -608,7 +608,9 @@ async function renderEvidence() {
       : Promise.resolve({ valid: false, error: resourceProofError }),
     resourceProofReady
       ? apiGet(`/api/v1/enforce/resources/validate?agentId=${encodeURIComponent(agentId)}`).catch((error) => ({ status: "blocked", error: errText(error), gates: [] }))
-      : Promise.resolve({ status: "blocked", error: resourceProofError, gates: [] }),
+      : Promise.resolve(resourceStatusPreview.state === "NOT_INITIALIZED"
+        ? { status: "Nothing to validate yet", gates: [] }
+        : { status: "blocked", error: resourceProofError, gates: [] }),
     apiGet(`/api/v1/enforce/resources/history?agentId=${encodeURIComponent(agentId)}`).catch(missed({ entries: [] })),
     apiGet("/api/v1/enforce/resources/contract").catch(missed({ verbs: [], resourceKinds: [], gates: [] })),
     apiGet("/api/v1/imports?limit=6").catch(missed({ imports: [] })),
@@ -2920,7 +2922,8 @@ function topRows(rows, n) {
 
 async function loadLatestOrgScorecard() {
   // Reading only (C-01): opening a page never builds team scores; the button below does, on purpose.
-  return apiGet("/org/scorecards/latest").catch(() => null);
+  const scorecard = await apiGet("/org/scorecards/latest?empty=ok").catch(() => null);
+  return scorecard?.empty === true ? null : scorecard;
 }
 
 /** No team scores yet: say so, and let an owner or operator build them now. `again` re-renders the page. */

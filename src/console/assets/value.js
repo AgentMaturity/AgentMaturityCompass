@@ -40,7 +40,9 @@ async function renderScope(params, scope, id, title, made = null) {
   const encodedId = encodeURIComponent(id);
   // Opening the page reads the latest snapshot only. A report is a new signed record, so it is made on the button (C-01).
   let missingCode = null;
-  const snapshot = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${encodedId}`).catch((error) => { missingCode = error?.code ?? null; return null; });
+  const latest = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${encodedId}&empty=ok`).catch((error) => { missingCode = error?.code ?? null; return null; });
+  if (latest?.empty === true) missingCode = latest.code;
+  const snapshot = latest?.empty === true ? null : latest;
   const report = made?.report ?? made ?? null;
   const points = Array.isArray(report?.series?.valueScore) ? report.series.valueScore : [];
 

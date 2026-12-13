@@ -28,8 +28,9 @@ export async function renderNorthstarPage(params) {
   const scheduler = await params.apiGet("/prompt/scheduler").catch(() => null);
   const agents = Array.isArray(statusRes?.agents) ? statusRes.agents : [];
   const agentId = pickAgent(agents, params.currentAgent());
-  const openai = await params.apiGet(`/prompt/pack/show?agentId=${encodeURIComponent(agentId)}&provider=openai&format=text`).catch(() => null);
-  const packJson = await params.apiGet(`/prompt/pack/show?agentId=${encodeURIComponent(agentId)}&provider=openai&format=json`).catch(() => null);
+  const hasPack = agents.some(row => row?.agentId === agentId && row.packId);
+  const openai = hasPack ? await params.apiGet(`/prompt/pack/show?agentId=${encodeURIComponent(agentId)}&provider=openai&format=text`).catch(() => null) : null;
+  const packJson = hasPack ? await params.apiGet(`/prompt/pack/show?agentId=${encodeURIComponent(agentId)}&provider=openai&format=json`).catch(() => null) : null;
   const diff = await params.apiGet(`/prompt/pack/diff?agentId=${encodeURIComponent(agentId)}`).catch(() => ({ status: "missing" }));
 
   const sigValid = policyRes?.signature?.valid === true;

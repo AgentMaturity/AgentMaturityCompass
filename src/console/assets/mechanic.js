@@ -50,7 +50,7 @@ async function main() {
 
   const [gapEnvelope, scheduler, readiness] = await Promise.all([
     // 404: no score yet. A refusal (a record that does not pass its signature check) is shown in its own words.
-    apiGet("/mechanic/gap?scope=workspace").catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) })),
+    apiGet("/mechanic/gap?scope=workspace&empty=ok").then(gap => gap?.empty ? null : gap).catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) })),
     apiGet("/forecast/scheduler/status").catch(() => null),
     apiGet("/readyz").catch(() => null)
   ]);

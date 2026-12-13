@@ -34,6 +34,18 @@ const call = async (url: string, headers: Record<string, string>, method = "GET"
 };
 
 describe("fresh workspace empty states", () => {
+  test("console reads distinguish an empty collection from a bad request without creating data", async () => {
+    const { url, cookie } = await freshStudio();
+    for (const route of ["/value/snapshot/latest", "/value/contracts", "/org/scorecards/latest", "/diagnostic/auto-answer", "/mechanic/gap"]) {
+      const empty = await call(url + route + "?empty=ok", { cookie });
+      expect(empty.status, route).toBe(200);
+      expect(empty.json).toMatchObject({ empty: true, code: expect.any(String) });
+      expect((await call(url + route, { cookie })).status).toBe(404);
+    }
+    expect((await call(url + "/value/contracts?empty=ok&scope=agent&id=..%2Fusers", { cookie })).status).toBe(400);
+    expect((await call(url + "/value/report?empty=ok", { cookie })).status).toBe(404);
+  }, 60000);
+
   test("value routes answer 404 VALUE_CONTRACT_MISSING, never 500; an unsafe agent id is 400", async () => {
     const { url, cookie } = await freshStudio();
     for (const path of ["/value/snapshot/latest", "/value/report", "/value/contracts", "/value/contracts?scope=agent&id=default"]) {

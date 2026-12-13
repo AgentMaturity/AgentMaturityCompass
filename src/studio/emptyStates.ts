@@ -14,6 +14,14 @@ export interface EmptyState {
 
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/** Only optional reads opt in. Creating reports, invalid inputs and integrity failures keep their HTTP errors. */
+export function optionalRead(url: URL, state: EmptyState): EmptyState {
+  if (state.status !== 404 || url.searchParams.get("empty") !== "ok" ||
+      !["/org/scorecards/latest", "/value/snapshot/latest", "/value/contracts",
+        "/diagnostic/auto-answer", "/mechanic/gap"].includes(url.pathname)) return state;
+  return { status: 200, body: { empty: true, code: state.body.code } };
+}
+
 /** The value contract (and, for snapshots and reports, the value policy) the scope needs, or the 4xx for the gap. */
 export function missingValueInput(workspace: string, scopeType: string, scopeId: string, needsPolicy: boolean): EmptyState | null {
   if (scopeType === "AGENT" && (!AGENT_ID.test(scopeId) || scopeId.includes(".."))) return { status: 400, body: { error: "invalid agent id" } };

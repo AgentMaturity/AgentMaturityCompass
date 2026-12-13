@@ -28,7 +28,7 @@ async function main() {
 
   const [targetsEnvelope, gapEnvelope] = await Promise.all([
     apiGet("/mechanic/targets").catch(() => null),
-    apiGet("/mechanic/gap?scope=workspace").catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) }))
+    apiGet("/mechanic/gap?scope=workspace&empty=ok").then(gap => gap?.empty ? null : gap).catch((error) => (error?.status === 404 ? null : { refused: plainErrorText(error) }))
   ]);
   if (!targetsEnvelope?.targets?.mechanicTargets) {
     root.innerHTML = card("Target levels", "<p>The target levels could not be read. Refresh the page; if this stays, run amc mechanic targets in the workspace folder to see why.</p>");

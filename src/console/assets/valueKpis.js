@@ -16,8 +16,11 @@ export async function renderValueKpisPage(params) {
   const scope = "agent";
   const id = encodeURIComponent(agentId);
   let missingCode = null;
-  const snapshot = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${id}`).catch((error) => { missingCode = error?.code ?? null; return null; });
-  const contract = await params.apiGet(`/value/contracts?scope=${scope}&id=${id}`).catch(() => null);
+  const latest = await params.apiGet(`/value/snapshot/latest?scope=${scope}&id=${id}&empty=ok`).catch((error) => { missingCode = error?.code ?? null; return null; });
+  if (latest?.empty === true) missingCode = latest.code;
+  const snapshot = latest?.empty === true ? null : latest;
+  const contractRead = await params.apiGet(`/value/contracts?scope=${scope}&id=${id}&empty=ok`).catch(() => null);
+  const contract = contractRead?.empty === true ? null : contractRead;
   const cards = Array.isArray(snapshot?.kpis) ? snapshot.kpis.map((row) => renderKpiCard(row)).join("") : "";
 
   params.root.innerHTML = [
