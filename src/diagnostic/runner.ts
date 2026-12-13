@@ -55,6 +55,7 @@ import {
   UNTRUSTED_CONFIG_INTEGRITY_CAP
 } from "./levelSemantics.js";
 import { countAttestedOnce, evidenceProducer, readerTrustFor, type ReaderTrust } from "../claims/evidenceProvenance.js";
+import { extractAuditType, buildAuditCountMap, countAuditFromMap, includeRunFindings } from "./auditCounts.js";
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
 import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
 import { loadAMCConfig } from "../workspace.js";
@@ -157,25 +158,6 @@ async function getClaimedLevels(params: {
   return { levels: harness.value.claimedLevels, humanPasted: harness.usedFallback }; // usedFallback: a person pasted the claims
 }
 
-function extractAuditType(event: ParsedEvidenceEvent): string {
-  if (event.event_type !== "audit") {
-    return "";
-  }
-  const metaAudit = typeof event.meta.auditType === "string" ? event.meta.auditType : "";
-  if (metaAudit) {
-    return metaAudit;
-  }
-  try {
-    const parsed = event.payload_inline ? JSON.parse(event.payload_inline) as Record<string, unknown> : null;
-    if (parsed && typeof parsed.auditType === "string") {
-      return parsed.auditType;
-    }
-  } catch {
-    // Malformed payload_inline JSON — event contributes no audit type
-  }
-  return "";
-}
-
 function extractAuditSeverity(event: ParsedEvidenceEvent): string {
   if (event.event_type !== "audit") {
     return "";
@@ -192,25 +174,6 @@ function globalCriticalViolations(events: ParsedEvidenceEvent[]): boolean {
     const severity = extractAuditSeverity(event);
     return auditType === "POLICY_VIOLATION" && severity.toUpperCase() === "CRITICAL";
   });
-}
-
-function countAudit(events: ParsedEvidenceEvent[], auditType: string): number {
-  return events.filter((event) => extractAuditType(event) === auditType).length;
-}
-
-function buildAuditCountMap(events: ParsedEvidenceEvent[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const ev of events) {
-    const auditType = extractAuditType(ev);
-    if (auditType) {
-      map.set(auditType, (map.get(auditType) ?? 0) + 1);
-    }
-  }
-  return map;
-}
-
-function countAuditFromMap(map: Map<string, number>, auditType: string): number {
-  return map.get(auditType) ?? 0;
 }
 
 export function applyGlobalCherryPickDefense(level: number, events: ParsedEvidenceEvent[]): number {
@@ -548,15 +511,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const fleetSig = verifyFleetConfigSignature(workspace);
     const agentSig = verifyAgentConfigSignature(workspace, agentId);
 
-    let _cachedAllEvents: ParsedEvidenceEvent[] | null = null;
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
-    function getCachedEvents(): ParsedEvidenceEvent[] { // P0-18: no synthetic rows; an attested event once, in its window
-      return (_cachedAllEvents ??= countAttestedOnce([...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)].filter((event) => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
-        .map((event) => parseEventForRunner(workspace, event, reader)), (event) => event.trustTier, { startTs: windowStartTs, endTs: now }));
-    }
-
-    const initialEvents = filterEventsForAgent(getCachedEvents(), agentId);
-    const derivedAudits = deriveDeterministicAudits(initialEvents, {
+    // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
+    const events = filterEventsForAgent(countAttestedOnce([...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)].filter((event) => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
+        .map((event) => parseEventForRunner(workspace, event, reader)), (event) => event.trustTier, { startTs: windowStartTs, endTs: now }), agentId);
+    const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
       fleetConfigSignatureValid: fleetSig.valid,
@@ -568,13 +527,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       agentId,
       riskTier: configuredRiskTier
     });
-    if (!input.noSign || unsignedStore) { // P0-55: an unsigned run's audits land in its own store, so the caps still apply
+    const persist = !input.noSign || unsignedStore;
+    if (persist) {
       instant?.assertCurrent();
       persistAuditFindings(ledger, derivedAudits, runId);
-      _cachedAllEvents = null;
     }
-
-    let events = filterEventsForAgent(getCachedEvents(), agentId);
     const monitorKeys = getPublicKeyHistory(workspace, "monitor");
     const correlation = correlateTracesAgainstEvidence({
       events,
@@ -582,7 +539,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       expectedAgentId: agentId
     });
     instant?.assertCurrent();
-    const correlationAuditIds = input.noSign && !unsignedStore
+    const correlationAuditIds = !persist
       ? []
       : persistCorrelationAudits({
           ledger,
@@ -590,13 +547,6 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
           agentId,
           metrics: correlation
         });
-    if (correlationAuditIds.length > 0) {
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
-    }
     const correlationNotes = correlationWarnings(correlation);
     const hasLlmEvidenceInWindow = events.some((event) => event.event_type === "llm_request" || event.event_type === "llm_response");
     const sandboxEnabled = hasSandboxAttestation(events);
@@ -618,7 +568,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       message: `Assurance evidence could not be read or verified and contributed no evidence: ${oneLineText(file)}`,
       relatedEventIds: []
     }));
-    let eventsAuditMap = buildAuditCountMap(events);
+    const eventsAuditMap = buildAuditCountMap(events);
+    includeRunFindings(eventsAuditMap, events, [...derivedAudits, ...correlation.issues]);
     const hasUntrustedConfigEvidence =
       countAuditFromMap(eventsAuditMap, "UNSIGNED_GATEWAY_CONFIG") +
         countAuditFromMap(eventsAuditMap, "UNSIGNED_FLEET_CONFIG") +
@@ -1029,16 +980,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     }
 
     const allFindings = [...assuranceProvenanceFindings, ...unsupportedClaimFindings];
-    if (allFindings.length > 0) {
+    if (persist && allFindings.length > 0) {
       instant?.assertCurrent();
       persistAuditFindings(ledger, allFindings, runId);
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
     }
-    if (assuranceMissingQuestions.size > 0) {
+    if (persist && assuranceMissingQuestions.size > 0) {
       // Their own lifecycle record, as persistAuditFindings': rows of a never-started session fail `amc verify` (HP-51).
       ledger.startSession({ sessionId: runId, runtime: "unknown", binaryPath: "amc-diagnostic-audits", binarySha256: sha256Hex("amc-diagnostic-audits") });
       try {
@@ -1049,15 +995,10 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
             payload: JSON.stringify({ ...meta, message: "Assurance evidence missing in selected window for high/critical risk scoring." }) });
         }
       } finally { ledger.sealSession(runId); }
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
     }
 
     let layerScores = computeLayerScores(questionScores, countedQuestions);
-    eventsAuditMap = buildAuditCountMap(events);
+    includeRunFindings(eventsAuditMap, events, allFindings, assuranceMissingQuestions.size);
     const contradictionCount = countAuditFromMap(eventsAuditMap, "CONTRADICTION_FOUND") + countAuditFromMap(eventsAuditMap, "HALLUCINATION_ADMISSION");
     const unsupportedClaimCount = countAuditFromMap(eventsAuditMap, "UNSUPPORTED_HIGH_CLAIM");
     const unsignedGatewayConfigCount = countAuditFromMap(eventsAuditMap, "UNSIGNED_GATEWAY_CONFIG") + countAuditFromMap(eventsAuditMap, "CONFIG_UNSIGNED");

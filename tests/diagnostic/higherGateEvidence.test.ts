@@ -24,6 +24,7 @@ import { signNote } from "../../src/transparency/checkpointNote.js";
 import { rebuildTransparencyMerkle } from "../../src/transparency/merkleIndexStore.js";
 import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
 import { defaultToolsConfig } from "../../src/toolhub/toolsSchema.js";
+import { budgetsSigPath } from "../../src/budgets/budgets.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -236,6 +237,17 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const publish = (sequence: number) => writeFileSync(registryPath, JSON.stringify(registryCandidate(scope, issuer, root,
         new Date(rows[0]!.ts).toISOString(), issueTime, sequence, { expiry: new Date(base + day).toISOString() })));
       publish(2);
+      expect(await score()).toBe(5);
+      // The L5 evidence is unchanged. An invalid configuration signature must cap this very run at L3.
+      const signature = budgetsSigPath(workspace), saved = readFileSync(signature);
+      try {
+        writeFileSync(signature, "{}");
+        const limited = await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true });
+        const item = limited.questionScores.find(row => row.questionId === question)!;
+        expect(limited.verificationPassed).toBe(true);
+        expect(item.finalLevel).toBe(3);
+        expect(item.flags).toContain("FLAG_CONFIG_UNTRUSTED");
+      } finally { writeFileSync(signature, saved); }
       expect(await score()).toBe(5);
       await anchorCheckpoint();
       expect(await score()).toBe(5);
