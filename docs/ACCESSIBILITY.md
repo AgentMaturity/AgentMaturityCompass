@@ -1,6 +1,6 @@
 # Accessibility
 
-Last reviewed: 2026-06-16
+The engineering review took place on 2026-06-16. The [public accessibility statement](https://agentmaturity.co/accessibility.html) records a separate review on 2026-11-15.
 
 AMC aims to make the CLI, website, generated dashboard, and local Studio usable for keyboard-only users, screen-reader users, low-vision users, and users who disable terminal color.
 

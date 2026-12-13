@@ -36,7 +36,7 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe("source-quality ratchet", () => {
-  test("CODEOWNERS attribution does not add findings or hide real issues", () => {
+  it("CODEOWNERS attribution does not add findings or hide real issues", () => {
     const issue = { file: "package.json", dependencies: [{ name: "unused" }] };
     const result = knipFindings({ issues: [{ ...issue, owners: [{ name: "@reviewer" }] }] });
     expect(result).toEqual(knipFindings({ issues: [issue] }));

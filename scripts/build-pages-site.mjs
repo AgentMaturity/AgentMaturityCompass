@@ -352,10 +352,15 @@ export async function buildPagesSite({ output = defaultOutput, explicit = false,
   const revision = sourceRevision();
   const renderer = copyRenderer(resolvedOutput);
   const guides = copyGuides(resolvedOutput, publicDocs);
+  const search = Buffer.from(JSON.stringify(Object.fromEntries(guides.map(({ id, asset }) =>
+    [id, readFileSync(resolve(resolvedOutput, "docs", asset), "utf8").toLowerCase().replace(/\s+/g, " ")]
+  ))));
+  writeFileSync(resolve(resolvedOutput, "docs/content/search.json"), search);
   const manifest = {
     schemaVersion: manifestSchemaVersion,
     sourceRevision: revision,
     guideCount: guides.length,
+    search: { bytes: search.byteLength, sha256: sha256(search) },
     renderer,
     guides,
   };

@@ -1,6 +1,6 @@
 # AMC Platform — Python Module Library
 
-This directory contains the AMC Python SDK: 158 security, governance, reliability, and observability modules that AI agents integrate to improve their maturity scores.
+The Python library includes modules for security, governance, reliability and observability. See the source under `python/` for the available modules.
 
 ## What This Is
 The TypeScript AMC CLI (`amc`) scores agents based on OBSERVED evidence from actual runs.

@@ -132,7 +132,7 @@ The graph is attributed workspace data in the signed runtime snapshot. Its SHA-2
 
 ## Enable workspace and MCP tools deliberately
 
-For recall across sessions, follow [Search reviewed lessons](adr/029-file-memory-with-fts5.md). The agent needs both an explicit memory review and a signed `memory_search` grant.
+For recall across sessions, follow [Search reviewed lessons](REVIEWED_MEMORY.md). The agent needs both an explicit memory review and a signed `memory_search` grant.
 
 Use `--tools workspace` only after reviewing the signed firewall and `.amc/tools.yaml` allowlist, including permitted paths and write scope. Missing setup is reported before a task starts. `amc firewall enable` and `amc tools init` initialize their policies; `tools init` can overwrite an existing tools file, so inspect existing policy first. After intentional edits, re-sign with `amc tools sign`, then inspect the result with `amc tools list`. Signing validates the existing YAML and preserves its bytes and grants; it does not initialize defaults. `--json` returns signature metadata or a refused result. Review `.amc/budgets.yaml` separately and use `amc budgets sign` to sign its existing limits without replacing them. See [ToolHub](TOOLHUB.md) for policy structure.
 

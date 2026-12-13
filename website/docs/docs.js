@@ -70,7 +70,7 @@ const CATEGORIES = [
   {
     name: 'Product & UX',
     icon: '12',
-    docs: ['CONSOLE', 'DASHBOARD', 'STUDIO', 'TOOLHUB', 'PLUGINS', 'SANDBOX', 'BROWSER_SANDBOX', 'WHATIF', 'PLAYGROUND', 'ACCESSIBILITY', 'DOMAIN_PACKS', 'DOMAIN_PROOF_LANE', 'SECTOR_PACKS', 'BUNDLES', 'CASEBOOKS', 'ORG_COMPASS', 'ORG_EOC', 'REAL_PEOPLE_COUNCIL', 'NORTHSTAR_PROMPTS', 'PRODUCT_EDITIONS', 'PRICING', 'BUYER_PACKAGES', 'SERVICES_AND_SUPPORT', 'BENCHMARK_GALLERY', 'COMMUNITY_SHOWCASE', 'RELEASE_HIGHLIGHTS', 'USE_CASES', 'PERSONAS', 'WHY_AMC', 'EXAMPLES_INDEX', 'SOLO_DEV_QUICKSTART', 'SOLO_DEV_PATH', 'PLATFORM_ENGINEER_QUICKSTART', 'PLATFORM_PATH', 'SECURITY_COMPLIANCE_QUICKSTART', 'SECURITY_PATH', 'EXECUTIVE_OVERVIEW', 'BOARD_RISK_L3_MEMO']
+    docs: ['CONSOLE', 'DASHBOARD', 'STUDIO', 'TOOLHUB', 'PLUGINS', 'SANDBOX', 'BROWSER_SANDBOX', 'WHATIF', 'PLAYGROUND', 'ACCESSIBILITY', 'DOMAIN_PACKS', 'DOMAIN_PROOF_LANE', 'SECTOR_PACKS', 'BUNDLES', 'CASEBOOKS', 'ORG_COMPASS', 'ORG_EOC', 'NORTHSTAR_PROMPTS', 'PRODUCT_EDITIONS', 'PRICING', 'BUYER_PACKAGES', 'SERVICES_AND_SUPPORT', 'BENCHMARK_GALLERY', 'COMMUNITY_SHOWCASE', 'RELEASE_HIGHLIGHTS', 'USE_CASES', 'PERSONAS', 'WHY_AMC', 'EXAMPLES_INDEX', 'SOLO_DEV_QUICKSTART', 'SOLO_DEV_PATH', 'PLATFORM_ENGINEER_QUICKSTART', 'PLATFORM_PATH', 'SECURITY_COMPLIANCE_QUICKSTART', 'SECURITY_PATH', 'EXECUTIVE_OVERVIEW', 'BOARD_RISK_L3_MEMO']
   },
   {
     name: 'API Reference',
@@ -125,7 +125,7 @@ const ALL_DOCS = [
   'PAIRING','PLAYGROUND','PLUGINS','PLUGIN_SUPPLY_CHAIN',
   'POLICY_EXPORT','POLICY_PACKS','POST_MARKET_MONITORING','PREDICTION_LOG',
   'PREDICTIVE_MAINTENANCE','PROMPT_POLICY','PROVIDERS','PUBLISHING','PYTHON_MODULE_MAPPING',
-  'QUESTION_BANK','QUICKSTART','RBAC','REALTIME','REAL_PEOPLE_COUNCIL','RECEIPTS',
+  'QUESTION_BANK','QUICKSTART','RBAC','REALTIME','RECEIPTS',
   'RED_TEAMING_GUIDE','REGISTRY','RELEASE_RUNBOOK','RELEASING','RUNTIMES','RUNTIME_SDK',
   'SANDBOX','SCIM','SCORING_METHODOLOGY', 'source-reviews/TRACE_EVALUATION_ARCHIVE','SDK','SDK_VERSIONING','SECTOR_PACKS','SECURITY',
   'SECURITY_ARCHITECTURE_OVERVIEW','SECURITY_DEPLOYMENT','SHIELD_ENFORCE_REFERENCE',
@@ -264,6 +264,8 @@ const docCache = {};
 let currentDoc = null;
 let searchIndex = []; // {doc, title, content}
 let contentManifestPromise = null;
+let searchMetadata = null;
+let searchReady = null;
 
 function bytesToHex(bytes) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -317,7 +319,10 @@ async function contentManifest() {
   contentManifestPromise = (async () => {
     const response = await fetch(DOCS_MANIFEST_URL, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`Docs content manifest returned HTTP ${response.status}.`);
-    return validateContentManifest(await response.json());
+    const manifest = await response.json();
+    const entries = validateContentManifest(manifest);
+    searchMetadata = manifest.search;
+    return entries;
   })();
   try {
     return await contentManifestPromise;
@@ -573,10 +578,8 @@ async function loadDoc(docName, section = '') {
     const md = await fetchVerifiedGuide(docName);
     docCache[docName] = md;
 
-    // Add to search index
-    if (!searchIndex.find(s => s.doc === docName)) {
-      searchIndex.push({ doc: docName, title: prettyName(docName), content: md.toLowerCase() });
-    }
+    const item = searchIndex.find(s => s.doc === docName);
+    if (item) item.content = md.toLowerCase().replace(/\s+/g, ' ');
 
     renderDoc(md, docName, section);
   } catch (err) {
@@ -787,9 +790,20 @@ function initSearch() {
     }
   });
 
-  input.addEventListener('input', () => {
+  input.addEventListener('input', async () => {
     const q = input.value.toLowerCase().trim();
     if (q.length < 2) { resultsEl.classList.remove('visible'); return; }
+    resultsEl.textContent = 'Searching guides…';
+    resultsEl.classList.add('visible');
+    let partial = false;
+    try {
+      searchReady ??= preloadSearchIndex();
+      await searchReady;
+    } catch {
+      searchReady = null;
+      partial = true;
+    }
+    if (input.value.toLowerCase().trim() !== q || document.activeElement !== input) return;
 
     const results = [];
     searchIndex.forEach(item => {
@@ -818,12 +832,13 @@ function initSearch() {
     } else {
       resultsEl.innerHTML = results.slice(0, 10).map(r =>
         `<div class="search-result" onclick="loadDoc('${r.doc}');document.getElementById('search-input').value='';document.getElementById('search-results').classList.remove('visible')">
-          <h5>${r.title}</h5>
+        <h5>${escHtml(r.title)}</h5>
           <span class="category">${r.category}</span>
           ${r.snippet ? `<p>${escHtml(r.snippet)}</p>` : ''}
         </div>`
       ).join('');
     }
+    if (partial) resultsEl.insertAdjacentHTML('afterbegin', '<p>Full search is unavailable. Showing titles and opened guides.</p>');
     resultsEl.classList.add('visible');
   });
 
@@ -838,20 +853,21 @@ function escHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// ─── Preload search index in background ───
+// One same-origin request on the first search. Use only guide ids from the verified public list.
 async function preloadSearchIndex() {
-  // Load a few key docs to populate search
-  const priority = ['GETTING_STARTED', 'QUICKSTART', 'INSTALL', 'ADAPTERS', 'SECURITY', 'ARCHITECTURE_MAP', 'EU_AI_ACT_COMPLIANCE'];
-  for (const doc of priority) {
-    if (docCache[doc]) continue;
-    try {
-      const md = await fetchVerifiedGuide(doc);
-      docCache[doc] = md;
-      const existing = searchIndex.find(s => s.doc === doc);
-      if (existing) existing.content = md.toLowerCase();
-      else searchIndex.push({ doc, title: prettyName(doc), content: md.toLowerCase() });
-    } catch(e) { /* silent */ }
+  await contentManifest();
+  const response = await fetch(DOCS_CONTENT_BASE + 'search.json', { cache: 'no-cache' });
+  if (!response.ok) throw new Error('Guide search is unavailable.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength !== searchMetadata?.bytes ||
+      bytesToHex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))) !== searchMetadata.sha256) {
+    throw new Error('Guide search integrity check failed.');
   }
+  const bodies = JSON.parse(new TextDecoder().decode(bytes));
+  if (Object.keys(bodies).length !== PUBLIC_DOCS.length || PUBLIC_DOCS.some(doc => typeof bodies[doc] !== 'string')) {
+    throw new Error('Guide search inventory is incomplete.');
+  }
+  searchIndex = PUBLIC_DOCS.map(doc => ({ doc, title: prettyName(doc), content: bodies[doc] }));
 }
 
 // ─── Init ───
@@ -878,6 +894,4 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') (function 
     event.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
 
-  // Preload search index after a delay
-  setTimeout(preloadSearchIndex, 2000);
 })();

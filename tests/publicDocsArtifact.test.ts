@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, test } from "vitest";
 import { pnpmIntegrityFor } from "./helpers/pnpmLock.js";
 
@@ -61,6 +62,26 @@ afterAll(() => {
 }, 120_000);
 
 describe("public Docs Pages artifact", () => {
+  test("all guides have one menu entry and body search works before opening a guide", async () => {
+    const output = buildArtifact();
+    const requests: string[] = [];
+    const fetch = async (url: string) => {
+      requests.push(url);
+      return new Response(readFileSync(join(output, "docs", url)));
+    };
+    const api = runInNewContext(docsScript + `
+      ({ menu: PUBLIC_CATEGORIES.flatMap(c => c.docs), warm: preloadSearchIndex,
+        matches: term => searchIndex.filter(row => row.content.includes(term)).map(row => row.doc),
+        opened: () => Object.keys(docCache) })`, { fetch, crypto: globalThis.crypto, TextDecoder });
+    expect([...api.menu].sort()).toEqual(publicDocs);
+    await api.warm();
+    expect([...api.matches("revocation list signature")]).toContain("CONSOLE");
+    expect(api.opened()).toHaveLength(0);
+    expect(requests).toEqual(["./content-manifest.json", "./content/search.json"]);
+    writeFileSync(join(output, "docs/content/search.json"), "{}");
+    await expect(runInNewContext(docsScript + "\npreloadSearchIndex()", { fetch, crypto: globalThis.crypto, TextDecoder })).rejects.toThrow(/integrity/);
+  }, 120000);
+
   test("uses only same-origin runtime inputs and a lockfile-pinned renderer", () => {
     const html = readFileSync(resolve(root, "website/docs/index.html"), "utf8");
     const script = readFileSync(resolve(root, "website/docs/docs.js"), "utf8");
@@ -68,7 +89,7 @@ describe("public Docs Pages artifact", () => {
 
 
     expect(html).toContain('src="vendor/marked.min.js"');
-    expect(html).toContain('src="docs.js?v=16"');
+    expect(html).toContain('src="docs.js?v=17"');
     expect(html).not.toContain("cdn.jsdelivr.net");
     expect(script).toContain("./content/");
     expect(script).toContain("./content-manifest.json");
