@@ -20,6 +20,7 @@ COPY packages/ packages/
 COPY scripts/ scripts/
 RUN pnpm install --frozen-lockfile
 COPY src/ src/
+COPY website/tokens.css website/
 COPY api/ api/
 COPY fixtures/policy/ fixtures/policy/
 # Build inputs read by scripts/copy-build-assets.mjs: the adapter claim manifests and the receipts they name.
