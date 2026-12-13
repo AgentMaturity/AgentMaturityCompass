@@ -70,6 +70,12 @@ export function define(pack, draft, project) {
       ${actions("Save and choose a model", project ? "Keep saved version" : "Change example")}</form>`, project);
 }
 
+// Editable examples from the vendors' model lists, checked 2026-12-14. See SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md.
+const examples = new Map([
+  ["openai-responses", "gpt-5.4-mini"], ["anthropic", "claude-haiku-5-5"],
+  ["gemini", "gemini-3.8-flash"], ["deepseek", "deepseek-flash"]
+]);
+
 export function connectionOptions(provider, model, connection) {
   if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "handoff") return "<p>Use your subscription in Claude or another chat app. Copy the prompt yourself and bring a reply back to compare. AMC cannot enforce rules or verify a run in another app.</p>";
@@ -77,8 +83,10 @@ export function connectionOptions(provider, model, connection) {
   const configured = provider.credential?.configured === true;
   const label = provider.id === "anthropic" ? "Claude" : providerLabel(provider.id);
   return `${provider.local ? btn("Find local models", "models", true) : ""}
-    <div id="trialModelChoice">${field("Model", "Model name", model || "", 0, 'spellcheck="false"')}</div>
+    <div id="trialModelChoice">${field("Model", "Model name", model || examples.get(provider.id) || "", 0, 'spellcheck="false"')}</div>
     <p class="muted">${provider.local ? "Use the exact name shown by your running local server." :
+      examples.has(provider.id) ? "You can change the example model. Check access and pricing with your provider first." :
+      provider.id === "openai" ? "For a newer GPT model, choose OpenAI · Responses. Use Chat only with a model that accepts max_tokens." :
       `Enter a model ID from ${esc(label)}. Access and charges depend on your account.`}</p>
     ${provider.local ? "" : `<label for="trialConnection">How to connect</label>
     <select id="trialConnection" name="connection">
@@ -99,7 +107,8 @@ export function connect(project, config, selection, draft, previous) {
       ${option("chatgpt", "Sign in with ChatGPT", provider.id)}
       ${option("handoff", "Claude or another chat app · copy by hand", provider.id)}
       ${group("On this computer", config.providers.filter(p => p.local && p.id !== "stub"))}
-      ${group("Cloud model with an API key", config.providers.filter(p => !p.local && !["stub", "chatgpt", "handoff"].includes(p.id)))}</select>
+      ${group("API key · model name suggested", config.providers.filter(p => examples.has(p.id)))}
+      ${group("API key · enter a model name", config.providers.filter(p => !p.local && !examples.has(p.id) && !["stub", "chatgpt", "handoff", "gemini-audio"].includes(p.id)))}</select>
     <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
     <details><summary>Using a subscription?</summary><p>Sign in with ChatGPT for a direct trial on eligible plans. For a Claude subscription, sign in through Claude and copy the prompt by hand. Never enter a chat password here.</p></details>
     </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>

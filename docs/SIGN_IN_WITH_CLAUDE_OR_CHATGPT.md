@@ -28,6 +28,10 @@ You control this exchange. AMC cannot enforce the rules in a separate chat or ve
 
 Select **Claude by Anthropic** for a direct Studio run with an Anthropic API key. For Claude subscription sign-in, keep authentication in the official Claude app or Claude Code. [Anthropic’s authentication rules](https://code.claude.com/docs/en/legal-and-compliance) explain which credentials can be used by another application. Do not paste a subscription token, password or session cookie into a key field.
 
+**API key · model name suggested** offers an editable example. Check prices and access in your provider account first. Studio does not test your key or run a paid request when you select a model. It asks for a one-time key only after showing the prompt.
+
+Model names come from the [OpenAI](https://developers.openai.com/api/docs/models/gpt-5.4-mini), [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), [Google](https://aistudio.google.com/docs/models/gemini-3.8-flash) and [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) catalogs checked on 14 December 2026. These are examples and availability can change. For OpenAI API keys, use **OpenAI · Responses** for the suggested model. The older **OpenAI · Chat** connection uses a different output limit that some models reject.
+
 ## Watch an installed coding agent
 
 If you have a Claude plan or a ChatGPT plan, sign in to the vendor's coding agent (Claude Code or Codex) and let AMC watch it.
