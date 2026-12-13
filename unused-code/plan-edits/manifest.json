@@ -375,9 +375,9 @@
     },
     {
       "path": "src/claims/confidenceDrift.ts",
-      "issue": "T-126",
+      "issue": "BASE-48498ac74bea29821787dd2616f2bd6392372965",
       "baseCommit": "48498ac74bea29821787dd2616f2bd6392372965",
-      "archivePath": "unused-code/plan-edits/T-126/src/claims/confidenceDrift.ts.landed",
+      "archivePath": "unused-code/plan-edits/BASE-48498ac74bea29821787dd2616f2bd6392372965/src/claims/confidenceDrift.ts.landed",
       "sha256": "ca10a7fed6835054bb3facd42b1ca87efc80997351d10c2736b8c5483b8dedf9"
     },
     {
@@ -403,9 +403,9 @@
     },
     {
       "path": "src/console/assets/evidenceDrilldown.js",
-      "issue": "T-137",
+      "issue": "BASE-e6f9c7b58ecfeef18bd9d252af4874112259a4ea",
       "baseCommit": "e6f9c7b58ecfeef18bd9d252af4874112259a4ea",
-      "archivePath": "unused-code/plan-edits/T-137/src/console/assets/evidenceDrilldown.js.landed",
+      "archivePath": "unused-code/plan-edits/BASE-e6f9c7b58ecfeef18bd9d252af4874112259a4ea/src/console/assets/evidenceDrilldown.js.landed",
       "sha256": "ac59e638458be67a35685c2bdcba24ed20ca1d01d203610e30e4fdf6893415f5"
     },
     {

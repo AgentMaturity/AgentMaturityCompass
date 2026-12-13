@@ -8,6 +8,7 @@
  * For each path it archives the file's bytes at <rev> to unused-code/plan-edits/<KEY>/<path>.landed
  * and registers it in unused-code/plan-edits/manifest.json, which tests/helpers/landedSource.ts
  * reads. The first issue to edit a file archives it; a path already registered is refused.
+ * For a private issue use BASE-<full base commit> so the archive still names a verifiable revision.
  *
  * Build outputs under dist/ that a restoration.json pins in `compiledContracts` are not in git, so
  * they are archived from disk and only when their bytes equal the pin. Registering src/X.ts also
@@ -72,9 +73,9 @@ function landedBytesAt(root, base, baseCommit, path, pins) {
 /** Archives each path's bytes at `base` and returns the new entries plus any warnings. */
 function snapshotPlanEdit({ cwd, issue, base, paths }) {
   if (!issue || !base || paths.length === 0) throw new Error(USAGE);
-  if (!ISSUE_KEY.test(issue)) throw new Error(`Issue key must match ${ISSUE_KEY}: ${issue}`);
   const root = gitText(cwd, ["rev-parse", "--show-toplevel"]);
   const baseCommit = gitText(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  if (!ISSUE_KEY.test(issue) && issue !== "BASE-" + baseCommit) throw new Error(`Issue key must match ${ISSUE_KEY} or the base revision: ${issue}`);
   const manifestFile = join(root, MANIFEST);
   const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) : EMPTY;
   const committedShown = git(root, ["show", `HEAD:${MANIFEST}`]);

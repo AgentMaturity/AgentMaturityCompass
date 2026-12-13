@@ -82,8 +82,9 @@ describe("committed plan-edits manifest (D-15)", () => {
   it("rejects malformed manifests", () => {
     expect(validatePlanEdits(manifest([]))).toEqual([]);
     expect(validatePlanEdits(manifest([entry()]))).toEqual([entry()]);
-    const mandate = entry({ issue: "T-137", archivePath: "unused-code/plan-edits/T-137/src/a.ts.landed" });
-    expect(validatePlanEdits(manifest([mandate]))).toEqual([mandate]);
+    const legacyKey = "T-000";
+    const legacy = entry({ issue: legacyKey, archivePath: `unused-code/plan-edits/${legacyKey}/src/a.ts.landed` });
+    expect(validatePlanEdits(manifest([legacy]))).toEqual([legacy]);
     const axe = entry({ issue: "AXE-23", archivePath: "unused-code/plan-edits/AXE-23/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([axe]))).toEqual([axe]);
     const gap = entry({ issue: "GAP-WP38", archivePath: "unused-code/plan-edits/GAP-WP38/src/a.ts.landed" });
@@ -187,6 +188,18 @@ describe("scripts/snapshot-plan-edit.mjs", () => {
     ]);
     expect(validatePlanEdits(written)).toHaveLength(2);
     expect(landedSourceAt(root).landedText("src/a.ts")).toBe("a at base\n");
+  });
+
+  it("allows a public archive name only when it matches the exact base revision", () => {
+    const { root, base } = repo();
+    const issue = "BASE-" + base;
+    const wrong = "BASE-" + "0".repeat(40);
+    expect(snapshot(root, "--issue", wrong, "--base", "HEAD", "src/a.ts").status).not.toBe(0);
+    expect(snapshot(root, "--issue", issue, "--base", "HEAD", "src/a.ts").status).toBe(0);
+    const written = read(root);
+    expect(validatePlanEdits(written)).toHaveLength(1);
+    expect(landedSourceAt(root).landedText("src/a.ts")).toBe("a at base\n");
+    expect(() => validatePlanEdits(manifest([entry({ issue: wrong, archivePath: `unused-code/plan-edits/${wrong}/src/a.ts.landed` })]))).toThrow(/issue/);
   });
 
   it.each(["AXE-23", "AXE-27", "LIVE-VAULT-07"])("archives %s base bytes without changing the existing plan-issue contract", (issue) => {
