@@ -13,7 +13,7 @@ import { handleWatchRoute } from './watchRouter.js';
 import { handleObserveRoute } from './observeRouter.js';
 import { handleScoreRoute } from './scoreRouter.js';
 import { handleProductRoute } from './productRouter.js';
-import { handleAgentTimelineRoute } from './agentTimelineRouter.js';
+import { handleAgentRoute } from './presetProposalRouter.js';
 import { handleAssuranceRoute } from './assuranceRouter.js';
 import { handleFleetRoute } from './fleetRouter.js';
 import { handlePassportRoute } from './passportRouter.js';
@@ -349,7 +349,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (path, method, req, res, ctx) => handleAgentTimelineRoute(path, method, req, res, ctx.workspace, ctx.browserOwnerId, ctx.revalidateAuthority)
+    handler: handleAgentRoute
   },
   {
     id: 'product',

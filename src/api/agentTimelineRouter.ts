@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { buildAgentTimelineData } from "../observability/timeline.js";
-import { bodyJson, apiError, apiSuccess, pathParam, queryParam } from "./apiHelpers.js";
+import { apiError, apiSuccess, pathParam, queryParam } from "./apiHelpers.js";
 
 function parsePositiveInt(value: string | undefined, fallback: number, maxValue: number): number {
   if (!value) return fallback;
@@ -16,27 +16,8 @@ export async function handleAgentTimelineRoute(
   method: string,
   req: IncomingMessage,
   res: ServerResponse,
-  workspace = process.cwd(),
-  browserOwnerId?: string,
-  revalidate?: () => boolean
+  workspace = process.cwd()
 ): Promise<boolean> {
-  if (pathname === "/api/v1/agents/proposals" && method === "POST") {
-    if (!browserOwnerId || !revalidate) {
-      apiError(res, 403, "Use a signed-in owner session.");
-      return true;
-    }
-    const body = await bodyJson(req);
-    const { reviewPresetProposal, ProposalError } = await import("../presets/presetProposals.js");
-    try {
-      const result = await reviewPresetProposal(workspace, body, () => {
-        if (!revalidate()) throw new Error("Session changed.");
-      });
-      apiSuccess(res, result);
-    } catch (error) {
-      if (!res.headersSent) apiError(res, 409, error instanceof ProposalError ? error.message : "Could not verify the preset. Check owner mode, vault access and the signed file.");
-    }
-    return true;
-  }
   const params = pathParam(pathname, "/api/v1/agents/:id/timeline");
   if (!params) {
     return false;

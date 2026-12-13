@@ -1606,7 +1606,7 @@ async function renderAgent() {
       </select></label>` : '<span class="muted">Agent list unavailable.</span>'}
       <a href="./fleet">All agents</a>
     </div>
-    <section class="card agent-card" id="currentAgentCard">
+    <section class="card agent-card">
       ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
         action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })}
@@ -1624,7 +1624,7 @@ async function renderAgent() {
       '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>');
   }
   bindFullScore("agentRunScore", renderAgent, agentId);
-  const card = document.getElementById("currentAgentCard");
+  const card = document.getElementById("agentRunScore")?.closest(".agent-card");
   if (card) bindPresetProposal(card, getCurrentUser());
 }
 
