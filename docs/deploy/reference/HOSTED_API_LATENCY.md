@@ -1,10 +1,10 @@
 # Hosted API latency budget
 
-This budget covers the standalone hosted API, not Studio's authenticated scoring routes. `POST /api/quickscore` computes a self-reported assessment, not an evidence-verified score. `GET /api/badge/:agentId` is a score-adjacent placeholder, not a score lookup.
+This budget covers the standalone hosted API. `POST /api/quickscore` computes a self-reported assessment capped at L1. `GET /api/badge/:agentId` returns HTTP 404 and explains that there is no published evidence-backed score.
 
 ## Proposed warm local budget
 
-Use these per-route limits for the 10- and 50-client direct-Node scenarios below. Compare each of three trials to both limits and report any non-200 responses separately. The targets round up from the worst observed warm tails at 50 clients to leave headroom for run-to-run variation.
+Use these per-route limits for the 10- and 50-client direct-Node scenarios below. Compare each of three trials to both limits and report unexpected responses separately. The targets round up from the worst observed warm tails at 50 clients to leave headroom for run-to-run variation.
 
 | Route | p95 limit | p99 limit |
 | --- | ---: | ---: |
@@ -12,7 +12,9 @@ Use these per-route limits for the 10- and 50-client direct-Node scenarios below
 | `POST /api/quickscore` | 20 ms | 35 ms |
 | `GET /api/badge/:agentId` | 12 ms | 25 ms |
 
-## Baseline
+## Historical baseline
+
+The old badge endpoint returned an SVG. Its timings below cannot establish latency for the current JSON refusal.
 
 AMC source `380e4bcdc`, Ubuntu x86-64, Node 22.23.5, four Intel Xeon vCPUs; the API and benchmark client were pinned to different cores. The table reports the median of three trials, with the observed range for each tail percentile. All 4,318,157 measured responses were HTTP 200; there were no warmup errors.
 
@@ -64,7 +66,7 @@ Use available CPU IDs in place of 0 and 1 if needed. Start a fresh server for ea
 
 The script runs each route at 10 and 50 concurrent clients, with a 3-second warmup and three 20-second measurement windows per concurrency. Each client sends one request at a time over HTTP/1.1 keep-alive. QuickScore uses the documented request shape, with one answer per dimension. The POST clients use different Linux loopback source addresses, rotating after 100 requests per address so the existing 120/minute per-client limiter stays on without dominating the measurement. This measures many valid clients, not how much traffic a single user or a shared proxy bucket can send.
 
-Latency spans request dispatch through complete response-body receipt. Percentiles and RPS count only HTTP 200 responses; status counts and error rate include non-200 responses and transport failures. Sizes are body bytes, excluding HTTP headers. The first route probe is outside the warmed measurement.
+Latency spans request dispatch through complete response-body receipt. Percentiles and RPS count HTTP 200 for health and QuickScore and HTTP 404 for the unpublished badge. The initial badge probe checks the JSON explanation. The error rate includes unexpected statuses and transport failures. Sizes are body bytes, excluding HTTP headers. The first route probe is outside the warmed measurement.
 
 ## Deployment interpretation
 
