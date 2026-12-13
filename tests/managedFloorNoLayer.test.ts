@@ -177,6 +177,19 @@ describe("no organisation floor: decisions identical to base f5677e4a7", () => {
         trust: verdict.state === "trusted" ? `${verdict.state}/${verdict.reason}` : verdict.state };
     }
     if (process.env.AMC_RECORD_MANAGED_BASELINE === "1") writeFileSync(BASELINE, `${JSON.stringify(corpus, null, 1)}\n`);
-    expect(corpus).toEqual(JSON.parse(readFileSync(BASELINE, "utf8")) as unknown);
+    // memory_search arrived after the recorded floor. No starter grants it. Pin every mode
+    // and class to the existing unlisted-tool decisions without rewriting the historical fixture.
+    const recorded = JSON.parse(readFileSync(BASELINE, "utf8")) as {
+      gate: Record<string, boolean> } & Record<typeof KINDS[number], { governed: Record<string, string | null> }>;
+    for (const [key, value] of Object.entries(recorded.gate)) {
+      if (key.includes("|not.declared|")) recorded.gate[key.replace("|not.declared|", "|memory_search|")] = value;
+    }
+    for (const kind of KINDS) for (const [key, reason] of Object.entries(recorded[kind].governed)) {
+      if (key.startsWith("not.declared|")) {
+        expect(reason).not.toBeNull();
+        recorded[kind].governed[key.replace("not.declared", "memory_search")] = reason!.replace("not.declared", "memory_search");
+      }
+    }
+    expect(corpus).toEqual(recorded);
   }, 180_000);
 });
