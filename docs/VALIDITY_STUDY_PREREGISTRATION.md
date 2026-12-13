@@ -6,6 +6,8 @@
 **Validator & Admission Guard:** [`src/score/validityPreregistration.ts`](../src/score/validityPreregistration.ts)
 **Snapshot re-pin (2026-12-10, before sign-off):** this protocol was authored on 2026-12-01 against `2026.11.16-r227`. Section 1 now pins `2026.12.04-r229`, the live methodology when the protocol was merged, because the validator admits only the live methodology. `2026.12.01-r228` gave `AMC-5.29` evaluated `L3`, `L4` and `L5` gates; `2026.12.04-r229` renamed trace-evaluation identifiers and kept thresholds and formulas. The canonical digest changed with the pin. No sign-off existed and no outcome had been observed.
 
+**December 14, 2026 update before sign-off.** The local r230 snapshot now includes same-run penalties, selection of the newest measured assurance result, and limits on excluded questions. The hash update does not constitute study approval or a result.
+
 **Snapshot re-pin (2026-12-13, before sign-off):** Section 1 now pins `2026.12.13-r230`, again because the validator admits only the live methodology. `2026.12.13-r230` counts level evidence above `L1` only for the agent it was recorded for, outside the workspace system session; thresholds, formulas and the level ceiling are unchanged. The manifest hash and the canonical digest changed with the pin. No sign-off existed and no outcome had been observed.
 
 > **Status: PREREGISTERED — AWAITING INDEPENDENT STATISTICIAN SIGN-OFF AND RECRUITMENT.**
@@ -22,7 +24,7 @@ Every study executed under this preregistration binds to an exact, immutable sco
 | Methodology ID | `amc-public-scoring-methodology` |
 | Methodology Version | `2026.12.13-r230` |
 | Release Date | `2026-12-13` |
-| Manifest SHA-256 | `a83a49527200967c83aeaa518e8cdfc6fc1ec4c06f1b187a7ed00743b9a80d26` |
+| Manifest SHA-256 | `7605c794f7cd5d08b006c88ea33747789825b1886de4ddf469e3f763efc1d78b` |
 | Versioning Assurance SHA-256 | `a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7` |
 | Default Question Set | `amc-legacy-240-v1` (244 default diagnostic questions) |
 | Lifecycle Expansion Set | `amc-lifecycle-2026-v1` (264 questions: 244 default + 20 lifecycle expansion) |

@@ -1,3 +1,4 @@
+import { MAX_EXCLUDED_PERCENT, MIN_COUNTED_PER_LAYER } from "../diagnostic/applicabilityLimits.js";
 import { amcVersion } from "../version.js";
 import type { DiagnosticQuestionSetInfo, TrustTier } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -493,8 +494,8 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       finalQuestionLevel: "min(claimedLevel, supportedMaxLevel), where supportedMaxLevel is the highest n for which gates L1..Ln all pass on rows tagged to the question from registered emitters (above L1, only rows recorded for the scored agent outside the workspace system session), after the documented caps; L4 and L5 are not evaluated",
       confidence: "clamp(0.2 + 0.1*satisfiedRequiredEvidenceTypes + 0.05*max(0, distinctDays - gateMinDistinctDays) - 0.15*contradictions, 0, 1); reported, never multiplied into a level",
       layerScore: "sum(questionFinalLevel * scoringWeight) / sum(scoringWeight); the confidence-weighted average is reported alongside",
-      overallScore: "sum(layerScore) / layerCount, over the questions not marked not applicable for the agent; reported with a range that shows how much question levels differ inside each layer, not how far the score could move (none when no counted question has evidence or the range would be 0 wide): overall +/- 1.96 * sqrt(sum over layers of weightedVariance(layer question levels) / effectiveQuestionCount(layer)) / layerCount",
-      integrityIndex: "clamp(evidenceCoverage - sum(penalties), 0, 1), or 0 when the ledger does not verify"
+      overallScore: `sum(layerScore) / layerCount, over applicable questions. Exclude at most ${MAX_EXCLUDED_PERCENT}% of the full set and keep at least ${MIN_COUNTED_PER_LAYER} question per layer. Beyond either limit count every question and withhold the overall score and grade as incomplete. Reported with a range that shows how much question levels differ inside each layer, not how far the score could move (none when no counted question has evidence or the range would be 0 wide): overall +/- 1.96 * sqrt(sum over layers of weightedVariance(layer question levels) / effectiveQuestionCount(layer)) / layerCount`,
+      integrityIndex: "clamp(evidenceCoverage - sum(penalties), 0, 1), or 0 when the ledger does not verify. Include current run findings once for penalties and configuration caps. Ignore previous diagnostic findings as activity. Use the newest verified measurement of each assurance pack in the window."
     },
     reportBindings: {
       diagnosticJsonField: "methodology" as const,
@@ -3514,8 +3515,8 @@ export function getPublicMethodologyManifest(questionSet?: DiagnosticQuestionSet
       {
         version: "2026.12.13-r230",
         date: "2026-12-13",
-        summary: "Level evidence above self-declared counts only for its own agent. A row counts toward L2 or L3 (and through them L4 and L5) only when it was recorded for the agent being scored and not in the workspace system session; a row that names another agent or no agent, or that comes from the system session, still counts at most as L1 (self-declared). With no scored agent nothing counts above L1. A failed L2 or L3 gate says how many rows this rule refused, without naming any agent. The score API and the score-now step of amc init score the workspace's current agent when no agent is named. L0 and L1, gates, bands and arithmetic are unchanged; this changes AMC-5.29, AMC-SCI-2, AMC-OPDISC-6 and AMC-2.15 only.",
-        migration: "In a workspace with more than one agent, or one scored without naming the agent whose rows it holds, the four mapped questions no longer count another agent's rows or the system session's rows above self-declared; name the agent to score its own evidence. An honest single-agent workspace scores the same. Reports made under 2026.12.04-r229 keep their version; re-score under r230 before comparing."
+        summary: "Level evidence above self-declared counts only for its own agent. A row counts toward L2 or L3 (and through them L4 and L5) only when it was recorded for the agent being scored and not in the workspace system session. A row that names another agent or no agent, or that comes from the system session, still counts at most as L1 (self-declared). With no scored agent nothing counts above L1. A failed L2 or L3 gate says how many rows this rule refused, without naming any agent. The score API and the score-now step of amc init score the workspace's current agent when no agent is named. The owner rule affects AMC-5.29, AMC-SCI-2, AMC-OPDISC-6 and AMC-2.15. The current run counts its own findings once. A newer assurance failure supersedes an older pass. Excluding more than 20% of questions or a whole layer withholds the grade and restores every question to review.",
+        migration: "In a workspace with more than one agent, or one scored without naming the agent whose rows it holds, the four mapped questions no longer count another agent's rows or the system session's rows above self-declared. Always name the agent to score its own evidence. A broken configuration or an inflated claim may reduce the first score. Restore excluded questions until the assessment is complete. Reports made under 2026.12.04-r229 keep their version. Re-score under r230 before comparing."
       },
       {
         version: "2026.12.04-r229",

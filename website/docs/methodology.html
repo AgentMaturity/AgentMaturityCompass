@@ -86,6 +86,8 @@
         <h1 id="overview">Scoring methodology</h1>
         <p class="subtitle">AMC scores an agent from records of what it did, not from what it or its makers say about it. This page is the short version; the <a href="../methodology.html">approach page</a> and the full <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SCORING_METHODOLOGY.md">scoring methodology</a> have the rest.</p>
         <p>Current methodology <code>2026.12.13-r230</code>, released 2026-12-13. <code>amc methodology</code> prints it with its hash.</p>
+<p>In this version, a finding affects the assessment that found it. Running the same check again does not add the old penalty. A newer failed test replaces an older pass.</p>
+<p>You can leave out up to 20% of the questions. Keep at least one in every layer. If you leave out more, AMC shows the individual results and marks the grade incomplete. The report tells you how to restore the missing questions.</p>
         <div class="callout">
           <strong>Where scores stand today</strong>
           <p>A new agent starts at L0. Four of the 244 default questions can reach L2. Of those, only AMC-5.29 can reach L3, L4 or L5, and only with the evidence each level requires. This is question-level reach, not an overall score.</p>

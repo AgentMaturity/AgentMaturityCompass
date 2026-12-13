@@ -54,6 +54,8 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <h1>🧭 AMC Methodology</h1>
 <p>How Agent Maturity Compass decides how far you can trust an AI agent.</p>
 <p><strong>Current public methodology:</strong> <code>2026.12.13-r230</code> · released <time datetime="2026-12-13">2026-12-13</time>. <code>amc methodology</code> prints it.</p>
+<p>In this version, a finding affects the assessment that found it. Running the same check again does not add the old penalty. A newer failed test replaces an older pass.</p>
+<p>You can leave out up to 20% of the questions. Keep at least one in every layer. If you leave out more, AMC shows the individual results and marks the grade incomplete. The report tells you how to restore the missing questions.</p>
 
 <h2>Core idea: what the agent did counts more than what it says</h2>
 <div class="card">

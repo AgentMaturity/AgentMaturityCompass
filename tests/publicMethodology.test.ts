@@ -92,6 +92,8 @@ describe("public methodology manifest", () => {
     expect(first.releaseDate).toBe("2026-12-13");
     expect(first.changelog[0]).toMatchObject({ version: "2026.12.13-r230", date: "2026-12-13" });
     expect(first.changelog[0]?.summary).toContain("counts only for its own agent");
+    expect(first.changelog[0]?.summary).toContain("current run counts its own findings once");
+    expect(first.changelog[0]?.summary).toContain("more than 20% of questions or a whole layer");
     expect(first.changelog[0]?.migration).toContain("name the agent to score its own evidence");
     expect(first.changelog[1]).toMatchObject({ version: "2026.12.04-r229", date: "2026-12-04" });
     expect(first.changelog[1]?.summary).toContain("neutral observability evaluation identifiers");
