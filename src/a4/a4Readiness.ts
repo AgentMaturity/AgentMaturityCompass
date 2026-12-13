@@ -131,7 +131,7 @@ export interface A4LiveFacts {
   readonly sessionStore?: "sqlite" | "jsonl" | "postgres";
   /** Adapt only: P2-26's regime retention floor for logs (`floor: null` when no regime sets one); null when the plan cannot be read. */
   readonly retentionFloor?: { readonly floor: { readonly days: number; readonly regimeIds: readonly string[] } | null } | null;
-  readonly deploymentAssuranceMissing?: boolean;
+  readonly deploymentAssuranceIssue?: "ASSURANCE_POLICY_UNAVAILABLE" | "ASSURANCE_EVIDENCE_UNAVAILABLE" | "ASSURANCE_THRESHOLD_FAILED";
   /** Activate only: who signs A4_PACKAGE (null: the trust config does not verify); absent when not read. */
   readonly packageSigningRoute?: "vault" | "notary" | null;
   /** Activate only: each release's transparency entry in the log now (release id → entry hash, null for none); null when the log does not read. */
@@ -639,9 +639,9 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
   // P1-78. Activate checks the local principal and current evidence before the gate or grant is consumed.
   const principalUnresolved = query.stage === "activate" && live.leasePrincipalRequired === true
     && (principal?.authSource !== "LOCAL_USER" || !(live.activeLocal ?? []).includes(principal.userId)) ? ["PRINCIPAL_UNRESOLVED"] : [];
-  const deployChecks = query.stage === "activate" && live.deploymentAssuranceMissing ? ["ASSURANCE_REQUIRED"] : [];
+  const deployChecks = query.stage === "activate" && live.deploymentAssuranceIssue ? ["ASSURANCE_REQUIRED", live.deploymentAssuranceIssue] : [];
   const specific: Partial<Record<A4Action, string[]>> = {
-    release: deployChecks,
+    release: deployChecks, rollback: deployChecks,
     // Acknowledge first: an acknowledgement recorded after the request supersedes the gate, so approvals would be asked for again.
     requestGate: [...blocked, ...transient, ...ids((candidate) => candidate.mandatory && candidate.acknowledged === null
       && acknowledgeable(candidate, regulated, query.stage))],

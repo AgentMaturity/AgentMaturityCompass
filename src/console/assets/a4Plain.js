@@ -5,7 +5,11 @@
 // own time with UTC in the title, and long hashes shortened with the whole value in the title.
 import { esc } from "./a4Html.js";
 
-export const DEPLOY_CHECKS = "Run the required safety checks and a signed diagnostic for this agent. The current results do not meet the deployment policy.";
+export function deploymentChecks(codes) {
+  if (codes.includes("ASSURANCE_POLICY_UNAVAILABLE")) return "Ask an owner to verify the deployment policy and its signature.";
+  if (codes.includes("ASSURANCE_THRESHOLD_FAILED")) return "Review the failed safety checks. Fix the cause and run them again.";
+  return "Run the required safety checks and a signed diagnostic for this agent.";
+}
 export const STAGE_PLAIN = { aspire: "Say what it is for", assemble: "Build it", adapt: "Fit it to your rules", activate: "Release it" };
 /** The same four stages in at most two words, for the waypoints of a route. */
 export const STAGE_SHORT = { aspire: "Describe it", assemble: "Build it", adapt: "Fit rules", activate: "Release it" };

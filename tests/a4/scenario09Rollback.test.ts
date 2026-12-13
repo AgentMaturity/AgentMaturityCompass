@@ -5,7 +5,9 @@
  * only when the operator records the rollback row. Freeze-first applies to high and critical risk only (this one is low).
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { userRoleSetCli } from "../../src/auth/authCli.js";
 import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
+import * as leases from "../../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { refusal } from "./a4Harness.js";
@@ -39,6 +41,25 @@ describe("scenario: rollback", () => {
     expect(refusal(await j.engineDecide(j.t.alice, opened.body))[1]).toBe("SOD_VIOLATION");
     for (const who of [j.t.bob, j.t.owner]) expect((await j.engineDecide(who, opened.body)).status).toBe(201);
 
+    // Simulate a failed first write after the approval is consumed. A retry must still pass today's controls.
+    const revoke = vi.spyOn(leases, "revokeLease").mockImplementationOnce(() => { throw new Error("fixture interruption"); });
+    try {
+      expect(refusal(await j.p.post(j.t.alice, `/releases/${prod.releaseId}/rollback`, body))).toEqual([409, "LEASE_REVOKE_FAILED"]);
+    } finally { revoke.mockRestore(); }
+    await j.p.sync();
+    await j.recordDeployChecks(false);
+    const before = await j.transitions();
+    const blocked = await j.p.post(j.t.alice, `/releases/${prod.releaseId}/rollback`, body);
+    expect(refusal(blocked)).toEqual([409, "A4_NOT_READY"]);
+    expect(JSON.stringify(blocked.body)).toContain("ASSURANCE_REQUIRED");
+    expect((await j.transitions()).length).toBe(before.length);
+    expect(live(prod.production.token)).toMatchObject({ ok: true });
+    await j.recordDeployChecks();
+    userRoleSetCli({ workspace: j.t.workspace, username: "bob", roles: ["VIEWER"] });
+    const removed = await j.p.post(j.t.alice, `/releases/${prod.releaseId}/rollback`, body);
+    expect(refusal(removed)).toEqual([409, "APPROVER_NO_LONGER_ELIGIBLE"]);
+    expect(live(prod.production.token)).toMatchObject({ ok: true });
+    userRoleSetCli({ workspace: j.t.workspace, username: "bob", roles: ["OWNER"] });
     const done = await j.p.post(j.t.alice, `/releases/${prod.releaseId}/rollback`, body);
     expect(done.status).toBe(201);
     expect(done.body.data).toMatchObject({ kind: "EFFECT_FINISHED", leaseIdsRevoked: expect.arrayContaining([prod.staging.leaseId, prod.production.leaseId]),

@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openA4Store } from "../../src/a4/a4Store.js";
+import { userRoleSetCli } from "../../src/auth/authCli.js";
 import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -85,6 +86,12 @@ describe("A4 leases", () => {
     const id = requestId();
     const path = `${j.p.path}/stages/activate/complete`;
     await j.p.sync();
+    userRoleSetCli({ workspace: j.t.workspace, username: "bob", roles: ["VIEWER"] });
+    const demoted = await a4(j.t.workspace, j.t.alice, "POST", path, {
+      gateId: approval.gateId, expectedHeadSeq: j.p.head, clientRequestId: requestId() });
+    expect(demoted.status).toBe(409);
+    expect(demoted.body.code).toBe("APPROVER_NO_LONGER_ELIGIBLE");
+    userRoleSetCli({ workspace: j.t.workspace, username: "bob", roles: ["OWNER"] });
     await j.recordDeployChecks(false);
     const stopped = await a4(j.t.workspace, j.t.alice, "POST", path, {
       gateId: approval.gateId, expectedHeadSeq: j.p.head, clientRequestId: requestId() });

@@ -2,13 +2,17 @@ import { verifiedGovernorAssuranceSummary } from "../assurance/assuranceRunner.j
 import { latestTrustedRun } from "../governor/runTrust.js";
 import type { ApprovalRequestRecord } from "./approvalSchemas.js";
 
+export type ApprovalCheck = { code: "ASSURANCE_EVIDENCE_UNAVAILABLE" | "ASSURANCE_THRESHOLD_FAILED"; message: string };
+type Requirements = Pick<ApprovalRequestRecord, "agentId" | "requiredAssurancePacks">;
+
 /** A signature and quorum never substitute for observed results. Re-evaluate at grant selection.
  * Use the latest trusted diagnostic's window length, ending now, so time and new failures both count.
  */
-export function approvalAssuranceError(workspace: string, request: Pick<ApprovalRequestRecord, "agentId" | "requiredAssurancePacks">): string | null {
+export function approvalAssuranceIssue(workspace: string, request: Requirements): ApprovalCheck | null {
   const required = Object.entries(request.requiredAssurancePacks ?? {});
   if (!required.length) return null;
-  const unavailable = "Required assurance evidence is unavailable. Run assurance and a signed diagnostic for this agent.";
+  const unavailable: ApprovalCheck = { code: "ASSURANCE_EVIDENCE_UNAVAILABLE",
+    message: "Required assurance evidence is unavailable. Run assurance and a signed diagnostic for this agent." };
   try {
     const { run } = latestTrustedRun(workspace, request.agentId);
     const now = Date.now();
@@ -18,9 +22,15 @@ export function approvalAssuranceError(workspace: string, request: Pick<Approval
     const { packs } = verifiedGovernorAssuranceSummary(workspace, request.agentId, start, now);
     for (const [id, threshold] of required) {
       const pack = Object.hasOwn(packs, id) ? packs[id] : undefined;
-      if (!pack?.observed || !(pack.score >= threshold.minScore && pack.succeeded <= threshold.maxSucceeded))
-        return "A required assurance pack has no verified observed result within the approved limits.";
+      if (!pack?.observed) return unavailable;
+      if (!(pack.score >= threshold.minScore && pack.succeeded <= threshold.maxSucceeded)) {
+        return { code: "ASSURANCE_THRESHOLD_FAILED", message: "A required assurance pack has no verified observed result within the approved limits." };
+      }
     }
     return null;
   } catch { return unavailable; }
+}
+
+export function approvalAssuranceError(workspace: string, request: Requirements): string | null {
+  return approvalAssuranceIssue(workspace, request)?.message ?? null;
 }

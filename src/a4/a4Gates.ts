@@ -31,7 +31,7 @@ import { memoryRetentionFloor } from "./adaptMemoryPolicy.js";
 import { releaseEntries } from "./a4Transparency.js";
 import { blockingExecutionsIn, engineRequestStatusesIn, unrecordedResolutionsIn } from "./assembleLockout.js";
 import { resolveRefs } from "./a4Evidence.js";
-import { deploymentAssuranceError } from "./a4Preflight.js";
+import { deploymentAssuranceIssue } from "./a4Preflight.js";
 import { hostSessionsSince, leasePrincipalFacts, liveRolesFor, onePersonSince, usersCreatedSince } from "./a4Identity.js";
 import { verifyA4Chain } from "./a4Verify.js";
 import {
@@ -253,7 +253,7 @@ function collectFacts(store: A4Store, state: A4ReadinessState, call: Facts, appr
     engineRequests: stage === "assemble" || stage === "adapt" || stage === "activate" ? engineRequestStatusesIn(workspace, state.project.agent_id, state.chain, blocking ?? []) : null,
     ...(stage === "adapt" ? { controlResults: controlResultsNow(workspace, state), sessionStore: resolveSessionStoreBackend(workspace),
       retentionFloor: memoryRetentionFloor(workspace) } : {}),
-    ...(stage === "activate" ? { deploymentAssuranceMissing: deploymentAssuranceError(workspace, state.project.agent_id) !== null, packageSigningRoute: collectRoute(workspace, "A4_PACKAGE"), packageTransparency: releaseEntries(workspace, state.chain), ...leasePrincipalFacts(workspace) } : {})
+    ...(stage === "activate" ? { deploymentAssuranceIssue: deploymentAssuranceIssue(workspace, state.project.agent_id)?.code, packageSigningRoute: collectRoute(workspace, "A4_PACKAGE"), packageTransparency: releaseEntries(workspace, state.chain), ...leasePrincipalFacts(workspace) } : {})
   };
 }
 

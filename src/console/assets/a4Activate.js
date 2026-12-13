@@ -9,7 +9,7 @@
 import { apiNativeRequest } from "./api.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
-import { DEPLOY_CHECKS, itemWithRecord } from "./a4Plain.js";
+import { deploymentChecks, itemWithRecord } from "./a4Plain.js";
 import { decidedByMe, rememberDecided } from "./a4Who.js";
 
 const { esc } = view;
@@ -157,7 +157,7 @@ function renderRelease(ctx) {
   const notMet = released ? view.held("Done: this release is recorded; the deployment approval below comes next")
     : view.held("The release approval does not have enough approvals yet");
   const releaseOffer = !quorumMet(direction) ? notMet : !request ? view.held("Open the release request first; the project's approvers then approve it on this card")
-    : list(releaseItem?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(DEPLOY_CHECKS)
+    : list(releaseItem?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(releaseItem?.reasonCodes)))
     : requestStatus !== "QUORUM_MET" ? view.held(`The release request needs its approvals on this card first (now ${requestStatus})`) : ctx.allowed.release;
   return `<p class="muted">AMC builds a signed package and prepares the files an operator runs; it never deploys. Recorded: what the operator stated.
       Checked: what AMC's own probe found. v1 deploys by restarting the hosted Studio that built this agent.</p>
@@ -177,7 +177,7 @@ function renderRelease(ctx) {
       On a regulated project an owner acknowledges the pending expert review before requesting it.</p>
     ${["package.transparency", "deployment.receipt", "deployment.amc_check", "monitoring.source", "regulatory_sources_status", "lifecycle.production_controls"].map((id) => status(ctx, id)).join("")}
     <div class="row wrap">${view.actionButton("Complete the deployment approval", "complete-activate", quorumMet(completion)
-      ? list(ctx.allowed.progress?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(DEPLOY_CHECKS) : ctx.allowed.progress
+      ? list(ctx.allowed.progress?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(ctx.allowed.progress?.reasonCodes))) : ctx.allowed.progress
       : view.held("The deployment approval does not have enough approvals yet"), `data-gate="${esc(completion?.gateId ?? "")}" ${project}`)}</div>
     ${tokenBox(tokens.get(ctx.project.projectId))}
     ${loadButton(ctx)}${release ? releaseRecord(release) : ""}
@@ -274,7 +274,7 @@ function renderRollback(ctx) {
     <label>Release rolled back to (empty for none) <input name="rollback-to" maxlength="36"></label>
     <label>Enforce manifest id (empty for none) <input name="rollback-manifest" maxlength="40"></label>
     <label>Reason <textarea name="rollback-reason" rows="2" maxlength="2000"></textarea></label>
-    <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(DEPLOY_CHECKS) : ctx.allowed.rollback, attrs)}</div>
+    <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(itemOf(ctx, "rollback_effect")?.reasonCodes))) : ctx.allowed.rollback, attrs)}</div>
     ${table(["Rollback", "To", "Environment", "Leases revoked", "Lifecycle"], list(release.rollbacks).map((row) => [`<code>${esc(row.rollbackId)}</code>`,
       esc(row.toReleaseId ?? "none"), esc(row.environment), codes(row.leaseIdsRevoked), esc(row.lifecycle)]), "No rollback recorded.")}`;
 }

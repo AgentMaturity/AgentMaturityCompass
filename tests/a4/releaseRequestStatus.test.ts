@@ -41,7 +41,8 @@ describe("Activate's release request, as readiness reads it", () => {
     const opened = (await j.transitions()).filter((link) => link.kind === "EFFECT_GATE_OPENED").at(-1)!;
     for (const who of [j.t.bob, j.t.owner]) expect((await j.engineDecide(who, opened.body)).status).toBeLessThan(300);
     const held = await release();
-    expect(held?.status).toBe("WAITING");
+    expect(held?.status).toBe("NOT_EVALUATED");
+    expect(held?.reasonCodes).toContain("ASSURANCE_EVIDENCE_UNAVAILABLE");
     expect(held?.reasonCodes).toContain("ASSURANCE_REQUIRED");
     expect(start.releaseNext(project, await readinessOf(j.t.alice))).toContain("safety checks");
     const blocked = await j.p.post(j.t.alice, "/releases", { gateId: gate.gateId });
@@ -49,6 +50,10 @@ describe("Activate's release request, as readiness reads it", () => {
     expect(blocked.body.error).toMatch(/assurance/i);
     expect(await home(j.t.bob, "bob")).toBeNull();
 
+    await j.recordDeployChecks(false);
+    const failed = await release();
+    expect(failed?.status).toBe("BLOCKED");
+    expect(failed?.reasonCodes).toContain("ASSURANCE_THRESHOLD_FAILED");
     await j.recordDeployChecks();
     const approved = await release();
     expect(approved?.status).toBe("READY");
@@ -80,6 +85,8 @@ test("the panel names who acts on the release request, in words", () => {
   expect(move(ctx(pending, { openEffect: yes, release: yes, requestChanges: yes }, owner)).now).toContain("Waiting for the project's approvers to approve the release request");
   expect(move(ctx(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET"], { openEffect: yes, release: yes, requestChanges: yes }, owner)).act).toEqual({ label: "Release", press: "release" });
   expect(move(ctx(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET", "ASSURANCE_REQUIRED"], { release: yes }, owner)).now).toContain("safety checks");
+  expect(move(ctx(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET", "ASSURANCE_REQUIRED", "ASSURANCE_POLICY_UNAVAILABLE"],
+    { release: yes }, owner)).now).toContain("verify the deployment policy");
   expect(start.homeCardHtml({ waiting: { project: { projectId: "a4p_1", name: "Helper", stage: "activate" }, kind: "release" } as never }))
     .toContain("needs your approval on its release request");
 });

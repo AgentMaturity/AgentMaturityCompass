@@ -27,10 +27,10 @@ import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { COMPOSE_BASE_UP, mintedLeases } from "./a4Deploy.js";
-import { assertCallerNotCounted, settleEffect, sweepA4Effects, verifyAndConsumeEffect, type A4EffectDef } from "./a4Effects.js";
+import { assertCallerNotCounted, assertDeploymentVoters, settleEffect, sweepA4Effects, verifyAndConsumeEffect, type A4EffectDef } from "./a4Effects.js";
 import { A4_RUNTIME, assertAllowed, autoHold, engineRiskTier, evaluateFor, gateRowOf, livePrincipal, loadA4State, pendingExecutors, signedA4Floor, type A4Call } from "./a4Gates.js";
 import { journaledLeaseIds, writeReleaseRecord } from "./a4Package.js";
-import { assertPurposeKeys } from "./a4Preflight.js";
+import { assertDeploymentAssurance, assertPurposeKeys } from "./a4Preflight.js";
 import { isRegulated, type A4GateRow, type A4ReadinessState } from "./a4Readiness.js";
 import { a4ReleaseV1Schema, a4RollbackReceiptV1Schema, headSeqSchema, reasonSchema, type A4ChainLink } from "./a4Schema.js";
 import { A4StoreError, type A4Store, type A4TransitionResult } from "./a4Store.js";
@@ -224,9 +224,15 @@ export function rollbackRelease(store: A4Store, projectId: string, releaseId: st
   const consumed = loadApprovalConsumed({ workspace: store.workspace, agentId: state.project.agent_id, approvalRequestId });
   if (consumed !== null && consumed.executionId !== executionId) throw fail(409, "GRANT_ALREADY_USED", "The rollback's engine grant was consumed by another execution.");
   const counted = state.chain.filter((link) => link.kind === "EFFECT_STARTED" && link.body.executionId === executionId).map((link) => link.body.effectApproverKeys);
-  if (consumed !== null) assertCallerNotCounted(counted.some(Array.isArray) ? counted.flatMap((keys) => Array.isArray(keys) ? keys : []) : null, principal);
+  if (consumed !== null) {
+    const keys = counted.some(Array.isArray) ? counted.flatMap(keys => Array.isArray(keys) ? keys : []) : null;
+    assertCallerNotCounted(keys, principal);
+    assertDeploymentVoters(store.workspace, state, keys, { approvalRequestId });
+  }
   const effectApproverKeys = consumed !== null ? null
     : verifyAndConsumeEffect(store, state, { def: effectDef(intent), gate, approvalRequestId, callerKey: principal.key, regulated: isRegulated(state, signedA4Floor(store.workspace)) });
+  // A consumed grant permits a retry of this effect only. It never pins the safety checks to an earlier day.
+  assertDeploymentAssurance(store.workspace, state.project.agent_id);
   // Signing keys first: every later step signs, and none may run when the record of it could not be written (423 locked, 409 A4_KEY_REVOKED).
   assertPurposeKeys(store.workspace, ["artifact-seal", "revocation-list"], "roll back (every step signs a receipt)"); // P1-08: grant, freeze, restore and receipt; lease revocations
   // Every lease the release's effects minted, and in production the successor's production lease, read now: revoking more

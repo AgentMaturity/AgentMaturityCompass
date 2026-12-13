@@ -2,7 +2,7 @@
  * Activate's effect pre-flights (P1-62): what an effect that mints a lease checks before its first side effect, so a
  * refusal leaves nothing revoked, written, minted or signed. Kept apart from src/a4/a4Package.ts, which imports it.
  */
-import { approvalAssuranceError } from "../approvals/approvalAssurance.js";
+import { approvalAssuranceIssue } from "../approvals/approvalAssurance.js";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { getSigningKey } from "../keys/signingKeys.js";
@@ -63,18 +63,18 @@ export function leasePrincipalPreflight(workspace: string, principal: A4Principa
 }
 
 /** A documentary gate has no separate engine grant. Both lease paths must still meet the current DEPLOY rule. */
-export function deploymentAssuranceError(workspace: string, agentId: string): string | null {
-  const unavailable = "Cannot verify the deployment assurance policy.";
+export function deploymentAssuranceIssue(workspace: string, agentId: string) {
+  const unavailable = { code: "ASSURANCE_POLICY_UNAVAILABLE", message: "Cannot verify the deployment assurance policy." } as const;
   try {
     const { policy } = loadVerifiedApprovalPolicy(workspace);
     if (!policy) return unavailable;
     const rule = approvalRuleForAction(policy, "DEPLOY");
-    return approvalAssuranceError(workspace, { agentId, requiredAssurancePacks: rule.requireAssurancePacks });
+    return approvalAssuranceIssue(workspace, { agentId, requiredAssurancePacks: rule.requireAssurancePacks });
   } catch { return unavailable; }
 }
 
 export function assertDeploymentAssurance(workspace: string, agentId: string): void {
-  const error = deploymentAssuranceError(workspace, agentId);
+  const error = deploymentAssuranceIssue(workspace, agentId)?.message;
   if (error) throw fail(409, "ASSURANCE_REQUIRED", error);
 }
 

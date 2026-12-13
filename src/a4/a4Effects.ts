@@ -13,7 +13,7 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { DEFAULT_ACTION_STALE_AFTER_MS } from "../actions/actionRecovery.js";
-import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord, type ApprovalDecisionRecord } from "../approvals/approvalChainStore.js";
+import { approvalDecisionSchema, approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord, type ApprovalDecisionRecord } from "../approvals/approvalChainStore.js";
 import { approvalStatusPayload, consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExecution, type ApprovalRequestInput } from "../approvals/approvalEngine.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import type { ActionClass } from "../types.js";
@@ -438,6 +438,26 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
  * WRITE_LOW gate-quorum write (Aspire's contracts) keeps the documentary gate's own rule.
  */
 const callerExcluded = (def: A4EffectDef): boolean => def.consumes !== "gate" || (def.actionClass !== "READ_ONLY" && def.actionClass !== "WRITE_LOW");
+
+/** Re-use only the exact voters recorded at approval. A stored role is history, never a grant after demotion. */
+export function assertDeploymentVoters(workspace: string, state: A4ReadinessState, keys: unknown,
+  source: { gate: A4GateRow } | { approvalRequestId: string }): void {
+  const invalid = () => fail(409, "APPROVER_NO_LONGER_ELIGIBLE", "A deployment approver no longer has the recorded permissions. Request a new approval.");
+  if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== "string")) throw invalid();
+  const pending = new Set<string>(keys);
+  const request = { workspace, agentId: state.project.agent_id, approvalRequestId: "approvalRequestId" in source ? source.approvalRequestId : "" };
+  const digest = "gate" in source ? source.gate.binding_digest : approvalRequestBindingDigest(loadApprovalRequestRecord({ ...request, requireValidSignature: true }));
+  const records = "gate" in source
+    ? state.decisions.filter(row => row.gate_id === source.gate.gate_id && row.request_digest === digest)
+      .map(row => approvalDecisionSchema.parse(JSON.parse(row.decision_json)))
+    : listApprovalDecisions(request);
+  for (const record of records) {
+    if (record.decision !== "APPROVE_EXECUTE" || record.requestDigestSha256 !== digest) continue;
+    const voter = memberApprovalOf(workspace, state, record, false);
+    if (voter instanceof A4StoreError || !pending.delete(voter.key)) throw invalid();
+  }
+  if (pending.size) throw invalid();
+}
 /**
  * Plan rule 9 where the quorum was counted before this caller came (a gate-quorum effect at `complete`, a retry or re-run
  * on a grant already consumed): a caller among the keys the quorum counted (`keys`, as GATE_CONSUMED or EFFECT_STARTED
@@ -467,6 +487,7 @@ function completeWithEffect(store: A4Store, projectId: string, input: A4Call & {
     // A gate-quorum effect is authorized by the GATE_CONSUMED this transaction writes; it has no engine request.
     if (def.consumes === "gate") {
       if (callerExcluded(def)) assertCallerNotCounted(approverKeys, principal);
+      if (def.actionClass === "DEPLOY") assertDeploymentVoters(store.workspace, state, approverKeys, { gate: row });
       return { payload: { effect: def.id }, specs: [{ kind: "EFFECT_STARTED", stage: row.stage, revisionNo: row.revision_no,
         payload: { effectId: attemptId, effect: def.id, gateId: row.gate_id, executionId, approvalRequestId: null, ownerPid: process.pid, ownerHost: hostname(), heartbeatTs: ts },
         startEffect: { effectId: attemptId, gateId: row.gate_id, executionId, approvalRequestId: null } }] };
@@ -592,6 +613,12 @@ export async function runA4Effect(store: A4Store, projectId: string, attemptId: 
     const approvalRequestId = String(started.body.approvalRequestId);
     const def = lookupEffect(String(started.body.effect));
     if (def === undefined) return failWith("EFFECT_UNKNOWN");
+    if (def.actionClass === "DEPLOY") {
+      const gate = gateRowOf(state, String(started.body.gateId));
+      const consumed = state.chain.find(link => link.kind === "GATE_CONSUMED" && link.body.gateId === gate.gate_id)?.body;
+      if (def.consumes === "gate") assertDeploymentVoters(workspace, state, consumed?.approverKeys, { gate });
+      else assertDeploymentVoters(workspace, state, consumed?.effectApproverKeys, { approvalRequestId });
+    }
     if (def.consumes === "A4") {
       const grant = consumeApprovedExecution({ workspace, approvalId: approvalRequestId, expectedAgentId: state.project.agent_id, executionId });
       if (grant.replay && loadApprovalConsumed({ workspace, agentId: state.project.agent_id, approvalRequestId })?.executionId !== executionId) {
@@ -710,6 +737,10 @@ export function retryEffect(store: A4Store, projectId: string, input: A4Call & {
     if ((consumed !== null || def.consumes === "gate") && callerExcluded(def)) {
       const body = state.chain.find((link) => link.kind === "GATE_CONSUMED" && link.body.gateId === row.gate_id)?.body;
       assertCallerNotCounted(def.consumes === "gate" ? body?.approverKeys : body?.effectApproverKeys, principal);
+      if (def.actionClass === "DEPLOY") {
+        if (def.consumes === "gate") assertDeploymentVoters(store.workspace, state, body?.approverKeys, { gate: row });
+        else assertDeploymentVoters(store.workspace, state, body?.effectApproverKeys, { approvalRequestId });
+      }
     }
     const { readiness, query } = evaluateFor(store, state, principal, input, row.stage, now);
     assertAllowed(readiness, "retryEffect");
