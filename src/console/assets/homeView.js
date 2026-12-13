@@ -5,13 +5,19 @@ import { emptyState, esc, pictureCard, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { primaryActionHref, primaryActionLabel } from "./shell.js";
 
-/** The greeting and the three ways in: build an agent, run a task, check my agent. */
-export function homeStartHtml({ agentId = "default", demoMode = false } = {}) {
+/** The greeting and the three ways in.
+ * @param {{agentId?: string, demoMode?: boolean, activation?: {integrity?: {valid: boolean}, progress?: {completed: number}} | null}} [options]
+ */
+export function homeStartHtml({ agentId = "default", demoMode = false, activation = undefined } = {}) {
+  const first = !demoMode && activation?.integrity?.valid === true && activation.progress?.completed === 0;
+  const build = pictureCard({ id: "homeBuildTile", href: "./a4", pictureName: "build", title: "Build an agent", line: "Step by step, with approvals." });
+  const run = pictureCard({ id: "homeRunTile", href: primaryActionHref(agentId), pictureName: "run",
+    title: first ? "Try a sample task" : demoMode ? primaryActionLabel(true) : "Run a task",
+    line: first ? "Local stand-in. No API key needed. Review the prompt before you run it." : "Ask your agent to do something." });
   return `<h2 id="homeGreeting">What would you like to do?</h2>
-    <p>Build an agent, give it a task, or see how it is doing.</p>
+    <p>${first ? "Start with a sample task to see what AMC records." : "Build an agent, give it a task, or see how it is doing."}</p>
     <div class="picture-grid">
-      ${pictureCard({ id: "homeBuildTile", href: "./a4", pictureName: "build", title: "Build an agent", line: "Step by step, with approvals." })}
-      ${pictureCard({ id: "homeRunTile", href: primaryActionHref(agentId), pictureName: "run", title: demoMode ? primaryActionLabel(true) : "Run a task", line: "Ask your agent to do something." })}
+      ${first ? run + build : build + run}
       ${pictureCard({ id: "homeCheckTile", href: `./agent?agent=${encodeURIComponent(agentId)}`, pictureName: "check", title: "Check my agent", line: "Its score and what to fix." })}
     </div>`;
 }

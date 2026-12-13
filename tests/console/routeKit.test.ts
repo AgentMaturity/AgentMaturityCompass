@@ -74,6 +74,20 @@ describe("icon set", () => {
 });
 
 describe("Home's pieces", () => {
+  test("an empty, authenticated activation starts with the local sample; existing work keeps its order", () => {
+    const render = (completed: number, valid = true) => homeStartHtml({ agentId: "my agent", demoMode: false,
+      activation: { integrity: { valid }, progress: { completed } } });
+    const start = render(0);
+    expect(start.indexOf("homeRunTile")).toBeLessThan(start.indexOf("homeBuildTile"));
+    expect(start).toContain("Try a sample task");
+    expect(start).toContain("Local stand-in");
+    expect(start).toContain('href="./native-tasks?agent=my%20agent&amp;sample=1"');
+    for (const html of [render(1), render(0, false)]) {
+      expect(html.indexOf("homeBuildTile")).toBeLessThan(html.indexOf("homeRunTile"));
+      expect(html).not.toContain("Try a sample task");
+    }
+  });
+
   test("three ways in, the agent escaped into each link", () => {
     const html = homeStartHtml({ agentId: "a&b", demoMode: false });
     expect(html).toContain("What would you like to do?");

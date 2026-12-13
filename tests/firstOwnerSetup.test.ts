@@ -79,6 +79,19 @@ test("no interactive terminal offers only the copyable local command", async () 
     expect(code).toBe("");
     expect(await status(base)).toEqual({ setup: "command" });
     expect((await claim(base, randomUUID())).status).toBe(403);
+    if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+      const { chromium } = await import("@playwright/test");
+      const browser = await chromium.launch({ executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
+      try {
+        const page = await browser.newPage();
+        await page.goto(base + "/console/login");
+        await page.locator("#loginForm").waitFor({ timeout: 7000 });
+        const card = page.locator(".auth-card");
+        expect(await card.innerText()).toContain("amc user init --username owner");
+        expect(await card.innerText()).not.toContain("Ask an OWNER");
+        expect(await page.locator("#firstOwnerCode").count()).toBe(0);
+      } finally { await browser.close(); }
+    }
   }, false);
 }, 30000);
 
@@ -107,6 +120,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       const me = await page.request.get(base + "/auth/me");
       expect((await me.json()).roles).toEqual(["OWNER"]);
       expect((await claim(base, code)).status).toBe(403);
+      const sample = page.locator("#homeStart .picture-grid a").first();
+      await page.locator("#homeRunTile").filter({ hasText: "Try a sample task" }).waitFor({ timeout: 12000 });
+      expect(await sample.getAttribute("id")).toBe("homeRunTile");
+      await sample.click();
+      await page.waitForFunction(() => (document.querySelector("#nativeTaskPrompt") as HTMLTextAreaElement | null)?.value,
+        undefined, { timeout: 12000 });
+      expect(await page.locator("#nativeTaskProvider").inputValue()).toBe("stub");
+      expect(await page.locator("#nativeTaskTools").inputValue()).toBe("none");
     } finally { await browser.close(); }
   });
 }, 60000);

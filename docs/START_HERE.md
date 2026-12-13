@@ -22,7 +22,9 @@ amc agent-loop verify "$session" --json --expect-monitor "$pin"
 ```
 <!-- first-run:end -->
 
-**To open Studio**, run `amc up` in this workspace and keep Studio running. On a new local installation, enter the private setup code printed in your terminal on the sign-in page. If no code appears, follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Run a task** to load a sample. Check that the stand-in model is selected and press **Run task**. For a solo project, **Build an agent** offers a preview in A4 Forge. A preview does not authorize release.
+**To open Studio**, run `amc up` in this workspace and keep Studio running. On a new local installation, enter the private setup code printed in your terminal on the sign-in page. If no code appears, follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Try a sample task** or **Run a task**. Review the sample prompt, confirm that the local stand-in and no tools are selected, then press **Run task**.
+
+**Solo practice in A4 Forge** is for learning. Under **Build an agent**, choose **Just me, as practice** if Studio offers it. AMC records self-approval. You can build in step 2, then its final approval and later steps need two other people. Practice ends when a second person can sign in. See [A4 Forge](A4_FORGE.md) for the approval rules.
 
 ## More ways to use AMC
 

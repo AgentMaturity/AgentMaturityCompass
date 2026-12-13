@@ -1393,7 +1393,7 @@ async function renderHome() {
   const agentStatus = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`).catch(() => ({ latestRun: null }));
   const latestRun = agentStatus.latestRun;
   // The greeting and its three ways in, then "Waiting for you" (a4.js adds its approval tile there).
-  if (homeStart) homeStart.innerHTML = homeStartHtml({ agentId, demoMode });
+  if (homeStart) homeStart.innerHTML = homeStartHtml({ agentId, demoMode, activation: onboarding?.activation });
   const waitingApprovals = document.getElementById("homeWaitingApprovals");
   if (waitingApprovals) {
     waitingApprovals.innerHTML = approvalsTileHtml(await pendingApprovalCount());
