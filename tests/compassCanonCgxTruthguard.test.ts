@@ -407,7 +407,8 @@ describe("compass canon + cgx + truthguard", () => {
         });
         expect(response.status).toBe(200);
         expect(response.body).not.toMatch(/https?:\/\/cdn/i);
-        expect(response.body).not.toMatch(/BEGIN PRIVATE KEY|Bearer\s+[A-Za-z0-9._-]{10,}|lease_/i);
+        // The input validator in app.js describes an ID. Keep scanning every other byte, including real IDs.
+        expect(response.body.replaceAll("/^lease_[0-9a-f]{32}$/", "")).not.toMatch(/BEGIN PRIVATE KEY|Bearer\s+[A-Za-z0-9._-]{10,}|lease_/i);
       }
     } finally {
       await runtime.close();
