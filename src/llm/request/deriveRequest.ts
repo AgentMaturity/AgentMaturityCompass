@@ -39,6 +39,7 @@
  * before it records and does not retain `originalPayloadSha256`, so byte
  * fidelity is not available there at all. Derivation reads the session spine.
  */
+import { evidenceForSessionVerification } from "../../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../../types.js";
 import { openSessionEventStore } from "../../persistence/openSessionEventStore.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
@@ -235,7 +236,7 @@ export function deriveSessionRequests(params: {
 }): readonly RequestDerivation[] {
   const store = openSessionEventStore(params.workspace, undefined, { readOnly: true });
   try {
-    return deriveRequestsFromEvents(params.workspace, store.readSessionEvents(params.sessionId), params.encoders);
+    return deriveRequestsFromEvents(params.workspace, store.readSessionEvents(params.sessionId).map(row => evidenceForSessionVerification(params.workspace, row)), params.encoders);
   } finally {
     store.close();
   }

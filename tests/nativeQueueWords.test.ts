@@ -59,4 +59,3 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in owner can run
     expect(errors).toEqual([]);
   } finally { await browser.close(); await f.close(); }
 }, 140_000);
-

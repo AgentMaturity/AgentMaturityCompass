@@ -31,7 +31,7 @@ import type { IssuerAdmission } from "../trust/admission.js";
 import { isKeyRefused } from "../trust/signatureCheck.js";
 import { verifySessionChains } from "../ledger/sessionVerification.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
-import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents, deriveSessionRequests } from "../llm/request/deriveRequest.js";
+import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import { readNominatedRequestSpills, resolveRequestSources, type RequestSpillBinding } from "../llm/request/requestSources.js";
@@ -490,11 +490,11 @@ function requestErasureCandidates(candidates: ReadonlyMap<string, readonly strin
   return new Map([...candidates].filter(([id]) => ids.has(id)));
 }
 
-async function runRequestDerivations(workspace: string, sessionId: string, captured?: readonly EvidenceEvent[],
+async function runRequestDerivations(workspace: string, sessionId: string, captured: readonly EvidenceEvent[],
   erasure?: ErasureInputs): Promise<RunRequestProof> {
   const piAi = await import("../llm/providers/piAi/piAiAdapter.js");
-  const encoders = (captured ? await piAi.piAiEncodersFromEvents(captured) : await piAi.piAiDerivationEncoders(workspace, sessionId)) ?? undefined;
-  const derivations = captured ? deriveRequestsFromEvents(workspace, captured, encoders) : deriveSessionRequests({ workspace, sessionId, encoders });
+  const encoders = await piAi.piAiEncodersFromEvents(captured) ?? undefined;
+  const derivations = deriveRequestsFromEvents(workspace, captured, encoders);
   const requests = derivations.map(({ headerEventId, status, detail }) => ({ headerEventId, status, detail }));
   if (erasure === undefined || !requests.some(row => row.status === "reconstructed" || row.status === "payload-missing")
     || !erasure.rows.some(row => row.event_type === "user/attachment" && extractSpillRef(row.meta_json)?.v === 2)) return { requests };
@@ -566,7 +566,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
     && unsignedRowIds.length === 0 && sessionChainErrors.length === 0 && !result.payloadsNotEvaluated?.length
     ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
-  const { requests, ...findings } = await runRequestDerivations(workspace, sessionId, erasure?.rows ?? batch?.inputs.rows, erasure);
+  const { requests, ...findings } = await runRequestDerivations(workspace, sessionId, sessionRows, erasure);
   const evidenceOk = result.chain.ok && unsignedRowIds.length === 0 && findings.erasureInspectionError === undefined
     && requests.every(request => request.status === "reconstructed" || request.status === "payload-erased");
   const integrityOk = evidenceOk && sessionChainErrors.length === 0;

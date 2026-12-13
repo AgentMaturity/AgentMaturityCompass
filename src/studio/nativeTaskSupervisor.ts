@@ -272,7 +272,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const state = head.state === "CANCELLING" ? "cancel-requested" : ["QUEUED", "CLAIMED"].includes(head.state) ? "starting" :
       ["RUNNING", "WAITING_APPROVAL"].includes(head.state) ? "running" : task.state;
     return { ...task, queue: queueView(head), state, canResume: false,
-      error: unattended || head.teardown === "sealed" ? null : task.error,
+      error: unattended && task.verification !== "failed" ? null : task.error,
       resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
   }
   function manual(actor: NativeTaskActor, id: string, after = false) {
