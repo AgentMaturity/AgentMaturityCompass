@@ -217,9 +217,7 @@ export async function renderEvidenceDrilldownPage(params) {
 
   if (!runId || !questionId) {
     params.root.innerHTML = localCard(params, "Evidence Drilldown", `
-      <p class="muted">Select a Score finding to open its evidence drilldown.</p>
-      <p>Required query parameters: <code>run</code> and <code>question</code>. Optional: <code>agent</code>.</p>
-      <p>This empty state is intentional; no signed evidence is trusted until a run/question route is provided.</p>
+      <p><a href="./evidence">Choose a run on Records</a>, then open a score finding to see the evidence for that question.</p>
     `);
     return;
   }

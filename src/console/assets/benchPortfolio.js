@@ -56,7 +56,7 @@ async function main() {
             <th>Population</th>
           </tr>
         </thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">No workspace data.</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">No workspace data. <a href="./benchmarks">Check imported benchmarks</a> first.</td></tr>`}</tbody>
       </table>
       `
     )}

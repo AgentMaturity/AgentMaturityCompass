@@ -51,7 +51,7 @@ describe("public distribution and pricing truthfulness", () => {
       text("README.md"),
       text("docs/PRICING.md"),
       text("website/index.html"),
-      text("src/dashboard/templates/components/domains.js"),
+      text("src/dashboard/archive/templates/components/domains.js"),
       text("src/console/assets/app.js"),
     ].join("\n");
     expect(combined).not.toContain("Run `amc domain pack checkout` to open the subscription flow");

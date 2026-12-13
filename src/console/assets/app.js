@@ -2,6 +2,7 @@ import { experimentComparisonHtml, experimentGateHtml, experimentSummaryCells } 
 import { renderNeutralImportReview } from "./neutralImportReview.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { askInline, confirmPress, emptyState, moreInfo, noticeChip, recordDetails, recordRows, showResult } from "./pageKit.js";
+import { bindBudgetFields, pageRows, workspaceLinks } from "./workspaceControls.js";
 import { approvalCardHtml, approvalPeopleHtml, approvalStatusLabel, approvalSubHtml, bindStationFilter, gapListHtml, layerBarsHtml, packCatalogHtml, pageIntroHtml, runCardsHtml, scoreDialHtml, statRowHtml, surfaceTilesHtml } from "./dailyView.js";
 import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartHtml, syncWaiting } from "./homeView.js";
 import { renderNativeTasksPage } from "./nativeTasks.js";
@@ -1605,7 +1606,7 @@ async function renderAgent() {
       <a href="./fleet">All agents</a>
     </div>
     <section class="card agent-card">
-      ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
+      ${report ? '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' : emptyState({ pictureName: "check", line: "No score yet.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
         action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })}
       ${runStateWarning(row.latestRun)}
@@ -1833,9 +1834,9 @@ async function renderApprovals(fromEvent = false) {
     ? { line: "Nothing waits for a decision.", action: '<button id="approvalShowAll" type="button" class="secondary">Show decided requests</button>' }
     : { line: "No requests match." })) : "";
   // The list rows carry counts only; each request's own record names its tool and who decided. `/view` reads it without
-  // observing the expiry, so opening the list writes nothing (first 50 cards).
-  if (!selectedApprovalId) {
-    for (const row of rows.slice(0, 50)) {
+  // observing expiry. Fetch the visible page only.
+  if (!selectedApprovalId && integrityValid) pageRows(body, (first, last) => {
+    for (const row of rows.slice(first, last)) {
       apiGet(`/approvals/requests/${encodeURIComponent(row.approvalRequestId)}/view`).then((detail) => {
         const card = body.querySelector(`[data-appr="${CSS.escape(row.approvalRequestId)}"]`);
         const holder = card?.querySelector("[data-appr-people]");
@@ -1844,7 +1845,7 @@ async function renderApprovals(fromEvent = false) {
         if (sub) sub.outerHTML = approvalSubHtml(row, detail);
       }).catch(() => { /* the count stays; the request page shows the people */ });
     }
-  }
+  });
   for (const button of root.querySelectorAll("[data-appr-show]")) {
     button.addEventListener("click", async () => {
       approvalActivityState.status = button.getAttribute("data-appr-show");
@@ -1998,6 +1999,8 @@ async function renderUsers() {
       </td>
     </tr>
   `).join("");
+  pageRows(body);
+  body.dataset.paged = "yes";
   // Revoking and changing roles take effect at once, so each asks for a second press (C-18).
   body.querySelectorAll("button[data-revoke]").forEach((button) => {
     onAction(button, "click", async () => {
@@ -2684,6 +2687,7 @@ async function renderOutcomes() {
     .slice(0, 12);
   root.innerHTML = `
     ${card("Outcome Contract + Value Summary", `
+      ${reportEnvelope.report ? "" : '<p>No outcome report yet. Review <a href="./agent">My agent</a> and ask the owner to set the expected outcomes with <code>amc outcomes init</code>.</p>'}
       <p class="muted">An outcome contract lists the results the agent is meant to deliver; this page shows how far the recorded evidence shows them.</p>
       <p>Contract signature: <strong>${plainCodeHtml(verify.valid ? "VALID" : "INVALID")}</strong>${verify.reason ? ` (${htmlEscape(verify.reason)})` : ""}</p>
       <div class="grid">
@@ -3910,6 +3914,10 @@ async function renderPage() {
     if (page === "equalizer") return await renderEqualizer();
     if (page === "approvals") return await renderApprovals();
     if (page === "users") return await renderUsers();
+    if (page === "settings") {
+      root.innerHTML = card("Workspace settings", workspaceLinks(Boolean(getAdminToken() || me?.roles?.includes("OWNER"))));
+      return;
+    }
     if (page === "transparency") return await renderTransparency();
     if (page === "policypacks") return await renderPolicyPacks();
     if (page === "industrypacks") return await renderIndustryPacks();
@@ -3933,8 +3941,26 @@ async function renderPage() {
         <div class="row">
           <button id="issueLeaseBtn" data-roles="OWNER">Issue lease for ${htmlEscape(currentAgent())}</button>
         </div>
-        <div id="leaseOut" aria-live="polite"></div>
+        <div id="leaseOut" aria-live="polite">No lease issued on this page yet. An owner can issue one above.</div>
+        <h3>Revoke a lease</h3>
+        <label>Lease ID <input id="leaseRevokeId" data-roles="OWNER" autocomplete="off" maxlength="38"></label>
+        <p>Enter the ID only. Keep the token private.</p>
+        <button class="danger" id="revokeLeaseBtn" data-roles="OWNER">Revoke lease</button>
       `);
+      const revokeId = document.getElementById("leaseRevokeId");
+      const revokeButton = document.getElementById("revokeLeaseBtn");
+      let confirmedId;
+      onAction(revokeButton, "click", async () => {
+        const id = revokeId.value.trim();
+        if (!/^lease_[0-9a-f]{32}$/.test(id)) throw new Error("Enter the lease ID shown when the lease was issued.");
+        if (revokeButton.dataset.confirming === "1" && confirmedId !== id) throw new Error("The ID changed. Wait for confirmation to reset.");
+        confirmedId = id;
+        if (!confirmPress(revokeButton, "revoke " + id)) return;
+        await apiPost("/leases/revoke", { leaseId: id, reason: "Revoked from the console" });
+        document.getElementById("leaseOut").replaceChildren();
+        await renderPage();
+        setStatus("Revoked " + id + ".");
+      });
       onAction(document.getElementById("issueLeaseBtn"), "click", async () => {
         const issued = await apiPost(`/agents/${encodeURIComponent(currentAgent())}/lease`, {
           ttl: "60m",
@@ -3950,6 +3976,7 @@ async function renderPage() {
           <div class="row wrap"><input id="leaseToken" readonly aria-label="Lease token" spellcheck="false" autocomplete="off" />
           <button type="button" id="leaseCopy" class="secondary">Copy token</button><span id="leaseCopyStatus" class="muted" role="status"></span></div>`;
         const field = document.getElementById("leaseToken");
+        revokeId.value = issued.leaseId || "";
         field.value = String(issued.lease ?? "");
         onAction(document.getElementById("leaseCopy"), "click", async () => {
           const said = document.getElementById("leaseCopyStatus");
@@ -3967,13 +3994,17 @@ async function renderPage() {
     if (page === "budgets") {
       const data = await apiGet(`/budgets?agentId=${encodeURIComponent(currentAgent())}`);
       root.innerHTML = card("Budgets", `
-        <p class="muted">Budgets cap what an agent may spend and how much it may do. Edit the draft below (JSON) and apply it as a signed update.</p>
+        <p>Limits for ${htmlEscape(data.agentId)}. Used amounts are unknown on this page. A blank dollar cap leaves count and token limits in force.</p>
+        <div class="row wrap" id="budgetFields"></div>
+        <details><summary>Edit as JSON</summary>
         <label for="budgetsDraft">Budgets config (JSON)</label>
-        <textarea id="budgetsDraft" rows="18">${htmlEscape(JSON.stringify(data.config, null, 2))}</textarea>
+        <textarea id="budgetsDraft" data-roles="OWNER" rows="18">${htmlEscape(JSON.stringify(data.config, null, 2))}</textarea></details>
         <div class="row"><button id="applyBudgets" data-roles="OWNER">Apply budgets</button></div>
         <div id="budgetOut" aria-live="polite"></div>
       `);
+      bindBudgetFields(document, data.agentId);
       onAction(document.getElementById("applyBudgets"), "click", async () => {
+        for (const field of document.querySelectorAll("#budgetFields input")) if (!field.reportValidity()) return;
         const raw = document.getElementById("budgetsDraft").value;
         let parsed;
         try {

@@ -343,9 +343,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc dag` | Orchestration DAG capture and scoring | - | - |
 | `amc dag capture` | Capture orchestration DAG for agents | `--json` | - |
 | `amc dag score` | Score DAG governance | `--json` | - |
-| `amc dashboard` | Device-first Compass dashboard | - | - |
+| `amc dashboard` | Compass Console and legacy offline reports | - | - |
 | `amc dashboard build` | Build responsive offline dashboard for an agent | `--agent <agentId>`<br>`--out <dir>` | - |
-| `amc dashboard open` | Build and serve dashboard at localhost:3210 | `--agent <agentId>`<br>`--port <port>`<br>`--view <view>`<br>`--no-open` | - |
+| `amc dashboard open` | Open the Compass Console on loopback | `--agent <agentId>`<br>`--port <port>`<br>`--view <view>`<br>`--no-open` | - |
 | `amc dashboard serve` | Serve dashboard locally | `--agent <agentId>`<br>`--port <port>`<br>`--out <dir>` | - |
 | `amc dashboard view` | Build and open web UI showing maturity scores, test results, and comparison matrix with shareable URLs | `--agent <agentId>`<br>`--port <port>`<br>`--out <dir>`<br>`--no-open` | - |
 | `amc dataset` | Manage evaluation datasets (golden sets) — curate business-specific test cases | - | - |

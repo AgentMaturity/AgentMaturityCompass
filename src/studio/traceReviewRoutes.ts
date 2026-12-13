@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd } from "./traceShell.js";
 import { escapeReportHtml } from "../cli/reportRenderers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -36,11 +37,11 @@ const esc = (value: unknown) => escapeReportHtml(String(value));
 const shell = (title: string, body: string) =>
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
   title +
-  ' · AMC</title><link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/traceReviewForm.js"></script></head><body><main><h1>' +
+  ' · AMC</title>' + traceHead + '<script defer src="console/assets/traceReviewForm.js"></script>' + traceBody + '<h1>' +
   title +
   "</h1>" +
   body +
-  "</main></body></html>";
+  traceEnd;
 function renderInbox(data: ReturnType<typeof traceCaseInbox>) {
   const rows = data.items
     .map(
@@ -123,7 +124,7 @@ function renderCase(
     '<button type="submit" name="decision" value="recuse" formnovalidate>Record recusal</button></details></form>';
   return shell(
     "Review assigned case",
-    '<nav><a href="trace-reviews">Back to my assignments</a></nav><h2>Review question</h2><p>' +
+    '<div role="navigation"><a href="trace-reviews">Back to my assignments</a></div><h2>Review question</h2><p>' +
       esc(view.prompt) +
       "</p><h2>Rubric</h2><p>" +
       esc(rubric.instruction) +

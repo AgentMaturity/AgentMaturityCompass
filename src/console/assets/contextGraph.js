@@ -12,6 +12,7 @@ export async function renderContextGraphPage(params) {
 
   params.root.innerHTML = `
     ${params.card("Context graph", `
+      ${!graph || !pack ? '<p>Check the agent on <a href="./agent">My agent</a>, then use <code>amc cgx build --help</code> to choose a scope.</p>' : ""}
       <p class="muted">What AMC knows about how this agent's parts, tools and data connect, and whether those records are signed.</p>
       <div class="grid">
         <div><div class="muted">Agent</div><div class="tile-value">${esc(agentId)}</div></div>

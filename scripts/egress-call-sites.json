@@ -461,8 +461,8 @@
       "reason": "Async notary signing passes the captured signer workspace; it checks the configured URL again after DNS and sends authenticated signing bytes via the pinned native request. Unix transport selects only the configured socket path."
     },
     {
-      "siteId": "src/dashboard/templates/api.js:fetch:1bd37f88e20015ad:1",
-      "path": "src/dashboard/templates/api.js",
+      "siteId": "src/dashboard/archive/templates/api.js:fetch:1bd37f88e20015ad:1",
+      "path": "src/dashboard/archive/templates/api.js",
       "line": 6,
       "call": "fetch",
       "source": "const res = await fetch(`${AMC_API}/api/v1${path}`, {",
@@ -471,8 +471,8 @@
       "reason": "The shipped UI or service worker uses a browser request, event stream or replay. Browser origin/scope and client state select the endpoint and may carry session credentials or workspace records; these are not non-data probes."
     },
     {
-      "siteId": "src/dashboard/templates/app.js:fetch:fd10b4f68515253d:1",
-      "path": "src/dashboard/templates/app.js",
+      "siteId": "src/dashboard/archive/templates/app.js:fetch:fd10b4f68515253d:1",
+      "path": "src/dashboard/archive/templates/app.js",
       "line": 47,
       "call": "fetch",
       "source": "async function xfetch(p) { const r=await fetch(p); if(!r.ok) throw new Error(p+':'+r.status); return r.json(); }",

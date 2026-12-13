@@ -24,7 +24,7 @@ export async function renderAssuranceCertPage(params) {
   if (!cert) {
     params.root.innerHTML = params.card(
       "Assurance certificate",
-      "<p class='muted'>No certificate issued yet.</p>"
+      '<p class="muted">No certificate issued yet. <a href="./assurance">Choose an assurance run</a> to review its results first.</p>'
     );
     return;
   }

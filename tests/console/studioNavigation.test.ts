@@ -15,6 +15,63 @@ test("the Studio browser fixture can load Chromium support", async () => {
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in Chromium", () => {
+  test("an owner can issue and explicitly revoke a lease, and edit a budget without JSON", async () => {
+    await withStudio(async (page, base) => {
+      await page.goto(base + "/console/leases");
+      await page.locator("#issueLeaseBtn").click();
+      await page.locator("#leaseToken").waitFor();
+      const id = await page.locator("#leaseRevokeId").inputValue();
+      expect(id).toMatch(/^lease_[a-f0-9]{32}$/);
+      await page.locator("#revokeLeaseBtn").click();
+      expect(await page.locator("#leaseToken").count()).toBe(1);
+      await page.locator("#revokeLeaseBtn").click();
+      await page.getByText("1 revoked lease(s).", { exact: false }).first().waitFor();
+      expect(await page.locator("#leaseToken").count()).toBe(0);
+      await page.goto(base + "/console/budgets");
+      const field = page.getByLabel("Daily model requests", { exact: true });
+      await field.fill("414");
+      await page.locator("#applyBudgets").click();
+      await page.locator("#budgetOut .status-ok").waitFor();
+      await page.reload();
+      expect(await field.inputValue()).toBe("414");
+      await page.getByText("Edit as JSON", { exact: true }).click();
+      expect(JSON.parse(await page.locator("#budgetsDraft").inputValue()).budgets.perAgent.default.daily.maxLlmRequests).toBe(414);
+    });
+  }, 90000);
+
+  test("a slow 250-person list announces loading once, then pages without dropping rows", async () => {
+    await withStudio(async (page, base) => {
+      const users = Array.from({length: 250}, (_, index) => ({ username: "person" + index, roles: ["VIEWER"], status: "ACTIVE" }));
+      await page.route(base + "/users", async route => {
+        await new Promise(done => setTimeout(done, 2000));
+        await route.fulfill({ json: { users } });
+      });
+      await page.goto(base + "/console/users");
+      const loading = page.locator("main #pageLoading[role=status]");
+      await loading.waitFor();
+      expect(await loading.innerText()).toBe("Loading…");
+      await page.getByText("Showing 1 to 50 of 250").waitFor();
+      expect(await page.locator("#pageLoading").count()).toBe(0);
+      const rows = page.locator("#userRows tr:visible");
+      expect(await rows.count()).toBe(50);
+      for (let n = 0; n < 4; n++) await page.getByRole("button", { name: "Next", exact: true }).click();
+      expect(await rows.last().innerText()).toContain("person249");
+      await page.getByRole("button", { name: "Previous", exact: true }).click();
+      expect(await rows.first().innerText()).toContain("person150");
+    });
+  }, 90000);
+  test("trace investigation keeps the console rail, links, theme, skip link and mobile menu", async () => {
+    await withStudio(async (page, base) => {
+      await page.goto(base + "/trace-investigation");
+      await page.locator(".shell > nav .theme-switch").waitFor();
+      expect(await page.locator(".shell > nav a").first().getAttribute("href")).toBe("./console/home");
+      expect(await page.locator(".skip-link").count()).toBe(1);
+      await page.setViewportSize({ width: 375, height: 812 });
+      expect(await page.locator(".mobile-nav-toggle").isVisible()).toBe(true);
+      expect(await page.locator("main h1").innerText()).toContain("Project trace investigation");
+    });
+  }, 60000);
+
   test("an owner can remove only the selected acceptance from native recall and receive a signed receipt", async () => {
     await withStudio(async (page, base, workspace) => {
       asPerson();
@@ -163,12 +220,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       await picker.waitFor();
       expect(await picker.locator("option").allTextContents()).toEqual(["default", "first", "second"]);
       expect(await picker.inputValue()).toBe("first");
+      expect(await page.locator("#agentRunScore").isVisible()).toBe(true);
       await picker.selectOption("second");
       await page.waitForURL("**/console/agent?agent=second");
       const dial = page.locator(".agent-score .dial-value");
       await dial.waitFor();
       expect(await dial.innerText()).toBe(average.toFixed(1));
       expect(await picker.inputValue()).toBe("second");
+      expect(await page.locator("#agentRunScore").isVisible()).toBe(true);
       await page.locator("#app").getByRole("link", { name: "All agents" }).click();
       await page.waitForURL("**/console/fleet");
     });

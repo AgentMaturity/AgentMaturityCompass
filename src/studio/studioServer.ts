@@ -5529,7 +5529,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           const routeFamily = decoded.payload.routeAllowlist[0] ?? "unknown";
           recordLeaseIssuedMetric(decoded.payload.agentId, routeFamily);
         }
-        json(res, 200, { agentId, lease: issued.token });
+        json(res, 200, { agentId, lease: issued.token, leaseId: decoded.ok ? decoded.payload?.leaseId : undefined });
         return;
       }
 

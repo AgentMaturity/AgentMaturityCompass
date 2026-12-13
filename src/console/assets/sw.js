@@ -30,6 +30,8 @@ function staticAssets() {
     assetPath("approvals"),
     assetPath("users"),
     assetPath("leases"),
+    assetPath("settings"),
+    assetPath("assets/workspaceControls.js"),
     assetPath("budgets"),
     assetPath("drift"),
     assetPath("benchmarks"),

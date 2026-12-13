@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd } from "./traceShell.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { PERSONA_REFUSAL_TEXT, personaDigest, personaRefusal } from "../evolve/evolvePatch.js";
@@ -23,7 +24,7 @@ const escape = (value: string) => value.replace(/[&<>"']/g, c => ({
 function page(span: ProjectedSpan, csrf: string): string {
   const params = new URLSearchParams({ project: span.projectId, agent: span.agentId, sourceLease: span.leaseId, event: span.eventId });
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Prompt playground · AMC</title><link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/tracePromptPlayground.js"></script></head><body><main>'
+    + '<title>Prompt playground · AMC</title>' + traceHead + '<script defer src="console/assets/tracePromptPlayground.js"></script>' + traceBody
     + '<h1>Prompt playground</h1><p>Write a candidate persona and compare its rendered instructions locally. Model execution and release require separate operator actions.</p>'
     + '<p>Source <a href="trace-investigation?' + escape(params.toString()) + '">' + escape(span.projectId) + ' / ' + escape(span.agentId) + ' / span ' + escape(span.spanId) + '</a></p>'
     + '<p><a href="prompt-stages?' + escape(new URLSearchParams({ agent: span.agentId, project: span.projectId }).toString()) + '">Manage prompt stages for this agent</a></p>'
@@ -37,7 +38,7 @@ function page(span: ProjectedSpan, csrf: string): string {
     + '<p role="status" id="prompt-status" tabindex="-1"></p>'
     + '<section id="comparison" hidden><h2>Rendered comparison</h2><p id="difference"></p>'
     + '<h3>Baseline</h3><pre id="baseline-preview"></pre><h3>Candidate</h3><pre id="candidate-preview"></pre><p id="candidate-digest"></p>'
-    + '</section></main></body></html>';
+    + '</section>' + traceEnd;
 }
 
 class InvalidPrompt extends Error {}

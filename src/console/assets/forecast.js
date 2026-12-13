@@ -38,6 +38,7 @@ export async function renderForecastScopePage(params) {
   root.innerHTML = `
     ${card(`Forecast · ${scopeLabel(scope, targetId)}`, `
       <p><strong>Status:</strong> ${plainCodeHtml(status)}</p>
+      ${status === "OK" ? "" : '<p><a href="./evidence">Check recorded runs</a> and collect more scores before refreshing the forecast.</p>'}
       ${
         status !== "OK"
           ? `<div class="card status-bad"><strong>Honesty:</strong> ${plainCodeHtml("INSUFFICIENT_EVIDENCE")}<br/>${(latest.reasons || []).map(plainCodeHtml).join("<br/>")}</div>`

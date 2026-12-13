@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd } from "./traceShell.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { localPreviewModel, streamStagePreview } from "./stagePreviewStream.js";
 import { z } from "zod";
@@ -44,7 +45,7 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
     ].join("");
     const locked = readOnly(), previewModel = localPreviewModel();
     const body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Managed prompt stages · AMC</title>'
-      + '<link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/promptStageEditor.js"></script></head><body><main>'
+      + traceHead + '<script defer src="console/assets/promptStageEditor.js"></script>' + traceBody
       + '<h1>Managed prompt stages</h1><p>Stage changes apply to agent ' + esc(scope.agent) + ' across this workspace.</p>'
       + '<form method="get"><input type="hidden" name="agent" value="' + esc(scope.agent) + '"><input type="hidden" name="project" value="' + esc(scope.project)
       + '"><label>Stage name <input required name="stage" maxlength="120" value="' + esc(scope.stage) + '"></label><button>Open stage</button></form>'
@@ -64,7 +65,7 @@ export async function serveStageEditor(req: IncomingMessage, res: ServerResponse
         + esc(previewModel) + '</strong>. The native session records the test prompt and model response.</p><label>Test prompt <textarea name="prompt" required maxlength="4096"></textarea></label>'
         + '<label>Maximum output tokens <input name="tokens" type="number" required min="1" max="512" value="64"></label><button>Start local preview</button> '
         + '<button type="button" id="stop-preview" disabled>Stop preview</button></form><pre id="live-output" aria-label="Provisional model text"></pre></details>' : '')
-      + '<p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre></main></body></html>';
+      + '<p id="stage-status" role="status" tabindex="-1"></p><pre id="preview" aria-label="Stage change details"></pre>' + traceEnd;
     check();
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");

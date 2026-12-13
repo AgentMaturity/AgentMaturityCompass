@@ -1,6 +1,6 @@
 # CONSOLE
 
-Compass Console is the interactive owner cockpit served by AMC Studio.
+Use Compass Console to work with AMC. Run `amc dashboard open` to open it locally. The [offline report](DASHBOARD.md) remains available for older workflows.
 
 - URL: `http://127.0.0.1:3212/console` (default; the macOS app runs its own console on `http://127.0.0.1:3232/console`, see [Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md))
 - Host binding: localhost only by default
@@ -62,8 +62,9 @@ Live runs and the agent project page keep it under their own content.
 - `Industry Packs`: "Pick your field": the seven stations as tiles (and All); picking one shows its packs as cards with Open; the "AI-drafted, not legal advice" chip opens the full notice. An open pack asks one question at a time with **Score** always in reach; what the pack is for, its rules and how scoring works are one click away.
 - `Live runs`: runs of connected agents as cards with their state in words, then **Agent sessions** as on Records; tool-call numbers, latest events, the table and recording a run by hand are one click away. To create a manual record, enter a new run name for that agent. AMC refuses a name already in use without changing the existing run.
 - `Users`: owner-managed user/role administration.
-- **Leases** shows the revocation list signature status. An owner can issue a one-hour lease and copy its token once.
-- **Budgets** shows the JSON configuration. An owner can edit and apply it.
+- **Workspace settings** links to users for owners, trust, connections, maintenance, budgets and leases.
+- **Leases** shows the revocation list signature status. An owner can issue a one-hour lease, copy its token once and revoke a lease by ID after confirmation.
+- **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits in the form or edit and apply the complete JSON. Usage is marked unknown when unavailable.
 - **Drift** lets an owner or operator run a drift check and see the result.
 - `Benchmarks`: imported ecosystem benchmarks, percentiles, scatter/heatmap.
 - `Transparency`: append-only issuance log + client-side seal verification.

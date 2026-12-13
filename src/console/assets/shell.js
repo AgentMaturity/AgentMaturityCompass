@@ -6,6 +6,7 @@
 
 import { icon } from "./iconSet.js";
 import { experimentalPages } from "./pageTiers.js";
+import { supportPage } from "./workspaceControls.js";
 
 const normalizeHref = (href) => String(href || "").replace(/^\.\//, "").replace(/\.html$/, "");
 const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -66,7 +67,8 @@ export const CANONICAL_NAV = [
     ["./systemic", "Shared risks", "Risks that touch many agents at once."],
     ["./commitments-org", "Team commitments", "Plan what each team commits to improve."],
     ["./fleet", "All agents", "Fleet status and how your agents work together."]]],
-  ["Workspace", "person", [["./users", "Users", "Who can sign in, and their roles."],
+  ["Workspace", "person", [["./settings", "Workspace settings", "People, trust, connections and upkeep."],
+    ["./users", "Users", "Who can sign in, and their roles."],
     ["./integrations", "Connections", "Connect AMC to the tools you already use."],
     ["./plugins", "Plugins", "Add-ons installed into this workspace."],
     ["./ops", "Maintenance", "Readiness, how long records are kept, clean-up and backups."]]]]
@@ -318,10 +320,17 @@ export function initShell(doc) {
   const nav = doc.querySelector("nav");
   renderCanonicalNav(nav);
   decorateNav(nav, currentPage(doc));
+  if (currentPage(doc) === "trace" && nav) {
+    for (const link of nav.querySelectorAll("a")) {
+      const path = link.getAttribute("href");
+      if (path?.startsWith("./") && !path.startsWith("./console/")) link.setAttribute("href", "./console/" + path.slice(2));
+    }
+  }
   addSkipLink(doc);
   closeOnEscape(doc);
   fillIcons(doc);
   bindRail(doc);
+  supportPage(doc);
 }
 
 /** Static markup asks for an icon with <span class="js-icon" data-icon="name">; the shell draws it. */

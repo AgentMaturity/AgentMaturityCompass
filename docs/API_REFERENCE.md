@@ -356,9 +356,9 @@ AMC provides 1,505 public CLI command paths in the live command inventory.
 | 337 | `amc dag` | Orchestration DAG capture and scoring |
 | 338 | `amc dag capture` | Capture orchestration DAG for agents |
 | 339 | `amc dag score` | Score DAG governance |
-| 340 | `amc dashboard` | Device-first Compass dashboard |
+| 340 | `amc dashboard` | Compass Console and legacy offline reports |
 | 341 | `amc dashboard build` | Build responsive offline dashboard for an agent |
-| 342 | `amc dashboard open` | Build and serve dashboard at localhost:3210 |
+| 342 | `amc dashboard open` | Open the Compass Console on loopback |
 | 343 | `amc dashboard serve` | Serve dashboard locally |
 | 344 | `amc dashboard view` | Build and open web UI showing maturity scores, test results, and comparison matrix with shareable URLs |
 | 345 | `amc dataset` | Manage evaluation datasets (golden sets) — curate business-specific test cases |
@@ -4330,7 +4330,7 @@ Build responsive offline dashboard for an agent
 
 #### `amc dashboard open`
 
-Build and serve dashboard at localhost:3210
+Open the Compass Console on loopback
 
 
 | Option | Description |

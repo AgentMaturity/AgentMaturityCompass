@@ -13,7 +13,8 @@ await build({
 for (const [source, destination] of [
   ["src/console/pages", "dist/console/pages"],
   ["src/console/assets", "dist/console/assets"],
-  ["src/dashboard/templates", "dist/dashboard/templates"],
+  ["src/dashboard/archive/templates", "dist/dashboard/templates"],
+  ["src/dashboard/components", "dist/dashboard/components"],
 ]) {
   const target = join(root, destination);
   rmSync(target, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd } from "./traceShell.js";
 import type { HostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { isHostedTraceRead, TRACE_RESEARCH } from "./projectTraceReadPaths.js";
 import { projectResearchToolInput, runProjectTraceResearch } from "../observability/projectTraceResearch.js";
@@ -27,7 +28,7 @@ const DETAIL = "/api/v1/trace-projections/span";
 const EXPORT = "/api/v1/trace-projections/export";
 const GRANTS = "/api/v1/trace-projections/grants";
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + '</head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
+const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + traceHead + '<title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + traceBody + '<h1>Project trace investigation</h1>' + content + traceEnd;
 const researchingWorkspaces = new Set<string>();
 const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
 const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
@@ -88,7 +89,7 @@ function renderPage(q: Record<string, string>, filters: Record<string, string>, 
   const download = 'api/v1/trace-projections/export' + pageLink(filters, {});
   const saved = name === undefined ? "" : '<p>Saved investigation <strong>' + esc(name) + '</strong> · <a href="' + pageLink(q,{cursor:null}) + '">Open saved view from start</a></p>';
   return shell(saved + form(filters) + researchForm(q.agent!, q.project!) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th>' + investigationHeaders(columns) + '</tr></thead><tbody>'
-    + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<nav aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</nav>');
+    + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<div role="navigation" aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</div>');
 }
 function trackedHuman(req: IncomingMessage, workspace: string, adminToken: string, hostedIdentity?: HostedTraceIdentity) {
   const current = authenticate(req, workspace, adminToken);
@@ -112,7 +113,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json");
   const send = (n: number, data: unknown): true => { res.statusCode = n; res.end(html ? String(data) : JSON.stringify(data)); return true; };
   let restartPage = "";

@@ -1,6 +1,21 @@
 # DASHBOARD
 
-AMC dashboard is a static, responsive, offline-first Compass view for mobile/desktop/tablet.
+Use the [Compass Console](CONSOLE.md) to work with AMC. Run `amc dashboard open` to open the console on this computer. It reuses a running local Studio or starts a foreground console on port 3210. Use `--no-open` to print the address and `--port` to start a separate foreground console. Sign in with your workspace account.
+
+## Compatibility decision and feature parity
+
+The older static report remains available for offline viewing. Its templates now live in the private archive package under `src/dashboard/archive`. The build still includes them for existing report consumers. Keep the two old console addresses as redirects. Existing bookmarks to Dashboard lead to Home, and Score leads to My agent.
+
+| Previous report | Where to look in the console |
+| --- | --- |
+| Studio, gateway and service status | Home and Maintenance |
+| Agent score, evidence gaps and levels | My agent and Records |
+| Targets and comparisons | Target levels |
+| Assurance and benchmarks | Assurance and Benchmarks |
+| Runs and proof details | Live runs and Records |
+| Offline charts, the QR handoff and the education view | Keep the offline report for these presentations |
+
+The remaining sections cover the legacy offline report.
 
 ## Build
 

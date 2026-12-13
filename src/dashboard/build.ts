@@ -52,7 +52,7 @@ function moduleDir(): string {
 function readAsset(relativePath: string, fallback = ""): string {
   const candidates = [
     join(moduleDir(), relativePath),
-    join(process.cwd(), "src", "dashboard", relativePath)
+    join(moduleDir(), "archive", relativePath)
   ];
   for (const candidate of candidates) {
     if (pathExists(candidate)) {
@@ -598,7 +598,7 @@ export function buildDashboard(input: DashboardBuildInput): DashboardBuildResult
   for (const fontFile of ["inter-latin.woff2", "jbmono-latin.woff2"]) {
     const candidates = [
       join(moduleDir(), "templates", "fonts", fontFile),
-      join(process.cwd(), "src", "dashboard", "templates", "fonts", fontFile),
+      join(moduleDir(), "archive", "templates", "fonts", fontFile),
     ];
     for (const src of candidates) {
       if (existsSync(src)) { copyFileSync(src, join(outDir, "fonts", fontFile)); break; }

@@ -36,7 +36,7 @@ function render(root, data) {
   const imported = data.imports.map((row) => benchCard(row)).join("");
   const comparison = data.latestComparison ? `${recordRows(data.latestComparison)}` : `<p class="muted">No comparison yet.</p>`;
   root.innerHTML = `
-    ${card("Exports", exported || `<p class="muted">No local exports.</p>`)}
+    ${card("Exports", exported || `<p class="muted">No local exports. <a href="./agent">Run a score</a> before exporting a benchmark.</p>`)}
     ${card("Imports", imported || `<p class="muted">No imported benches.</p>`)}
     ${card(
       "Publish",

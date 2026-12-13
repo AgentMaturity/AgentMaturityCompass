@@ -36,7 +36,7 @@ describe("the dashboard Studio serves", () => {
 
   test("a first run that scored 0.0/5 is not asked to run its first score", () => {
     // The production renderer, evaluated with the few globals it reads.
-    const appJs = readFileSync(resolve(process.cwd(), "src/dashboard/templates/app.js"), "utf8");
+    const appJs = readFileSync(resolve(process.cwd(), "src/dashboard/archive/templates/app.js"), "utf8");
     const source = appJs.match(/function renderNextActions\(d\) \{[\s\S]*?\n\}\n/)?.[0];
     expect(source).toBeDefined();
     const mount = { innerHTML: "" };

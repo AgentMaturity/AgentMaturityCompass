@@ -46,6 +46,7 @@ function render(root, latest) {
   `;
 
   const comparison = latest?.latest ?? null;
+  if (!comparison) root.insertAdjacentHTML("afterbegin", '<p>No comparison yet. <a href="./benchmarks">Check the benchmark data</a>, then choose the scope below.</p>');
   renderBenchPercentileTable(document.getElementById("benchPercentiles"), comparison?.percentiles ?? {});
   renderBenchWarnings(document.getElementById("benchWarnings"), comparison?.warnings ?? []);
   document.getElementById("benchPeer").textContent = JSON.stringify(comparison?.peerGroup ?? {}, null, 2);

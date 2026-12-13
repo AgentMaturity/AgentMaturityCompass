@@ -1,7 +1,12 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, test } from "vitest";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { describe, expect, test, vi } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 function runCli(args: string[]) {
   return spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], {
@@ -12,6 +17,38 @@ function runCli(args: string[]) {
 }
 
 describe("dashboard open browser launch", () => {
+  test("the headless command serves the Studio console on loopback", async () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-dashboard-open-"));
+    const workspace = join(root, "workspace");
+    vi.stubEnv("AMC_HOME", join(root, "home"));
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+    try {
+      initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+      pinWorkspaceMonitor(workspace);
+      const child = spawn(process.execPath, [resolve("dist/amc.js"), "dashboard", "open", "--no-open", "--port", "0", "--agent", "default"], {
+        cwd: workspace, env: { ...process.env, NO_COLOR: "1" }
+      });
+      let output = "";
+      child.stdout.on("data", data => { output += data; });
+      child.stderr.on("data", data => { output += data; });
+      const exit = once(child, "exit");
+      try {
+        await vi.waitFor(() => expect(output).toContain("Compass Console: http://127.0.0.1:"), { timeout: 30000, interval: 200 });
+        const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/console\/home\?agent=default/)?.[0];
+        expect(url).toBeTruthy();
+        expect(await (await fetch(url!)).text()).toContain("Home · Compass Console");
+        expect(output).toContain("Auto-open disabled");
+        expect(output).not.toContain(process.env.AMC_VAULT_PASSPHRASE);
+      } finally {
+        if (child.exitCode === null) child.kill("SIGTERM");
+        await exit;
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 90000);
   test("advertises a headless escape hatch", () => {
     const help = runCli(["dashboard", "open", "--help"]);
 

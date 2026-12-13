@@ -1,4 +1,5 @@
 @import url("./motion.css");
+#app tr[hidden], #apprRows > [hidden] { display: none; }
 /* ═══════════════════════════════════════════════════════════════
    Compass Console: "the route". Calm surfaces, one accent taken from AMC's compass, a light and a dark theme.
    Colour means process state, never quality: accent = done or recorded, wait = waiting for a person,

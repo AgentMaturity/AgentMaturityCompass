@@ -6880,7 +6880,7 @@ assurance
   });
 
 const cert = program.command("cert").description("Certificate operations");
-const dashboard = program.command("dashboard").description("Device-first Compass dashboard");
+const dashboard = program.command("dashboard").description("Compass Console and legacy offline reports");
 const vault = program.command("vault").description("Encrypted key vault operations");
 
 vault
@@ -23459,47 +23459,37 @@ playground
     }
   });
 
-// ── Enhanced Dashboard ───────────────────────────────────────────────────────
 dashboard
   .command("open")
-  .description("Build and serve dashboard at localhost:3210")
+  .description("Open the Compass Console on loopback")
   .option("--agent <agentId>", "agent ID")
-  .option("--port <port>", "port", "3210")
-  .option("--view <view>", "team view: engineer, product, ciso, exec", "engineer")
+  .option("--port <port>", "foreground console port (defaults to 3210)")
+  .option("--view <view>", "legacy view preference, ignored by the console")
   .option("--no-open", "do not automatically open the browser")
-  .action(async (opts: { agent?: string; port: string; view?: string; open?: boolean }) => {
-    const resolvedAgent = opts.agent ?? activeAgent(program);
-    try {
-      buildDashboard({ workspace: process.cwd(), agentId: resolvedAgent });
-    } catch (e: unknown) {
-      console.log(chalk.yellow(`Note: ${toErrorMessage(e)}`));
-      console.log(chalk.gray("Dashboard will serve with available data."));
-    }
-    const handle = await serveDashboard({
-      workspace: process.cwd(),
-      agentId: resolvedAgent,
-      port: Number(opts.port),
-    });
-    console.log(chalk.green(`\n🌐  Dashboard serving at ${handle.url}`));
-    console.log(chalk.gray(`View: ${opts.view || "engineer"}`));
+  .action(async (opts: { agent?: string; port?: string; view?: string; open?: boolean }) => {
+    const workspace = process.cwd();
+    const agentId = resolveAgentId(workspace, opts.agent ?? activeAgent(program));
+    ensureWorkspaceReadyForAgent(workspace, agentId);
+    const port = Number(opts.port ?? "3210");
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Choose a port from 0 to 65535.");
+    const current = studioStatus(workspace);
+    const reuse = current.running && current.state && !opts.port && ["localhost", "127.0.0.1"].includes(current.state.host)
+      && Number.isInteger(current.state.apiPort) && current.state.apiPort > 0 && current.state.apiPort <= 65535;
+    const { startStudioApiServer } = await import("./studio/studioServer.js");
+    const handle = reuse ? null : await startStudioApiServer({ workspace, host: "127.0.0.1", port, token: randomUUID() });
+    const url = `http://127.0.0.1:${handle?.port ?? current.state!.apiPort}/console/home?agent=${encodeURIComponent(agentId)}`;
+    console.log(`Compass Console: ${url}`);
+    printConsoleSignInStep(workspace, url);
     if (opts.open !== false) {
-      const opened = openExternalUrl(handle.url);
-      if (opened) {
-        console.log(chalk.gray(`Opening browser: ${handle.url}`));
-      } else {
-        console.log(chalk.yellow(`Could not open browser automatically. Open manually: ${handle.url}`));
-      }
-    } else {
-      console.log(chalk.gray(`Browser auto-open disabled. Open manually: ${handle.url}`));
-    }
-    console.log(chalk.gray("Press Ctrl+C to stop\n"));
-
-    await new Promise<void>((resolvePromise) => {
-      const shutdown = async () => {
+      console.log(openExternalUrl(url) ? "Opening Compass Console in browser." : "Open the Compass Console URL above.");
+    } else console.log("Auto-open disabled (--no-open).");
+    if (!handle) return;
+    console.log("Press Ctrl+C to stop the foreground console.");
+    await new Promise<void>((done, reject) => {
+      const shutdown = () => {
         process.off("SIGINT", shutdown);
         process.off("SIGTERM", shutdown);
-        await handle.close();
-        resolvePromise();
+        void handle.close().then(done, reject);
       };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);

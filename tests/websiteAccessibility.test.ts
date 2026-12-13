@@ -155,7 +155,7 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard secondary text meets WCAG AA contrast on dark background", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
     const bgMatch = css.match(/--bg:\s*(#[0-9a-fA-F]{6})/);
     const textMatch = css.match(/--text-secondary:\s*rgba\((\d+),(\d+),(\d+),\.(\d+)\)/);
     expect(bgMatch?.[1]).toBeTruthy();
@@ -174,8 +174,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard exposes high-contrast theme controls", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(css).toContain('[data-theme="high-contrast"]');
     expect(css).toContain("--text-secondary: #ffffff");
@@ -185,8 +185,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard question heatmap does not rely on color alone", () => {
-    const css = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "styles.css"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const css = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "styles.css"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(app).toContain('role="grid"');
     expect(app).toContain('role="gridcell"');
@@ -204,8 +204,8 @@ describe("website accessibility", () => {
   });
 
   test("generated dashboard onboarding dialog traps and restores focus", () => {
-    const html = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "index.html"), "utf8");
-    const app = readFileSync(join(process.cwd(), "src", "dashboard", "templates", "app.js"), "utf8");
+    const html = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "index.html"), "utf8");
+    const app = readFileSync(join(process.cwd(), "src", "dashboard", "archive", "templates", "app.js"), "utf8");
 
     expect(html).toContain('role="dialog" aria-modal="true"');
     expect(app).toContain("function trapOnboardingFocus");
