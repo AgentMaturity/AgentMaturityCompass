@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { desktopFile, nodeMinMajor } from "./desktop/files.mjs";
+import { buildPreview, installPreviewRuntime } from "./desktop/macPreview.mjs";
 
+const preview = process.env.AMC_BUILD_MAC_PREVIEW === "1";
 const root = resolve(process.cwd());
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const outRoot = resolve(root, process.env.AMC_DESKTOP_PACKAGE_OUT || "dist/installers");
@@ -16,11 +18,11 @@ if (!isAbsolute(outToRoot) && outToRoot !== ".." && !outToRoot.startsWith(`..${s
 }
 const stagingRoot = join(outRoot, "staging");
 const packRoot = join(outRoot, "npm-pack");
-const workRoot = mkdtempSync(join(tmpdir(), "amc-desktop-package-"));
+const workRoot = preview ? outRoot : mkdtempSync(join(tmpdir(), "amc-desktop-package-"));
 const packWorkRoot = join(workRoot, "npm-pack");
 const archivesRoot = join(outRoot, "archives");
-const studioAppName = "Agent Maturity Compass Studio";
-const studioMacAppBundleName = "Agent Maturity Compass Studio.app";
+const studioAppName = preview ? "AMC Preview" : "Agent Maturity Compass Studio";
+const studioMacAppBundleName = preview ? "AMC Preview.app" : "Agent Maturity Compass Studio.app";
 const studioMacIconName = "amc-studio.icns";
 const studioWindowsCmdName = "Agent Maturity Compass Studio.cmd";
 const studioWindowsPs1Name = "Agent Maturity Compass Studio.ps1";
@@ -32,7 +34,8 @@ const studioUrl = "http://127.0.0.1:3232/console/";
 const studioMacUrl = "http://127.0.0.1:3232/console/";
 const studioMacDemoUrl = "http://127.0.0.1:3232/w/demo/console/";
 // AMC_DESKTOP_DEV_BUNDLE=1 builds a test copy with its own bundle id, WebKit profile and support folder.
-const studioMacBundleId = process.env.AMC_DESKTOP_DEV_BUNDLE === "1" ? "co.agentmaturity.studio.dev" : "co.agentmaturity.studio";
+const studioMacBundleId = preview ? "co.agentmaturity.studio.preview"
+  : process.env.AMC_DESKTOP_DEV_BUNDLE === "1" ? "co.agentmaturity.studio.dev" : "co.agentmaturity.studio";
 // STUDIO_URL: the console URL launch-studio.sh printed (the port Studio bound); the default URL when it printed none.
 const studioMacBrowserOpenCommand = `open "\${STUDIO_URL:-${studioMacDemoUrl}}"`;
 const studioMacStopCommand = 'cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtime/node_modules/.bin/amc down';
@@ -213,7 +216,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "WebKit",
       "-mmacosx-version-min=12.0",
       "-arch", "arm64",
-      "-arch", "x86_64",
+      ...(preview ? ["-DAMC_PREVIEW=1"] : ["-arch", "x86_64"]),
       sourcePath,
       "-o", executablePath
     ], { timeoutMs: 180_000 });
@@ -240,7 +243,7 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   mkdirSync(macosDir, { recursive: true });
   mkdirSync(resourcesDir, { recursive: true });
   // The app carries its own copy so it still starts after it is moved out of the extracted folder.
-  cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
+  if (!preview) cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
   cpSync(join(root, "scripts", "brand", studioMacIconName), join(resourcesDir, studioMacIconName));
 
   writeFileSync(join(contentsDir, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
@@ -281,9 +284,10 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
 `);
   writeFileSync(join(contentsDir, "PkgInfo"), "APPL????");
 
-  writeFileSync(join(resourcesDir, "launch-studio.sh"), launchStudioScript("mac", tarballName, tarballDigest), { mode: 0o755 });
+  writeFileSync(join(resourcesDir, "launch-studio.sh"), launchStudioScript(preview ? "macpreview" : "mac", tarballName, tarballDigest), { mode: 0o755 });
   const macRuntime = writeMacLauncherExecutable(join(macosDir, studioAppName));
-  writeFileSync(join(resourcesDir, "README.md"), `# ${studioAppName}
+  if (preview) installPreviewRuntime(resourcesDir, resolve(process.env.AMC_DESKTOP_NPM_TARBALL), run, pkg);
+  else writeFileSync(join(resourcesDir, "README.md"), `# ${studioAppName}
 
 This lightweight macOS app installs the included AMC package into a version-pinned per-user runtime. ${macRuntime === "native-webkit"
     ? `On first launch it creates your own workspace in ~/Library/Application Support/Agent Maturity Compass/workspace, with its vault passphrase and an owner account password kept in your macOS Keychain, signs you in, and renders ${studioMacUrl} inside a native WebKit window. Studio > Try the Demo shows a view-only sample workspace.`
@@ -292,7 +296,7 @@ This lightweight macOS app installs the included AMC package into a version-pinn
 It does not bundle Electron, Chromium, WebKit content, or any third-party source snapshot.
 `);
   if (process.platform === "darwin") {
-    run("codesign", ["--force", "--deep", "--sign", "-", appRoot]);
+    run("codesign", ["--force", ...(preview ? [] : ["--deep"]), "--sign", "-", appRoot]);
   }
 
   return [{
@@ -471,6 +475,10 @@ const platforms = [
   { id: "windows-x64", label: "Windows x64", kind: "windows" }
 ];
 
+if (preview) {
+  buildPreview({ out: outRoot, writeApp: writeMacStudioApp, name: studioMacAppBundleName, run });
+  process.exit(0);
+}
 rmSync(outRoot, { recursive: true, force: true });
 
 // P0-34: a release packages the gated npm tarball (AMC_DESKTOP_NPM_TARBALL) as is; only a local run builds and packs.

@@ -3,11 +3,15 @@
 
 // The window shows the Compass Console that launch-studio.sh starts. The script prints KEY=value lines (see its header);
 // this app loads only a loopback console URL, and sets the owner session cookie it was handed as a session-only cookie.
+#ifdef AMC_PREVIEW
+static NSString * const AMCAppName = @"AMC Preview";
+#else
 static NSString * const AMCAppName = @"Agent Maturity Compass Studio";
+#endif
 static NSString * const AMCWebDataDigestKey = @"AMCWebDataPackageDigest";
 static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AMC, 2 keep it running
 
-@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate>
+@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
 @property (strong) NSWindow *window;
 @property (strong) WKWebView *webView;
 @property (strong) NSView *overlay;
@@ -22,6 +26,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (copy) NSString *studioURL;
 @property (assign) BOOL busy;
 @property (assign) BOOL setupDone;
+@property (assign) BOOL createNewWorkspace;
+@property (copy) NSString *recorder;
 @property (assign) BOOL startedStudio;
 @property (assign) BOOL terminating;
 @property (assign) BOOL terminateReplied;
@@ -48,6 +54,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *key, NSString *value))onLine done:(void (^)(int status))done {
   NSString *script = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"launch-studio.sh"];
   NSMutableDictionary<NSString *, NSString *> *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
+#ifdef AMC_PREVIEW
+  // Never inherit provider secrets, external command paths or trust overrides from another installation.
+  env = [@{@"HOME": NSHomeDirectory(), @"PATH": @"/usr/bin:/bin:/usr/sbin:/sbin",
+    @"USER": NSUserName(), @"TMPDIR": NSTemporaryDirectory(), @"LANG": @"en_US.UTF-8"} mutableCopy];
+  if (self.createNewWorkspace && [mode isEqualToString:@"workspace"]) env[@"AMC_PREVIEW_NEW_WORKSPACE"] = @"1";
+#endif
   if ([[[NSBundle mainBundle] bundleIdentifier] hasSuffix:@".dev"] && env[@"AMC_STUDIO_SUPPORT_DIR"] == nil) {
     env[@"AMC_STUDIO_SUPPORT_DIR"] = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Agent Maturity Compass Dev"];
   }
@@ -110,11 +122,18 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   alert.messageText = @"Welcome to Agent Maturity Compass";
   alert.informativeText = [NSString stringWithFormat:@"AMC keeps its records on this Mac, in %@.\n\nSetting up creates your own workspace there, a signing vault whose passphrase AMC keeps in your macOS Keychain, and an owner account named %@ that this app signs in with for you.\n\nYou can look around a sample workspace first. The demo is view only.",
     [self workspaceDir], NSUserName()];
+#ifdef AMC_PREVIEW
+  alert.messageText = @"Build your first agent";
+  alert.informativeText = [NSString stringWithFormat:@"Start with a fictional example. You can try it before connecting an AI service.\n\nSetup creates a private workspace on this Mac and trusts its new recorder to sign your evidence. Your Mac keeps its fingerprint and your sign-in details in Keychain.\n\nYour files stay separate from other AMC installations in %@.", [self workspaceDir]];
+#endif
   [alert addButtonWithTitle:@"Set Up My Workspace"];
   [alert addButtonWithTitle:@"Try the Demo"];
   [alert addButtonWithTitle:@"Quit"];
   [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-    if (response == NSAlertFirstButtonReturn) [self start:@"workspace"];
+    if (response == NSAlertFirstButtonReturn) {
+      self.createNewWorkspace = YES;
+      [self start:@"workspace"];
+    }
     else if (response == NSAlertSecondButtonReturn) [self start:@"demo"];
     else [NSApp terminate:nil];
   }];
@@ -138,7 +157,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       [self showProblem:out[@"AMC_ERROR"] ?: [NSString stringWithFormat:@"AMC could not start. Details are in %@.", [self logPath]] action:@"Retry"];
       return;
     }
-    if ([mode isEqualToString:@"workspace"]) self.setupDone = YES;
+    BOOL firstWorkspace = [mode isEqualToString:@"workspace"] && self.createNewWorkspace;
+    if ([mode isEqualToString:@"workspace"]) {
+      self.recorder = out[@"AMC_RECORDER"];
+      self.setupDone = YES;
+      self.createNewWorkspace = NO;
+    }
     self.studioURL = url.absoluteString;
     NSString *title = out[@"AMC_TITLE"];
     self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ — %@", AMCAppName, title] : AMCAppName;
@@ -147,7 +171,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self clearStaleWebData:out[@"AMC_PACKAGE_DIGEST"] then:^{
       [self forgetSessionCookieThen:^{
         [self setSessionCookie:out[@"AMC_SESSION"] forURL:url then:^{
-          [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
+          NSURL *startURL = firstWorkspace && self.recorder.length == 64 ? [NSURL URLWithString:@"a4?try=1" relativeToURL:url].absoluteURL : url;
+          [self.webView loadRequest:[NSURLRequest requestWithURL:startURL]];
           if (out[@"AMC_NOTICE"].length > 0) [self showNotice:out[@"AMC_NOTICE"]];
         }];
       }];
@@ -246,12 +271,59 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
   NSURL *url = action.request.URL;
   NSString *scheme = url.scheme.lowercaseString ?: @"";
-  if (!action.targetFrame.isMainFrame || [self isConsoleURL:url] || [@[@"about", @"blob", @"data"] containsObject:scheme]) {
+  if (action.shouldPerformDownload) {
+    BOOL accepted = action.sourceFrame.isMainFrame && [self isConsoleURL:webView.URL] && [self isEvidenceURL:url];
+    decisionHandler(accepted ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyCancel);
+    return;
+  }
+  if ([self isConsoleURL:url] || [scheme isEqualToString:@"about"] || action.targetFrame == nil) {
     decisionHandler(WKNavigationActionPolicyAllow);
     return;
   }
-  [self openOutside:url];
+  if (action.targetFrame.isMainFrame) [self openOutside:url];
   decisionHandler(WKNavigationActionPolicyCancel);
+}
+
+// Saving is always a user choice. Only a local evidence blob or AMC's offline checker can prompt for a destination.
+- (BOOL)isEvidenceURL:(NSURL *)url {
+  if ([url.scheme isEqualToString:@"blob"]) {
+    return [self isConsoleURL:[NSURL URLWithString:[url.absoluteString substringFromIndex:5]]];
+  }
+  return [self isConsoleURL:url] && [url.path isEqualToString:@"/console/assets/check-evidence.html"];
+}
+
+- (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
+  download.delegate = self;
+}
+
+- (void)download:(WKDownload *)download willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request decisionHandler:(void (^)(WKDownloadRedirectPolicy))decisionHandler {
+  decisionHandler(WKDownloadRedirectPolicyCancel);
+}
+
+- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)filename completionHandler:(void (^)(NSURL *))finish {
+  if (![self isConsoleURL:self.webView.URL] || ![self isEvidenceURL:response.URL] || self.window.attachedSheet != nil) {
+    finish(nil);
+    return;
+  }
+  BOOL json = [response.URL.scheme isEqualToString:@"blob"];
+  NSSavePanel *panel = [NSSavePanel savePanel];
+  NSPredicate *safeName = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"AMC-run-[0-9a-f]{12}[.]json"];
+  panel.nameFieldStringValue = json ? ([safeName evaluateWithObject:filename] ? filename : @"AMC-run.json") : @"Check AMC evidence.html";
+  panel.message = @"Choose a new file. AMC keeps existing files unchanged.";
+  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+    NSURL *target = panel.URL;
+    if (result != NSModalResponseOK || !target.isFileURL) { finish(nil); return; }
+    if (![target.pathExtension.lowercaseString isEqualToString:(json ? @"json" : @"html")] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {
+      finish(nil);
+      [self tell:@"Choose a new file name" detail:@"Try again with a new name and the original file extension."];
+      return;
+    }
+    finish(target);
+  }];
+}
+
+- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)resumeData {
+  if (error.code != NSURLErrorCancelled) [self tell:@"Could not save the file" detail:@"Try again in a folder where you can save new files."];
 }
 
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
@@ -296,6 +368,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   NSString *log = [self logPath];
   if ([[NSFileManager defaultManager] fileExistsAtPath:log]) [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:log]];
   else [self tell:@"No log yet" detail:[NSString stringWithFormat:@"The launcher writes its log to %@ once AMC starts.", log]];
+}
+
+- (void)showRecorder:(id)sender {
+  [self tell:@"Your recorder fingerprint" detail:self.recorder.length == 64
+    ? [NSString stringWithFormat:@"%@\n\nKeep a copy outside this Mac. This identifies the key used for your workspace ledger. For a saved run, keep its separate run check code too.", self.recorder]
+    : @"Open your own workspace to see the key that signs its records."];
 }
 
 - (void)showAbout:(id)sender {
@@ -494,6 +572,9 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   NSMenu *studioMenu = [[NSMenu alloc] initWithTitle:@"Studio"];
   [self addItem:@"Reload" action:@selector(reload:) key:@"r" to:studioMenu];
   [self addItem:@"Open in Browser" action:@selector(openInBrowser:) key:@"o" to:studioMenu];
+#ifdef AMC_PREVIEW
+  [self addItem:@"Show Recorder Fingerprint" action:@selector(showRecorder:) key:@"" to:studioMenu];
+#endif
   self.switchItem = [self addItem:@"Try the Demo" action:@selector(switchWorkspace:) key:@"" to:studioMenu];
   [studioMenu addItem:[NSMenuItem separatorItem]];
   [self addItem:@"Stop AMC" action:@selector(stopStudio:) key:@"" to:studioMenu];

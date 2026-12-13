@@ -17,11 +17,26 @@ PACKAGE="$APP_RESOURCES_DIR/__AMC_PACKAGE_NAME__"
 PACKAGE_DIGEST="__AMC_PACKAGE_SHA256__"
 # The one Node.js rule, from package.json engines.
 NODE_MIN_MAJOR=__AMC_NODE_MIN_MAJOR__
+PREVIEW=0
+if [ "$STUDIO_OS" = macpreview ]; then
+  STUDIO_OS=mac
+  PREVIEW=1
+  umask 077
+  export PATH="$APP_RESOURCES_DIR/runtime/bin:$PATH"
+  export AMC_LAUNCHER_FALLBACK_PATH=""
+  export AMC_STUDIO_PORT="${AMC_STUDIO_PORT:-33232}" AMC_HOST_PORT="${AMC_HOST_PORT:-33232}"
+  export AMC_GATEWAY_PORT="${AMC_GATEWAY_PORT:-33230}" AMC_PROXY_PORT="${AMC_PROXY_PORT:-33231}"
+  export AMC_DASHBOARD_PORT="${AMC_DASHBOARD_PORT:-34193}" AMC_METRICS_PORT="${AMC_METRICS_PORT:-39464}"
+fi
 if [ "$STUDIO_OS" = mac ]; then
   MACHINE="this Mac"
   AGAIN="click Retry"
   SUPPORT_DEFAULT="$HOME/Library/Application Support/Agent Maturity Compass"
   LOG_DIR="$HOME/Library/Logs/Agent Maturity Compass"
+  if [ "$PREVIEW" = 1 ]; then
+    SUPPORT_DEFAULT="$HOME/Library/Application Support/Agent Maturity Compass Preview"
+    LOG_DIR="$SUPPORT_DEFAULT/Logs"
+  fi
 else
   MACHINE="this computer"
   AGAIN="start Agent Maturity Compass Studio again"
@@ -33,6 +48,11 @@ SUPPORT_DIR="${AMC_STUDIO_SUPPORT_DIR:-$SUPPORT_DEFAULT}"
 [ -z "${AMC_STUDIO_SUPPORT_DIR:-}" ] || LOG_DIR="$SUPPORT_DIR/Logs"
 LOG_FILE="$LOG_DIR/studio-launcher.log"
 RUNTIME_DIR="$SUPPORT_DIR/runtime"
+if [ "$PREVIEW" = 1 ]; then
+  RUNTIME_DIR="$APP_RESOURCES_DIR/runtime"
+  export AMC_HOME="$SUPPORT_DIR/home" AMC_CONTROL_CHECKPOINT_DIR="$SUPPORT_DIR/checkpoints"
+  export AMC_VAULT_REMEMBER=0 AMC_NO_AUTO_REBUILD=1 NODE_DISABLE_COMPILE_CACHE=1
+fi
 WORKSPACE_DIR="$SUPPORT_DIR/workspace"
 DEMO_DIR="$SUPPORT_DIR/studio-workspace"
 USER_FILE="$SUPPORT_DIR/console-user"
@@ -153,6 +173,16 @@ check_node() {
 
 # Installs the included package into the version-pinned runtime when its digest changed (first launch or an upgrade).
 ensure_runtime() {
+  if [ "$PREVIEW" = 1 ]; then
+    say "AMC_STATUS=Checking AMC and its built-in runtime."
+    [ -x "$RUNTIME_DIR/bin/node" ] && [ -x "$AMC_BIN" ] && [ -f "$APP_RESOURCES_DIR/recorder.mjs" ] \
+      || fail "This AMC Preview is incomplete. Open the full app from its original location."
+    /usr/bin/codesign --verify --strict --deep "$APP_RESOURCES_DIR/../.." >/dev/null 2>&1 \
+      || fail "The files inside AMC Preview have changed. Open an intact copy to continue."
+    check_node
+    say "AMC_PACKAGE_DIGEST=$PACKAGE_DIGEST"
+    return
+  fi
   [ -f "$PACKAGE" ] || fail "This app is missing its AMC package ($PACKAGE). Download the app again."
   ACTUAL_PACKAGE_DIGEST=$(sha256_of "$PACKAGE")
   if [ "$ACTUAL_PACKAGE_DIGEST" != "$PACKAGE_DIGEST" ]; then
@@ -190,6 +220,9 @@ ensure_runtime() {
 # True when a workspace's state.json names a live Studio daemon (its pid in DAEMON_PID); a stale file's pid may now be another program's.
 live_daemon() {
   DAEMON_PID=$(node -e 'try { const pid = require(process.argv[1]).pid; console.log(Number.isSafeInteger(pid) && pid > 0 ? pid : "") } catch {}' "$1/.amc/studio/state.json" 2>/dev/null || true)
+  if [ "$PREVIEW" = 1 ]; then
+    [ -n "$DAEMON_PID" ] && lsof -a -p "$DAEMON_PID" -d cwd -Fn 2>/dev/null | grep -Fxq "n$(cd "$1" && pwd -P)" || return 1
+  fi
   [ -n "$DAEMON_PID" ] && ps -ww -o command= -p "$DAEMON_PID" 2>/dev/null | grep -q '_studio-daemon'
 }
 
@@ -331,7 +364,7 @@ console_session() {
 let password = "";
 process.stdin.on("data", (chunk) => { password += chunk; }).on("end", async () => {
   try {
-    const response = await fetch(process.argv[1] + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
+    const response = await fetch(process.argv[1] + "/auth/login", { method: "POST", redirect: "error", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: process.argv[2], password: password.trim() }), signal: AbortSignal.timeout(15000) });
     const cookie = response.headers.getSetCookie().map((line) => /^amc_session=([A-Za-z0-9%._~-]+)/.exec(line)?.[1]).find(Boolean);
     if (!cookie) { console.error("Console sign-in refused: HTTP " + response.status); process.exit(response.status === 401 || response.status === 403 ? 3 : 1); }
@@ -364,7 +397,7 @@ sign_in() {
   [ -n "$CONSOLE_USER" ] || return 0
   STATUS=0
   SESSION=$(console_session "$1") || STATUS=$?
-  if [ "$STATUS" = 3 ]; then
+  if [ "$STATUS" = 3 ] && [ "$PREVIEW" = 0 ]; then
     log "The console refused the password the Keychain holds for $CONSOLE_USER, so AMC sets a new one."
     if reset_console_password; then
       STATUS=0
@@ -395,6 +428,54 @@ create_owner_at_terminal() {
 
 # ---- Modes ----------------------------------------------------------------------------------------------------------
 
+# Only Set Up My Workspace authorizes a fresh recorder. A workspace alone can never replace the Keychain pin.
+preview_workspace() {
+  if [ ! -e "$WORKSPACE_DIR/.amc" ]; then
+    [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] || fail "Choose Set Up My Workspace to create your private workspace and trust its new recorder."
+    [ -z "$(ls -A "$WORKSPACE_DIR")" ] && [ ! -L "$WORKSPACE_DIR" ] && [ ! -e "$USER_FILE" ] \
+      || fail "The new workspace folder contains other files. AMC left them untouched."
+    if keychain_read amc-monitor "$KEY" >/dev/null; then
+      fail "This folder already has a trusted recorder in Keychain. Restore your original workspace before starting AMC."
+    fi
+    say "AMC_STATUS=Creating your private workspace and recording its new signing key."
+    VAULT_PASSPHRASE=$(new_secret)
+    keychain_write amc-vault "$KEY" "$VAULT_PASSPHRASE" || fail "Unlock your login keychain, then click Retry."
+    export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
+    run_limited "$START_LIMIT" in_dir "$WORKSPACE_DIR" "$AMC_BIN" init --minimal >>"$LOG_FILE" 2>&1 \
+      || fail "AMC could not create the workspace. Details are in $LOG_FILE."
+    PIN=$(cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/recorder.mjs" new 2>>"$LOG_FILE") \
+      || fail "AMC could not verify the new recorder against its private signing key."
+    keychain_write amc-monitor "$KEY" "$PIN" || fail "AMC could not save the recorder in Keychain. Keep this folder intact."
+  else
+    PIN=$(keychain_read amc-monitor "$KEY" || true)
+    [ -n "$PIN" ] || fail "The trusted recorder is missing from Keychain. Unlock it or restore the original entry. AMC left your records untouched."
+    AMC_VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
+    [ -n "$AMC_VAULT_PASSPHRASE" ] || fail "Unlock the login keychain that holds your AMC Preview vault passphrase, then click Retry."
+    export AMC_VAULT_PASSPHRASE
+  fi
+  export AMC_EXPECTED_MONITOR_FINGERPRINT="$PIN"
+  (cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/recorder.mjs" check) >>"$LOG_FILE" 2>&1 \
+    || fail "This workspace does not match your trusted recorder. Check your Keychain and restore the original workspace."
+  say "AMC_RECORDER=$PIN"
+  if [ ! -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then
+    [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] && [ ! -e "$USER_FILE" ] \
+      || fail "Your owner account is missing. Restore your original workspace to continue."
+    say "AMC_STATUS=Setting up your owner account."
+    CONSOLE_USER=$(console_user_name)
+    CONSOLE_PASSWORD=$(new_secret)
+    keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD" || fail "Unlock your login keychain, then click Retry."
+    printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER" --password-file /dev/stdin) >>"$LOG_FILE" 2>&1 \
+      || fail "AMC could not create your owner account. Details are in $LOG_FILE."
+    printf '%s\n' "$CONSOLE_USER" > "$USER_FILE"
+    unset CONSOLE_PASSWORD
+  fi
+  [ -s "$USER_FILE" ] || fail "AMC could not identify the owner of this workspace. Restore your account information before continuing."
+  start_studio "$WORKSPACE_DIR" --no-baseline
+  unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE
+  live_daemon "$WORKSPACE_DIR" && lsof -nP -a -p "$DAEMON_PID" -iTCP:"$AMC_STUDIO_PORT" -sTCP:LISTEN -Fn 2>/dev/null | grep -Fxq "n127.0.0.1:$AMC_STUDIO_PORT" \
+    || fail "AMC could not confirm which program opened your local console, so it kept your password in Keychain."
+}
+
 run_workspace() {
   ensure_runtime
   stop_studio "$DEMO_DIR"
@@ -402,12 +483,14 @@ run_workspace() {
   chmod 700 "$WORKSPACE_DIR"
   if [ "$STUDIO_OS" = mac ]; then
     KEY=$(workspace_key)
-    if [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then start_studio "$WORKSPACE_DIR"; else first_run_setup; fi
+    if [ "$PREVIEW" = 1 ]; then preview_workspace
+    elif [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then start_studio "$WORKSPACE_DIR"; else first_run_setup; fi
   else
     start_studio "$WORKSPACE_DIR"
     [ -f "$WORKSPACE_DIR/.amc/users.yaml" ] || create_owner_at_terminal
   fi
   PORT=$(studio_port "$WORKSPACE_DIR" "$AMC_STUDIO_PORT")
+  [ "$PREVIEW" != 1 ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || fail "The console address changed. Please restart AMC Preview."
   [ "$STUDIO_OS" != mac ] || sign_in "http://127.0.0.1:$PORT"
   STARTING_DIR=""
   say "AMC_TITLE=My workspace"

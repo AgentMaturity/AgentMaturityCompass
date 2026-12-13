@@ -1,5 +1,28 @@
 # AMC Desktop Packages
 
+## Try a local Apple Silicon preview
+
+If you received **AMC Preview.app** directly from a local build you trust, open it and choose **Set Up My Workspace**. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
+
+1. Pick a field, choose a fictional example and edit the task or limits.
+2. Start with **Sample reply** to check the recording process. For an AI reply, use a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
+3. Review the text and destination before sending it. Review the result against your success check.
+4. Choose **Save evidence**. Save the check code separately. Use **Download offline checker** to check a file without uploading it.
+
+The first setup trusts the new workspace recorder. **Studio → Show Recorder Fingerprint** shows its identity. Keep a copy outside this Mac. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
+
+This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault`, `amc-console` and `amc-monitor` entries scoped to the workspace path. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
+
+### Build and verify the local preview
+
+On an Apple Silicon Mac, run `pnpm run build` and `pnpm run check:pack-contents`. Use `npm pack --ignore-scripts --pack-destination "$pack"` in the checkout with an empty pack directory. This deliberately skips the separate publication gate. Keep temporary directories outside any checkout. Run `node scripts/packed-install-check.mjs --no-build --keep --tarball "$archive"` with the full tarball path. Use the kept `consumer` directory only after all required checks pass.
+
+Set `AMC_PREVIEW_CONSUMER` to that directory, `AMC_DESKTOP_NPM_TARBALL` to the same archive, `AMC_PREVIEW_NODE` to the matching official Node.js distribution including `bin/node` and `LICENSE`, and `AMC_DESKTOP_PACKAGE_OUT` to a new directory name with an existing parent. Run `AMC_BUILD_MAC_PREVIEW=1 node scripts/package-desktop-installers.mjs`. Check the component inventory in `Contents/Resources/runtime/components.json`.
+
+The optional `AMC_PREVIEW_TEST_APP="/path/to/AMC Preview.app" pnpm exec vitest run tests/desktopPreview.test.ts` exercises the bundled launcher, local console and real signing stack with a disposable home and simulated Keychain. Add `AMC_PREVIEW_WEBKIT=1` for Playwright WebKit. Separately test the real macOS permission dialogs, window and save panel before distribution.
+
+## Portable installers
+
 AMC can produce portable installer archives for macOS, Linux, and Windows from the local repository build. Each archive includes an `Agent Maturity Compass Studio` launcher app so people can start the local Studio console without typing CLI commands.
 
 ```bash
