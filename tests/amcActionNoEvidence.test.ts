@@ -199,7 +199,9 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(run.step("Initialize AMC workspace").status).toBe(0);
     const scored = run.step("Run AMC evaluation", "run-amc");
     expect(scored.status, scored.stderr).toBe(0);
-    expect(scored.outputs).toMatchObject({ score: "60", level: "L3", level_num: "3" });
+    expect(scored.outputs).toMatchObject({ score: "60", level: "L1", level_num: "1" });
+    expect(scored.summary).toMatch(/self-reported/i);
+    expect(run.step("Generate badge", "badge").outputs.badge_url).toContain("self--reported-L1");
     expect(scored.outputs.evidence).toBeUndefined();
     writeFileSync(join(run.repo, "answers.json"), "{not json");
     expect(run.step("Run AMC evaluation", "run-amc").status).not.toBe(0);

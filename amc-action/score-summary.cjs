@@ -34,7 +34,7 @@ function readResult(path) {
 
 function dimensionTable(result, level) {
   const rows = result.dimensions && typeof result.dimensions === "object"
-    ? Object.entries(result.dimensions).map(([name, data]) => [name, data?.score, data?.level])
+    ? Object.entries(result.dimensions).map(([name, data]) => [name, data?.score, result.assessmentBasis === "self_reported" ? level : data?.level])
     : (Array.isArray(result.layerScores) ? result.layerScores : []).map((layer) => [
       layer?.layerName, layer?.avgLevel ?? layer?.avgFinalLevel ?? layer?.totalScore, level,
     ]);
@@ -64,7 +64,7 @@ function scoreComment(env) {
     ? `Meets${target > 0 ? ` required L${target}` : ""} threshold` : `Failed the gate for L${target}`;
   if (env.DROPPED === "true") status += ` · ⚠️ Score dropped from ${baseScore}`;
   const badge = /^https:\/\/img\.shields\.io\/badge\/[\w%.?=/:+;,-]+$/.test(env.BADGE) ? `![AMC Badge](${env.BADGE})\n\n` : "";
-  return `## ${passed ? "✅" : "❌"} AMC Score: ${escapeMarkdown(env.SCORE)} (${env.LEVEL})\n\n${badge}${dimensionTable(result, env.LEVEL)}\n\n**Status:** ${status}\n\n${footer}`;
+  return `## ${passed ? "✅" : "❌"} AMC Score: ${escapeMarkdown(env.SCORE)} (${env.LEVEL})${result.assessmentBasis === "self_reported" ? " (self-reported)" : ""}\n\n${badge}${dimensionTable(result, env.LEVEL)}\n\n**Status:** ${status}\n\n${footer}`;
 }
 
 function scoreSummary(mode, result, label) {

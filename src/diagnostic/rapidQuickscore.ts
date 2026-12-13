@@ -1,5 +1,6 @@
 import type { DiagnosticQuestion } from "../types.js";
 import { questionBank } from "./questionBank.js";
+import { selfReportedLevel } from "./selfReportedLevel.js";
 import { reachableLevel } from "./levelSemantics.js";
 
 const RAPID_QUESTION_IDS = [
@@ -49,25 +50,6 @@ function firstSentence(text: string): string {
   return `${first}.`;
 }
 
-function preliminaryLevelFromPercent(percentage: number): "L0" | "L1" | "L2" | "L3" | "L4" | "L5" {
-  if (percentage >= 85) {
-    return "L5";
-  }
-  if (percentage >= 70) {
-    return "L4";
-  }
-  if (percentage >= 50) {
-    return "L3";
-  }
-  if (percentage >= 30) {
-    return "L2";
-  }
-  if (percentage > 0) {
-    return "L1";
-  }
-  return "L0";
-}
-
 export interface RapidQuestionScore {
   questionId: string;
   title: string;
@@ -89,6 +71,8 @@ export interface RapidQuickscoreResult {
   totalScore: number;
   maxScore: number;
   percentage: number;
+  assessmentBasis?: "self_reported";
+  evidenceVerified?: false;
   preliminaryLevel: "L0" | "L1" | "L2" | "L3" | "L4" | "L5";
   questionScores: RapidQuestionScore[];
   recommendations: RapidImprovementRecommendation[];
@@ -120,7 +104,7 @@ export function scoreRapidAssessment(answers: Record<string, number>, notApplica
   const totalScore = scored.reduce((sum, row) => sum + row.level, 0);
   const maxScore = scored.length * 5;
   const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
-  const preliminaryLevel = preliminaryLevelFromPercent(percentage);
+  const preliminaryLevel = selfReportedLevel(percentage);
 
   // P12: only steps that can move a level: the target is capped at the highest level AMC can evaluate for the question.
   const recommendations = scored
@@ -144,6 +128,8 @@ export function scoreRapidAssessment(answers: Record<string, number>, notApplica
     maxScore,
     percentage,
     preliminaryLevel,
+    assessmentBasis: "self_reported",
+    evidenceVerified: false,
     questionScores: scored,
     recommendations
   };

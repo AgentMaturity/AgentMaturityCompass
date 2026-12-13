@@ -25,7 +25,8 @@ describe("rapidQuickscore", () => {
       answers[question.id] = 4;
     }
     const result = scoreRapidAssessment(answers);
-    expect(result.preliminaryLevel).toBe("L4");
+    expect(result.preliminaryLevel).toBe("L1");
+    expect(result.percentage).toBe(80);
     expect(result.recommendations).toHaveLength(0);
   });
 

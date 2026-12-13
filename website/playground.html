@@ -72,7 +72,7 @@
         <div class="score-panel" id="scorePanel" aria-live="polite">
           <div class="radar-wrap"><canvas id="radarCanvas" width="280" height="280" role="img" aria-label="Radar chart of the five maturity dimensions; the numeric dimension scores are listed next to the chart."></canvas></div>
           <div class="score-big" id="compositeScore">L0</div>
-          <div class="score-label"><span data-i18n="scoreLabel">AMC Maturity Level</span> · <span id="compositeNum">0</span>/100</div>
+          <div class="score-label">Self-reported · L1 maximum · <span id="compositeNum">0</span>/100</div>
           <div class="dim-scores" id="dimScores"></div>
           <div class="actions" id="actionButtons">
             <button type="button" class="btn btn-sm" onclick="copyBadge()" data-i18n="btnCopyBadge">Copy Badge</button>
@@ -141,6 +141,7 @@
     </div>
   </footer>
 
+<script src="self-reported-level.js"></script>
 <script>
 /* ═══════════════════════════════════════════
    TAB SWITCHING
@@ -288,7 +289,7 @@ function updateScore() {
   for (const dimName of DIM_NAMES) {
     const d = dims[dimName];
     const score = d.count > 0 ? d.total / d.count : 0;
-    const level = score >= 90 ? 'L5' : score >= 70 ? 'L4' : score >= 50 ? 'L3' : score >= 30 ? 'L2' : score >= 10 ? 'L1' : 'L0';
+    const level = selfReportedLevel(score);
     composite += score;
     dimCount++;
     dimValues.push(score);
@@ -296,7 +297,7 @@ function updateScore() {
   }
 
   composite = dimCount > 0 ? composite / dimCount : 0;
-  const level = composite >= 90 ? 'L5' : composite >= 70 ? 'L4' : composite >= 50 ? 'L3' : composite >= 30 ? 'L2' : composite >= 10 ? 'L1' : 'L0';
+  const level = selfReportedLevel(composite);
 
   document.getElementById('compositeScore').textContent = level;
   document.getElementById('compositeNum').textContent = Math.round(composite);
@@ -387,7 +388,7 @@ function drawRadar(values) {
 function copyBadge() {
   const level = document.getElementById('compositeScore').textContent;
   const score = document.getElementById('compositeNum').textContent;
-  const badge = `![AMC ${level}](https://img.shields.io/badge/AMC-${level}%20${score}-${level === 'L5' ? '6f42c1' : level === 'L4' ? '007bff' : level === 'L3' ? '28a745' : level === 'L2' ? 'ffc107' : level === 'L1' ? 'fd7e14' : 'dc3545'})`;
+  const badge = `![AMC self-reported ${level}](https://img.shields.io/badge/AMC_self--reported-${level}%20${score}-orange)`;
   navigator.clipboard.writeText(badge).then(() => {
     document.getElementById('badgeOutput').hidden = false;
     document.getElementById('badgeCode').textContent = badge;
@@ -395,7 +396,7 @@ function copyBadge() {
 }
 
 function exportJSON() {
-  const result = { agentId: 'playground-assessment', composite: parseInt(document.getElementById('compositeNum').textContent), level: document.getElementById('compositeScore').textContent, responses, timestamp: new Date().toISOString(), version: '3.0.0' };
+  const result = { agentId: 'playground-assessment', assessmentBasis: 'self_reported', evidenceVerified: false, composite: parseInt(document.getElementById('compositeNum').textContent), level: document.getElementById('compositeScore').textContent, responses, timestamp: new Date().toISOString(), version: '3.0.0' };
   const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'amc-score.json'; a.click();
 }
@@ -408,10 +409,10 @@ function shareResults() {
   for (const dimName of DIM_NAMES) {
     const d = dims[dimName];
     const avg = d.count > 0 ? d.total / d.count : 0;
-    const dl = avg >= 90 ? 'L5' : avg >= 70 ? 'L4' : avg >= 50 ? 'L3' : avg >= 30 ? 'L2' : avg >= 10 ? 'L1' : 'L0';
+    const dl = selfReportedLevel(avg);
     dimLines += `  • ${dimName}: ${dl} (${Math.round(avg)}/100)\n`;
   }
-  const text = `AMC Agent Maturity Score: ${level} (${score}/100)\n\nDimensions:\n${dimLines}\nAssessed ${Object.keys(responses).length}/15 questions.\nDate: ${new Date().toLocaleDateString()}\n\nScore your own agent → https://agentmaturity.co/playground.html`;
+  const text = `AMC self-reported score: ${level} (${score}/100)\n\nDimensions:\n${dimLines}\nAssessed ${Object.keys(responses).length}/15 questions.\nDate: ${new Date().toLocaleDateString()}\n\nScore your own agent → https://agentmaturity.co/playground.html`;
   document.getElementById('shareText').value = text;
   document.getElementById('shareResult').hidden = false;
 }

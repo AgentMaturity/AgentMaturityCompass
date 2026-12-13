@@ -40,8 +40,10 @@ describe("quickscore share", () => {
     it("generates markdown with badge and table", () => {
       const summary = generateShareableSummary(mockResult, "TestBot");
       expect(summary.markdown).toContain("TestBot");
-      expect(summary.markdown).toContain("L2");
+      expect(summary.markdown).toContain("L1");
       expect(summary.markdown).toContain("48%");
+      expect(summary.markdown).toMatch(/self-reported/i);
+      expect(summary.markdown).not.toMatch(/\bL[2-5]\b/);
       expect(summary.markdown).toContain("img.shields.io");
       expect(summary.markdown).toContain("| Dimension |");
       expect(summary.markdown).toContain("Agent Maturity Compass");
@@ -49,7 +51,7 @@ describe("quickscore share", () => {
 
     it("generates plain text summary", () => {
       const summary = generateShareableSummary(mockResult);
-      expect(summary.plainText).toContain("L2");
+      expect(summary.plainText).toContain("L1");
       expect(summary.plainText).toContain("48%");
       expect(summary.plainText).toContain("AMC");
     });
@@ -68,8 +70,8 @@ describe("quickscore share", () => {
   describe("formatPostQuickscoreFlow", () => {
     it("shows current level and improvement path", () => {
       const output = formatPostQuickscoreFlow(mockResult);
-      expect(output).toContain("scored L2");
-      expect(output).toContain("L3 requires");
+      expect(output).toContain("self-reported L1");
+      expect(output).toContain("L2 requires");
     });
 
     it("lists top recommendations with why and how", () => {
@@ -88,8 +90,8 @@ describe("quickscore share", () => {
         recommendations: [],
       };
       const output = formatPostQuickscoreFlow(l5Result);
-      expect(output).toContain("scored L5");
-      expect(output).toContain("top tier");
+      expect(output).toContain("self-reported L1");
+      expect(output).toContain("recorded evidence");
     });
 
     it("includes share CTA", () => {

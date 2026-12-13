@@ -225,6 +225,16 @@ runs:
         # Overall line combines them. A result with neither is refused, never read as 0 or L0.
         SCORE=$(echo "$RESULT" | jq -r '.score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end)')
         LEVEL=$(echo "$RESULT" | jq -r '.level // .overallLevel // .preliminaryLevel // ([.layerScores[]?.avgFinalLevel] | if length > 0 then "L\(add / length | floor | [., 5] | min)" else empty end)')
+        BASIS=""
+        if [ -n "$ANSWERS_FILE" ] && [ -f "$ANSWERS_FILE" ]; then
+          # Older installed CLI versions can report an uncapped level from a survey.
+          BASIS=" (self-reported)"
+          if [[ "$LEVEL" =~ ^L[0-5]$ && "$SCORE" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+            LEVEL=$(node "$GITHUB_ACTION_PATH/self-reported-level.cjs" "$SCORE")
+            RESULT=$(echo "$RESULT" | jq -c --arg level "$LEVEL" '.preliminaryLevel = $level | .assessmentBasis = "self_reported" | .evidenceVerified = false')
+            echo "$RESULT" > "$RESULT_PATH"
+          fi
+        fi
         LEVEL_NUM=${LEVEL#L}
         if ! [[ "$SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ && "$LEVEL" =~ ^L[0-5]$ ]]; then
           echo "::error::The AMC result names no score and L0-L5 level."
@@ -232,11 +242,12 @@ runs:
         fi
 
         echo "score=$SCORE"         >> "$GITHUB_OUTPUT"
+        echo "basis=$BASIS"         >> "$GITHUB_OUTPUT"
         echo "level=$LEVEL"         >> "$GITHUB_OUTPUT"
         echo "level_num=$LEVEL_NUM" >> "$GITHUB_OUTPUT"
 
         # Step summary
-        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})" >> "$GITHUB_STEP_SUMMARY"
+        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})${BASIS}" >> "$GITHUB_STEP_SUMMARY"
         node "$GITHUB_ACTION_PATH/score-summary.cjs" dimensions "$RESULT_PATH" "$LEVEL" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Score-drop detection (base branch comparison)
@@ -374,6 +385,7 @@ runs:
         LEVEL: ${{ steps.run-amc.outputs.level }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
+        BASIS: ${{ steps.run-amc.outputs.basis }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
       run: |
         set -euo pipefail
@@ -385,7 +397,9 @@ runs:
         elif [ "$LEVEL_NUM" -ge 1 ]; then COLOR="orange";
         else COLOR="red"; fi
 
-        BADGE_URL="https://img.shields.io/badge/AMC-${LEVEL}%20%28${SCORE}%29-${COLOR}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4="
+        LABEL=AMC
+        if [ -n "${BASIS:-}" ]; then LABEL=AMC_self--reported; fi
+        BADGE_URL="https://img.shields.io/badge/${LABEL}-${LEVEL}%20%28${SCORE}%29-${COLOR}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4="
         if [ "$EVIDENCE" = "none" ]; then
           BADGE_URL="https://img.shields.io/badge/AMC-no%20evidence%20yet-lightgrey"
         elif ! [[ "$LEVEL" =~ ^L[0-5]$ && "$SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then

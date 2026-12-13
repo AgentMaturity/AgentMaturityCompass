@@ -3243,7 +3243,7 @@ program
         console.log("No ledger setup required. This is a preliminary score from 5 high-signal questions.");
       }
       console.log(`Points: ${result.totalScore}/${result.maxScore} (${result.percentage}%), 0-5 per question; the level scale is L0-L5`);
-      console.log(`Preliminary maturity: ${result.preliminaryLevel}`);
+      console.log(`Preliminary maturity: ${result.preliminaryLevel} (self-reported)`);
       console.log(chalk.dim(`Maturity Levels: ${AMC_MATURITY_LEGEND}`));
 
       // EU AI Act mapping (rapid)
@@ -3252,7 +3252,7 @@ program
       }
 
       if (result.recommendations.length === 0) {
-        console.log("Top recommendations: none (all rapid questions are at L3+).");
+        console.log("No further survey recommendations. Collect evidence to assess higher levels.");
       } else {
         console.log("Top 3 improvement recommendations:");
         for (const recommendation of result.recommendations) {
@@ -3279,18 +3279,18 @@ program
         const levelNum = parseInt(result.preliminaryLevel.replace(/\D/g, ""), 10) || 0;
         const pct = result.percentage;
         const badgeColor = levelNum >= 4 ? "brightgreen" : levelNum >= 3 ? "green" : levelNum >= 2 ? "yellow" : "red";
-        const shieldsUrl = `https://img.shields.io/badge/AMC-L${levelNum}_(${pct}%25)-${badgeColor}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4=`;
+        const shieldsUrl = `https://img.shields.io/badge/AMC_self--reported-L${levelNum}_(${pct}%25)-${badgeColor}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4=`;
         console.log("");
         console.log(chalk.bold("━━━ Shareable Badge ━━━"));
         console.log("");
         console.log(chalk.gray("Markdown (paste in README):"));
-        console.log(`[![AMC L${levelNum}](${shieldsUrl})](https://github.com/AgentMaturity/AgentMaturityCompass)`);
+        console.log(`[![AMC self-reported L${levelNum}](${shieldsUrl})](https://github.com/AgentMaturity/AgentMaturityCompass)`);
         console.log("");
         console.log(chalk.gray("HTML:"));
-        console.log(`<a href="https://github.com/AgentMaturity/AgentMaturityCompass"><img src="${shieldsUrl}" alt="AMC L${levelNum}" /></a>`);
+        console.log(`<a href="https://github.com/AgentMaturity/AgentMaturityCompass"><img src="${shieldsUrl}" alt="AMC self-reported L${levelNum}" /></a>`);
         console.log("");
         console.log(chalk.gray("Summary:"));
-        console.log(`Agent Maturity: L${levelNum} (${pct}%) | ${result.totalScore}/${result.maxScore} | Assessed via AMC Rapid Score`);
+        console.log(`Agent Maturity: L${levelNum} (self-reported, ${pct}%) | ${result.totalScore}/${result.maxScore} | Assessed via AMC Rapid Score`);
         console.log("");
       }
 
@@ -3415,20 +3415,20 @@ program
     console.log(chalk.bold.hex('#4AEF79')("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     console.log("");
     const averageLevel = result.questionCount > 0 ? result.totalScore / result.questionCount : 0;
-    console.log(chalk.bold(`  Overall: ${result.overallLevel} (average level ${averageLevel.toFixed(2)} of 5)`));
+    console.log(chalk.bold(`  Overall: ${result.overallLevel} (self-reported, average answer ${averageLevel.toFixed(2)} of 5)`));
     console.log(chalk.gray(`  ${result.questionCount} questions, ${Object.keys(answers).length} answered (unanswered count as L0) | completed in ${durationDisplay}`));
     console.log(chalk.dim(`  Maturity Levels: ${AMC_MATURITY_LEGEND}`));
     console.log("");
 
-    // Per-layer bar chart
-    console.log(chalk.bold("  Layer Scores:"));
+    const { selfReportedLevel } = await import("./diagnostic/selfReportedLevel.js");
+    console.log(chalk.bold("  Layer scores (self-reported):"));
     console.log("");
     for (const layer of result.layerScores) {
-      const lv = Math.floor(layer.avgLevel + 1e-9); // the level reached, as the overall line reads it
-      const filled = lv;
+      const lv = selfReportedLevel(layer.avgLevel * 20);
+      const filled = Math.floor(layer.avgLevel + 1e-9);
       const bar = chalk.hex('#4AEF79')("█".repeat(filled)) + chalk.gray("░".repeat(5 - filled));
       const avg = layer.avgLevel.toFixed(1);
-      console.log(`  ${layer.layerName.padEnd(30)} L${lv} ${bar} (avg ${avg})`);
+      console.log(`  ${layer.layerName.padEnd(30)} ${lv} ${bar} (average answer ${avg}/5)`);
     }
     console.log("");
 
@@ -3457,14 +3457,14 @@ program
       const levelNum = parseInt(result.overallLevel.replace(/\D/g, ""), 10) || 0;
       const pct = result.percentage;
       const badgeColor = levelNum >= 4 ? "brightgreen" : levelNum >= 3 ? "green" : levelNum >= 2 ? "yellow" : "red";
-      const shieldsUrl = `https://img.shields.io/badge/AMC-L${levelNum}_(${pct}%25)-${badgeColor}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4=`;
+      const shieldsUrl = `https://img.shields.io/badge/AMC_self--reported-L${levelNum}_(${pct}%25)-${badgeColor}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4=`;
       console.log(chalk.bold("  ━━━ Shareable Badge ━━━"));
       console.log("");
       console.log(chalk.gray("  Markdown (paste in README):"));
-      console.log(`  [![AMC L${levelNum}](${shieldsUrl})](https://github.com/AgentMaturity/AgentMaturityCompass)`);
+      console.log(`  [![AMC self-reported L${levelNum}](${shieldsUrl})](https://github.com/AgentMaturity/AgentMaturityCompass)`);
       console.log("");
       console.log(chalk.gray("  Summary:"));
-      console.log(`  Agent Maturity: L${levelNum} (${pct}%) | ${result.totalScore}/${result.maxScore} | ${result.questionCount} questions | Assessed via AMC Full Diagnostic`);
+      console.log(`  Agent Maturity: L${levelNum} (self-reported, ${pct}%) | ${result.totalScore}/${result.maxScore} | ${result.questionCount} questions | Assessed via AMC Full Diagnostic`);
       console.log("");
     }
 

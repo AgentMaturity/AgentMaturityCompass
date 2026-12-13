@@ -265,6 +265,8 @@ describe("quickscore non-interactive CLI output", () => {
     expect(result.stdout).toContain("Markdown (paste in README)");
     expect(result.stdout).toContain("img.shields.io");
     expect(result.stdout).toContain("Assessed via AMC Rapid Score");
+    expect(result.stdout).toMatch(/self-reported L1/i);
+    expect(result.stdout).not.toMatch(/img\.shields\.io\/badge\/AMC[^\s]*-L[2-5]/);
     expect(result.stdout).not.toContain("Studio");
   });
 });
