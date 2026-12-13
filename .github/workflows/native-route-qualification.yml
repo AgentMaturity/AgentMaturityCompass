@@ -32,6 +32,7 @@ jobs:
           AMC_ACP_RECEIPT="$RUNNER_TEMP/qualification/acp.json" pnpm exec vitest run tests/acpDelegateClient.test.ts -t 'built AMC ACP agent'
           test -s "$RUNNER_TEMP/qualification/acp.json"
       - name: Exercise every native route within the configured limits
+        id: probe
         env:
           AMC_CANARY_SETTINGS: ${{ vars.AMC_CANARY_SETTINGS }}
           AMC_CANARY_CAP_MICRO_USD: ${{ vars.AMC_CANARY_CAP_MICRO_USD }}
@@ -42,19 +43,28 @@ jobs:
           code=0
           node --import tsx scripts/live-provider-qualification.ts "$RUNNER_TEMP/qualification" > "$RUNNER_TEMP/probe.log" 2>&1 || code=$?
           node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const log = readFileSync(process.env.RUNNER_TEMP + "/probe.log", "utf8");
-          const secrets = Object.values(JSON.parse(process.env.AMC_CANARY_KEYS || "{}"));
-          if (secrets.some(key => key && log.includes(key)) || /Bearer\s+\S+|sk-[\w-]{12,}/i.test(log)) {
-            throw Error("Credential scan failed. No provider logs will be uploaded.");
+          import { lstatSync, readFileSync } from "node:fs";
+          const keys = Object.values(JSON.parse(process.env.AMC_CANARY_KEYS || "{}"));
+          for (const name of ["probe.log", "qualification/acp.json", "qualification/live.json", "qualification/CAPABILITY_MATRIX.md"]) {
+            const path = process.env.RUNNER_TEMP + "/" + name;
+            const stat = lstatSync(path);
+            if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw Error("Unexpected qualification file.");
+            const text = readFileSync(path, "utf8");
+            if (keys.some(key => key && text.includes(key)) || /Bearer\s+\S+|sk-[\w-]{12,}/i.test(text)) {
+              throw Error("Credential scan failed. No receipts will be uploaded.");
+            }
           }
           NODE
           test -s "$RUNNER_TEMP/qualification/live.json"
+          echo screened=true >> "$GITHUB_OUTPUT"
           exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && steps.probe.outputs.screened == 'true'
         with:
           name: native-route-qualification
-          path: ${{ runner.temp }}/qualification/
+          path: |
+            ${{ runner.temp }}/qualification/acp.json
+            ${{ runner.temp }}/qualification/live.json
+            ${{ runner.temp }}/qualification/CAPABILITY_MATRIX.md
           if-no-files-found: error
           retention-days: 7
