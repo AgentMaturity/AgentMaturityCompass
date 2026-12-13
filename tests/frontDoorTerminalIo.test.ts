@@ -73,6 +73,14 @@ describe("the front door's terminal I/O", () => {
     expect(process.listenerCount("SIGINT")).toBe(sigintListeners);
   });
 
+  it("starts the vendor's agent without AMC's secret variables, keeping its own key, PATH and the agent-facing AMC_TOKEN", () => {
+    const terminal = make({ PATH: "/usr/bin", ANTHROPIC_API_KEY: "vendor-key", AMC_TOKEN: "bridge-token", AMC_GATEWAY_PORT: "3210",
+      AMC_VAULT_PASSPHRASE: "vault-pass", AMC_CREDENTIALS_FILE: "/tmp/creds", AMC_PKCS11_PIN: "1234" });
+    terminal.runTool("claude");
+    const env = io.spawnSync.mock.calls.at(-1)![2].env;
+    expect(env).toEqual({ PATH: "/usr/bin", ANTHROPIC_API_KEY: "vendor-key", AMC_TOKEN: "bridge-token", AMC_GATEWAY_PORT: "3210" });
+  });
+
   it("after a child changed the vault passphrase (the coding setup), the old one is not passed to the next child (UX-01)", async () => {
     const { initWorkspace } = await import("../src/workspace.js");
     const { lockVault } = await import("../src/vault/vault.js");

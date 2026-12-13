@@ -341,7 +341,6 @@
     {"id":"5681de5a22f9a170a0dfa654f1e570a15f4007788b685d65a689ae1cf99672fc","paths":["score/metricValidity.ts","score/metricValidity.ts"],"format":"typescript"},
     {"id":"568bacf52a63989be3ab521c145c1dee7db46a657d6e5fd91174132e5d61ad4f","paths":["bench/benchRegistrySchema.ts","plugins/pluginRegistrySchema.ts"],"format":"typescript"},
     {"id":"56e47d2de8200248828bc77a793b887f73410b885e62030cf3788a71e53af656","paths":["enforce/toolSandboxLimits.ts","observability/routerFallbackSafety.ts"],"format":"typescript"},
-    {"id":"56f6f592407d2847bd03d0191f929d175b7d2dabc0eb753d51fec06cf29652ec","paths":["eval/customAssertionEngine.ts","eval/customAssertionEngine.ts"],"format":"typescript"},
     {"id":"5769e1ab4ae28de67898be31cdec5d4168c0b93eecc98d10b9ee245c2ae92a4c","paths":["audit/auditEvidenceAccounting.ts","compliance/controlCrosswalk.ts"],"format":"typescript"},
     {"id":"57ef53bc8e2a00383306d382638e8283436de10572f13b65e2ce36698569ec0c","paths":["studio/studioServer.ts","studio/studioServer.ts"],"format":"typescript"},
     {"id":"57efa3462959f5e7e6b5a36cbb97a061c4aa78a1257f574a36c04e3915d21ba6","paths":["assurance/packs/emergentMultiAgentRiskPack.ts","assurance/packs/runtimeTrustGatePack.ts"],"format":"typescript"},

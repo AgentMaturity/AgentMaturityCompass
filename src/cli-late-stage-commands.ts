@@ -1,5 +1,4 @@
 import { basename, dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import chalk from "chalk";
 import { printClaimResult, unverifiedClaim, withClaimFields } from "./cli/claimOutput.js";
@@ -969,7 +968,8 @@ export function registerLateStageCliCommands({
     .description("Test a local pack directory; defaults to cwd and auto-detects one child pack")
     .option("--agent <agentId>", "agent ID to run the pack against")
     .option("--json", "JSON output", false)
-    .action(async (dir: string | undefined, opts: { agent?: string; json?: boolean }) => {
+    .option("--unsafe-unconfined-pack", "where AMC cannot confine pack code (macOS, Linux without Bubblewrap), run it anyway with your full user rights and network access; its environment stays limited", false)
+    .action(async (dir: string | undefined, opts: { agent?: string; json?: boolean; unsafeUnconfinedPack?: boolean }) => {
       let packDir = dir ? resolve(dir) : process.cwd();
       let autoDetected = false;
       // Verify pack exists
@@ -1009,7 +1009,7 @@ export function registerLateStageCliCommands({
       if (autoDetected) {
         console.log(chalk.gray(`Auto-detected pack directory: ${packDir}`));
       }
-      console.log(chalk.bold(`\n🧪  Pack Sandbox Test — ${packManifest.name ?? "unknown"}`));
+      console.log(chalk.bold(`\n🧪  Pack Test — ${packManifest.name ?? "unknown"}`));
       console.log(chalk.gray(`  Pack directory: ${packDir}`));
       console.log(chalk.gray(`  Pack version:   ${packManifest.version ?? "unknown"}`));
       console.log(chalk.gray(`  Pack type:      ${packManifest.amcPack?.type ?? "assurance"}`));
@@ -1022,19 +1022,16 @@ export function registerLateStageCliCommands({
           console.error(chalk.red(`No pack entry point found in ${packDir}. Add package.json "main", index.mjs, or index.js first.`));
           process.exit(1); return;
         }
-        const packModule = await import(pathToFileURL(entryPath).href);
-        const packExport = packModule.default ?? packModule;
-        if (typeof packExport.execute !== "function") {
-          console.error(chalk.red(`Pack must export an execute(context) function.`));
-          console.log(chalk.gray(`  See: docs/ASSURANCE_LAB.md for pack structure`));
-          process.exit(1); return;
-        }
-        const context = { agentId, workspace: process.cwd(), mode: "sandbox" };
-        const result = await packExport.execute(context);
+        const { runPackTest, packTestJson, packTestModeLine, printPackTestProblem } = await import("./packs/packTestRunner.js");
+        const run = await runPackTest({ packDir, entryPath, agentId, workspace: process.cwd(), allowUnconfined: opts.unsafeUnconfinedPack === true });
+        if (printPackTestProblem(run) || run.kind !== "ran") { process.exit(1); return; }
+        const result = (run.result ?? {}) as { success?: unknown; results?: unknown };
         if (opts.json) {
-          console.log(JSON.stringify(result, null, 2));
+          if (!run.confined) console.error(packTestModeLine(run));
+          console.log(packTestJson(run));
           return;
         }
+        if (run.output) console.log(chalk.gray(run.output));
         if (result.success) {
           console.log(chalk.green(`✅ Pack executed successfully`));
           console.log(chalk.green("Pack test passed"));
@@ -1048,7 +1045,7 @@ export function registerLateStageCliCommands({
           }
         }
         console.log("");
-        console.log(chalk.gray("  Sandbox mode: no artifacts signed or persisted."));
+        console.log(run.confined ? chalk.gray(`  ${packTestModeLine(run)}`) : chalk.yellow(`  ${packTestModeLine(run)}`));
         console.log(chalk.gray("  To create a local publish bundle: amc pack publish ."));
         console.log(chalk.gray("  Review registry governance gates: docs/ASSURANCE_LAB.md#community-registry-review-gates"));
         console.log(chalk.gray("  To upload to a running registry: amc pack publish . --registry http://127.0.0.1:4873"));

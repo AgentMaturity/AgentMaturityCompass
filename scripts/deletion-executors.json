@@ -1221,16 +1221,6 @@
       "reason": "The esignPolicyAdmin.ts entry uses its caller-selected path, store, or DB handle. The effect (removeContained(workspace, ESIGN_POLICY_SIGNATURE_PATH);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
-      "siteId": "src/eval/customAssertionEngine.ts:unlink:763e7ddb8376cc64:1",
-      "path": "src/eval/customAssertionEngine.ts",
-      "line": 454,
-      "call": "unlink",
-      "source": "await unlink(tmpPath).catch(() => {});",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "The customAssertionEngine.ts entry uses its caller-selected path, store, or DB handle. The effect (await unlink(tmpPath).catch(() => {});) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
-    },
-    {
       "siteId": "src/eval/resumableRun.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/eval/resumableRun.ts",
       "line": 111,
@@ -1912,6 +1902,25 @@
       "status": "gated",
       "gate": "withDeletionGate (retention.blob-unlink)",
       "reason": "Retention uses its captured workspace ledger and hashes all selected sessions that reference the blob. Under the lock it verifies current references, eligibility and contained blob identity before unlinking and sealing the prune."
+    },
+    {
+      "siteId": "src/packs/packManager.ts:rmSync:a6f9932c2ffca194:1",
+      "path": "src/packs/packManager.ts",
+      "line": 162,
+      "call": "rmSync",
+      "source": "rmSync(packPath, { recursive: true, force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Pack uninstall removes installed pack folders named by the workspace lockfile. Each folder is resolved with containedPath and a physical-path check and refused unless it lies strictly inside .amc/packs, before the first removal; the removal is not yet routed through a deletion gate or recorded."
+    },
+    {
+      "siteId": "src/packs/packTestRunner.ts:rmSync:646e8050daf5b2da:1",
+      "path": "src/packs/packTestRunner.ts",
+      "line": 137,
+      "call": "rmSync",
+      "source": "rmSync(runDir, { recursive: true, force: true });",
+      "status": "non-data-exempt",
+      "reason": "amc pack test removes only the run folder it created with mkdtemp for this invocation (a copy of the pack, the bootstrap and the child's result file); no published record, evidence or secret is stored there."
     },
     {
       "siteId": "src/passport/passportApi.ts:rmSync:48601d2f288d2ae3:1",

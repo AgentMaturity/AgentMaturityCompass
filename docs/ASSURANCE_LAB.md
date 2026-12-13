@@ -200,11 +200,15 @@ amc pack test .
 
 New packs should use `index.mjs`. Legacy `index.js` packs remain supported for local sandbox tests.
 
+`amc pack test` never loads the pack into AMC's own process. It copies the pack folder (without any `.amc` folder, `.env`, `.env.*` or `.envrc` file, or AMC credential store) into a fresh scratch folder and runs `execute(context)` in a child process through AMC's sandbox seam, with the policy eval suite graders use: writes only to the scratch folder, no network, `~/.ssh`, `~/.aws`, `~/.config/gcloud` and the workspace's `.amc` unreadable. The child's environment is a short allow list (`PATH` and `HOME`, plus a fixed locale and temporary folder under Bubblewrap), never the CLI's, so provider keys and AMC's own secret variables are not visible to the pack. The pack returns its result as before; `context.mode` is still `"sandbox"`. Only the pack folder is copied, so a pack must keep its dependencies inside that folder (its own `node_modules`, or bundled into the entry file); a package installed in a parent folder is not found. A pack test that does not finish within 120 seconds fails. Text the pack prints is shown with terminal control characters removed. With `--json`, the output is one object: `confined` and `backend` say how AMC ran the pack, and `result` holds what the pack returned.
+
+On Linux with Bubblewrap the run is confined and the output says "Sandbox mode". On macOS, and on Linux without Bubblewrap, AMC cannot keep the workspace's `.amc` unreadable, so the command refuses with nothing run. `--unsafe-unconfined-pack` runs the pack there anyway: it then has your full user rights and network access (only its environment stays limited), and the output says the pack was not confined. Pass it only for a pack whose code you have read.
+
 ## Community Registry Review Gates
 
 Community registry publishing is a reviewed promotion step, not a blind upload. Before a pack is uploaded to a shared registry, the author or reviewer should record these checks in the pack review note or pull request:
 
-1. **Local execution:** `amc pack test .` passes in sandbox mode and the pack entry point resolves through `package.json` `main`, `index.mjs`, or `index.js`.
+1. **Local execution:** `amc pack test .` passes (confined on Linux with Bubblewrap; with `--unsafe-unconfined-pack` elsewhere) and the pack entry point resolves through `package.json` `main`, `index.mjs`, or `index.js`.
 2. **Provenance and license:** source references, research papers, CVEs, datasets, and copied snippets are cited; the manifest license is compatible with redistribution.
 3. **Scope clarity:** scenarios describe what they test, which AMC dimension or assurance category they affect, and what evidence a pass/fail result represents.
 4. **Determinism:** checks avoid hidden randomness, live network dependencies, unpinned remote data, or unverifiable model-judge-only outcomes.

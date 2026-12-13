@@ -1,33 +1,15 @@
 /**
- * Custom Assertion Engine (JS/Python)
+ * Custom Assertion Engine
  *
- * Extensible assertion system: users write custom grading functions in JS or Python.
- * Supports weighted assertions, assertion sets, score thresholds, named metrics.
+ * Weighted assertion sets, score thresholds, named metrics and a markdown report.
  *
- * Usage (JS):
- *   const engine = new CustomAssertionEngine();
- *   engine.registerJs("tone_check", `(ctx) => ctx.output.includes("please") ? 1.0 : 0.0`);
- *   engine.registerJs("length_ok", `(ctx) => ctx.output.length < 500 ? 1.0 : 0.0`);
- *   const set = engine.createSet("quality", [
- *     { name: "tone_check", weight: 0.7, threshold: 0.5 },
- *     { name: "length_ok", weight: 0.3, threshold: 0.8 },
- *   ]);
- *   const result = await engine.runSet(set, { output: "Hello, please see..." });
- *
- * Usage (Python):
- *   engine.registerPython("sentiment", `
- * def grade(ctx):
- *     return 1.0 if "positive" in ctx["output"] else 0.0
- *   `);
+ * Assertion code supplied as JavaScript or Python text is refused (T-098): this module compiled JavaScript text in
+ * AMC's own process and ran Python text in a child that inherited AMC's whole environment. A check that must run as
+ * code belongs in an eval suite's `script` or `tests` grader, which runs it through the sandbox seam with network
+ * denied and AMC's secret folders unreadable, or refuses (docs/security/custom-assertion-callers.md).
  *
  * Issue: AMC-75 — BUILD: Custom Assertion Engine (JS/Python)
  */
-
-import { execFile } from "node:child_process";
-import { writeFile, unlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -142,10 +124,23 @@ export class AssertionThresholdError extends Error {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function clampScore(v: unknown): number {
-  const n = typeof v === "number" ? v : Number(v);
-  if (!Number.isFinite(n)) return 0;
-  return Math.max(0, Math.min(1, n));
+/** The refusal for assertion code supplied as text, naming the confined way to run a check as code. */
+function codeAssertionRefused(language: "JavaScript" | "Python"): AssertionEngineError {
+  return new AssertionEngineError(
+    `${language} assertion text is refused: AMC does not run assertion code in its own process or with its environment. ` +
+      "Run the check as code with an eval suite's `script` or `tests` grader, which runs it confined (docs/EVAL_SUITES.md).",
+  );
+}
+
+/** Reports a missing name or source first, so the error names the caller's actual mistake, then refuses the code. */
+function refuseCodeAssertion(name: string, source: string, label: string, language: "JavaScript" | "Python"): never {
+  if (!name || typeof name !== "string") {
+    throw new AssertionEngineError("Assertion name must be a non-empty string");
+  }
+  if (!source || typeof source !== "string") {
+    throw new AssertionEngineError(`${label} source for "${name}" must be a non-empty string`);
+  }
+  throw codeAssertionRefused(language);
 }
 
 function normaliseWeights(configs: AssertionConfig[]): AssertionConfig[] {
@@ -166,55 +161,19 @@ export class CustomAssertionEngine {
   private registry = new Map<string, RegisteredAssertion>();
   /** Named metrics accumulated across runs (reset per set run) */
   private runMetrics = new Map<string, number>();
-  /** Python binary path (default: python3) */
-  public pythonBin = "python3";
-  /** Timeout for Python execution in ms */
-  public pythonTimeoutMs = 30_000;
 
   // -----------------------------------------------------------------------
   // Registration
   // -----------------------------------------------------------------------
 
-  /**
-   * Register a JS grading function.
-   *
-   * The source must be a function expression that receives an AssertionContext
-   * and returns a number (0–1) or a Promise<number>.
-   *
-   * Examples:
-   *   "(ctx) => ctx.output.includes('yes') ? 1.0 : 0.0"
-   *   "(ctx) => { const words = ctx.output.split(' ').length; return Math.min(1, words / 100); }"
-   */
-  registerJs(name: string, source: string, description?: string): void {
-    if (!name || typeof name !== "string") {
-      throw new AssertionEngineError("Assertion name must be a non-empty string");
-    }
-    if (!source || typeof source !== "string") {
-      throw new AssertionEngineError(`JS source for "${name}" must be a non-empty string`);
-    }
-    this.registry.set(name, { name, runtime: "js", source, description });
+  /** Refuses a JavaScript grading function: the text is never compiled or run. */
+  registerJs(name: string, source: string, _description?: string): void {
+    refuseCodeAssertion(name, source, "JS", "JavaScript");
   }
 
-  /**
-   * Register a Python grading function.
-   *
-   * The script must define a `grade(ctx: dict) -> float` function.
-   * The engine will invoke it with a JSON-serialised context and parse stdout.
-   *
-   * Example:
-   *   `
-   *   def grade(ctx):
-   *       return 1.0 if len(ctx["output"]) < 500 else 0.0
-   *   `
-   */
-  registerPython(name: string, source: string, description?: string): void {
-    if (!name || typeof name !== "string") {
-      throw new AssertionEngineError("Assertion name must be a non-empty string");
-    }
-    if (!source || typeof source !== "string") {
-      throw new AssertionEngineError(`Python source for "${name}" must be a non-empty string`);
-    }
-    this.registry.set(name, { name, runtime: "python", source, description });
+  /** Refuses a Python grading function: no interpreter is started. */
+  registerPython(name: string, source: string, _description?: string): void {
+    refuseCodeAssertion(name, source, "Python", "Python");
   }
 
   /**
@@ -268,36 +227,16 @@ export class CustomAssertionEngine {
    */
   async runOne(
     name: string,
-    ctx: AssertionContext,
-    threshold = 0.5,
-    weight = 1,
+    _ctx: AssertionContext,
+    _threshold = 0.5,
+    _weight = 1,
   ): Promise<AssertionResult> {
     const reg = this.registry.get(name);
     if (!reg) {
       throw new AssertionEngineError(`Assertion "${name}" not registered`);
     }
-
-    const start = performance.now();
-    let score = 0;
-    let error: string | undefined;
-
-    try {
-      if (reg.runtime === "js") {
-        score = await this.execJs(reg.source, ctx);
-      } else {
-        score = await this.execPython(reg.source, ctx);
-      }
-      score = clampScore(score);
-    } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
-      score = 0;
-    }
-
-    const durationMs = performance.now() - start;
-    const passed = score >= threshold;
-    const weightedScore = score * weight;
-
-    return { name, score, passed, threshold, weight, weightedScore, durationMs, error };
+    // Registration refuses code, so this is reached only if a later change fills the registry another way.
+    throw codeAssertionRefused(reg.runtime === "js" ? "JavaScript" : "Python");
   }
 
   // -----------------------------------------------------------------------
@@ -372,8 +311,7 @@ export class CustomAssertionEngine {
   // -----------------------------------------------------------------------
 
   /**
-   * Record a custom named metric (can be called from JS grading functions
-   * if they have access to the engine instance via ctx.meta._engine).
+   * Record a custom named metric.
    */
   recordMetric(name: string, value: number): void {
     this.runMetrics.set(name, value);
@@ -384,75 +322,6 @@ export class CustomAssertionEngine {
    */
   getMetrics(): Record<string, number> {
     return Object.fromEntries(this.runMetrics);
-  }
-
-  // -----------------------------------------------------------------------
-  // JS execution
-  // -----------------------------------------------------------------------
-
-  private async execJs(source: string, ctx: AssertionContext): Promise<number> {
-    // Build the grading function from source
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const fn = new Function("ctx", `"use strict"; const __fn = ${source}; return __fn(ctx);`);
-    const result = fn(ctx);
-    // Support both sync and async grading functions
-    const resolved = result instanceof Promise ? await result : result;
-    return clampScore(resolved);
-  }
-
-  // -----------------------------------------------------------------------
-  // Python execution
-  // -----------------------------------------------------------------------
-
-  private async execPython(source: string, ctx: AssertionContext): Promise<number> {
-    const ctxJson = JSON.stringify(ctx);
-    const wrapper = `
-import json, sys
-
-${source}
-
-if __name__ == "__main__":
-    ctx = json.loads(${JSON.stringify(ctxJson)})
-    result = grade(ctx)
-    # Ensure numeric
-    result = float(result) if result is not None else 0.0
-    print(json.dumps({"score": result}))
-`;
-
-    const tmpPath = join(tmpdir(), `amc-assertion-${randomUUID()}.py`);
-    try {
-      await writeFile(tmpPath, wrapper, "utf-8");
-      const score = await new Promise<number>((resolve, reject) => {
-        execFile(
-          this.pythonBin,
-          [tmpPath],
-          { timeout: this.pythonTimeoutMs, maxBuffer: 1024 * 1024 },
-          (err, stdout, stderr) => {
-            if (err) {
-              reject(
-                new AssertionEngineError(
-                  `Python assertion failed: ${err.message}${stderr ? `\nstderr: ${stderr}` : ""}`,
-                ),
-              );
-              return;
-            }
-            try {
-              const parsed = JSON.parse(stdout.trim());
-              resolve(clampScore(parsed.score));
-            } catch {
-              reject(
-                new AssertionEngineError(
-                  `Failed to parse Python output: ${stdout.slice(0, 200)}`,
-                ),
-              );
-            }
-          },
-        );
-      });
-      return score;
-    } finally {
-      await unlink(tmpPath).catch(() => {});
-    }
   }
 
   // -----------------------------------------------------------------------

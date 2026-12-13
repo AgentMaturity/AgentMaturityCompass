@@ -21,6 +21,7 @@ import { codingMoveInterrupted } from "./codingMove.js";
 import { vaultExists, vaultOpensWith } from "../vault/vault.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "./nativeFirstUseGuide.js";
 import { detectProviderKeys, type DetectedProviderKey } from "./quickSetup.js";
+import { stripAmcSecrets } from "../utils/providerKeys.js";
 
 const FRONT_DOOR_CHOICES = ["watch-claude", "watch-codex", "sign-in-claude", "sign-in-codex", "coding-chat", "coding-setup", "chat", "demo-chat", "build",
   "console", "score"] as const;
@@ -298,7 +299,7 @@ function studioOrigin(workspace: string): string | null {
  * operator started amc, taken before the workspace step: that step can put the local vault passphrase into this
  * process's environment (loadLocalVaultPassphrase: an operator, never an agent, and only for a vault this machine
  * created). AMC's own chat, `amc up` and the hook install the operator confirmed inherit it, as bare amc signs its score with it.
- * The vendor sign-in, claude and codex never see it.
+ * The vendor sign-in, claude and codex never see it, and claude and codex are started without any of AMC's secret variables.
  */
 export function terminalFrontDoorIo(params: { workspace: string; agentId: string; operatorEnv: NodeJS.ProcessEnv;
   openUrl: (url: string) => boolean; showScore: (nextStep: string) => Promise<void> }): FrontDoorIo {
@@ -323,7 +324,8 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
       const gateway = await defaultPortOrFree("127.0.0.1", DEFAULT_GATEWAY_PORT);
       return gateway === DEFAULT_GATEWAY_PORT ? null : { AMC_GATEWAY_PORT: String(gateway), AMC_PROXY_PORT: String(await defaultPortOrFree("127.0.0.1", DEFAULT_PROXY_PORT)) };
     },
-    runTool: (binary) => attached(binary, [], workspace, operatorEnv),
+    // The vendor's agent keeps its own credentials but never AMC's: its hooks reach AMC through the Bridge lease file.
+    runTool: (binary) => attached(binary, [], workspace, stripAmcSecrets(operatorEnv)),
     openUrl: params.openUrl,
     studioOrigin: () => studioOrigin(workspace),
     saveChoice: (choice) => saveLastChoice(workspace, choice),

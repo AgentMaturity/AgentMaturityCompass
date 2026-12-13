@@ -233,7 +233,7 @@ Before a community pack is uploaded to any shared registry, complete the review 
 
 At minimum, reviewers should confirm:
 
-- `amc pack test .` passes locally
+- `amc pack test .` passes locally (confined on Linux with Bubblewrap; elsewhere only with `--unsafe-unconfined-pack`, see `docs/ASSURANCE_LAB.md`)
 - provenance, citations, and license terms are documented
 - no secrets, malware, hidden network calls, unsafe prompts, or unlicensed copied content are present
 - the manifest names a maintenance owner and compatible pack version

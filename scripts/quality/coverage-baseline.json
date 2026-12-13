@@ -17587,8 +17587,8 @@
         "covered": 56
       },
       "statements": {
-        "total": 123,
-        "covered": 117
+        "total": 83,
+        "covered": 78
       }
     },
     "src/eval/effectAutoAgentReplayCorpus.ts": {

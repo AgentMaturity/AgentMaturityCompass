@@ -149,13 +149,18 @@ export function stageGradingDir(input: CommandGradingInput): StagedGrading {
  * generic Seatbelt profile does for a read deny-list or process cap) is graded by its exit status and recorded
  * `confined: false`, `backend: "none"`.
  */
-async function runGrader(command: readonly string[], cwd: string, policy: SandboxPolicy, input: CommandGradingInput): Promise<{ outcome: SandboxOutcome; unconfinedByOptIn: boolean }> {
+export async function runGrader(command: readonly string[], cwd: string, policy: SandboxPolicy, input: Pick<CommandGradingInput, "allowUnconfined" | "runner">): Promise<{ outcome: SandboxOutcome; unconfinedByOptIn: boolean }> {
   const runner = input.runner ?? new SandboxRunner({ allowUnconfined: input.allowUnconfined });
   let outcome = await runner.run(command, cwd, policy);
   if (!input.allowUnconfined) return { outcome, unconfinedByOptIn: false };
   // The selected backend refused the policy and launched nothing: the opt-in says run it anyway, unconfined and said so.
   if (outcome.failure?.kind === "unavailable" && outcome.backend !== "none") outcome = await new SandboxRunner({ backends: [], allowUnconfined: true }).run(command, cwd, policy);
   return { outcome, unconfinedByOptIn: outcome.backend === "none" && outcome.failure?.kind === "unavailable" };
+}
+
+/** The folders a confined grader or pack test may not read: the operator's cloud and SSH credentials and the workspace's `.amc`. */
+export function secretReadDeny(workspace: string, home = homedir()): string[] {
+  return [join(home, ".ssh"), join(home, ".aws"), join(home, ".config", "gcloud"), join(workspace, ".amc")];
 }
 
 function graderNotConfined(grader: Extract<EvalGrader, { type: "script" | "tests" }>, outcome: SandboxOutcome, allowUnconfined: boolean): GraderResult {
@@ -175,7 +180,7 @@ export async function gradeCommand(grader: Extract<EvalGrader, { type: "script" 
     const home = homedir();
     const { outcome, unconfinedByOptIn } = await runGrader(grader.command, staged.dir, {
       writableRoots: [staged.dir], timeoutMs: grader.timeoutMs, network: "deny", maxProcesses: 64,
-      readDeny: [join(home, ".ssh"), join(home, ".aws"), join(home, ".config", "gcloud"), join(input.workspace, ".amc"), input.attemptDir]
+      readDeny: [...secretReadDeny(input.workspace, home), input.attemptDir]
     }, input);
     const note = `${staged.copiedOutputs.length} output(s) copied${staged.missingOutputs.length ? `, missing: ${staged.missingOutputs.join(", ")}` : ""}${unconfinedByOptIn ? "; ran UNCONFINED by --unsafe-unconfined-graders" : ""}`;
     if (outcome.failure !== null && !unconfinedByOptIn) return graderNotConfined(grader, outcome, input.allowUnconfined);
