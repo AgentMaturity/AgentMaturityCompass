@@ -11383,6 +11383,7 @@ Export a session for offline verification as an HTML viewer or a sealed JSON bun
 | `--decrypt-content` | - |
 | `--json-out <path>` | - |
 | `--portable` | - |
+| `--manifest` | - |
 | `--expect-monitor <sha256>` | - |
 
 #### `amc session latest`
@@ -11525,6 +11526,7 @@ Verify an exported session offline against a pinned monitor key fingerprint
 | Option | Description |
 |--------|-------------|
 | `--accept-unverifiable-content` | - |
+| `--run-code <code>` | - |
 | `--json` | - |
 | `--expect-monitor <sha256>` | - |
 | `--trust-list <file>` | - |
