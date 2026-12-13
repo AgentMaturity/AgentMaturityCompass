@@ -41,6 +41,13 @@ async function fixture() {
   return { id, monitor, workspace, home, write };
 }
 
+test("the offline file reader distinguishes early summaries and rejects ambiguous encodings", async () => {
+  const { readRunSummary } = await import("../src/attest/runManifestSchema.js");
+  expect(() => readRunSummary(Buffer.from('{"kind":"amc.signed-run/v1"}'))).toThrow("early preview");
+  expect(() => readRunSummary(Buffer.from('{"kind":1,"k\\u0069nd":1}'))).toThrow("duplicate");
+  expect(() => readRunSummary(Uint8Array.of(34, 255, 34))).toThrow();
+});
+
 test("a sealed native manifest records offered tools and the MCP review at run time, omitting paths and prompts", async () => {
   const { id, workspace, write } = await fixture();
   const trust = workspaceKeyTrust(workspace);
@@ -97,7 +104,7 @@ test("the session CLI issues an exclusive file and checks it with a separate cod
   const verify = (code: string, ...args: string[]) => session(home, "verify-export", path, "--run-code", code, ...args);
   const good = verify(runCode);
   expect(good.status, good.stderr).toBe(0);
-  expect(JSON.parse(good.stdout)).toMatchObject({ ok: true, report: { trusted: true }, run: { schema: "amc.run-manifest/v1" } });
+  expect(JSON.parse(good.stdout)).toMatchObject({ ok: true, report: { trusted: true }, run: { schema: "amc.run-manifest/v2" } });
   expect(verify("AMC1-" + "0".repeat(64) + runCode.slice(69)).status).not.toBe(0);
   expect(verify(runCode.slice(0, 70) + "0".repeat(64)).status).not.toBe(0);
   const incomplete = verify(runCode, "--require-seal-check");

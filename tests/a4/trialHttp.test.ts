@@ -65,7 +65,7 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect(keyFingerprint).toBe(pin);
     const { verifyRunManifest } = await import("../../src/attest/runManifestVerification.js");
     const run = verifyRunManifest(manifest, pin);
-    expect(run).toMatchObject({ schema: "amc.run-manifest/v1", sessionSha256: sha256Hex(current.sessionId),
+    expect(run).toMatchObject({ schema: "amc.run-manifest/v2", sessionSha256: sha256Hex(current.sessionId),
       identity: { agentId, trigger: { kind: "studio", provider: "LOCAL_USER" } },
       trial: { reviewDigest: review.body.data.reviewDigest, connection: "sample" } });
     expect(run.endings).toEqual(["complete"]);

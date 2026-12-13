@@ -192,7 +192,7 @@ export function a4Schemas(): Record<string, unknown> {
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4TrialReview: object(trial, trialRequired),
     A4SignedTrial: object({ ok: { type: "boolean", enum: [true] }, data: object({
-      manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v1"] }, publicKeyPem: string,
+      manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v2"] }, publicKeyPem: string,
         envelope: object({ payloadType: string, payload: string, signatures: { type: "array", minItems: 1, maxItems: 1, items: object({ keyid: digest, sig: string }) } }) }),
       keyFingerprint: digest, runCode: { type: "string", pattern: "^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$" }
     }) }),

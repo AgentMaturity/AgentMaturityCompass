@@ -79,10 +79,7 @@ async function verify(file, code) {
   if (!file || !match) return "Choose the file and paste the complete code from Studio.";
   if (!globalThis.crypto?.subtle) return "Open the downloaded checker in a current browser with Web Crypto support.";
   if (file.size > 4_010_000 || !file.size) return invalid;
-  const text = await file.text();
-  const data = JSON.parse(text);
-  // Accept Studio and CLI formatting or minified JSON. Reject ambiguous duplicate keys.
-  if (text.trim() !== JSON.stringify(data, null, 2) && text.trim() !== JSON.stringify(data)) return invalid;
+  const data = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
   const { envelope, publicKeyPem } = AMCManifest.fileSchema.parse(data);
   const [signature] = envelope.signatures;
   if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";

@@ -8,7 +8,6 @@ import { envelopeForFailedVerification } from "./claims/eligibility/adapters/res
 import { extractSessionExportJson, type ExtractedSessionExport } from "./observability/sessionExportHtml.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { boundedFile } from "./standard/externalEvidenceFiles.js";
-import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import { sha256Hex } from "./utils/hash.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
@@ -167,9 +166,8 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     const { verifyRunCode } = await import("./attest/runManifestVerification.js");
     const bytes = boundedFile(path, 4_010_000);
     artifact.sha256 = sha256Hex(bytes);
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    assertNoDuplicateJsonKeys(text);
-    const { run, publicKeyPem, key } = verifyRunCode(JSON.parse(text), opts.runCode);
+    const { readRunSummary } = await import("./attest/runManifestSchema.js");
+    const { run, publicKeyPem, key } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
     context = withPins(trustFromFlags(opts, ["artifact-seal"]),
       [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
     const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,

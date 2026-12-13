@@ -129,7 +129,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
       ...(studio.model ? { expectedModel: studio.model } : {})
     });
   const body = runManifestSchema.parse({
-    schema: "amc.run-manifest/v1", sessionSha256: sha256Hex(sessionId), monitorFingerprint: monitor,
+    schema: "amc.run-manifest/v2", sessionSha256: sha256Hex(sessionId), monitorFingerprint: monitor,
     sealEventHash: descriptor.closeEventHash, sessionRoot: descriptor.sessionMerkleRoot,
     startedAt: descriptor.startedTs, endedAt: descriptor.endedTs, eventCount: descriptor.eventCount, ...projected
   });
@@ -137,7 +137,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
   const keyFingerprint = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   if (keyFingerprint !== signer.keyid) throw new Error("The signing keys do not match.");
   const envelope = signDsse(MANIFEST_PAYLOAD, Buffer.from(jcs(body)!), signer);
-  const manifest = { kind: "amc.signed-run/v1", publicKeyPem: signer.publicKeyPem, envelope };
+  const manifest = { kind: "amc.signed-run/v2", publicKeyPem: signer.publicKeyPem, envelope };
   verifyRunManifest(manifest, keyFingerprint);
   return { manifest, keyFingerprint, runCode: runCheckCode(keyFingerprint, envelope.payload) };
 }

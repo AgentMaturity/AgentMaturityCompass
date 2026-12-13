@@ -4257,7 +4257,7 @@ components:
                 kind:
                   type: string
                   enum:
-                    - amc.signed-run/v1
+                    - amc.signed-run/v2
                 publicKeyPem:
                   type: string
                 envelope:

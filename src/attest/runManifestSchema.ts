@@ -1,7 +1,19 @@
 import { z } from "zod";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
+
+export function readRunSummary(bytes: Uint8Array): unknown {
+  if (!bytes.byteLength || bytes.byteLength > 4_010_000) throw new Error("Choose an AMC signed run file.");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  assertNoDuplicateJsonKeys(text);
+  const data: unknown = JSON.parse(text);
+  if ((data as { kind?: unknown } | null)?.kind === "amc.signed-run/v1") {
+    throw new Error("This early preview record lacks run controls. Export a new summary from the original signed session.");
+  }
+  return data;
+}
 
 /** Shared by issuance, the CLI and the standalone browser checker. No Node or workspace dependency. */
-export const MANIFEST_PAYLOAD = "application/vnd.amc.run-manifest.v1+json";
+export const MANIFEST_PAYLOAD = "application/vnd.amc.run-manifest.v2+json";
 export const runDigest = z.string().regex(/^[0-9a-f]{64}$/);
 const hash = runDigest;
 const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+:/-]{0,199}$/);
@@ -32,7 +44,7 @@ const request = route.extend({
   settingsSha256: hash, maxTokens: z.number().int().nonnegative().nullable()
 });
 export const runManifestSchema = z.strictObject({
-  schema: z.literal("amc.run-manifest/v1"),
+  schema: z.literal("amc.run-manifest/v2"),
   sessionSha256: hash, monitorFingerprint: hash, sealEventHash: hash,
   sessionRoot: hash, startedAt: z.number().int(), endedAt: z.number().int(), eventCount: z.number().int().positive(),
   identity, harnesses: z.array(harness).min(1), requests: z.array(request).min(1),
@@ -51,7 +63,7 @@ export const runManifestSchema = z.strictObject({
 ), "A guided example must record one completed tool-free turn.");
 export type RunManifest = z.infer<typeof runManifestSchema>;
 export const fileSchema = z.strictObject({
-  kind: z.literal("amc.signed-run/v1"), publicKeyPem: z.string().min(1).max(2048),
+  kind: z.literal("amc.signed-run/v2"), publicKeyPem: z.string().min(1).max(2048),
   envelope: z.strictObject({ payloadType: z.literal(MANIFEST_PAYLOAD), payload: z.string().max(4_000_000),
     signatures: z.array(z.strictObject({ keyid: hash, sig: z.string().max(256) })).length(1) })
 });

@@ -124,7 +124,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await offline.goto(pathToFileURL(checkerPath).href);
       const json = await readFile(await file.path());
       const select = (buffer: Buffer) => offline.getByLabel("Evidence file").setInputFiles({ name: "record.json", mimeType: "application/json", buffer });
-      await select(json);
+      await select(Buffer.from(JSON.stringify(JSON.parse(json.toString()), null, 4).replaceAll("\n", "\r\n")));
       const match = offline.getByRole("status");
       const verify = () => offline.getByRole("button", { name: "Check this run" }).click();
       await offline.getByLabel("Run check code").fill(checkCode);
