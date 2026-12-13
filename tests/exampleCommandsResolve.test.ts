@@ -68,7 +68,9 @@ describe("documented commands resolve", () => {
     "docs/GDPR_ARTICLE_COMPLIANCE.md",
     "docs/NO_CODE_GOVERNANCE.md",
     "docs/score-history.md",
-    "docs/archive/AMC_MASTER_REFERENCE.md"
+    "docs/A4_FORGE.md",
+    "docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md",
+    "docs/NATIVE_STUDIO_TASKS.md"
   ];
 
   /** Shell words that follow "amc" as an argument, not a subcommand. */
@@ -108,6 +110,16 @@ describe("documented commands resolve", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it("the archived master reference still resolves against registered commands, including hidden historical readers", () => {
+    const complete = JSON.parse(execFileSync(process.execPath, [dist, "commands", "--json", "--include-internal"], {
+      encoding: "utf8", maxBuffer: 64 * 1024 * 1024
+    })) as { commands: Array<{ path: string }> };
+    const registered = new Set([...known, ...complete.commands.map(row => row.path)]);
+    const historical = readFileSync(join(process.cwd(), "docs/archive/AMC_MASTER_REFERENCE.md"), "utf8");
+    expect(historical).toMatch(/^> \*\*Archived/);
+    expect([...referencedIn(historical).keys()].filter(command => !registered.has(command))).toEqual([]);
   });
 
   it("every amc command shown in examples/ exists", () => {
