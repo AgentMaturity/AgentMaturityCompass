@@ -231,7 +231,9 @@ export async function releaseGate({
     }), ["build"]);
     // Match CI: instrument the correctness suite, then measure performance without coverage or file concurrency.
     add("full-test-suite", () => vitestStep("full-test-suite", ["--coverage", "--coverage.reportOnFailure", "--exclude", "tests/performance/**"],
-      7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release."), quick ? [] : ["build"]);
+      7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release.",
+      // Either switch, inherited from the caller, would turn the global coverage floors off; empty means unset.
+      { env: { AMC_COVERAGE_THRESHOLDS: "", AMC_COVERAGE_SHARD: "" } }), quick ? [] : ["build"]);
     add("performance-floors", () => vitestStep("performance-floors", ["tests/performance", "--no-file-parallelism"],
       600_000, "Quick mode skips serial performance floors; run the full release gate.",
       { env: { AMC_SUBJECT_SEARCH_PERF: "1" } }), quick ? [] : ["build"]);

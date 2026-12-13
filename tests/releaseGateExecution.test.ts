@@ -144,6 +144,8 @@ describe("release gate execution and qualification scope", () => {
     expect(f.calls.find((call) => call.id === "full-test-suite")!.args).toContain("--coverage.reportOnFailure");
     const coverage = f.calls.find((call) => call.id === "full-test-suite")!;
     expect(coverage).toMatchObject({ timeoutMs: 7_200_000 });
+    // An inherited switch must not turn the gate's global coverage floors off; an empty value means unset.
+    expect(coverage.env).toEqual({ AMC_COVERAGE_THRESHOLDS: "", AMC_COVERAGE_SHARD: "" });
     expect(coverage.args).toContain("--exclude");
     expect(coverage.args[coverage.args.indexOf("--exclude") + 1]).toBe("tests/performance/**");
     const performance = f.calls.filter((call) => call.id === "performance-floors");

@@ -142,6 +142,8 @@
     "check:dead-code": "node scripts/source-quality.mjs dead-code",
     "quality:baseline": "node scripts/source-quality.mjs",
     "check:coverage": "node scripts/per-file-coverage.mjs",
+    "check:coverage-totals": "node scripts/per-file-coverage.mjs --totals",
+    "report:near-timeout": "node scripts/near-timeout-report.mjs",
     "check:deploy-pack": "node scripts/deploy/deploy-pack-check.mjs",
     "deploy:rollback-drill": "node scripts/deploy/rollback-drill.mjs",
     "deploy:verify": "node scripts/deploy-verify.mjs",
