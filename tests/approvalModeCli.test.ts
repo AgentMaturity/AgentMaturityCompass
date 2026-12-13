@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -233,7 +233,7 @@ describe("a mode under an active compiled policy", () => {
 
 describe("a mode's gate through the real composed turn", () => {
   const deny = { name: "test-denier", answer: async () => "deny" as const };
-  async function turn(prompt: string, mode: "default" | "accept-edits") {
+  async function turn(prompt: string, mode: "default" | "accept-edits" | "untrusted") {
     const sessionId = `mode-${mode}-${Date.now()}`;
     let writer: ComposedToolSession | undefined;
     const toolset = agentToolset({ workspace, agentId: "default", sessionId, recorder: { recordProjectedEvidence: row => writer!.recordProjectedEvidence(row) } });
@@ -261,9 +261,13 @@ describe("a mode's gate through the real composed turn", () => {
     expect(existsSync(join(workspace, "workspace", "output", "accepted.txt"))).toBe(true);
   });
 
-  it("neither default nor accept-edits asks about a READ_ONLY call", async () => {
-    const read = await turn(scripted("fs.read", { path: "README.md" }), "default");
-    expect(read.rows.filter(row => row.event_type === "approval/request")).toHaveLength(0);
-    expect(read.rows.filter(row => row.event_type === "tool/result")).toHaveLength(1);
+  it("untrusted asks about the same read that default and accept-edits run without a question", async () => {
+    mkdirSync(join(workspace, "workspace"), { recursive: true });
+    writeFileSync(join(workspace, "workspace", "x"), "fixture");
+    for (const mode of ["default", "accept-edits", "untrusted"] as const) {
+      const read = await turn(scripted("fs.read", { path: "workspace/x" }), mode);
+      expect(read.rows.filter(row => row.event_type === "approval/request")).toHaveLength(mode === "untrusted" ? 1 : 0);
+      expect(read.rows.filter(row => row.event_type === "tool/result")).toHaveLength(1);
+    }
   });
 });

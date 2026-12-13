@@ -369,6 +369,17 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
     decision.requiredEvidence.push("Owner must add explicit action rule to .amc/action-policy.yaml and sign it.");
     return decision;
   }
+  // Even a simulated read may return real data. Do not dispatch a sensitive call without its approval.
+  if (rule?.sensitive && input.approvedByPerson !== true) {
+    const reason = `Sensitive ${input.actionClass} requires a person's signed approval of this exact call.`;
+    addCondition(decision, { conditionId: "sensitive-approval", label: "Signed approval of a sensitive action",
+      passed: false, actual: false, expected: true, reason });
+    decision.allowed = false;
+    decision.effectiveMode = "SIMULATE";
+    decision.reasons.push(reason);
+    decision.requiredApprovals.push(reason);
+    return decision;
+  }
   const evidenceIssues = rule ? evaluateRuleEvidence(input, rule, decision) : [];
 
   if (input.requestedMode === "SIMULATE") {

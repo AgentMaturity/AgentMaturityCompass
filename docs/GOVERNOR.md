@@ -94,6 +94,19 @@ Removing `.amc/action-policy.yaml` and its `.sig` is not a grant. `amc init` alw
 
 The governor counts only `SANDBOX_EXECUTION_ENABLED` rows that name their confinement backend and receipt digest, and reads assurance packs from sealed reports only: an unverified report in the run's window counts as missing evidence.
 
+## Sensitive actions
+
+Mark a class with `sensitive: true` in the signed Action Policy to require a person's signed decision for the exact call. This adds a requirement to the existing class. In the default approval policy, the eligible reviewers are APPROVER and OWNER. The signed class rule sets the required roles and quorum. A valid decision is rechecked and consumed at execution. Evidence, budgets, freezes and execution tickets still apply. A sensitive rule cannot also use `executeOnApproval` because that option can waive missing evidence.
+
+| Native approval mode | Ordinary call | Sensitive call |
+| --- | --- | --- |
+| `plan` | Simulates edits and allows reads | No automatic call, including a simulated read |
+| `untrusted` | Asks for each tool except the question tool | Requires a signed decision |
+| `default` | Asks outside READ_ONLY | Unasked calls are denied |
+| `accept-edits` | Also skips the question for WRITE_LOW | Unasked calls are denied |
+
+These modes narrow the native tool pipeline. Use a mode that asks about the class you want a person to review. A workflow that cannot supply an exact approval stays blocked. The separate module `src/runtime/autonomyBoundary.ts` is library-only. The native enforcement path runs through `src/tools/toolPipeline.ts`, its signed Action Policy guard and the governor.
+
 ## Decision Inputs
 
 Governor evaluates:

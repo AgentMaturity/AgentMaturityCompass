@@ -45,11 +45,11 @@ export function approvalBound(execution: Pick<ToolExecution, "authorization">): 
   return (execution.authorization?.record.authority.approvals.length ?? 0) > 0;
 }
 
-/** The classes the signed Action Policy runs as EXECUTE once a person approves the call (`executeOnApproval`). */
+/** Classes needing an exact approval binding, including normally unbound reads and low-impact writes. */
 export function executeOnApprovalClasses(workspace: string): ReadonlySet<ActionClass> {
   if (actionPolicyState(workspace) !== "signed") return new Set();
   try {
-    return new Set(loadActionPolicy(workspace).actions.filter((rule) => rule.executeOnApproval === true).map((rule) => rule.actionClass));
+    return new Set(loadActionPolicy(workspace).actions.filter(rule => rule.executeOnApproval || rule.sensitive).map(rule => rule.actionClass));
   } catch {
     return new Set();
   }
@@ -57,7 +57,7 @@ export function executeOnApprovalClasses(workspace: string): ReadonlySet<ActionC
 
 /** The Action Policy's verdict for one call, or null when it does not apply (not configured, or the Code Mode transport). */
 function actionPolicyVerdict(workspace: string, call: ActionPolicyCall, read?: { readonly state: ActionPolicyState; readonly inputs: () => GovernorInputs }):
-  { readonly denial: string | null; readonly mode: ToolMode; readonly reasons?: readonly string[] } | null {
+  { readonly denial: string | null; readonly mode: ToolMode; readonly reasons?: readonly string[]; readonly sensitive?: boolean } | null {
   // The transport is not a capability; each call it dispatches meets this verdict on its own name and class.
   if (call.name === RUN_CODE_TOOL) return null;
   const state = read?.state ?? actionPolicyState(workspace);
@@ -70,7 +70,8 @@ function actionPolicyVerdict(workspace: string, call: ActionPolicyCall, read?: {
   try {
     const decision = runGovernorCheck({ workspace, agentId: call.agentId, actionClass: call.actionClass, riskTier: "med", mode: call.requestedMode,
       approvedByPerson: call.approved === true, ...(read === undefined ? {} : { inputs: read.inputs() }) });
-    if (!decision.allowed) return { denial: `Action Policy denied ${call.actionClass}: ${decision.reasons.join(" ") || decision.matchedRuleId}`, mode: "SIMULATE" };
+    if (!decision.allowed) return { denial: `Action Policy denied ${call.actionClass}: ${decision.reasons.join(" ") || decision.matchedRuleId}`,
+      mode: "SIMULATE", sensitive: decision.conditionResults.some(row => row.conditionId === "sensitive-approval") };
     // A freeze or an exhausted budget does not run an EXECUTE simulated: ToolHub refuses it at execution, and so does
     // this guard. The mode is left as requested so the budgets guard, composed before this one, names it first.
     if (decision.conditionResults.some((condition) => condition.passed === false && EXECUTION_STAGE_CONDITIONS.has(condition.conditionId))) {
@@ -115,8 +116,13 @@ export function simulationNotice(workspace: string, otherNarrowing: string | nul
  */
 export function actionPolicyGuard(workspace: string): ToolGuard {
   return (execution) => {
+    // The preflight only decides whether to ask. The executable pass has no preApproval flag and needs a bound record.
     const verdict = actionPolicyVerdict(workspace, { ...execution, approved: approvalBound(execution) });
     if (verdict === null) return undefined;
+    if (verdict.sensitive && execution.preApproval) {
+      const preview = actionPolicyVerdict(workspace, { ...execution, approved: true });
+      return preview?.denial ?? undefined;
+    }
     if (verdict.denial !== null) return verdict.denial;
     return execution.effectiveMode === "EXECUTE" && verdict.mode !== "EXECUTE"
       ? `Action Policy now permits only SIMULATE for ${execution.actionClass}` : undefined;
@@ -141,7 +147,11 @@ export function actionPolicyOutcomes(workspace: string, agentId: string, classes
     const call = { name: "governor-outcome", agentId, actionClass, requestedMode: "EXECUTE" as const };
     const alone = actionPolicyVerdict(workspace, call, read);
     if (alone === null) return { actionClass, outcome: "no signed policy", reasons: ["No signed Action Policy applies in this workspace."] };
-    if (alone.denial !== null) return { actionClass, outcome: "blocked", reasons: [alone.denial] };
+    if (alone.denial !== null) {
+      const approved = alone.sensitive && actionPolicyVerdict(workspace, { ...call, approved: true }, read);
+      return { actionClass, outcome: approved && approved.denial === null && approved.mode === "EXECUTE"
+        ? "asks a person" : "blocked", reasons: [alone.denial] };
+    }
     const reasons = alone.reasons ?? [];
     if (alone.mode === "EXECUTE" || actionClass === "READ_ONLY") return { actionClass, outcome: "runs", reasons };
     const approved = actionPolicyVerdict(workspace, { ...call, approved: true }, read);
