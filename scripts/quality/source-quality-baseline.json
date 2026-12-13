@@ -1005,7 +1005,6 @@
     {"id":"c0d021ebf0970645a90cb466b7433bb17d95d930383316e2cfef064e4cd681f5","file":"src/api/accessPolicy.ts","kind":"exports"},
     {"id":"087349f6ef513b98df8aaaf2dbc0e5197f7a4073a2aaf589a92938f7372f95af","file":"src/api/accessPolicy.ts","kind":"types"},
     {"id":"87b580a5a2bc70bc22fa9390f5beea01656b2771f371dd19d648065254c54d5f","file":"src/api/index.ts","kind":"exports"},
-    {"id":"2b12002d5d60e471a2c6c67d2ccafbcb3f192dcb111371c10be90733f863d5bb","file":"src/api/index.ts","kind":"types"},
     {"id":"697a74dc9c031cd0d6dd3d921f0bf02d7ad2b48b1731998aed4ea63f6b875e05","file":"src/api/index.ts","kind":"types"},
     {"id":"b40208f8bace4202ce500f769b4d8ac7941dab852b1f2983894602427cfcf682","file":"src/api/index.ts","kind":"types"},
     {"id":"fbcaaf6c171e8bc64920b1e65a5631334ec493cebb48ef11df6b4910cbaecffd","file":"src/api/resultRouteRegistry.ts","kind":"exports"},
