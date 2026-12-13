@@ -77,6 +77,15 @@ function seedUnrelatedOrphan(root: string, backend: "sqlite" | "jsonl"): void {
 }
 
 describe.each(["sqlite", "jsonl"] as const)("fork copy boundaries (%s)", backend => {
+  test("a fork takes no verified identity from caller metadata", () => {
+    const root = workspace(backend), parent = open(root);
+    toolTurn(parent, "fixture", "OK");
+    const forged = { runIdentity: { schema: "amc.run-identity/v1", acting: { agentId: identity.agentId },
+      credential: { type: "lease", version: 2 }, triggering: { subject: "forged" } } };
+    const child = forkSession({ workspace: root, parentSessionId: parent.sessionId, claimant, ...identity, ...forged } as never);
+    services.push(child.service);
+    expect(JSON.parse(rows(root, child.service.sessionId)[0]!.meta_json)).not.toHaveProperty("runIdentity");
+  });
   test("isolates an unrelated eligible session while authenticating the exact fork parent", () => {
     const root = workspace(backend), parent = open(root);
     const parentOnly = parent.recordProjectedEvidence({ eventType: "audit", payload: "Parent-only fixture payload.", meta: { fixture: true } });

@@ -454,7 +454,6 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
   const profile = promptProfileFor(options);
   const identity = {
     agentId: options.agentId,
-    ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken),
     harnessVersion: amcVersion,
     compositionDigest: compositionDigestOf(options, profile),
     policyDigest: policyDigestOf(options)
@@ -470,11 +469,12 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     resumed = opened.report;
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
-    const opened = forkSession({ workspace: options.workspace, ...options.forkFrom, ...identity });
+    const { parentSessionId, claimant, inheritConversation, handoffNote } = options.forkFrom;
+    const opened = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, leaseToken: options.leaseToken, ...identity });
     session = opened.service;
     parent = opened.parent;
   } else {
-    session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity });
+    session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }
   const orphanNotice = nativeStartNotice(session);
   session = redactingSessionFor(session);
