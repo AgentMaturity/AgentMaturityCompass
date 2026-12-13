@@ -1,6 +1,6 @@
 # `amc-sdk`
 
-Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports AMC runtimes `>=1.2.0,<1.3.0`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
+Drive an installed AMC native agent from Python. The client uses the standard library and launches one `amc acp` process with a fixed workspace, provider and credential reference. Pin the executable explicitly with `amc_bin` or `AMC_BIN` when multiple AMC installations exist. This wrapper supports stable AMC runtimes `1.2.x` and `2.0.x`; initialization refuses a missing, malformed, prerelease or incompatible `agentInfo.version` before opening any session. The Python package version is independent of the CLI version.
 
 ```python
 from amc_sdk import AmcAgent

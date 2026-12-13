@@ -12,7 +12,7 @@ Two pieces share this name:
 - The **`python-amc-sdk` adapter** launches a Python agent process under AMC with a lease. Like the other OpenAI-compatible adapters, it sets `OPENAI_BASE_URL` and `AMC_LLM_BASE_URL` to the AMC gateway route and puts the short-lived lease in `OPENAI_API_KEY`. Its default command is `python3 run_full_validation.py`, and detection runs `python3 -c "import amc; print(amc.__version__)"`.
 - The **Python SDK** (`amc_sdk`) drives AMC's native agent from Python. It starts one `amc acp` process with a fixed workspace, provider and credential reference, sends prompts, and exports a proof of the recorded session afterwards. It has no dependencies outside the standard library.
 
-The SDK supports AMC runtimes `>=1.2.0,<1.3.0`. The published 1.1.1 release is older, so the SDK refuses it at startup: use an AMC built from the current source, and point the SDK at it with `amc_bin=` or the `AMC_BIN` environment variable when more than one AMC is installed.
+The SDK supports stable AMC runtimes `1.2.x` and `2.0.x`. The published 1.1.1 release is older, so the SDK refuses it at startup: use an AMC built from the current source, and point the SDK at it with `amc_bin=` or the `AMC_BIN` environment variable when more than one AMC is installed.
 
 ## Installation
 

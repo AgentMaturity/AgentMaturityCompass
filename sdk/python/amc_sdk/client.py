@@ -46,9 +46,7 @@ SESSION_PAGE_FORMAT = "amc-session-event-page-v1"
 MAX_SESSION_PAGE_SIZE = 256
 MAX_VALIDATION_CHECKS = 8
 MAX_VALIDATION_CONFIG_PATH_BYTES = 4096
-# This wrapper targets AMC 1.2.x; its Python package version is independent.
-COMPATIBLE_RUNTIME_MIN = (1, 2, 0)
-COMPATIBLE_RUNTIME_MAX = (1, 3, 0)
+COMPATIBLE_RUNTIME_LINES = {(1, 2), (2, 0)}
 _CHECK_ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 # Match JavaScript String.trim, rather than Python's broader Unicode whitespace.
@@ -1136,8 +1134,8 @@ class AmcAgent:
             self.protocol_version, self.agent_info = 1, result.get("agentInfo", {})
             runtime_version = self.agent_info.get("version")
             match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", runtime_version) if isinstance(runtime_version, str) and len(runtime_version) <= 128 else None
-            if match is None or not COMPATIBLE_RUNTIME_MIN <= tuple(map(int, match.groups())) < COMPATIBLE_RUNTIME_MAX:
-                raise AmcProtocolError("select a compatible runtime (AMC >=1.2.0,<1.3.0) with amc_bin or AMC_BIN; "
+            if match is None or (int(match[1]), int(match[2])) not in COMPATIBLE_RUNTIME_LINES:
+                raise AmcProtocolError("select a compatible runtime (AMC 1.2.x or 2.0.x) with amc_bin or AMC_BIN; "
                                        "the discovered executable is missing or reports an incompatible agentInfo.version")
             self._capabilities = copy.deepcopy(result["agentCapabilities"])
             if "loadSession" in self._capabilities and type(self._capabilities["loadSession"]) is not bool:
