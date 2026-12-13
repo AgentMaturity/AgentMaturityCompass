@@ -70,7 +70,7 @@ function resolveConsolePath(pathname: string): string | null {
   return join(moduleDir(), "pages", file);
 }
 
-export function serveConsolePath(pathname: string, res: ServerResponse, consoleBasePath = "/console"): boolean {
+export function serveConsolePath(pathname: string, res: ServerResponse, consoleBasePath = "/console", agent?: string | null): boolean {
   if (!pathname.startsWith("/console")) {
     return false;
   }
@@ -86,6 +86,14 @@ export function serveConsolePath(pathname: string, res: ServerResponse, consoleB
     // The Location is relative so a workspace-prefixed mount (/w/<id>/console) redirects within its prefix.
     res.statusCode = 308;
     res.setHeader("location", "console/");
+    res.end();
+    return true;
+  }
+  if (pathname === "/console/dashboard" || pathname === "/console/dashboard.html" || pathname === "/console/score") {
+    // Keep the workspace prefix and the selected agent, never credentials from the old URL.
+    const page = pathname === "/console/score" ? "agent" : "home";
+    res.statusCode = 308;
+    res.setHeader("location", `./${page}${agent ? "?agent=" + encodeURIComponent(agent) : ""}`);
     res.end();
     return true;
   }

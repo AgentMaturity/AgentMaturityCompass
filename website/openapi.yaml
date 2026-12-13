@@ -1982,7 +1982,7 @@ components:
       required: [schemaVersion, provider, agentId, mode, status, failClosed, reasonCodes, installation, evidence, repairCommands, derivedDiagnostic, recorded, proofEligible, claimBoundary]
       properties:
         schemaVersion: { type: string, enum: ['2026-07-13'] }
-        provider: { type: string, enum: [claude-code, gemini-cli] }
+        provider: { type: string, enum: [claude-code, gemini-cli, pi, codex] }
         agentId: { type: string, nullable: true }
         mode: { type: string, nullable: true, enum: [observe, control] }
         status: { type: string, enum: [not_installed, awaiting_first_event, observed, fail_closed] }
@@ -11423,7 +11423,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [claude-code, gemini-cli]
+            enum: [claude-code, gemini-cli, pi, codex]
       responses:
         '200':
           description: Read-only hook health projection

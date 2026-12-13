@@ -1310,7 +1310,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
       if (pathname.startsWith("/console")) {
-        if (serveConsolePath(pathname, res)) {
+        if (serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
           return;
         }
       }
@@ -7675,6 +7675,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           return;
         }
         json(res, 200, {
+          codingHookProviders: (await import("../watch/codingHookProviders.js")).codingHookProviders,
           signature: integrationsVerifyCli(options.workspace),
           status: integrationsStatusCli(options.workspace)
         });

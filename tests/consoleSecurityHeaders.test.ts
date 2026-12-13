@@ -7,10 +7,10 @@ import { serveConsolePath } from "../src/console/consoleServer.js";
 const POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
   + "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-function serve(pathname: string): { status: number; headers: Record<string, string> } {
+function serve(pathname: string, agent?: string): { status: number; headers: Record<string, string> } {
   const headers: Record<string, string> = {};
   const res = { statusCode: 0, setHeader: (name: string, value: string) => { headers[name.toLowerCase()] = value; }, end: () => {} };
-  expect(serveConsolePath(pathname, res as unknown as ServerResponse)).toBe(true);
+  expect(serveConsolePath(pathname, res as unknown as ServerResponse, "/console", agent)).toBe(true);
   return { status: res.statusCode, headers };
 }
 
@@ -25,6 +25,16 @@ test("console pages, assets and misses carry the security headers", () => {
       "referrer-policy": "same-origin"
     });
   }
+});
+
+test("old Studio links keep the workspace prefix and only the encoded agent selection", () => {
+  for (const path of ["/console/dashboard", "/console/dashboard.html"]) {
+    expect(serve(path)).toMatchObject({ status: 308, headers: { location: "./home" } });
+  }
+  expect(serve("/console/score", "one&next=two")).toMatchObject({
+    status: 308, headers: { location: "./agent?agent=one%26next%3Dtwo" }
+  });
+  expect(serve("/console/score.html").status).toBe(200);
 });
 
 test("no console page has an inline script or handler that script-src 'self' would block", () => {

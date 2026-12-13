@@ -237,7 +237,7 @@ describe("canonical navigation", () => {
   test("every canonical link names an existing console page", () => {
     expect(api.CANONICAL_NAV?.length).toBe(50);
     for (const link of api.CANONICAL_NAV ?? []) {
-      expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "")}.html`), link.href).toBe(true);
+      expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
   });
 
@@ -256,7 +256,7 @@ describe("canonical navigation", () => {
   const OLD_ALIASES = ["dashboard"];
 
   test("every console page is in the menu, reached from its parent page, or an old alias", () => {
-    const menu = new Set((api.CANONICAL_NAV ?? []).map((link) => link.href.replace(/^\.\//, "")));
+    const menu = new Set((api.CANONICAL_NAV ?? []).map((link) => link.href.replace(/^\.\//, "").replace(/\.html$/, "")));
     for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html"))) {
       const page = file.slice(0, -5);
       if (menu.has(page) || OLD_ALIASES.includes(page)) continue;
@@ -284,7 +284,7 @@ describe("canonical navigation", () => {
       const nav = doc.querySelector("nav")!;
       const before = nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!.replace(/\.html$/, ""));
       api.renderCanonicalNav?.(nav);
-      const after = new Set(nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!));
+      const after = new Set(nav.querySelectorAll("a").map((anchor) => anchor.getAttribute("href")!.replace(/\.html$/, "")));
       const lost = before.filter((href) => !after.has(href));
       missing += lost.length;
       expect(lost, file).toEqual([]);

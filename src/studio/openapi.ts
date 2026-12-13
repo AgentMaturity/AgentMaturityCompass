@@ -597,7 +597,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
             name: "provider",
             in: "path",
             required: true,
-            schema: { type: "string", enum: ["claude-code", "gemini-cli"] },
+            schema: { type: "string", enum: ["claude-code", "gemini-cli", "pi", "codex"] },
           },
         ],
         responses: {
@@ -1504,7 +1504,7 @@ function studioSchemas(): Record<string, unknown> {
           additionalProperties: false,
           properties: {
             schemaVersion: { type: "string", const: "2026-07-13" },
-            provider: { type: "string", enum: ["claude-code", "gemini-cli"] },
+            provider: { type: "string", enum: ["claude-code", "gemini-cli", "pi", "codex"] },
             agentId: { type: ["string", "null"] },
             mode: { type: ["string", "null"], enum: ["observe", "control", null] },
             status: { type: "string", enum: ["not_installed", "awaiting_first_event", "observed", "fail_closed"] },

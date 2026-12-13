@@ -15,6 +15,7 @@ import { Readable } from "node:stream";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { installHookIntegration } from "../src/adapters/hookIntegration.js";
+import { providerSchema } from "../src/bridge/hookProviders.js";
 import { registerHookIntegrationCommands } from "../src/adapters/hookIntegrationCli.js";
 import { handleWatchRoute } from "../src/api/watchRouter.js";
 import { ingestObservedAepHookEvent, type ObservedAepActionEvent } from "../src/bridge/hookIngress.js";
@@ -188,6 +189,19 @@ afterEach(() => {
 });
 
 describe("AMC-1480 hook health and last-event diagnostics", () => {
+  test("Connections covers every coding hook, including observe-only Codex, and every listed health route works", async () => {
+    const workspace = newWorkspace();
+    const { codingHookProviders } = await import("../src/watch/codingHookProviders.js");
+    const excluded = ["acs", "dsh"]; // Protocol bridges, not coding agents.
+    expect(codingHookProviders.map(p => p.provider).sort()).toEqual(
+      [...providerSchema.options.filter(p => !excluded.includes(p)), "codex"].sort());
+    for (const row of codingHookProviders) {
+      expect(row.control).toBe(row.provider !== "codex");
+      const result = await callWatchRoute(workspace, `/api/v1/watch/hooks/${row.provider}/health`);
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ ok: true, data: { provider: row.provider, status: "not_installed" } });
+    }
+  });
   test("distinguishes not installed from an intact installation awaiting its first event without writing", () => {
     const workspace = newWorkspace();
     const absent = inspectHookHealth({ workspace, provider: "claude-code" });
@@ -423,11 +437,11 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
     const sourceReview = readFileSync("docs/source-reviews/AMC-1480-hook-health-diagnostics.md", "utf8");
     const ledger = readFileSync("docs/internal/agent-control-agentapprove-competitive-response.md", "utf8");
 
-    expect(app).toContain('["claude-code", "gemini-cli"]');
+    expect(app).toContain("status.codingHookProviders");
     expect(app).toContain('/api/v1/watch/hooks/${provider}/health');
     expect(app).toContain("Last verified event");
     expect(app).toContain("amc integrations init");
-    expect(app).toContain('disabled aria-disabled="true"');
+    expect(app).toContain("amc integrations init</code>");
     expect(app).not.toContain("JSON.stringify(status.status || status");
     expect(styles).toContain("button:disabled");
     expect(styles).toContain("cursor: not-allowed");

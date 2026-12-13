@@ -1434,7 +1434,7 @@ async function renderHome() {
     <summary>More</summary>
 
     <section class="quick-action-grid">
-      <a class="quick-action-card" href="./score"><span>01</span><strong>Score</strong><em>scoring commands</em></a>
+      <a class="quick-action-card" href="./score.html"><span>01</span><strong>Score</strong><em>scoring commands</em></a>
       <a class="quick-action-card" href="./assurance"><span>02</span><strong>Assure</strong><em>test your agent</em></a>
       <a class="quick-action-card" href="./evidence?agent=${encodeURIComponent(agentId)}"><span>03</span><strong>Evidence</strong><em>what your agent did</em></a>
       <a class="quick-action-card" href="./integrations"><span>04</span><strong>API</strong><em>connect your tools</em></a>
@@ -1564,7 +1564,13 @@ async function renderHome() {
 
 async function renderAgent() {
   const agentId = currentAgent();
-  const row = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`);
+  const [row, fleet] = await Promise.all([
+    apiGet(`/agents/${encodeURIComponent(agentId)}/status`),
+    apiGet("/api/v1/fleet/agents").then(apiPayload).catch(() => null)
+  ]);
+  // The workspace agent can live at the root, outside the Fleet directory.
+  const agents = Array.isArray(fleet?.agents) ? [{ id: "default" }, ...fleet.agents.filter(a => a.id !== "default")] : [];
+  const options = agents.map(({ id }) => `<option value="${htmlEscape(id)}"${id === agentId ? " selected" : ""}>${htmlEscape(id)}</option>`).join("");
   let report = null;
   if (row.latestRun?.runId) {
     report = await apiGet(`/runs/${encodeURIComponent(row.latestRun.runId)}/report?agentId=${encodeURIComponent(agentId)}`);
@@ -1590,6 +1596,12 @@ async function renderAgent() {
       <p class="muted">${htmlEscape(sealFails ? "This run's record does not pass its seal check, so none of these numbers can back a claim."
         : String(report.evidenceReadiness?.claimBoundary || "Verify evidence readiness before relying on this score."))}</p>` : "");
   root.innerHTML = `${pageIntroHtml("How your agent is doing", `Agent ${agentId}: its latest score, and what to improve next.`, { id: "agentIntro" })}
+    <div class="row wrap agent-selector">
+      ${options ? `<label>Select agent <select id="agentPicker">
+        ${agents.some(({ id }) => id === agentId) ? "" : '<option value="" disabled selected>Choose an agent</option>'}${options}
+      </select></label>` : '<span class="muted">Agent list unavailable.</span>'}
+      <a href="./fleet">All agents</a>
+    </div>
     <section class="card agent-card">
       ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
@@ -1599,6 +1611,9 @@ async function renderAgent() {
       ${report ? moreInfo("About this score", details) : details}
     </section>
   `;
+  document.getElementById("agentPicker")?.addEventListener("change", event => {
+    window.location.assign(`./agent?agent=${encodeURIComponent(event.currentTarget.value)}`);
+  });
   bindFullScore("agentRunScore", renderAgent, agentId);
 }
 
@@ -2592,65 +2607,54 @@ async function renderCompliance() {
 }
 
 async function renderIntegrations() {
-  const [status, ...hookHealth] = await Promise.all([
-    apiGet("/integrations/status"),
-    ...["claude-code", "gemini-cli"].map(async (provider) => {
-      try {
-        return apiPayload(await apiGet(`/api/v1/watch/hooks/${provider}/health`));
-      } catch {
-        return {
-          provider,
-          agentId: null,
-          mode: null,
-          status: "unavailable",
-          reasonCodes: ["HOOK_HEALTH_UNAVAILABLE"],
-          evidence: { eventCount: 0, lastEvent: null }
-        };
-      }
-    })
-  ]);
-  const hookRows = hookHealth.map((health) => {
+  const status = await apiGet("/integrations/status");
+  const providers = Array.isArray(status.codingHookProviders) ? status.codingHookProviders : [];
+  const hookRows = (await Promise.all(providers.map(async ({ provider, label, control, qualifiedVersions }) => {
+    const health = await apiGet(`/api/v1/watch/hooks/${provider}/health`).then(apiPayload)
+      .catch(() => ({ status: "unavailable", reasonCodes: ["HOOK_HEALTH_UNAVAILABLE"] }));
     const statusClass = health.status === "observed" ? "ok" : "warn";
     const lastEvent = health.evidence?.lastEvent;
     const lastObserved = lastEvent
       ? `${lastEvent.eventType} at ${new Date(lastEvent.observedAt).toLocaleString()}`
       : "No verified event";
     return `<tr>
-      <td><strong>${htmlEscape(health.provider)}</strong></td>
+      <td><strong>${htmlEscape(label)}</strong></td>
+      <td>${control ? "Control and observe" : "Observe only"}
+        ${qualifiedVersions?.length ? `<br><small>Control versions: ${htmlEscape(qualifiedVersions.join(", "))}</small>` : ""}</td>
       <td><span class="pill ${statusClass}">${plainCodeHtml(health.status)}</span></td>
       <td>${htmlEscape(health.agentId || "not bound")}</td>
       <td>${htmlEscape(health.mode || "none")}</td>
       <td>${htmlEscape(lastObserved)}</td>
       <td>${(health.reasonCodes || []).map(plainCodeHtml).join(", ") || "none"}</td>
     </tr>`;
-  }).join("");
+  }))).join("");
   const integrationStatus = status.status || {};
   const integrationReady = status.signature?.valid === true;
   const integrationChannels = Array.isArray(integrationStatus.channels) ? integrationStatus.channels : [];
   const queueStats = integrationStatus.queueStats || {};
-  const integrationGuidance = integrationReady
-    ? `${integrationChannels.filter((channel) => channel.enabled).length} enabled channel(s). Test events use the signed routing configuration.`
-    : "Run amc integrations init in this workspace before dispatching a test event.";
+  const enabled = integrationChannels.filter((channel) => channel.enabled).length;
+  const missing = status.signature?.reason === "integrations config missing";
   root.innerHTML = `
     ${card("Connections", `
-      <p>Signature: <strong>${plainCodeHtml(integrationReady ? "VALID" : "NOT_CONFIGURED")}</strong></p>
+      <p>Signature: <strong>${plainCodeHtml(integrationReady ? "VALID" : missing ? "NOT_CONFIGURED" : "INVALID")}</strong></p>
       <div class="row wrap">
         <span class="pill">${integrationChannels.length} channels</span>
         <span class="pill">${Number(queueStats.pending || 0)} pending</span>
         <span class="pill">${Number(queueStats.deadLetter || 0)} dead letters</span>
       </div>
-      <p class="muted">${htmlEscape(integrationGuidance)}</p>
-      <div class="row wrap">
-        <button id="integrationTestBtn" data-roles="OWNER,OPERATOR"${integrationReady ? "" : ' disabled aria-disabled="true"'}>Send a test event</button>
-      </div>
-      <pre id="integrationOut" class="scroll">No test event dispatched.</pre>
+      ${missing ? "<p>In this workspace, run <code>amc integrations init</code> to create a signed channel configuration.</p>"
+        : !integrationReady ? "<p>Check the channel configuration with <code>amc integrations verify</code>.</p>"
+        : !enabled ? "<p>Enable a channel in <code>.amc/integrations.yaml</code>, review the routing, then run <code>amc integrations sign</code>.</p>"
+        : `<p class="muted">${enabled} enabled. Test events use the signed routing configuration.</p>
+          <button id="integrationTestBtn" data-roles="OWNER,OPERATOR">Send a test event</button>
+          <pre id="integrationOut" class="scroll">No test event dispatched.</pre>`}
     `)}
     ${card("Provider Hook Health", `
       <p class="muted">Read on demand from signed installation state and existing Watch evidence. Last verified event is historical, not a current-liveness signal.</p>
       <div class="scroll">
         <table>
-          <thead><tr><th>Provider</th><th>State</th><th>Agent</th><th>Mode</th><th>Last verified event</th><th>Reason</th></tr></thead>
-          <tbody>${hookRows}</tbody>
+          <thead><tr><th>Provider</th><th>Available modes</th><th>State</th><th>Agent</th><th>Configured mode</th><th>Last verified event</th><th>Reason</th></tr></thead>
+          <tbody>${hookRows || '<tr><td colspan="7">Hook list unavailable.</td></tr>'}</tbody>
         </table>
       </div>
     `)}

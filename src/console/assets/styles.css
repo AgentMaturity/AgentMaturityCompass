@@ -1037,6 +1037,18 @@ fieldset.role-picker label, fieldset.check-row label, label.check-row { display:
 .ask-inline [role="alert"] { flex-basis: 100%; margin: 0; }
 
 .users-table td:first-child { overflow-wrap: anywhere; max-width: 18ch; }
+.agent-selector { margin-block: 1rem; gap: 1rem; }
+.agent-selector select { max-width: min(24rem, 68vw); }
+.trace-review-entry, .project-trace-entry { display: inline-block; padding-block: .5rem; margin-inline-end: 1rem; }
+@media (max-width: 560px) {
+  .users-table, .users-table tbody, .users-table tr, .users-table td { display: block; width: 100%; min-width: 0; }
+  .users-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .users-table tr { padding-block: .75rem; border-bottom: 1px solid currentColor; }
+  .users-table td { border: 0; padding: .3rem 0; }
+  .users-table td:first-child { max-width: none; font-weight: 700; }
+  .users-table .role-picker { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+  .users-table .role-picker legend { max-width: 100%; white-space: normal; }
+}
 
 /* ── The redesign's pieces (pageKit.js): route, picture card, notice chip, more info, empty state ─────────── */
 

@@ -43,7 +43,7 @@ describe("the scoring commands page", () => {
 
   test("Home's quick action calls it scoring commands, not diagnostics", () => {
     const app = readFileSync("src/console/assets/app.js", "utf8");
-    const card = app.match(/<a class="quick-action-card" href="\.\/score">.*?<\/a>/)?.[0] ?? "";
+    const card = app.match(/<a class="quick-action-card" href="\.\/score\.html">.*?<\/a>/)?.[0] ?? "";
     expect(card).toContain("<em>scoring commands</em>");
     expect(card).not.toContain("run diagnostics");
   });

@@ -50,9 +50,11 @@ export async function handleWatchRoute(
       return true;
     }
     try {
-      const provider = decodeURIComponent(hookHealthMatch[1]!);
-      if (provider !== 'claude-code' && provider !== 'gemini-cli') {
-        apiError(res, 400, 'provider must be claude-code or gemini-cli');
+      const name = decodeURIComponent(hookHealthMatch[1]!);
+      const { codingHookProviders } = await import('../watch/codingHookProviders.js');
+      const provider = codingHookProviders.find(item => item.provider === name)?.provider;
+      if (!provider) {
+        apiError(res, 400, 'Unsupported coding hook provider');
         return true;
       }
       const { inspectHookHealth } = await import('../watch/hookHealthDiagnostics.js');
