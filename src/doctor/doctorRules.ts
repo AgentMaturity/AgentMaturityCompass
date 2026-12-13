@@ -320,7 +320,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
     : flush ? "Crash durable. Requests a full drive flush on macOS for power loss."
       : "Crash durable. Power loss on macOS can lose recent commits.";
   checks.push({ id: "ledger-durability", status: "INFO",
-    message: `SQLite ledger synchronous=${sync} fullfsync=${flush ? "on" : "off"}. ${durability}` });
+    message: `SQLite ledger synchronous=${sync} fullfsync=${flush ? "on" : "off"} for a new connection in this environment. ${durability}` });
   checks.push({ id: "studio-restart", status: "INFO",
     message: "Studio has single-instance login and write throttles. Counters reset on restart. Workspace legal holds persist in the signed registry." });
   const studio = studioStatus(workspace);

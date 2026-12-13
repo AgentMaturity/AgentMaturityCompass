@@ -8,7 +8,7 @@ message's text once per projection and checks those bytes against the
 committed digest. It keeps no payload cache between page requests.
 
 The local regression test in `tests/studioNativeTaskPages.test.ts` allows
-30 seconds for 520 messages across nine pages of up to 64 rows. The timer
+15 seconds for 520 messages across nine pages of up to 64 rows. The timer
 excludes fixture creation. This budget applies to the SQLite test fixture.
 Larger stores, attachments and concurrent writes can increase read time.
 

@@ -86,7 +86,8 @@ test("Studio recovers all committed updates beyond its display suffix through ow
     const durationMs = Math.round(performance.now() - started);
     console.log("Studio authenticated history", { messages: text.length, pages, durationMs });
     expect(pages).toBe(9);
-    expect(durationMs).toBeLessThan(30_000);
+    // End-to-end guard below the original 19 s observation. The separate projection test counts payload reads.
+    expect(durationMs).toBeLessThan(15_000);
     const resume = response.page!.resumeCursor;
     expect(service.poll(actor, taskId, { cursor: resume, limit: 64 }).events).toEqual([]);
     expect(() => service.poll({ ...actor, principalId: "another-owner" }, taskId, { cursor: resume, limit: 64 }))

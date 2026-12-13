@@ -11,6 +11,12 @@ const readme = read("README.md");
 const gettingStarted = read("docs/GETTING_STARTED.md");
 const website = read("website/docs/getting-started.html");
 
+test("keeps Windows setup and gateway-only provider guidance visible", () => {
+  expect(read("docs/INSTALL.md").split("## System Requirements")[0]).toMatch(/Windows.*native shell.*unavailable[^]*WSL/);
+  const providers = read("docs/NATIVE_PROVIDERS.md");
+  for (const provider of ["Bedrock", "Vertex"]) expect(providers).toMatch(new RegExp(provider + ".*gateway template only", "i"));
+});
+
 function nearby(text: string, needle: string, radius = 200): string[] {
   const windows: string[] = [];
   for (let index = text.indexOf(needle); index !== -1; index = text.indexOf(needle, index + 1)) {
