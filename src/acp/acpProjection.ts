@@ -1,6 +1,6 @@
 import { UNSIGNED } from "../agent/runReport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
-import { readEventPayload } from "../session/eventPayload.js";
+import { readEventPayload, type EventPayloadRead } from "../session/eventPayload.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -109,16 +109,18 @@ export function projectSessionUpdates(
       continue;
     }
     if (inSummaryStep(event) || failed.get(event.id) === true) continue;
-    if (options.includeUser && (event.event_type === "user/message" || event.event_type === "tool/result"
+    // Reuse only this row's bytes for rendering. Each subsequent projection reads and checks the payload again.
+    const replay = options.includeUser && (event.event_type === "user/message" || event.event_type === "tool/result"
       || (event.event_type === "assistant/block" && metaOf(event)["blockKind"] === "text"))
-      && readEventPayload(workspace, event).status !== "ok") {
+      ? readEventPayload(workspace, event) : undefined;
+    if (replay && replay.status !== "ok") {
       throw new Error("Session history payload is unavailable; cannot faithfully replay the conversation.");
     }
     const currentPlan = options.includeCurrentPlans ? projectCurrentAcpPlan(workspace, event, events) : null;
     const update = currentPlan ?? (options.includeUser && event.event_type === "user/attachment"
       ? projectAcpAttachment(workspace, event, events)
       : options.includeUser && event.event_type === "user/message"
-        ? userUpdate(workspace, event) : updateFor(workspace, event, options.includeThoughts === true));
+        ? userUpdate(payloadText(workspace, event, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
     if (update) {
       if (options.includeUser) {
         // The replay array is preflighted before session/load emits ANY prefix.
@@ -143,13 +145,12 @@ export function projectSessionUpdates(
   return { updates, unsigned, ...(options.includeEventIdentity ? { entries } : {}) };
 }
 
-function userUpdate(workspace: string, event: EvidenceEvent): AcpSessionUpdate | null {
-  const text = payloadText(workspace, event);
+function userUpdate(text: string | null): AcpSessionUpdate | null {
   // The runtime-context snapshot the pre-step committed (GAP-WP39) is harness context, not something the client said.
   return text === null || isContextSnapshot(text) ? null : { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
 }
 
-function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boolean): AcpSessionUpdate | null {
+function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boolean, replay?: EventPayloadRead): AcpSessionUpdate | null {
   const meta = metaOf(event);
 
   if (event.event_type === "assistant/block") {
@@ -159,7 +160,7 @@ function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boo
     // same action twice.
     const kind = meta["blockKind"];
     if (kind !== "text" && !(includeThoughts && kind === "thinking")) return null;
-    const text = payloadText(workspace, event);
+    const text = payloadText(workspace, event, replay);
     if (text === null) return null;
     return { sessionUpdate: kind === "text" ? "agent_message_chunk" : "agent_thought_chunk", content: { type: "text", text } };
   }
@@ -184,7 +185,7 @@ function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boo
   if (event.event_type === "tool/result") {
     const toolCallId = meta["toolCallId"];
     if (typeof toolCallId !== "string") return null;
-    const text = payloadText(workspace, event);
+    const text = payloadText(workspace, event, replay);
     return {
       sessionUpdate: "tool_call_update",
       toolCallId,
@@ -222,8 +223,7 @@ function metaOf(event: EvidenceEvent): Record<string, unknown> {
  * report. Refuse the projection instead of advancing past missing content: a
  * silently shortened stream would falsely imply faithful delivery.
  */
-function payloadText(workspace: string, event: EvidenceEvent): string | null {
-  const payload = readEventPayload(workspace, event);
+function payloadText(workspace: string, event: EvidenceEvent, payload = readEventPayload(workspace, event)): string | null {
   if (payload.status !== "ok") throw new AcpFailure(ACP_ERROR.internal,
     "Committed ACP text payload is unavailable; the stream cannot faithfully continue.", { reason: `payload-${payload.status}` });
   if (sha256Hex(payload.bytes) !== event.payload_sha256) throw new Error("ACP payload does not match its committed digest.");

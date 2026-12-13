@@ -69,9 +69,12 @@ test("Studio recovers all committed updates beyond its display suffix through ow
   const service = createNativeTaskService({ workspace, environment: { PATH: process.env.PATH } });
   try {
     const before = loadSessionEventHistory({ workspace, sessionId }), descriptor = readFileSync(join(descriptors.directory, `${taskId}.json`));
+    const started = performance.now();
+    let pages = 0;
     let response = service.poll(actor, taskId, { limit: 64 });
     const text: string[] = [];
     for (;;) {
+      pages++;
       expect(response.truncated).toBe(false);
       expect(response.page).toMatchObject({ committed: true, sessionId, agentId: "default" });
       expect(response.events.length).toBeLessThanOrEqual(64);
@@ -80,6 +83,10 @@ test("Studio recovers all committed updates beyond its display suffix through ow
       response = service.poll(actor, taskId, { cursor: response.page.nextCursor, limit: 64 });
     }
     expect(text).toEqual(Array.from({ length: 520 }, (_, index) => `Committed message ${index}`));
+    const durationMs = Math.round(performance.now() - started);
+    console.log("Studio authenticated history", { messages: text.length, pages, durationMs });
+    expect(pages).toBe(9);
+    expect(durationMs).toBeLessThan(30_000);
     const resume = response.page!.resumeCursor;
     expect(service.poll(actor, taskId, { cursor: resume, limit: 64 }).events).toEqual([]);
     expect(() => service.poll({ ...actor, principalId: "another-owner" }, taskId, { cursor: resume, limit: 64 }))
@@ -198,6 +205,19 @@ function recordedCollector(blocks = ["First committed block.", "Second committed
   const sessionId = writer.sessionId; writer.close({ reason: "complete" }); writer.disposeWithoutClosing();
   return { workspace, rows: loadSessionEventHistory({ workspace, sessionId }).events };
 }
+
+test("Studio reads each text payload once per projection and checks it again on the next read", async () => {
+  const { workspace, rows } = recordedCollector();
+  const payloads = await import("../src/session/eventPayload.js");
+  const read = vi.spyOn(payloads, "readEventPayload");
+  try {
+    const project = () => projectSessionUpdates(workspace, rows, 0, { includeUser: true, collectUpdate: () => {} });
+    project();
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockReturnValueOnce({ status: "ok", bytes: Buffer.from("changed") });
+    expect(project).toThrow(/committed digest/);
+  } finally { read.mockRestore(); }
+});
 
 test("Studio collector visits every committed update without retaining a second replay array", () => {
   const { workspace, rows } = recordedCollector(), collected: AcpSessionUpdate[] = [];

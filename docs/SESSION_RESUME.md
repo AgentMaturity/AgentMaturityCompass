@@ -1,5 +1,19 @@
 # Native session resume and recovery
 
+## Reading long histories in Studio
+
+Studio checks the stored history on each page request. A cursor identifies
+a position and grants no permission to read it. During replay AMC reads a
+message's text once per projection and checks those bytes against the
+committed digest. It keeps no payload cache between page requests.
+
+The local regression test in `tests/studioNativeTaskPages.test.ts` allows
+30 seconds for 520 messages across nine pages of up to 64 rows. The timer
+excludes fixture creation. This budget applies to the SQLite test fixture.
+Larger stores, attachments and concurrent writes can increase read time.
+
+## Resuming a session
+
 AMC can continue an eligible unsealed native SQLite or JSONL session using `amc agent-loop run --session <id>`. End the previous run with `--keep-open` to record a signed handover. Both backends require the original agent, execution composition and policy: provider/model, tool scope, step/token limits, approval and validation selection. Changing those settings is not a resume of the original execution contract. A closed session can be used as the parent of a new run with `--fork-from <id>`.
 
 The original process owns its session from `session/open` until signed release or close. Completing a turn does not release ownership. A second process receives `LIVE_WRITER` while that owner is alive, including between sealed turns. The writer identity comes from the actual local process; caller-provided claimant fields are retained only as audit information.
