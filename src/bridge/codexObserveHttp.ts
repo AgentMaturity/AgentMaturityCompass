@@ -13,7 +13,7 @@ import { guardHookAudit } from "./hookAuditLatch.js";
 import { MAX_CONTROL_HOOK_BODY_BYTES } from "./hookControl.js";
 import { consumeObservedHookRateLimit } from "./hookIngress.js";
 import { HookControlError } from "./hookProviders.js";
-import { recordSessionEvent } from "./sessionObservations.js";
+import { recordLeasedSessionEvent } from "./sessionObservations.js";
 
 /** Whether the payload names Codex's PostToolUse (its own strict route); anything else is a session hook. */
 const isPostToolUse = (rawInput: string): boolean => { try { return (JSON.parse(rawInput) as { hook_event_name?: unknown })?.hook_event_name === "PostToolUse"; } catch { return false; } };
@@ -45,7 +45,7 @@ export async function handleCodexObserveHttp(options: { workspace: string; req: 
     // Session hooks (SessionStart, Stop, Subagent*, *Compact, Interrupt, …) are recorded as self-reported under the same
     // audit latch and intake caps as tool observations (recordLeasedObservation), so they can be refused with 429 or 503.
     if (!isPostToolUse(rawInput)) {
-      const session = recordSessionEvent({ workspace, agentId: lease.agentId, provider: "codex", rawInput, leaseId: lease.leaseId });
+      const session = recordLeasedSessionEvent(workspace, "codex", rawInput, lease, auth.leaseCarrier);
       writeControlJson(res, 201, { ok: true, observed: true, claim: "self-reported", ...session });
       return true;
     }

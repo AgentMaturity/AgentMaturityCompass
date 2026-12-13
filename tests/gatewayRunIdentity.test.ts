@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { expect, test } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
+import { handleCodexObserveHttp } from "../src/bridge/codexObserveHttp.js";
 import { handleSessionHookHttp } from "../src/bridge/sessionObservations.js";
 import { getPublicKeyHistory } from "../src/crypto/keys.js";
 import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
@@ -24,7 +25,7 @@ function fixture() {
   pinWorkspaceMonitor(workspace);
   const { owner } = initUsersConfig({ workspace, username: "operator", password: "local-fixture-password" });
   const input: IssueLeaseInput = { workspace, agentId: "default", ttlMs: 600_000, scopes: ["gateway:llm", "hook:observe"],
-    routeAllowlist: ["/test", "/hooks/session/v1"], modelAllowlist: ["*"], maxTokensPerMinute: 100_000,
+    routeAllowlist: ["/test", "/hooks/session/v1", "/hooks/codex/v1"], modelAllowlist: ["*"], maxTokensPerMinute: 100_000,
     maxRequestsPerMinute: 10, maxCostUsdPerDay: null };
   const { token, payload } = issueSessionLease({ ...input, principalKey: `LOCAL_USER:${owner.userId}` });
   const identity = { schema: "amc.run-identity/v1", acting: { agentId: "default", runAs: "default", spiffeId: null },
@@ -94,14 +95,15 @@ test("model receipts bind the verified principal on both sides of a request with
   expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
 }, 60_000);
 
-test("a hook observation identifies the lease holder but leaves the provider's report self-reported", async () => {
+test.each([["session", handleSessionHookHttp], ["codex", handleCodexObserveHttp]] as const)(
+  "the %s hook records the lease holder and keeps the account self-reported", async (endpoint, handle) => {
   const { workspace, token, identity } = fixture();
   const server = createServer((req, res) => {
-    void handleSessionHookHttp({ workspace, req, res, url: new URL(req.url!, "http://localhost") });
+    void handle({ workspace, req, res, url: new URL(req.url!, "http://localhost") });
   });
   const base = await listen(server);
   try {
-    const response = await fetch(base + "/hooks/session/v1", { method: "POST",
+    const response = await fetch(base + "/hooks/" + endpoint + "/v1", { method: "POST",
       headers: { "x-amc-lease": token, "content-type": "application/json" },
       body: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "one word", agentId: "other",
         runIdentity: { triggering: "other-user" } }) });

@@ -1,4 +1,3 @@
-import { leaseRunIdentity, type LeaseRunIdentity } from "../leases/leaseRunIdentity.js";
 /**
  * Whole-session observation (Watch): what Claude Code and Codex report at their session hooks (session start and end,
  * prompts, turn ends and failures, sub-agents, compaction, permission prompts, interrupts), recorded as the provider's
@@ -16,6 +15,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { codexSessionSha256 } from "../adapters/codex/codexIdentity.js";
 import { CLAUDE_OBSERVE_SESSION_HOOKS, claudeSessionSha256 } from "../adapters/hookProviders/claudeCode.js";
 import { openLedger } from "../ledger/ledger.js";
+import { leaseRunIdentity, type LeaseRunIdentity } from "../leases/leaseRunIdentity.js";
+import type { LeaseCarrier } from "../leases/leaseCarriers.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { isLoopback, readCapped } from "../standards/acs/acsGuardianHttp.js";
 import { writeControlJson } from "../utils/controlHttpResponses.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -94,6 +96,13 @@ export function recordSessionEvent(input: { workspace: string; agentId: string; 
   });
 }
 
+/** Bind every HTTP session observation to the same lease used for admission and rate limits. */
+export function recordLeasedSessionEvent(workspace: string, provider: SessionProvider, rawInput: string,
+  lease: LeasePayload, carrier: LeaseCarrier | null | undefined) {
+  return recordSessionEvent({ workspace, agentId: lease.agentId, provider, rawInput, leaseId: lease.leaseId,
+    runIdentity: leaseRunIdentity(workspace, lease, carrier ?? null) });
+}
+
 const SESSION_HOOK_ROUTE = "/hooks/session/v1";
 export const SESSION_HOOK_PATH = `/bridge${SESSION_HOOK_ROUTE}`;
 const refuse = (res: ServerResponse, status: number, error: string): true => {
@@ -118,8 +127,7 @@ export async function handleSessionHookHttp(options: { workspace: string; req: I
     }
     const rawInput = await readCapped(req, MAX_SESSION_EVENT_BYTES);
     if (rawInput === null) return refuse(res, 413, "session hook payload exceeds 256 KiB");
-    const recorded = recordSessionEvent({ workspace, agentId: auth.payload.agentId, provider, rawInput, leaseId: auth.payload.leaseId,
-      runIdentity: leaseRunIdentity(workspace, auth.payload, auth.leaseCarrier ?? null) });
+    const recorded = recordLeasedSessionEvent(workspace, provider, rawInput, auth.payload, auth.leaseCarrier);
     writeControlJson(res, 201, { ok: true, observed: true, claim: "self-reported", ...recorded });
   } catch (error) {
     if (error instanceof HookControlError) return refuse(res, error.statusCode, error.message);
