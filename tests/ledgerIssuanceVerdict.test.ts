@@ -224,6 +224,7 @@ const DECISIONS: Record<string, Decision> = {
   // Row or source provenance labels.
   "src/api/consoleReadRoutes2.ts": { decision: "console list of A4 packages: verified means the package signature verified", reason: "package signature, not a ledger verdict" },
   "src/assurance/executed/evidence.ts": provenance("executed assurance row provenance"),
+  "src/attest/portableSession.ts": issues("signs portable statements from a pinned, sealed session and rechecks its receipt bindings"),
   "src/audit/validationPackage.ts": { decision: "validation package references: labelled verified only from the collection validationSessions gates on the fresh verdict", reason: "issues through validationSessions" },
   "src/catalog/evidence/mappingAdapter.ts": provenance("catalog evidence item provenance"),
   "src/catalog/evidence/types.ts": provenance("the provenance type"),

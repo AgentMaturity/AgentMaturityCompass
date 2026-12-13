@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -48,6 +48,20 @@ async function run(pin: string, file: string) {
   registerSessionExportCommands(session);
   await session.parseAsync(["export", id, "--portable", "--out", file, "--expect-monitor", pin], { from: "user" });
 }
+
+test("a moved workspace cannot issue a portable record until its new path is anchored", async () => {
+  vi.stubEnv("AMC_HOME", realpathSync(mkdtempSync(join(tmpdir(), "amc-portable-owner-"))));
+  const { pin } = setup();
+  process.chdir(cwd);
+  const moved = workspace + "-moved";
+  renameSync(workspace, moved);
+  workspace = moved;
+  process.chdir(workspace);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await run(pin, "moved.json");
+  expect(process.exitCode).toBe(1);
+  expect(() => readFileSync("moved.json")).toThrow(/ENOENT/);
+}, 60000);
 
 test("session export emits one signed TRACE claim and one in-toto statement per actual receipt, deterministically", async () => {
   const { hashes, pin } = setup();

@@ -4,7 +4,8 @@ import jcs from "canonicalize";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { openLedger } from "../ledger/ledger.js";
-import { verifyEvidenceEventIntegrity, verifyLedgerIntegrity } from "../ledger/ledgerVerification.js";
+import { verifyEvidenceEventIntegrity } from "../ledger/ledgerVerification.js";
+import { issuanceChecks, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { verifyReceipt } from "../receipts/receipt.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -28,9 +29,9 @@ const policy = { profile, require: ["pinned-monitor", "sealed-session", "bound-r
 export function exportPortableSession(workspace: string, sessionId: string, monitor: string, trust: TrustContext) {
   if (!isHash(monitor)) throw new Error("--portable requires --expect-monitor with the monitor fingerprint");
   if (resolveSessionStoreBackend(workspace) !== "sqlite") throw new Error("Portable records require the SQLite ledger");
-  const verdict = verifyLedgerIntegrity(workspace, { expectedMonitorFingerprint: monitor, trust });
+  const verdict = verifyLedgerForIssuance(workspace, { trust, checks: issuanceChecks(workspace) });
   if (!verdict.ok || !verdict.trustRoot.anchored || verdict.trustRoot.monitorFingerprint !== monitor) {
-    throw new Error("The ledger did not verify against the supplied monitor");
+    throw new Error("The ledger did not verify for export against the supplied monitor" + (verdict.notClean ? " (" + verdict.notClean + ")" : ""));
   }
   const ledger = openLedger(workspace, { readonly: true });
   try {
