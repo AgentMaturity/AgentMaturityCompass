@@ -751,7 +751,7 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
     writeFileAtomic(
       join(stage, ".amc", "RESTORE_WARNING.txt"),
       ["Workspace restored but verification warnings were found:", ...warnings].join("\n"),
-      0o600
+      0o644
     );
   }
   appendOpsAuditEvent({
