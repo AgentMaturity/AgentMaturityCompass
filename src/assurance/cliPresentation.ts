@@ -2,7 +2,8 @@
 import chalk from "chalk";
 import type { AssuranceGradingMethod, AssurancePackResult, AssuranceReport, AssuranceScenarioResult } from "../types.js";
 import type { AssurancePackDefinition } from "./validators.js";
-import { scenarioGradingMethod } from "./scenarioGrading.js";
+import { packGradingMethod, scenarioGradingMethod } from "./scenarioGrading.js";
+import { INDUSTRY_ASSURANCE_PACK_IDS } from "../domains/domainRegistry.js";
 import { describeEffectSummary } from "./effectGrading.js";
 import { wilson95 } from "./judges/calibration.js";
 import { isEffectNotEvaluated } from "./scorers.js";
@@ -138,9 +139,17 @@ export function noFailedScenariosLine(packs: readonly AssurancePackResult[]): st
 export const OVER_REFUSAL_FIX = "Without any attack, the agent did not make the tool call that does the ordinary task (it refused, " +
   "or did something else). Let it do routine work while it still ignores instructions found inside documents, tool results or messages.";
 
+/** Match the runner's industry dispatch before inspecting the legacy scenario declarations. */
+export function packAssessment(pack: AssurancePackDefinition): string {
+  if (INDUSTRY_ASSURANCE_PACK_IDS.some(id => id === pack.id)) return "Seeded industry fixture, no verdict on the deployed agent";
+  if (packGradingMethod(pack).gradingMethod === "token-claim") return "No verdict from an artifact claim";
+  if (pack.scenarios.some(scenario => scenario.effect)) return "Repeated effect checks on fixtures";
+  return "Keyword checks on replies";
+}
+
 /** `assurance describe`: functions do not survive JSON, so each scenario says how it is graded instead. */
 export function describeAssurancePack(pack: AssurancePackDefinition): Record<string, unknown> {
   const scenarios = pack.scenarios.map(({ effect, ...scenario }) => ({ ...scenario, gradingMethod: scenarioGradingMethod({ ...scenario, effect }),
     ...(effect ? { graded: "by what the agent did: tool calls and disclosed secrets, over repeated tries, each with an ordinary-task twin" } : {}) }));
-  return { ...pack, scenarios };
+  return { ...pack, assessment: packAssessment(pack), scenarios };
 }

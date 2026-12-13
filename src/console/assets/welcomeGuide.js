@@ -100,7 +100,7 @@ export const ACTIVATION_HELP = {
     (agent) => `On Home, press "Connect an agent" under First steps, or run <code>amc connect --agent ${esc(agent)}</code> in your terminal.`],
   observed_action: ["AMC has recorded at least one real action by your agent.",
     (agent) => `Run one task with a real model: open <a href="./native-tasks?agent=${encodeURIComponent(agent)}">Run a task</a>, or use your connected agent once. Only actions AMC records with a signed receipt count, so a task on the stand-in model does not.`],
-  control_decision: ["An AMC guardrail has checked one of your agent's actions and allowed or stopped it.",
+  control_decision: ["An AMC guardrail checked an action and allowed or stopped it. Text detectors use pattern checks. Accuracy not measured.",
     (agent) => `Turn on control mode: run <code>amc connect hooks install --provider claude-code --agent ${esc(agent)} --mode control</code> in your terminal (use <code>gemini-cli</code> or <code>pi</code> as the provider if that is your agent), then run one action.`],
   signed_proof: ["AMC has sealed that decision in a signed record you can show to others.",
     () => `This appears by itself after the first control decision. Then look at it on the <a href="./evidence">Evidence</a> page.`]

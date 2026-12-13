@@ -123,6 +123,8 @@ In Compass Console, open **Run a task** to run the same native AMC runtime from 
 
 ## Assess agent maturity
 
+Quickscore answers are self-reported. Survey points stay visible and the level stops at L1. Run `amc assurance list` to see which packs check replies, run fixtures or give no verdict. Guardrail text detectors use pattern checks. Accuracy not measured. The [methodology](website/methodology.html) explains what drift, hallucination detection and Truthguard check.
+
 AMC also scores an agent from L0 to L5 using attributable evidence. An imported claim and an observed execution outcome carry different authority. A score describes the available evidence; signing the report is not independent assessment and does not make the underlying claims true.
 
 ```bash

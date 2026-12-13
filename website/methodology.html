@@ -101,8 +101,18 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <h2>What AMC checks</h2>
 <div class="card">
 <p><strong>244 default diagnostic questions</strong> across 5 layers, plus 20 optional lifecycle questions, free, for 264 questions total</p>
-<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong>: sets of attack tests, including whether an agent fakes good behavior, holds back what it can do, or works against its instructions in secret. Nine are graded by what the agent did over repeated tries, with a rate and a 95% interval. The rest are graded by keywords. A low rate does not show the agent is safe.</p>
-<p><strong>Records over claims</strong>: only records AMC made itself can take a question above L1</p>
+<p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong> use different checks. Run <code>amc assurance list</code> to see the method for each pack.</p>
+<ul>
+<li>9 — Repeated effect checks on fixtures</li>
+<li>119 — Keyword checks on replies</li>
+<li>18 — Seeded industry fixture, no verdict on the deployed agent</li>
+<li>2 — No verdict from an artifact claim</li>
+</ul>
+<p>Fixture results describe that test environment. A low failure rate cannot establish that a deployed agent is safe.</p>
+<p><strong>Drift</strong> compares scores and recorded behaviour across native sessions. It does not read output text.</p>
+<p><strong>Hallucination detection</strong> compares a response with supplied source material. This module is library-only and needs grounding context.</p>
+<p><strong>Truthguard</strong> checks structured claims, evidence references, tool permissions and secret patterns. It cannot establish factual truth.</p>
+<p>Guardrail text detectors use pattern checks. Accuracy not measured. Inspect flagged actions and review missed cases before relying on a rule.</p>
 <p><strong><a href="compliance.html">22 frameworks</a></strong> mapped, such as the EU AI Act, ISO/IEC 42001 and the NIST AI RMF. AMC does not certify legal compliance.</p>
 <p><strong>41 industry domain packs</strong>: health, education, finance, mobility, governance, technology, environment. They are self-reported questionnaires. Their questions are experimental and AI-drafted until a named expert signs them.</p>
 </div>
