@@ -697,7 +697,7 @@ AMC provides 1,507 public CLI command paths in the live command inventory.
 | 678 | `amc host workspace create` | - |
 | 679 | `amc host workspace delete` | - |
 | 680 | `amc host workspace purge` | - |
-| 681 | `amc identity` | Enterprise identity (OIDC/SAML) configuration |
+| 681 | `amc identity` | Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0) |
 | 682 | `amc identity init` | Create and sign host-level identity.yaml |
 | 683 | `amc identity mapping` | Signed group-to-role mapping rules |
 | 684 | `amc identity mapping add` | Add a group mapping rule |
@@ -1292,8 +1292,8 @@ AMC provides 1,507 public CLI command paths in the live command inventory.
 | 1273 | `amc spill export` | Export authenticated ciphertext to a new directory, retaining explicit gaps |
 | 1274 | `amc spill inventory` | Read all selected session evidence and inventory ciphertext without decrypting |
 | 1275 | `amc spill restore` | Restore ciphertext against this destination's existing signed evidence |
-| 1276 | `amc sso` | SSO setup shortcuts for OIDC and SAML providers |
-| 1277 | `amc sso configure` | Configure an OIDC or SAML SSO provider |
+| 1276 | `amc sso` | SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) |
+| 1277 | `amc sso configure` | Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0) |
 | 1278 | `amc standard` | Open Compass Standard schema bundle and validation |
 | 1279 | `amc standard generate` | Generate signed Open Compass schema bundle under .amc/standard/ |
 | 1280 | `amc standard print` | Print one generated schema |
@@ -9450,6 +9450,7 @@ Test a local pack directory; defaults to cwd and auto-detects one child pack
 |--------|-------------|
 | `--agent <agentId>` | - |
 | `--json` | - |
+| `--unsafe-unconfined-pack` | - |
 
 #### `amc pack uninstall`
 
@@ -11914,7 +11915,7 @@ Restore ciphertext against this destination's existing signed evidence
 
 #### `amc sso configure`
 
-Configure an OIDC or SAML SSO provider
+Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0)
 
 
 | Option | Description |
