@@ -122,7 +122,7 @@ function authenticIncident(workspace: string, incident: Incident, hash: Incident
     && (verify(workspace, incident, keys) || verifyHexDigestAny(incident.incident_hash, incident.signature, keys));
 }
 
-function closeDigest(transition: IncidentTransition): string {
+export function incidentTransitionDigest(transition: IncidentTransition): string {
   return sha256Hex(canonicalize({ transition_id: transition.transitionId, incident_id: transition.incidentId,
     from_state: transition.fromState, to_state: transition.toState, reason: transition.reason, ts: transition.ts }));
 }
@@ -146,7 +146,7 @@ export function withIncidentConnectorPublication(db: Database.Database, store: I
       if (transition.toState !== "RESOLVED" || transition.fromState === "RESOLVED" || transition.fromState === "POSTMORTEM") return;
       afterIncidentWrite(db, "INCIDENT_CLOSED", workspace => {
         const incident = store.getIncident(transition.incidentId);
-        const eventHash = closeDigest(transition);
+        const eventHash = incidentTransitionDigest(transition);
         const keys = getPurposeKeyHistory(workspace, "ledger-row");
         if (incident === null || !authenticIncident(workspace, incident, hash, verify, keys)
           || !verifyHexDigestAny(eventHash, transition.signature, keys)) throw new Error("Incident transition signature refused.");

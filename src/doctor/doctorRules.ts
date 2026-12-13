@@ -33,6 +33,7 @@ import { signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
+import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
@@ -340,6 +341,8 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
 
   pushRuntimeFirewallCheck(checks, workspace, strict);
   pushWorkspaceRecordHeadCheck(checks, workspace);
+  const detector = incidentDetectorCheck(workspace);
+  if (detector) checks.push(detector);
 
   // AXR-02: never configured, native agent calls meet no Action Policy; said as such rather than as a missing signature.
   // Removed after signing (no signed absence declaration), every governed call is denied until it is restored.

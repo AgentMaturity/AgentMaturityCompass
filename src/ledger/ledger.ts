@@ -35,7 +35,7 @@ import { assertStorageAdmission } from "../residency/checkEgress.js";
 import { loadBlobPlaintext, storeEncryptedBlob } from "../storage/blobs/blobStore.js";
 import type { SqliteConnectionLease } from "../storage/sqlitePool.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
-import { runLedgerDetectors } from "../incidents/incidentDetectors.js";
+import { DETECTOR_FAILURE, runLedgerDetectors } from "../incidents/incidentDetectors.js";
 import type { Incident, CausalRelationship, IncidentLinkCandidate } from "../incidents/incidentTypes.js";
 import { queueEvidenceEventSpan } from "../observability/otelExporter.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
@@ -406,8 +406,8 @@ export class Ledger {
 
   private autoLinkEvidenceToOpenIncidents(params: IncidentLinkCandidate): void {
     const context = contextFromEvidenceMeta(params.meta);
-    if (!context.agentId) return;
-    runLedgerDetectors(this.workspace, this.db, context.agentId, params, (digest) => this.signMonitorDigest(digest));
+    if (!context.agentId || params.meta.auditType === DETECTOR_FAILURE) return;
+    runLedgerDetectors(this, context.agentId, params, (digest) => this.signMonitorDigest(digest));
 
     let open: Incident[] = [];
     try {

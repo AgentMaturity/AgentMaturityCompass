@@ -53,8 +53,36 @@ The ledger calls `runLedgerDetectors` after each audit row commits.
 incidents for drift regressions, assurance failures, freezes, budget
 overruns, P1-03 `outcome_unknown` actions (`ACTION_STATE`), P2-01 blocked
 residency routes (`RESIDENCY_ROUTE_BLOCKED`) and P2-24 break-glass use
-(`BREAK_GLASS_ACTION`). A detector failure raises a process warning and never
-fails the append.
+(`BREAK_GLASS_ACTION`).
+
+If a detector fails, AMC keeps the triggering evidence, warns the process
+and records an `INCIDENT_DETECTOR_FAILED` audit in its own session. The
+audit names the agent and triggering event. The exception text stays out
+of both the warning and the audit. If AMC cannot write the audit either,
+the warning says so. In that case, preserve the warning and investigate
+the triggering event directly.
+
+`amc doctor` reports the latest unresolved failure in the workspace's
+signed SQLite ledger. Check whether the incident and its clocks were
+recorded. Investigate and correct the cause before closing the incident.
+Use the **failure audit ID** from the doctor report for the link.
+
+```sh
+amc incident list --agent <agent-id>
+amc incident create --agent <agent-id> --severity high --title "Review missed detection"
+amc incident link <incident-id> --evidence <failure-audit-id>
+amc incident show <incident-id> --clocks
+amc incident close <incident-id> --resolution "<what you checked and fixed>"
+amc doctor
+```
+
+Use an existing open incident for the same agent when appropriate and
+skip the creation step. Doctor checks the workspace signatures on the
+incident, the explicit link and the subsequent resolution. It reports
+`INFO` once every recorded failure has a resolution. These records show
+what the workspace signed. They do not establish who made the decision,
+replay the missed event or prove the detector works again. The separate
+unsigned store used by `AMC_NO_SIGN=1` is outside this check.
 
 ### Notice drafts
 
