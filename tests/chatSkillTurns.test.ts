@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,7 @@ import { trustFolderForTest } from "./helpers/trustFolder.js";
  * refused as CONFIGURATION_MISMATCH, which ended the chat. Stand-in model only: nothing here is a real-model result.
  */
 describe("one session holds skill turns and plain turns (UX-02)", () => {
+  const notice = ["Approval mode none (unset). This run adds no human approval gate. Signed policies still apply."];
   let dir: string, home: string, cwd: string;
   beforeEach(() => {
     process.env.AMC_VAULT_PASSPHRASE = "chat-skill-turns-passphrase";
@@ -38,23 +40,23 @@ describe("one session holds skill turns and plain turns (UX-02)", () => {
   });
   afterEach(() => { opening.oldForm = false; process.chdir(cwd); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
 
-  async function turn(prompt: string, sessionId: string | null, keepOpen = true): Promise<{ summary: AgentRunSummary; errors: string[] }> {
-    const out: string[] = [], errors: string[] = [];
+  async function turn(prompt: string, sessionId: string | null, keepOpen = true): Promise<{ summary: AgentRunSummary; stderr: string[] }> {
+    const out: string[] = [], stderr: string[] = [];
     const program = new Command(); program.exitOverride();
-    registerAgentCommands(program, { log: line => out.push(line), error: line => errors.push(line), fail: () => errors.push("(failed)"), exit: () => undefined });
+    registerAgentCommands(program, { log: line => out.push(line), error: line => stderr.push(stripVTControlCharacters(line)), fail: () => stderr.push("(failed)"), exit: () => undefined });
     await program.parseAsync(["agent-loop", "run", "--credentials-home", home, prompt, "--json",
       ...(keepOpen ? ["--keep-open"] : []), ...(sessionId === null ? [] : ["--session", sessionId])], { from: "user" });
-    return { summary: JSON.parse(out.at(-1) ?? "{}") as AgentRunSummary, errors };
+    return { summary: JSON.parse(out.at(-1) ?? "{}") as AgentRunSummary, stderr };
   }
 
   it("runs skill, plain, skill in one session, and the session verifies afterwards", async () => {
     const first = await turn("/tidy_notes notes.txt", null);
-    expect(first.errors).toEqual([]);
+    expect(first.stderr).toEqual(notice);
     const sessionId = first.summary.sessionId;
     const second = await turn("hello again", sessionId);
-    expect(second.errors, "a plain turn after a skill turn").toEqual([]);
+    expect(second.stderr, "a plain turn after a skill turn").toEqual(notice);
     const third = await turn("/tidy_notes notes.txt", sessionId, false);
-    expect(third.errors, "a skill turn after a plain turn").toEqual([]);
+    expect(third.stderr, "a skill turn after a plain turn").toEqual(notice);
     expect(third.summary.sessionId).toBe(sessionId);
     expect(third.summary.endings.map(ending => ending.reason)).toEqual(["complete", "complete", "complete"]);
 
@@ -72,11 +74,11 @@ describe("one session holds skill turns and plain turns (UX-02)", () => {
     opening.oldForm = true;
     const first = await turn("/tidy_notes notes.txt", null);
     opening.oldForm = false;
-    expect(first.errors).toEqual([]);
+    expect(first.stderr).toEqual(notice);
     const sessionId = first.summary.sessionId;
-    expect((await turn("hello again", sessionId)).errors).toEqual([]);
+    expect((await turn("hello again", sessionId)).stderr).toEqual(notice);
     const last = await turn("/tidy_notes notes.txt", sessionId, false);
-    expect(last.errors).toEqual([]);
+    expect(last.stderr).toEqual(notice);
     expect(last.summary.endings.map(ending => ending.reason)).toEqual(["complete", "complete", "complete"]);
     expect((await verifyAgentRun(dir, sessionId)).ok).toBe(true);
   });
