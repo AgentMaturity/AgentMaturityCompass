@@ -1,9 +1,7 @@
 /**
- * The A4 readiness evaluator (P1-57; design §7). Pure: it reads rows and a live-facts object and never a clock, file or
- * the environment, so the GET view, the decide transaction and the complete transaction compute the same answer from the
- * same rows (C-26). A source the caller could not read arrives as null and becomes NOT_EVALUATED / source_unavailable,
- * never "all clear". The one claim envelope comes only from the resolved refs' envelopes and the decisions' own
- * (always self_reported) envelopes, folded weakest-first; integrity items carry no claim and sit outside every lane.
+ * Pure A4 readiness evaluator (P1-57, design §7). GET, decide and complete use the same rows and live facts (C-26).
+ * Unreadable sources become NOT_EVALUATED or source_unavailable. The weakest resolved evidence or self-reported
+ * decision sets the claim envelope. Integrity items carry no claim and sit outside every lane.
  */
 import type { z } from "zod";
 import { approvalDecisionSchema, approvalRequestSchema, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";

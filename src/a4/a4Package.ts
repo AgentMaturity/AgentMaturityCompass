@@ -46,7 +46,7 @@ import { a4ProjectsRoot } from "./a4Blobs.js";
 import { conformanceView } from "./a4Conformance.js";
 import type { A4EffectContext, A4EffectDef, A4EffectOutcome } from "./a4Effects.js";
 import { A4_RUNTIME, signedA4Floor } from "./a4Gates.js";
-import { asLeasePrincipal, assertDeploymentAssurance, assertPurposeKeys, deploymentLeasePreflight, leasePrincipalPreflight, vaultLocked } from "./a4Preflight.js";
+import { asLeasePrincipal, assertDeploymentAssurance, assertLeaseKeys, deploymentLeasePreflight, vaultLocked } from "./a4Preflight.js";
 import { isRegulated, redoneStages, type A4ReadinessState } from "./a4Readiness.js";
 import {
   a4PackageV1Schema, a4PrincipalSchema, a4QualitySpecSchema, a4ReleaseV1Schema, a4ResourceDigestsSchema, type A4ChainLink, type A4PackageV1, type A4Principal, type A4ProjectRow,
@@ -328,16 +328,6 @@ function revokeJournaled(workspace: string, projectId: string, releaseId: string
     }
   }
 }
-/**
- * Before an effect's first side effect: the vault purpose keys a lease step signs with, in any signing mode (the lease key mints a lease, the revocation-list
- * key revokes one; a locked vault answers 423 A4_VAULT_LOCKED, a revoked key 409 A4_KEY_REVOKED), then the principal the lease will name again (P1-78,
- * src/a4/a4Preflight.ts; the effect's `preflight` refused it before the gate was consumed, so this refuses only when users.yaml or the plan changed since,
- * and spends the attempt), so a refusal leaves nothing revoked, written, minted or signed.
- */
-function assertLeaseKeys(workspace: string, principal: A4Principal, what: string): void {
-  assertPurposeKeys(workspace, ["lease", "revocation-list"], what); // P1-08: revokeLease signs the lease revocation list with the revocation-list key
-  leasePrincipalPreflight(workspace, principal);
-}
 /** Mints one lease of the plan bound to the project's workspace, agent and release, naming `principal` (resolved again); its id is journaled before the token is returned. */
 function mintLease(workspace: string, state: A4ReadinessState, releaseId: string, plan: LeasePlan, principal: A4Principal): { leaseId: string; token: string; expiresAt: string; projection: Record<string, unknown> } {
   realDir(join(realDir(a4ReleasesRoot(workspace)), state.project.project_id));
@@ -497,7 +487,7 @@ async function createRelease(ctx: A4EffectContext): Promise<A4EffectOutcome> {
   const integration = integrationClaimFor(assembleSpecOf(state).spec.path);
   if (integration === null) throw coded("INTEGRATION_PATH_UNKNOWN", "Assemble recorded no integration path");
   const versionManifest = packageVersionManifest(workspace, state.project.agent_id); // P2-34: P2-23's manifest and digest, checked
-  assertLeaseKeys(workspace, ctx.principal, "mint the release's staging lease");
+  assertLeaseKeys(workspace, ctx.principal, state.project.agent_id, "mint the release's staging lease");
   revokeJournaled(workspace, projectId, releaseId, "staging");
   const projectDir = realDir(join(realDir(a4ReleasesRoot(workspace)), projectId));
   const staging = mkdtempSync(join(projectDir, ".staging-"));
@@ -773,7 +763,7 @@ async function mintProductionLease(ctx: A4EffectContext): Promise<A4EffectOutcom
   }
   const acknowledgement = acknowledgementOf(state, EXPERT_REVIEW_ITEM, Date.now(), gate.revision_no, "activate");
   if (regulated && acknowledgement === null) throw coded("EXPERT_REVIEW_PENDING", "a regulated deployment approval needs the owner's acknowledgement of the pending expert review (D-21)");
-  assertLeaseKeys(workspace, ctx.principal, "mint the production lease");
+  assertLeaseKeys(workspace, ctx.principal, state.project.agent_id, "mint the production lease");
   revokeJournaled(workspace, state.project.project_id, releaseId, "production");
   const governance = recordLifecycleActivation(workspace, state.project.agent_id, ctx.principal, gate); // P2-34: P2-23's activation, before the lease
   const lease = mintLease(workspace, state, releaseId, plans.production, ctx.principal);

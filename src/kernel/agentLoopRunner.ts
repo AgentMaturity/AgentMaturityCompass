@@ -73,7 +73,7 @@ import type { SessionLineage } from "../session/sessionApiTypes.js";
 import { rootIdentity } from "../agent/delegationIdentity.js";
 import type { SubagentRunContext, SubagentRunner } from "../agent/subagentSpawn.js";
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
-import type { ActionClass } from "../types.js";
+import type { ActionClass, EvidenceEvent } from "../types.js";
 import { createDriverRunner } from "../agent/subagentRunner.js";
 import { sealComposedSession } from "./composedSessionSeal.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
@@ -110,7 +110,6 @@ import { agentLoopServices, AGENT_LOOP_SEAM } from "./services/agentLoopServices
 import type { AgentLoopSeamService } from "./services/agentLoopServices.js";
 import { assertSecondSessionWriter } from "../persistence/openSessionEventStore.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
-import type { EvidenceEvent } from "../types.js";
 import { prepareCompositionEvidence, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
 import type { NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";

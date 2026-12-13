@@ -1,9 +1,7 @@
 /**
- * A4 documentary gates and the governed transitions around them (P1-57 slice A; design §6). Every function resolves
- * the caller's roles live, refuses (and holds the project automatically) under an active freeze, plans on rows read
- * under the project lock, lets the store sign envelopes outside the ledger transaction, and re-plans on the rows read
- * inside it (`governed`), so a readiness or intent that moved in between rebuilds once and then refuses. Gates reuse the
- * approval engine's shapes and quorum; A4 never writes an engine decision. Effects live in src/a4/a4Effects.ts.
+ * A4 documentary gates (P1-57, design §6). Resolve roles live and hold the project on freeze. Plan under the project
+ * lock, sign outside the ledger transaction, then re-plan inside it. A change can rebuild once before refusal.
+ * Gates reuse approval shapes and quorum. Only the engine writes engine decisions. See a4Effects.ts for effects.
  */
 import { randomBytes } from "node:crypto";
 import { a4RecordAvailable, A4TransitionPublicationError, type A4TransitionAttempt } from "./a4TransitionSigning.js";

@@ -82,3 +82,9 @@ export function deploymentLeasePreflight(workspace: string, principal: A4Princip
   leasePrincipalPreflight(workspace, principal);
   assertDeploymentAssurance(workspace, agentId);
 }
+
+/** Recheck keys, principal and assurance before revoking any previous lease or writing release files. */
+export function assertLeaseKeys(workspace: string, principal: A4Principal, agentId: string, what: string): void {
+  assertPurposeKeys(workspace, ["lease", "revocation-list"], what);
+  deploymentLeasePreflight(workspace, principal, agentId);
+}
