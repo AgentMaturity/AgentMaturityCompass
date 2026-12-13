@@ -1,0 +1,94 @@
+import { createServer, type Server } from "node:http";
+import { expect, test } from "vitest";
+import { initUsersConfig } from "../src/auth/authApi.js";
+import { getPublicKeyHistory } from "../src/crypto/keys.js";
+import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
+import { startGateway } from "../src/gateway/server.js";
+import { issueSessionLease } from "../src/leases/delegatedLease.js";
+import { issueLeaseToken, type IssueLeaseInput } from "../src/leases/leaseSigner.js";
+import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
+import { verifyReceipt } from "../src/receipts/receipt.js";
+import { newWorkspace } from "./catalog/l0/workspaces.js";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+
+async function listen(server: Server) {
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No local address");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+function fixture() {
+  const workspace = newWorkspace("amc-request-identity-");
+  pinWorkspaceMonitor(workspace);
+  const { owner } = initUsersConfig({ workspace, username: "operator", password: "local-fixture-password" });
+  const input: IssueLeaseInput = { workspace, agentId: "default", ttlMs: 600_000, scopes: ["gateway:llm", "hook:observe"],
+    routeAllowlist: ["/test", "/hooks/session/v1"], modelAllowlist: ["*"], maxTokensPerMinute: 100_000,
+    maxRequestsPerMinute: 10, maxCostUsdPerDay: null };
+  const { token, payload } = issueSessionLease({ ...input, principalKey: `LOCAL_USER:${owner.userId}` });
+  const identity = { schema: "amc.run-identity/v1", acting: { agentId: "default", runAs: "default", spiffeId: null },
+    triggering: { kind: "human", identityProvider: "LOCAL_USER", subject: owner.userId }, triggeringBasis: "delegation-chain",
+    credential: { type: "lease", version: 2, leaseId: payload.leaseId, carrier: "x-amc-lease", delegationChainDigest: payload.delegationChainDigest } };
+  return { workspace, input, token, identity };
+}
+
+function read(workspace: string) {
+  const ledger = openLedger(workspace, { readonly: true });
+  try { return ledger.getAllEvents().map(event => ({ type: event.event_type, meta: JSON.parse(event.meta_json) })); }
+  finally { ledger.close(); }
+}
+
+test("model receipts bind the verified principal on both sides of a request without trusting identifying headers", async () => {
+  const { workspace, token, input, identity } = fixture();
+  let calls = 0;
+  const upstream = createServer((req, res) => {
+    req.resume();
+    calls++;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ model: "fixture", choices: [], usage: { total_tokens: 7 } }));
+  });
+  const baseUrl = await listen(upstream);
+  try {
+    initGatewayConfig(workspace, gatewayConfigSchema.parse({
+      listen: { host: "127.0.0.1", port: 0 }, redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: [], textRegexDenylist: [] },
+      upstreams: { test: { baseUrl, auth: { type: "none" }, allowLocalhost: true } },
+      routes: [{ prefix: "/test", upstream: "test", stripPrefix: true, openaiCompatible: false }]
+    }));
+    const gateway = await startGateway({ workspace });
+    const request = async (lease: string, labels = {}) => {
+      const reply = await fetch(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, {
+        method: "POST", headers: { "content-type": "application/json", "x-amc-agent-id": "default", "x-amc-lease": lease, ...labels },
+        body: JSON.stringify({ model: "fixture", messages: [{ role: "user", content: "format one word" }] })
+      });
+      await reply.text();
+      return reply;
+    };
+    try {
+      expect((await request("")).status).toBe(401);
+      expect((await request(issueLeaseToken({ ...input, agentId: "other" }).token)).status).toBe(403);
+      const anonymous = issueLeaseToken(input);
+      const keys = getPublicKeyHistory(workspace, "monitor");
+      for (const response of [await request(token), await request(token, {
+        "x-amc-client-process": "other-client", "x-amc-run-id": "other-run", "x-amc-user-id": "other-user"
+      }), await request(anonymous.token)]) {
+        expect(response.status).toBe(200);
+        for (const header of ["x-amc-receipt", "x-amc-request-receipt"]) {
+          expect(verifyReceipt(response.headers.get(header)!, keys).ok).toBe(true);
+        }
+      }
+      expect(calls).toBe(3);
+      const records = read(workspace);
+      for (const type of ["llm_request", "llm_response"]) {
+        const rows = records.filter(r => r.type === type);
+        expect(rows).toHaveLength(3);
+        for (const { meta } of rows.slice(0, 2)) {
+          expect(meta).toMatchObject({ agentId: "default", leaseId: identity.credential.leaseId, providerId: "test", model: "fixture", trustTier: "OBSERVED" });
+          expect.soft(meta.runIdentity).toEqual(identity);
+          expect.soft(meta.lease_carrier).toBe("x-amc-lease");
+        }
+        expect.soft(rows[2]!.meta.runIdentity).toMatchObject({ triggering: null, triggeringBasis: "none-named" });
+      }
+    } finally { await gateway.close(); }
+  } finally { upstream.closeAllConnections(); upstream.close(); }
+  expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
+}, 60_000);

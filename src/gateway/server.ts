@@ -33,6 +33,8 @@ import { admitProviderHttpRequest, dataFlowRefusalBody } from "../dataflow/provi
 import { relayGatewayResponse } from "./streamPassthrough.js";
 import { monitorPublicKeyFingerprint } from "../receipts/receipt.js";
 import { sha256Hex } from "../utils/hash.js";
+import { leaseRunIdentity } from "../leases/leaseRunIdentity.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
@@ -389,13 +391,7 @@ function verifyLeaseAndMapError(input: {
   upstreamId?: string; egress?: { host: string; config: GatewayConfig };
 }): {
   ok: boolean;
-  payload?: {
-    maxRequestsPerMinute: number;
-    maxTokensPerMinute: number;
-    leaseId: string;
-    agentId: string;
-    claimKind?: "synthetic_example";
-  };
+  payload?: LeasePayload;
   statusCode: number;
   auditType: "LEASE_INVALID_OR_MISSING" | "LEASE_WORKSPACE_MISMATCH_ATTEMPT" | "LEASE_AGENT_MISMATCH" | "LEASE_SCOPE_DENIED" | "LEASE_ROUTE_DENIED" | "LEASE_MODEL_DENIED" | "KILL_SWITCH_DENIED";
   message: string;
@@ -437,15 +433,7 @@ function verifyLeaseAndMapError(input: {
     if (killed !== null) return { ok: false, statusCode: 403, auditType: "KILL_SWITCH_DENIED", message: killed };
     return {
       ok: true,
-      payload: verification.payload
-        ? {
-            maxRequestsPerMinute: verification.payload.maxRequestsPerMinute,
-            maxTokensPerMinute: verification.payload.maxTokensPerMinute,
-            leaseId: verification.payload.leaseId,
-            agentId: verification.payload.agentId,
-            ...(verification.payload.claimKind === undefined ? {} : { claimKind: verification.payload.claimKind })
-          }
-        : undefined,
+      payload: verification.payload ?? undefined,
       statusCode: 200,
       auditType: "LEASE_INVALID_OR_MISSING",
       message: "ok"
@@ -1185,6 +1173,9 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         return;
       }
       leaseVerified = true;
+      const runIdentity = leaseVerification.payload
+        ? leaseRunIdentity(options.workspace, leaseVerification.payload, leaseCarrier.leaseCarrier)
+        : undefined;
 
       // The upstream is resolved and checked now (P1-66); refused fields (e.g. dsh_session_log) are decided on these addresses and the connection
       // below is pinned to them. An unreadable body is refused; the audit keeps names and size, never content.
@@ -1351,6 +1342,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const runId = firstString(req.headers["x-amc-run-id"]);
 
       const llmRequestMeta: Record<string, unknown> = {
+        runIdentity,
         request_id: requestId,
         upstreamId: route.upstream,
         providerId,
@@ -1440,6 +1432,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       const responseInfo = bestEffortJsonInfo(responseBody, incomingUrl.pathname, route.openaiCompatible);
 
       const llmResponseMeta: Record<string, unknown> = {
+        runIdentity,
+        lease_carrier: leaseCarrier.leaseCarrier,
         request_id: requestId,
         upstreamId: route.upstream,
         providerId,

@@ -623,7 +623,7 @@
     {
       "siteId": "src/gateway/server.ts:impl:f01abf5fa6f55bd2:1",
       "path": "src/gateway/server.ts",
-      "line": 275,
+      "line": 277,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
@@ -633,7 +633,7 @@
     {
       "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
       "path": "src/gateway/server.ts",
-      "line": 913,
+      "line": 901,
       "call": "netConnect",
       "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
       "status": "gated",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1604,
+      "line": 1598,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
