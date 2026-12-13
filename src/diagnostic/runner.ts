@@ -318,6 +318,7 @@ function missingGateReasonsFromFlags(flags: string[]): string[] {
   const reasons: Record<string, string> = {
     FLAG_UNSUPPORTED_CLAIM: "claim exceeded the supported evidence gate and was capped",
     FLAG_PREVIEW_PAYLOAD_LOCKED: "this unsigned preview could not open all encrypted answers and uses only the available evidence",
+    FLAG_PREVIEW_METADATA_LOCKED: "this unsigned preview omits records whose encrypted details were locked. Unlock the vault and assess again",
     FLAG_LEDGER_INVALID: "ledger integrity failed, so score evidence cannot be trusted",
     FLAG_CONTRADICTION_RISK: "contradictory or hallucination audit evidence was present",
     FLAG_MISSING_LLM_EVIDENCE: "LLM request/response evidence is missing for this gate",
@@ -453,7 +454,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
   try {
     if (unsignedStore && pathExists(join(workspace, ".amc", "evidence.sqlite"))) signedEvidence = openLedger(workspace, { readonly: true });
     // P0-55: verify the signed rows an unsigned run reads; its own unverified rows read UNSIGNED, never a ledger failure.
-    const verification = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
+    const verifiedStore = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
     instant?.assertCurrent();
     const now = Date.now();
     const windowEndTs = fixed?.end ?? now;
@@ -484,9 +485,10 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
 
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
     // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
-    const { events, verifyStoredRow, lockedPayloads } = diagnosticEvidenceWindow({
-      workspace, agentId, reader, ledger, unsignedStore, signedEvidence, startTs: windowStartTs, endTs: windowEndTs
+    const { events, verifyStoredRow, lockedPayloads, lockedMetadata } = diagnosticEvidenceWindow({
+      workspace, agentId, reader, ledger, unsignedStore, signedEvidence, startTs: windowStartTs, endTs: windowEndTs, preview: Boolean(input.noSign)
     });
+    const verification = lockedMetadata || (lockedPayloads && !unsignedStore) ? { ok: false } : verifiedStore;
     const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
@@ -867,9 +869,10 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       }
       if (claimsHumanPasted && typeof rawClaimedLevel === "number") flags.push("FLAG_CLAIM_HUMAN_PASTED");
       if (lockedPayloads) flags.push("FLAG_PREVIEW_PAYLOAD_LOCKED");
-      if (!verification.ok) {
+      if (lockedMetadata) flags.push("FLAG_PREVIEW_METADATA_LOCKED");
+      if (!verifiedStore.ok) {
         // An intact ledger whose monitor key nobody pinned is not verified, and is not tampered either: say which.
-        flags.push("notClean" in verification && verification.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
+        flags.push("notClean" in verifiedStore && verifiedStore.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
       }
       if (contradictionCount > 0) {
         flags.push("FLAG_CONTRADICTION_RISK");
@@ -1188,7 +1191,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const methodology = getPublicMethodologyManifest(selectedQuestionSet.info);
     const methodologyVersioning = buildDiagnosticMethodologyVersioningReceipt(methodology);
     const observabilityEvaluationEvidence = diagnosticObservabilityEvidence({
-      workspace, ledger, events, reader, verifyStoredRow,
+      events, reader, verifyStoredRow,
       verifiedLedger: verification.ok && !unsignedStore && !trustBoundary.violated
     });
     const metricValidation = buildMetricValidationReport(

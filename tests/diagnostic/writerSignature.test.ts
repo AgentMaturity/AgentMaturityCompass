@@ -83,7 +83,7 @@ test("a pre-upgrade monitor key remains admitted after a v1 vault upgrades", () 
   } finally { reader.close(); }
 });
 
-test("identical copies of a signed row in two stores get separate verdicts", () => {
+test("an identical copy from the unsigned store cannot duplicate a signed row in the evidence window", () => {
   const workspace = fixture(), signed = openLedger(workspace);
   const row = record(signed);
   signed.close();
@@ -97,7 +97,8 @@ test("identical copies of a signed row in two stores get separate verdicts", () 
     const result = diagnosticEvidenceWindow({ workspace, agentId: "default", reader: readerTrustFor(workspace),
       startTs: 0, endTs: Date.now(), ledger, unsignedStore: true, signedEvidence });
     const matching = result.events.filter(event => event.id === row.id);
-    expect(matching.map(event => event.writerSignature)).toEqual(["verified", "unsigned"]);
-    expect(matching.map(event => result.verifyStoredRow(event))).toEqual([true, false]);
+    expect(matching.map(event => event.writerSignature)).toEqual(["verified"]);
+    expect(matching.map(event => result.verifyStoredRow(event))).toEqual([true]);
+    expect(result.verifyStoredRow({ ...matching[0]! })).toBe(false);
   } finally { ledger.close(); signedEvidence.close(); }
 });

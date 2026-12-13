@@ -192,6 +192,55 @@ describe("writer signatures for level evidence", () => {
     expect(levels(report)).toEqual({ "AMC-5.29": 3, "AMC-SCI-2": 2, "AMC-OPDISC-6": 2, "AMC-2.15": 0 });
   });
 
+  test("an unsigned preview cannot replace a signed citation with a colliding row", async () => {
+    const fixture = workspaceFixture(), { workspace } = fixture;
+    await recordSessions(fixture, "default", 4);
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    const signed = openLedger(workspace, { readonly: true });
+    const preview = openLedger(workspace, { store: "unsigned" });
+    const byId = new Map(signed.getAllEvents().map(row => [row.id, row]));
+    signed.close();
+    try {
+      for (const row of byId.values()) {
+        if (row.event_type !== "audit" || !row.meta_json.includes("NATIVE_STEP_TOOL_")) continue;
+        const copy = { ...row, event_hash: sha256Hex("preview " + row.id), writer_sig: "unsigned" };
+        const cols = Object.keys(copy).filter(key => /^[a-z_][a-z0-9_]*$/.test(key));
+        preview.db.prepare(`INSERT INTO evidence_events (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`)
+          .run(...cols.map(key => copy[key as keyof typeof copy]));
+      }
+    } finally { preview.close(); }
+    const report = await runDiagnostic({ workspace, window: "30d", agentId: "default", claimMode: "auto" });
+    expect(levels(report)["AMC-5.29"]).toBe(3);
+    const refs = report.questionExplainability!.rows.find(row => row.questionId === "AMC-5.29")!.signedEvidenceRefs;
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) {
+      const actual = byId.get(ref.evidenceId)!;
+      expect(ref.eventHash).toBe(actual.event_hash);
+      expect(ref.writerSig).toBe(actual.writer_sig);
+    }
+  });
+
+  test("a locked migrated ledger yields an explicitly incomplete unsigned preview", async () => {
+    const fixture = workspaceFixture(), { workspace } = fixture;
+    await recordSessions(fixture, "default", 4);
+    const policy = loadOpsPolicy(workspace);
+    policy.opsPolicy.encryption.protectedLedger = true;
+    writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+    signOpsPolicy(workspace);
+    await encryptExistingLedger(workspace);
+    closeLedgerDataKeys(workspace);
+    lockVault(workspace);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    const params = { workspace, window: "30d", agentId: "default", claimMode: "auto" as const };
+    await expect(runDiagnostic(params)).rejects.toThrow("protected ledger requires signed evidence");
+    vi.stubEnv("AMC_NO_SIGN", "0");
+    const report = await runDiagnostic({ ...params, noSign: true });
+    expect(report).toMatchObject({ integrityIndex: 0, verificationPassed: false });
+    expect(report.questionScores[0]?.flags).toContain("FLAG_PREVIEW_METADATA_LOCKED");
+    expect(Math.max(...Object.values(levels(report)))).toBeLessThanOrEqual(1);
+  });
+
   test.each([true, false])("authentication uses the stored bytes under ledger encryption (migrated %s)", async migrated => {
     const fixture = workspaceFixture(), { workspace } = fixture;
     try {

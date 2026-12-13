@@ -1,5 +1,6 @@
 import { countAttestedOnce, evidenceProducer, type ReaderTrust } from "../claims/evidenceProvenance.js";
 import { evidenceForSessionVerification, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
+import { KeyProviderError } from "../keys/provider.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { isLivenessRow } from "../ledger/sessionLiveness.js";
 import { loadOpsPolicy } from "../ops/policy.js";
@@ -31,15 +32,28 @@ function filterEventsForAgent(events: ParsedEvidenceEvent[], agentId: string): P
  * An unsigned copy with the same id, hash and signature as a signed row cannot inherit its verdict. */
 export function diagnosticEvidenceWindow(input: {
   workspace: string; agentId: string; reader: () => ReaderTrust; ledger: Ledger; unsignedStore: boolean;
-  signedEvidence: Ledger | null; startTs: number; endTs: number;
+  signedEvidence: Ledger | null; startTs: number; endTs: number; preview?: boolean;
 }) {
   const { workspace, agentId, reader, ledger, unsignedStore, signedEvidence, startTs, endTs } = input;
   const maxBytes = loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes;
   const originals = new WeakMap<ParsedEvidenceEvent, EvidenceEvent>();
   const observations: ParsedEvidenceEvent[] = [];
+  const signedIds = signedEvidence ? new Set<string>() : undefined;
+  const preview = input.preview || unsignedStore;
+  let lockedMetadata = false;
   const collect = (store: Ledger, signed: boolean) => {
     for (const stored of store.getEventsBetween(startTs, endTs)) {
-      const opened = evidenceForSessionVerification(workspace, stored, unsignedStore);
+      // Reports and attestations refer to rows by ID. Never let an unsigned
+      // collision replace a signed observation, its owner or its citation.
+      if (signed) signedIds?.add(stored.id);
+      else if (signedIds?.has(stored.id)) continue;
+      let opened: EvidenceEvent;
+      try { opened = evidenceForSessionVerification(workspace, stored, unsignedStore); }
+      catch (error) {
+        if (!preview || !(error instanceof KeyProviderError) || error.code !== "KEY_PROVIDER_UNAVAILABLE") throw error;
+        lockedMetadata = true;
+        continue;
+      }
       if (evidenceProducer(opened) === "synthetic" || isLivenessRow(opened)) continue;
       const parsed = parseEvidenceEventWith(opened, reader, endTs);
       if (signed) originals.set(parsed, stored);
@@ -59,7 +73,7 @@ export function diagnosticEvidenceWindow(input: {
     if (stored && levelEmitters.some(entry => emitterAdmits(entry, event))) event.writerSignature = verify(stored);
     if (!event.payload_path && !event.payload_pruned && !isEncryptedField(event.payload_inline)) continue;
     const payload = readEventPayload(workspace, event, { maxBytes, localReadOnly: unsignedStore });
-    if (unsignedStore && payload.status === "missing" && payload.reason === "payload-key-unavailable") {
+    if (preview && payload.status === "missing" && payload.reason === "payload-key-unavailable") {
       // A preview has no signing authority and may lack vault access. It cannot issue a verified grade.
       lockedPayloads = true;
     } else if (payload.status === "missing" || payload.status === "tampered") {
@@ -71,5 +85,5 @@ export function diagnosticEvidenceWindow(input: {
     const stored = originals.get(event);
     return stored !== undefined && verify(stored) === "verified";
   };
-  return { events, verifyStoredRow, lockedPayloads };
+  return { events, verifyStoredRow, lockedPayloads, lockedMetadata };
 }

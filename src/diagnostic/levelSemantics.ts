@@ -384,7 +384,7 @@ const writerReason: Record<Refusal, string> = {
   unsigned: "written with signing turned off (or read from the unsigned store), so no workspace key vouches for it",
   "content-changed": "its contents no longer match the hash its signature covers",
   "unverifiable-here": "it is encrypted and could not be checked on this machine (the key is unavailable here or the row changed)",
-  "key-not-admitted": "signed by a key this workspace does not admit for ledger rows",
+  "key-not-admitted": "no admitted ledger key verified the signature",
   "delegation-unverified": "the provider delegation chain did not verify or the row is outside it",
   "keys-unavailable": "AMC could not read the workspace ledger keys, so the signature could not be checked",
   "not-checked": "writer signature not checked"

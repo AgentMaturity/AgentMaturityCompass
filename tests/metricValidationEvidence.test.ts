@@ -21,14 +21,18 @@ vi.mock("../src/ledger/encryption/ledgerCipher.js", () => ({ recomputeEventHash:
 vi.mock("../src/crypto/keys.js", () => ({ verifyHexDigestAny: k.verifyAny }));
 
 const { diagnosticObservabilityEvidence } = await import("../src/diagnostic/metricValidationEvidence.js");
+const { createWriterSignatureVerifier } = await import("../src/diagnostic/writerSignature.js");
 
 type Window = Parameters<typeof diagnosticObservabilityEvidence>[0];
-const ledger = { name: "ledger" } as unknown as Window["ledger"];
+const ledger = { name: "ledger" } as unknown as Parameters<typeof createWriterSignatureVerifier>[1];
 const reader = () => ({ trusted: true }) as unknown as ReturnType<Window["reader"]>;
 const row = { metric: true, event_hash: "h1", writer_sig: "sig1" };
 const events = [{ metric: false }, row] as unknown as Window["events"];
-const evidence = (verifiedLedger: boolean, list = events) =>
-  diagnosticObservabilityEvidence({ workspace: "/ws", ledger, events: list, reader, verifiedLedger })!;
+const evidence = (verifiedLedger: boolean, list = events) => {
+  let verifier: ReturnType<typeof createWriterSignatureVerifier> | undefined;
+  return diagnosticObservabilityEvidence({ events: list, reader, verifiedLedger, verifyStoredRow: event =>
+    (verifier ??= createWriterSignatureVerifier("/ws", ledger, false))(event) === "verified" })!;
+};
 const check = (verifiedLedger = true) => evidence(verifiedLedger).verifyRow(row as never);
 
 beforeEach(() => {

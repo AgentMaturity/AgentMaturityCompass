@@ -74,7 +74,9 @@ A row that fails the rule still counts toward L0 and L1 exactly as before, becau
 
 From r230, a record must also pass the ledger writer signature check to count above L1. AMC recomputes the event hash from the stored bytes and checks the signature against admitted current or historical keys. In a workspace with a delegated signer, the delegation chain and the row's membership in it must verify. A break anywhere in that chain can prevent every question from using L2 or L3 evidence.
 
-An unsigned observation can support a declaration. It cannot raise a level above L1. An unsigned preview can read signed records from the original ledger. The preview itself remains unsigned with zero integrity. If it cannot open encrypted answers, it labels the gap. Rows from the separate unsigned store are always treated as unsigned.
+An unsigned observation can support a declaration. It cannot raise a level above L1. With `AMC_NO_SIGN=1` the separate unsigned store can read signed observations from the original ledger. Its preview has zero integrity. If both stores contain the same ID, only the original record can appear in the report. A protected ledger refuses this separate store.
+
+An in-memory assessment with `noSign: true` can still verify the signed ledger and calculate integrity. If the key provider is unavailable, it omits locked metadata, labels any unavailable answers and gives the preview zero integrity. Unlock the vault and assess again before relying on the result. Authentication failures still stop the assessment.
 
 The signature identifies a signing key and protects the signed fields against later changes. It cannot establish which AMC component chose the labels or that the named agent really performed the action. Check the ledger separately for missing records, ordering and integrity. A workspace key alone provides no independent proof of time.
 
