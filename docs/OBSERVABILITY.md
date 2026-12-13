@@ -54,30 +54,62 @@ Short commands (`amc agent-loop run`, `amc chat`, `amc eval suite run`) flush bu
 
 ### Limits
 
-- OTLP over `http/json` only; gRPC and protobuf are deferred (D-02).
+- What AMC sends is OTLP over `http/json` only; exporting gRPC and protobuf is deferred (D-02). This is about AMC's own exporter; what AMC's receiver reads is described in the next section.
 - No W3C `traceparent` propagation into provider requests (D-03) and no span link from a delegated child session to its parent (D-15).
 - Content capture (prompts, arguments, outputs) is not offered, even opt-in (D-01).
 - Zipkin targets receive spans and the per-row evidence metrics and logs as pseudo-spans. The aggregated token, cost and duration streams have no Zipkin form: with only Zipkin targets configured they are counted as dropped, never reported as exported. Add an OTLP target to receive them.
 - Metric streams are kept per workspace scope, so a process that records for two workspaces sends each workspace's points under its own residency check.
 
-## Receiving OpenTelemetry from agent runtimes (OTLP/HTTP JSON)
+## Receiving OpenTelemetry from agent runtimes (OTLP/HTTP)
 
 To inspect an application stack, connect a local collector and verify a retained project-scoped trace, follow the [first-trace onboarding guide](OBSERVABILITY_ONBOARDING.md).
 
 Studio also receives telemetry that an agent runtime sends: `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio's
-own address (loopback only), in the OTLP/HTTP JSON form (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
-2026-11-16). `amc connect --print-env --runtime claude-code` (or `gemini-cli`, `otel`) prints the variables to set, with a
-new 8-hour observe lease in `OTEL_EXPORTER_OTLP_HEADERS`; it writes nothing to the agent's own settings. For Codex it
-prints nothing: Codex documents only the protobuf form, which this receiver does not read.
+own address (loopback only), over OTLP/HTTP (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
+2026-11-16). AMC's receiver reads JSON on all three paths, and protobuf (`application/x-protobuf`, the default of most
+SDK exporters) on `/v1/traces`, plain or gzip; no protobuf library is involved. The receiver answers a protobuf
+request in protobuf: an empty export response on success, a `google.rpc.Status` carrying the message when it refuses
+the request. Answers that Studio gives before a request reaches the receiver (for example while it shuts down, for a
+host or client address it does not allow, or over its write limit, below) are JSON. Malformed or
+ambiguous protobuf (a truncated value, a field sent twice, a value with two members) is refused with 400 and nothing is
+recorded; a field AMC does not know is skipped. Rows that arrived as protobuf carry `receiver: "otlp-http-protobuf"`. `amc connect --print-env --runtime claude-code` (or `gemini-cli`, `otel`) prints the variables to set, with a
+new 8-hour observe lease in `OTEL_EXPORTER_OTLP_HEADERS`; it writes nothing to the agent's own settings. For `otel` it
+prints traces-only lines that an SDK's default exporter works with (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, logs
+and metrics off) and a comment naming the three variables that turn logs and metrics on for an exporter that can send
+JSON. For Codex it prints nothing: Codex's telemetry is set in `~/.codex/config.toml`, which AMC does not edit, and
+observe hooks (`amc connect hooks install --provider codex --mode observe`) are the supported way to record a Codex
+session.
 
 - Every request needs that lease; without it, or with a lease for another purpose, the answer is 401 with no detail.
 - Limits are checked before anything is stored: 1 MiB per request (also after gzip is inflated), 120 records, 128
   attributes per record, 16 KiB per string, and the lease's requests per minute. Over a limit the answer is 413 or 429
-  and nothing is recorded. A protobuf body is answered 415.
+  and nothing is recorded. Studio also allows 180 write requests a minute from one client address, counted with every
+  other write to Studio from that address, so every client on the same loopback address shares it. That is below the 600 requests a minute of
+  an `amc connect` lease, and over it Studio answers 429 in JSON, without `retry-after`. Protobuf on `/v1/logs` and `/v1/metrics` is answered 415, and so are protobuf traces
+  under a project lease that reads structured retrieval ranks or error categories: send those through the Collector
+  recipe, which delivers JSON. gRPC is not received.
+- Attribute values are always read when they are scalars, lists of scalars (except on an exemplar) or key-value lists
+  of scalars (except on a metric data point or an exemplar). A value nested more deeply is read only while the request
+  stays within 16 levels of nesting, counted in its JSON form (the request is level 0 and each object and list adds
+  one), so how deep a value may go depends on where it sits: a list of lists is read on a span but not on a span event,
+  a list of key-value lists is read on a resource or in a log body but not on a span, and a list inside a key-value
+  list on a span is refused. A request with a value past the limit is refused whole with 413 and a sentence that says
+  so. Whatever a list holds is stored as its SHA-256 and length, never its text.
 - Each record also counts against the same per-minute limits as hook observations: 120 for one agent's telemetry, 360
-  per lease and 1,200 per workspace. Over one of them the answer is 429, nothing of the request is recorded, and a
-  signed summary row says how many were not recorded. While AMC's hook writer is stopped after a failed write (see
+  per lease and 1,200 per workspace. Over one of them the answer is 429 and nothing of the request is recorded. The
+  records of the request before the one that crossed the limit still count for that minute, and a signed summary row
+  records the refusal: its count is the one record at which the request stopped, not the records of the whole request.
+  Spans, log records and metric data points of one agent share its 120 a minute, whichever lease they come with, and
+  the workspace's 1,200 is shared with hook observations. So metric data points use part of the minute that log
+  records and spans would otherwise have: with `amc connect --print-env --runtime claude-code` (which turns metrics on),
+  a minute of 100 log records and 30 metric data points is answered 429 at the 121st record. While AMC's hook writer is stopped after a failed write (see
   `amc connect hooks health`), every request is refused with 503.
+- A lease expires: the one `amc connect --print-env` prints lasts 8 hours (600 requests per minute), the one
+  `amc observe otel-setup lease-file` writes lasts 10 minutes (60 requests per minute). After that every request is
+  answered 401; issue a new lease and restart the exporter with it.
+- What the exporter does with each answer is OTLP's rule, not AMC's: it retries 429 and 503 (after `retry-after` when
+  AMC sends it) and drops the batch on 400, 401, 413 and 415. The Collector configuration that
+  `amc observe otel-setup collector-config` prints turns retry off, so behind it even a 429 drops the batch.
 - What arrives is the runtime's own report: every row is self-reported, under the lease's agent. Prompt text, outputs
   and any value that is not a plain name or number (letters, digits and `._:/@-`, no spaces, at most 64 characters)
   are stored as SHA-256 and length only; a span, log or metric name that is not such a name is stored as `sha256:` and

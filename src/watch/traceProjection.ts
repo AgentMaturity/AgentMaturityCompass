@@ -192,7 +192,7 @@ function verifiedProjectionFields(ledger: Ledger, scope: ProjectionScope, row: R
       || meta.errorCategoryPolicy !== body.errorCause?.policySha256 || (body.errorCause !== undefined && body.status !== "error")
       || meta.projectionPolicySha256 !== body.policySha256 || meta.leaseId !== body.leaseId || meta.agentId !== body.agentId
       || meta.workspaceId !== body.workspaceId || meta.projectId !== body.projectId || meta.auditType !== "OTLP_RECEIVED"
-      || meta.receiver !== "otlp-http-json" || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;
+      || (meta.receiver !== "otlp-http-json" && meta.receiver !== "otlp-http-protobuf") || meta.rawPayloadStored !== false || meta.signal !== "traces" || meta.trustTier !== "SELF_REPORTED") return null;
   return body;
 }
 

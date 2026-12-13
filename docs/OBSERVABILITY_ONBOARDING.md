@@ -25,7 +25,22 @@ AMC_OTLP_LEASE="$(cat "$work/lease")" otelcol --config "$work/collector.yaml"
 
 The new credential file is owner-readable and owner-writable. An existing path is refused. The ten-minute lease covers trace intake with the signed project binding. The generated configuration references the credential by environment variable. Run these shell commands with command tracing disabled. The example disables exporter queues and retries so the receipt check exposes delivery failures. Stop the collector after the run and remove its credential file.
 
-Keep an existing SDK, provider and processor. Configure the current trace exporter to send gRPC to `127.0.0.1:4317` or HTTP/protobuf to `http://127.0.0.1:4318/v1/traces`. Check signal-specific environment variables as well as generic settings. An SDK implementing HTTP/JSON may send directly to Studio’s `/v1/traces` with the project trace credential as `x-amc-lease`. Direct binary HTTP returns 415. A gRPC SDK needs a gRPC receiver. The existing `amc connect --print-env --runtime ...` shell-output interface continues to print its own generic lease configuration. Its receipts lack the project binding required here.
+Keep an existing SDK, provider and processor. Configure the current trace exporter to send gRPC to `127.0.0.1:4317` or HTTP/protobuf to `http://127.0.0.1:4318/v1/traces`. Check signal-specific environment variables as well as generic settings. An SDK may also send directly to Studio’s `/v1/traces` with the project trace credential as `x-amc-lease`, over HTTP/protobuf (the default of most SDK exporters) or HTTP/JSON; the Collector stays a supported path. A project credential that reads structured retrieval ranks or error categories accepts JSON only, so send its traces through the Collector. The direct HTTP/protobuf path is tested with hand-built requests and has not been qualified with real SDK exporters. A gRPC SDK needs a gRPC receiver. The existing `amc connect --print-env --runtime ...` shell-output interface continues to print its own generic lease configuration. Its receipts lack the project binding required here.
+
+### Limits the exporter meets
+
+The receiver checks these limits before it stores anything. A request over a limit is refused whole, and nothing of it is recorded. The receiver answers a protobuf request in protobuf; Studio's own write limit, and its other checks before a request reaches the receiver, answer in JSON.
+
+| Limit | Value | What the exporter sees |
+|---|---|---|
+| Records per request (spans) | 120 | 413 |
+| Body size, as sent and after gzip is inflated | 1 MiB | 413 |
+| Records per minute | 120 for one agent, 360 per lease, 1,200 per workspace, shared with hook observations | 429 with `retry-after` |
+| Requests per minute | the lease's own: 60 for `lease-file`, 600 for `amc connect --print-env` | 429 with `retry-after` |
+| Write requests per minute through Studio | 180 from one client address, counted with every other write to Studio from that address; every client on the same loopback address shares it, so it caps an `amc connect` lease below its 600 | 429 in JSON, without `retry-after` |
+| Lease lifetime | 10 minutes for `lease-file`, 8 hours for `amc connect --print-env` | 401 once the lease has expired |
+
+Under OTLP an exporter retries 429 and 503 and drops the batch on 400, 401, 413 and 415. The configuration above turns the Collector's retry off, so behind it even a 429 drops the batch. Keep the SDK's batch below 120 spans, for example with `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100`, and issue a new lease before the old one expires.
 
 Record a UTC timestamp before sending, call or flush the application as required by its SDK, then verify from the AMC workspace.
 

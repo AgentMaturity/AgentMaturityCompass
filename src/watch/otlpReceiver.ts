@@ -1,5 +1,5 @@
 /**
- * OTLP/HTTP JSON receiver (Watch): `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio, so an agent runtime that
+ * OTLP/HTTP receiver (Watch): `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio, so an agent runtime that
  * exports OpenTelemetry connects by setting a few variables (`amc connect --print-env --runtime <runtime>`). OTLP
  * export is a POST from the agent (OTLP 1.11.1, "OTLP/HTTP", https://opentelemetry.io/docs/specs/otlp/, read
  * 2026-11-16); nothing here pulls.
@@ -14,7 +14,10 @@
  * are kept only when the value is a plain token (letters, digits and `._:/@-`, no spaces, at most 64 characters); every
  * other value, and any name that is not such a token, is stored as its SHA-256 and length, never its text. The session id
  * is stored as the digest the hook observations use (`<runtime>\0<session id>`), so rows join on session, prompt id
- * and tool_use_id. JSON only: a protobuf body is answered 415 with the setting that fixes it.
+ * and tool_use_id. Encodings: JSON on every path, and protobuf on `/v1/traces` (otlpProtobuf.ts decodes it into the
+ * object the JSON mapping gives, after the lease and size checks, so both encodings share every check below). This
+ * receiver answers a protobuf request in protobuf; the answers Studio gives before it is reached (for example shutdown, host and
+ * client address checks, Studio's write limit) are JSON. Structured trace enrollments, logs and metrics read JSON only (415).
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -28,6 +31,7 @@ import { recordLeasedObservation } from "../bridge/leasedObservation.js";
 import { openLedger, type AppendEvidenceInput } from "../ledger/ledger.js";
 import { assertStorageAdmission } from "../residency/checkEgress.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
+import { decodeOtlpTraceRequest, encodeRpcStatus, OtlpProtobufError } from "./otlpProtobuf.js";
 import { isStructuredRetriever, structuredRetrievalAttribute } from "./retrievalRanks.js";
 import { minimizeTraceSpan, projectionEventId, projectionEnrollment, validProjectionRegion, provisionProjectionCursorKey, TRACE_PROJECTION_POLICY_SHA256, type ProjectionBody } from "./traceProjection.js";
 import { isLoopback, readCappedBytes } from "../standards/acs/acsGuardianHttp.js";
@@ -39,8 +43,15 @@ const SIGNALS: Readonly<Record<string, OtlpSignal>> = { "/v1/traces": "traces", 
 /** The lease route OTLP requests are checked against; a lease whose route list holds `/hooks` or `/hooks/otlp` covers it. */
 export const OTLP_LEASE_ROUTE = "/hooks/otlp";
 // Records per request: at most what one minute of the hook intake cap admits, so a request within this limit can be admitted at all.
-export const OTLP_LIMITS = Object.freeze({ bodyBytes: 1_048_576, records: OBSERVATION_LIMITS.session!, attributesPerRecord: 128, stringBytes: 16_384, depth: 12 });
+// Depth (the request is 0; each object and array adds one): 16 admits a flat list of scalars in the attributes of resources,
+// scopes, spans, span events, links, log records and metric data points, not exemplars (its members sit at 13 on a span or
+// log record, 15 on an event or link, 16 on a metric data point, 18 on an exemplar) and a flat key-value list on spans,
+// events, links and log records; a list of key-value lists on a span (17) stays refused.
+export const OTLP_LIMITS = Object.freeze({ bodyBytes: 1_048_576, records: OBSERVATION_LIMITS.session!, attributesPerRecord: 128, stringBytes: 16_384, depth: 16 });
 export const isOtlpPath = (pathname: string): boolean => Object.hasOwn(SIGNALS, pathname);
+/** OTLP/HTTP's binary encoding; the answer to such a request is binary too, chosen from this header alone. */
+const PROTOBUF_TYPE = /^application\/x-protobuf\s*(;|$)/i;
+type Receiver = "otlp-http-json" | "otlp-http-protobuf";
 
 /** Runtimes AMC names from the prefix of their own event, span and metric names (a label only: the request says so). */
 const RUNTIME_PREFIXES: ReadonlyArray<readonly [string, string]> = [["claude_code.", "claude-code"], ["codex.", "codex"], ["gemini_cli.", "gemini-cli"]];
@@ -176,6 +187,15 @@ function otlpLimitBreach(signal: OtlpSignal, request: unknown, structuredRanks =
   return tooMany ? `a record with more than ${OTLP_LIMITS.attributesPerRecord} attributes` : null;
 }
 
+/** The 413 sentence for a limit breach: batch-size advice only where a smaller batch helps. */
+function limitRefusal(breach: string): string {
+  const advice = breach.startsWith("more than ") ? "Lower the exporter's batch size."
+    : breach.startsWith("nesting ") ? "An attribute value nests deeper than AMC reads where it sits: AMC always reads scalars, lists of scalars (not on exemplars) and "
+      + "key-value lists of scalars (not on metric data points or exemplars), and reads a value nested more deeply only where it stays within that limit."
+      : "A smaller batch does not help: the exporter must send shorter values or fewer attributes on that record.";
+  return `The OTLP request has ${breach}; nothing was recorded. ${advice}`;
+}
+
 /** The rows of one OTLP/HTTP JSON export request: one per span, log record or metric data point. Call otlpLimitBreach first. */
 function otlpRows(signal: OtlpSignal, request: unknown): OtlpRow[] {
   return records(signal, request).map(({ record, resource, metric, kind }) => {
@@ -224,10 +244,10 @@ function writeSealedExport(workspace: string, records: ReceiverRecord[], strictP
 }
 
 /** A retry uses the original receiver IDs. Keep the batch and its seal together under capacity pressure. */
-function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; now?: number }): { recorded: number; duplicates: number } {
+function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: string; claimKind?: "synthetic_example"; rows: OtlpRow[]; receiver: Receiver; now?: number }): { recorded: number; duplicates: number } {
   const recorded = writeSealedExport(input.workspace, input.rows.map(item => ({
     id: `otlp_${sha256Hex(canonicalize([input.agentId, item.body])).slice(0, 44)}`, ts: input.now, payload: JSON.stringify(item.body),
-    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json", agentId: input.agentId,
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: input.receiver, agentId: input.agentId,
       leaseId: input.leaseId, ...(input.claimKind ? { claimKind: input.claimKind } : {}), signal: item.signal, name: item.name,
       reportedBy: item.reportedBy, sessionSha256: item.sessionSha256, promptId: item.promptId, toolUseId: item.toolUseId, rawPayloadStored: false },
   })), false);
@@ -235,12 +255,12 @@ function recordOtlpRows(input: { workspace: string; agentId: string; leaseId: st
 }
 
 /** Strict enrollment uses a sealed, scoped source row as its own rebuildable projection. */
-function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[], routingRegion?: string): number {
+function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId: string, spans: ProjectionBody[], receiver: Receiver, routingRegion?: string): number {
   assertStorageAdmission(workspace);
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed projection storage unavailable.");
   return writeSealedExport(workspace, spans.map(body => ({
     id: projectionEventId(body), payload: canonicalize(body),
-    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver: "otlp-http-json",
+    meta: { auditType: "OTLP_RECEIVED", trustTier: "SELF_REPORTED", claim: "self-reported", receiver,
       rawPayloadStored: false, signal: "traces", workspaceId: lease.workspaceId, agentId: lease.agentId,
       projectId, leaseId: lease.leaseId, ...(lease.claimKind ? { claimKind: lease.claimKind } : {}),
       ...(body.errorCause ? { errorCategoryPolicy: body.errorCause.policySha256 } : {}),
@@ -252,6 +272,13 @@ function recordProjectedSpans(workspace: string, lease: LeasePayload, projectId:
 function answer(res: ServerResponse, status: number, body: Json): true {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
+  return true;
+}
+
+/** A protobuf answer: an empty ExportTraceServiceResponse (zero bytes) on success, a google.rpc.Status otherwise. */
+function answerProtobuf(res: ServerResponse, status: number, body: Buffer): true {
+  res.writeHead(status, { "content-type": "application/x-protobuf", "cache-control": "no-store" });
+  res.end(body);
   return true;
 }
 
@@ -268,13 +295,16 @@ async function readBody(req: IncomingMessage, max: number, gzipped: boolean): Pr
 }
 
 /**
- * Answer one OTLP/HTTP export request on Studio. Errors are JSON `{ code, message }`; 429 and 503 are retryable, as
- * OTLP defines. Nothing is stored unless every check and limit passed.
+ * Answer one OTLP/HTTP export request on Studio. Errors are JSON `{ code, message }`, or a protobuf google.rpc.Status
+ * with the same message when the request's content type is protobuf; 429 and 503 are retryable, as OTLP defines.
+ * Nothing is stored unless every check and limit passed.
  */
 export async function handleOtlpHttp(options: { workspace: string; req: IncomingMessage; res: ServerResponse; url: URL; pathname: string }): Promise<true> {
   const { req, res, workspace } = options;
   const signal = SIGNALS[options.pathname]!;
-  const refuse = (status: number, message: string): true => answer(res, status, { code: status, message });
+  const type = String(req.headers["content-type"] ?? "");
+  const protobuf = PROTOBUF_TYPE.test(type);
+  const refuse = (status: number, message: string): true => (protobuf ? answerProtobuf(res, status, encodeRpcStatus(message)) : answer(res, status, { code: status, message }));
   if (!isLoopback(req.socket.remoteAddress)) return refuse(403, "AMC's OTLP receiver accepts requests from this machine only.");
   const auth = verifyBridgeLease({ workspace, requestUrl: options.url, headers: req.headers, routePath: `${OTLP_LEASE_ROUTE}${options.pathname}`, requiredScope: "hook:observe" });
   if (!auth.ok || !auth.payload) return refuse(401, "Unauthorized");
@@ -287,9 +317,15 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
   if (configuredRegion !== undefined && !validProjectionRegion(configuredRegion)) return refuse(503, "Receiver region configuration is invalid.");
   if (enrollment?.region !== configuredRegion) return refuse(403, "Lease does not match this receiver's routing region.");
   if (enrollment && signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
-  const type = String(req.headers["content-type"] ?? "");
-  if (!/^application\/json\b/i.test(type)) {
-    return refuse(415, "AMC's OTLP receiver reads JSON only. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json in the agent's environment.");
+  const structuredRanks = enrollment?.retrievalRanks === "structured";
+  if (protobuf && signal !== "traces") {
+    return refuse(415, "AMC's OTLP receiver: traces may be sent as protobuf; logs and metrics are read as JSON only. Send them as http/json, or turn them off.");
+  }
+  if (protobuf && (structuredRanks || enrollment?.errorCategories)) {
+    return refuse(415, "This lease's structured trace enrollment reads JSON only. Send its traces through the Collector recipe (amc observe otel-setup collector-config), which delivers JSON.");
+  }
+  if (!protobuf && !/^application\/json\b/i.test(type)) {
+    return refuse(415, "AMC's OTLP receiver reads JSON, or protobuf for traces. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json (or http/protobuf for traces only) in the agent's environment.");
   }
   const encoding = String(req.headers["content-encoding"] ?? "identity").toLowerCase();
   if (encoding !== "identity" && encoding !== "gzip") return refuse(415, "AMC's OTLP receiver reads plain or gzip bodies only.");
@@ -306,33 +342,41 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
     try { raw = await readBody(req, OTLP_LIMITS.bodyBytes, encoding === "gzip"); } catch { return refuse(400, "The OTLP request body is not valid gzip."); }
     if (raw === null) return refuse(413, "The OTLP request is larger than 1 MiB; lower the exporter's batch size.");
     let parsed: unknown;
-    const rawText = raw.toString("utf8");
-    try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
-    const structuredRanks = enrollment?.retrievalRanks === "structured";
-    if (structuredRanks || enrollment?.errorCategories) {
-      try { assertNoDuplicateJsonKeys(rawText); }
-      catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
+    if (protobuf) {
+      try { parsed = decodeOtlpTraceRequest(raw, OTLP_LIMITS); }
+      catch (error) {
+        if (!(error instanceof OtlpProtobufError)) throw error;
+        return error.status === 413 ? refuse(413, limitRefusal(error.message)) : refuse(400, `The OTLP request body is not a valid protobuf export request: ${error.message}.`);
+      }
+    } else {
+      const rawText = raw.toString("utf8");
+      try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
+      if (structuredRanks || enrollment?.errorCategories) {
+        try { assertNoDuplicateJsonKeys(rawText); }
+        catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
+      }
     }
+    const receiver: Receiver = protobuf ? "otlp-http-protobuf" : "otlp-http-json";
     const breach = otlpLimitBreach(signal, parsed, structuredRanks);
-    if (breach) return refuse(413, `The OTLP request has ${breach}; nothing was recorded. Lower the exporter's batch size.`);
+    if (breach) return refuse(413, limitRefusal(breach));
     if (enrollment) {
       const {projectId, region} = enrollment;
       const spans = records("traces", parsed).map(({ record }) => minimizeTraceSpan(record, lease, projectId, enrollment.retrievalRanks, enrollment.errorCategories));
       if (spans.some(span => span === null)) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
       const admitted = spans.filter((span): span is ProjectionBody => span !== null);
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },
-        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted, region));
+        "the OTLP trace projection", () => recordProjectedSpans(workspace, lease, projectId, admitted, receiver, region));
       res.setHeader("x-amc-otlp-submitted", admitted.length);
       res.setHeader("x-amc-otlp-recorded", recorded);
       res.setHeader("x-amc-otlp-duplicates", admitted.length - recorded);
-      return answer(res, 200, {});
+      return protobuf ? answerProtobuf(res, 200, Buffer.alloc(0)) : answer(res, 200, {});
     }
     const rows = otlpRows(signal, parsed);
     const { agentId, leaseId, claimKind } = lease;
     recordLeasedObservation({ workspace, agentId, leaseId, sessionId: "otlp", provider: "otlp", count: rows.length }, "the OTLP request",
-      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, claimKind, rows }) : null));
-    return answer(res, 200, {});
+      () => (rows.length > 0 ? recordOtlpRows({ workspace, agentId, leaseId, claimKind, rows, receiver }) : null));
+    return protobuf ? answerProtobuf(res, 200, Buffer.alloc(0)) : answer(res, 200, {});
   } catch (error) {
     if (error instanceof HookControlError && error.statusCode === 429) {
       res.setHeader("retry-after", "60");

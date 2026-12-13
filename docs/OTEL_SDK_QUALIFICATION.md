@@ -2,6 +2,8 @@
 
 The 3 December 2026 local run reported that TypeScript, Go and Java exported synthetic spans to Collector core 0.143.0 over both OTLP/gRPC and OTLP/HTTP protobuf. The collector sent OTLP/HTTP JSON to AMC Studio on loopback. The run reported ten client exports and six distinct signed receipts, verified with the workspace monitor fingerprint captured before sending. The identifiers below document that run; they are not a stored signed receipt bundle or a CI qualification result.
 
+AMC's receiver now also reads OTLP/HTTP protobuf traces directly, without a Collector. That direct path has not been qualified with real SDK exporters: its tests send hand-built protobuf requests, and no run below used it.
+
 | Client and runtime on macOS ARM64 | Trace implementation | Exports per transport | Receipts per transport |
 |---|---|---:|---:|
 | TypeScript, Node.js 22.23.0 | API 1.9.0, Node trace SDK 2.2.0, gRPC and protobuf exporters 0.208.0 | 2 | 1 |

@@ -162,6 +162,30 @@ describe("printOtlpConnect and otlpConnectEnvLines", () => {
     expect(otel.some((line) => line.includes("CLAUDE_CODE"))).toBe(false);
   });
 
+  test("otel prints traces-only lines a default protobuf exporter works with; claude-code's lines are unchanged; no line says JSON only", () => {
+    const masked = (lines: string[]) => lines.map((line) => line.replace(/x-amc-lease=[^']+/, "x-amc-lease=TOKEN"));
+    const endpoint = "export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3212", header = "export OTEL_EXPORTER_OTLP_HEADERS='x-amc-lease=TOKEN'";
+    expect(masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" }))).toEqual([
+      "export OTEL_TRACES_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "export OTEL_METRICS_EXPORTER=none", "export OTEL_LOGS_EXPORTER=none",
+      endpoint, header,
+      "# An exporter that can send JSON may also send logs and metrics to AMC: set OTEL_EXPORTER_OTLP_PROTOCOL=http/json, OTEL_LOGS_EXPORTER=otlp and OTEL_METRICS_EXPORTER=otlp.",
+    ]);
+    expect(masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "claude-code" }))).toEqual([
+      "# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
+      "export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json", endpoint, header,
+    ]);
+    const gemini = otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "gemini-cli" })[0]!;
+    expect(gemini).toMatch(/^# Gemini CLI's page does not say/);
+    expect(gemini).toContain("logs and metrics as JSON only");
+    expect(gemini).not.toContain("does not read yet");
+    printOtlpConnect(workspace, "agent-a", { runtime: "codex", printEnv: true, printCmd: false, status: false });
+    expect(stderr.join("")).toContain("which AMC does not edit");
+    expect(stderr.join("")).toContain("amc connect hooks install --provider codex --mode observe");
+    expect(stderr.join("")).not.toMatch(/JSON only/);
+    expect(stdout).toEqual([]);
+    expect(process.exitCode).toBe(1);
+  });
+
   test("an out-of-range AMC_STUDIO_PORT falls back to 3212; a running Studio's own port wins over the variable", () => {
     vi.stubEnv("AMC_STUDIO_PORT", "70000");
     expect(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" })).toContain("export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3212");

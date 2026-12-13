@@ -72,6 +72,44 @@ describe("intake caps on the session and OTLP routes", () => {
     expect(countRows("OTLP_RECEIVED")).toBe(before);
   });
 
+  test("OTLP: one agent's log records, metric data points and spans share its per-minute count across leases; the request that crosses it stores nothing", async () => {
+    const token = freshWorkspace();
+    const other = issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId, ttl: "10m", scopes: "hook:observe",
+      routes: "/hooks", models: "*", rpm: 1000, tpm: 1 }).token;
+    const logs = 100, points = 30;
+    expect((await post("/v1/logs", token, otlpLogs(logs))).status).toBe(200);
+    expect(countRows("OTLP_RECEIVED")).toBe(logs);
+    // Metric data points that carry an attribute, as Claude Code's do, under another lease of the same agent.
+    const metrics = JSON.stringify({ resourceMetrics: [{ scopeMetrics: [{ metrics: [{ name: "claude_code.token.usage", unit: "tokens", sum: { dataPoints:
+      Array.from({ length: points }, (_, i) => ({ asInt: String(i), timeUnixNano: `${1_700_000_000_000 + i}000000`, attributes: [{ key: "type", value: { stringValue: "input" } }] })) } }] }] }] });
+    const response = await fetch(`${base}/v1/metrics`, { method: "POST", headers: { "x-amc-lease": other, "content-type": "application/json" }, body: metrics });
+    expect(response.status).toBe(429);
+    expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await response.text()).toContain("nothing of this request was recorded");
+    expect(countRows("OTLP_RECEIVED")).toBe(logs);
+    const ledger = openLedger(workspace);
+    try {
+      const summaries = (ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE json_extract(meta_json, '$.kind') = 'amc.otlp-intake-summary/v1'").all() as Array<{ meta_json: string }>)
+        .map((row) => JSON.parse(row.meta_json) as { cap: string; count: number; agentId: string });
+      // The refusal is at the agent's own count, and the summary lists the one refused record that stopped the request.
+      expect(summaries).toEqual([expect.objectContaining({ cap: "session", count: 1, agentId })]);
+    } finally { ledger.close(); }
+    // The records of the refused request before the one that crossed the limit still count: 100 + 20 fill the minute.
+    expect((await post("/v1/logs", token, otlpLogs(1))).status).toBe(429);
+    // Spans share the same count: one span in that minute is refused and nothing of it is stored.
+    const span = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "a".repeat(32), spanId: "b".repeat(16), name: "shared.count", kind: 1,
+      startTimeUnixNano: "1000000", endTimeUnixNano: "2000000" }] }] }] });
+    const traced = await post("/v1/traces", token, span);
+    expect(traced.status).toBe(429);
+    expect(traced.text).toContain("nothing of this request was recorded");
+    expect(countRows("OTLP_RECEIVED")).toBe(logs);
+    // Another agent's telemetry and the same agent's hook observations of another provider are not refused by this count.
+    const stranger = issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "another-agent", ttl: "10m", scopes: "hook:observe",
+      routes: "/hooks", models: "*", rpm: 1000, tpm: 1 }).token;
+    expect((await post("/v1/logs", stranger, otlpLogs(5))).status).toBe(200);
+    expect(() => admitObservation({ workspace, agentId, leaseId: "lease_hook", sessionId: "unknown", provider: "claude-code", now: Date.now() })).not.toThrow();
+  });
+
   test("session events past the session cap answer 429 on the Claude Code and Codex routes and are not recorded", async () => {
     const token = freshWorkspace();
     for (const provider of ["claude-code", "codex"] as const) {
