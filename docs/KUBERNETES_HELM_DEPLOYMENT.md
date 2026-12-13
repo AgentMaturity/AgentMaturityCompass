@@ -286,6 +286,8 @@ kubectl -n amc-system rollout status deploy/amc-studio
 
 The kustomization applies no Secret. The raw Deployment always mounts all five `amc-bootstrap` keys, notary keys included. Use the raw manifests for review, platform policy mapping, or environments where Helm is not permitted.
 
+The kustomization applies a NetworkPolicy that admits only ingress-nginx pods in the ingress-nginx namespace, on the Studio port; it holds only where the network plug-in enforces NetworkPolicy, and it does not filter outbound traffic. [Network reach of each pack](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DEPLOYMENT.md#network-reach-of-each-pack) gives the labels to edit for another controller and the rule that admits other pods.
+
 ## Upgrade and Rollback
 
 Before an upgrade, check the change offline. `rollback-check.mjs` renders the deployment pack at two revisions and diffs them. It fails on changes a rollback cannot cross: a changed Deployment selector, a changed or shrunk workspace claim, or a removed claim. Helm deletes a claim it no longer renders, and the workspace data with it.

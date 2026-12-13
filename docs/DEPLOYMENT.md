@@ -151,6 +151,36 @@ terraform apply
 
 Create the `amc-bootstrap` Kubernetes secret outside Terraform so bootstrap passphrases and owner credentials do not land in Terraform state.
 
+## Network reach of each pack
+
+Each pack binds Studio on all interfaces inside its container or pod. What differs is where the ports are published and what stands between a client and Studio. This table states what the shipped files set; the pack check compares the raw policy with the rule below, and no cluster run of it is recorded yet.
+
+| Pack | Bind address inside the container or pod | Publish address | What protects it |
+|---|---|---|---|
+| Compose HTTP stack (`deploy/compose/docker-compose.yml`) and the quickstart (`docker/docker-compose.yml`) | `0.0.0.0` | Host `127.0.0.1` unless `AMC_PUBLISH_ADDRESS` is set | The loopback publish, sign-in, and the request allow list `AMC_ALLOWED_CIDRS`, which is a filter on requests and not a bind restriction |
+| Compose TLS stack (`deploy/compose/docker-compose.tls.yml`) | `0.0.0.0`, on the stack's private networks; Studio publishes no host port | Caddy publishes port `8443` (`AMC_TLS_PORT`) on every host interface | TLS at Caddy, the allow list applied to the client address that Caddy forwards (Studio trusts only Caddy's fixed address as a proxy), LAN-mode pairing and sign-in |
+| Helm chart (`deploy/helm/amc`) | `0.0.0.0` | `ClusterIP` Service; Ingress off by default | NetworkPolicy on by default: it admits the ingress controller's pods and limits outbound traffic to DNS until `networkPolicy.allowedEgressCidrs` is set; LAN-mode pairing and sign-in |
+| Raw manifests (`deploy/k8s`) | `0.0.0.0` | `ClusterIP` Service and an nginx Ingress with no TLS block; add one before real use | `deploy/k8s/networkpolicy.yaml` admits the ingress controller's pods on the Studio port only; outbound traffic is not filtered; Studio refuses to start until `AMC_TRUSTED_PROXY_CIDRS` names the ingress pods; LAN-mode pairing and sign-in |
+
+**NetworkPolicy.** A NetworkPolicy holds only on a cluster whose network plug-in enforces it; on any other cluster it changes nothing. Both Kubernetes packs admit pods labelled `app.kubernetes.io/name: ingress-nginx` in the namespace labelled `kubernetes.io/metadata.name: ingress-nginx`. A controller with other labels, in another namespace or on the host network is not matched: edit the two selectors (`networkPolicy.ingressNamespaceSelector` and `networkPolicy.ingressPodSelector` in the chart). With the raw manifests, pods that call the gateway through the Service are refused once the policy is applied. To admit agent pods to the gateway port, add one rule to your copy of `deploy/k8s/networkpolicy.yaml`, with the namespace selector and the pod selector in the same `from` item:
+
+```yaml
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: <agents-namespace>
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: <agent-app>
+      ports:
+        - protocol: TCP
+          port: 3210
+```
+
+**CLI bridge.** Every pack runs the same Studio, so the CLI bridge routes are reachable by whoever reaches Studio and signs in. A signed-in operator may run only `help` and `commands` through it, which read and change nothing. An owner session or the admin token has the full bridge. A command started through the bridge never receives the vault unlock variables or the provider keys.
+
+**Bootstrap secrets.** Every pack mounts the bootstrap secrets read-only under `/run/secrets`. A command that Studio starts runs as the same operating-system user as Studio and can open those files by path. Treat an owner and the admin token as able to read them.
+
 ## LAN Access
 
 - Keep LAN mode enabled and pairing required.

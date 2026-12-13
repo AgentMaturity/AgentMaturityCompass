@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: amc-studio
+  labels:
+    app.kubernetes.io/name: amc
+    app.kubernetes.io/component: control-plane
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: amc
+      app.kubernetes.io/component: control-plane
+  # Inbound only. Outbound traffic is not filtered: the gateway must reach the model providers you configure.
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # One list item with both selectors, on purpose: only ingress-nginx pods inside the ingress-nginx namespace.
+        # Two list items would admit every pod of that namespace and every pod with that label in this namespace.
+        # If your ingress controller carries other labels or runs in another namespace, edit these two selectors.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      # The Ingress routes only to Studio, so the gateway and proxy ports are not admitted.
+      ports:
+        - protocol: TCP
+          port: 3212
