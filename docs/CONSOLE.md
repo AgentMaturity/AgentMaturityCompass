@@ -69,6 +69,12 @@ Live runs and the agent project page keep it under their own content.
 - `Transparency`: append-only issuance log + client-side seal verification.
 - `Policy packs`: list/diff/apply signed golden configs by archetype+risk.
 
+## Role restrictions
+
+Studio greys out write actions that require another role. Run a task, Build pack, Run compare and Refresh binder cache require an operator or owner. Publishing benchmarks and exporting binders require an owner. Building a review packet requires an auditor or owner. The server checks the current role again on every request.
+
+Viewers can still read the unsigned Monitoring report, refresh a binder view and filter the approvals inbox. If Studio refuses a first task submission for lack of a role, the draft stays in place. A refused retry cannot settle an earlier submission whose response was lost. Refresh status to check that submission.
+
 ## Device Access
 
 - Phone/tablet/desktop access is supported.

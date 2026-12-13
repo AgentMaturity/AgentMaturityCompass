@@ -58,6 +58,8 @@ export function definiteNativeSubmissionRefusal(error, previouslyUnconfirmed = f
   // Refusing a retry says nothing about whether the earlier request was admitted.
   // In particular, auth, rate-limit and ownership checks precede idempotent lookup.
   if (previouslyUnconfirmed) return false;
+  // Studio checks roles before handing a request to the native task router, outside its { ok: false } envelope.
+  if (error?.status === 403 && error.code === "HTTP_ERROR" && error.data?.error === "requires role: OPERATOR|OWNER") return true;
   // A proxy timeout or malformed response cannot establish whether admission happened.
   return Number.isInteger(error?.status) && error.status >= 400 && error.status < 500 && error.status !== 408
     && error.code !== "INVALID_RESPONSE" && error.data?.ok === false && typeof error.data.error === "string";

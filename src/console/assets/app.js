@@ -4106,6 +4106,7 @@ async function renderPage() {
     if (page === "plugins") return await renderPlugins();
     if (page === "northstar") {
       return await renderNorthstarPage({
+        onAction,
         root,
         card,
         apiGet,
@@ -4137,6 +4138,7 @@ async function renderPage() {
     }
     if (page === "audit") {
       return await renderAuditPage({
+        onAction,
         root,
         card,
         apiGet,
@@ -4145,6 +4147,7 @@ async function renderPage() {
     }
     if (page === "auditBinder") {
       return await renderAuditBinderPage({
+        onAction,
         root,
         card,
         apiGet,

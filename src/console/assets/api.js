@@ -36,6 +36,8 @@ export function applyRoleGates(scope = document) {
   if (!Array.isArray(roles)) return; // admin-token session: the server decides
   let gated = 0;
   for (const control of scope.querySelectorAll("[data-roles]")) {
+    // Studio admits local-demo only on the native task routes, with demo tools and provider restrictions.
+    if (state.me.userId === "local-demo" && control.id.startsWith("nativeTask")) continue;
     const needed = control.dataset.roles.split(",");
     if (needed.some((role) => roles.includes(role))) continue;
     control.disabled = true;

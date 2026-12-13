@@ -60,7 +60,7 @@ export async function renderAuditBinderPage(params) {
       <div class="muted">controls map: <code>${esc(binder?.sections?.controls?.mapId || "-")}</code></div>
       <div class="row wrap">
         <button id="auditBinderRefresh">Refresh</button>
-        <button id="auditBinderExport" class="secondary">Export new binder</button>
+        <button id="auditBinderExport" data-roles="OWNER" class="secondary">Export new binder</button>
         <a href="./audit">Back to Dashboard</a>
       </div>
       `
@@ -91,7 +91,7 @@ export async function renderAuditBinderPage(params) {
     await renderAuditBinderPage(params);
   });
 
-  document.getElementById("auditBinderExport")?.addEventListener("click", async (event) => {
+  params.onAction(document.getElementById("auditBinderExport"), "click", async (event) => {
     const outFile = await askInline(event.currentTarget, { label: "Save the new binder to (a path inside the workspace, ending in .amcaudit)",
       value: ".amc/audit/binders/exports/workspace/workspace/manual.amcaudit", submit: "Save", check: (text) => text.endsWith(".amcaudit") ? null : "The file name must end in .amcaudit." });
     if (!outFile) {

@@ -4,13 +4,79 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
-import { initUsersConfig } from "../../src/auth/authApi.js";
+import { addUser, initUsersConfig } from "../../src/auth/authApi.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
 describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("Studio navigation in Chromium", () => {
+  test("Studio write controls follow the signed role, while report reads and approval filters stay available", async () => {
+    await withStudio(async (page, base, workspace) => {
+      const pages = {
+        "native-tasks": { nativeTaskSubmit: "OPERATOR", nativeTaskRetry: "OPERATOR", nativeTaskSteer: "OPERATOR",
+          nativeTaskCancel: "OPERATOR", nativeTaskVerify: "OPERATOR", nativeTaskRelease: "OPERATOR",
+          nativeTaskResume: "OPERATOR", nativeTaskArchive: "OPERATOR" },
+        northstar: { promptBuildNow: "OPERATOR" },
+        benchmarks: { benchPubReqBtn: "", benchPubExecBtn: "" },
+        benchCompare: { benchCompareRun: "OPERATOR" },
+        audit: { auditRefreshCache: "OPERATOR", auditExportNow: "" },
+        auditBinder: { auditBinderExport: "" },
+        "review-packet": { packetBuild: "AUDITOR" }
+      };
+      for (const role of ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"] as const) {
+        const username = "role-" + role.toLowerCase(), password = randomUUID();
+        addUser({ workspace, username, password, roles: [role] });
+        await page.context().clearCookies();
+        expect((await page.request.post(base + "/auth/login", { data: { username, password } })).status()).toBe(200);
+        for (const [route, controls] of Object.entries(pages)) {
+          await page.goto(base + "/console/" + route);
+          if (role === "APPROVER" && route === "northstar") {
+            // The prompt policy read itself excludes an approver without another role.
+            await page.locator("#app").getByText(/owner or operator or auditor or viewer role/i).waitFor();
+            expect(await page.locator("#promptBuildNow").count()).toBe(0);
+            continue;
+          }
+          if (route === "native-tasks") {
+            await page.locator("#nativeTaskProvider").selectOption("stub");
+            await page.locator("#nativeTaskPrompt").fill("A local draft");
+          }
+          for (const [id, otherRole] of Object.entries(controls)) {
+            const button = page.locator("#" + id);
+            await button.waitFor({ state: "attached" });
+            const allowed = role === "OWNER" || role === otherRole;
+            if (id === "nativeTaskSubmit" || route !== "native-tasks" || !allowed) {
+              expect(await button.isDisabled(), role + " " + id).toBe(!allowed);
+            }
+            if (!allowed) expect(await button.getAttribute("title")).toMatch(/OWNER/);
+          }
+          if (role !== "VIEWER") continue;
+          expect(await page.locator("#roleGateNote").count(), route).toBe(1);
+          if (route === "auditBinder") expect(await page.locator("#auditBinderRefresh").isEnabled()).toBe(true);
+          if (route === "native-tasks") {
+            await page.locator("#nativeTaskSubmit").evaluate((button: HTMLButtonElement) => {
+              button.disabled = false;
+              button.click();
+            });
+            await page.locator("#nativeTaskError").waitFor();
+            expect(await page.locator("#nativeTaskError").innerText()).toMatch(/operator/i);
+            expect(await page.locator("#nativeTaskNotice").innerText()).not.toMatch(/outcome unknown/i);
+            expect(await page.locator("#nativeTaskPrompt").inputValue()).toBe("A local draft");
+          }
+        }
+        if (role === "VIEWER") {
+          await page.goto(base + "/console/monitoring");
+          const report = page.getByRole("button", { name: "Build the report" });
+          await report.waitFor({ state: "attached" });
+          expect(await report.isEnabled()).toBe(true);
+          await page.goto(base + "/console/approvals");
+          await page.locator("#approvalSearch").waitFor({ state: "attached" });
+          expect(await page.locator("#approvalSearch").isEnabled()).toBe(true);
+        }
+      }
+    });
+  }, 180_000);
+
   test("a signed-in owner can reach Users actions on a phone and follow both old page addresses", async () => {
     await withStudio(async (page, base) => {
       await page.setViewportSize({ width: 375, height: 812 });
@@ -95,7 +161,7 @@ async function withStudio(run: (page: import("@playwright/test").Page, base: str
     initUsersConfig({ workspace, username, password });
     studio = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
     const base = studio.url;
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(10_000);
     await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());

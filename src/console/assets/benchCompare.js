@@ -1,5 +1,5 @@
 import { showResult } from "./pageKit.js";
-import { apiGet, apiPost, onClaims, showSignIn, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, onClaims, showSignIn, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderBenchPercentileTable } from "./components/benchPercentileTable.js";
 import { renderBenchWarnings } from "./components/benchWarnings.js";
@@ -34,7 +34,7 @@ function render(root, latest) {
         </select>
         <input id="benchScopeId" placeholder="scope id (workspace|nodeId|agentId)" />
         <input id="benchAgainst" placeholder="imported or registry:<id>" value="imported" />
-        <button id="benchCompareRun">Run compare</button>
+        <button id="benchCompareRun" data-roles="OWNER,OPERATOR">Run compare</button>
       </div>
       <pre id="benchCompareOut" class="scroll muted"></pre>
     `
@@ -48,6 +48,7 @@ function render(root, latest) {
   renderBenchPercentileTable(document.getElementById("benchPercentiles"), comparison?.percentiles ?? {});
   renderBenchWarnings(document.getElementById("benchWarnings"), comparison?.warnings ?? []);
   document.getElementById("benchPeer").textContent = JSON.stringify(comparison?.peerGroup ?? {}, null, 2);
+  applyRoleGates(root);
 }
 
 function wireActions() {

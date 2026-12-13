@@ -2,7 +2,7 @@
 // pick their view from <body data-page>. Every string from Studio goes through esc(); statuses, kinds, claim kinds and
 // reasons are printed as Studio returned them. The inbox never says "all clear": an empty list says what was evaluated
 // and when, and an unavailable source is shown as such. Studio re-checks every action; buttons are conveniences.
-import { apiGet, apiPost, showSignIn, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, showSignIn, whoami } from "./api.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { notReadyWords, say as sayPlain } from "./a4Plain.js";
 import { renderControlStatusChip } from "./components/controlStatusChip.js";
@@ -161,7 +161,8 @@ async function packetPage() {
       <label>From <input id="packetFrom" type="datetime-local" required value="${new Date(Date.now() - 30 * day).toISOString().slice(0, 16)}" /></label>
       <label>To <input id="packetTo" type="datetime-local" required value="${new Date(Date.now() - 60_000).toISOString().slice(0, 16)}" /></label>
       <fieldset class="check-row"><legend>Formats</legend>${["json", "oscal", "pdf"].map((format) => `<label><input type="checkbox" name="format" value="${format}" checked /> ${format.toUpperCase()}</label>`).join(" ")}</fieldset>
-      <button type="submit" id="packetBuild">Build packet</button></form><div id="packetArea"></div>`;
+      <button type="submit" id="packetBuild" data-roles="OWNER,AUDITOR">Build packet</button></form><div id="packetArea"></div>`;
+  applyRoleGates(root);
   document.getElementById("packetForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const build = document.getElementById("packetBuild");

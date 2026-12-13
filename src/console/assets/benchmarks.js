@@ -1,6 +1,6 @@
 import { showResult } from "./pageKit.js";
 import { recordRows } from "./pageKit.js";
-import { apiGet, apiPost, onClaims, showSignIn, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, onClaims, showSignIn, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { benchCard } from "./components/benchCard.js";
 import { requestBenchPublish, executeBenchPublish } from "./components/benchPublishFlow.js";
@@ -49,11 +49,11 @@ function render(root, data) {
       </div>
       <div class="row wrap">
         <label class="check-row"><input id="benchPubAck" type="checkbox" /> I understand that publishing cannot be undone</label>
-        <button id="benchPubReqBtn">Request publish</button>
+        <button id="benchPubReqBtn" data-roles="OWNER">Request publish</button>
       </div>
       <div class="row wrap">
         <label><span class="muted">Approval request (shown after Request publish)</span><input id="benchPubApproval" /></label>
-        <button id="benchPubExecBtn">Publish</button>
+        <button id="benchPubExecBtn" data-roles="OWNER">Publish</button>
       </div>
       <pre id="benchPubOut" class="scroll muted"></pre>
     `
@@ -101,6 +101,7 @@ async function main() {
   status.textContent = `Signed in as ${me.username ?? me.userId ?? "user"}`;
   const data = await loadData();
   render(app, data);
+  applyRoleGates(app);
   wirePublishHandlers();
 }
 

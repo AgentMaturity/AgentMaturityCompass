@@ -1,5 +1,5 @@
 import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
-import { apiNativeRequest, getAdminToken } from "./api.js";
+import { apiNativeRequest, applyRoleGates, getAdminToken } from "./api.js";
 import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
   renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
@@ -331,6 +331,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskSetup").setAttribute("aria-busy", String(inspecting));
     el("nativeTaskPromptForm").setAttribute("aria-busy", String(mutation || readingAttachments));
     if (config) scope();
+    applyRoleGates(root);
   }
   /** One plain line next to Run task: the result, why it failed, or that the record could not be checked. */
   function renderOutcome() {

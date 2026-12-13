@@ -80,7 +80,7 @@ export async function renderNorthstarPage(params) {
       </div>
       <p class="muted">A prompt pack is the signed set of instructions AMC adds to your agent's model calls, built from what AMC knows about the agent.</p>
       <div class="row">
-        <button id="promptBuildNow">Build pack for ${escapeHtml(agentId)}</button>
+        <button id="promptBuildNow" data-roles="OWNER,OPERATOR">Build pack for ${escapeHtml(agentId)}</button>
       </div>
       <div class="scroll"><table>
         <thead>
@@ -102,7 +102,7 @@ export async function renderNorthstarPage(params) {
     params.card("Prompt Diff", renderPromptDiffViewer(diff))
   ].join("");
 
-  document.getElementById("promptBuildNow")?.addEventListener("click", async () => {
+  params.onAction(document.getElementById("promptBuildNow"), "click", async () => {
     const out = await params.apiPost("/prompt/pack/build", {
       agentId
     });

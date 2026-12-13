@@ -52,6 +52,12 @@ describe("admission acknowledgement", () => {
 });
 
 describe("refusal versus uncertain earlier admission", () => {
+  test("a Studio role refusal settles only the first submission", () => {
+    const error = { status: 403, code: "HTTP_ERROR", data: { error: "requires role: OPERATOR|OWNER" } };
+    expect(definiteNativeSubmissionRefusal(error)).toBe(true);
+    expect(definiteNativeSubmissionRefusal(error, true)).toBe(false);
+    expect(definiteNativeSubmissionRefusal({ ...error, data: { error: "requires role: unknown" } })).toBe(false);
+  });
   test.each([400, 401, 403, 404, 409, 429])("HTTP %s can refuse the first attempt but cannot disprove an earlier admission", status => {
     const error = { status, code: "REFUSED", data: { ok: false, error: "Admission refused" } };
     expect(definiteNativeSubmissionRefusal(error)).toBe(true);

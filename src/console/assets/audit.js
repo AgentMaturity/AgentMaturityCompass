@@ -75,8 +75,8 @@ export async function renderAuditPage(params) {
         ${tiles.map((tile) => `<div><div class="muted">${esc(tile.label)}</div><div class="tile-value">${tile.value}</div></div>`).join("")}
       </div>
       <div class="row wrap">
-        <button id="auditRefreshCache">Refresh binder cache</button>
-        <button id="auditExportNow" class="secondary">Export binder</button>
+        <button id="auditRefreshCache" data-roles="OWNER,OPERATOR">Refresh binder cache</button>
+        <button id="auditExportNow" data-roles="OWNER" class="secondary">Export binder</button>
         <a href="./auditBinder">Open Binder Detail</a>
         <a href="./auditRequests">Open Evidence Requests</a>
       </div>
@@ -98,7 +98,7 @@ export async function renderAuditPage(params) {
     )
   ].join("");
 
-  document.getElementById("auditRefreshCache")?.addEventListener("click", async () => {
+  params.onAction(document.getElementById("auditRefreshCache"), "click", async () => {
     await params.apiPost("/audit/scheduler/run-now", {
       scopeType: "WORKSPACE",
       scopeId: "workspace"
@@ -106,7 +106,7 @@ export async function renderAuditPage(params) {
     await renderAuditPage(params);
   });
 
-  document.getElementById("auditExportNow")?.addEventListener("click", async (event) => {
+  params.onAction(document.getElementById("auditExportNow"), "click", async (event) => {
     const outFile = await askInline(event.currentTarget, { label: "Save the binder to (a path inside the workspace, ending in .amcaudit)",
       value: ".amc/audit/binders/exports/workspace/workspace/manual.amcaudit", submit: "Save", check: (text) => text.endsWith(".amcaudit") ? null : "The file name must end in .amcaudit." });
     if (!outFile) {
