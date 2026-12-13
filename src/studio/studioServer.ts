@@ -1723,96 +1723,58 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         return;
       }
 
-      if (pathname === "/feedback/ingest" && req.method === "POST") {
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const payload = body ? (JSON.parse(body) as unknown) : {};
-        const payloadAgentId = (() => {
-          if (payload && typeof payload === "object" && typeof (payload as Record<string, unknown>).agentId === "string") {
-            return resolveAgentId(options.workspace, (payload as Record<string, unknown>).agentId as string);
-          }
-          return null;
-        })();
-        const sessionAuth = authenticate(req, options.workspace, options.token);
-        const canIngestAsOperator =
-          sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        if (canIngestAsOperator) {
-          const orgSourceWorkspace = options.workspace, orgWorkspace = resolve(orgSourceWorkspace), orgToken = options.token, orgIdentity = { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId }; const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original outcome workspace or token changed while preparing optional org recompute"); const current = authenticate(req, orgSourceWorkspace, orgToken); if (!current || current.isAdmin !== orgIdentity.isAdmin || current.userId !== orgIdentity.userId || current.agentId !== orgIdentity.agentId || !(current.isAdmin || hasAnyRole([...current.roles], ["OWNER", "OPERATOR"]))) throw new Error("original outcome session authority changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestFeedbackOutcome({
-            workspace: options.workspace,
-            payload,
-            attestationKind: "self_attested"
-          });
-          json(res, 200, {
-            ...ingested,
-            trustTier: "SELF_REPORTED",
-            auth: "session"
-          });
-          await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-          return;
-        }
+      if ((pathname === "/feedback/ingest" || pathname === "/outcomes/ingest") && req.method === "POST") {
+        const kind = pathname === "/feedback/ingest" ? "feedback" : "outcomes";
+        const workspace = options.workspace, orgWorkspace = resolve(workspace), token = options.token;
+        const operator = () => {
+          const auth = authenticate(req, workspace, token);
+          return auth && (auth.isAdmin || hasAnyRole([...auth.roles], ["OWNER", "OPERATOR"])) ? auth : null;
+        };
+        const session = operator();
         const provided = hmacHeaderValue(req);
-        const orgSourceWorkspace = options.workspace, selectedSecret = resolveWebhookSecret(orgSourceWorkspace, "feedback"), secret = selectedSecret?.secret ?? null;
-        if (!provided || !secret || !verifyHmacSignature(body, secret, provided)) {
-          json(res, 401, { error: "invalid feedback webhook authentication" });
-          return;
+        const refuse = () => json(res, 401, { error: `invalid ${kind} webhook authentication` });
+        if (!session && (!provided || !/^(?:sha256=)?[0-9a-fA-F]{64}$/.test(provided))) return refuse();
+        const limit = options.maxRequestBytes ?? 1_048_576;
+        if (Number(req.headers["content-length"]) > limit) throw new Error("PAYLOAD_TOO_LARGE");
+        // A webhook authenticates the body itself. Enforce the streaming limit even without Content-Length.
+        const body = await readBody(req, limit);
+        const sameWorkspace = () => options.workspace === workspace && resolve(workspace) === orgWorkspace;
+        if (!sameWorkspace()) return refuse();
+        let recheck: () => void;
+        if (session) {
+          const sameOperator = () => {
+            const current = operator();
+            return options.token === token && current && current.isAdmin === session.isAdmin
+              && current.userId === session.userId && current.agentId === session.agentId;
+          };
+          if (!sameOperator()) return refuse();
+          recheck = () => {
+            if (!sameOperator()) throw new Error("original outcome session authority changed while preparing optional org recompute");
+          };
+        } else {
+          const selected = resolveWebhookSecret(workspace, kind);
+          if (!provided || !selected || !verifyHmacSignature(body, selected.secret, provided)) return refuse();
+          recheck = () => {
+            const carrier = hmacHeaderValue(req);
+            if (!vaultStatus(workspace).unlocked || getVaultSecret(workspace, selected.ref.slice("vault:".length)) !== selected.secret
+              || !carrier || !verifyHmacSignature(body, selected.secret, carrier)) {
+              throw new Error("original outcome webhook authentication changed while preparing optional org recompute");
+            }
+          };
         }
-        const orgWorkspace = resolve(orgSourceWorkspace), orgSecret = secret, orgSecretKey = selectedSecret!.ref.slice("vault:".length); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace) throw new Error("original outcome workspace changed while preparing optional org recompute"); if (!vaultStatus(orgSourceWorkspace).unlocked || getVaultSecret(orgSourceWorkspace, orgSecretKey) !== orgSecret) throw new Error("original outcome webhook credential is unavailable or changed"); const carrier = hmacHeaderValue(req); if (!carrier || !verifyHmacSignature(body, orgSecret, carrier)) throw new Error("original outcome webhook authentication changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestFeedbackOutcome({
-          workspace: options.workspace,
-          payload,
-          attestationKind: "external_report"
-        });
-        json(res, 200, {
-          ...ingested,
-          trustTier: "SELF_REPORTED",
-          auth: "webhook"
-        });
-        await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-        return;
-      }
-
-      if (pathname === "/outcomes/ingest" && req.method === "POST") {
-        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const payload = body ? (JSON.parse(body) as unknown) : {};
-        const payloadAgentId = (() => {
-          if (payload && typeof payload === "object" && typeof (payload as Record<string, unknown>).agentId === "string") {
-            return resolveAgentId(options.workspace, (payload as Record<string, unknown>).agentId as string);
-          }
-          return null;
-        })();
-        const sessionAuth = authenticate(req, options.workspace, options.token);
-        const canIngestAsOperator =
-          sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        if (canIngestAsOperator) {
-          const orgSourceWorkspace = options.workspace, orgWorkspace = resolve(orgSourceWorkspace), orgToken = options.token, orgIdentity = { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId }; const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original outcome workspace or token changed while preparing optional org recompute"); const current = authenticate(req, orgSourceWorkspace, orgToken); if (!current || current.isAdmin !== orgIdentity.isAdmin || current.userId !== orgIdentity.userId || current.agentId !== orgIdentity.agentId || !(current.isAdmin || hasAnyRole([...current.roles], ["OWNER", "OPERATOR"]))) throw new Error("original outcome session authority changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestOutcomeWebhook({
-            workspace: options.workspace,
-            payload,
-            attestationKind: "self_attested",
-            sourceLabel: "studio.manual.outcomes.ingest"
-          });
-          json(res, 200, {
-            ...ingested,
-            trustTier: "SELF_REPORTED",
-            auth: "session"
-          });
-          await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
-          return;
-        }
-        const provided = hmacHeaderValue(req);
-        const orgSourceWorkspace = options.workspace, selectedSecret = resolveWebhookSecret(orgSourceWorkspace, "outcomes"), secret = selectedSecret?.secret ?? null;
-        if (!provided || !secret || !verifyHmacSignature(body, secret, provided)) {
-          json(res, 401, { error: "invalid outcomes webhook authentication" });
-          return;
-        }
-        const orgWorkspace = resolve(orgSourceWorkspace), orgSecret = secret, orgSecretKey = selectedSecret!.ref.slice("vault:".length); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("outcome org recompute stopped"); if (options.workspace !== orgSourceWorkspace || resolve(orgSourceWorkspace) !== orgWorkspace) throw new Error("original outcome workspace changed while preparing optional org recompute"); if (!vaultStatus(orgSourceWorkspace).unlocked || getVaultSecret(orgSourceWorkspace, orgSecretKey) !== orgSecret) throw new Error("original outcome webhook credential is unavailable or changed"); const carrier = hmacHeaderValue(req); if (!carrier || !verifyHmacSignature(body, orgSecret, carrier)) throw new Error("original outcome webhook authentication changed while preparing optional org recompute"); }, emitOrgEvent); const ingested = ingestOutcomeWebhook({
-          workspace: options.workspace,
-          payload,
-          attestationKind: "external_report",
-          sourceLabel: "studio.webhook.outcomes.ingest"
-        });
-        json(res, 200, {
-          ...ingested,
-          trustTier: "SELF_REPORTED",
-          auth: "webhook"
-        });
+        const payload: unknown = body ? JSON.parse(body) : {};
+        const payloadAgentId = payload && typeof payload === "object" && "agentId" in payload && typeof payload.agentId === "string"
+          ? resolveAgentId(workspace, payload.agentId) : null;
+        const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => {
+          if (shuttingDown || !sameWorkspace()) throw new Error("original outcome workspace changed or stopped");
+          recheck();
+        }, emitOrgEvent);
+        const attestationKind = session ? "self_attested" : "external_report";
+        const ingested = kind === "feedback"
+          ? ingestFeedbackOutcome({ workspace, payload, attestationKind })
+          : ingestOutcomeWebhook({ workspace, payload, attestationKind,
+              sourceLabel: session ? "studio.manual.outcomes.ingest" : "studio.webhook.outcomes.ingest" });
+        json(res, 200, { ...ingested, trustTier: "SELF_REPORTED", auth: session ? "session" : "webhook" });
         await outcomeOrgWork.track(orgSecondary.run("OUTCOMES_UPDATED", payloadAgentId ? orgNodeIdsForAgent(payloadAgentId) : undefined));
         return;
       }

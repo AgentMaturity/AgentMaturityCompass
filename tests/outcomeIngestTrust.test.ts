@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initIntegrationsConfig } from "../src/integrations/integrationStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -106,6 +106,38 @@ describe("outcome ingestion trust tier", () => {
       tiers: { observed: 1, attested: 0, selfReported: 0 } });
     console.log("P0-18", JSON.stringify({ scoring: "outcome metric with fixed signal", outcome }));
   });
+
+  test("Studio refuses anonymous bodies before reading them and authenticates signed bytes before JSON parsing", async () => {
+    const dir = workspace();
+    initIntegrationsConfig(dir);
+    const token = "outcome-ingest-test";
+    const studio = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: await freePort(), token, maxRequestBytes: 128 });
+    const read = vi.spyOn(IncomingMessage.prototype, Symbol.asyncIterator);
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      for (const path of ["/feedback/ingest", "/outcomes/ingest"]) {
+        const url = studio.url + path;
+        const oversized = JSON.stringify({ marker: "x".repeat(256) });
+        const malformed = '{"marker":"unauthenticated"';
+        read.mockClear();
+        expect((await post(url, oversized, {})).status).toBe(401);
+        expect((await post(url, malformed, {})).status).toBe(401);
+        expect(read).not.toHaveBeenCalled();
+        expect((await post(url, oversized, { "x-amc-admin-token": token })).status).toBe(413);
+        expect(read).not.toHaveBeenCalled();
+        const chunked = await fetch(url, { method: "POST", headers: { "x-amc-signature": "0".repeat(64) },
+          body: new Blob([oversized]).stream(), duplex: "half" } as RequestInit);
+        expect(chunked.status).toBe(413);
+        await chunked.text();
+        expect((await post(url, malformed, { "x-amc-signature": "0".repeat(64) })).status).toBe(401);
+        expect(parse.mock.calls.some(([body]) => body === malformed || body === oversized)).toBe(false);
+      }
+    } finally {
+      read.mockRestore();
+      parse.mockRestore();
+      await studio.close();
+    }
+  }, 60_000);
 
   test("Studio operator and webhook ingestion return and store SELF_REPORTED", async () => {
     const dir = workspace();

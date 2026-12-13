@@ -35,8 +35,12 @@ Studio endpoints:
 - `POST /outcomes/ingest`
 
 Authentication:
-- owner/operator session, or
+- an owner or operator session, or the Studio admin token, or
 - HMAC signature with a secret stored in vault
+
+Studio rejects requests without credentials before reading the body. For a
+webhook, it checks the signature against the size-limited body before parsing
+JSON. The default body limit is 1 MiB and also applies to chunked requests.
 
 Secrets are referenced by `secretRef` in config and resolved from vault; secrets are never stored in plaintext config files.
 
