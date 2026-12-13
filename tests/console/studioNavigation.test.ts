@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolvePreset } from "../../src/presets/agentPresets.js";
 import { withStudio } from "./withStudio.js";
 import { describe, expect, test } from "vitest";
 import { addUser } from "../../src/auth/authApi.js";
@@ -15,6 +16,25 @@ test("the Studio browser fixture can load Chromium support", async () => {
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in Chromium", () => {
+  test("an owner previews a local preset and explicitly approves only the current digest", async () => {
+    await withStudio(async (page, base, workspace) => {
+      await page.goto(base + "/console/agent");
+      const draft = { id: "local-draft", description: "First draft" };
+      expect((await page.request.post(base + "/api/v1/agents/proposals", { data: draft })).status()).toBe(403);
+      await page.getByLabel("New preset ID").fill(draft.id, { timeout: 6000 });
+      await page.getByLabel("Preset description").fill(draft.description);
+      await page.getByRole("button", { name: "Preview preset" }).click();
+      const approve = page.getByRole("button", { name: "Approve preset" });
+      await approve.waitFor();
+      expect(resolvePreset(workspace, draft.id).ok).toBe(false);
+      await page.getByLabel("Preset description").fill("Revised draft");
+      expect(await approve.isVisible()).toBe(false);
+      await page.getByRole("button", { name: "Preview preset" }).click();
+      await approve.click();
+      await page.getByText(/Signed local-draft/).waitFor();
+      expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
+    });
+  }, 90000);
   test("an owner can issue and explicitly revoke a lease, and edit a budget without JSON", async () => {
     await withStudio(async (page, base) => {
       await page.goto(base + "/console/leases");
@@ -126,6 +146,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
           const me = await (await page.request.get(base + "/auth/me")).json();
           const token = me.nativeCsrfToken ?? me.data?.nativeCsrfToken;
           expect(token).toBeTruthy();
+          const proposal = await page.request.post(base + "/api/v1/agents/proposals", {
+            headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
+            data: { id: "forbidden", description: "Not a signed owner" }
+          });
+          expect(proposal.status()).toBe(403);
           const denied = await page.request.delete(base + "/api/v1/memory?agentId=default", {
             headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
             data: { memoryId: randomUUID(), reviewEventId: randomUUID() }

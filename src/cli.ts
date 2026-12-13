@@ -138,7 +138,6 @@ import { oversightRecordPath, readOversightRecords, recordWorkspaceOversightAsyn
 import { startIncidentClocks } from "./incidents/clockRuntime.js";
 import { printIncidentClocks } from "./cli-incident-clocks.js";
 import {
-  addAgentInteractive,
   buildAgentConfig,
   initFleetAsync,
   listAgents,
@@ -183,7 +182,8 @@ import {
   generateTrustCompositionReportAsync,
   type DelegationEdge
 } from "./fleet/trustComposition.js";
-import { agentAddFromObserved, fleetStatusExtras, fleetTagOwner, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
+import { registerAgentAdd } from "./cli/agentAdd.js";
+import { fleetStatusExtras, fleetTagOwner, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
   createDag,
   appendDagNode,
@@ -14911,19 +14911,7 @@ fleet
     }
   });
 
-agent
-  .command("add")
-  .description("Interactively add an agent to the fleet")
-  .option("--from-observed <agentId>", "register an agent AMC has already seen, by its id (see: amc fleet status --inventory)")
-  .option("--owner <name>", "the person or team answerable for the agent (with --from-observed)")
-  .action(async (opts: { fromObserved?: string; owner?: string }) => {
-    if (opts.fromObserved !== undefined) return agentAddFromObserved(process.cwd(), opts.fromObserved, opts.owner);
-    const created = await addAgentInteractive(process.cwd());
-    console.log(chalk.green(`Agent added: ${created.agentId}`));
-    console.log(`Config: ${created.configPath}`);
-    console.log(`Config signature: ${created.configSigPath}`);
-    console.log(`Target: ${created.targetPath}`);
-  });
+registerAgentAdd(agent);
 
 agent
   .command("list")

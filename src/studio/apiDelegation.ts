@@ -81,7 +81,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   }
 
   let principal: string | undefined;
-  let memoryOwnerId: string | undefined;
+  let browserOwnerId: string | undefined;
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
   if (!isPublicApiRoute(params.pathname)) {
@@ -109,7 +109,12 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     }
     principal = principalFromAuth(apiAuth) ?? undefined;
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
+    const proposal = params.pathname === "/api/v1/agents/proposals" && params.method.toUpperCase() === "POST";
     revalidateAuthority = () => {
+      if (proposal && !params.nativeExecutionAllowed?.()) {
+        params.json(params.res, 403, { error: "This workspace does not allow native preset changes." });
+        return false;
+      }
       const current = params.authenticate(params.req, params.workspace, params.token);
       if (!current) {
         params.json(params.res, 401, { error: "missing or invalid token" });
@@ -123,7 +128,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
       return params.requireRoles({ auth: current, res: params.res, workspace: params.workspace, roles: nativeDemo ? ["VIEWER"] : accessPolicy.roles });
     };
     const removingMemory = params.pathname === "/api/v1/memory" && params.method.toUpperCase() === "DELETE";
-    if (isNativeStudioPath(params.pathname) || removingMemory) {
+    if (isNativeStudioPath(params.pathname) || removingMemory || proposal) {
       const actor = { isAdmin: apiAuth.isAdmin, userId: apiAuth.userId ?? null, nativeCsrfToken: apiAuth.nativeCsrfToken ?? null };
       try {
         assertNativeBrowserAdmission({ req: params.req, actor, allowedOrigins: params.nativeAllowedOrigins ?? [] });
@@ -132,12 +137,12 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         params.json(params.res, error.statusCode, { ok: false, error: error.message, code: error.code });
         return true;
       }
-      if (removingMemory) {
+      if (removingMemory || proposal) {
         if (actor.isAdmin || !actor.userId || !apiAuth.roles.has("OWNER") || actor.userId === "local-demo") {
-          params.json(params.res, 403, { error: "Sign in as a workspace owner to remove a native memory." });
+          params.json(params.res, 403, { error: "Sign in as a workspace owner to make this change." });
           return true;
         }
-        memoryOwnerId = actor.userId;
+        browserOwnerId = actor.userId;
       } else {
         if (!params.nativeTaskService) {
           params.json(params.res, 503, { error: "Native task service is unavailable." });
@@ -163,6 +168,6 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     principal,
     nativeTasks,
     revalidateAuthority,
-    memoryOwnerId
+    browserOwnerId
   );
 }

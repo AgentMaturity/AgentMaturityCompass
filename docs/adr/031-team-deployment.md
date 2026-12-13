@@ -8,6 +8,10 @@ Use one local workspace and signing identity per writer. Share a signed evidence
 
 The alternative is a shared Postgres service with a server-side writer. It adds database operation, migration, identity, tenant isolation, backups, monitoring and on-call work. A scan of literal table declarations in TypeScript outside the Postgres implementation found 67 distinct table names. The mirror registry listed 17, leaving 50 names outside the mirror. This is a source inventory. It can count local-only tables and miss dynamically generated tables. It is not an estimate of how many migrations to ship.
 
+### Transport decision for the local deployment
+
+Keep the AMC MCP server on stdio only for this deployment. The measured exchange uses files and separate signing identities. It does not require a remotely hosted tool server. Revisit the transport when a deployment requires a remote client and a service operator can qualify authorization, isolation and recovery. This leaves production hosting undecided.
+
 ## Local measurement
 
 Run `pnpm run build` then `AMC_TEAM_EXCHANGE=1 AMC_TEAM_REPORT=/path/to/new.json pnpm exec vitest run tests/qualification/teamExchange.test.ts`. The test runs two Node processes with different vaults, monitors, checkpoint roots and homes. Their write windows overlapped for 2.89 seconds. After the exchange both bundles verified with the expected keys and both failed with the other key.

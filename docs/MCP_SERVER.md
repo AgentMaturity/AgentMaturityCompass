@@ -8,6 +8,10 @@ Supported clients: Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Kiro
 
 ---
 
+## Transport
+
+`amc mcp serve` supports **stdio only**. Run it as a subprocess. It has no remote HTTP endpoint. The native MCP client can separately connect to a remote service. A local MCP program runs with your user account's permissions. Review its command and configuration before starting it.
+
 ## Quick Start (3 steps)
 
 ```bash
@@ -341,7 +345,7 @@ No network ports are opened by the stdio server. The A4 preview's `amc_a4_commen
 
 ## Security Notes
 
-- **Local only by default** — stdio transport, no network exposure
+- **Local only** — stdio transport, no network exposure
 - **Read-mostly** — the MCP server reads AMC data and does not modify agent configs
 - **Write tools** — the A4 preview's `amc_a4_comment` records a self-reported comment through Studio. Industry-pack execution can write assurance reports when `AMC_MCP_ENABLE_INDUSTRY_PACK_TESTS=1` is set on a trusted operator-controlled MCP server; leave it off on agent hosts.
 - **Workspace-scoped** — all data comes from the local `.amc/` directory in your project

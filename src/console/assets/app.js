@@ -10,6 +10,7 @@ import { renderAgentSessionsInto } from "./agentSessions.js";
 import { approvalCallHtml, offersApprove } from "./approvalCallView.js";
 import { bindSignButtons } from "./approvalSign.js";
 import { renderGovernorOutcomes } from "./governorOutcomes.js";
+import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { apiGet, apiPost, applyRoleGates, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
@@ -1605,7 +1606,7 @@ async function renderAgent() {
       </select></label>` : '<span class="muted">Agent list unavailable.</span>'}
       <a href="./fleet">All agents</a>
     </div>
-    <section class="card agent-card">
+    <section class="card agent-card" id="currentAgentCard">
       ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
         action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })}
@@ -1623,6 +1624,8 @@ async function renderAgent() {
       '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>');
   }
   bindFullScore("agentRunScore", renderAgent, agentId);
+  const card = document.getElementById("currentAgentCard");
+  if (card) bindPresetProposal(card, getCurrentUser());
 }
 
 async function renderEqualizer() {

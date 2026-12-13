@@ -53,7 +53,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc advisory list` | List advisories for scope | `--scope <scope>`<br>`--id <targetId>` | - |
 | `amc advisory show` | Show one advisory by ID | - | - |
 | `amc agent` | Agent registry operations | - | - |
-| `amc agent add` | Interactively add an agent to the fleet | `--from-observed <agentId>`<br>`--owner <name>` | - |
+| `amc agent add` | Add a fleet agent or preview a local native preset for separate approval | `--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) | `--token-file <file>`<br>`--studio <url>` | - |
 | `amc agent harness` | Run the autonomous improvement harness loop | `--type <type>`<br>`--iterations <n>`<br>`--target <score>` | - |
 | `amc agent list` | List fleet agents | - | - |

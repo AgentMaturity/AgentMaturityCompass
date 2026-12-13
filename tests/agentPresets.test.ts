@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, realpathSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import {
@@ -24,6 +25,38 @@ import {
  */
 const PASS = "agent-presets-test-passphrase";
 const dirs: string[] = [];
+
+it("previews, approves and runs a local preset and clones it without changing its tools", () => {
+  const cwd = workspace();
+  const cli = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), ...args], { cwd, encoding: "utf8", timeout: 30000 });
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    return result.stdout;
+  };
+  const propose = ["agent", "add", "--preset", "writer", "--description", "Draft release notes"];
+  const preview = JSON.parse(cli(...propose));
+  expect(preview).toMatchObject({ approved: false, preset: { id: "writer", providerId: "stub", tools: "none" } });
+  expect(resolvePreset(cwd, "writer").ok).toBe(false);
+  cli(...propose, "--approve-preset", preview.digest);
+  expect(resolvePreset(cwd, "writer").ok).toBe(true);
+  expect(cli("agent-loop", "run", "hello", "--preset", "writer", "--trust-workspace")).toMatch(/stub|session/i);
+  const clone = ["agent", "add", "--preset", "copy", "--clone-preset", "writer"];
+  const second = JSON.parse(cli(...clone));
+  cli(...clone, "--approve-preset", second.digest);
+  expect(resolvePreset(cwd, "copy")).toMatchObject({ ok: true, preset: { ...preview.preset, id: "copy" } });
+}, 180000);
+
+it("refuses widened proposals, changed approvals and stale signed sources", async () => {
+  const cwd = workspace();
+  const { reviewPresetProposal } = await import("../src/presets/presetProposals.js");
+  const input = { id: "reader", description: "Read only" };
+  const preview = await reviewPresetProposal(cwd, input);
+  await expect(reviewPresetProposal(cwd, { ...input, tools: "workspace", approve: preview.digest })).rejects.toThrow();
+  await expect(reviewPresetProposal(cwd, { ...input, description: "Changed", approve: preview.digest })).rejects.toThrow(/changed/);
+  savePresets(cwd, [reviewer()]);
+  await expect(reviewPresetProposal(cwd, { ...input, approve: preview.digest })).rejects.toThrow(/changed/);
+  expect(resolvePreset(cwd, "reader").ok).toBe(false);
+});
 afterEach(() => {
   while (dirs.length > 0) {
     const dir = dirs.pop();

@@ -4,6 +4,25 @@ The native agent harness (`amc agent-loop run`, `amc agent-loop chat` and `guide
 
 `amc agent-loop providers --json` prints the bundled adapter contracts, explicit unknowns and the reporting rules. It never probes a server, a model, a credential or a cache. `docs/providers/CAPABILITY_MATRIX.md` lists, for every route here except the stub, what a contract test proved against a local fixture of that wire.
 
+## Preview a local preset
+
+In an initialized owner workspace, open **My agent** in Studio and enter a new preset ID and a description. Choose **Preview preset** and check the model, limits and digest. Choose **Approve preset** only for the settings you reviewed. The server verifies the signed preset file again when it publishes. A changed input requires another preview.
+
+You can do the same at a terminal. Copy the 64 characters shown in the preview when prompted.
+
+```sh
+amc agent add --preset notes --description "Draft meeting notes"
+read -r digest
+amc agent add --preset notes --description "Draft meeting notes" --approve-preset "$digest"
+amc agent-loop run "Hello" --preset notes
+```
+
+Omit the description to enter it at the interactive prompt. The description labels the preset. It does not grant tools or instruct a model. Previewing leaves the workspace unchanged. The separate approval signs the preset with the workspace auditor key. You can clone one of these signed presets with `amc agent add --preset copy --clone-preset notes` and repeat it with `--approve-preset <digest>`. A name already in use is refused.
+
+These presets use the offline stub with no tools or delegation. The authoring flow cannot clone a custom policy, persona, provider, fallback or tool grant. Explicit run flags can still change how you run an approved preset. The preset signature authenticates its saved settings.
+
+The Studio form uses `POST /api/v1/agents/proposals` with an owner session and browser intent proof. The first request contains `id` and either `description` or `clone`. A second request includes the same fields plus `approve` set to the reviewed digest. The response includes `approved`, `preset` and `digest`.
+
 ## Routes
 
 | `--provider` | Wire and adapter | Default origin | Default credential reference | Notes |

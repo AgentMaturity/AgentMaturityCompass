@@ -80,6 +80,7 @@ export function isNativeApprovalMutationPath(pathname: string, method: string): 
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
   return isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
+    || (pathname === "/api/v1/agents/proposals" && method.toUpperCase() === "POST")
     || (pathname === "/api/v1/memory" && method.toUpperCase() === "DELETE");
 }
 

@@ -66,7 +66,7 @@ AMC provides 1,505 public CLI command paths in the live command inventory.
 | 47 | `amc advisory list` | List advisories for scope |
 | 48 | `amc advisory show` | Show one advisory by ID |
 | 49 | `amc agent` | Agent registry operations |
-| 50 | `amc agent add` | Interactively add an agent to the fleet |
+| 50 | `amc agent add` | Add a fleet agent or preview a local native preset for separate approval |
 | 51 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) |
 | 52 | `amc agent harness` | Run the autonomous improvement harness loop |
 | 53 | `amc agent list` | List fleet agents |
@@ -1997,13 +1997,17 @@ List advisories for scope
 
 #### `amc agent add`
 
-Interactively add an agent to the fleet
+Add a fleet agent or preview a local native preset for separate approval
 
 
 | Option | Description |
 |--------|-------------|
 | `--from-observed <agentId>` | - |
 | `--owner <name>` | - |
+| `--preset <id>` | - |
+| `--description <text>` | - |
+| `--clone-preset <source>` | - |
+| `--approve-preset <digest>` | - |
 
 #### `amc agent diagnose`
 

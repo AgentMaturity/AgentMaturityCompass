@@ -129,7 +129,7 @@ import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js
 import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
 import { listenWithTimeouts } from "./serverTimeouts.js";
 import { createNativeTaskService } from "./nativeTaskService.js";
-import { isNativeApprovalMutationPath, isNativeStudioPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
+import { isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { admitStudioApproval } from "./studioApprovalAdmission.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -1352,7 +1352,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           privilegedApiLimiter,
           nativeTaskService,
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
-          nativeAllowedOrigins: isNativeStudioPath(pathname) || pathname === "/api/v1/memory" ? nativeAllowedBrowserOrigins(options.host,
+          nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
             [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]) : undefined,
           setRateLimitHeaders: (response, decision) => setRateLimitHeaders(response, decision)
