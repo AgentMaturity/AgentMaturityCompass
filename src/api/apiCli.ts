@@ -62,7 +62,9 @@ export function registerApiCommands(program: Command): void {
       }
       console.log("");
       console.log(chalk.gray("  Base URL: http://localhost:3212"));
-      console.log(chalk.gray("  Auth:     Bearer token (see: amc user token)"));
+      console.log(chalk.gray("  Auth:     a console session (the amc_session cookie) or the x-amc-admin-token header,"));
+      console.log(chalk.gray("            whose value is in .amc/studio/admin.token. Agent and lease credentials cannot"));
+      console.log(chalk.gray("            call /api/v1, and there is no scoped service credential."));
       console.log(chalk.gray("  Docs:     amc api docs | docs/API_REFERENCE.md"));
       console.log("");
     });
@@ -88,12 +90,15 @@ export function registerApiCommands(program: Command): void {
       console.log("");
       console.log(chalk.bold("  Quick start:"));
       console.log(`  1. Start Studio:      ${chalk.hex("#4AEF79")("amc up")}`);
-      console.log(`  2. Get a token:       ${chalk.hex("#4AEF79")("amc user token")}`);
-      console.log(`  3. List agents:       ${chalk.hex("#4AEF79")("curl -H 'Authorization: Bearer <token>' http://localhost:3212/api/v1/agents")}`);
-      console.log(`  4. List all routes:   ${chalk.hex("#4AEF79")("amc api routes")}`);
+      console.log(`  2. Workspace status:  ${chalk.hex("#4AEF79")('curl -H "x-amc-admin-token: $(cat .amc/studio/admin.token)" http://localhost:3212/api/v1/config/status')}`);
+      console.log(`  3. List all routes:   ${chalk.hex("#4AEF79")("amc api routes")}`);
       console.log("");
       console.log(chalk.bold("  Authentication:"));
-      console.log("  Protected endpoints require a Bearer token or admin token header.");
+      console.log("  A protected /api/v1 route accepts a console session (sign in to the console; the session is the");
+      console.log("  amc_session cookie) or the x-amc-admin-token header, whose value is in .amc/studio/admin.token.");
+      console.log("  The admin token is the workspace's administrative credential. Its file is private to the account");
+      console.log("  that runs Studio and should stay on that machine.");
+      console.log("  Agent and lease credentials cannot call /api/v1, and there is no scoped service credential.");
       console.log("  Public legacy bridge endpoints redirect to /bridge/openai/v1/*.");
       console.log("");
       console.log(chalk.bold("  Response format:"));
