@@ -82,6 +82,8 @@ describe("committed plan-edits manifest (D-15)", () => {
   it("rejects malformed manifests", () => {
     expect(validatePlanEdits(manifest([]))).toEqual([]);
     expect(validatePlanEdits(manifest([entry()]))).toEqual([entry()]);
+    const mandate = entry({ issue: "T-137", archivePath: "unused-code/plan-edits/T-137/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([mandate]))).toEqual([mandate]);
     const axe = entry({ issue: "AXE-23", archivePath: "unused-code/plan-edits/AXE-23/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([axe]))).toEqual([axe]);
     const gap = entry({ issue: "GAP-WP38", archivePath: "unused-code/plan-edits/GAP-WP38/src/a.ts.landed" });
@@ -108,6 +110,7 @@ describe("committed plan-edits manifest (D-15)", () => {
       [manifest([entry({ archivePath: "unused-code/plan-edits/P0-08/src/a.ts.landed" })]), "archivePath"],
       [manifest([entry({ baseCommit: "abc123" })]), "baseCommit"],
       [manifest([entry({ sha256: "B".repeat(64) })]), "sha256"],
+      [manifest([entry({ issue: "T-13", archivePath: "unused-code/plan-edits/T-13/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "P9-01", archivePath: "unused-code/plan-edits/P9-01/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "AXE-22", archivePath: "unused-code/plan-edits/AXE-22/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "GAP-WP3", archivePath: "unused-code/plan-edits/GAP-WP3/src/a.ts.landed" })]), "issue"],

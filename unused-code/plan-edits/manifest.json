@@ -395,6 +395,13 @@
       "sha256": "ba998601991b6b5841c198b439b7f36bf13780a46beb08094f2336bcb2c43ad8"
     },
     {
+      "path": "src/console/assets/evidenceDrilldown.js",
+      "issue": "T-137",
+      "baseCommit": "e6f9c7b58ecfeef18bd9d252af4874112259a4ea",
+      "archivePath": "unused-code/plan-edits/T-137/src/console/assets/evidenceDrilldown.js.landed",
+      "sha256": "ac59e638458be67a35685c2bdcba24ed20ca1d01d203610e30e4fdf6893415f5"
+    },
+    {
       "path": "src/corrections/lessonStore.ts",
       "issue": "P1-08",
       "baseCommit": "42dfa8375817abd903bb4357c2ffcc0ce3b7ac74",
