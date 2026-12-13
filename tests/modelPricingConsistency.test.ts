@@ -35,6 +35,7 @@ describe("model pricing has one source", () => {
 
   it("refuses to guess at an unknown model", () => {
     expect(lookupModelPrice("no-such-model-v9")).toBeNull();
+    expect(estimateCost("search", {}, "no-such-model-v9")).toMatchObject({ estimatedCost: null, reason: "model-price-unavailable" });
   });
 
   it("keeps the models the estimator relied on", () => {

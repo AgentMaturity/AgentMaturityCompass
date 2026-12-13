@@ -9,6 +9,7 @@ export interface CostEstimate {
   estimatedTokens: number;
   /** Null when the explicitly selected model has no indicative pricing. */
   estimatedCost: number | null;
+  reason?: "model-price-unavailable";
   currency: 'USD';
   model?: string;
 }
@@ -74,7 +75,7 @@ export function estimateCost(toolName: string, args: Record<string, unknown>, mo
       const outputCost = (100 / 1000) * pricing.outputPer1kTokens;
       return { toolName, estimatedTokens, estimatedCost: inputCost + outputCost, currency: 'USD', model };
     }
-    return { toolName, estimatedTokens, estimatedCost: null, currency: 'USD', model };
+    return { toolName, estimatedTokens, estimatedCost: null, reason: "model-price-unavailable", currency: 'USD', model };
   }
 
   const info = TOOL_COST_TABLE[toolName] ?? DEFAULT_TOOL_COST;

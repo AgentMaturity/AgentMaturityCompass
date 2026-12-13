@@ -262,6 +262,11 @@ export async function releaseGate({
     add("regulatory-currency", () => step("regulatory-currency", "node", ["scripts/check-regulatory-currency.mjs"], {
       remediation: "Review the cited official sources, correct stale entries and run pnpm run check:regulatory-currency."
     }));
+    add("model-pricing", () => quick
+      ? skippedStep("model-pricing", "Quick mode omits external signature and model pricing currency checks.")
+      : step("model-pricing", "node", ["scripts/check-model-pricing.mjs"], {
+        remediation: "Review stale prices and supply the catalogue signature and independent pricing public key."
+      }), ["build"]);
     add("runtime-dependency-audit", () => step("runtime-dependency-audit", "npm", ["run", "audit:runtime"], {
       timeoutMs: 120_000, remediation: "Fix runtime dependency advisories at moderate severity or higher."
     }));

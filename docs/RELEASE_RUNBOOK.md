@@ -382,7 +382,15 @@ amc backup verify <backup-file> --pubkey <recorded-auditor.pub>
 
 The kill switch stops only effects that pass through AMC. An action performed outside AMC or in observation mode is outside that boundary.
 
-### Live provider qualification
+## Model price review
+
+The full gate checks `src/product/modelPricing.catalog.json` against the build and refuses missing or future review dates, rates older than 90 days, invalid rates and mismatched signatures. Check every price and its source before updating its review date. An indicative estimate is unsuitable for a billing commitment. Unknown models have no price estimate.
+
+The reviewer signs the parsed catalogue using `signGateReceipt` from `scripts/lib/releaseGateReceipt.mjs`. Supply the resulting detached JSON in `AMC_PRICING_SIGNATURE_FILE` and an independently pinned public PEM in `AMC_PRICING_PUBLIC_KEY_FILE`. Run `node scripts/check-model-pricing.mjs` after the build. The quick gate reports this review as skipped. Signing binds the reviewed file to its key. It cannot establish the vendor’s current rates.
+
+The SDK's deprecated `ModelRouter` stays available for compatibility and offline comparisons. Native steps use pinned routes. A simulated selection or retry cannot support a live failover claim. Record the original and replacement routes with their signed request outcomes during live qualification.
+
+## Live provider qualification
 
 The **Native route qualification** workflow runs on the default branch. It creates a seven-day artifact containing a dated row for each native route and a separate [ACP result](ACP_DELEGATES.md). The checked-in capability matrix records fixture tests. Use the artifact's live section for the tested revision. A pass covers a streamed response, normal stop, reported usage and a validated function reply. It covers the default reasoning configuration and sends an image when the adapter claims image support. Other reasoning settings and cross-vendor ACP remain unqualified.
 

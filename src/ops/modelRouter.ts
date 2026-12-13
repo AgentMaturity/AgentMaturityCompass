@@ -144,6 +144,7 @@ function knownCost(model: ModelSpec): number | null {
 
 /* ── Model Router ────────────────────────────────────────────────── */
 
+/** @deprecated Retained for SDK compatibility as an offline estimate. Native steps use explicitly pinned routes. */
 export class ModelRouter {
   private providers = new Map<string, ModelProvider>();
   private allModels: ModelSpec[] = [];

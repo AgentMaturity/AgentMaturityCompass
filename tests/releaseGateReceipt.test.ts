@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signGateReceipt, verifyGateReceipt } from "../scripts/lib/releaseGateReceipt.mjs";
+import { checkPrices } from "../scripts/check-model-pricing.mjs";
 
 function keys() {
   const pair = generateKeyPairSync("ed25519");
@@ -10,6 +11,20 @@ function keys() {
 const receipt = { receiptType: "release-gate", status: "passed", steps: [{ id: "build", status: "passed", needs: [], after: [], allowFailure: false }] };
 
 describe("release gate receipt authentication", () => {
+  it("verifies the entire pricing catalogue, rejects a single stale price and checks the pin", async () => {
+    const signer = keys();
+    const prices = { schema: "amc-model-pricing/1", models: {
+      example: { model: "example", pricingAsOf: "2026-09-14", pricingSource: "fixture", inputPer1kTokens: 1, outputPer1kTokens: 2 }
+    } };
+    const auth = await signGateReceipt(prices, signer.privateKey, signer.publicKey);
+    const today = Date.parse("2026-12-13T12:00:00Z");
+    await expect(checkPrices(prices, auth, signer.publicKey, today)).resolves.toBe(1);
+    await expect(checkPrices(prices, auth, signer.publicKey, today + 86400000)).rejects.toThrow(/90 days/);
+    await expect(checkPrices(prices, auth, signer.publicKey, 0)).rejects.toThrow(/future/);
+    await expect(checkPrices(prices, auth, keys().publicKey, today)).rejects.toThrow(/signature/);
+    prices.models.example.inputPer1kTokens = 0;
+    await expect(checkPrices(prices, auth, signer.publicKey, today)).rejects.toThrow(/signature/);
+  });
   it("signs and verifies using an externally supplied trust root", async () => {
     const pair = keys();
     const auth = await signGateReceipt(receipt, pair.privateKey, pair.publicKey);

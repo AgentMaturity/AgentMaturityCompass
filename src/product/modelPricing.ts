@@ -1,3 +1,4 @@
+import catalog from "./modelPricing.catalog.json" with { type: "json" };
 /**
  * Indicative model pricing — a single source for the product cost estimators.
  *
@@ -11,8 +12,7 @@
  */
 
 /** Legacy review date; per-model provenance records any later review. */
-export const MODEL_PRICING_AS_OF = "2026-08-21";
-const MODEL_PRICING_SOURCE = "src/product/modelPricing.ts (indicative legacy catalog)";
+export const MODEL_PRICING_AS_OF = catalog.legacyReviewDate;
 
 type ModelCatalogFreshness = "indicative-legacy" | "verified" | "unknown";
 type ModelModality = "text" | "image" | "audio" | "video";
@@ -52,106 +52,8 @@ export interface ModelPrice {
   reasoning: boolean | null;
 }
 
-type LegacyModelPrice = Pick<ModelPrice, "model" | "inputPer1kTokens" | "outputPer1kTokens" | "contextWindow" | "typicalLatencyMs" | "qualityScore">;
-function catalogPrice(providerId: string, protocol: string, price: LegacyModelPrice,
-  reviewed: Partial<ModelPrice> = {}): ModelPrice {
-  return { ...price, providerId, protocol, cacheReadPer1kTokens: null, cacheWritePer1kTokens: null,
-    pricingSource: MODEL_PRICING_SOURCE, pricingAsOf: MODEL_PRICING_AS_OF, pricingFreshness: "indicative-legacy",
-    tiers: null, maxOutputTokens: null, modalities: null, reasoning: null, ...reviewed };
-}
-
-export const MODEL_PRICING: Record<string, ModelPrice> = {
-  "gpt-4o": catalogPrice("openai", "openai-chat-completions", {
-    model: "gpt-4o",
-    inputPer1kTokens: 0.0025,
-    outputPer1kTokens: 0.01,
-    contextWindow: 128000,
-    typicalLatencyMs: 800,
-    qualityScore: 0.95
-  }, {
-    // Official model page reviewed 2026-10-29; USD per 1M normalized to per 1k.
-    pricingSource: "https://developers.openai.com/api/docs/models/gpt-4o",
-    pricingAsOf: "2026-10-29", pricingFreshness: "verified", cacheReadPer1kTokens: 0.00125,
-    maxOutputTokens: 16384, modalities: { input: ["text", "image"], output: ["text"] }
-  }),
-  "gpt-4o-mini": catalogPrice("openai", "openai-chat-completions", {
-    model: "gpt-4o-mini",
-    inputPer1kTokens: 0.00015,
-    outputPer1kTokens: 0.0006,
-    contextWindow: 128000,
-    typicalLatencyMs: 400,
-    qualityScore: 0.85
-  }, {
-    // Official model page reviewed 2026-10-29; USD per 1M normalized to per 1k.
-    pricingSource: "https://developers.openai.com/api/docs/models/gpt-4o-mini",
-    pricingAsOf: "2026-10-29", pricingFreshness: "verified", cacheReadPer1kTokens: 0.000075,
-    maxOutputTokens: 16384, modalities: { input: ["text", "image"], output: ["text"] }
-  }),
-  "claude-sonnet-4-20250514": catalogPrice("anthropic", "anthropic-messages", {
-    model: "claude-sonnet-4-20250514",
-    inputPer1kTokens: 0.003,
-    outputPer1kTokens: 0.015,
-    contextWindow: 200000,
-    typicalLatencyMs: 600,
-    qualityScore: 0.93
-  }),
-  "gemini-flash": catalogPrice("google", "gemini-generate-content", {
-    model: "gemini-flash",
-    inputPer1kTokens: 0.0005,
-    outputPer1kTokens: 0.0015,
-    contextWindow: 1000000,
-    typicalLatencyMs: 300,
-    qualityScore: 0.82
-  }),
-  "gpt-4-turbo": catalogPrice("openai", "openai-chat-completions", {
-    model: "gpt-4-turbo",
-    inputPer1kTokens: 0.01,
-    outputPer1kTokens: 0.03,
-    contextWindow: 128000,
-    typicalLatencyMs: 1200,
-    qualityScore: 0.9
-  }),
-  "claude-3.5-sonnet": catalogPrice("anthropic", "anthropic-messages", {
-    model: "claude-3.5-sonnet",
-    inputPer1kTokens: 0.003,
-    outputPer1kTokens: 0.015,
-    contextWindow: 200000,
-    typicalLatencyMs: 700,
-    qualityScore: 0.92
-  }),
-  "claude-3-opus": catalogPrice("anthropic", "anthropic-messages", {
-    model: "claude-3-opus",
-    inputPer1kTokens: 0.015,
-    outputPer1kTokens: 0.075,
-    contextWindow: 200000,
-    typicalLatencyMs: 1500,
-    qualityScore: 0.94
-  }),
-  "claude-3-haiku": catalogPrice("anthropic", "anthropic-messages", {
-    model: "claude-3-haiku",
-    inputPer1kTokens: 0.00025,
-    outputPer1kTokens: 0.00125,
-    contextWindow: 200000,
-    typicalLatencyMs: 350,
-    qualityScore: 0.8
-  }),
-  "gemini-1.5-pro": catalogPrice("google", "gemini-generate-content", {
-    model: "gemini-1.5-pro",
-    inputPer1kTokens: 0.00125,
-    outputPer1kTokens: 0.005,
-    contextWindow: 2000000,
-    typicalLatencyMs: 900,
-    qualityScore: 0.9
-  }),
-  "gemini-1.5-flash": catalogPrice("google", "gemini-generate-content", {
-    model: "gemini-1.5-flash",
-    inputPer1kTokens: 0.000075,
-    outputPer1kTokens: 0.0003,
-    contextWindow: 1000000,
-    typicalLatencyMs: 300,
-    qualityScore: 0.8
-  })
-};
+// The release gate checks these exact rates against a separately pinned Ed25519 signature.
+export const MODEL_PRICING = catalog.models as Record<string, ModelPrice>;
 
 /**
  * Blended per-1k cost assuming a 50/50 input-output split.
