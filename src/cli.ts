@@ -7101,7 +7101,7 @@ evalCmd
 
 lifecycle
   .command("status")
-  .description("Show lifecycle stage, accountability matrix, governance gates, and transition trail")
+  .description("Show self-reported lifecycle stage, accountability matrix, governance gates, and transition trail")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .option("--json", "emit JSON output", false)
   .action(async (opts: { agent?: string; json: boolean }) => {
@@ -7116,7 +7116,7 @@ lifecycle
       return;
     }
 
-    console.log(chalk.bold(`Lifecycle status — ${status.agentId}`));
+    console.log(chalk.bold(`Lifecycle status (self-reported) — ${status.agentId}`));
     console.log(`  Current stage: ${status.currentStage}`);
     console.log(`  Stage entered: ${new Date(status.stageEnteredTs[status.currentStage] ?? Date.now()).toISOString()}`);
 
@@ -7152,7 +7152,7 @@ lifecycle
 
 lifecycle
   .command("advance")
-  .description("Advance lifecycle stage after governance gate confirmation")
+  .description("Record a self-reported stage change and declared controls")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .requiredOption("--to <stage>", "target stage: development|testing|staging|production|deprecated")
   .option("--actor <actor>", "actor identifier", "owner-cli")
@@ -7186,14 +7186,14 @@ lifecycle
         return;
       }
 
-      console.log(chalk.green(`Lifecycle advanced for ${out.agentId}: ${out.fromStage} -> ${out.toStage}`));
+      console.log(chalk.green(`Lifecycle advanced (self-reported) for ${out.agentId}: ${out.fromStage} -> ${out.toStage}`));
       console.log(`  Transition ID: ${out.transition.transitionId}`);
       console.log(`  Timestamp: ${new Date(out.transition.ts).toISOString()}`);
       if (out.requiredControls.length > 0) {
         console.log(`  Required controls: ${out.requiredControls.join(", ")}`);
       }
       if (out.transition.controlsSatisfied.length > 0) {
-        console.log(`  Confirmed controls: ${out.transition.controlsSatisfied.join(", ")}`);
+        console.log(`  Self-reported controls: ${out.transition.controlsSatisfied.join(", ")}`);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -15281,7 +15281,7 @@ program
   });
 
 program
-  .command("lineage-report")
+  .command("lineage-report", { hidden: true })
   .description("Generate governance lineage report")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
@@ -15300,7 +15300,7 @@ program
   });
 
 program
-  .command("lineage-claim")
+  .command("lineage-claim", { hidden: true })
   .description("Show full governance lineage for a specific claim")
   .argument("<claimId>", "claim ID to show lineage for")
   .action(async (claimId: string) => {
@@ -15354,7 +15354,7 @@ program
 
 // ── Per-Claim Confidence CLI ────────────────────────────────────────────
 program
-  .command("claim-confidence")
+  .command("claim-confidence", { hidden: true })
   .description("Generate per-claim confidence report with citation-backed scoring")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
@@ -15373,7 +15373,7 @@ program
   });
 
 program
-  .command("claim-confidence-gate")
+  .command("claim-confidence-gate", { hidden: true })
   .description("Check if claims for given questions pass confidence threshold")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .requiredOption("--questions <ids>", "comma-separated question IDs")
@@ -19111,11 +19111,11 @@ cgx
 
 // ── Claim Expiry & Staleness CLI ────────────────────────────────────────
 program
-  .command("claims-stale")
+  .command("claims-stale", { hidden: true })
   .description("List stale claims for an agent")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
-    const { findStaleClaims, renderStaleClaimsMarkdown } = await import("./claims/claimExpiry.js");
+    const { findStaleClaims, renderStaleClaimsMarkdown } = await import("./claims/sqliteClaimExpiry.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     const agentId = opts.agent ?? activeAgent(program) ?? "default";
@@ -19125,11 +19125,11 @@ program
   });
 
 program
-  .command("claims-sweep")
+  .command("claims-sweep", { hidden: true })
   .description("Process all stale claims for an agent (auto-demote to PROVISIONAL)")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
-    const { sweepStaleClaims, renderSweepResultMarkdown } = await import("./claims/claimExpiry.js");
+    const { sweepStaleClaims, renderSweepResultMarkdown } = await import("./claims/sqliteClaimExpiry.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     const agentId = opts.agent ?? activeAgent(program) ?? "default";
@@ -19140,12 +19140,12 @@ program
 
 // ── Confidence Drift CLI ────────────────────────────────────────────────
 program
-  .command("confidence-drift")
+  .command("confidence-drift", { hidden: true })
   .description("Track confidence drift per question across diagnostic runs")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .option("--window <window>", "time window (e.g., 30d)", "30d")
   .action(async (opts: { agent?: string; window: string }) => {
-    const { analyzeAgentConfidenceDrift, renderConfidenceDriftMarkdown } = await import("./claims/confidenceDrift.js");
+    const { analyzeAgentConfidenceDrift, renderConfidenceDriftMarkdown } = await import("./claims/sqliteConfidenceDrift.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     const agentId = opts.agent ?? activeAgent(program) ?? "default";
@@ -22584,7 +22584,7 @@ classify.command("agent <agentId>").description("Classify whether system is work
 });
 
 // Claims command
-const claims = program.command("claims").description("Evidence claim expiry tracking");
+const claims = program.command("claims", { hidden: true }).description("Evidence claim expiry tracking");
 claims.command("list <agentId>").description("List all evidence claims with TTL status").option("--json", "JSON output").action(async (agentId: string, opts: { json?: boolean }) => {
   const { checkClaimExpiry, CLAIM_TTL } = await import("./score/claimExpiry.js");
   const result = checkClaimExpiry([]);

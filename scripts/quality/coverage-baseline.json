@@ -13397,7 +13397,7 @@
         "covered": 167
       }
     },
-    "src/claims/claimExpiry.ts": {
+    "src/claims/sqliteClaimExpiry.ts": {
       "lines": {
         "total": 83,
         "covered": 82
@@ -13505,7 +13505,7 @@
         "covered": 0
       }
     },
-    "src/claims/confidenceDrift.ts": {
+    "src/claims/sqliteConfidenceDrift.ts": {
       "lines": {
         "total": 69,
         "covered": 0

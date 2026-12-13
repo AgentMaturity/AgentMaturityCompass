@@ -16,9 +16,9 @@ import { canonicalize } from "../utils/json.js";
 // Types
 // ---------------------------------------------------------------------------
 
-export type DriftSeverity = "OK" | "WARN" | "CRITICAL";
+type DriftSeverity = "OK" | "WARN" | "CRITICAL";
 
-export interface ConfidenceSnapshot {
+interface ConfidenceSnapshot {
   questionId: string;
   runId: string;
   ts: number;
@@ -27,7 +27,7 @@ export interface ConfidenceSnapshot {
   claimId: string;
 }
 
-export interface ConfidenceDriftResult {
+interface ConfidenceDriftResult {
   questionId: string;
   severity: DriftSeverity;
   currentConfidence: number;
@@ -38,7 +38,7 @@ export interface ConfidenceDriftResult {
   alertMessage: string | null;
 }
 
-export interface ConfidenceDriftReport {
+interface ConfidenceDriftReport {
   reportId: string;
   agentId: string;
   windowMs: number;
@@ -54,8 +54,8 @@ export interface ConfidenceDriftReport {
 // Thresholds
 // ---------------------------------------------------------------------------
 
-export const WARN_THRESHOLD = 0.15;
-export const CRITICAL_THRESHOLD = 0.3;
+const WARN_THRESHOLD = 0.15;
+const CRITICAL_THRESHOLD = 0.3;
 
 // ---------------------------------------------------------------------------
 // Core Logic

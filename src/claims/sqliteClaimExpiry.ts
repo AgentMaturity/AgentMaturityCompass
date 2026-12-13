@@ -18,7 +18,7 @@ import { signHexDigest, getSigningKey } from "../crypto/keys.js";
 // ---------------------------------------------------------------------------
 
 /** Default TTL per provenance tag in milliseconds */
-export const DEFAULT_TTL_MS: Record<string, number> = {
+const DEFAULT_TTL_MS: Record<string, number> = {
   HYPOTHESIS: 7 * 24 * 60 * 60 * 1000,     // 7 days
   PROVISIONAL: 30 * 24 * 60 * 60 * 1000,    // 30 days
   PROMOTED: 90 * 24 * 60 * 60 * 1000,       // 90 days
@@ -29,7 +29,7 @@ export const DEFAULT_TTL_MS: Record<string, number> = {
 };
 
 /** Also support TTL by lifecycle state */
-export const DEFAULT_LIFECYCLE_TTL_MS: Record<string, number> = {
+const DEFAULT_LIFECYCLE_TTL_MS: Record<string, number> = {
   QUARANTINE: 7 * 24 * 60 * 60 * 1000,
   PROVISIONAL: 30 * 24 * 60 * 60 * 1000,
   PROMOTED: 90 * 24 * 60 * 60 * 1000,

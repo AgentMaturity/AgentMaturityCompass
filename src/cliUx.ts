@@ -1,4 +1,11 @@
 import type { Command } from "commander";
+import surface from "./surface.json" with { type: "json" };
+
+type SupportTier = keyof typeof surface.commands;
+const tiers = new Map<string, SupportTier>();
+for (const tier of Object.keys(surface.commands) as SupportTier[]) {
+  for (const path of surface.commands[tier]) tiers.set(path, tier);
+}
 
 export function flattenCommandPaths(program: Command): string[] {
   const seen = new Set<string>();
@@ -112,6 +119,7 @@ export interface CliAliasEntry {
 
 export interface CliCommandInventoryEntry {
   path: string;
+  tier?: SupportTier;
   name: string;
   description: string;
   aliases: string[];
@@ -246,6 +254,7 @@ export function buildCommandInventory(program: Command, options: { includeIntern
       }
       entries.push({
         path: next.join(" "),
+        tier: tiers.get(next.join(" ")),
         name: child.name(),
         description: child.description(),
         aliases: [...aliases],
@@ -304,7 +313,8 @@ const START_ROWS: ReadonlyArray<[path: string, shown: string, description: strin
 
 export function renderGroupedHelp(program: Command): string {
   const existing = commandPathSet(program);
-  const rows = START_ROWS.filter(([path]) => path === "" || existing.has(path)).map(([, shown, description]) => formatHelpRow(shown, description));
+  const rows = START_ROWS.filter(([path]) => path === "" || (existing.has(path) && tiers.get(path) === "core"))
+    .map(([, shown, description]) => formatHelpRow(shown, description));
   return [
     "Agent Maturity Compass",
     "",

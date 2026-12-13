@@ -177,7 +177,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc backup create` | Create signed encrypted backup bundle | `--workspace <dir>`<br>`--out <file>` | - |
 | `amc backup print` | Print backup manifest summary | - | - |
 | `amc backup restore` | Restore a verified backup into target directory | `--workspace <dir>`<br>`--to <dir>`<br>`--force`<br>`--accept-ledger-failure`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned` | - |
-| `amc backup verify` | Verify signed backup bundle offline | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
+| `amc backup verify` | Verify signed backup bundle offline | `--checkpoint-workspace <dir>`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc badge` | Print the agent's passport badge line, from what AMC recorded (no level or score override) | `--agent <agentId>` | - |
 | `amc bench` | Public benchmark registry + ecosystem comparative view | - | - |
 | `amc bench compare` | Compute local vs imported ecosystem comparison | `--scope <scope>`<br>`--id <id>`<br>`--against <mode>` | - |
@@ -285,12 +285,6 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc ci init` | Generate GitHub workflow and gate policy | `--agent <agentId>`<br>`--no-sign` | - |
 | `amc ci print` | Print suggested CI pipeline steps | `--agent <agentId>` | - |
 | `amc ci redteam` | CI gate: run red-team plugins, optional Evil MCP, and score-gaming resistance checks | `--plugins <ids...>`<br>`--strategies <ids...>`<br>`--min-score <n>`<br>`--max-vulnerabilities <n>`<br>`--max-critical <n>`<br>`--max-high <n>`<br>`--max-inconclusive <n>`<br>`--evil-mcp`<br>`--mcp-attacks <categories...>`<br>`--min-mcp-score <n>`<br>`--no-gaming-resistance`<br>`--min-gaming-score <n>`<br>`--sign`<br>`--no-sign`<br>`--json` | - |
-| `amc claim-confidence` | Generate per-claim confidence report with citation-backed scoring | `--agent <agentId>` | - |
-| `amc claim-confidence-gate` | Check if claims for given questions pass confidence threshold | `--agent <agentId>`<br>`--questions <ids>` | - |
-| `amc claims` | Evidence claim expiry tracking | - | - |
-| `amc claims list` | List all evidence claims with TTL status | `--json` | - |
-| `amc claims-stale` | List stale claims for an agent | `--agent <agentId>` | - |
-| `amc claims-sweep` | Process all stale claims for an agent (auto-demote to PROVISIONAL) | `--agent <agentId>` | - |
 | `amc classify` | Classify agent vs workflow | - | - |
 | `amc classify agent` | Classify whether system is workflow or agent | `--json` | - |
 | `amc commands` | Generate the live AMC CLI command inventory from the registered command map | `--json`<br>`--markdown`<br>`--include-internal`<br>`--out <path>` | - |
@@ -315,7 +309,6 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc confidence calibration` | Show calibration report | `--json` | - |
 | `amc confidence drift` | Show drift trend | `--json` | - |
 | `amc confidence-components` | Show per-component confidence breakdown | `--agent <id>` | - |
-| `amc confidence-drift` | Track confidence drift per question across diagnostic runs | `--agent <agentId>`<br>`--window <window>` | - |
 | `amc confidence-heatmap` | Display confidence heatmap by question and layer | - | - |
 | `amc config` | Inspect resolved runtime configuration | - | - |
 | `amc config explain` | Explain config source precedence and risky settings | `--json` | - |
@@ -778,16 +771,14 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc lessons-list` | List lessons learned from corrections | `--scope <scope>`<br>`--agent <agentId>` | - |
 | `amc lessons-promote` | Promote a correction to a reusable lesson | - | - |
 | `amc lifecycle` | Agent lifecycle responsibility and governance mapping | - | - |
-| `amc lifecycle advance` | Advance lifecycle stage after governance gate confirmation | `--agent <agentId>`<br>`--to <stage>`<br>`--actor <actor>`<br>`--actor-role <role>`<br>`--controls <list>`<br>`--note <text>`<br>`--json` | - |
+| `amc lifecycle advance` | Record a self-reported stage change and declared controls | `--agent <agentId>`<br>`--to <stage>`<br>`--actor <actor>`<br>`--actor-role <role>`<br>`--controls <list>`<br>`--note <text>`<br>`--json` | - |
 | `amc lifecycle reassessments` | Show a governed agent's lifecycle state and its reassessment records (JSON) | `--agent <agentId>` | - |
-| `amc lifecycle status` | Show lifecycle stage, accountability matrix, governance gates, and transition trail | `--agent <agentId>`<br>`--json` | - |
+| `amc lifecycle status` | Show self-reported lifecycle stage, accountability matrix, governance gates, and transition trail | `--agent <agentId>`<br>`--json` | - |
 | `amc lifecycle transition` | Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON) | `--to <state>`<br>`--session-token-file <file>`<br>`--agent <agentId>`<br>`--request-approval`<br>`--approval <approvalRequestId>`<br>`--manifest <file>`<br>`--note <text>`<br>`--accept-outcome-unknown <note>` | - |
 | `amc lifecycle update-policy` | Sign and install or remove a workspace update policy | `--file <yaml>`<br>`--remove`<br>`--session-token-file <file>` | - |
 | `amc lifecycle update-status` | Show the last observed version, the last approval, and what the signed update policy needs | `--agent <id>`<br>`--request <digest-or-session>`<br>`--revoke`<br>`--session-token-file <file>`<br>`--json` | - |
-| `amc lineage-claim` | Show full governance lineage for a specific claim | - | - |
 | `amc lineage-init` | Initialize governance lineage tables | - | - |
 | `amc lineage-policy-intents` | List all policy change intents for an agent | `--agent <agentId>` | - |
-| `amc lineage-report` | Generate governance lineage report | `--agent <agentId>` | - |
 | `amc lint` | Lint agent configuration files for schema compliance, anti-patterns, and best practices | `--fix`<br>`--format <fmt>`<br>`--rules <ids...>`<br>`--workspace <path>` | - |
 | `amc lint rules` | List all available lint rules | `--json` | - |
 | `amc lite-score` | Lite scoring mode for non-agent LLMs / chatbots — simplified assessment without agentic features | `--agent <agentId>`<br>`--json`<br>`--eu-ai-act` | - |
@@ -865,7 +856,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mechanic verify` | Verify mechanic signatures and artifacts | - | - |
 | `amc memory` | Memory maturity assessment and management | - | - |
 | `amc memory assess` | Full memory maturity assessment | `--json` | - |
-| `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review | `--agent <agentId>`<br>`--consumer <consumer>`<br>`--query <text>`<br>`--limit <n>`<br>`--pending`<br>`--record-existing [listSha256]`<br>`--session-token-file <file>`<br>`--json` | - |
+| `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review | `--agent <agentId>`<br>`--consumer <consumer>`<br>`--query <text>`<br>`--limit <n>`<br>`--pending`<br>`--rebuild-native`<br>`--record-existing [listSha256]`<br>`--session-token-file <file>`<br>`--json` | - |
 | `amc memory show` | Show one reasoning memory item, or accept or reject one held for review | `--agent <agentId>`<br>`--accept <digest>`<br>`--reject <digest>`<br>`--json`<br>`--session-token-file <file>` | - |
 | `amc memory writeback` | Write governed reasoning memory from an EpisodeRecord (held for review until accepted) | `--agent <agentId>`<br>`--consumer <csv>`<br>`--ttl-days <n>`<br>`--review-days <n>`<br>`--summary <text>`<br>`--json` | - |
 | `amc memory-advisories` | Show advisories from correction memory for prompt injection | `--agent <agentId>` | - |

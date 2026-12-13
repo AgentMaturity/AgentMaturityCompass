@@ -5,6 +5,7 @@
 // the no-JavaScript fallback.
 
 import { icon } from "./iconSet.js";
+import { experimentalPages } from "./pageTiers.js";
 
 const normalizeHref = (href) => String(href || "").replace(/^\.\//, "").replace(/\.html$/, "");
 const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -69,7 +70,10 @@ export const CANONICAL_NAV = [
     ["./integrations", "Connections", "Connect AMC to the tools you already use."],
     ["./plugins", "Plugins", "Add-ons installed into this workspace."],
     ["./ops", "Maintenance", "Readiness, how long records are kept, clean-up and backups."]]]]
-    .flatMap(([section, iconName, links]) => links.map(([href, label, desc]) => ({ href, label, desc, section, icon: iconName, group: "features" })))
+    .flatMap(([section, iconName, links]) => links.map(([href, label, desc]) => ({
+      href, label, desc, section: experimentalPages.has(normalizeHref(href)) ? "Experimental" : section,
+      icon: iconName, group: "features"
+    })))
 ];
 
 const pathOf = (href) => normalizeHref(String(href || "").split(/[?#]/)[0]);
@@ -125,7 +129,7 @@ export function canonicalNavHtml(extra = []) {
   const own = extra.filter((link) => !seen.has(pathOf(link.href)) && seen.add(pathOf(link.href)))
     .map((link) => ({ ...link, label: PAGE_NAMES[pathOf(link.href)] || link.label }));
   const features = CANONICAL_NAV.filter((link) => link.group === "features");
-  const sections = [...new Set(features.map((link) => link.section))];
+  const sections = [...new Set(features.map((link) => link.section).filter(section => section !== "Experimental")), "Experimental"];
   const more = `<details class="nav-features nav-more"><summary>${icon("more")}<span class="nav-label">More</span></summary>`
     + `<div class="more-panel"><input type="search" class="more-filter" placeholder="Find a page" aria-label="Find a page" />${sections.map((section) =>
       `<div class="more-group"><p class="nav-section">${esc(section)}</p>${features.filter((link) => link.section === section).map(navLink).join("")}</div>`).join("")}</div></details>`;

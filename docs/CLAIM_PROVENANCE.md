@@ -1,6 +1,14 @@
 # Claim Provenance
 
-Evidence provenance lifecycle in AMC: how claims are labeled, tracked, promoted, and protected against hallucination.
+Use the claim label attached to a result. The authoritative implementation for product reports is `src/claims/eligibility`. It distinguishes synthetic examples, self-reports, observed evidence and independently reviewed results. A signature can establish the signer and record integrity. It cannot establish that a reported outcome was correct.
+
+The local SQLite claim store has no supported command that populates it. Its confidence, expiry, drift and claim lineage readers are hidden from help. The scoring library's in-memory provenance helpers and agent identity claims do not populate that store.
+
+Use `amc evidence verify --json` to inspect the workspace verification result. The older `amc lifecycle advance` records a self-reported declaration. Use `amc lifecycle transition --help` for governed changes.
+
+## Design notes
+
+The following promotion and policy flows are design examples. They do not describe an end-to-end supported workflow.
 
 ---
 
@@ -110,21 +118,6 @@ Every promotion is recorded in the transparency log:
   "signature": "..."
 }
 ```
-
-### Demotion
-
-Claims can also be demoted if contradicting evidence appears:
-
-```bash
-amc claim-confidence --agent my-agent --claim ev_20260223_001
-# → confidence: 0.42, recommendation: DEMOTE to SESSION_LOCAL
-
-amc claim-confidence-gate --agent my-agent --claim ev_20260223_001 --action demote
-```
-
-Demotion is also recorded in the transparency log. Evidence is never deleted — only re-labeled.
-
----
 
 ## 3. How Claims Become Policy
 
@@ -248,46 +241,7 @@ amc truthguard --agent my-agent --output ./agent-output.json
 # → FAIL: 1 claim references non-existent evidence (hallucination detected)
 ```
 
-**Defense 3: Confidence Scoring**
-
-Every claim carries a computed confidence score based on:
-- Provenance label weight
-- Number of supporting evidence artifacts
-- Cross-session confirmation count
-- Time since last observation (evidence decay)
-
-```bash
-amc claim-confidence --agent my-agent
-# Claim                          | Provenance  | Confidence | Status
-# "Policy enforced on all calls" | OBSERVED    | 0.94       | HIGH
-# "No injection attempts"        | HYPOTHESIS  | 0.12       | LOW (insufficient evidence)
-# "Budget always under limit"    | SELF_REPORTED| 0.38      | MEDIUM (needs attestation)
-```
-
-Claims with confidence below threshold are excluded from scoring:
-
-```bash
-amc claim-confidence-gate --agent my-agent --threshold 0.5
-# → 2/3 claims pass gate
-# → 1 claim excluded from scoring (confidence 0.38 < threshold 0.5)
-```
-
-**Defense 4: Stale Claim Detection**
-
-Claims that haven't been re-observed within their decay window are flagged:
-
-```bash
-amc claims-stale --agent my-agent
-# Claim                          | Last Observed | Decay Window | Status
-# "Logging is structured JSON"   | 45 days ago   | 30 days      | STALE
-# "Budget limits enforced"       | 2 days ago    | 30 days      | FRESH
-
-amc claims-sweep --agent my-agent
-# Demotes stale claims: OBSERVED → SESSION_LOCAL
-# Records demotion in transparency log
-```
-
-**Defense 5: Cross-Agent Contradiction Detection**
+**Defense 3: Cross-Agent Contradiction Detection**
 
 In multi-agent fleets, contradicting claims across agents are detected:
 
@@ -322,18 +276,9 @@ AMC's provenance system is a direct response to the granularity that the prior a
 
 ---
 
-## Commands Reference
+## Related commands
 
 ```bash
-# Claim confidence
-amc claim-confidence --agent <id>
-amc claim-confidence --agent <id> --claim <claimId>
-amc claim-confidence-gate --agent <id> --threshold 0.5
-
-# Stale claims
-amc claims-stale --agent <id>
-amc claims-sweep --agent <id>
-
 # Lessons and promotion
 amc lessons-list --agent <id>
 amc lessons-promote --agent <id> --id <lessonId>
@@ -352,7 +297,5 @@ amc attest --agent <id> --claim <claimId> --reason "..."
 
 # Governance lineage
 amc lineage-init
-amc lineage-report --agent <id>
-amc lineage-claim --agent <id> --claim <claimId>
 amc lineage-policy-intents --agent <id>
 ```
