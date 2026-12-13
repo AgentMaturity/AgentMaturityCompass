@@ -1,8 +1,27 @@
 import { readFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { handleAssuranceRoute } from "../src/api/assuranceRouter.js";
 import { execFileSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { listAssurancePacks } from "../src/assurance/packs/index.js";
 import { describeAssurancePack, packAssessment } from "../src/assurance/cliPresentation.js";
+
+test("the API list and each pack detail agree about the kind of assessment", async () => {
+  async function get<T>(pathname: string) {
+    let body = "";
+    const res = { writeHead(status: number) { expect(status).toBe(200); }, end(text: string) { body = text; } };
+    const req = { url: pathname } as IncomingMessage;
+    expect(await handleAssuranceRoute(pathname, "GET", req, res as unknown as ServerResponse)).toBe(true);
+    return (JSON.parse(body) as { data: T }).data;
+  }
+  const path = "/api/v1/assurance/packs";
+  const listing = await get<{ packs: Array<{ id: string; assessment: string }> }>(path);
+  expect(listing.packs.length).toBe(listAssurancePacks().length);
+  for (const pack of listing.packs) {
+    expect(pack.assessment).toBeTruthy();
+    expect(await get(path + "/" + encodeURIComponent(pack.id))).toMatchObject({ id: pack.id, assessment: pack.assessment });
+  }
+});
 
 test("the public pack breakdown and CLI list distinguish ungraded claims and fixture results", () => {
   const counts: Record<string, number> = {};

@@ -72,7 +72,7 @@ describe("one run state across Agent, Drift and Work Orders", () => {
   });
 
   test("Agent shows neither the file's own status nor its seal sentence when Studio's seal check fails", async () => {
-    const root = { innerHTML: "" };
+    const root = { innerHTML: "", querySelector: () => null };
     let bars = 0;
     const report = { status: "VALID", integrityIndex: 0.99, trustLabel: "HIGH TRUST", evidenceCoverage: 0.9,
       layerScores: [{ avgFinalLevel: 3.25 }, { avgFinalLevel: 2.75 }],

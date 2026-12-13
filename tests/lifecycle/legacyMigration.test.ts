@@ -1,5 +1,7 @@
 // First: activate.js and the lifecycle modules form an import cycle, so the lifecycle module must load the mocked plan reader.
 import { lifecycleAdmission } from "../../src/lifecycle/reassessment.js";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { LIFECYCLE_AUDIT, lifecycleEvents, lifecycleView, migrateLegacyAgents } from "../../src/lifecycle/governanceLifecycle.js";
@@ -25,6 +27,17 @@ afterEach(() => {
 });
 
 describe("legacy migration (P2-23)", () => {
+  test("the compiled CLI labels declared stage changes in both text and JSON", () => {
+    const { workspace } = governanceFixture();
+    const run = (...args: string[]) => execFileSync(process.execPath, [resolve("dist/cli.js"), "lifecycle", ...args],
+      { cwd: workspace, encoding: "utf8" });
+    const advanced = run("advance", "--to", "testing", "--actor", "typed-name", "--controls",
+      "owner_charter_defined,unit_tests_passing,risk_assessment_documented", "--json");
+    expect(JSON.parse(advanced)).toMatchObject({ toStage: "testing", evidenceSource: "self-reported" });
+    expect(JSON.parse(run("status", "--json"))).toMatchObject({ currentStage: "testing", evidenceSource: "self-reported" });
+    expect(run("status")).toContain("self-reported");
+  }, 90000);
+
   test("reads a pre-lifecycle ledger without initializing or migrating it, and refuses a missing current table", () => {
     const { workspace } = governanceFixture();
     const writer = openLedger(workspace);
