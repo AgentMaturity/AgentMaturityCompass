@@ -2129,8 +2129,8 @@ async function renderPolicyPacks() {
       <pre id="scopeOut" class="muted scroll"></pre>
     `)}
     ${card("Policy Packs", `
-      <div id="packRows" class="scroll"></div>
-      <pre id="packOut" class="muted"></pre>
+      <div id="packRows" class="scroll" aria-label="Policy packs"></div>
+      <pre id="packOut" class="muted" aria-label="Selected policy pack details"></pre>
     `)}
   `;
   const evidenceLogicActionClass = document.getElementById("evidenceLogicActionClass");

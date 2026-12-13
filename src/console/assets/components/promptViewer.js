@@ -15,7 +15,7 @@ export function renderPromptViewer(params) {
   const recurrence = params.recurrence && typeof params.recurrence === "object" ? params.recurrence : {};
   const lines = [
     `<h4>Provider Prompt (${escapeHtml(params.provider || "generic")})</h4>`,
-    `<pre style="max-height:240px;overflow:auto;white-space:pre-wrap">${escapeHtml(systemText)}</pre>`,
+    `<pre aria-label="Provider prompt text" style="max-height:240px;overflow:auto;white-space:pre-wrap">${escapeHtml(systemText)}</pre>`,
     `<h4>What the agent may use</h4>`,
     recordRows(allowlists),
     `<h4>When the pack is rebuilt</h4>`,

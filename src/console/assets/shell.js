@@ -231,7 +231,7 @@ export const primaryActionHref = (agent = "default") => `./native-tasks?agent=${
  */
 export function topbarHtml({ workspace = "local", demoMode = false, agent = "default", title = "" } = {}) {
   return `
-    <div class="topbar-title">${esc(title || "Compass Console")}</div>
+    <h2 class="topbar-title">${esc(title || "Compass Console")}</h2>
     <div class="topbar-actions">
       ${demoMode ? '<span class="pill">local demo session</span>' : ""}
       <span class="topbar-workspace muted">${workspace === "local" ? "Local workspace" : `${esc(workspace)} workspace`}</span>

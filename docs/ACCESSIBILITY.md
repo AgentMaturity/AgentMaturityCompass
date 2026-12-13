@@ -29,6 +29,8 @@ External standards used for this review:
 - Generated dashboard onboarding traps keyboard focus while open and restores focus when closed.
 - Generated dashboard question heatmap rows include visible maturity level, gap, and confidence labels, plus ARIA grid semantics and confidence meters.
 - The Playwright accessibility suite uses `@axe-core/playwright` for the core static pages.
+- The Studio accessibility workflow signs in to an isolated local workspace in Chromium and checks every console route, including the dashboard redirect. It fails on serious or critical axe findings, landmark and heading-order problems, and targets smaller than 24 by 24 CSS pixels on Records, Users, Build an agent and Home at 375 pixels wide. A radio inside a picture card uses the whole label as its tap target. The check covers the initial page state and cannot establish WCAG conformance or screen reader usability.
+- Run `AMC_PUBLIC_TASK_BROWSER=1 pnpm exec vitest run --maxWorkers=1 tests/console/consoleAccessibility.test.ts` after building and installing Chromium.
 
 ## Known Limitations
 

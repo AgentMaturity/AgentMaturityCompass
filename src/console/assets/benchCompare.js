@@ -27,6 +27,7 @@ function render(root, latest) {
       "Run Comparison",
       `
       <div class="row wrap">
+        <label for="benchScope">Compare results for</label>
         <select id="benchScope">
           <option value="workspace">workspace</option>
           <option value="node">node</option>

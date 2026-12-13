@@ -307,8 +307,8 @@ describe("topbarHtml", () => {
 
   test("names the page, escaped, and repeats nothing the rail has", () => {
     const html = topbar({ title: "<Approvals>", demoMode: false, me: { username: "a" } });
-    expect(html).toContain('<div class="topbar-title">&lt;Approvals&gt;</div>');
-    expect(topbar({})).toContain('<div class="topbar-title">Compass Console</div>');
+    expect(html).toContain('<h2 class="topbar-title">&lt;Approvals&gt;</h2>');
+    expect(topbar({})).toContain('<h2 class="topbar-title">Compass Console</h2>');
     for (const gone of ["Sign out", 'href="./evidence"', "Run a task", "topbarPrimaryAction", "Open Standard"]) expect(html).not.toContain(gone);
     expect(html).toContain('<button type="button" id="topbarStatus" class="status-pill" aria-controls="ucBanner" aria-expanded="false" hidden>');
     expect(html).toMatch(/id="guideOpenLink" href="\.\/home\?guide=1" title="How AMC works"><svg [\s\S]*?<\/svg><span class="visually-hidden">How AMC works<\/span><\/a>/);

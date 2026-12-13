@@ -1,14 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
-import { initWorkspace } from "../../src/workspace.js";
-import { addUser, initUsersConfig } from "../../src/auth/authApi.js";
+import { withStudio } from "./withStudio.js";
+import { describe, expect, test } from "vitest";
+import { addUser } from "../../src/auth/authApi.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
-import { startStudioApiServer } from "../../src/studio/studioServer.js";
-import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { asPerson, episode } from "../helpers/reasoningMemoryFixture.js";
 import { writeReasoningMemoryFromEpisode } from "../../src/learning/reasoningMemory.js";
 import { reviewReasoningMemory } from "../../src/learning/reasoningMemoryReview.js";
@@ -194,37 +189,3 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
     });
   }, 90_000);
 });
-
-async function withStudio(run: (page: import("@playwright/test").Page, base: string, workspace: string) => Promise<void>) {
-  const { chromium } = await import("@playwright/test");
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-console-navigation-")));
-  const workspace = join(root, "workspace"), username = "owner", password = randomUUID();
-  vi.stubEnv("AMC_HOME", join(root, "home"));
-  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
-  let studio: Awaited<ReturnType<typeof startStudioApiServer>> | undefined;
-  let browser: import("@playwright/test").Browser | undefined;
-  try {
-    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
-    pinWorkspaceMonitor(workspace);
-    initUsersConfig({ workspace, username, password });
-    studio = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: randomUUID() });
-    const base = studio.url;
-    browser = await chromium.launch({ headless: true, executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
-    const page = await browser.newPage({ serviceWorkers: "block" });
-    page.setDefaultTimeout(10_000);
-    await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    const login = await page.request.post(base + "/auth/login", { data: { username, password } });
-    expect(login.status()).toBe(200);
-    try { await run(page, base, workspace); }
-    catch (error) {
-      console.error("Studio page", new URL(page.url()).pathname, (await page.locator("#app").allInnerTexts()).join("").slice(0, 600));
-      throw error;
-    }
-  } finally {
-    await browser?.close();
-    await studio?.close();
-    vi.unstubAllEnvs();
-    rmSync(root, { recursive: true, force: true });
-  }
-}

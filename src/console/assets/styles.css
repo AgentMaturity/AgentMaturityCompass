@@ -547,6 +547,7 @@ main:focus {
 }
 
 .topbar-title {
+  margin: 0;
   font-size: 18px;
   font-weight: 650;
   min-width: 0;
@@ -2351,6 +2352,9 @@ body[data-page="login"] #status:empty {
     grid-template-columns: 1fr;
   }
   button, a.button { min-height: 44px; }
+  summary, .record > summary, .home-more > summary { min-height: 24px; }
+  main input[type="checkbox"] { min-width: 24px; min-height: 24px; }
+  body[data-page="home"] main a:not(.button) { display: inline-flex; align-items: center; min-width: 24px; min-height: 24px; }
   input:not([type="radio"]):not([type="checkbox"]), select, textarea { min-height: 44px; font-size: 16px; }
   .home-start h2 { font-size: 28px; }
 }

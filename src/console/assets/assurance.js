@@ -125,13 +125,13 @@ export async function renderAssurancePage(params) {
         <div><div class="muted">Export mode</div><div class="tile-value">safe proof</div></div>
       </div>
       <p class="muted">Exploit confirmation is fail-closed. It requires an explicit signed scope and exports hashes, signal refs, and receipts instead of exploit instructions.</p>
-      <div class="scroll">
+      <div class="scroll" aria-label="Confirmation proofs">
         <table>
           <thead><tr><th>Record</th><th>Status</th><th>Finding</th><th>Technique</th><th>Mode</th><th>Signals</th></tr></thead>
           <tbody>${renderConfirmationProofRows(confirmationProofs) || "<tr><td colspan='6' class='muted'>No confirmation proofs yet.</td></tr>"}</tbody>
         </table>
       </div>
-      <div class="scroll">
+      <div class="scroll" aria-label="Authorization scopes">
         <table>
           <thead><tr><th>Scope</th><th>Target</th><th>Techniques</th><th>Safe Mode</th><th>Ends</th></tr></thead>
           <tbody>${renderConfirmationScopeRows(confirmationScopes) || "<tr><td colspan='5' class='muted'>No authorization scopes yet.</td></tr>"}</tbody>
