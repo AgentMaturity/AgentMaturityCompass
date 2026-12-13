@@ -6,6 +6,8 @@
 **Validator & Admission Guard:** [`src/score/validityPreregistration.ts`](../src/score/validityPreregistration.ts)
 **Snapshot re-pin (2026-12-10, before sign-off):** this protocol was authored on 2026-12-01 against `2026.11.16-r227`. Section 1 now pins `2026.12.04-r229`, the live methodology when the protocol was merged, because the validator admits only the live methodology. `2026.12.01-r228` gave `AMC-5.29` evaluated `L3`, `L4` and `L5` gates; `2026.12.04-r229` renamed trace-evaluation identifiers and kept thresholds and formulas. The canonical digest changed with the pin. No sign-off existed and no outcome had been observed.
 
+**AMC 2.0.0 preparation:** Section 1 updates the full manifest hash because the manifest includes the AMC package version. The methodology version, scoring rules, and versioning assurance hash are unchanged; independent sign-off remains pending.
+
 > **Status: PREREGISTERED — AWAITING INDEPENDENT STATISTICIAN SIGN-OFF AND RECRUITMENT.**
 > No empirical validity study has been executed under this protocol. Independent statistician sign-off (`statisticianSignOff.status: "pending"`), independent rater recruitment (`P2-21`), and enterprise cohort recruitment (`P3-18`) are open human-gated actions. Gap `G11` remains **open** in [`docs/program/gaps.json`](program/gaps.json) until independent sign-off and empirical execution receipts (V2 and V3) are completed.
 
@@ -20,7 +22,7 @@ Every study executed under this preregistration binds to an exact, immutable sco
 | Methodology ID | `amc-public-scoring-methodology` |
 | Methodology Version | `2026.12.04-r229` |
 | Release Date | `2026-12-04` |
-| Manifest SHA-256 | `6574b0548acd12b8cee5a15599064b192ba166623a2712f3329e30c9ff090179` |
+| Manifest SHA-256 | `d4c9a8c5746a92b970f0aae30ed361729981b65619a4180a0727e18dca5f6202` |
 | Versioning Assurance SHA-256 | `a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7` |
 | Default Question Set | `amc-legacy-240-v1` (244 default diagnostic questions) |
 | Lifecycle Expansion Set | `amc-lifecycle-2026-v1` (264 questions: 244 default + 20 lifecycle expansion) |
