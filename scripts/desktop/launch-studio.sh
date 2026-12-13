@@ -180,6 +180,18 @@ ensure_runtime() {
     /usr/bin/codesign --verify --strict --deep "$APP_RESOURCES_DIR/../.." >/dev/null 2>&1 \
       || fail "The files inside AMC Preview have changed. Open an intact copy to continue."
     check_node
+    PREVIEW_DIGEST_FILE="$SUPPORT_DIR/preview.sha256"
+    if [ "$(cat "$PREVIEW_DIGEST_FILE" 2>/dev/null || true)" != "$PACKAGE_DIGEST" ]; then
+      for DIR in "$WORKSPACE_DIR" "$DEMO_DIR"; do
+        if live_daemon "$DIR"; then
+          say "AMC_STATUS=Switching to the new preview."
+          stop_studio "$DIR"
+          if live_daemon "$DIR"; then fail "The previous preview is still running. Stop it before opening this copy."; fi
+        fi
+      done
+      printf '%s
+' "$PACKAGE_DIGEST" > "$PREVIEW_DIGEST_FILE"
+    fi
     say "AMC_PACKAGE_DIGEST=$PACKAGE_DIGEST"
     return
   fi
@@ -320,6 +332,24 @@ keychain_write() {
   [ "$(keychain_read "$1" "$2")" = "$3" ]
 }
 
+# errSecItemNotFound (-25300) exits as 44. A locked or inaccessible Keychain never means an empty one.
+preview_require_empty() {
+  RESULT=0
+  keychain_read "$1" "$KEY" >/dev/null || RESULT=$?
+  case "$RESULT" in
+    44) return 0 ;;
+    0) fail "This workspace already has a $1 entry in Keychain. Restore the matching workspace before continuing." ;;
+    *) fail "AMC could not check the original Keychain. Unlock the login keychain and click Retry." ;;
+  esac
+}
+
+preview_create_secret() {
+  # No -U. An entry created between checking and writing wins, even when its value cannot be read.
+  printf 'add-generic-password -a %s -s %s -w %s
+' "$KEY" "$1" "$2" | security -i >/dev/null 2>&1 || return 1
+  [ "$(keychain_read "$1" "$KEY")" = "$2" ]
+}
+
 new_secret() {
   LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32
 }
@@ -345,15 +375,23 @@ first_run_setup() {
   fi
   export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
   start_studio "$WORKSPACE_DIR"
+  create_console_owner
+  unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE
+}
+
+create_console_owner() {
   say "AMC_STATUS=Creating your owner account."
   CONSOLE_USER=$(console_user_name)
   CONSOLE_PASSWORD=$(new_secret)
-  keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD" \
-    || fail "AMC could not save your console password in your macOS Keychain. Unlock your login keychain, then click Retry."
+  if [ "$PREVIEW" = 1 ]; then
+    preview_create_secret amc-console "$CONSOLE_PASSWORD" || fail "AMC could not create your console password in Keychain. Check your original entries."
+  else
+    keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD" || fail "AMC could not save your console password in your macOS Keychain. Unlock your login keychain, then click Retry."
+  fi
   if ! printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER" --password-file /dev/stdin) >>"$LOG_FILE" 2>&1; then
     fail "AMC could not create your owner account. Details are in $LOG_FILE."
   fi
-  unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE CONSOLE_PASSWORD
+  unset CONSOLE_PASSWORD
   printf '%s\n' "$CONSOLE_USER" > "$USER_FILE"
 }
 
@@ -434,18 +472,18 @@ preview_workspace() {
     [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] || fail "Choose Set Up My Workspace to create your private workspace and trust its new recorder."
     [ -z "$(ls -A "$WORKSPACE_DIR")" ] && [ ! -L "$WORKSPACE_DIR" ] && [ ! -e "$USER_FILE" ] \
       || fail "The new workspace folder contains other files. AMC left them untouched."
-    if keychain_read amc-monitor "$KEY" >/dev/null; then
-      fail "This folder already has a trusted recorder in Keychain. Restore your original workspace before starting AMC."
-    fi
+    preview_require_empty amc-monitor
+    preview_require_empty amc-vault
+    preview_require_empty amc-console
     say "AMC_STATUS=Creating your private workspace and recording its new signing key."
     VAULT_PASSPHRASE=$(new_secret)
-    keychain_write amc-vault "$KEY" "$VAULT_PASSPHRASE" || fail "Unlock your login keychain, then click Retry."
+    preview_create_secret amc-vault "$VAULT_PASSPHRASE" || fail "Unlock your login keychain, then click Retry."
     export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
     run_limited "$START_LIMIT" in_dir "$WORKSPACE_DIR" "$AMC_BIN" init --minimal >>"$LOG_FILE" 2>&1 \
       || fail "AMC could not create the workspace. Details are in $LOG_FILE."
     PIN=$(cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/recorder.mjs" new 2>>"$LOG_FILE") \
       || fail "AMC could not verify the new recorder against its private signing key."
-    keychain_write amc-monitor "$KEY" "$PIN" || fail "AMC could not save the recorder in Keychain. Keep this folder intact."
+    preview_create_secret amc-monitor "$PIN" || fail "AMC could not save the recorder in Keychain. Keep this folder intact."
   else
     PIN=$(keychain_read amc-monitor "$KEY" || true)
     [ -n "$PIN" ] || fail "The trusted recorder is missing from Keychain. Unlock it or restore the original entry. AMC left your records untouched."
@@ -460,14 +498,7 @@ preview_workspace() {
   if [ ! -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then
     [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] && [ ! -e "$USER_FILE" ] \
       || fail "Your owner account is missing. Restore your original workspace to continue."
-    say "AMC_STATUS=Setting up your owner account."
-    CONSOLE_USER=$(console_user_name)
-    CONSOLE_PASSWORD=$(new_secret)
-    keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD" || fail "Unlock your login keychain, then click Retry."
-    printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER" --password-file /dev/stdin) >>"$LOG_FILE" 2>&1 \
-      || fail "AMC could not create your owner account. Details are in $LOG_FILE."
-    printf '%s\n' "$CONSOLE_USER" > "$USER_FILE"
-    unset CONSOLE_PASSWORD
+    create_console_owner
   fi
   [ -s "$USER_FILE" ] || fail "AMC could not identify the owner of this workspace. Restore your account information before continuing."
   start_studio "$WORKSPACE_DIR" --no-baseline

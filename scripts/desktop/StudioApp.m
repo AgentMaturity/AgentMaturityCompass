@@ -1,5 +1,17 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import "StudioDownloads.h"
+#ifdef AMC_PREVIEW
+#import <Security/Security.h>
+// Check every sealed resource before the launcher, including its read-only info and stop paths.
+static BOOL AMCVerifiedBundle(void) {
+  SecStaticCodeRef app = NULL;
+  if (SecStaticCodeCreateWithPath((__bridge CFURLRef)NSBundle.mainBundle.bundleURL, kSecCSDefaultFlags, &app) != errSecSuccess) return NO;
+  OSStatus status = SecStaticCodeCheckValidity(app, kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures, NULL);
+  CFRelease(app);
+  return status == errSecSuccess;
+}
+#endif
 
 // The window shows the Compass Console that launch-studio.sh starts. The script prints KEY=value lines (see its header);
 // this app loads only a loopback console URL, and sets the owner session cookie it was handed as a session-only cookie.
@@ -42,6 +54,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [self showProgress:@"Starting Agent Maturity Compass…"];
   NSMutableDictionary<NSString *, NSString *> *info = [NSMutableDictionary dictionary];
   [self runLauncher:@"info" onLine:^(NSString *key, NSString *value) { info[key] = value; } done:^(int status) {
+    if (status != 0) {
+      [self showProblem:info[@"AMC_ERROR"] ?: @"AMC could not check this app. Open an intact copy." action:@"Retry"];
+      return;
+    }
     self.info = info;
     self.setupDone = [info[@"AMC_SETUP_DONE"] isEqualToString:@"1"];
     if (self.setupDone) [self start:@"workspace"];
@@ -65,6 +81,15 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     @autoreleasepool {
+#ifdef AMC_PREVIEW
+      if (!AMCVerifiedBundle()) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          onLine(@"AMC_ERROR", @"AMC Preview has changed since it was built. Open an intact copy.");
+          done(1);
+        });
+        return;
+      }
+#endif
       NSTask *task = [[NSTask alloc] init];
       NSPipe *pipe = [NSPipe pipe];
       task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
@@ -168,12 +193,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ — %@", AMCAppName, title] : AMCAppName;
     self.switchItem.title = [mode isEqualToString:@"demo"] ? @"Open My Workspace" : @"Try the Demo";
     [self showProgress:@"Opening the Compass Console…"];
+    __weak AMCStudioDelegate *weakSelf = self;
     [self clearStaleWebData:out[@"AMC_PACKAGE_DIGEST"] then:^{
       [self forgetSessionCookieThen:^{
         [self setSessionCookie:out[@"AMC_SESSION"] forURL:url then:^{
           NSURL *startURL = firstWorkspace && self.recorder.length == 64 ? [NSURL URLWithString:@"a4?try=1" relativeToURL:url].absoluteURL : url;
-          [self.webView loadRequest:[NSURLRequest requestWithURL:startURL]];
-          if (out[@"AMC_NOTICE"].length > 0) [self showNotice:out[@"AMC_NOTICE"]];
+          [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:startURL]];
+          if (out[@"AMC_NOTICE"].length > 0) [weakSelf showNotice:out[@"AMC_NOTICE"]];
         }];
       }];
     }];
@@ -284,7 +310,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   decisionHandler(WKNavigationActionPolicyCancel);
 }
 
-// Saving is always a user choice. Only a local evidence blob or AMC's offline checker can prompt for a destination.
+// Saving is always a user choice. Only a local Studio export or AMC's offline checker can prompt for a destination.
 - (BOOL)isEvidenceURL:(NSURL *)url {
   if ([url.scheme isEqualToString:@"blob"]) {
     return [self isConsoleURL:[NSURL URLWithString:[url.absoluteString substringFromIndex:5]]];
@@ -305,15 +331,15 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     finish(nil);
     return;
   }
-  BOOL json = [response.URL.scheme isEqualToString:@"blob"];
+  NSString *name = [response.URL.scheme isEqualToString:@"blob"] ? AMCBlobFilename(filename) : @"Check AMC evidence.html";
+  if (name == nil) { finish(nil); return; }
   NSSavePanel *panel = [NSSavePanel savePanel];
-  NSPredicate *safeName = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"AMC-run-[0-9a-f]{12}[.]json"];
-  panel.nameFieldStringValue = json ? ([safeName evaluateWithObject:filename] ? filename : @"AMC-run.json") : @"Check AMC evidence.html";
+  panel.nameFieldStringValue = name;
   panel.message = @"Choose a new file. AMC keeps existing files unchanged.";
   [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
     NSURL *target = panel.URL;
     if (result != NSModalResponseOK || !target.isFileURL) { finish(nil); return; }
-    if (![target.pathExtension.lowercaseString isEqualToString:(json ? @"json" : @"html")] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {
+    if (![target.pathExtension.lowercaseString isEqualToString:name.pathExtension] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {
       finish(nil);
       [self tell:@"Choose a new file name" detail:@"Try again with a new name and the original file extension."];
       return;

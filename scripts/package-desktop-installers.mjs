@@ -216,7 +216,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "WebKit",
       "-mmacosx-version-min=12.0",
       "-arch", "arm64",
-      ...(preview ? ["-DAMC_PREVIEW=1"] : ["-arch", "x86_64"]),
+      ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),
       sourcePath,
       "-o", executablePath
     ], { timeoutMs: 180_000 });

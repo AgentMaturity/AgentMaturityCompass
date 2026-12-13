@@ -7,6 +7,22 @@ import { expect, test } from "vitest";
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
 
+test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
+  const home = testHome(), program = join(home, "check");
+  const source = `#import "scripts/desktop/StudioDownloads.h"
+int main(void) { @autoreleasepool {
+  for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt"]) {
+    if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
+  }
+  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
+    if (AMCBlobFilename(bad) != nil) return 2;
+  }
+  return 0;
+} }`;
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-framework", "Foundation", "-o", program], { input: source });
+  execFileSync(program);
+}, 45_000);
+
 test.skipIf(process.platform === "win32")("the preview launcher separates its runtime, workspace and user state from an existing Studio install", () => {
   const home = testHome();
   const launcher = join(home, "launch-studio.sh");
@@ -33,8 +49,10 @@ if (app && process.platform === "darwin") test("bundled AMC can start, sign, res
   writeFileSync(join(home, "security"), `#!/bin/sh
 dir="$HOME/test-credentials"
 if [ "$1" = "-i" ]; then
-  read -r cmd u a account s service w secret
+  read -r cmd a account s service w secret
+  [ "$a" = "-a" ] && [ ! -f "$dir/$service.$account" ] || exit 45
   printf '%s' "$secret" > "$dir/$service.$account"
+elif [ -f "$dir/deny" ]; then exit 51
 elif [ "$1" = find-generic-password ] && [ -f "$dir/$5.$3" ]; then
   cat "$dir/$5.$3"
 else exit 44
@@ -63,6 +81,11 @@ fi
   const browser = await (process.env.AMC_PREVIEW_WEBKIT ? webkit : chromium).launch({ headless: true });
   try {
     expect(run("workspace").field("AMC_ERROR")).toContain("Set Up My Workspace");
+    writeFileSync(join(vault, "deny"), "denied");
+    expect(run("workspace", true).field("AMC_ERROR")).toContain("Keychain");
+    expect(readdirSync(vault)).toEqual(["deny"]);
+    const { renameSync } = await import("node:fs");
+    renameSync(join(vault, "deny"), join(home, "denied"));
     const { session, pin } = start(true);
     const page = await browser.newPage({ viewport: { width: 1320, height: 850 }, serviceWorkers: "block" });
     const snap = async (step: string) => {
@@ -87,8 +110,16 @@ fi
     const download = async () => {
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save evidence")]);
       const code = await page.getByLabel("Run check code").inputValue();
-      const { verifyRunCode } = await import("../src/attest/runManifestVerification.js");
-      return verifyRunCode(JSON.parse(readFileSync(await file.path(), "utf8")), code).run;
+      const runtime = join(app, "Contents/Resources/runtime");
+      const verify = `import { readFileSync } from "node:fs";
+        import { pathToFileURL } from "node:url";
+        const { verifyRunCode } = await import(pathToFileURL(process.argv[1]));
+        const input = JSON.parse(readFileSync(0, "utf8"));
+        process.stdout.write(JSON.stringify(verifyRunCode(input.file, input.code).run));`;
+      return JSON.parse(execFileSync(join(runtime, "bin/node"), ["--input-type=module", "-e", verify,
+        join(runtime, "node_modules/agent-maturity-compass/dist/attest/runManifestVerification.js")], {
+        cwd: home, env: envFor(home), encoding: "utf8", input: JSON.stringify({ file: JSON.parse(readFileSync(await file.path(), "utf8")), code })
+      }));
     };
     await download();
     if (process.env.AMC_A4_LLAMA_MODEL) {
@@ -104,6 +135,13 @@ fi
       expect((await download()).trial?.connection).toBe("local");
     }
     await page.close();
+    expect(start().pin).toBe(pin);
+    const support = join(home, "Library/Application Support/Agent Maturity Compass Preview");
+    const state = () => (JSON.parse(readFileSync(join(support, "workspace/.amc/studio/state.json"), "utf8")) as { pid: number }).pid;
+    const previous = state();
+    writeFileSync(join(support, "preview.sha256"), "f".repeat(64));
+    expect(start().pin).toBe(pin);
+    expect(state()).not.toBe(previous);
     expect(run("stop").status).toBe(0);
     expect(start().pin).toBe(pin);
     expect(run("stop").status).toBe(0);
