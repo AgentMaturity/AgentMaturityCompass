@@ -65,7 +65,22 @@ const escape = (text) =>
 
 /** `code` spans become <code>, matching the existing page's markup. */
 const renderInline = (text) =>
-  escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  escape(text).replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, (_span, _fence, code) => {
+    const padded = code.startsWith(" ") && code.endsWith(" ") && code.trim() !== "";
+    return `<code>${padded ? code.slice(1, -1) : code}</code>`;
+  });
+
+// Inline code does not introduce a word boundary; decode entities after stripping tags.
+const visibleText = (html) => html
+  .replace(/<\/?code>/g, "")
+  .replace(/<[^>]+>/g, " ")
+  .replace(/&lt;/g, "<")
+  .replace(/&gt;/g, ">")
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;/g, "'")
+  .replace(/&amp;/g, "&")
+  .replace(/\s+/g, " ")
+  .trim();
 
 const groupsFor = (section) => {
   const groups = [];
@@ -125,27 +140,16 @@ const updated = relabel(alreadyPublished ? page : `${page.slice(0, at)}${entry}\
 
 if (check) {
   const missing = [];
-  if (!page.includes(`<h2 id="release-${slug}">${version}</h2>`)) {
+  const heading = `<h2 id="release-${slug}">${version}</h2>`;
+  const latestEntry = page.split("</article>").find((section) => section.includes(heading));
+  if (!latestEntry) {
     missing.push(`no <h2 id="release-${slug}"> section`);
   }
   if (relabel(page) !== page) missing.push(`a release kicker does not match publication-status.json (published ${published})`);
-  // Compare what a reader sees: tags collapse to a space, entities decode, and
-  // trailing punctuation rejoins the word before it. Checking the raw HTML
-  // reported bullets containing `<controlId>` as missing when they render fine.
-  const visible = page
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .replace(/\s+([,.;:)\]])(?=\s|$)/g, "$1")
-    .replace(/([(\[])\s+/g, "$1")
-    .trim();
+  const visibleBullets = new Set(Array.from((latestEntry ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g), (match) => visibleText(match[1])));
   for (const group of groups) {
     for (const bullet of group.bullets) {
-      if (!visible.includes(bullet.replaceAll("`", ""))) {
+      if (!visibleBullets.has(visibleText(renderInline(bullet)))) {
         missing.push(`bullet not on the page: ${bullet.slice(0, 60)}...`);
       }
     }

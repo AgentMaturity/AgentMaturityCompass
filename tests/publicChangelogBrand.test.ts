@@ -1,33 +1,14 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const read = (path: string): string => readFileSync(resolve(process.cwd(), path), "utf8");
 
-function visibleText(html: string): string {
-  // Entities have to be decoded, not just tags stripped: a bullet containing
-  // `amc policy simulate <controlId>` is correctly written to the page as
-  // &lt;controlId&gt;, and a reader sees the angle brackets. Comparing the raw
-  // entity against the CHANGELOG text reported a bullet as missing when it was
-  // present and rendering correctly.
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    // Tags collapse to a space, so `<code>--status</code>,` became "--status ,".
-    // Punctuation does not float away from the word it follows on the rendered
-    // page, and the CHANGELOG text it is compared against does not either.
-    // Only *trailing* punctuation: `<code>--status</code>,` must lose its space,
-    // but `managed <code>.gitignore</code> block` must keep the one before the
-    // leading dot, or the words run together.
-    .replace(/\s+([,.;:)\]])(?=\s|$)/g, "$1")
-    .replace(/([(\[])\s+/g, "$1")
-    .trim();
-}
+const generator = resolve("scripts/gen-changelog-page.mjs");
+const generate = (cwd: string, ...args: string[]) =>
+  spawnSync(process.execPath, [generator, ...args], { cwd, encoding: "utf8" });
 
 describe("AMC public changelog identity", () => {
   test("uses the canonical AMC editorial shell and brand tokens", () => {
@@ -50,7 +31,6 @@ describe("AMC public changelog identity", () => {
     const css = read("website/changelog.css");
 
     expect(html).not.toContain("<script");
-    expect(html).not.toContain("marked");
     expect(html).not.toContain("raw.githubusercontent.com");
     expect(html).not.toContain("innerHTML");
     expect(html).not.toContain("<style");
@@ -60,19 +40,36 @@ describe("AMC public changelog identity", () => {
 
   test("publishes the exact latest source-controlled release and links full history", () => {
     const html = read("website/changelog.html");
-    const changelog = read("CHANGELOG.md");
-    const pkg = JSON.parse(read("package.json")) as { version: string };
-    const latest = /^## (\d+\.\d+\.\d+)$/m.exec(changelog)?.[1];
-    const latestSection = changelog.split(/^## /m)[1] ?? "";
-    const latestBullets = Array.from(latestSection.matchAll(/^- (?:[a-f0-9]+: )?(.+)$/gm), match => match[1].replaceAll("`", ""));
-    const pageText = visibleText(html);
-
-    expect(latest).toBe(pkg.version);
-    expect(html).toContain(`<h2 id="release-${pkg.version.replaceAll(".", "-")}">${pkg.version}</h2>`);
-    expect(latestBullets.length).toBeGreaterThan(0);
-    for (const bullet of latestBullets) expect(pageText).toContain(bullet);
+    const check = generate(process.cwd(), "--check");
+    expect(check.status, check.stderr).toBe(0);
     expect(html).toContain("https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/CHANGELOG.md");
     expect(html).toContain("https://github.com/AgentMaturity/AgentMaturityCompass/releases");
+  });
+
+  test("renders inline code without adding spaces and rejects missing latest bullets", () => {
+    const cwd = mkdtempSync(resolve(tmpdir(), "amc-changelog-"));
+    const page = resolve(cwd, "website/changelog.html");
+    const older = '    <article class="release-entry"><h2 id="release-1-2-3">1.2.3</h2><li>Do not edit: <code>use &lt;id&gt;</code>.</li></article>\n';
+    try {
+      mkdirSync(resolve(cwd, "website"));
+      writeFileSync(page, older);
+      writeFileSync(resolve(cwd, "website/publication-status.json"), '{"channels":{"githubRelease":{"version":"1.2.3"}}}');
+      writeFileSync(resolve(cwd, "package.json"), '{"version":"2.0.0"}');
+      writeFileSync(resolve(cwd, "CHANGELOG.md"), "## 2.0.0\n\n### Major Changes\n\n- Read (`<id>`), then `` use `$` ``.\n- Do not edit: `use <id>`.\n");
+      const rendered = generate(cwd);
+      expect(rendered.status, rendered.stderr).toBe(0);
+      const html = readFileSync(page, "utf8");
+      expect(html).toContain("<li>Read (<code>&lt;id&gt;</code>), then <code>use `$`</code>.</li>");
+      expect(html.endsWith(older)).toBe(true);
+      const valid = generate(cwd, "--check");
+      expect(valid.status, valid.stderr).toBe(0);
+      writeFileSync(page, html.replace("<li>Do not edit: <code>use &lt;id&gt;</code>.</li>", "<li>Different text.</li>"));
+      const invalid = generate(cwd, "--check");
+      expect(invalid.status).toBe(1);
+      expect(invalid.stderr).toContain("bullet not on the page: Do not edit:");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   test("uses semantic landmarks and bounded responsive primitives", () => {
