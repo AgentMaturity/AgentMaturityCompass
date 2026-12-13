@@ -2,6 +2,9 @@
 
 This runbook defines AMC operator actions for trust, safety, or integrity incidents.
 
+The kill switch stops only effects that pass through AMC. Isolate unmanaged tools and revoke their credentials separately.
+Check the [control matrix](adapters/CONTROL_MATRIX.md) for the installed agent version and operating system before relying on a hook.
+
 ## Trigger Conditions
 
 Start incident workflow immediately when any of the following occurs:

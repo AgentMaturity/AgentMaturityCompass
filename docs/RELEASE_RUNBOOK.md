@@ -377,3 +377,9 @@ amc backup verify <backup-file> --pubkey <recorded-auditor.pub>
 - Post-release verify result: PASS / FAIL
 - Rollback required: YES / NO
 - Notes:
+
+## Installed agent control checks
+
+The kill switch stops only effects that pass through AMC. An action performed outside AMC or in observation mode is outside that boundary.
+
+Check the scheduled **Installed agent control checks** workflow. Each row uses an installed Claude Code or Pi version with a loopback model. The versions come from the control adapter registry. Inspect the combined `control-matrix.json` for the agent, version, operating system, mode, date and commit. The run fails if a row is missing. Check seven consecutive scheduled runs before reporting a seven-night streak. A workflow dispatch is useful for diagnosis and does not count as a scheduled night. Provider access and evaluations require separate qualification.
