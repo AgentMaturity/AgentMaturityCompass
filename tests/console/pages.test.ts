@@ -57,7 +57,7 @@ describe("service worker precache", () => {
   test("every precached asset exists", () => {
     const assets = entries.filter((entry) => entry.includes("assets/"));
     expect(assets.length).toBeGreaterThan(10);
-    for (const entry of assets) expect(existsSync(`src/console/${entry}`), entry).toBe(true);
+    for (const entry of assets) expect(existsSync(entry === "assets/tokens.css" ? "website/tokens.css" : `src/console/${entry}`), entry).toBe(true);
   });
 
   test("the shell, sign-in and round-2 modules are precached", () => {

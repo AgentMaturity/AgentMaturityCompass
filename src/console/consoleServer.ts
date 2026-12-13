@@ -54,6 +54,10 @@ function resolveConsolePath(pathname: string): string | null {
   const clean = pathname.replace(/^\/console/, "");
   // A stylesheet copied into a document (e.g. by an accessibility reader) resolves @import against the page.
   if (clean === "/motion.css") return join(moduleDir(), "assets", "motion.css");
+  if (clean === "/assets/tokens.css" || clean === "/tokens.css") {
+    const bundled = join(moduleDir(), "assets", "tokens.css");
+    return pathExists(bundled) ? bundled : join(moduleDir(), "../../website/tokens.css");
+  }
   if (clean === "" || clean === "/") {
     return join(moduleDir(), "pages", "home.html");
   }

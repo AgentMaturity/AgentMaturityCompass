@@ -21,8 +21,12 @@
         if (media) meta.media = media;
         document.head.append(meta);
       };
-      if (chosen) bar(chosen === "dark" ? "#0F172A" : "#F4F6F8");
-      else { bar("#F4F6F8", "(prefers-color-scheme: light)"); bar("#0F172A", "(prefers-color-scheme: dark)"); }
+      const palette = getComputedStyle(document.documentElement);
+      const light = palette.getPropertyValue("--compass-light-bg").trim();
+      const dark = palette.getPropertyValue("--compass-dark-bg").trim();
+      if (!light || !dark) return;
+      if (chosen) bar(chosen === "dark" ? dark : light);
+      else { bar(light, "(prefers-color-scheme: light)"); bar(dark, "(prefers-color-scheme: dark)"); }
     } catch { /* no head yet: the manifest's colour */ }
   };
   themeBar();

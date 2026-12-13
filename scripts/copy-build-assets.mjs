@@ -21,6 +21,7 @@ for (const [source, destination] of [
   cpSync(join(root, source), target, { recursive: true });
 }
 mkdirSync(join(root, "dist/trust"), { recursive: true });
+cpSync(join(root, "website/tokens.css"), join(root, "dist/console/assets/tokens.css"));
 cpSync(join(root, "src/trust/amc-distrust.json"), join(root, "dist/trust/amc-distrust.json"));
 mkdirSync(join(root, "dist/acp"), { recursive: true });
 cpSync(join(root, "vendor/acp-schema/schema.json"), join(root, "dist/acp/acp-schema.json"));

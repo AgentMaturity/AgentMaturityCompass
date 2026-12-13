@@ -149,7 +149,7 @@ describe("desktop app packaging and visual identity", () => {
     expect(dashboard).not.toContain("<style>body{font-family:system-ui");
     expect(home).toContain("<title>Home · Compass Console</title>");
     // studio-ui redesign: two themes; the dark theme keeps the brand green, the older names are aliases of the new tokens.
-    expect(styles).toContain("--accent: #4AEF79");
+    expect(styles).toContain("--accent: var(--compass-dark-accent)");
     expect(styles).toContain("--bg-terminal: var(--surface-2)");
     expect(styles).toContain(".studio-desktop-note");
     expect(styles).toContain(".topbar");

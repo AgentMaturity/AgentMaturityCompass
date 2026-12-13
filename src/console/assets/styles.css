@@ -1,3 +1,4 @@
+@import url("./tokens.css");
 @import url("./motion.css");
 #app tr[hidden], #apprRows > [hidden] { display: none; }
 /* ═══════════════════════════════════════════════════════════════
@@ -8,19 +9,19 @@
 
 :root {
   color-scheme: light;
-  --bg: #F4F6F8;
-  --surface: #FFFFFF;
-  --surface-2: #E9EDF2;
-  --ink: #0F172A;
-  --muted: #515E74;
-  --line: #D5DBE4;
-  --line-strong: #7A879C;
-  --accent: #147A3B;
-  --accent-ink: #FFFFFF;
-  --wait: #964607;
-  --wait-ink: #FFFFFF;
-  --stop: #B91C1C;
-  --stop-ink: #FFFFFF;
+  --bg: var(--compass-light-bg);
+  --surface: var(--compass-light-surface);
+  --surface-2: var(--compass-light-surface-2);
+  --ink: var(--compass-light-ink);
+  --muted: var(--compass-light-muted);
+  --line: var(--compass-light-line);
+  --line-strong: var(--compass-light-line-strong);
+  --accent: var(--compass-light-accent);
+  --accent-ink: var(--compass-light-accent-ink);
+  --wait: var(--compass-light-wait);
+  --wait-ink: var(--compass-light-wait-ink);
+  --stop: var(--compass-light-stop);
+  --stop-ink: var(--compass-light-stop-ink);
   --shadow-float: 0 12px 32px rgba(15, 23, 42, .16);
   --scrim: rgba(15, 23, 42, .5);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -50,19 +51,19 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0F172A;
-    --surface: #17213A;
-    --surface-2: #1F2B49;
-    --ink: #F1F5F9;
-    --muted: #A3B0C6;
-    --line: #2C3A5C;
-    --line-strong: #6A7BA1;
-    --accent: #4AEF79;
-    --accent-ink: #06130A;
-    --wait: #FBBF24;
-    --wait-ink: #1F1300;
-    --stop: #FB8B8B;
-    --stop-ink: #1F0606;
+    --bg: var(--compass-dark-bg);
+    --surface: var(--compass-dark-surface);
+    --surface-2: var(--compass-dark-surface-2);
+    --ink: var(--compass-dark-ink);
+    --muted: var(--compass-dark-muted);
+    --line: var(--compass-dark-line);
+    --line-strong: var(--compass-dark-line-strong);
+    --accent: var(--compass-dark-accent);
+    --accent-ink: var(--compass-dark-accent-ink);
+    --wait: var(--compass-dark-wait);
+    --wait-ink: var(--compass-dark-wait-ink);
+    --stop: var(--compass-dark-stop);
+    --stop-ink: var(--compass-dark-stop-ink);
     --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
     --scrim: rgba(0, 0, 0, .6);
   }
@@ -70,19 +71,19 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0F172A;
-  --surface: #17213A;
-  --surface-2: #1F2B49;
-  --ink: #F1F5F9;
-  --muted: #A3B0C6;
-  --line: #2C3A5C;
-  --line-strong: #6A7BA1;
-  --accent: #4AEF79;
-  --accent-ink: #06130A;
-  --wait: #FBBF24;
-  --wait-ink: #1F1300;
-  --stop: #FB8B8B;
-  --stop-ink: #1F0606;
+  --bg: var(--compass-dark-bg);
+  --surface: var(--compass-dark-surface);
+  --surface-2: var(--compass-dark-surface-2);
+  --ink: var(--compass-dark-ink);
+  --muted: var(--compass-dark-muted);
+  --line: var(--compass-dark-line);
+  --line-strong: var(--compass-dark-line-strong);
+  --accent: var(--compass-dark-accent);
+  --accent-ink: var(--compass-dark-accent-ink);
+  --wait: var(--compass-dark-wait);
+  --wait-ink: var(--compass-dark-wait-ink);
+  --stop: var(--compass-dark-stop);
+  --stop-ink: var(--compass-dark-stop-ink);
   --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
   --scrim: rgba(0, 0, 0, .6);
 }
@@ -702,6 +703,7 @@ a {
   text-decoration: none;
 }
 
+p a:not(.button),
 a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;

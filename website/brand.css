@@ -1,3 +1,4 @@
+@import url("./tokens.css");
 /* Canonical public AMC identity tokens. Component styles map to these values. */
 @font-face {
   font-family: "Inter";
@@ -63,7 +64,7 @@
   --amc-text: #FFFFFF;
   --amc-muted: #a0a0a0;
   --amc-dim: rgba(255, 255, 255, 0.50);
-  --amc-accent: #4AEF79;
+  --amc-accent: var(--compass-dark-accent);
   --amc-accent-muted: #3CD468;
   --amc-accent-deep: #2A9D50;
   --amc-warning: #f59e0b;

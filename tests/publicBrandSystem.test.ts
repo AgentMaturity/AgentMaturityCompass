@@ -47,7 +47,7 @@ describe("AMC public brand system", () => {
     expect(tokens).toContain("--amc-panel: #111111");
     expect(tokens).toContain("--amc-text: #FFFFFF");
     expect(tokens).toContain("--amc-muted: #a0a0a0");
-    expect(tokens).toContain("--amc-accent: #4AEF79");
+    expect(tokens).toContain("--amc-accent: var(--compass-dark-accent)");
     expect(tokens).toContain("--amc-font-sans: 'Inter', system-ui, sans-serif");
     expect(tokens).toContain("--amc-font-mono: 'Space Mono', ui-monospace, monospace");
 

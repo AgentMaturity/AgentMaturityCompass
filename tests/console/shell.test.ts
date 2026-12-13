@@ -9,6 +9,15 @@ import { describe, expect, test } from "vitest";
 import { CANONICAL_NAV, PAGE_NAMES, canonicalNavHtml, decorateNav, initShell, isSessionLine, renderCanonicalNav, renderNavSession, renderTopbar, reportNoAnswer, topbarHtml } from "../../src/console/assets/shell.js";
 import { FakeDocument, type FakeElement } from "./fakeDom.js";
 
+const palette = new Map([...readFileSync("website/tokens.css", "utf8").matchAll(/(--compass-[\w-]+): (#[a-f0-9]{6});/gi)]
+  .map(match => [match[1]!, match[2]!] as const));
+const resolvedStyles = () => readFileSync("src/console/assets/styles.css", "utf8")
+  .replace(/var\((--compass-[\w-]+)\)/g, (_, token: string) => {
+    const colour = palette.get(token);
+    if (!colour) throw new Error("Missing theme colour " + token);
+    return colour;
+  });
+
 function pageWithNav(doc: FakeDocument, hrefs: string[], page = ""): FakeElement {
   const nav = doc.el("nav", {}, [doc.el("h1", {}, "amc"), ...hrefs.map((href) => doc.el("a", { href }, href.slice(2)))]);
   doc.body.appendChild(doc.el("div", { class: "shell" }, [nav, doc.el("main", {}, [
@@ -389,7 +398,7 @@ describe("renderTopbar", () => {
   // Colour means process state, never quality: a healthy status, an "ok" pill and an ok line are drawn in ink, and the
   // edges of fields, buttons and hollow waypoints reach 3:1 on every surface in both themes.
   test("styles.css keeps results neutral and UI edges at 3:1", () => {
-    const styles = readFileSync("src/console/assets/styles.css", "utf8");
+    const styles = resolvedStyles();
     const rule = (selector: string) => styles.slice(styles.indexOf(`\n${selector} {`), styles.indexOf("}", styles.indexOf(`\n${selector} {`)));
     for (const selector of [".status-dot", ".pill.ok", ".status-ok", ".banner"]) expect(rule(selector), selector).not.toContain("var(--accent)");
     const lum = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
@@ -404,7 +413,7 @@ describe("renderTopbar", () => {
   // Every text token on every background token, and each "-ink" on its own fill, reads at 4.5:1 or more in both themes
   // (body text; large text and icons need only 3:1, so this covers them too).
   test("every text and background token pair reaches 4.5:1 in both themes", () => {
-    const styles = readFileSync("src/console/assets/styles.css", "utf8");
+    const styles = resolvedStyles();
     const lum = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
       .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at]!, 0);
     const ratio = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
@@ -507,6 +516,7 @@ describe("studio-ui inherit review fixes", () => {
     const document = { documentElement: { dataset }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
       createElement: () => { const meta: Meta = { remove: () => metas.splice(metas.indexOf(meta), 1) }; return meta; } };
     const sandbox: Record<string, unknown> = { document, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => ({ matches: false }) };
+    sandbox.getComputedStyle = () => ({ getPropertyValue: (name: string) => palette.get(name) });
     vm.runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), sandbox);
     const bars = () => metas.map((meta) => `${meta.content}|${meta.media ?? ""}`);
     expect(bars()).toEqual(["#F4F6F8|(prefers-color-scheme: light)", "#0F172A|(prefers-color-scheme: dark)"]);

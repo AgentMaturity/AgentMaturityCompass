@@ -16,7 +16,7 @@ const standaloneDocs = [
 
 describe("cross-surface AMC brand identity", () => {
   test("website, Studio, docs, and CLI share the canonical palette and typography", () => {
-    const identity = read("website/brand.css");
+    const identity = read("website/brand.css") + read("website/tokens.css");
     for (const token of ["#0a0a0a", "#4AEF79", "#a0a0a0", "Inter", "Space Mono"]) {
       expect(identity).toContain(token);
     }
@@ -38,8 +38,9 @@ describe("cross-surface AMC brand identity", () => {
     // its content security policy. Its dark theme keeps the brand green; the light theme uses a darker green that
     // reads at 4.5:1 on every light surface, the grey well included (tests/console/shell.test.ts computes each pair).
     const consoleStyles = read("src/console/assets/styles.css");
-    expect(consoleStyles).toContain("--accent: #4AEF79;");
-    expect(consoleStyles).toContain("--accent: #147A3B;");
+    expect(consoleStyles).toContain("--accent: var(--compass-dark-accent);");
+    expect(consoleStyles).toContain("--accent: var(--compass-light-accent);");
+    expect(identity).toContain("--compass-light-accent: #147A3B;");
     expect(consoleStyles).toContain('--sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;');
     for (const path of ["website/style.css", "website/docs/docs.css"]) {
       expect(read(path), path).not.toMatch(/letter-spacing:\s*-\.?\d/i);
