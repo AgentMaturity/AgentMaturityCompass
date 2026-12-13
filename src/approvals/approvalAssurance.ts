@@ -5,7 +5,7 @@ import type { ApprovalRequestRecord } from "./approvalSchemas.js";
 /** A signature and quorum never substitute for observed results. Re-evaluate at grant selection.
  * Use the latest trusted diagnostic's window length, ending now, so time and new failures both count.
  */
-export function approvalAssuranceError(workspace: string, request: ApprovalRequestRecord): string | null {
+export function approvalAssuranceError(workspace: string, request: Pick<ApprovalRequestRecord, "agentId" | "requiredAssurancePacks">): string | null {
   const required = Object.entries(request.requiredAssurancePacks ?? {});
   if (!required.length) return null;
   const unavailable = "Required assurance evidence is unavailable. Run assurance and a signed diagnostic for this agent.";

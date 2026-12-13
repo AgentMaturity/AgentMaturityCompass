@@ -528,7 +528,7 @@ const REQUEST_CLOSED = new Set(["DENIED", "EXPIRED", "CANCELLED"]);
  * unread): WAITING while its approvers decide it or once it is closed undecided, so the page names who acts next.
  */
 function effectRequestItem(id: string, opened: A4ChainLink | undefined, done: boolean, label: string,
-  engine: Readonly<Record<string, string>> | null | undefined, what: string): A4ReadinessItem {
+  engine: Readonly<Record<string, string>> | null | undefined, what: string, missingAssurance?: boolean): A4ReadinessItem {
   const fields = { section: "governance", mandatory: false } as const;
   if (done) return item(id, "READY", { ...fields, reasonCodes: ["EFFECT_RECORDED"] });
   if (opened === undefined || typeof opened.body.requestDigestSha256 !== "string") return waiting(id, ["EFFECT_GATE_NOT_OPEN"], { ...fields, kind: "review_pending", nextAction: { label } });
@@ -539,6 +539,10 @@ function effectRequestItem(id: string, opened: A4ChainLink | undefined, done: bo
   if (status !== undefined && REQUEST_CLOSED.has(status)) {
     return waiting(id, codes, { ...fields, kind: "review_pending", nextAction: { label: `${what[0]!.toUpperCase()}${what.slice(1)} was not approved (${status}): an owner opens a new one` } });
   }
+  if (status !== "QUORUM_MET") return waiting(id, codes, { ...fields, kind: "review_pending",
+    nextAction: { label: "Check the current approval request before continuing." } });
+  if (missingAssurance) return waiting(id, [...codes, "ASSURANCE_REQUIRED"], { ...fields, kind: "evidence_missing",
+    nextAction: { label: "Run the required safety checks and a signed diagnostic for this agent." } });
   return item(id, "READY", { ...fields, reasonCodes: codes });
 }
 const newestOpened = (state: A4ReadinessState, match: (link: A4ChainLink) => boolean): A4ChainLink | undefined =>
@@ -602,10 +606,10 @@ export function activateItems(state: A4ReadinessState, query: A4ReadinessQuery):
     effectRequestItem("release_effect", direction === null ? undefined
       : newestOpened(state, (link) => link.body.effect === RELEASE_EFFECT_ID && link.body.gateId === direction.gate_id), release !== null,
     `Once the release approval has its quorum, an owner opens ${RELEASE_EFFECT_ID}: a second, separately decided DEPLOY request`, query.live.engineRequests,
-    "the release request on the Release card"),
+    "the release request on the Release card", query.live.deploymentAssuranceMissing),
     effectRequestItem("rollback_effect", newestOpened(state, (link) => link.body.effect === ROLLBACK_EFFECT_ID
       && (link.body.intent as { releaseId?: unknown } | undefined)?.releaseId === releaseId),
     cycleLinks(state.chain, "ROLLBACK").some((link) => link.body.releaseId === releaseId), "An owner previews the rollback, which opens its DEPLOY request",
-    query.live.engineRequests, "the rollback request")
+    query.live.engineRequests, "the rollback request", query.live.deploymentAssuranceMissing)
   ];
 }

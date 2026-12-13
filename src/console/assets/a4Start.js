@@ -4,7 +4,7 @@
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
 import { QUESTION_LABELS } from "./a4Questions.js";
 import { SELF_APPROVE, decidedByMe, selfApproves, selfCountsOnce } from "./a4Who.js";
-import { STAGE_SHORT, itemTitle } from "./a4Plain.js";
+import { DEPLOY_CHECKS, STAGE_SHORT, itemTitle } from "./a4Plain.js";
 import { approvalPeople, moveState, projectState, releaseBlocked, stageRoute, stepRoute } from "./a4Journey.js";
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
@@ -131,6 +131,7 @@ export function pendingSecondRequest(ctx) {
  */
 function releaseMove(ctx) {
   const codes = codesOf(ctx.readiness, "release_effect");
+  if (codes.includes("ASSURANCE_REQUIRED")) return { now: DEPLOY_CHECKS, waits: true };
   const status = prefixed(codes, "APPROVAL_STATUS:")[0];
   const card = '[data-card="release"]';
   const owner = ctx.allowed?.openEffect?.allowed === true;
@@ -605,6 +606,7 @@ export async function understandingIsCurrent(spec) {
 export function releaseNext(project, readiness) {
   if (project?.stage !== "activate" || project.step !== "proposed" || readiness?.gates?.direction?.status !== "QUORUM_MET") return null;
   const codes = codesOf(readiness, "release_effect");
+  if (codes.includes("ASSURANCE_REQUIRED")) return DEPLOY_CHECKS;
   const status = prefixed(codes, "APPROVAL_STATUS:")[0];
   if (codes.includes("EFFECT_GATE_NOT_OPEN") || ["DENIED", "EXPIRED", "CANCELLED"].includes(status)) return "Next: the plan is approved; a project owner opens the release request on the Release card.";
   if (status === "PENDING") return "Next: the project's approvers approve the release request on the Release card.";

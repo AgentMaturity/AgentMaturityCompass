@@ -85,6 +85,13 @@ describe("A4 leases", () => {
     const id = requestId();
     const path = `${j.p.path}/stages/activate/complete`;
     await j.p.sync();
+    await j.recordDeployChecks(false);
+    const stopped = await a4(j.t.workspace, j.t.alice, "POST", path, {
+      gateId: approval.gateId, expectedHeadSeq: j.p.head, clientRequestId: requestId() });
+    expect(stopped.status).toBe(409);
+    expect(stopped.body.error).toMatch(/assurance/i);
+    expect(stopped.body.data?.production).toBeUndefined();
+    await j.recordDeployChecks();
     const first = await a4(j.t.workspace, j.t.alice, "POST", path, { gateId: approval.gateId, expectedHeadSeq: j.p.head, clientRequestId: id });
     expect(first.status).toBe(200);
     const production = first.body.data!.production as { leaseId: string; token: string; scope: string };

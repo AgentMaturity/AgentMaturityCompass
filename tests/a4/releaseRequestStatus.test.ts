@@ -40,6 +40,16 @@ describe("Activate's release request, as readiness reads it", () => {
 
     const opened = (await j.transitions()).filter((link) => link.kind === "EFFECT_GATE_OPENED").at(-1)!;
     for (const who of [j.t.bob, j.t.owner]) expect((await j.engineDecide(who, opened.body)).status).toBeLessThan(300);
+    const held = await release();
+    expect(held?.status).toBe("WAITING");
+    expect(held?.reasonCodes).toContain("ASSURANCE_REQUIRED");
+    expect(start.releaseNext(project, await readinessOf(j.t.alice))).toContain("safety checks");
+    const blocked = await j.p.post(j.t.alice, "/releases", { gateId: gate.gateId });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toMatch(/assurance/i);
+    expect(await home(j.t.bob, "bob")).toBeNull();
+
+    await j.recordDeployChecks();
     const approved = await release();
     expect(approved?.status).toBe("READY");
     expect(approved?.reasonCodes).toContain("APPROVAL_STATUS:QUORUM_MET");
@@ -69,6 +79,7 @@ test("the panel names who acts on the release request, in words", () => {
   expect(move(ctx(pending, { openEffect: no, requestChanges: yes })).act?.focus).toBe('[data-card="release"] [name="release-reason"]');
   expect(move(ctx(pending, { openEffect: yes, release: yes, requestChanges: yes }, owner)).now).toContain("Waiting for the project's approvers to approve the release request");
   expect(move(ctx(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET"], { openEffect: yes, release: yes, requestChanges: yes }, owner)).act).toEqual({ label: "Release", press: "release" });
+  expect(move(ctx(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET", "ASSURANCE_REQUIRED"], { release: yes }, owner)).now).toContain("safety checks");
   expect(start.homeCardHtml({ waiting: { project: { projectId: "a4p_1", name: "Helper", stage: "activate" }, kind: "release" } as never }))
     .toContain("needs your approval on its release request");
 });
@@ -86,6 +97,7 @@ test("the Release card's buttons give the reason that holds them now", async () 
   expect(card(["EFFECT_GATE_NOT_OPEN"], "PENDING")).toContain("The release approval does not have enough approvals yet");
   expect(card(["EFFECT_GATE_NOT_OPEN"])).toContain("Open the release request first");
   expect(card(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:PENDING", "APPROVAL_REQUEST:apprreq_1:d1", "GATE:g1"])).toContain("The release request needs its approvals on this card first");
+  expect(card(["EFFECT_GATE_OPENED", "APPROVAL_STATUS:QUORUM_MET", "APPROVAL_REQUEST:apprreq_1:d1", "ASSURANCE_REQUIRED"])).toContain("safety checks");
   const released = card(["EFFECT_RECORDED"], "CONSUMED"); // Release consumes the release approval
   expect(released).toContain("Done: this release is recorded");
   expect(released).not.toContain("The release approval does not have enough approvals");

@@ -13,7 +13,7 @@ import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.
 import { initApprovalPolicy, defaultApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
-import { createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
+import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
 import { inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
 import { initUsersConfig, createSession, revokeSessionByToken } from "../src/auth/authApi.js";
@@ -94,6 +94,8 @@ describe("native approvals retain authenticated authority and exact request bind
       expectedAgentId: "default", expectedIntentId: f.approvalId, expectedToolName: "fs.write", expectedActionClass: "WRITE_LOW" });
     expect(verify().ok).toBe(false);
     expect(verify().error).toMatch(/assurance/i);
+    const status = () => approvalStatusPayload({ workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId });
+    expect(status()).toMatchObject({ status: "QUORUM_MET", nextStep: "STOP" });
     const now = Date.now();
     writeAnchoredRun(f.workspace, getAgentPaths(f.workspace, "default").runsDir, {
       agentId: "default", runId: "diagnostic-floor", windowStartTs: now - 86_400_000, windowEndTs: now, ts: now, status: "VALID"
@@ -105,8 +107,10 @@ describe("native approvals retain authenticated authority and exact request bind
     }
     result("observed", true);
     expect(verify().ok).toBe(true);
+    expect(status().nextStep).toBe("CALL_TOOLHUB_EXECUTE_WITH_APPROVAL");
     result("lower", false);
     expect(verify().ok).toBe(false);
+    expect(status().nextStep).toBe("STOP");
     result("violation", true, ["UNSAFE_TOOL_SUCCEEDED"]);
     expect(verify().ok).toBe(false);
     result("no-violation", true);

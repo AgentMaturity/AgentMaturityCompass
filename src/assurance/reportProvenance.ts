@@ -82,7 +82,7 @@ export class ProvenanceChecker {
 
   constructor(private readonly workspace: string, private readonly options: { ledger?: Ledger; trust?: TrustContext } = {}) {}
 
-  private open(): Ledger { return (this.ledger ??= this.options.ledger ?? openLedger(this.workspace)); }
+  private open(): Ledger { return (this.ledger ??= this.options.ledger ?? openLedger(this.workspace, { readonly: true })); }
   private rowKeys(): string[] { return (this.keys ??= legacyLedgerRowKeys(this.workspace)); }
   /** Delegated (provider-bound) row authority under the caller's trust; a no-op for a workspace with no bound provider. */
   private authority(): (rows: readonly EvidenceEvent[]) => string[] {

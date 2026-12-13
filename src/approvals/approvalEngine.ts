@@ -720,7 +720,7 @@ export function approvalStatusPayload(params: {
   });
   const state = requestStatusForRecord(params.workspace, request);
   const nextStep =
-    state.status === "QUORUM_MET"
+    state.status === "QUORUM_MET" && !approvalAssuranceError(params.workspace, request)
       ? "CALL_TOOLHUB_EXECUTE_WITH_APPROVAL"
       : state.status === "PENDING"
         ? "WAIT_FOR_OWNER_DECISION"

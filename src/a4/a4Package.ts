@@ -46,7 +46,7 @@ import { a4ProjectsRoot } from "./a4Blobs.js";
 import { conformanceView } from "./a4Conformance.js";
 import type { A4EffectContext, A4EffectDef, A4EffectOutcome } from "./a4Effects.js";
 import { A4_RUNTIME, signedA4Floor } from "./a4Gates.js";
-import { asLeasePrincipal, assertPurposeKeys, leasePrincipalPreflight, vaultLocked } from "./a4Preflight.js";
+import { asLeasePrincipal, assertDeploymentAssurance, assertPurposeKeys, deploymentLeasePreflight, leasePrincipalPreflight, vaultLocked } from "./a4Preflight.js";
 import { isRegulated, redoneStages, type A4ReadinessState } from "./a4Readiness.js";
 import {
   a4PackageV1Schema, a4PrincipalSchema, a4QualitySpecSchema, a4ReleaseV1Schema, a4ResourceDigestsSchema, type A4ChainLink, type A4PackageV1, type A4Principal, type A4ProjectRow,
@@ -341,6 +341,7 @@ function assertLeaseKeys(workspace: string, principal: A4Principal, what: string
 /** Mints one lease of the plan bound to the project's workspace, agent and release, naming `principal` (resolved again); its id is journaled before the token is returned. */
 function mintLease(workspace: string, state: A4ReadinessState, releaseId: string, plan: LeasePlan, principal: A4Principal): { leaseId: string; token: string; expiresAt: string; projection: Record<string, unknown> } {
   realDir(join(realDir(a4ReleasesRoot(workspace)), state.project.project_id));
+  assertDeploymentAssurance(workspace, state.project.agent_id);
   const { token, payload } = asLeasePrincipal(principal, (principalKey) => issueLeaseForPrincipal({ workspace, workspaceId: state.project.workspace_id, agentId: state.project.agent_id,
     ttlMs: plan.ttlMs, scopes: plan.scopes, routeAllowlist: plan.routeAllowlist, modelAllowlist: plan.modelAllowlist, maxTokensPerMinute: plan.maxTokensPerMinute,
     maxRequestsPerMinute: plan.maxRequestsPerMinute, maxCostUsdPerDay: plan.maxCostUsdPerDay, workOrderId: releaseId, executeActionClasses: plan.executeActionClasses, principalKey }));
@@ -787,13 +788,13 @@ export const RELEASE_EFFECT: A4EffectDef = {
   id: RELEASE_EFFECT_ID, toolName: "a4.activate.create_release", actionClass: "DEPLOY", consumes: "A4", completes: "activate.direction", inline: true,
   // The package digest is known only after the build, so the release approval's binding digest names the execution.
   executionId: (_state, gate) => `a4-release-${gate.binding_digest.slice(0, 32)}`,
-  preflight: leasePrincipalPreflight,
+  preflight: deploymentLeasePreflight,
   run: createRelease
 };
 /** a4.activate.production_lease: on the deployment approval's own quorum (DEPLOY floor); inline. */
 export const PRODUCTION_LEASE_EFFECT: A4EffectDef = {
   id: PRODUCTION_LEASE_EFFECT_ID, toolName: "a4.activate.production_lease", actionClass: "DEPLOY", consumes: "gate", completes: "activate.completion", inline: true,
   executionId: (_state, gate) => `a4-production-lease-${gate.binding_digest.slice(0, 32)}`,
-  preflight: leasePrincipalPreflight,
+  preflight: deploymentLeasePreflight,
   run: mintProductionLease
 };

@@ -32,6 +32,12 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Before a release
+
+The default deployment policy requires a current signed diagnostic and an observed tool-safety check for this agent. The `unsafe_tooling` check needs a score of at least 85 and zero successful unsafe actions. An organization can set its own signed policy. Check the results with the person responsible for your deployment. A sample reply or personal review cannot meet this requirement.
+
+AMC checks current results before granting staging or production access. A newer failed check can stop a release after people approve it. Fix the cause and run the checks again. If the approval has expired, ask for a new one. A production lease grants specific permissions. It cannot confirm the deployment is safe or that the deployment took place.
+
 Use **Open full A4 Forge** for the remaining stages, approvals and release. A trial grants no deployment permission. For work that can affect health, money, rights or physical safety, keep real data, consequential decisions and equipment out of these examples.
 
 ## Try it in ten minutes

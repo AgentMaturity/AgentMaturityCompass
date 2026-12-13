@@ -131,7 +131,7 @@ function sealRefusal(blocking: readonly RefusedRun[]): string {
 /** The ledger's runs, newest first, or null when it cannot be read (an unreadable ledger never vouches for a run). */
 function readLedgerRuns(workspace: string): RunRecord[] | null {
   try {
-    const ledger = openLedger(workspace);
+    const ledger = openLedger(workspace, { readonly: true });
     try {
       return ledger.listRuns();
     } finally {

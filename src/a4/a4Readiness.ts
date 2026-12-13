@@ -133,6 +133,7 @@ export interface A4LiveFacts {
   readonly sessionStore?: "sqlite" | "jsonl" | "postgres";
   /** Adapt only: P2-26's regime retention floor for logs (`floor: null` when no regime sets one); null when the plan cannot be read. */
   readonly retentionFloor?: { readonly floor: { readonly days: number; readonly regimeIds: readonly string[] } | null } | null;
+  readonly deploymentAssuranceMissing?: boolean;
   /** Activate only: who signs A4_PACKAGE (null: the trust config does not verify); absent when not read. */
   readonly packageSigningRoute?: "vault" | "notary" | null;
   /** Activate only: each release's transparency entry in the log now (release id → entry hash, null for none); null when the log does not read. */
@@ -637,11 +638,12 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
   const gateList = [gates.direction, gates.completion];
   const pending = gateList.filter((gate): gate is A4GateStatus => gate?.status === "PENDING");
   const everyPending = (refuses: (gate: A4GateStatus) => boolean): boolean => pending.length > 0 && pending.every(refuses);
-  // P1-78: Activate's progress and retries run the release or the production-lease effect, whose lease must name an active
-  // users.yaml user under a plan that requires a principal; any other caller is refused before the gate or grant is consumed.
+  // P1-78. Activate checks the local principal and current evidence before the gate or grant is consumed.
   const principalUnresolved = query.stage === "activate" && live.leasePrincipalRequired === true
     && (principal?.authSource !== "LOCAL_USER" || !(live.activeLocal ?? []).includes(principal.userId)) ? ["PRINCIPAL_UNRESOLVED"] : [];
+  const deployChecks = query.stage === "activate" && live.deploymentAssuranceMissing ? ["ASSURANCE_REQUIRED"] : [];
   const specific: Partial<Record<A4Action, string[]>> = {
+    release: deployChecks,
     // Acknowledge first: an acknowledgement recorded after the request supersedes the gate, so approvals would be asked for again.
     requestGate: [...blocked, ...transient, ...ids((candidate) => candidate.mandatory && candidate.acknowledged === null
       && acknowledgeable(candidate, regulated, query.stage))],
@@ -661,9 +663,8 @@ function allowedFor(state: A4ReadinessState, query: A4ReadinessQuery, items: rea
     acknowledge: state.project.stage !== "retired" && query.stage !== state.project.stage ? ["A4_STEP_ORDER"] : [],
     // A retry that cannot sign fails at once and spends the attempt the stage has left before a new revision.
     retryEffect: [...ids((candidate) => (candidate.id === "signing.available" || candidate.id === "signing.notary_reachable") && candidate.status !== "READY"),
-      ...principalUnresolved],
-    progress: [
-      ...principalUnresolved,
+      ...principalUnresolved, ...deployChecks],
+    progress: [...principalUnresolved, ...deployChecks,
       ...(gateList.some((gate) => gate?.status === "QUORUM_MET") ? [] : ["GATE_PENDING"]),
       // sod's A-5 quorum warning is advice: it never refuses (SOD_VIOLATION, the regulated view, does).
       ...ids((candidate) => (nonGate(candidate) || (candidate.id === "sod" && !candidate.reasonCodes.includes(QUORUM_UNREACHABLE))
