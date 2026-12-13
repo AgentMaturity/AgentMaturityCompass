@@ -1,5 +1,5 @@
 name: "Agent Maturity Compass"
-description: "Score your AI agent across 8 trust surfaces in CI, fail the build below a grade, and optionally generate a signed fix plan."
+description: "Check eight agent controls in CI. See exclusions and the method version, block incomplete grades and optionally generate a signed fix plan."
 branding:
   icon: "shield"
   color: "green"

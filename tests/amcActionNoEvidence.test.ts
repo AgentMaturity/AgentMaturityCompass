@@ -124,6 +124,17 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
 }
 
 describe("AMC action: no evidence yet is a result, never a crash or a score", { timeout: 120_000 }, () => {
+  test("the reusable workflow cannot pass an incomplete assessment with a zero target", () => {
+    const run = job({ "target-level": "0" }, "workflow");
+    run.stub({ incomplete: true, evidenceStatus: "INSUFFICIENT_EVIDENCE" });
+    const scored = run.step("Run AMC Score", "amc");
+    expect(scored.outputs.evidence).toBe("none");
+    expect(scored.summary).toMatch(/incomplete/i);
+    const decision = run.step("Check target level");
+    expect(decision.status).toBe(1);
+    expect(decision.stdout).toMatch(/incomplete/i);
+  });
+
   test("the reusable amc-score workflow initializes unattended and reports no evidence yet, never a score", () => {
     const run = job({ "target-level": "0" }, "workflow");
     expect(run.step("Initialize AMC workspace").status).toBe(0);
@@ -137,7 +148,7 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(required.step("Run AMC Score", "amc").outputs.evidence).toBe("none");
     const gate = required.step("Check target level");
     expect(gate.status).toBe(1);
-    expect(gate.stdout).toContain("No evidence yet: AMC has no measured level to compare with target L2");
+    expect(gate.stdout).toContain("AMC needs observed evidence before it can compare this agent with target L2");
   });
 
   test("a fresh repository initializes unattended; the auto score reports no evidence yet and the gate says so", async () => {
@@ -171,6 +182,30 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     const comment = await run.comment();
     expect(comment).toContain("AMC: no evidence yet");
     expect(comment).not.toMatch(/AMC Score|\bL0\b/);
+  });
+
+  test("an incomplete score has no grade, badge or passing gate even with a target of zero", () => {
+    const run = job({ "target-level": "0" });
+    run.stub({ incomplete: true, incompleteReason: "49 marks exceed 20%", excludedCount: 0,
+      methodologyVersion: "2026.12.13-r230", layerScores: [{ layerName: "Skills", avgFinalLevel: 5 }] });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.outputs.evidence).toBe("none");
+    expect(scored.outputs.score).toBeUndefined();
+    expect(scored.summary).toMatch(/incomplete.*49 marks exceed 20/i);
+    const gate = run.step("Target-level gate", "gate");
+    expect(gate.status).toBe(1);
+    expect(gate.outputs.passed).toBe("false");
+    expect(gate.stdout).toMatch(/incomplete/i);
+    expect(run.step("Generate badge", "badge").outputs.badge_url).toBeUndefined();
+  });
+
+  test("the step summary displays the exclusions and rule version on the score line", () => {
+    const run = job();
+    run.stub({ questionApplicability: { status: "answered", notApplicable: [{ questionId: "one" }] },
+      methodology: { version: "2026.12.13-r230" }, layerScores: [{ layerName: "Skills", avgFinalLevel: 2 }] });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status).toBe(0);
+    expect(scored.summary).toMatch(/AMC Score.*1 excluded.*2026\.12\.13-r230/);
   });
 
   test("a required level with no evidence yet fails the gate with that reason, not with a level", () => {

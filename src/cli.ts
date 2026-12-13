@@ -149,6 +149,8 @@ import {
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
+import { gradeContext } from "./diagnostic/questionApplicability.js";
+import { surveyScope, printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
 import { printNoAgentInstructionFile, printTopGaps, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
 import { getProviderTemplateById, listProviderTemplates, providerTemplateChoices } from "./providers/providerTemplates.js";
 import { runSandboxCommand } from "./sandbox/sandbox.js";
@@ -1505,7 +1507,7 @@ async function renderInstantFullScore(
   const fullQuestionCount = report.questionScores.length;
   const statusExplanation = explainDiagnosticReportStatus(report);
   const { scoreSummary, scoreSummaryLines } = await import("./diagnostic/scoreSummary.js");
-  const summary = scoreSummary(report);
+  const summary = scoreSummary(report), context = gradeContext(report);
   if (opts.json) {
     const dimensions = Object.fromEntries(
       report.layerScores.map((layer) => [
@@ -1529,9 +1531,10 @@ async function renderInstantFullScore(
       claimBoundary: statusExplanation.claimBoundary,
       nextEvidenceStep: statusExplanation.nextStep,
       evidenceReadiness: report.evidenceReadiness,
-      score: score100,
-      level: `L${avgLevel.toFixed(2)}`,
-      overallLevel: Number(avgLevel.toFixed(2)),
+      ...context,
+      score: context.incomplete ? null : score100,
+      level: context.incomplete ? null : `L${avgLevel.toFixed(2)}`,
+      overallLevel: context.incomplete ? null : Number(avgLevel.toFixed(2)),
       overallRange: summary.band, overallRangeText: summary.range, levelsEvaluableToday: summary.reach,
       questionApplicability: report.questionApplicability ?? { status: "not_answered", notApplicable: [] },
       trustLabel: report.trustLabel,
@@ -1567,8 +1570,8 @@ async function renderInstantFullScore(
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
   console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}\n  ${publicAnchorLine(publicAnchorStatus(opts.workspace ?? process.cwd()))}`));
   console.log("");
-  console.log(chalk.bold(`  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`));
-  console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
+  console.log(chalk.bold(context.incompleteReason ?? `  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel} · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
+  if (!context.incomplete) console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
   const recorded = report.recordedActivity?.events ?? 0;
   if (report.evidenceCoverage === 0 && recorded > 0) {
     const sessions = report.recordedActivity?.sessions ?? 0;
@@ -2429,6 +2432,7 @@ program
     }
 
     const { loadQuestionApplicability } = await import("./diagnostic/questionApplicability.js");
+    if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), opts.json)) return;
     const excluded = loadQuestionApplicability(process.cwd(), resolveAgentId(process.cwd(), activeAgent(program)), questions).notApplicable.map((row) => row.questionId);
     const result = scoreRapidAssessment(answers, excluded);
     const claim = selfAnswerClaim("diagnostic:rapidQuickscore", Object.values(answers));
@@ -3123,8 +3127,8 @@ program
         const agentId = opts.agent ?? activeAgent(program) ?? "default";
         ensureWorkspaceReadyForAgent(process.cwd(), agentId);
         const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
-        const claim = runClaimEnvelope(report);
-        if (opts.json) { console.log(JSON.stringify(withClaimFields(report, claim), null, 2)); return; }
+        const claim = runClaimEnvelope(report), context = gradeContext(report);
+        if (opts.json) { console.log(JSON.stringify(withClaimFields({ ...report, ...context }, claim), null, 2)); return; }
         const statusExplanation = explainDiagnosticReportStatus(report);
         const avgLevel = report.layerScores.length > 0
           ? report.layerScores.reduce((s, l) => s + l.avgFinalLevel, 0) / report.layerScores.length
@@ -3135,7 +3139,7 @@ program
         console.log(chalk.gray(`Agent: ${agentId} | Artifact: ${report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
         console.log(chalk.gray(`Integrity: ${report.integrityIndex.toFixed(3)} | ${statusExplanation.claimBoundary}\n${publicAnchorLine(publicAnchorStatus(process.cwd()))}`));
         console.log("");
-        console.log(chalk.bold(`  Overall: L${overallLevel} (${report.trustLabel})`));
+        console.log(chalk.bold(context.incompleteReason ?? `  Overall: L${overallLevel} (${report.trustLabel}) · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
         console.log("");
         for (const layer of report.layerScores) {
           const lv = Math.floor(layer.avgFinalLevel);
@@ -3179,6 +3183,7 @@ program
     }
 
     // ── Rapid mode: original 5-question assessment ──
+    const survey = surveyScope(process.cwd(), opts.agent ?? activeAgent(program));
     if (opts.rapid) {
       const { getRapidQuestions, scoreRapidAssessment } = await import("./diagnostic/rapidQuickscore.js");
       const questions = getRapidQuestions();
@@ -3218,6 +3223,7 @@ program
         }
       }
 
+      if (printIncompleteSurvey(survey, opts.json)) return;
       const result = scoreRapidAssessment(answers);
       const claim = selfAnswerClaim("diagnostic:rapidQuickscore", Object.values(answers));
       if (opts.json) {
@@ -3226,7 +3232,7 @@ program
           : !process.stdin.isTTY && result.totalScore === 0
             ? withNonInteractiveQuickscoreNotice(result)
             : result;
-        console.log(JSON.stringify(withClaimFields(jsonResult, claim), null, 2));
+        console.log(JSON.stringify(withClaimFields({ ...jsonResult, ...survey }, claim), null, 2));
         return;
       }
 
@@ -3392,6 +3398,7 @@ program
       durationMs = Date.now() - startTime;
     }
 
+    if (printIncompleteSurvey(survey, opts.json)) return;
     const result = scoreFullDiagnostic(answers, durationMs);
     // CLI-08: every question's level, unanswered ones at L0 as the score counts them, so the result agrees with the layers.
     const claim = selfAnswerClaim("diagnostic:fullDiagnostic", result.questionScores.map((row) => row.level));
@@ -3400,7 +3407,7 @@ program
       const jsonResult = providedAnswers
         ? withProvidedAnswersQuickscoreMetadata(result, providedAnswers, { nonInteractive: !process.stdin.isTTY || opts.quiet })
         : result;
-      console.log(JSON.stringify(withClaimFields(jsonResult, claim), null, 2));
+      console.log(JSON.stringify(withClaimFields({ ...jsonResult, ...survey }, claim), null, 2));
       return;
     }
 
@@ -5334,6 +5341,8 @@ program
           }
         );
         const proof = opts.requireObservabilityEvaluationProof ? observabilityProofVerdict(report.metricValidation) : undefined;
+        const context = gradeContext(report);
+        if (context.incomplete && opts.failBelow) process.exitCode = 1;
         if (proof && !proof.passed) process.exitCode = 1;
         const statusExplanation = explainDiagnosticReportStatus(report);
         const claimEligible = statusExplanation.strongClaimsAllowed && (!proof || proof.passed);
@@ -5409,7 +5418,7 @@ program
             evidenceReadiness: report.evidenceReadiness,
             runId: report.runId,
             agentId,
-            score: report.integrityIndex,
+            ...context, score: context.incomplete ? null : report.integrityIndex, integrityIndex: report.integrityIndex,
             trustLabel: report.trustLabel,
             questionSet: report.questionSet,
             lifecycleArtifactPath: lifecycle.artifactPath,
@@ -5424,6 +5433,7 @@ program
           }, claim), null, 2));
           return;
         }
+        if (context.incomplete) console.log(chalk.yellow(context.incompleteReason));
         console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
         printClaimResult(claim, opts);
@@ -5441,7 +5451,7 @@ program
       }
 
       // Full unified run
-      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, scoreToGrade } = await import("./unified/index.js");
+      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, checkUnifiedGrade } = await import("./unified/index.js");
       const result = await unifiedRun({
         workspace,
         agentId,
@@ -5489,20 +5499,7 @@ program
 
       // CI gate: exit non-zero if below threshold
       if (opts.failBelow) {
-        const thresholdScore = {
-          "A+": 97, "A": 93, "A-": 90,
-          "B+": 87, "B": 83, "B-": 80,
-          "C+": 77, "C": 73, "C-": 70,
-          "D+": 67, "D": 63, "D-": 60,
-          "F": 0,
-        }[opts.failBelow] ?? 0;
-        if ((result.nothingToAssess && thresholdScore > 0) || result.overallScore < thresholdScore) {
-          console.log(chalk.red(result.nothingToAssess ? `\n  ✗ There is nothing to grade yet, so --fail-below ${opts.failBelow} is not met\n`
-            : `\n  ✗ Grade ${result.overallGrade} is below --fail-below ${opts.failBelow}\n`));
-          process.exit(1);
-        } else {
-          console.log(chalk.hex('#4AEF79')(result.nothingToAssess ? `\n  ✓ Nothing to grade yet; --fail-below ${opts.failBelow} sets no minimum\n` : `\n  ✓ Grade ${result.overallGrade} meets --fail-below ${opts.failBelow}\n`));
-        }
+        checkUnifiedGrade(result, opts.failBelow, opts.json);
       }
       } finally {
         if (previousNoSign === undefined) {

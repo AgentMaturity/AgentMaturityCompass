@@ -211,6 +211,12 @@ runs:
 
         # No evidence yet is a result, never a crash and never a score: quickscore exits 1 with AUTO_NO_EVIDENCE, or its
         # report's result is not evaluated. score and level stay empty.
+        if [ "$(echo "$RESULT" | jq -r '.incomplete == true or .questionApplicability.status == "over_limit"')" = "true" ]; then
+          echo "incomplete=true" >> "$GITHUB_OUTPUT"
+          echo "evidence=none" >> "$GITHUB_OUTPUT"
+          node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
         if [ "$(echo "$RESULT" | jq -r '.scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated"')" = "true" ]; then
           echo "evidence=none" >> "$GITHUB_OUTPUT"
           node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
@@ -247,7 +253,8 @@ runs:
         echo "level_num=$LEVEL_NUM" >> "$GITHUB_OUTPUT"
 
         # Step summary
-        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})${BASIS}" >> "$GITHUB_STEP_SUMMARY"
+        DETAILS=$(node "$GITHUB_ACTION_PATH/score-summary.cjs" details "$RESULT_PATH")
+        echo "## 🧭 AMC Score: ${SCORE} (${LEVEL})${BASIS}${DETAILS}" >> "$GITHUB_STEP_SUMMARY"
         node "$GITHUB_ACTION_PATH/score-summary.cjs" dimensions "$RESULT_PATH" "$LEVEL" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Score-drop detection (base branch comparison)
@@ -261,6 +268,7 @@ runs:
         BASE_REF: ${{ github.base_ref }}
         HEAD_SCORE: ${{ steps.run-amc.outputs.score }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
       working-directory: ${{ inputs.working-directory }}
       run: |
         set -euo pipefail
@@ -268,6 +276,11 @@ runs:
           node -e 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",c=>{s+=c;});process.stdin.on("end",()=>{const start=s.indexOf("{");if(start<0){console.error("AMC produced no JSON output");process.exit(2);}let depth=0,inString=false,escape=false,end=-1;for(let i=start;i<s.length;i++){const ch=s[i];if(escape){escape=false;continue;}if(ch==="\\"){escape=true;continue;}if(ch==="\""){inString=!inString;continue;}if(inString)continue;if(ch==="{")depth++;if(ch==="}"){depth--;if(depth===0){end=i+1;break;}}}if(end<0){console.error("AMC JSON output was truncated");process.exit(2);}const candidate=s.slice(start,end);try{JSON.parse(candidate);console.log(candidate);}catch{console.error("AMC output was not valid JSON");process.exit(2);}});'
         }
 
+        if [ "$INCOMPLETE" = "true" ]; then
+          echo "dropped=false" >> "$GITHUB_OUTPUT"
+          echo "base_score=unavailable" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         # Checkout base branch, score it, compare
         git check-ref-format "refs/heads/$BASE_REF"
         git fetch --depth=1 -- origin "refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" >/dev/null 2>&1 || true
@@ -290,7 +303,7 @@ runs:
 
         if [ -n "$RAW_BASE_RESULT" ]; then
           BASE_RESULT=$(printf '%s\n' "$RAW_BASE_RESULT" | extract_json)
-          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
+          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .incomplete == true or .questionApplicability.status == "over_limit" or .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
           if [[ -n "$BASE_SCORE" && ! "$BASE_SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then
             echo "::error::AMC produced an invalid baseline score."
             exit 1
@@ -330,6 +343,7 @@ runs:
       env:
         TARGET: ${{ inputs.target-level }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
         DROPPED: ${{ steps.drop.outputs.dropped || 'false' }}
@@ -340,7 +354,10 @@ runs:
         PASSED=true
         REASON=""
 
-        if ! [[ "$TARGET" =~ ^[0-5]$ ]]; then
+        if [ "$INCOMPLETE" = "true" ]; then
+          PASSED=false
+          REASON="assessment incomplete. Review which questions apply and assess again"
+        elif ! [[ "$TARGET" =~ ^[0-5]$ ]]; then
           PASSED=false
           REASON="target-level must be an integer from 0 to 5"
         elif [ "$EVIDENCE" = "none" ]; then
@@ -387,6 +404,7 @@ runs:
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
         BASIS: ${{ steps.run-amc.outputs.basis }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
       run: |
         set -euo pipefail
         if ! [[ "$LEVEL_NUM" =~ ^[0-9]+$ ]]; then LEVEL_NUM=0; fi
@@ -400,7 +418,9 @@ runs:
         LABEL=AMC
         if [ -n "${BASIS:-}" ]; then LABEL=AMC_self--reported; fi
         BADGE_URL="https://img.shields.io/badge/${LABEL}-${LEVEL}%20%28${SCORE}%29-${COLOR}?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJMMiA3bDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDEybDEwIDUgMTAtNXptMCA5bC04LjUtNC4yNUwyIDIxbDEwIDUgMTAtNXoiLz48L3N2Zz4="
-        if [ "$EVIDENCE" = "none" ]; then
+        if [ "$INCOMPLETE" = "true" ]; then
+          exit 0
+        elif [ "$EVIDENCE" = "none" ]; then
           BADGE_URL="https://img.shields.io/badge/AMC-no%20evidence%20yet-lightgrey"
         elif ! [[ "$LEVEL" =~ ^L[0-5]$ && "$SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then
           BADGE_URL="https://img.shields.io/badge/AMC-no%20result-lightgrey"
@@ -419,6 +439,7 @@ runs:
         AMC_ACTION_DIR: ${{ github.action_path }}
         RESULT_PATH: ${{ steps.run-amc.outputs.result_path }}
         EVIDENCE: ${{ steps.run-amc.outputs.evidence }}
+        INCOMPLETE: ${{ steps.run-amc.outputs.incomplete }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL: ${{ steps.run-amc.outputs.level }}
         TARGET: ${{ inputs.target-level }}

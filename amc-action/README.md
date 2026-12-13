@@ -6,6 +6,8 @@ Run AMC eval suites with a signed evidence gate, or score a workspace's maturity
 
 The composite Action in `amc-action/` is the entry point for suites and maturity scoring. The root Action keeps the original grade threshold and fix plan inputs for existing callers.
 
+With a CLI that supplies assessment details, the score heading includes the number of questions left out and the method version. Mark at most 20% of questions as not applicable and keep at least one question in each layer. If either condition fails, AMC counts all questions for review and reports an incomplete grade. The target gate fails even at zero, and the action issues no score badge. Use `amc explain <questionId> --applicable` to restore a question. Self-assessment points describe the answers given and do not verify agent behavior.
+
 ## Run suites on pull requests
 
 Put a suite in your checkout, for example `evals/smoke.yaml`. Use an AMC Action commit you reviewed that includes suite support. `local` builds that exact checkout with its frozen pnpm lockfile.
