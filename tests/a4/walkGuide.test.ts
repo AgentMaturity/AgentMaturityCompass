@@ -4,6 +4,7 @@
  * "Use an example" lowered a pack project's risk level; Add a person for an existing account left nothing to do; amc a4
  * readiness printed bare PRODUCED_AT_* items; and nobody was told, before asking, that an approval needed more people.
  */
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import * as start from "../../src/console/assets/a4Start.js";
 import * as who from "../../src/console/assets/a4Who.js";
 import { PACK_FIELDS, packAnswers } from "../../src/console/assets/a4Pack.js";
 import { notReadyWords, SELF_APPROVE } from "../../src/a4/a4Words.js";
+import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../../src/studio/nativeTaskDescriptors.js";
 import { reviewRefusals } from "../../src/a4/assembleBuild.js";
 import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
 import { a4, A4Project, a4Workspace, aspireAnswers, requestId, type Who } from "./a4Harness.js";
@@ -171,18 +173,26 @@ describe("an approval the project's people cannot reach is said before anyone as
 });
 
 describe("Assemble: from Build to closing the build session to Review", () => {
-  const planned = { planTaskId: "p1", taskId: "t1", ownerKey: "LOCAL_USER:u1", ownerUsername: "owner",
-    start: { clientRequestId: "c1", agentId: "helper", provider: "stub", model: null, tools: "none", toolsDigest: null, validation: null, maxSteps: 8, maxTokens: 1024 } };
+  const clientRequestId = randomUUID(), taskId = nativeTaskId("session:u1", clientRequestId);
+  const planned = { planTaskId: "p1", taskId, ownerKey: "LOCAL_USER:u1", ownerUsername: "owner",
+    start: { clientRequestId, agentId: "helper", provider: "stub", prompt: "Build the practice example", tools: "none", maxSteps: 8, maxTokens: 1024 } };
   const state = { project: { stage: "assemble", step: "built", agent_id: "helper" },
     revisions: [{ stage: "assemble", revision_no: 3, spec_json: JSON.stringify({ build: { sessions: [planned] } }) }] };
-  const native = (taskState: string) => ({ principalId: "session:u1", demo: false, service: { poll: () => ({ task: { clientRequestId: "c1", agentId: "helper", provider: "stub",
+  const native = (taskState: string) => ({ principalId: "session:u1", demo: false, service: { poll: () => ({ task: { clientRequestId, taskId, agentId: "helper", provider: "stub",
     model: null, tools: "none", toolsDigest: null, validationSelection: null, maxSteps: 8, maxTokens: 1024, state: taskState, sessionId: "s1", canResume: false } }) } });
   const owner = { key: "LOCAL_USER:u1" };
 
   test("Studio holds Review while the session is open, and lets it run once it is closed", () => {
     expect(reviewRefusals(native("idle") as never, state as never, owner as never, "no-workspace")).toEqual(["BUILD_SESSION_OPEN"]);
     expect(reviewRefusals(native("running") as never, state as never, owner as never, "no-workspace")).toEqual(["BUILD_RUNNING"]);
-    expect(reviewRefusals(native("closed") as never, state as never, owner as never, "no-workspace")).toEqual([]);
+    const { workspace } = a4Workspace({ solo: true });
+    expect(reviewRefusals(native("closed") as never, state as never, owner as never, workspace)).toEqual(["BUILD_SESSION_MISMATCH"]);
+    const descriptors = new NativeTaskDescriptors(workspace);
+    descriptors.lock(() => descriptors.write({ kind: "amc/studio-native-task/v1", taskId, principalId: "session:u1",
+      agentId: "helper", provider: "stub", demo: false, sessionId: "s1", model: null, tools: "none", toolsDigest: null,
+      maxSteps: 8, maxTokens: 1024, createdAt: 1, updatedAt: 2, revision: 1, pendingTurn: false, closed: true,
+      submissions: [{ clientRequestId, revision: 1, bodyHash: taskBodyHash(planned.start) }] }));
+    expect(reviewRefusals(native("closed") as never, state as never, owner as never, workspace)).toEqual([]);
     expect(reviewRefusals(native("closed") as never, state as never, { key: "LOCAL_USER:u2" } as never, "no-workspace")).toEqual(["SESSION_OWNER_REQUIRED"]);
     expect(reviewRefusals(native("idle") as never, { ...state, project: { ...state.project, step: "reviewed" } } as never, owner as never, "no-workspace")).toEqual([]);
   });
@@ -209,7 +219,7 @@ describe("Assemble: from Build to closing the build session to Review", () => {
       allowed: { review: { allowed: false, reasonCodes: ["BUILD_SESSION_OPEN"] } } });
     const m = move(c);
     expect(m.act?.label).toBe("Close the build session");
-    expect(m.act?.href).toBe("./native-tasks?agent=helper&task=t1&project=a4p_1");
+    expect(m.act?.href).toBe(`./native-tasks?agent=helper&task=${taskId}&project=a4p_1`);
     expect(m.now).toContain("Back to the agent project");
     expect(move({ ...c, allowed: { review: { allowed: true, reasonCodes: [] } } }).act?.press).toBe("review");
   });

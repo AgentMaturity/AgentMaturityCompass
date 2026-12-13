@@ -438,7 +438,7 @@ function settledView(ctx: A4ProducerContext, planned: PlannedSession): NativeTas
   const start = nativeTaskStartSchema.safeParse(planned.start);
   const descriptor = new NativeTaskDescriptors(ctx.workspace).read(planned.taskId);
   if (!start.success || !descriptor || descriptor.principalId !== native.principalId || descriptor.agentId !== planned.start.agentId ||
-      descriptor.sessionId !== view.sessionId || descriptor.taskId !== view.taskId || descriptor.trial || descriptor.forkedFrom ||
+      descriptor.sessionId !== view.sessionId || descriptor.taskId !== view.taskId || descriptor.trial || descriptor.detached || descriptor.forkedFrom ||
       descriptor.submissions[0]?.bodyHash !== taskBodyHash(start.data)) {
     throw fail(409, "BUILD_SESSION_MISMATCH", "The signed first submission does not match this build. Request changes and build again.",
       { reasonCodes: ["BUILD_SESSION_MISMATCH", "FIELD:firstSubmission", `TASK:${planned.taskId}`] });
