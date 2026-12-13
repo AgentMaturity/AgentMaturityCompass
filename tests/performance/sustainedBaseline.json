@@ -1,0 +1,59 @@
+{
+  "schema": "amc.sustained-load/1",
+  "started": "2026-12-13T15:31:02.738Z",
+  "short": false,
+  "node": "v22.23.1",
+  "platform": "darwin",
+  "revision": "efe1cefcf6d1a4f05a061cf621746e6ba52eda73",
+  "singleWriter": true,
+  "httpPauseMs": 25,
+  "writePauseMs": 50,
+  "httpMix": [
+    "studioHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "gatewayHealth",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome",
+    "consoleHome"
+  ],
+  "statuses": {
+    "studioHealth:200": 851,
+    "gatewayHealth:200": 10212,
+    "consoleHome:200": 9353
+  },
+  "http": {
+    "seconds": 600.0269047079998,
+    "samples": 20416,
+    "errors": 0,
+    "errorRate": 0,
+    "successesPerSecond": 34.02514093919729,
+    "p95Ms": 3.7584159999969415
+  },
+  "writes": {
+    "seconds": 1800.013450958,
+    "samples": 26844,
+    "errors": 0,
+    "errorRate": 0,
+    "successesPerSecond": 14.91322189048817,
+    "p95Ms": 31.179958999855444
+  },
+  "ledgerVerified": true
+}

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -30,7 +30,19 @@ async function measure(seconds: number, pause: number, request: (n: number) => P
     successesPerSecond: (samples.length - errors) / elapsed, p95Ms: samples[Math.ceil(samples.length * 0.95) - 1] };
 }
 
+const baseline = JSON.parse(readFileSync(new URL("./sustainedBaseline.json", import.meta.url), "utf8"));
+type Measurement = Awaited<ReturnType<typeof measure>>;
+function delta(current: Measurement, reference: Measurement) {
+  return { p95Ms: current.p95Ms - reference.p95Ms, errorRate: current.errorRate - reference.errorRate,
+    successesPerSecond: current.successesPerSecond - reference.successesPerSecond };
+}
+
 test("the load sampler counts failed attempts and reports latency", async () => {
+  expect(baseline).toMatchObject({ httpMix, httpPauseMs: 25, writePauseMs: 50, short: false, ledgerVerified: true });
+  expect(baseline.http.seconds).toBeGreaterThanOrEqual(600);
+  expect(baseline.writes.seconds).toBeGreaterThanOrEqual(1800);
+  expect(delta({ ...baseline.http, p95Ms: baseline.http.p95Ms + 5 }, baseline.http))
+    .toEqual({ p95Ms: 5, errorRate: 0, successesPerSecond: 0 });
   expect(httpMix.filter(path => path === "studioHealth").length * 60_000 / 25 / httpMix.length).toBeLessThan(120);
   expect(await measure(0, 0, async () => { throw Error("fixture"); })).toMatchObject({ samples: 1, errors: 1, errorRate: 1 });
 });
@@ -86,7 +98,9 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
       const verified = verifyLedgerIntegrity(workspace);
       const summary = { schema: "amc.sustained-load/1", started, short, node: process.version, platform: process.platform,
         revision: process.env.GITHUB_SHA ?? process.env.AMC_LOAD_REVISION, singleWriter: true, httpPauseMs: 25, writePauseMs: 50,
-        httpMix, statuses, http, writes, ledgerVerified: verified.ok };
+        httpMix, statuses, http, writes, ledgerVerified: verified.ok,
+        comparison: short ? null : { reference: baseline.revision, platform: baseline.platform, node: baseline.node,
+          advisoryOnly: true, httpDelta: delta(http, baseline.http), writeDelta: delta(writes, baseline.writes) } };
       console.log(JSON.stringify(summary));
       if (process.env.AMC_LOAD_REPORT) writeFileSync(process.env.AMC_LOAD_REPORT, JSON.stringify(summary, null, 2) + "\n", { flag: "wx" });
       expect(verified.ok, verified.errors.slice(0, 3).join(" ")).toBe(true);
