@@ -9,6 +9,12 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 const CHANGELOG = "# Changelog\n\n## 1.2.0\n\n### Minor Changes\n\n- old minor\n\n### Patch Changes\n\n- old patch\n\n## 1.1.1\n\n### Patch Changes\n\n- shipped\n";
+const PUBLICATION = {
+  sourceVersion: "1.2.0",
+  sourceRevision: "a".repeat(40),
+  asOf: "2026-09-29",
+  channels: { npm: { version: "1.1.1", evidence: "Published 1.1.1 predates the then-current 1.2.0 source." } },
+};
 const TGZ = "tmp/npm-release/agent-maturity-compass-2.0.0.tgz";
 const NOTES = "# AMC 2.0.0\n\n<!-- release-notes:breaking -->\n<!-- /release-notes:breaking -->\n\n## Migration from 1.1.1\n\n- Do x. (`drop`)\n\n"
   + "## Other\n\n<!-- release-notes:changes -->\n<!-- /release-notes:changes -->\n";
@@ -25,7 +31,7 @@ function fixture(): string {
   writeFileSync(join(root, ".changeset", "fix.md"), '---\n"agent-maturity-compass": patch\n---\n\nFix y.\n');
   writeFileSync(join(root, "package.json"), '{\n  "name": "agent-maturity-compass",\n  "version": "1.2.0"\n}\n');
   writeFileSync(join(root, "CHANGELOG.md"), CHANGELOG);
-  writeFileSync(join(root, "website", "publication-status.json"), JSON.stringify({ channels: { npm: { version: "1.1.1" } } }));
+  writeFileSync(join(root, "website", "publication-status.json"), JSON.stringify(PUBLICATION));
   writeFileSync(join(root, "website", "install-channel.json"),
     '{\n  "packageVersion": "1.2.0",\n  "reason": "Current 1.2.0 source features; published 1.1.1 assets."\n}\n');
   writeFileSync(join(root, "website", "changelog.html"), PAGE("1.2.0", "1.1.1"));
@@ -80,6 +86,9 @@ describe("release:prepare (P0-34)", () => {
     const fake = fakeRunner(root);
     prepareRelease({ root, version: "2.0.0", run: fake.run, log: () => {}, commitOf });
     expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe("2.0.0");
+    const publicationPath = join(root, "website", "publication-status.json");
+    const publication = readFileSync(publicationPath, "utf8");
+    expect(JSON.parse(publication)).toEqual({ ...PUBLICATION, sourceVersion: "2.0.0" });
     const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
     expect(changelog).toBe("# Changelog\n\n## 2.0.0\n\n### Major Changes\n\n- abc1234: Breaking: drop x.\n\n### Minor Changes\n\n- old minor\n\n"
       + "### Patch Changes\n\n- def5678: Fix y.\n- old patch\n\n## 1.1.1\n\n### Patch Changes\n\n- shipped\n");
@@ -101,6 +110,7 @@ describe("release:prepare (P0-34)", () => {
     writeFileSync(join(root, "sbom.json"), JSON.stringify({ metadata: { component: { version: "2.0.0" } } }));
     prepareRelease({ root, version: "2.0.0", run: again.run, log: () => {}, commitOf });
     expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(before);
+    expect(readFileSync(publicationPath, "utf8")).toBe(publication);
     expect(again.calls).toEqual(["npm run build", "node scripts/gen-changelog-page.mjs", "node scripts/check-release-candidate.mjs", ...gated]);
   });
 
