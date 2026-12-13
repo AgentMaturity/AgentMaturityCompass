@@ -127,6 +127,8 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // Cost research names the records it queried. External evaluations name who selected the population.
   // Both fields belong to the returned report. A ledger event carrying one of these labels has an unknown producer.
   "watch_cost_records", "verified-queue", "scorer-declared",
+  // Onboarding points to an existing signed turn seal. This is a navigation label on a returned reference.
+  "native_session",
 ]);
 
 function sourceFiles(dir: string): string[] {

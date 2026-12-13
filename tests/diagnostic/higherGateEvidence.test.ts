@@ -216,10 +216,15 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
         return sha256;
       };
       const sha256 = await anchorCheckpoint();
-      const score = async () => {
+      const score = async (damagedCheckpoint = false) => {
         const report = await runDiagnostic({ workspace, agentId: subject, window: "14d", noSign: true });
         const result = report.questionScores.find(row => row.questionId === question);
-        expect(report.verificationPassed, verifyLedgerForIssuance(workspace).errors.join("\n")).toBe(true);
+        const verification = verifyLedgerForIssuance(workspace);
+        if (damagedCheckpoint) {
+          expect(report.verificationPassed).toBe(false);
+          expect(result?.flags).toContain("FLAG_LEDGER_INVALID");
+          expect(verification.errors.join("\n")).toMatch(/Signed ledger checkpoints/);
+        } else expect(report.verificationPassed, verification.errors.join("\n")).toBe(true);
         return result?.finalLevel;
       };
       expect(await score()).toBe(3);
@@ -240,7 +245,7 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const checkpointFile = join(checkpointsDir(workspace), "1.json");
       const original = JSON.parse(readFileSync(checkpointFile, "utf8"));
       writeFileSync(checkpointFile, JSON.stringify({ ...original, checkpoint: { ...original.checkpoint, previousCheckpointSha256: "0".repeat(64) } }));
-      expect(await score()).toBe(3);
+      expect(await score(true)).toBe(3);
 
       writeFileSync(checkpointFile, JSON.stringify(original));
       const shortWindow = { ...window, end: new Date(base - 4.5 * day).toISOString() };
