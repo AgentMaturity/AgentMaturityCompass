@@ -1,6 +1,6 @@
 # Releasing AMC
 
-AMC releases are deterministic, signed, and offline-verifiable.
+The [release runbook](RELEASE_RUNBOOK.md) describes the production workflow. Steps 2 through 4 below describe a separate local bundle. Never replace the trusted production public key as part of a rehearsal.
 
 ## 1) Create a changeset
 
@@ -56,13 +56,7 @@ amc release verify dist/amc-<version>.amcrelease --trust-list <trust-list.json> 
 
 ## 5) Tag-driven GitHub release
 
-`/.github/workflows/release.yml` runs on tags `v*.*.*` and:
-- runs tests/build
-- runs prepack release guardrails
-- builds + signs `.amcrelease`
-- verifies bundle offline
-- publishes npm package
-- uploads release assets to GitHub Releases
+The version workflow in `.github/workflows/npm-publish.yml` prepares a version pull request. Only a `v*.*.*` tag push starts `.github/workflows/release.yml`. Re-run the existing tag workflow for a retry. It checks the candidate commit, builds and packs once, records the package digest, SBOM and licences, runs the full release gate, and rehearses publication of the tarball. The protected release jobs sign the bundle and verify it against `trust/amc-release-signing.pub`. Publication uses that gated tarball. Follow `.github/workflows/post-publish-verify.yml` and confirm the installed version and digest before reporting success.
 
 ## 6) Operational runbooks (required)
 

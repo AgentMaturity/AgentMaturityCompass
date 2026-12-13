@@ -4,6 +4,24 @@ This runbook is the operator checklist for publishing AMC safely and repeatably.
 
 Use it for every production release.
 
+## Rehearsal by a second maintainer
+
+Use a clean checkout of the exact candidate commit on Node 24. Run `pnpm install --frozen-lockfile`, `pnpm run build`, `node scripts/check-release-candidate.mjs` with the intended candidate tag in `AMC_RELEASE_TAG`, then the full gate from section 1. Inspect the recovery and regulatory checks. Keep all receipts, including any failures. Use a fresh output directory for the local packaging exercise.
+
+```sh
+out=$(mktemp -d)
+npm pack --ignore-scripts --json --pack-destination "$out" > "$out/pack.json"
+tarball=$(node -p 'require(process.argv[1])[0].filename' "$out/pack.json")
+shasum -a 256 "$out/$tarball"
+npm publish --dry-run --ignore-scripts --offline "$out/$tarball"
+```
+
+Record the operator's verified account, date, commit, Node version, tarball name and SHA-256, gate path, exit statuses and the recovery drill receipt paths. A different maintainer must perform the rehearsal before the team records independent coverage. Do not push a tag or load a production signing key for this exercise.
+
+For main, configure required pull request review with at least one approving reviewer and verify the result in an exported ruleset or protection response. CODEOWNERS names the existing accounts for review routing. A file alone cannot enforce the rule. Give a successor access through their own account and verify separate access to release recovery material.
+
+For dependency updates, review the lockfile and upstream change, run the same checks as for contributor changes, and add a patch changeset for a shipped change. For a tooling-only change, use `pnpm exec changeset --empty` and explain the impact in the pull request. If a bot branch cannot carry it, open a reviewed replacement containing the update and its changeset, and link the original. Keep the changeset check enabled.
+
 ---
 
 ## Weekly release train (P1-41)
