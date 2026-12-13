@@ -1,5 +1,6 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
+import { mountChatGPT } from "./a4ChatGPT.js";
 import * as view from "./a4TrialView.js";
 
 const native = "/api/v1/native-tasks";
@@ -84,10 +85,11 @@ export async function mountTrial() {
     ++pollGeneration;
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
-    config = setup;
+    config = { ...setup, providers: [...setup.providers, { id: "chatgpt", local: false }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     draw(2, view.connect(project, config, selection, draft, previous));
+    if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
   async function loadDraft(id) {
     project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
@@ -135,6 +137,7 @@ export async function mountTrial() {
   async function preview(form) {
     const fields = new FormData(form);
     const provider = config.providers.find(p => p.id === fields.get("provider"));
+    if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const example = fields.get("Example").trim();
     if (!example) throw new Error("Write a fictional example first.");
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: fields.get("Model").trim() }),
@@ -201,6 +204,8 @@ export async function mountTrial() {
     if (event.target.id === "trialProvider") {
       const selected = config.providers.find(item => item.id === event.target.value);
       el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
+      el("trialConnect").querySelector("button[type=submit]").disabled = false;
+      if (selected.id === "chatgpt") mountChatGPT(post);
     }
   });
   root.addEventListener("submit", event => {

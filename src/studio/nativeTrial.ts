@@ -6,10 +6,10 @@ import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const trialConnection = z.enum(["sample", "local", "key", "configured"]);
+export const trialConnection = z.enum(["sample", "local", "key", "configured", "chatgpt"]);
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
-  answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, contextDigest: digest, reviewDigest: digest
+  answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest
 });
 export type TrialBinding = z.infer<typeof trialBinding>;
 
@@ -21,6 +21,7 @@ export interface TrialLaunch {
 }
 
 export function matchesTrialConnection(provider: NativeTaskProvider, connection: TrialBinding["connection"]): boolean {
+  if (provider === "chatgpt") return connection === "chatgpt";
   if (provider === "stub") return connection === "sample";
   if ((STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider)) return connection === "local";
   return (STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider) && (connection === "key" || connection === "configured");
@@ -45,8 +46,9 @@ export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequ
   const { reviewDigest, ...binding } = trialBinding.parse(trial.binding);
   if (actor.demo || !actor.principalId.startsWith("session:LOCAL_USER:") || input.tools !== "none" ||
     input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
-    !matchesTrialConnection(input.provider, binding.connection) || (binding.connection === "key") !== (trial.secret !== undefined) ||
-    (trial.secret !== undefined && !/^[!-~]{8,4096}$/.test(trial.secret)) ||
+    !matchesTrialConnection(input.provider, binding.connection) || (binding.connection === "key" || binding.connection === "chatgpt") !== (trial.secret !== undefined) ||
+    (binding.connection === "chatgpt") !== (binding.connectionId !== undefined) ||
+    (trial.secret !== undefined && !(binding.connection === "chatgpt" ? /^[!-~]{8,16384}$/ : /^[!-~]{8,4096}$/).test(trial.secret)) ||
     trialReview(actor, input, binding).reviewDigest !== reviewDigest) {
     throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The reviewed task has changed. Review the instructions before trying again.");
   }

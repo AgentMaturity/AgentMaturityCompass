@@ -32,7 +32,7 @@ function assertRepresentableItem(value: Record<string, unknown>): void {
     throw new LlmError("openai-responses item requires phase, namespace or asynchronous caller replay that AMC cannot preserve", LLM_FAILURE_CODE.INVALID_REQUEST);
   }
 }
-function usage(value: unknown): StreamTokenUsage | null {
+export function responseUsage(value: unknown): StreamTokenUsage | null {
   if (value === null || value === undefined) return null;
   const u = object(value); if (!u) return fail("invalid usage");
   const input = integer(u.input_tokens, "input token count"), output = integer(u.output_tokens, "output token count");
@@ -166,7 +166,7 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       const value = object(frame.response); if (!value) return fail("terminal event has no response");
       string(value.id, "terminal response ID", true);
       if (responseId !== null && value.id !== responseId) return fail("terminal response identity mismatch");
-      const reported = usage(value.usage); if (reported !== null) yield { type: "usage", usage: reported };
+      const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: reported };
       if (type === "response.failed") {
         yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.SERVER,
           message: typeof object(value.error)?.message === "string" ? String(object(value.error)?.message) : "OpenAI Responses failed" } } }; return;

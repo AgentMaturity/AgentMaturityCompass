@@ -71,6 +71,7 @@ export function define(pack, draft, project) {
 }
 
 export function connectionOptions(provider, model, connection) {
+  if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "stub") return "<p>AMC will record a fixed sample reply here. No model, API key or payment is needed.</p>";
   const configured = provider.credential?.configured === true;
   const label = provider.id === "anthropic" ? "Claude" : providerLabel(provider.id);
@@ -92,8 +93,9 @@ export function connect(project, config, selection, draft, previous) {
   return frame(2, "Choose where to run it", `<form id="trialConnect"><div class="try-columns"><div>
     <label for="trialProvider">Connection</label><select id="trialProvider" name="provider">
       ${option("stub", "Sample reply · free", provider.id)}
+      ${option("chatgpt", "Sign in with ChatGPT", provider.id)}
       ${group("On this computer", config.providers.filter(p => p.local && p.id !== "stub"))}
-      ${group("Cloud model with an API key", config.providers.filter(p => !p.local))}</select>
+      ${group("Cloud model with an API key", config.providers.filter(p => !p.local && p.id !== "chatgpt"))}</select>
     <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
     <details><summary>Using a subscription?</summary><p>ChatGPT and Claude subscriptions have separate sign-in options. Your chat password cannot be used as an API key.</p></details>
     </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
@@ -111,6 +113,7 @@ export function review(project, data) {
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
     ${data.model ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
+      data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
     <p>${limit}</p><p>One turn. No automatic retries. You decide whether the answer is useful.</p>
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>

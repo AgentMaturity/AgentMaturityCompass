@@ -3,7 +3,7 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
-import { STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "./nativeTaskTypes.js";
+import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -60,6 +60,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
   const stagePath = path("stage", stage);
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
+    "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
+      "A4Response", { write: true, body: "A4ChatGPTConnection" }) },
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
       "A4Response", { write: true, body: "A4LocalModels" }) },
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks, risks and regulatory references for each Industry Pack", "A4Response") },
@@ -175,7 +177,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 export function a4Schemas(): Record<string, unknown> {
   const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
-    connection: { type: "string", enum: ["sample", "local", "configured", "key"] }, provider: { type: "string", enum: STUDIO_NATIVE_PROVIDERS } };
+    connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "example", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
@@ -184,6 +186,7 @@ export function a4Schemas(): Record<string, unknown> {
     A4Response: object({ ok: { type: "boolean", enum: [true] }, data }),
     A4MutationResponse: object({ ok: { type: "boolean", enum: [true] }, data: object({ projectId: string, seq: integer, kind: string, bodyDigest: digest,
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
+    A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4TrialReview: object(trial, trialRequired),
     A4TrialRun: object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,

@@ -2871,6 +2871,9 @@ components:
             reviewDigest:
               type: string
               pattern: ^[a-f0-9]{64}$
+            connectionId:
+              type: string
+              format: uuid
             connection:
               type: string
               enum:
@@ -2878,6 +2881,7 @@ components:
                 - local
                 - configured
                 - key
+                - chatgpt
         clientRequestId:
           type: string
           format: uuid
@@ -2904,6 +2908,7 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+            - chatgpt
         model:
           type: string
           nullable: true
@@ -4072,6 +4077,20 @@ components:
               type: string
             agentId:
               type: string
+    A4ChatGPTConnection:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum:
+            - status
+            - begin
+            - different
+            - models
+            - disconnect
     A4LocalModels:
       type: object
       additionalProperties: false
@@ -4115,6 +4134,7 @@ components:
             - local
             - configured
             - key
+            - chatgpt
         provider:
           type: string
           enum:
@@ -4135,6 +4155,7 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+            - chatgpt
     A4TrialRun:
       type: object
       additionalProperties: false
@@ -4167,6 +4188,7 @@ components:
             - local
             - configured
             - key
+            - chatgpt
         provider:
           type: string
           enum:
@@ -4187,6 +4209,7 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+            - chatgpt
         confirmed:
           type: boolean
           enum:
@@ -13957,6 +13980,95 @@ paths:
       responses:
         "200":
           description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/chatgpt:
+    post:
+      summary: Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4ChatGPTConnection"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
           content:
             application/json:
               schema:

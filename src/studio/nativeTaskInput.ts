@@ -9,7 +9,7 @@ import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudi
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { STUDIO_NATIVE_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
+import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 export const NATIVE_TASK_MAX_TEXT_BYTES = 16_384;
@@ -42,7 +42,7 @@ function exactlyOne(value: { prompt?: string; input?: unknown }, context: z.Refi
 }
 export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid(),
   agentId: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/),
-  provider: z.enum(STUDIO_NATIVE_PROVIDERS),
+  provider: z.enum(STUDIO_TRIAL_PROVIDERS),
   model: z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value)).optional(),
   tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), ...payload,

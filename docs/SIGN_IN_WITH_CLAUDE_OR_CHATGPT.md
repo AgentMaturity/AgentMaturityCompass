@@ -1,11 +1,31 @@
 # Try AMC with a Claude or ChatGPT sign-in
 
-You do not need an API key to try AMC. If you have a Claude plan or a ChatGPT plan, sign in to the vendor's own
-coding agent (Claude Code or Codex) and let AMC watch it.
+You can try the sample reply in Studio without an account or an API key.
 
-AMC holds no subscription sign-in. `amc login` starts the vendor's own sign-in command and reads the vendor's own
+## Use a ChatGPT plan for one draft
+
+In this development build, an eligible ChatGPT account can run one text example at a time in local, open-source Studio.
+
+1. Sign in as the local Studio owner. Choose **Build an agent**, pick a fictional example and save the job and limits.
+2. Choose **Sign in with ChatGPT**, then **Connect ChatGPT** and **Continue with ChatGPT**.
+3. Review the request at `auth.openai.com`. Return to Studio after the browser directs you to this computer. The link lasts five minutes.
+4. Select a model from your account. Review the exact text before you press **Send and run once**. OpenAI receives that text. This uses plan allowance. OpenAI controls the response length. This route has no per-request token or price cap.
+5. To end access, choose **Try another run**, select ChatGPT and click **Disconnect**. If Studio cannot confirm revocation, disconnect AMC in ChatGPT settings.
+
+OpenAI decides which accounts and models can use this preview. The app cannot read your chat history. A connection is local to the current Studio sign-in for up to one hour. Studio holds the access and renewal tokens in memory. It keeps an opaque host identifier, the issued app registration and a hash of the verified account identity in the operator home for later sign-ins. After a restart, sign in again. Select **Use another account** to replace the saved registration after a successful sign-in.
+
+The plan route uses the public Responses API with storage disabled, one turn, no tools and no automatic retries. The signed AMC record stays in your own workspace. Check the provider’s terms and your organization's data rules before sending anything. Start with invented details. See [OpenAI’s registration guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [model and request requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+
+## Use Claude or another API
+
+Select **Claude by Anthropic** for a direct Studio run with an Anthropic API key. For Claude subscription sign-in, keep authentication in the official Claude app or Claude Code. [Anthropic’s authentication rules](https://code.claude.com/docs/en/legal-and-compliance) explain which credentials can be used by another application. Do not paste a subscription token, password or session cookie into a key field.
+
+## Watch an installed coding agent
+
+If you have a Claude plan or a ChatGPT plan, sign in to the vendor's coding agent (Claude Code or Codex) and let AMC watch it.
+`amc login` starts the vendor's own sign-in command and reads the vendor's own
 status answer. It never reads a password, a token, a credentials file or a keychain item. AMC's native agent
-(`amc agent-loop run`) still needs a provider credential reference or a local model; a plan sign-in does not feed it.
+(`amc agent-loop run`) uses a provider credential reference or a local model. Only the reviewed Studio draft can use the separate ChatGPT plan connection.
 
 ## Shortest path: the start menu
 

@@ -1,3 +1,5 @@
+import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
+import { credentialRef } from "../credentials/credentialRef.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
@@ -190,6 +192,14 @@ export interface AcpStdioHandle {
  * Studio give up after 120 s), and 5 retries of the CLI's 60 s ceiling outlive it.
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
+  if (init.providerId === "chatgpt") {
+    if (!init.trialReview || !init.model || init.baseUrl !== undefined || init.credentialsMode !== "operator-only" ||
+        (init.credential !== undefined && init.credential !== CHATGPT_ACCESS_REF) || init.maxRetries !== "0" ||
+        init.cacheRetention !== undefined || init.maxSteps !== 1 || init.tools !== "none")
+      return { error: "ChatGPT requires a reviewed, one-time A4 trial." };
+    return { providerId: "chatgpt", adapter: chatgptTrialAdapter, baseUrl: "https://api.openai.com",
+      credentialRef: credentialRef(CHATGPT_ACCESS_REF), models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
+  }
   const retryMaxProviderDelay = init.retryMaxProviderDelay ?? init.retryMaxDelay ?? String(DEFAULT_MAX_DELAY_MS);
   try { return nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model); }
   catch (error) {

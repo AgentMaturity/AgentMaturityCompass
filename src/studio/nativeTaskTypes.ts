@@ -12,7 +12,8 @@ export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", 
   "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
 export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
 export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] as const;
-export type NativeTaskProvider = typeof STUDIO_NATIVE_PROVIDERS[number];
+export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, "chatgpt"] as const;
+export type NativeTaskProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
 export class NativeTaskServiceError extends Error {
   readonly code: string;
   /** Fixed codes a page may show beside the message (a residency refusal's reason and detail); never raw error text. */

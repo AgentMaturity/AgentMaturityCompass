@@ -1,4 +1,5 @@
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, restingError,
@@ -47,6 +48,7 @@ import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, t
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
+  if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
   if (!(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
   const ref = defaultCredentialRefFor(provider, undefined);
   if (!ref) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
@@ -344,7 +346,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the credentials home below.
       TRUST_WORKSPACE_ENV];
     const ref = operatorRef(provider);
-    if (ref) permitted.push(ref);
+    if (ref && provider !== "chatgpt") permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
@@ -396,7 +398,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     // Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none.
     const offered = config.providers.find(p => p.id === d.provider);
-    if (offered === undefined || (offered.credential?.configured === false && !trial?.secret))
+    const plan = d.provider === "chatgpt" && trial?.binding.connection === "chatgpt" && mode === "new";
+    if (!plan && (offered === undefined || (offered.credential?.configured === false && !trial?.secret)))
       throw new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     const previousLeases = new Set([d.leaseId, entry.leaseId].filter((id): id is string => id !== undefined));
@@ -568,6 +571,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (input.provider !== "stub" && (!input.model?.trim() || /[\x00-\x1f\x7f]/.test(input.model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose an accessible model ID for the selected provider.");
       if (input.provider === "stub" && input.model !== undefined) throw new NativeTaskServiceError("STUB_MODEL_UNUSED", 400, "The local stub does not accept a model override.");
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Workspace tools require the exact reviewed scope digest; no-tools tasks must omit it.");
+      if (!trial && input.provider === "chatgpt")
+        throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Use ChatGPT from a reviewed A4 draft.");
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;

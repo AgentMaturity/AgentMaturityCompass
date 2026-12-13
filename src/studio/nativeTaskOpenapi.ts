@@ -1,4 +1,4 @@
-import { STUDIO_NATIVE_PROVIDERS } from "./nativeTaskTypes.js";
+import { STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -128,8 +128,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "The four execution phases (P2-13, docs/sdk/EXECUTION_API.md). Each has one source and none implies another: a finished turn whose evidence nobody verified reads model-completion succeeded, evidence-verification pending." },
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
-        packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connection: { type: "string", enum: ["sample", "local", "configured", "key"] } }),
-      clientRequestId: uuid, lastClientRequestId: uuid, provider, model: nullableString, tools,
+        packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
+        connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] } }, undefined, ["connectionId"]),
+      clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] },
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
       validationOutputs: { type: "array", maxItems: 8, items: ref("NativeTaskValidationOutput") },

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
+import { chatGPTConnection, type OwnerScope } from "../identity/chatgpt/session.js";
 import { apiSuccess } from "../api/apiHelpers.js";
-import { STUDIO_NATIVE_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
+import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
 import { matchesTrialConnection, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
 import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { checkIndustryBinding } from "./industryBinding.js";
@@ -11,7 +12,7 @@ import { headSeqSchema } from "./a4Schema.js";
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
 const reviewBody = z.strictObject({
-  expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_NATIVE_PROVIDERS),
+  expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_TRIAL_PROVIDERS),
   model: modelName.optional(),
   connection: trialConnection, example: z.string().trim().min(1).max(6000)
 });
@@ -34,6 +35,18 @@ export function localOwner(route: A4Route) {
     throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   }
   return { principal, native };
+}
+
+export function ownerScope(route: A4Route): OwnerScope {
+  const { native } = localOwner(route);
+  if (!native.nativeCsrfToken) throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Sign in to Studio on this computer first.");
+  return { workspace: route.workspace, principalId: native.principalId, session: native.nativeCsrfToken };
+}
+
+function planBinding(route: A4Route, model: string) {
+  const scope = ownerScope(route);
+  try { return chatGPTConnection(scope).binding(model); }
+  catch { throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Reconnect ChatGPT and choose a model listed for this account."); }
 }
 
 function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>) {
@@ -64,6 +77,7 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   const input: NativeTaskStart = { clientRequestId: body.clientRequestId, agentId: actor.agentId, provider: body.provider,
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
+    ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
   return { input, actor, binding, industryPack, systemPrompt: context.systemPrompt, native };
 }
@@ -88,7 +102,14 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
         throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
     };
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });
-    const task = await native.service.start(actor, input, { binding, secret: body.apiKey, assertCurrent });
+    let secret = body.apiKey;
+    if (binding.connection === "chatgpt") {
+      const connection = chatGPTConnection(ownerScope(route));
+      secret = await connection.grant(body.model!, binding.connectionId!, assertCurrent).catch(() => {
+        throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Your connection changed. Sign in and review the task again.");
+      });
+    }
+    const task = await native.service.start(actor, input, { binding, secret, assertCurrent });
     apiSuccess(route.res, { task });
   } catch (error) {
     if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) throw a4Fail(error.statusCode, error.code, error.message);

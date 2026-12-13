@@ -403,6 +403,8 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
       // The native encoder owns stream/include_usage. Emit explicit documented
       // defaults, not SDK extra_body or silently remapped effort aliases.
       return deepseekParams({ max_tokens: maxTokens, ...reasoning });
+    case "chatgpt":
+      return {}; // The one-turn plan endpoint does not accept max_output_tokens.
     case "openai-responses":
       // The Responses encoder owns stream; its output bound has a different name.
       return { max_output_tokens: maxTokens };

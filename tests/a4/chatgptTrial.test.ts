@@ -1,0 +1,77 @@
+import { afterEach, expect, test } from "vitest";
+import { openAgentSession } from "../../src/agent/agentSession.js";
+import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
+import { paramsFor } from "../../src/cli-agent-options.js";
+import { LocalCredentialsService } from "../../src/credentials/localCredentialsService.js";
+import { AdapterRegistry } from "../../src/llm/adapter/adapterRegistry.js";
+import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
+import type { HttpRequest } from "../../src/llm/adapter/transport.js";
+import { okStream } from "../helpers/llmStubUpstream.js";
+import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
+
+afterEach(audioCleanup);
+const model = "gpt-test", token = "test-example-token-fixture", instructions = "List only facts in the example.";
+const trial = (workspace: string) => ({ workspace, agentId: "default", providerId: "chatgpt", model,
+  systemPrompt: instructions, trialReview: "c".repeat(64), steeringTaskId: "a".repeat(64), tools: "none" as const,
+  initiator: "LOCAL_USER:test", maxSteps: 1, maxTokens: 1024, maxRetries: "0", credentialsMode: "operator-only" as const });
+const text = { type: "message", role: "assistant", phase: "final_answer", status: "completed", id: "a",
+  content: [{ type: "output_text", text: "A draft for review." }] };
+const reason = { type: "reasoning", id: "r", summary: [] };
+const frames = [
+  { type: "response.created", response: { id: "resp" } },
+  { type: "response.output_item.added", item: reason, output_index: 0 },
+  { type: "response.output_item.done", item: reason, output_index: 0 },
+  { type: "response.output_item.added", item: { ...text, status: "in_progress", content: [] }, output_index: 1 },
+  { type: "response.output_text.delta", item_id: "a", output_index: 1, content_index: 0, delta: "A draft for review." },
+  { type: "response.output_item.done", item: text, output_index: 1 },
+  { type: "response.completed", response: { id: "resp", output: [reason, text], status: "completed",
+    usage: { input_tokens: 80, output_tokens: 20, output_tokens_details: { reasoning_tokens: 9 } } } }
+];
+const sse = (values: Array<Record<string,unknown>>) => okStream(values.map((value, sequence_number) =>
+  ({ event: String(value.type), data: JSON.stringify({ ...value, sequence_number }) })));
+
+test("a reviewed ChatGPT trial sends the exact signed instructions and one user input to the public plan endpoint", async () => {
+  const root = audioWorkspace();
+  const selected = acpRouteFor(trial(root));
+  if ("error" in selected) throw new Error(selected.error);
+  const registry = new AdapterRegistry();
+  registry.register(selected);
+  const store = new LocalCredentialsService({ env: { AMC_CHATGPT_ACCESS_TOKEN: token, OPENAI_API_KEY: "unrelated" },
+    projectDir: null, watch: false, includeDotenv: false });
+  const requests: HttpRequest[] = [];
+  const session = openAgentSession({ workspace: root, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
+    route: { providerId: "chatgpt", model, params: paramsFor("chatgpt", 1024) }, systemPrompt: instructions,
+    harnessVersion: "chatgpt-example", compositionDigest: "trial", policyDigest: "trial",
+    makeLlm: writer => new LlmRuntime({ session: writer, registry, credentials: store, transport: async request => {
+      requests.push({ ...request, headers: { ...request.headers }, body: Buffer.from(request.body) });
+      return sse(frames);
+    } }) });
+  try {
+    const reply = await session.prompt("Fictional input.");
+    expect(reply, JSON.stringify(reply)).toMatchObject({ ok: true, text: "A draft for review.", turnEndReason: "complete" });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: "POST", url: "https://api.openai.com/v1/responses",
+      headers: { authorization: "Bearer " + token } });
+    expect(JSON.parse(requests[0]!.body.toString("utf8"))).toEqual({ model, instructions,
+      input: [{ role: "user", content: "Fictional input." }], store: false, stream: true });
+    expect(JSON.stringify(reply)).not.toContain(token);
+  } finally { await session.close(); await store.close(); }
+}, 50_000);
+
+test("ChatGPT is trial-only and refuses incomplete, inconsistent and tool-bearing streams", async () => {
+  const init = trial("fixture");
+  for (const changed of [{ trialReview: undefined }, { tools: "workspace" as const }, { baseUrl: "https://example.invalid" },
+    { credential: "OPENAI_API_KEY" }, { maxRetries: "1" }]) expect(acpRouteFor({ ...init, ...changed })).toHaveProperty("error");
+  const selection = acpRouteFor(init);
+  if ("error" in selection) throw new Error(selection.error);
+  const collect = async (rows: Array<Record<string,unknown>>) => {
+    const chunks = [];
+    for await (const chunk of selection.adapter.decode(sse(rows))) chunks.push(chunk);
+    return chunks;
+  };
+  await expect(collect(frames.slice(0,-1))).rejects.toThrow();
+  await expect(collect([...frames.slice(0,-1), { type: "response.incomplete" }])).rejects.toThrow();
+  await expect(collect([{ type: "response.output_item.added", item: { type: "function_call" } }, ...frames])).rejects.toThrow();
+  await expect(collect(frames.map(f => f.delta ? { ...f, delta: "Different." } : f))).rejects.toThrow();
+  await expect(collect([{ type: "response.completed", response: { status: "completed", output: [text, { type: "web_search_call" }] } }])).rejects.toThrow();
+});

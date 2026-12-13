@@ -40,6 +40,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await see("brief");
     await click("Save and choose a model");
     await check(page.locator("#trialProvider")).toBeVisible({ timeout: 15_000 });
+    await page.locator("#trialProvider").selectOption("chatgpt");
+    await click("Connect ChatGPT");
+    const signIn = page.getByRole("link", { name: "Continue with ChatGPT" });
+    await check(signIn).toBeVisible();
+    const auth = new URL((await signIn.getAttribute("href"))!);
+    expect(auth.origin).toBe("https://auth.openai.com");
+    await see("chatgpt");
+    // Supply a cancelled sign-in locally, without opening a real provider account.
+    const cancel = new URL(auth.searchParams.get("redirect_uri")!);
+    cancel.search = new URLSearchParams({ state: auth.searchParams.get("state")!, error: "access_denied" }).toString();
+    expect((await fetch(cancel)).ok).toBe(true);
+    await check(page.locator("#trialConnectionFields")).toContainText("Sign-in was cancelled");
     await page.locator("#trialProvider").selectOption("anthropic");
     await check(page.locator("#trialModel")).toBeVisible();
     await page.locator("#trialProvider").selectOption("stub");
