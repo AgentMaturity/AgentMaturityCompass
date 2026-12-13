@@ -43,6 +43,11 @@
 .try-text { max-height: 54vh; overflow-y: auto; font-size: .96rem; margin-bottom: 12px; }
 .try-actions { justify-content: flex-end; margin-top: 22px; }
 .try-note .try-actions { justify-content: flex-start; }
+.try-export { padding-block: 15px; margin-block: 18px; border-block: 1px solid var(--line); }
+.try-export > span, .try-export small { display: block; font-size: .9rem; margin-top: 8px; }
+.try-forge .try-export textarea { overflow-wrap: anywhere; display: block; width: 100%; min-width: 0; margin-top: 6px; font: .9rem/1.5 monospace; }
+.try-export p { margin-top: 12px; }
+.try-export .try-actions { margin-top: 12px; }
 .try-checks { list-style: none; padding: 0; }
 .try-checks li { margin: 8px 0; }
 .try-checks span { font-weight: 750; color: var(--accent); padding-right: 4px; }

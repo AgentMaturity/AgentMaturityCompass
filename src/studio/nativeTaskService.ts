@@ -501,6 +501,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   }, SWEEP_MS);
   sweep.unref();
   const service: InternalTaskService = {
+    async trialManifest(actor, taskId, sessionId, projectId) {
+      const { signedTrial } = await import("./nativeTrialManifest.js");
+      return signedTrial(workspace, owned(actor, taskId).descriptor, sessionId, projectId,
+        loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) }));
+    },
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId

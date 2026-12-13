@@ -26,6 +26,10 @@ rules are in `spec/ACCEPTANCE_RULES.md` ("A4 project record").
 4. Review the instructions, example, model and destination. Check the text for personal information and secrets before sending. A reply can repeat your example. AMC keeps the task record in your workspace. Enter a key only in the dedicated key field. Studio passes that key to one model process and leaves it out of the project, task descriptor and receipt.
 5. Run once. The agent receives no tools. You decide whether the answer meets your check. The record checks cover the draft, turn limits, reply and signature. Your assessment is a separate, self-reported comment. Check the answer against the original example even if all four record checks pass.
 
+6. Select **Save evidence**. Save the JSON file and copy the run check code to a different trusted place. Download the offline checker from the same panel. Open it in a recent browser, choose the file and paste your code. You can do this without internet access.
+
+The signed summary leaves out the example and reply text. It includes technical names and fingerprints that can reveal how you configured your agent. Check them before sharing. Give a reviewer the code through a separate channel they trust. A match confirms the signer and the contents of that summary. See [what a reviewer can check](AGENT_IDENTITY.md#check-a-saved-run).
+
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
 Use **Open full A4 Forge** for the remaining stages, approvals and release. A trial grants no deployment permission. For work that can affect health, money, rights or physical safety, keep real data, consequential decisions and equipment out of these examples.

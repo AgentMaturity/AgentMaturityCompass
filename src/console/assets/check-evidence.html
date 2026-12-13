@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-PevT0wAEuNY4lQeqdpi7UnJdoE1euzVunfEzLBNkfxQ='; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Check a saved run · AMC</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f6f6; color: #122b30; font: 16px/1.55 system-ui, sans-serif; }
+main { width: min(100% - 32px, 760px); margin: clamp(20px,5vh,56px) auto; }
+header { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+header span { font-size: .82rem; letter-spacing: .09em; color: #fff; background: #00594d; padding: 5px 10px; border-radius: 5px; }
+h1, h2 { letter-spacing: -.035em; line-height: 1.18; }
+h1 { font-size: clamp(1.8rem,6vw,2.65rem); margin: 28px 0 12px; }
+h2 { font-size: 1.25rem; margin: 0 0 14px; }
+p { max-width: 66ch; margin: 0 0 18px; }
+section { background: white; padding: clamp(15px,4vw,28px); border: 1px solid #cad7d6; border-radius: 12px; }
+label { display: block; font-weight: 650; }
+input, textarea, button { border-radius: 6px; padding: 12px; font: inherit; }
+textarea { resize: vertical; overflow-wrap: anywhere; font: .9rem/1.5 monospace; }
+input, textarea { width: 100%; margin: 5px 0 16px; border: 1px solid #748887; color: inherit; }
+button { background: #00594d; color: white; padding-inline: 22px; font-weight: 650; border: none; cursor: pointer; }
+button:disabled { opacity: .65; }
+:focus-visible { outline: 3px solid #125cbc; outline-offset: 3px; }
+#status:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
+#status.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
+#report { margin-top: 16px; }
+dl { display: grid; grid-template-columns: 35% minmax(0,1fr); gap: 8px 15px; }
+dt { font-weight: 650; }
+dd { margin: 0; overflow-wrap: anywhere; }
+pre { font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: #00594d; font-weight: 650; }
+footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
+</style>
+</head>
+<body>
+<main>
+<header><span>AMC</span> Offline evidence checker</header>
+<h1>Check a saved run</h1>
+<p>Use the file from “Save evidence” and a code you kept separately or received through a trusted channel. Your file stays on this device.</p>
+<section aria-label="Check a signature">
+<label for="evidence">Evidence file</label>
+<input id="evidence" type="file" accept=".json,application/json">
+<label for="code">Run check code</label>
+<textarea id="code" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="AMC1-…" maxlength="156"></textarea>
+<button id="check" type="button">Check this run</button>
+<div id="status" role="status" aria-live="polite"></div>
+</section>
+<section id="report" hidden>
+<h2>What the signer recorded</h2>
+<dl id="facts"></dl>
+<details><summary>Full signed record</summary><pre id="full"></pre></details>
+</section>
+<footer>This check confirms the signer and the contents of the saved record. It cannot establish the answer’s accuracy, safety, compliance or whether other records are missing. Use a trusted copy of this checker.</footer>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const bytes = text => new TextEncoder().encode(text);
+const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(text))),
+  byte => byte.toString(16).padStart(2, "0")).join("");
+const type = "application/vnd.amc.run-manifest.v1+json";
+const invalid = "This file could not be verified. Choose the original AMC file and try again.";
+const exact = (obj, names) => obj && typeof obj === "object" && !Array.isArray(obj) &&
+  JSON.stringify(Object.keys(obj).sort()) === JSON.stringify(names.split(" "));
+function canonical(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (!value || typeof value !== "object") return JSON.stringify(value);
+  return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + canonical(value[k])).join(",") + "}";
+}
+function decode(value) {
+  if (typeof value !== "string") throw new Error();
+  const raw = atob(value);
+  if (btoa(raw) !== value) throw new Error();
+  return Uint8Array.from(raw, ch => ch.charCodeAt(0));
+}
+async function verify(file, code) {
+  const match = /^AMC1-([0-9a-f]{64})-([0-9a-f]{64})$/.exec(code.trim());
+  if (!file || !match) return "Choose the file and paste the complete code from Studio.";
+  if (!globalThis.crypto?.subtle) return "Open the downloaded checker in a current browser with Web Crypto support.";
+  if (file.size > 4_010_000 || !file.size) return invalid;
+  const text = await file.text();
+  const data = JSON.parse(text);
+  // Accept Studio and CLI formatting or minified JSON. Reject ambiguous duplicate keys.
+  if (text.trim() !== JSON.stringify(data, null, 2) && text.trim() !== JSON.stringify(data)) return invalid;
+  const { envelope, publicKeyPem } = data;
+  if (!exact(data, "envelope kind publicKeyPem") || data.kind !== "amc.signed-run/v1" ||
+      !exact(envelope, "payload payloadType signatures") || envelope.payloadType !== type ||
+      !Array.isArray(envelope.signatures) || envelope.signatures.length !== 1 ||
+      !exact(envelope.signatures[0], "keyid sig") || typeof publicKeyPem !== "string") return invalid;
+  const [signature] = envelope.signatures;
+  if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
+  if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
+  const pem = /^-----BEGIN PUBLIC KEY-----\n([a-zA-Z0-9+/=\n]+)\n-----END PUBLIC KEY-----\n$/.exec(publicKeyPem);
+  if (!pem) return invalid;
+  const key = await crypto.subtle.importKey("spki", decode(pem[1].replaceAll("\n", "")), { name: "Ed25519" }, false, ["verify"]);
+  const payload = decode(envelope.payload);
+  const prefix = bytes(`DSSEv1 ${bytes(type).length} ${type} ${payload.length} `);
+  const message = new Uint8Array(prefix.length + payload.length);
+  message.set(prefix);
+  message.set(payload, prefix.length);
+  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) return invalid;
+  const body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
+  const run = JSON.parse(body);
+  if (canonical(run) !== body || run.schema !== "amc.run-manifest/v1" || !run.requests?.length || !run.harnesses?.length ||
+      !run.requests.every(request => run.harnesses.some(h => h.digest === request.harnessDigest))) return invalid;
+  return run;
+}
+function show(run) {
+  const { identity, harnesses, requests } = run;
+  const toolNames = harnesses.some(h => h.tools === null) ? "Not recorded" :
+    [...new Set(harnesses.flatMap(h => h.tools.map(t => t.name)))].join(", ") || "None";
+  const rows = [
+    ["Agent", identity.agentId],
+    ["Started by", identity.trigger?.kind === "studio" ? "Signed-in Studio user" : identity.trigger ? identity.trigger.kind + " · " + identity.trigger.provider : "Not recorded"],
+    ["Requested model", [...new Set(requests.map(req => req.providerId + " · " + req.model))].join(", ")],
+    ["Tools offered", toolNames],
+    ["Model requests", requests.length],
+    ["Finished", new Date(run.endedAt).toLocaleString()],
+    ["Record", run.trial?.connection === "sample" ? "Fixed sample" : "Run through AMC"]
+  ];
+  el("facts").replaceChildren();
+  for (const [name, value] of rows) {
+    const term = document.createElement("dt"), description = document.createElement("dd");
+    term.textContent = name;
+    description.textContent = String(value);
+    el("facts").append(term, description);
+  }
+  el("full").textContent = JSON.stringify(run, null, 2);
+  el("report").hidden = false;
+}
+let sequence = 0;
+function reset() {
+  sequence++;
+  el("report").hidden = true;
+  el("facts").replaceChildren();
+  el("full").textContent = "";
+  el("status").textContent = "";
+  el("status").className = "";
+  el("check").disabled = false;
+}
+el("evidence").addEventListener("change", reset);
+el("code").addEventListener("input", reset);
+el("check").addEventListener("click", async () => {
+  reset();
+  const attempt = sequence;
+  el("check").disabled = true;
+  try {
+    const result = await verify(el("evidence").files[0], el("code").value);
+    if (attempt !== sequence) return;
+    if (typeof result === "string") { el("status").textContent = result; return; }
+    show(result);
+    el("status").className = "ok";
+    el("status").textContent = "Signature and run match your code.";
+  } catch (error) {
+    if (attempt === sequence) {
+      el("report").hidden = true;
+      el("facts").replaceChildren();
+      el("full").textContent = "";
+      el("status").textContent = error.name === "NotSupportedError" ?
+      "This browser cannot verify Ed25519 signatures. Use a current browser." : invalid;
+    }
+  } finally {
+    if (attempt === sequence) el("check").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

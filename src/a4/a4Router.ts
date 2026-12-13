@@ -705,6 +705,10 @@ async function dispatch(route: A4Route): Promise<void> {
       if (projectRead(route, projectId, tail)) return;
     } else {
       assertQuery(route.params, []);
+      if (tail === "/trial/manifest") {
+        const { handleTrialManifest } = await import("./trialRouter.js");
+        return handleTrialManifest(route, projectId);
+      }
       if (tail === "/trial/review" || tail === "/trial/run") {
         const { handleTrial } = await import("./trialRouter.js");
         return handleTrial(route, projectId, tail === "/trial/run");

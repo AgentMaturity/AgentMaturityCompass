@@ -8,6 +8,7 @@ import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4R
 import { checkIndustryBinding } from "./industryBinding.js";
 import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
 import { headSeqSchema } from "./a4Schema.js";
+import { loadA4State } from "./a4Gates.js";
 
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
@@ -84,6 +85,25 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
 
 function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
   return "reviewDigest" in body && "confirmed" in body && body.confirmed === true;
+}
+
+const manifestBody = z.strictObject({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) });
+
+export async function handleTrialManifest(route: A4Route, projectId: string): Promise<void> {
+  localOwner(route);
+  const { body } = await readJson(route, manifestBody);
+  const { principal, native } = localOwner(route);
+  const { project } = loadA4State(route.store, projectId, Date.now());
+  if (project.created_by_key !== principal.key || !native.service.trialManifest)
+    throw a4Fail(404, "TASK_NOT_FOUND", "No matching example was found.");
+  const actor = { principalId: native.principalId, agentId: project.agent_id, demo: false };
+  const result = await native.service.trialManifest(actor, body.taskId, body.sessionId, projectId).catch(error => {
+    if (error instanceof NativeTaskServiceError && error.statusCode === 404)
+      throw a4Fail(404, "TASK_NOT_FOUND", "No matching example was found.");
+    throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC couldn’t sign this record. Check that the example finished, the vault is unlocked and the ledger verifies against a trusted key.");
+  });
+  localOwner(route);
+  apiSuccess(route.res, result);
 }
 
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {

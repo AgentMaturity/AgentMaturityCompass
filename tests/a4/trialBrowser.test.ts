@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 
 test("the guided browser test uses the packaged Studio fixture", () => {
@@ -100,6 +102,59 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialResult")).toContainText("Sample reply", { timeout: 40_000 });
     await check(page.locator("#trialReceipt")).toContainText("Signature checked");
     await see("receipt");
+    const downloadEvidence = async () => {
+      const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save evidence")]);
+      return file;
+    };
+    const file = await downloadEvidence();
+    expect(file.suggestedFilename()).toMatch(/^AMC-run-[a-f0-9]+\.json$/);
+    const checkCode = await page.getByLabel("Run check code").inputValue();
+    expect(checkCode).toMatch(/^AMC1-[a-f0-9]{64}-[a-f0-9]{64}$/);
+    const [checker] = await Promise.all([
+      page.waitForEvent("download"), page.getByRole("link", { name: "Download offline checker" }).click()
+    ]);
+    const checkerPath = f.root + "/offline-evidence-check.html";
+    await checker.saveAs(checkerPath);
+    const independent = await browser.newContext({ offline: true });
+    try {
+      const offline = await independent.newPage();
+      const traffic: string[] = [];
+      offline.on("request", req => { if (req.url().startsWith("http")) traffic.push(req.url()); });
+      offline.on("pageerror", error => errors.push(error.message));
+      await offline.goto(pathToFileURL(checkerPath).href);
+      const json = await readFile(await file.path());
+      const select = (buffer: Buffer) => offline.getByLabel("Evidence file").setInputFiles({ name: "record.json", mimeType: "application/json", buffer });
+      await select(json);
+      const match = offline.getByRole("status");
+      const verify = () => offline.getByRole("button", { name: "Check this run" }).click();
+      await offline.getByLabel("Run check code").fill(checkCode);
+      await verify();
+      await check(match).toContainText("Signature and run match");
+      await check(offline.locator("body")).toContainText("amc-stub-1");
+      if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true });
+      await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
+      await verify();
+      await check(match).toContainText("different key");
+      await check(offline.locator("body")).not.toContainText("amc-stub-1");
+      await offline.getByLabel("Run check code").fill(checkCode.slice(0, 70) + "0".repeat(64));
+      await verify();
+      await check(match).toContainText("record and code do not match");
+      await offline.getByLabel("Run check code").fill(checkCode);
+      const changed = JSON.parse(json.toString());
+      for (const text of [JSON.stringify({ ...changed, status: "approved" }),
+        json.toString().replace("{", '{"kind":"example",')]) {
+        await select(Buffer.from(text));
+        await verify();
+        await check(match).toContainText("could not be verified");
+        await check(offline.locator("#report")).toBeHidden();
+      }
+      changed.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
+      await select(Buffer.from(JSON.stringify(changed)));
+      await verify();
+      await check(match).toContainText("could not be verified");
+      expect(traffic).toEqual([]);
+    } finally { await independent.close(); }
+    await see("saved-evidence");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await check(page.locator("#trialReceipt")).toBeVisible({ timeout: 15_000 });
@@ -117,6 +172,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await page.setViewportSize({ width: 1360, height: 900 });
       await see("live-receipt");
+      const liveFile = await downloadEvidence();
+      const liveCode = await page.getByLabel("Run check code").inputValue();
+      expect(liveCode).not.toEqual(checkCode);
+      const { verifyRunCode } = await import("../../src/attest/runManifestVerification.js");
+      const { run } = verifyRunCode(JSON.parse(await readFile(await liveFile.path(), "utf8")), liveCode);
+      expect(run.requests).toMatchObject([{ providerId: "llamacpp", model: process.env.AMC_A4_LLAMA_MODEL }]);
+      expect(run.trial?.connection).toBe("local");
       await click("Needs changes");
       await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment");
       expect(dispatches).toEqual(["POST", "POST"]);

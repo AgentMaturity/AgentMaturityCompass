@@ -226,3 +226,23 @@ No new dependency was added.
 NYDFS Part 500 (agents and their credentials in the asset inventory) and HIPAA §164.312 (unique identity and audit
 controls) are candidate mappings for this evidence. They wait for expert review and are not claimed here. AMC output
 is evidence of conformity, never proof of compliance.
+
+## Check a saved run
+
+Use **Save evidence** on a checked [guided task](A4_FORGE.md#try-one-task-before-asking-for-approval). The Studio owner can save the signed summary of a completed example even after the draft changes. Keep the check code somewhere you trust. A recipient needs a trusted copy of the offline checker and an independent copy of the code. The checker uses Web Crypto with Ed25519 and sends no requests. Keep the file in its original format.
+
+For native sessions, `amc session show SESSION_ID` displays the recorded agent, requested models and available trigger. This is an unchecked history read. To make a signed summary, use a signed SQLite workspace, the monitor fingerprint you recorded at setup and a new filename.
+
+```sh
+amc session export SESSION_ID --manifest --out run.json --expect-monitor MONITOR_SHA256
+amc session verify-export run.json --run-code AMC1-CODE_FROM_EXPORT --json
+```
+
+The second command works outside the workspace. The code binds the exact signed payload to an artifact signing key. A file and code from the same untrusted source could both be replaced. The checker verifies the signature and match. It cannot inspect the full ledger, a later key revocation, missing runs, external actions or provider internals. Use the CLI with your trust policy to account for known distrust. Use `--portable` when you need the underlying trace and receipts.
+
+### What the record means
+
+- The issuer checks the ledger against a trusted monitor and verifies the session seal before signing. The saved record identifies that monitor, the session root and the last sealed event. An operator controlling signing keys can make new claims. Keep independent copies and protect the keys.
+- A verified lease can name the triggering user or service separately from the agent. A delegated lease needs a matching chain. A signed Studio task can identify its signed-in user when saved through Studio. The exported trigger is a stable, pseudonymous fingerprint within that monitor. It is linkable across runs. Missing identity stays unknown. Hook reports remain self-reported.
+- The record distinguishes the requested model and parameters from what you can verify about the service. AMC includes hashes of the recorded prompt, settings, tool offers, policy and replies. A tool on the list was offered. It may never have run. Missing or unreadable settings give no assurance. A server pin describes a configuration at the time of recording.
+- The file contains technical identifiers and hashes. Predictable inputs may be guessable from their hashes. Treat the file as sensitive. It does not contain the full transcript. The signer's claim about the record does not prove accuracy, safety, compliance, consent or independent review.

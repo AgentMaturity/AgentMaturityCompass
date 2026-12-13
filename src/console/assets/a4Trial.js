@@ -246,15 +246,29 @@ export async function mountTrial() {
     if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
     else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
     else if (action === "back" || action === "again") void perform(connect);
-    else if (action === "copy") void perform(async () => {
-      const prompt = el("trialCopy");
+    else if (action === "evidence") void perform(async () => {
+      const { taskId, sessionId } = task;
+      const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
+      if (task.taskId !== taskId || task.sessionId !== sessionId || !el("trialEvidence")) return;
+      el("trialCode").value = runCode;
+      el("trialEvidence").hidden = false;
+      const link = document.createElement("a");
+      link.download = "AMC-run-" + runCode.slice(-12) + ".json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2) + "\n"], { type: "application/json" }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+      el("trialStatus").textContent = "Evidence file prepared. Keep your run check code separately.";
+      el("trialCode").focus();
+    });
+    else if (action === "copy" || action === "code") void perform(async () => {
+      const prompt = el(action === "code" ? "trialCode" : "trialCopy");
       try {
         await navigator.clipboard.writeText(prompt.value);
-        el("trialStatus").textContent = "Prompt copied. Paste it into a new chat.";
+        el("trialStatus").textContent = action === "code" ? "Run check code copied." : "Prompt copied. Paste it into a new chat.";
       } catch {
         prompt.focus();
         prompt.select();
-        el("trialStatus").textContent = "Text selected. Use Copy on your device and paste it into a new chat.";
+        el("trialStatus").textContent = "Text selected. Use Copy on your device.";
       }
     });
     else if (action === "models") void perform(async () => {

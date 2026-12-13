@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { openLedger } from "../../src/ledger/ledger.js";
 import { loadSessionEventHistory } from "../../src/session/sessionEventHistory.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
 import { foldSurfaceEntries } from "../../src/session/surfaceProjection.js";
@@ -23,13 +26,13 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     }
     const review = await f.request(path + "/trial/review", { body });
     expect(review.status, JSON.stringify(review.body)).toBe(200);
-    const run = () => f.request(path + "/trial/run", { body: { ...body, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
-    const start = await run();
+    const submit = () => f.request(path + "/trial/run", { body: { ...body, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
+    const start = await submit();
     expect(start.status, JSON.stringify(start.body)).toBe(200);
     const task = start.body.data.task;
     expect(task.error, JSON.stringify(task)).toBeNull();
     expect(task).toMatchObject({ agentId, tools: "none", maxSteps: 1, trial: { projectId, reviewDigest: review.body.data.reviewDigest } });
-    expect((await run()).body.data.task.taskId).toBe(task.taskId);
+    expect((await submit()).body.data.task.taskId).toBe(task.taskId);
     const taskPath = "/api/v1/native-tasks/" + task.taskId;
     const query = "?agentId=" + agentId;
     const poll = () => f.request(taskPath + query);
@@ -48,8 +51,47 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect(submitted).toEqual([["system", review.body.data.systemPrompt], ["user", review.body.data.prompt]]);
     expect(events.some((event: { kind: string }) => event.kind === "assistant")).toBe(true);
     expect(events.some((event: { kind: string }) => event.kind === "tool")).toBe(false);
+    const download = (change = {}, headers = {}) => f.request(path + "/trial/manifest",
+      { body: { taskId: current.taskId, sessionId: current.sessionId, ...change }, headers });
+    expect((await download({}, { "x-amc-native-csrf": undefined })).status).toBe(403);
+    expect((await download({}, { "x-forwarded-for": "127.0.0.1" })).status).toBe(403);
+    expect((await download({ sessionId: randomUUID() })).status).toBe(404);
+    expect((await download({ taskId: "b".repeat(64) })).status).toBe(404);
+    expect((await download({ monitor: "e".repeat(64) })).status).toBe(400);
+    const response = await download();
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const { manifest, keyFingerprint } = response.body.data;
+    const pin = sha256Hex(getSigningPublicKeyPem(f.workspace, "artifact-seal"));
+    expect(keyFingerprint).toBe(pin);
+    const { verifyRunManifest } = await import("../../src/attest/runManifestVerification.js");
+    const run = verifyRunManifest(manifest, pin);
+    expect(run).toMatchObject({ schema: "amc.run-manifest/v1", sessionSha256: sha256Hex(current.sessionId),
+      identity: { agentId, trigger: { kind: "studio", provider: "LOCAL_USER" } },
+      trial: { reviewDigest: review.body.data.reviewDigest, connection: "sample" } });
+    expect(run.requests).toHaveLength(1);
+    expect(run.requests[0]).toMatchObject({ providerId: "stub", model: expect.any(String),
+      systemPromptSha256: sha256Hex(review.body.data.systemPrompt), requestSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(run.harnesses[0]).toMatchObject({ tools: [], mcpServers: [], policy: expect.any(Object) });
+    const serialized = JSON.stringify(run);
+    for (const text of [body.example, review.body.data.systemPrompt, f.workspace, current.sessionId, "connectionId", "principalId"]) {
+      expect(serialized).not.toContain(text);
+    }
+    expect(() => verifyRunManifest(manifest, "a".repeat(64))).toThrow();
+    expect(() => verifyRunManifest({ ...manifest, trusted: true }, pin)).toThrow();
+    const tampered = structuredClone(manifest);
+    tampered.envelope.payload = Buffer.from(JSON.stringify({ ...run, trial: null })).toString("base64");
+    expect(() => verifyRunManifest(tampered, pin)).toThrow();
     expect((await f.request("/api/v1/native-tasks" + query)).body.data.tasks).toHaveLength(1);
     expect((await f.request(path)).body.data.headSeq).toBe(save.body.data.seq);
+    const ledger = openLedger(f.workspace);
+    try {
+      const corrupt = ledger.db.prepare("UPDATE evidence_events SET writer_sig='invalid' WHERE session_id=? AND event_type='request/header'");
+      expect(() => corrupt.run(current.sessionId)).toThrow(/immutable/);
+      // Simulate damaged storage in this disposable fixture after checking the normal write protection.
+      ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+      expect(corrupt.run(current.sessionId).changes).toBe(1);
+    } finally { ledger.close(); }
+    expect((await download()).status).toBe(409);
   } finally { await f.close(); }
 }, 90_000);
 

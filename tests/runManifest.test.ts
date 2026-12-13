@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { exportRunManifest } from "../src/attest/runManifest.js";
+import { verifyRunManifest } from "../src/attest/runManifestVerification.js";
+import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
+import { lockVault } from "../src/vault/vault.js";
+import { runPlainStubSession, stubWorkspace } from "./observability/helpers/stubSessionWorkspace.js";
+import { pinWorkspaceMonitor, workspaceKeyTrust } from "./helpers/trustContext.js";
+
+const cliPath = resolve("dist/cli.js");
+const opened: string[] = [];
+afterEach(() => {
+  for (const workspace of opened.splice(0)) lockVault(workspace);
+  vi.unstubAllEnvs();
+});
+
+async function fixture() {
+  const home = mkdtempSync(join(tmpdir(), "amc-evidence-manifest-"));
+  vi.stubEnv("AMC_HOME", home);
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(home, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "run-manifest-test-only");
+  const workspace = stubWorkspace("amc-signed-run-", { defaultActionPolicy: true });
+  opened.push(workspace);
+  const monitor = pinWorkspaceMonitor(workspace);
+  const directory = join(home, "mcp");
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const path = join(directory, "catalog.json");
+  const write = async (digest: string) => {
+    const catalog = { identitySha256: digest, resourcesSha256: digest, instructionsSha256: null, tools: [{ name: "look", sha256: digest }] };
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: { id: "catalog", transport: "streamable-http",
+      url: "https://example.invalid/private-mcp", origin: "https://example.invalid" },
+      expectedCatalogDigest: digest, grants: [{ name: "look", actionClass: "READ_ONLY" }], pin: { catalog } }));
+    writeFileSync(path, bytes, { mode: 0o600 });
+    writeFileSync(path + ".sig", (await prepareFileSignatureWithAuditor(workspace, path, bytes, "BUNDLE")).signatureBytes, { mode: 0o600 });
+  };
+  await write("a".repeat(64));
+  const id = await runPlainStubSession(workspace, "Read the private fixture note", { tools: "workspace" });
+  return { id, monitor, workspace, home, write };
+}
+
+test("a sealed native manifest records offered tools and the MCP review at run time, omitting paths and prompts", async () => {
+  const { id, workspace, write } = await fixture();
+  const trust = workspaceKeyTrust(workspace);
+  const exportIt = () => exportRunManifest(workspace, id, trust);
+  const { manifest, keyFingerprint } = exportIt();
+  const record = verifyRunManifest(manifest, keyFingerprint);
+  expect(record.identity).toMatchObject({ agentId: "default", trigger: null, credential: "not-recorded" });
+  expect(record.requests[0]).toMatchObject({ providerId: "stub", model: "amc-stub-1", maxTokens: 256 });
+  expect(record.harnesses[0]!.tools).toContainEqual({ name: "fs.read", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(record.harnesses[0]!.mcpServers).toEqual([
+    { scope: "user", id: "catalog", sha256: expect.stringMatching(/^[a-f0-9]{64}$/), pinState: "catalog-pinned" }
+  ]);
+  expect(record.harnesses[0]!.policy).toMatchObject({ actions: expect.any(String), approvals: expect.any(String) });
+  expect(JSON.stringify(record)).not.toMatch(/example\.invalid|private fixture note|private-mcp/);
+  await write("b".repeat(64));
+  const nextId = await runPlainStubSession(workspace, "A new example");
+  const next = exportRunManifest(workspace, nextId, trust);
+  expect(verifyRunManifest(next.manifest, keyFingerprint).harnesses[0]!.mcpServers).not.toEqual(record.harnesses[0]!.mcpServers);
+  expect(exportIt().manifest).toEqual(manifest);
+  expect(() => exportRunManifest(workspace, id, trust, { expectedMonitor: "e".repeat(64) })).toThrow();
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  expect(exportIt).toThrow();
+}, 90_000);
+
+test("the session CLI issues an exclusive file and checks it with a separate code outside the workspace", async () => {
+  const { workspace, home, monitor, id } = await fixture();
+  const path = join(home, "portable.json");
+  const session = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [cliPath, "session", ...args, "--json"], {
+    cwd, encoding: "utf8", timeout: 40_000, env: cwd === workspace ? process.env :
+      { PATH: process.env.PATH, HOME: home, AMC_HOME: join(home, "outside") }
+  });
+  const issue = (pin: string) => session(workspace, "export", id, "--manifest", "--out", path, "--expect-monitor", pin);
+  const result = issue(monitor);
+  expect(result.status, result.stderr).toBe(0);
+  const { runCode } = JSON.parse(result.stdout);
+  expect(runCode).toMatch(/^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$/);
+  const before = readFileSync(path);
+  expect(issue(monitor).status).not.toBe(0);
+  expect(readFileSync(path)).toEqual(before);
+  const verify = (code: string, ...args: string[]) => session(home, "verify-export", path, "--run-code", code, ...args);
+  const good = verify(runCode);
+  expect(good.status, good.stderr).toBe(0);
+  expect(JSON.parse(good.stdout)).toMatchObject({ ok: true, report: { trusted: true }, run: { schema: "amc.run-manifest/v1" } });
+  expect(verify("AMC1-" + "0".repeat(64) + runCode.slice(69)).status).not.toBe(0);
+  expect(verify(runCode.slice(0, 70) + "0".repeat(64)).status).not.toBe(0);
+  expect(verify(runCode, "--require-seal-check").status).not.toBe(0);
+  const shown = session(workspace, "show", id);
+  expect(shown.status, shown.stderr).toBe(0);
+  expect(JSON.parse(shown.stdout).runFacts).toMatchObject({
+    verification: "not-checked", agentId: "default", trigger: null,
+    models: [{ providerId: "stub", model: "amc-stub-1" }]
+  });
+}, 180_000);

@@ -6,7 +6,8 @@ import { finishVerify, sealCheckVerdict, trustFromFlags, withTrustFlags, type Tr
 import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import { extractSessionExportJson, type ExtractedSessionExport } from "./observability/sessionExportHtml.js";
-import { admitKey, buildVerifierReport } from "./trust/index.js";
+import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
+import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import { sha256Hex } from "./utils/hash.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
@@ -41,6 +42,7 @@ export function parseSessionExportFile(path: string, text: string): ExtractedSes
 interface ExportOptions {
   out: string;
   portable?: boolean;
+  manifest?: boolean;
   expectMonitor?: string;
   json?: boolean;
   includeContent?: boolean;
@@ -52,6 +54,16 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
   const outFile = resolve(opts.out);
   const ext = exportExtension(outFile);
   const workspace = process.cwd();
+  if (opts.manifest) {
+    if (!opts.expectMonitor || ext !== ".json" || opts.portable || opts.includeContent || opts.decryptContent || opts.jsonOut !== undefined)
+      throw new Error("--manifest needs --expect-monitor and a new .json file. Use it without --portable or viewer options.");
+    const { exportRunManifest } = await import("./attest/runManifest.js");
+    const { manifest, runCode } = exportRunManifest(workspace, id, trustFromFlags(opts, ["ledger-row"]), { expectedMonitor: opts.expectMonitor });
+    writeFileSync(outFile, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    console.log(opts.json ? JSON.stringify({ outFile, runCode }) :
+      escapeTerminalControls(`Saved a signed run summary to ${outFile}.\nKeep this code separately to verify it later.\n${runCode}`));
+    return;
+  }
   if (opts.portable) {
     if (ext !== ".json" || opts.includeContent || opts.decryptContent || opts.jsonOut !== undefined) {
       throw new Error("--portable needs a new .json output and accepts no viewer options");
@@ -64,7 +76,7 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     console.log(opts.json ? JSON.stringify(summary) : `Wrote one TRACE record and ${records.receipts.length} DSSE receipts to ${outFile}`);
     return;
   }
-  if (opts.expectMonitor !== undefined) throw new Error("Use --expect-monitor with --portable on export");
+  if (opts.expectMonitor !== undefined) throw new Error("Use --expect-monitor with --portable or --manifest on export");
   let monitorKeyFingerprint: string;
   let eventCount: number;
   let description = "";
@@ -139,6 +151,34 @@ function sessionExportCheckedLine(rows: number, sealed: boolean): string {
     + "Not checked: a public log anchor, and whether what the records say is true.";
 }
 
+async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; acceptUnverifiableContent?: boolean }) {
+  if (opts.expectMonitor !== undefined || opts.acceptUnverifiableContent || opts.allowUnanchored || opts.requireSealCheck) {
+    console.error("A run summary cannot recheck ledger rows or a seal checkpoint. Use a full session export for those checks.");
+    process.exitCode = opts.requireSealCheck ? 3 : 1;
+    return;
+  }
+  try {
+    const { verifyRunCode } = await import("./attest/runManifestVerification.js");
+    const bytes = readFileSync(path);
+    if (bytes.length > 4_010_000) throw new Error("File too large");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    assertNoDuplicateJsonKeys(text);
+    const { run, publicKeyPem, key } = verifyRunCode(JSON.parse(text), opts.runCode);
+    const context = withPins(trustFromFlags(opts, ["artifact-seal"]),
+      [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
+    const report = buildVerifierReport({ artifact: { kind: "run-manifest", path, sha256: sha256Hex(bytes) }, context,
+      integrityErrors: [], anchoring: { status: "not-applicable", detail: null },
+      warnings: ["This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
+      signatures: [admitKey({ publicKeyPem, purpose: "artifact-seal", signature: "signed run summary", context })] });
+    finishVerify("Run summary", report, { json: opts.json,
+      result: { ok: report.trusted, report, ...(report.trusted ? { run } : {}) }, claim: artifactClaim("session:verify-export"),
+      passedHeadline: "Signature and run match your code.", details: [report.warnings[0]!] });
+  } catch {
+    console.error("The run summary could not be verified. Check the file, run code and trusted keys.");
+    process.exitCode = 1;
+  }
+}
+
 export function registerSessionExportCommands(session: Command): void {
   session
     .command("export")
@@ -150,7 +190,8 @@ export function registerSessionExportCommands(session: Command): void {
     .option("--decrypt-content", "With --include-content, allow decrypting encrypted blobs or spills for the viewer")
     .option("--json-out <path>", "Also write the viewer's document to this .json file")
     .option("--portable", "Export a signed TRACE record and DSSE receipt statements for a sealed SQLite session")
-    .option("--expect-monitor <sha256>", "Required monitor fingerprint for --portable")
+    .option("--manifest", "Save a signed summary of a native run without prompt or reply text")
+    .option("--expect-monitor <sha256>", "Required monitor fingerprint for --portable or --manifest")
     .action(async (id: string, opts: ExportOptions) => {
       try { await writeSessionExport(id, opts); }
       catch (error) {
@@ -164,8 +205,10 @@ export function registerSessionExportCommands(session: Command): void {
     .description("Verify an exported session offline against a pinned monitor key fingerprint")
     .argument("<file>", "an .html or .htm viewer, a sealed .json bundle, or the .json written by --json-out")
     .option("--accept-unverifiable-content", "Accept redacted, truncated or spilled viewer content as display-only")
+    .option("--run-code <code>", "Verify a signed run summary using the code saved separately at export")
     .option("--json", "Output as JSON"), { expectMonitor: true, ledgerOnly: true, sealCheck: true })
-    .action(async (file: string, opts: TrustFlags & { acceptUnverifiableContent?: boolean }) => {
+    .action(async (file: string, opts: TrustFlags & { acceptUnverifiableContent?: boolean; runCode?: string }) => {
+      if (opts.runCode !== undefined) return checkRunCode(resolve(file), { ...opts, runCode: opts.runCode });
       const pin = opts.expectMonitor?.trim().toLowerCase();
       if (pin === undefined || !/^[0-9a-f]{64}$/.test(pin)) {
         console.error(chalk.red("--expect-monitor <sha256> is required and must be a 64-hex fingerprint obtained out of band"));

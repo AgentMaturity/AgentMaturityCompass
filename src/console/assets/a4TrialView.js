@@ -194,6 +194,18 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     <div class="try-note" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 run checks passed</h3>
       <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
       <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
+      ${verified && answered && tools ? `<div class="try-export">
+        ${btn("Save evidence", "evidence", true)}
+        <span>Signed record without your prompt or reply text</span>
+        <div id="trialEvidence" hidden>
+          <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
+          <label for="trialCode">Run check code</label>
+          <textarea id="trialCode" rows="4" readonly spellcheck="false" autocomplete="off"></textarea>
+          <div class="try-actions">${btn("Copy code", "code", true)}
+            <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></div>
+          <small>Open the checker in a recent browser, choose the saved file and paste the code.</small>
+        </div>
+      </div>` : ""}
       <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
         "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
         "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
