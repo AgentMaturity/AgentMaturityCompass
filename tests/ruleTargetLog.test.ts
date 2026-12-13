@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -407,7 +407,7 @@ describe("the wording guard", () => {
 });
 
 describe("the wording guard over the documents", () => {
-  it("the three sections of docs/AGENT_CONFIG_SECURITY.md, the harness record line and the three changesets hold no word about a rule being backed, advisory or covered", () => {
+  it("the security docs, harness record and pending or archived release entries make no rule coverage claims", () => {
     const doc = readFileSync(join(process.cwd(), "docs/AGENT_CONFIG_SECURITY.md"), "utf8");
     const start = doc.indexOf("## Commands and hosts in instruction files");
     expect(start).toBeGreaterThan(0);
@@ -419,8 +419,19 @@ describe("the wording guard over the documents", () => {
     // The record doc names the Enforce product elsewhere; only its paragraph on this line is checked.
     const record = full.slice(full.indexOf("It also prints"), full.indexOf("so no digest includes it."));
     expect(record).toContain("rule targets");
-    const changesets = ["hl01-rule-targets.md", "hl03-rules-propose.md", "hl04-rule-target-log.md"].map(name => readFileSync(join(process.cwd(), ".changeset", name), "utf8"));
-    for (const text of [sections, record, ...changesets]) expect(text.split("\n").filter(line => BANNED_PRINTED.test(line))).toEqual([]);
-    expect(`${sections}${changesets.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind|ruleIds|stateWord/);
+    const releaseEntries = readFileSync("CHANGELOG.md", "utf8").split(/^(?=- |## )/m);
+    const notes = ([
+      ["hl01-rule-targets", "`amc shield scan-config` now ends with a section on the commands and hosts"],
+      ["hl03-rules-propose", "New command `amc rules propose [dir]`"],
+      ["hl04-rule-target-log", "A native run now writes an audit row, `RULE_TARGET_MATCHED`"],
+    ] as const).map(([slug, prefix]) => {
+      const pending = join(".changeset", `${slug}.md`);
+      if (existsSync(pending)) return readFileSync(pending, "utf8");
+      const archived = releaseEntries.filter(entry => entry.replace(/^- (?:[0-9a-f]{7}: )?/, "").startsWith(prefix));
+      expect(archived, `archived release entry for ${slug}`).toHaveLength(1);
+      return archived[0]!;
+    });
+    for (const text of [sections, record, ...notes]) expect(text.split("\n").filter(line => BANNED_PRINTED.test(line))).toEqual([]);
+    expect(`${sections}${notes.join("")}`).not.toMatch(/ADVISORY_RULE|ruleCoverage|advisoryRules|ruleKind|ruleIds|stateWord/);
   });
 });

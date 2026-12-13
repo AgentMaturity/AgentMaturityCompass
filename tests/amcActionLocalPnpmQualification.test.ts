@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import YAML from "yaml";
 import { afterAll, describe, expect, test } from "vitest";
+import { amcVersion } from "../src/version.js";
 
 interface Step {
   name: string;
@@ -35,6 +36,7 @@ const install = action.runs.steps.find(step => step.name === "Install AMC CLI");
 if (typeof install?.run !== "string") throw new Error("The actual AMC action install run block is required.");
 const installBlock = install.run;
 const installer = readFileSync("amc-action/install-cli.sh", "utf8");
+const releaseAsset = `agent-maturity-compass-${amcVersion}.tgz`;
 const packageBytes = "fixture package bytes; never executed";
 const roots: string[] = [];
 const observations: Array<Record<string, unknown>> = [];
@@ -60,7 +62,7 @@ if (tool === "pnpm" && stage === "build") fixture(join(args[1], "dist", "cli.js"
 if (tool === "npm") fixture(join(args[2], "node_modules", "agent-maturity-compass", "dist", "cli.js"));
 if (tool === "curl") {
   const destination = args[args.indexOf("-o") + 1];
-  const asset = "agent-maturity-compass-1.2.0.tgz";
+  const asset = ${JSON.stringify(releaseAsset)};
   const row = ${JSON.stringify(sha256(packageBytes))} + "  " + asset + "\\n";
   const manifest = process.env.P046_FAIL_STAGE === "checksum-missing" ? row.replace(asset, "other.tgz")
     : process.env.P046_FAIL_STAGE === "checksum-ambiguous" ? row + row
@@ -174,7 +176,7 @@ describe("AMC action local pnpm shell qualification", () => {
     }
   );
 
-  test.each(["latest", "1.2.1", "LOCAL", " ", "1.2.0\n$(touch injected)"])("refuses unsupported input %j", version => {
+  test.each(["latest", "0.0.0", "LOCAL", " ", `${amcVersion}\n$(touch injected)`])("refuses unsupported input %j", version => {
     const result = observe(version);
     expect(result.status).toBe(1);
     expect(result.calls).toEqual([]);
@@ -188,13 +190,13 @@ describe("AMC action local pnpm shell qualification", () => {
     expect(result.stderr).toContain("GITHUB_ACTION_PATH: unbound variable");
   });
 
-  test.each(["", "1.2.0"])("downloads the pinned release for %j and verifies its checksum before installation", (version) => {
+  test.each(["", amcVersion])("downloads the pinned release for %j and verifies its checksum before installation", (version) => {
     const result = observe(version);
     const urls = result.calls.slice(0, 2).map(call => call.args.at(-1));
-    const base = "https://github.com/AgentMaturity/AgentMaturityCompass/releases/download/v1.2.0";
+    const base = `https://github.com/AgentMaturity/AgentMaturityCompass/releases/download/v${amcVersion}`;
     expect(result.status).toBe(0);
     expect(result.calls.map(call => call.tool)).toEqual(["curl", "curl", "npm"]);
-    expect(urls).toEqual([`${base}/SHA256SUMS`, `${base}/agent-maturity-compass-1.2.0.tgz`]);
+    expect(urls).toEqual([`${base}/SHA256SUMS`, `${base}/${releaseAsset}`]);
     expect(result.output).toBe(`cli=${join(result.calls[2]!.args[2]!, "node_modules", "agent-maturity-compass", "dist", "cli.js")}\n`);
   });
 
@@ -205,7 +207,7 @@ describe("AMC action local pnpm shell qualification", () => {
     { stage: "curl", status: 44, tools: ["curl"] },
     { stage: "npm", status: 43, tools: ["curl", "curl", "npm"] }
   ])("blocks installation or CLI output after $stage failure", ({ stage, status, tools }) => {
-    const result = observe("1.2.0", stage);
+    const result = observe(amcVersion, stage);
     expect(result.status).toBe(status);
     expect(result.calls.map(call => call.tool)).toEqual(tools);
     expect(result.output).toBe("");
