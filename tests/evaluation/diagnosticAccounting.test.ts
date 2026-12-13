@@ -14,7 +14,7 @@ import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { budgetsPath } from "../../src/budgets/budgets.js";
 import { toolsConfigPath } from "../../src/toolhub/toolhubValidators.js";
 import { getQuestionSet } from "../../src/diagnostic/questionSets.js";
-import { runDiagnostic } from "../../src/diagnostic/runner.js";
+import { runDiagnostic, runDiagnosticAtWindowEnd } from "../../src/diagnostic/runner.js";
 import * as targets from "../../src/targets/targetProfile.js";
 import type { DiagnosticReport } from "../../src/types.js";
 
@@ -181,4 +181,45 @@ test("a high-risk agent's scoring records cannot penalize the next agent in the 
   expect.soft(before.integrityIndex).toBe(0.95);
   expect.soft(high.integrityIndex).toBe(0.6);
   expect(projection(after)).toEqual(projection(before));
+  const ledger = openLedger(root, { readonly: true });
+  try {
+    const marked = ledger.getAllEvents().filter(e => e.session_id === high.runId).map(e => JSON.parse(e.meta_json));
+    expect(marked.length).toBeGreaterThan(0);
+    for (const row of marked) expect(row).toMatchObject({ runId: high.runId, source: "derived" });
+  } finally { ledger.close(); }
+});
+
+test("a fixed scoring window includes the boundary, excludes later findings and ages evidence at that boundary", async () => {
+  const root = workspace(), day = 86_400_000;
+  const end = Date.now() - 7 * day;
+  // The tagged evidence is 89 days old at the cutoff and 96 days old today. The coverage counts tags even when their observations lose weight.
+  seed(root, undefined, end - 89 * day);
+  audit(root, "boundary", { auditType: "NETWORK_EGRESS_BLOCKED" }, end);
+  audit(root, "outside", { auditType: "UNSUPPORTED_HIGH_CLAIM" }, end + 1);
+  const input = { workspace: root, window: "100d", claimMode: "auto" as const };
+  const a = await runDiagnosticAtWindowEnd(input, end), b = await runDiagnosticAtWindowEnd(input, end);
+  // Full coverage less one 0.03 refusal and the 0.05 missing-model penalty. The next millisecond cannot cost 0.08.
+  expect(a).toMatchObject({ windowEndTs: end, windowStartTs: end - 100 * day, evidenceCoverage: 1,
+    unsupportedClaimCount: 0, integrityIndex: 0.92, trustLabel: "HIGH TRUST" });
+  expect(a.ts).toBeGreaterThan(end);
+  expect(a.status).toBe("UNSIGNED");
+  expect(a.runId).not.toBe(b.runId);
+  expect(projection(a)).toEqual(projection(b));
+  const present = await runDiagnostic(input);
+  expect(present.unsupportedClaimCount).toBe(1);
+  expect(present.evidenceCoverage).toBe(1);
+  expect(a.evidenceTrustCoverage.observed).toBeGreaterThan(present.evidenceTrustCoverage.observed);
+  expect(present.evidenceTrustCoverage.selfReported).toBeGreaterThanOrEqual(0.5);
+});
+
+test("an impossible window end is refused before a write", async () => {
+  const root = workspace();
+  const state = () => {
+    const ledger = openLedger(root, { readonly: true });
+    try { return [ledger.listRuns().length, ledger.getAllEvents().length]; } finally { ledger.close(); }
+  };
+  const before = state();
+  for (const end of [-1, 0, 59_999, 60_000.1, NaN, Infinity, Date.now() + 100_000, Number.MAX_SAFE_INTEGER + 1])
+    await expect(runDiagnosticAtWindowEnd({ workspace: root, window: "1m" }, end)).rejects.toThrow(/window end/i);
+  expect(state()).toEqual(before);
 });

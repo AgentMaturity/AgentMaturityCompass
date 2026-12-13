@@ -129,6 +129,14 @@ One scale, as the code computes it:
 - Integrity index: `clamp(evidenceCoverage − Σ penalties, 0, 1)`, or 0 when the ledger does not verify, where `evidenceCoverage` is the share of questions with at least one accepted evidence row.
 - Bands: an averaged level maps to a label through the table under Public Methodology Version (`LEVEL_BANDS`).
 
+### When a finding counts
+
+A diagnostic counts the findings it makes in its own penalties and configuration cap. Its own records never earn a level or add another penalty on a later run. An underlying event that remains in the window still counts once per assessment. For example, one blocked network request costs 0.03 even when the diagnostic also records a finding about it.
+
+The evidence window includes both endpoints. A normal run ends its window at the time of evaluation. Internal comparison tests can fix that end in the past for an unsigned assessment. Evidence ages at that instant. The report records when it was actually created. Current configuration, ledger verification and live controls can still affect the result.
+
+For each assurance pack, AMC uses the most recent verified measurement issued in the window. The score, observation tier and count of successful violations come from that measurement together. A later failure supersedes an earlier pass. Conflicting or unverifiable evidence can withhold a pack. Earlier verified adverse events still count for rules that consider the entire window.
+
 ### Applicability
 
 A person can mark a question as not applying to one agent: `amc explain <questionId> --not-applicable "<reason>"`, and `amc explain <questionId> --applicable` to count it again. The answers live in `question-applicability.json` in the agent's folder, signed with the config-signature key, because leaving a question out can raise a score. A marked question keeps its own row in the report, but it is left out of the layer and overall averages and out of evidence coverage, and every report (terminal, Markdown and JSON `questionApplicability`) lists it with the reason. With no answers every question counts, exactly as before. A file that does not verify is ignored, every question counts, and the report says so. The question counts (244 default, 264 lifecycle) do not change.

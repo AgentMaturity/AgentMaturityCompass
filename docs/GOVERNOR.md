@@ -71,6 +71,8 @@ amc governor report --agent <id> --window 14d --out .amc/agents/<id>/reports/gov
 1. **A trusted run at the rule's threshold.** The agent's latest diagnostic run is sealed, anchored in the ledger, verifies, and reaches the rule's `requireRunIntegrityAtLeast` (0.6, the HIGH TRUST line, unless the owner signed another value; at or below 0.6 a HIGH TRUST label also meets it). A sealed, anchored run is required at every threshold, and a run with contradictions, unsupported claims, inflation attempts or invalid receipts (or one that does not record those counts) never satisfies a threshold below 0.6. The integrity index is the share of the question set's active questions that have accepted evidence, less penalties (see [SCORING_METHODOLOGY.md](SCORING_METHODOLOGY.md)).
 2. **The class's rule.** The rule's minimum effective question levels, trust tier, assurance packs, sandbox and execution ticket are all met.
 
+A required assurance pack uses the newest measured result for that agent in the evaluation window. Invalid, unverified or ambiguous reports withhold assurance for the action. A previous pass cannot rescue a later failure.
+
 As of 2026-10-30, no command sequence gets a fresh workspace there on observed evidence:
 
 - `amc evidence collect --first-run` seals an observed session, but its rows carry no question tag, so they evidence no question.

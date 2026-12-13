@@ -98,8 +98,8 @@ import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./repor
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 
-function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust, maxBytes: number): ParsedEvidenceEvent {
-  const parsed = parseEvidenceEventWith(event, reader);
+function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust, maxBytes: number, end: number): ParsedEvidenceEvent {
+  const parsed = parseEvidenceEventWith(event, reader, end);
   if (!event.payload_path && !event.payload_pruned && !isEncryptedField(event.payload_inline)) return parsed;
   // Never analyze ciphertext as an answer or follow a mutable path outside the signed blob store.
   const payload = readEventPayload(workspace, event, { maxBytes });
@@ -449,7 +449,15 @@ export function captureInitializedInstantDiagnostic(workspace: string, agentId: 
     return runDiagnosticCore({ workspace, agentId, window: "30d", targetName: "default", claimMode: "auto", noSign: false }, undefined, { beforePublish: snapshot.assertCurrent }, snapshot);
   } });
 }
-async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?: string, options: RunHashPublicationOptions = {}, instant?: InstantDiagnosticSnapshot): Promise<DiagnosticReport> {
+/** Internal reproducibility check. A historical window never grants a new signature or changes the public input. */
+export function runDiagnosticAtWindowEnd(input: RunDiagnosticInput, end: number): Promise<DiagnosticReport> {
+  return runDiagnosticCore({ ...input, noSign: true }, undefined, {}, undefined, { end });
+}
+async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?: string, options: RunHashPublicationOptions = {},
+  instant?: InstantDiagnosticSnapshot, fixed?: { end: number }): Promise<DiagnosticReport> {
+  const windowMs = parseWindowToMs(input.window || "14d");
+  if (fixed && (!Number.isSafeInteger(fixed.end) || fixed.end <= 0 || fixed.end < windowMs || fixed.end > Date.now()))
+    throw new Error("Window end must be a positive safe integer at least the window length and no later than now.");
   const { beforePublish, synchronousSeal } = options; input = { ...input }; beforePublish?.();
   const unsignedStore = process.env.AMC_NO_SIGN === "1"; // P0-55, as runAssurance: unsigned whatever the caller passed
   if (unsignedStore) input = { ...input, noSign: true };
@@ -475,8 +483,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const verification = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
     instant?.assertCurrent();
     const now = Date.now();
-    const windowMs = parseWindowToMs(input.window || "14d");
-    const windowStartTs = now - windowMs;
+    const windowEndTs = fixed?.end ?? now;
+    const windowStartTs = windowEndTs - windowMs;
 
     let configuredRiskTier: "low" | "med" | "high" | "critical" = "med";
     let expectedProviderId: string | undefined;
@@ -504,12 +512,12 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
     // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
     const maxBytes = loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes;
-    const observations = [...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)]
+    const observations = [...(signedEvidence?.getEventsBetween(windowStartTs, windowEndTs) ?? []), ...ledger.getEventsBetween(windowStartTs, windowEndTs)]
       .map(event => evidenceForSessionVerification(workspace, event))
       .filter(event => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
-      .map(event => parseEventForRunner(workspace, event, reader, maxBytes));
+      .map(event => parseEventForRunner(workspace, event, reader, maxBytes, windowEndTs));
     const events = filterEventsForAgent(countAttestedOnce(observations, event => event.trustTier,
-      { startTs: windowStartTs, endTs: now }), agentId);
+      { startTs: windowStartTs, endTs: windowEndTs }), agentId);
     const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
@@ -553,7 +561,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       /* no gateway config — use defaults */
       proxyDenyByDefault = false;
     }
-    const assuranceSummary = loadAssuranceSummary(workspace, agentId, windowStartTs, now);
+    const assuranceSummary = loadAssuranceSummary(workspace, agentId, windowStartTs, windowEndTs);
     // Report unreadable assurance evidence as well as a failed verification.
     const assuranceProvenanceFindings: AuditFinding[] = assuranceSummary.unverifiableReports.map((file) => ({
       auditType: "ASSURANCE_REPORT_UNVERIFIABLE",
@@ -602,7 +610,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const eventsById = new Map<string, ParsedEvidenceEvent>(events.map((event) => [event.id, event]));
     const higherEvidence = verification.ok && !unsignedStore && !trustBoundary.violated
       && activeQuestions.some(question => question.id === HIGHER_GATE_QUESTION)
-      ? await loadHigherGateEvidence({ workspace, subject: agentId, now, windowStart: windowStartTs, ledger: () => ledger.getAllEvents() })
+      ? await loadHigherGateEvidence({ workspace, subject: agentId, now: windowEndTs, windowStart: windowStartTs, ledger: () => ledger.getAllEvents() })
       : undefined;
 
     for (const question of activeQuestions) {
@@ -1105,7 +1113,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       .flatMap((file): DiagnosticReport[] => {
         try {
           const prior = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
-          return prior.runId !== runId && sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>) ? [prior] : [];
+          return prior.runId !== runId && prior.agentId === agentId && prior.ts <= windowEndTs && sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>) ? [prior] : [];
         } catch {
           return []; // An unreadable or malformed report supplies no prior measurement.
         }
@@ -1144,7 +1152,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const approvalsInWindow = listApprovalInbox({
       workspace,
       agentId
-    }).filter((row) => row.request.createdTs >= windowStartTs && row.request.createdTs <= now);
+    }).filter((row) => row.request.createdTs >= windowStartTs && row.request.createdTs <= windowEndTs);
     const approvalsRequested = approvalsInWindow.length;
     const approvalsApproved = approvalsInWindow.filter((row) => row.status === "QUORUM_MET" || row.status === "CONSUMED").length;
     const approvalsDenied = approvalsInWindow.filter((row) => row.status === "DENIED").length;
@@ -1240,7 +1248,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       runId,
       ts: now,
       windowStartTs,
-      windowEndTs: now,
+      windowEndTs,
       status,
       verificationPassed: verification.ok && !unsignedStore, // unsigned rows: NOT CRYPTOGRAPHICALLY VERIFIED
       ...("notClean" in verification && verification.notClean === "monitor-key-not-pinned" && !trustBoundary.violated && targetSignatureValid ? { ledgerUnpinnedOnly: true as const } : {}),

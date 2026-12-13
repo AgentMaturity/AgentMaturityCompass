@@ -24,7 +24,7 @@ export function parseEvidenceEvent(event: EvidenceEvent): ParsedEvidenceEvent {
 }
 
 /** parseEvidenceEvent with the trust an ATTESTED row is checked against; share one reader per evaluation. */
-export function parseEvidenceEventWith(event: EvidenceEvent, reader: () => ReaderTrust): ParsedEvidenceEvent {
+export function parseEvidenceEventWith(event: EvidenceEvent, reader: () => ReaderTrust, asOf = Date.now()): ParsedEvidenceEvent {
   let meta: Record<string, unknown> = {};
   try {
     meta = JSON.parse(event.meta_json) as Record<string, unknown>;
@@ -36,7 +36,7 @@ export function parseEvidenceEventWith(event: EvidenceEvent, reader: () => Reade
   // evaluateGate drop them.
   const baselineTrustTier = effectiveTrustTier(event, reader) ?? "SELF_REPORTED";
   const staleEvidence =
-    Number.isFinite(event.ts) && event.ts > 0 && Date.now() - event.ts > EVIDENCE_STALE_AFTER_MS;
+    Number.isFinite(event.ts) && event.ts > 0 && asOf - event.ts > EVIDENCE_STALE_AFTER_MS;
   const trustTier = staleEvidence ? degradeTrustTierForStaleness(baselineTrustTier) : baselineTrustTier;
 
   const text = event.payload_inline ?? "";

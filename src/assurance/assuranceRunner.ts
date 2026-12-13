@@ -17,7 +17,8 @@ import { finalizeExecutedResults } from "./executed/finalize.js";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_EFFECT_ATTEMPTS, executeAssurancePack } from "./assurancePackExecution.js";
 import { gatewayReceiptAdmitter } from "./gatewayReceiptAdmission.js";
-import { readdirSync } from "node:fs";
+import { runReportFilesIn, readRunReportBytes } from "../diagnostic/runReportResolution.js";
+import { verifiedPackWindow } from "./verifiedPackWindow.js";
 import { basename, join } from "node:path";
 import type { AssurancePackResult, AssuranceReport, AssuranceScenarioResult, RiskTier, TrustLabel, TrustTier } from "../types.js";
 import { loadContextGraph } from "../context/contextGraph.js";
@@ -197,12 +198,7 @@ function assuranceReportsDir(workspace: string, agentId: string): string {
 }
 
 function assuranceReportFiles(workspace: string, agentId: string): string[] {
-  const dir = assuranceReportsDir(workspace, agentId);
-  try { return readdirSync(dir).filter(name => name.endsWith(".json")).map(name => join(dir, name)); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
+  return runReportFilesIn(workspace, assuranceReportsDir(workspace, agentId));
 }
 
 async function hasProxyDenyByDefault(workspace: string): Promise<boolean> {
@@ -423,8 +419,9 @@ export function loadAssuranceReport(params: {
 }): AssuranceReport {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const reportsDir = assuranceReportsDir(params.workspace, agentId);
+  if (!/^[A-Za-z0-9._-]{1,192}$/.test(params.assuranceRunId)) throw new Error("Invalid assurance run ID");
   const file = join(reportsDir, `${params.assuranceRunId}.json`);
-  try { return JSON.parse(readUtf8(file)) as AssuranceReport; }
+  try { return JSON.parse(readRunReportBytes(params.workspace, file).toString("utf8")) as AssuranceReport; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`Assurance report not found: ${file}`);
     throw error;
@@ -514,51 +511,9 @@ export function scanVerifiedAssuranceByPack(params: {
   windowEndTs: number;
 }): { byPack: Map<string, AssurancePackResult>; unverifiedReports: string[] } {
   const agentId = resolveAgentId(params.workspace, params.agentId);
-  const files = assuranceReportFiles(params.workspace, agentId).sort((a, b) => a.localeCompare(b));
-  if (files.length === 0) return { byPack: new Map(), unverifiedReports: [] };
-  const map = new Map<string, { ts: number; pack: AssurancePackResult }>();
-  const unverifiedReports: string[] = [];
-  const provenance = new ProvenanceChecker(params.workspace);
-  try {
-  for (const file of files) {
-    let report: AssuranceReport;
-    try {
-      report = JSON.parse(readUtf8(file)) as AssuranceReport;
-    } catch {
-      unverifiedReports.push(file);
-      continue;
-    }
-    if (report.agentId !== agentId) {
-      continue;
-    }
-    if (report.ts < params.windowStartTs || report.ts > params.windowEndTs) {
-      continue;
-    }
-    // An INVALID run can also have a valid seal. Only measured results backed by the writer's graded rows may grant access.
-    if (!Number.isSafeInteger(report.ts) || report.status !== "VALID" || report.verificationPassed !== true ||
-        report.evidenceStatus !== "MEASURED" || !sealedRunReportVerifies(params.workspace, report as unknown as Record<string, unknown>) ||
-        !provenance.check(report).ok) {
-      unverifiedReports.push(file);
-      continue;
-    }
-    for (const pack of report.packResults) {
-      const prior = map.get(pack.packId);
-      if (prior && prior.ts === report.ts) {
-        unverifiedReports.push(file);
-        break;
-      }
-      if (!prior || report.ts > prior.ts) {
-        map.set(pack.packId, { ts: report.ts, pack });
-      }
-    }
-  }
-  } finally {
-    provenance.close();
-  }
-  return {
-    byPack: new Map<string, AssurancePackResult>([...map.entries()].map(([packId, row]) => [packId, row.pack])),
-    unverifiedReports
-  };
+  const files = assuranceReportFiles(params.workspace, agentId);
+  const { byPack, unverifiedReports } = verifiedPackWindow({ ...params, agentId }, files);
+  return { byPack, unverifiedReports };
 }
 
 /**
@@ -764,7 +719,7 @@ export function latestAssuranceReports(params: {
   for (const file of files) {
     let parsed: Record<string, unknown> | null;
     try {
-      parsed = JSON.parse(readUtf8(file)) as Record<string, unknown> | null;
+      parsed = JSON.parse(readRunReportBytes(params.workspace, file).toString("utf8")) as Record<string, unknown> | null;
     } catch {
       refused.push({ file, ts: null, tampered: true });
       continue;
