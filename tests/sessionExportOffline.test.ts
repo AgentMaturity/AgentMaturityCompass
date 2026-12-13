@@ -47,17 +47,18 @@ function runSession(workspace: string, close = true): string {
 }
 
 /** Exports a session, then destroys the workspace: what comes back is what a third party holds. */
-function exportAndDetach(): { bundle: SessionExport; fingerprint: string; sessionId: string } {
+async function exportAndDetach(): Promise<{ bundle: SessionExport; fingerprint: string; sessionId: string }> {
   const workspace = newWorkspace();
   const sessionId = runSession(workspace);
   const bundle = exportSessionBundle({ workspace, sessionId });
+  await Promise.resolve();
   rmSync(workspace, { recursive: true, force: true });
   return { bundle: JSON.parse(JSON.stringify(bundle)) as SessionExport, fingerprint: bundle.descriptor.monitorKeyFingerprint, sessionId };
 }
 
 describe("session export verifies offline", () => {
-  test("a sealed session exports and verifies with only the bundle and the pinned fingerprint", () => {
-    const { bundle, fingerprint, sessionId } = exportAndDetach();
+  test("a sealed session exports and verifies with only the bundle and the pinned fingerprint", async () => {
+    const { bundle, fingerprint, sessionId } = await exportAndDetach();
     const verdict = verifySessionExport({ bundle, expectedMonitorFingerprint: fingerprint });
     expect(verdict).toMatchObject({ ok: true, errors: [], sessionId, eventCount: bundle.rows.length });
     expect(verdict.monitorPublicKeyPem).not.toBeNull();
@@ -65,16 +66,16 @@ describe("session export verifies offline", () => {
     expect(bundle.rows.at(-1)?.event_type).toBe("session/close");
   });
 
-  test("the wrong fingerprint is refused: the carried keys never vouch for themselves", () => {
-    const { bundle } = exportAndDetach();
+  test("the wrong fingerprint is refused: the carried keys never vouch for themselves", async () => {
+    const { bundle } = await exportAndDetach();
     const verdict = verifySessionExport({ bundle, expectedMonitorFingerprint: "a".repeat(64) });
     expect(verdict.ok).toBe(false);
     expect(verdict.errors).toContain("trust root: no carried monitor key matches the expected fingerprint");
     expect(verdict.monitorPublicKeyPem).toBeNull();
   });
 
-  test("one altered row payload breaks the row's hash; a dropped seal and a re-stated descriptor are caught", () => {
-    const { bundle, fingerprint } = exportAndDetach();
+  test("one altered row payload breaks the row's hash; a dropped seal and a re-stated descriptor are caught", async () => {
+    const { bundle, fingerprint } = await exportAndDetach();
     const tampered = structuredClone(bundle);
     tampered.rows[2]!.payload_inline = JSON.stringify({ forged: true });
     tampered.rows[2]!.payload_sha256 = sha256Hex(tampered.rows[2]!.payload_inline!);
@@ -95,8 +96,8 @@ describe("session export verifies offline", () => {
     expect(verdict.errors.some((error) => /seal names|does not end with session\/close/.test(error))).toBe(true);
   });
 
-  test("every descriptor field is recomputed from the signed rows: editing any one, or the unsigned record times with it, is refused (fix3 S21)", () => {
-    const { bundle, fingerprint } = exportAndDetach();
+  test("every descriptor field is recomputed from the signed rows: editing any one, or the unsigned record times with it, is refused (fix3 S21)", async () => {
+    const { bundle, fingerprint } = await exportAndDetach();
     // The window is the open and close rows' own timestamps (inside their hash pre-images), not the record's columns.
     expect(bundle.descriptor).toMatchObject({ startedTs: bundle.rows[0]!.ts, endedTs: bundle.rows.at(-1)!.ts, agentId: "default", runtime: bundle.rows[0]!.runtime });
     const verify = (edited: SessionExport) => verifySessionExport({ bundle: edited, expectedMonitorFingerprint: fingerprint });
@@ -147,9 +148,11 @@ describe("session export verifies offline", () => {
     expect(() => exportSessionBundle({ workspace, sessionId })).toThrow(/not sealed.*\/exit.*amc session export .* --out session-[0-9a-z-]{8}\.html/);
   });
 
-  test("the CLI verifies a sealed bundle, viewer and canonical viewer JSON offline and refuses tampering", () => {
+  test("the CLI verifies a sealed bundle, viewer and canonical viewer JSON offline and refuses tampering", async () => {
     const workspace = newWorkspace();
     const sessionId = runSession(workspace);
+    // Let the SQLite writer publish the queued seal checkpoint before detaching the entire workspace.
+    await Promise.resolve();
     const holder = newDir("amc-session-export-holder-");
     const out = join(holder, "session.amcsession.json");
     const viewer = join(holder, "session.htm"), viewerJson = join(holder, "session.viewer.json");
@@ -158,6 +161,13 @@ describe("session export verifies offline", () => {
     const exported = spawnSync(process.execPath, [cli, "session", "export", sessionId, "--out", out, "--json"], { cwd: workspace, env, encoding: "utf8" });
     expect(exported.status, exported.stderr).toBe(0);
     const { monitorKeyFingerprint } = JSON.parse(exported.stdout) as { monitorKeyFingerprint: string };
+    const portable = join(holder, "records.json");
+    const records = spawnSync(process.execPath, [cli, "session", "export", sessionId, "--out", portable,
+      "--portable", "--expect-monitor", monitorKeyFingerprint], { cwd: workspace, env, encoding: "utf8" });
+    expect(records.status, records.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(portable, "utf8"))).toMatchObject({ receipts: [], trace: {
+      model: { provider: "anthropic", model_id: "claude-opus-4-8" }, policy: { bundle_hash: "sha256:" + sha256Hex("policy") }
+    } });
     const exportedViewer = spawnSync(process.execPath, [cli, "session", "export", sessionId, "--out", viewer, "--json-out", viewerJson, "--json"], { cwd: workspace, env, encoding: "utf8" });
     expect(exportedViewer.status, exportedViewer.stderr).toBe(0);
     expect(JSON.parse(exportedViewer.stdout)).toMatchObject({ sessionId, monitorKeyFingerprint });

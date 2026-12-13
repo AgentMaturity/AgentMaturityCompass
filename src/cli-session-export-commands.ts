@@ -40,6 +40,8 @@ export function parseSessionExportFile(path: string, text: string): ExtractedSes
 
 interface ExportOptions {
   out: string;
+  portable?: boolean;
+  expectMonitor?: string;
   json?: boolean;
   includeContent?: boolean;
   decryptContent?: boolean;
@@ -50,6 +52,19 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
   const outFile = resolve(opts.out);
   const ext = exportExtension(outFile);
   const workspace = process.cwd();
+  if (opts.portable) {
+    if (ext !== ".json" || opts.includeContent || opts.decryptContent || opts.jsonOut !== undefined) {
+      throw new Error("--portable needs a new .json output and accepts no viewer options");
+    }
+    if (!opts.expectMonitor) throw new Error("--portable requires --expect-monitor");
+    const { exportPortableSession } = await import("./attest/portableSession.js");
+    const records = exportPortableSession(workspace, id, opts.expectMonitor, trustFromFlags({ expectMonitor: opts.expectMonitor }, ["ledger-row"]));
+    writeFileSync(outFile, JSON.stringify(records, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    const summary = { outFile, eventCount: records.eventCount, receiptCount: records.receipts.length, artifactKeyId: records.artifactKeyId };
+    console.log(opts.json ? JSON.stringify(summary) : `Wrote one TRACE record and ${records.receipts.length} DSSE receipts to ${outFile}`);
+    return;
+  }
+  if (opts.expectMonitor !== undefined) throw new Error("Use --expect-monitor with --portable on export");
   let monitorKeyFingerprint: string;
   let eventCount: number;
   let description = "";
@@ -134,6 +149,8 @@ export function registerSessionExportCommands(session: Command): void {
     .option("--include-content", "Embed redacted, bounded message and tool text in the viewer, unless ledger payload encryption is enabled")
     .option("--decrypt-content", "With --include-content, allow decrypting encrypted blobs or spills for the viewer")
     .option("--json-out <path>", "Also write the viewer's document to this .json file")
+    .option("--portable", "Export a signed TRACE record and DSSE receipt statements for a sealed SQLite session")
+    .option("--expect-monitor <sha256>", "Required monitor fingerprint for --portable")
     .action(async (id: string, opts: ExportOptions) => {
       try { await writeSessionExport(id, opts); }
       catch (error) {
