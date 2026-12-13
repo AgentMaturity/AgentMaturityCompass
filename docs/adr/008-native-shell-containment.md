@@ -124,7 +124,8 @@ does.
   system service fail closed: keychain lookups and Security.framework trust
   evaluation through trustd.
 - `sandbox-exec` is deprecated. The profile was checked by hand on macOS 26.6.2
-  (25G83, arm64); no CI job has run it yet.
+  (25G83, arm64). [ADR 033](033-macos-sandbox-contingency.md) covers refusal
+  if the tool becomes unavailable before or during a session.
 - RLIMIT_NPROC counts every process the kernel charges to the user (threads on
   Linux), so the cap is relative to the count at launch. On macOS that count is
   measured from the kernel, because `ps` counted about 27 more there, matching
