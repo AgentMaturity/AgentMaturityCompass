@@ -33,6 +33,7 @@ See [API_SURFACES.md](./API_SURFACES.md) for the boundary and deprecation mappin
   A4 store.
 - Model/provider allowlists are enforced from signed bridge config and signed model taxonomy.
 - Bridge writes `llm_request` + `llm_response` evidence with receipts and hashes.
+- Leased session hooks record [who the lease names](AGENT_IDENTITY.md#who-started-a-run) alongside the provider's self-reported account.
 - Prompt text is redacted by default; raw secrets/tokens are never persisted.
 
 ## Provider Coverage

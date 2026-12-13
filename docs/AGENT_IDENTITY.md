@@ -135,6 +135,26 @@ or verified also counts as regulated.
 2. Send it in `x-amc-lease` (or `Authorization: Bearer`) instead of `x-amc-agent-token`.
 3. Remove the static token from the agent's environment before activating a compiled plan.
 
+## Who started a run
+
+The gateway adds `runIdentity` to the metadata of leased `llm_request` and `llm_response` records.
+The Bridge does the same for `HOOK_SESSION_EVENT` reports authenticated with a lease. The hook's account of
+what happened stays self-reported. Older records and calls without a verified lease can lack this object.
+
+| Field | What it tells you |
+| --- | --- |
+| `schema` | `amc.run-identity/v1` identifies the record format. |
+| `acting.agentId` | The agent named in the verified lease. |
+| `acting.runAs` and `acting.spiffeId` | The final delegate's execution identity and optional workload ID. Without a matching chain AMC uses the lease's agent ID and leaves the workload ID empty. |
+| `triggering` | The human at the start of the delegation chain, identified by provider and subject, or the service that started it, identified by service ID. For an older lease naming a local user, this holds that user's ID with kind `user`. |
+| `triggeringBasis` | `delegation-chain` or `lease-principal` says where the identity came from. `none-named` means the lease names no principal. `delegation-chain-unavailable` means AMC could not confirm a matching chain for this record. In both cases `triggering` is null. |
+| `credential` | The lease version, lease ID, carrier and optional chain digest. The bearer token stays out of the record. |
+
+Pairing codes and `amc lease issue` without a principal can produce leases that name no user.
+An ID records who the lease was issued for. It cannot establish that a user was still active when the call arrived.
+Anyone holding a bearer credential can present it. A SPIFFE ID verified at issuance identifies the workload
+at that point. A later call alone cannot establish which process sent it.
+
 ## Decision log
 
 `src/governor/decisionLog.ts`. Each authorization decision writes exactly one entry to the ledger as an `audit` row
@@ -166,8 +186,9 @@ The entry follows the shape of the OpenID AuthZEN Authorization API 1.0 evaluati
 
 Subject fields come only from AMC's own records. The record's `agentSuppliedMetadata` is never read.
 
-Principal subjects are personal data. Exports that leave the operator's control should pseudonymize
-`subject.properties.principal`.
+Principal subjects are personal data. The new run identity holds user and service IDs and omits usernames.
+Pseudonymize `subject.properties.principal` and `runIdentity.triggering.subject` in copies that leave the
+operator's control. Keep the original signed records intact for verification.
 
 ## Integration notes
 
