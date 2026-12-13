@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, verify } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import Database from "better-sqlite3";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,6 +231,19 @@ optionalAnchorTest("anchors only the covered prefix and verifies the receipt and
         expectMonitor: sha256Hex(getPublicKeyPem(workspace, "monitor")), pubkey: { path: auditorFile, purposes: ["artifact-seal"] } });
       expect(publicAnchorStatus(workspace, unpinnedLog)).toMatchObject({ status: "unanchored", reason: "not-verified" });
       expect(await anchorCheck(unpinnedLog)).toMatchObject({ status: "WARN", details: [expect.stringMatching(/^Public log anchor: not verified \(unanchored\): /)] });
+      // The ledger cut below the anchored checkpoint's head, with the checkpoint, note and receipt left in place: the
+      // receipt still verifies, and the anchor is never read as verified over a ledger that does not hold what it names.
+      const cut = join(consumer, "cut-copy");
+      cpSync(workspace, cut, { recursive: true });
+      const cutDb = new Database(join(cut, ".amc", "evidence.sqlite"));
+      try {
+        cutDb.exec("DROP TRIGGER IF EXISTS no_delete_evidence");
+        cutDb.prepare("DELETE FROM evidence_events WHERE rowid >= (SELECT rowid FROM evidence_events WHERE event_hash = ?)")
+          .run(readCheckpointChain(workspace, trust)[0]!.checkpoint.ledger.headEventHash);
+      } finally { cutDb.close(); }
+      expect(publicAnchorStatus(cut, trust)).toEqual({ status: "invalid", detail: "the ledger no longer holds the head of anchored checkpoint 1" });
+      expect((await verifyAll({ workspace: cut, trust })).checks.find(check => check.id === "public-anchor")).toEqual({ id: "public-anchor", status: "FAIL",
+        critical: false, details: ["Public log anchor: INVALID (the ledger no longer holds the head of anchored checkpoint 1)"] });
       const storedReceipt = anchorReceiptPath(workspace, checkpoint.sequence, "fixture");
       const tampered = structuredClone(response!);
       tampered.inclusionProof.hashes[0] = asB64(sha256Hex("changed sibling"));

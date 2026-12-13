@@ -8,7 +8,7 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anchorReceiptPath, anchorsDir, checkpointNotePath, checkpointNoteText } from "../../src/transparency/anchors/anchor.js";
-import { publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, withoutPublicAnchorLine, withPublicAnchorLine } from "../../src/transparency/anchors/anchorStatus.js";
+import { anchoredOverLedger, publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, withoutPublicAnchorLine, withPublicAnchorLine } from "../../src/transparency/anchors/anchorStatus.js";
 import { unverifiedClaim } from "../../src/cli/claimOutput.js";
 import { printExecutiveSummary } from "../../src/cli/reportRenderers.js";
 import { explainDiagnosticReportStatus } from "../../src/diagnostic/runner.js";
@@ -129,9 +129,25 @@ describe("publicAnchorStatus", () => {
   });
 });
 
+describe("a verified anchor and the ledger it names", () => {
+  const anchor = { sequence: 3, log: "fixture", detail: "the log holds the checkpoint" };
+
+  test("a ledger that no longer holds the anchored checkpoint's head is never read as verified", () => {
+    const status = anchoredOverLedger(anchor, null);
+    expect(status).toEqual({ status: "invalid", detail: "the ledger no longer holds the head of anchored checkpoint 3" });
+    expect(publicAnchorLine(status)).toBe("Public log anchor: INVALID (the ledger no longer holds the head of anchored checkpoint 3)");
+  });
+
+  test("a ledger that holds the head stays verified and says where the head is", () => {
+    const status = anchoredOverLedger(anchor, { position: 40, total: 52 });
+    expect(status).toEqual({ status: "anchored", ...anchor, headPosition: 40, eventCount: 52 });
+    expect(publicAnchorLine(status)).toBe("Public log anchor: verified, covers checkpoint 3 in fixture");
+  });
+});
+
 describe("the anchor lines", () => {
   test("each state reads as the task words it", () => {
-    expect(publicAnchorLine({ status: "anchored", sequence: 4, log: "rekor", detail: "x" })).toBe("Public log anchor: verified, covers checkpoint 4 in rekor");
+    expect(publicAnchorLine({ status: "anchored", sequence: 4, log: "rekor", detail: "x", headPosition: 9, eventCount: 12 })).toBe("Public log anchor: verified, covers checkpoint 4 in rekor");
     expect(publicAnchorLine({ status: "invalid", detail: "bad proof" })).toBe("Public log anchor: INVALID (bad proof)");
     expect(publicAnchorLine({ status: "unanchored", reason: "not-verified", detail: "the log is not pinned" }))
       .toBe("Public log anchor: not verified (unanchored): the log is not pinned");

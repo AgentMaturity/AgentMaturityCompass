@@ -51,6 +51,8 @@ import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, type LiveLegacySession } from "./sessionLiveness.js";
 import { verifyEvents, verifySessions, type AuditCollector, type LiveScope, type SessionLifecycle } from "./ledgerEventChecks.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints } from "./sealRefusals.js";
+import { checkpointsDir } from "../time/checkpoint.js";
 
 /**
  * Default heartbeat window for the OPEN vs INTERRUPTED verdict on an unsealed,
@@ -142,6 +144,11 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
   firstAudit?: string;
   /** With options.headAnchor: whether the store still holds the head this machine recorded (ledgerHeadAnchor.ts). */
   headAnchor?: HeadAnchorReport;
+  /**
+   * Sentences about the signed ledger checkpoints that a verify command prints. Absent in a workspace with no checkpoint.
+   * A session log kept outside the SQLite ledger is named here as not compared, so it never reads as checked.
+   */
+  checkpointNotes?: string[];
 }
 
 /** P0-09 step 9: what a ledger verdict says when no pinned monitor key anchors it. */
@@ -197,6 +204,12 @@ export interface LedgerVerifyOptions {
   isolateSessionOrphans?: boolean;
   /** Verify commands only: compare with this machine's head mark; a store that no longer holds it fails. Readers and writers never set it. */
   headAnchor?: boolean;
+  /**
+   * False switches off the comparison of the ledger with its own signed checkpoints (sealRefusals.ts), which otherwise
+   * fails a ledger that contradicts them. Only for a caller that verifies an exported copy made without checkpoint
+   * files, that runs the comparison itself, or that is a writer's preflight (recording must go on after an incident).
+   */
+  checkpointComparison?: boolean;
 }
 
 
@@ -405,7 +418,8 @@ export function anchoredStoreVerifier(trust?: TrustContext): AnchoredStoreVerifi
     const key = `${identity}\0${path}`;
     let verified = seen.get(key);
     if (verified === undefined) {
-      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
+      // The head record's own check of a store at another path, used by writers' preflights too: no checkpoint comparison.
+      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false, ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
       seen.set(key, verified);
     }
     return verified;
@@ -444,6 +458,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   let auditsRead = false;
   let alternateSealStatus: SessionSealDowngradeStatus | undefined;
   let marker: ReturnType<typeof readSessionStoreMarker> = null;
+  // A continuation or start preflight verifies a prefix for a writer; only a whole-ledger verdict compares checkpoints.
+  const compareCheckpoints = continuation === undefined && options.checkpointComparison !== false;
+  const checkpointNotes: string[] = [];
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -499,10 +516,14 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions({ workspace: workspacePath, events: selected.getAllEvents(), sessions: selected.getAllSessions() }, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
+        if (compareCheckpoints) chainErrors.push(...checkpointComparisonErrors(compareLedgerWithCheckpoints(workspacePath, selected.db, options.trust)));
         if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db);
         options.onVerifiedLedger?.(selected);
       };
       if (selected.db.inTransaction) verifySnapshot(); else selected.db.transaction(verifySnapshot)();
+    }
+    if (compareCheckpoints && jsonlBackend && pathExists(checkpointsDir(workspacePath)) && readdirSync(checkpointsDir(workspacePath)).some(name => name.endsWith(".json"))) {
+      checkpointNotes.push(`Signed ledger checkpoints commit to the SQLite evidence ledger only; the ${marker === "postgres" ? "PostgreSQL session store" : "JSONL session log"} was not compared with them.`);
     }
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
     if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
@@ -557,6 +578,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     sessions,
     ...(payloadsNotEvaluated.length ? { payloadsNotEvaluated } : {}),
     ...(headAnchor ? { headAnchor: headAnchor.report } : {}),
+    ...(checkpointNotes.length ? { checkpointNotes } : {}),
     ...(auditsRead && audits ? { audits: audits.found, ...(audits.first ? { firstAudit: audits.first } : {}) } : {})
   };
 }

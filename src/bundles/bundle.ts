@@ -959,8 +959,9 @@ export async function verifyEvidenceBundle(bundleFile: string, trust: TrustConte
           signature: "public-keys/monitor.pub", context: trust, keyHistory: bundleKeyHistory(extracted.rootDir, "monitor") });
         // D-INT-7: the copy is verified as of its signed export time, iff the manifest and its files verified and its signer is admitted.
         const now = verifyInstantFor({ signedTs: readExportTs(extracted.rootDir), admitted: manifestSignatureVerified && manifestFilesVerified && manifestAdmitted });
+        // An exported copy carries no checkpoint files, so the ledger is not compared with them here.
         const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, {
-          externallyAuthenticatedPayloads, now,
+          externallyAuthenticatedPayloads, now, checkpointComparison: false,
           ...(monitor.status === "admitted" && monitor.keyId ? { expectedMonitorFingerprint: monitor.keyId } : {})
         });
         for (const error of ledgerResult.errors) {

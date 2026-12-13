@@ -12,7 +12,7 @@ import { holdVerdict, withLegalHoldLock } from "./residency/legalHoldRegistry.js
 import { prepareFileSignatureWithAuditor } from "./org/orgSigner.js";
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from "./keys/provider.js";
 import {
-  prepareVerifyRepairAsync, archivedStores, planVerifyRepair, QUARANTINE_DIR, RepairRefused, RepairPublicationError, sealPlannedSessions,
+  prepareVerifyRepairAsync, archivedRecordCounts, archivedStores, planVerifyRepair, QUARANTINE_DIR, RepairRefused, RepairPublicationError, sealPlannedSessions,
   type HoldState, type RepairPlan
 } from "./ledger/verifyRepair.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
@@ -48,6 +48,13 @@ function printNotEvaluated(plan: RepairPlan): void {
   console.log(`No repair is proposed while they cannot be checked. Next: ${VAULT_UNLOCK_PATHS}, then run amc verify --repair again.`);
 }
 
+/** One sentence when the archive carries signed checkpoints or public log anchors; nothing for a workspace that has none. */
+function ledgerRecordsSentence(files: RepairPlan["files"], verb: "move" | "moved"): string | null {
+  const { checkpoints, anchors } = archivedRecordCounts(files);
+  return checkpoints + anchors === 0 ? null
+    : `${checkpoints} signed ledger checkpoint(s) and ${anchors} public log anchor(s) ${verb} with the ledger they describe; the next checkpoint starts a new chain at 1.`;
+}
+
 function printPlan(plan: RepairPlan): void {
   const counts = Object.entries(plan.errorCounts).map(([kind, count]) => `${kind} ${count}`).join(", ");
   console.log(chalk.red(`Verification FAILED (${counts})`));
@@ -78,6 +85,11 @@ function printPlan(plan: RepairPlan): void {
   console.log("Recovery plan: archive the evidence store. --apply would move these files:");
   for (const file of plan.files) console.log(`  ${file.path} (${file.bytes} bytes)`);
   console.log(`  ${plan.files.length} file(s), ${total} bytes, to ${QUARANTINE_DIR}/<id>/ with a signed receipt. .amc/reports and every other file stay in place.`);
+  const records = ledgerRecordsSentence(plan.files, "move");
+  if (records) console.log(`  ${records}`);
+  if (plan.errorCounts.checkpoint_contradiction) {
+    console.log(chalk.yellow("  The ledger contradicts its own signed checkpoint. If a backup holds the missing rows, restore them instead; archive only when they are lost."));
+  }
   console.log(chalk.gray("  A ledger with holes cannot verify, so the whole store moves. Every original byte stays in the quarantine folder."));
 }
 
@@ -127,6 +139,8 @@ async function applyPlan(workspace: string, plan: RepairPlan, yes: boolean): Pro
     });
     const { receipt } = withLegalHoldLock(workspace, () => prepared.apply());
     console.log(chalk.green(`Archived ${receipt.moved.length} file(s) to ${QUARANTINE_DIR}/${receipt.id}/`));
+    const records = ledgerRecordsSentence(plan.files, "moved");
+    if (records) console.log(records);
     console.log(`Receipt: ${QUARANTINE_DIR}/${receipt.id}/repair-receipt.json (signed as REPAIR_RECEIPT)`);
     console.log(chalk.gray("To restore: move each file back to the path its receipt names, then run amc verify."));
     return 0;

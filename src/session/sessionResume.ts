@@ -163,7 +163,9 @@ function assertChainIntact(sessionId: string, rows: readonly EvidenceEvent[]): v
 
 /** The ledger's own hash/signature verdict; refused on any chain error. */
 function assertLedgerVerifies(workspace: string, sessionId: string, allowIncompleteLegacy: boolean, allowUnrelatedOrphans: boolean): void {
-  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: allowUnrelatedOrphans }) : verifyLedgerIntegrity(workspace);
+  // A writer's preflight: recording goes on after an incident, so the ledger is not compared with its checkpoints here.
+  const verdict = allowIncompleteLegacy ? verifyNativeSessionContinuation(workspace, sessionId, { isolateSessionOrphans: allowUnrelatedOrphans })
+    : verifyLedgerIntegrity(workspace, { checkpointComparison: false });
   if (!verdict.chain.ok) {
     throw new SessionResumeRefused("TAMPERED", "the evidence ledger does not verify", verdict.chain.errors);
   }

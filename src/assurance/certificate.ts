@@ -622,7 +622,8 @@ export async function verifyCertificate(params: {
         signature: "public-keys/monitor.pub", context: params.trust, keyHistory: certKeyHistory(extracted, "monitor") });
       // D-INT-7: the carried ledger is verified as of the signed issuedTs, iff cert.sig covers it and its signer is admitted.
       const now = verifyInstantFor({ signedTs: cert.issuedTs, admitted: signedLedger && issuer?.status === "admitted" });
-      const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, { now, ...(signedLedger ? { externallyAuthenticatedPayloads: blobs } : {}),
+      // An exported copy carries no checkpoint files, so the ledger is not compared with them here.
+      const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, { now, checkpointComparison: false, ...(signedLedger ? { externallyAuthenticatedPayloads: blobs } : {}),
         ...(monitor.status === "admitted" && monitor.keyId ? { expectedMonitorFingerprint: monitor.keyId } : {}) });
       if (!ledgerResult.ok) {
         errors.push(...ledgerResult.errors.map((error) => `ledger verify failed: ${error}`));

@@ -14,6 +14,7 @@ import { loadTrustConfig } from "../trust/trustConfig.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { hashBinaryOrPath, openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints } from "../ledger/sealRefusals.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import {
@@ -173,6 +174,24 @@ function assertCheckpointSigning(): void {
 
 export interface CheckpointResult { sequence: number; status: "timestamped" | "pending"; failures: string[] }
 
+/** The ledger contradicts its newest signed checkpoint, so no further checkpoint is signed over it. */
+class CheckpointRefused extends Error {}
+
+/**
+ * A checkpoint written over a ledger that lost rows below the previous checkpoint's head would become the newest one,
+ * and the comparison every verify command makes (ledger/sealRefusals.ts) reads only the newest. So none is signed until
+ * the rows are back or the ledger is archived with its checkpoints. Evidence rows are still written meanwhile.
+ */
+function assertLedgerHoldsCheckpoints(workspace: string, trust: TrustContext): void {
+  const ledger = openLedger(workspace, { readonly: true });
+  let findings: string[];
+  try { findings = checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust)); } finally { ledger.close(); }
+  if (findings.length > 0) {
+    throw new CheckpointRefused(`no ledger checkpoint is signed: ${findings.join("; ")}. Either restore the missing rows from a backup, `
+      + "or run amc verify --repair to archive this ledger together with its checkpoints.");
+  }
+}
+
 async function stampCheckpoint(workspace: string, entry: VerifiedCheckpoint, trust?: TrustContext): Promise<CheckpointResult> {
   const { sequence } = entry.checkpoint;
   const { grant, failures } = await timestampDigest(workspace, entry.sha256, trust);
@@ -196,6 +215,7 @@ export async function checkpointLedger(workspace: string, trust?: TrustContext):
   // Producer-internal input checks may trust the current workspace state; public readers use operator trust.
   const sourceTrust = workspaceSelfTrust(workspace);
   const chain = readCheckpointChain(workspace, sourceTrust);
+  assertLedgerHoldsCheckpoints(workspace, sourceTrust);
   const head = verifiedLedgerHead(workspace, sourceTrust);
   const prepared = boundProviderKey(workspace, "ledger-row");
   let transparency: LedgerCheckpointV1["transparency"] = null;
@@ -439,6 +459,8 @@ export async function anchorCheckpoints(workspace: string, trust?: TrustContext,
 }
 
 const inFlight = new Set<string>();
+/** Refusals already reported by this process, so a tick every minute says each one once and not as a stream. */
+const reportedRefusals = new Set<string>();
 
 /**
  * One scheduler tick: a no-op unless TSAs are configured; completes pending tokens, checkpoints when due, then
@@ -454,6 +476,13 @@ export async function timeCheckpointTick(workspace: string, now = Date.now()): P
     if (due) await checkpointLedger(workspace);
     return { ran: due, anchors: await anchorCheckpoints(workspace, undefined, now) };
   } catch (error) {
+    if (error instanceof CheckpointRefused) {
+      // Nothing is signed and nothing is anchored; the next tick asks again and stays silent while the finding is the same.
+      const key = `${workspace}\0${error.message}`;
+      if (!reportedRefusals.has(key)) console.error(error.message);
+      reportedRefusals.add(key);
+      return { ran: false, anchors: [] };
+    }
     if (!(error instanceof EgressBlocked)) throw error;
     console.error(error.message);
     return { ran: false, anchors: [] };

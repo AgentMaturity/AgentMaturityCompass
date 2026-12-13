@@ -20,10 +20,10 @@ import { amcVersion } from "../version.js";
 import { verifyLedgerIntegrity } from "./ledgerVerification.js";
 import { openLedger } from "./ledger.js";
 import { sealableInterruptedSessions, sealInterruptedSessions, type InterruptedSession } from "./interruptedSessions.js";
-import { checkpointSealRefusals } from "./sealRefusals.js";
+import { checkpointComparisonErrors, checkpointSealRefusals, compareLedgerWithCheckpoints } from "./sealRefusals.js";
 
 export type RepairErrorClass = "missing_blob" | "payload_mismatch" | "signature_invalid"
-  | "trust_root" | "ledger_missing" | "other_chain" | "governance";
+  | "trust_root" | "ledger_missing" | "other_chain" | "governance" | "checkpoint_contradiction";
 /** A file `--apply` would move: workspace-relative POSIX path, size and SHA-256 at plan time. */
 export interface StoreFile { path: string; bytes: number; sha256: string }
 export interface RepairPlan {
@@ -86,20 +86,34 @@ function filesUnder(workspace: string, dir: string): string[] {
     .map((rel) => `${dir}/${posix(rel)}`);
 }
 
-/** The evidence store and nothing else: the SQLite ledger with its sidecars, the blob store, and JSONL session logs. */
+/**
+ * The signed ledger checkpoints (with their time tokens) and the public log anchors describe one ledger, so they move
+ * with it: left behind, they would name a head the next ledger cannot hold. Both file lists below end with these folders.
+ */
+const LEDGER_RECORD_DIRS = [".amc/time/checkpoints", ".amc/transparency/anchors"] as const;
+
+/** How many signed checkpoints and public log anchor receipts a plan's files hold, for the sentence the CLI prints. */
+export function archivedRecordCounts(files: ReadonlyArray<Pick<StoreFile, "path">>): { checkpoints: number; anchors: number } {
+  const count = (pattern: RegExp) => files.filter((file) => pattern.test(file.path)).length;
+  return { checkpoints: count(/^\.amc\/time\/checkpoints\/[1-9][0-9]*\.json$/), anchors: count(/^\.amc\/transparency\/anchors\/[1-9][0-9]*\.[^/]+\.json$/) };
+}
+
+/** The evidence store and the records that describe it: the SQLite ledger with its sidecars, the blob store, JSONL session logs, and LEDGER_RECORD_DIRS. */
 function evidenceStoreFiles(workspace: string): StoreFile[] {
   const ledger = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm"]
     .filter((path) => fs.existsSync(join(workspace, path)));
   const jsonl = readSessionStoreMarker(workspace) === "jsonl"
     ? filesUnder(workspace, ".amc/jsonl").filter((path) => path.endsWith(".jsonl"))
     : [];
-  return [...ledger, ...filesUnder(workspace, ".amc/blobs"), ...jsonl].map((path) => hashFile(workspace, path));
+  return [...ledger, ...filesUnder(workspace, ".amc/blobs"), ...jsonl, ...LEDGER_RECORD_DIRS.flatMap((dir) => filesUnder(workspace, dir))]
+    .map((path) => hashFile(workspace, path));
 }
 
 /** Runs the read-only verifier and says what `--apply` would do. Changes nothing. */
 export function planVerifyRepair(workspace: string, options: { expectedMonitorFingerprint?: string } = {}): RepairPlan {
   // CLI-03: a payload the vault keeps closed is not evaluated, as plain `amc verify` reports it, never "authentication failed".
-  const result = verifyLedgerIntegrity(workspace, { ...options, blobKeyOptional: true });
+  // Repair compares the ledger with its signed checkpoints itself, below, so that it can plan for a contradiction.
+  const result = verifyLedgerIntegrity(workspace, { ...options, blobKeyOptional: true, checkpointComparison: false });
   const governance = new Set(result.governance.errors);
   const errorCounts: RepairPlan["errorCounts"] = {};
   for (const message of result.errors) {
@@ -116,17 +130,30 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
   if (interrupted && "sessions" in interrupted) {
     return { verified: false, chainOk: false, errorCounts, errors: result.errors.slice(0, MAX_PLAN_ERRORS), action: "seal_interrupted_sessions", files: [], sessions: interrupted.sessions };
   }
+  // A chain that verifies while the ledger contradicts its own signed checkpoints: every verify command fails on it, and
+  // the archive, which carries those checkpoints, is the signed way out when the missing rows cannot be restored.
+  const contradictions = result.chain.ok ? checkpointContradictions(workspace) : [];
+  if (contradictions.length > 0) errorCounts.checkpoint_contradiction = contradictions.length;
+  const errors = [...contradictions, ...result.errors];
+  const chainOk = result.chain.ok && contradictions.length === 0;
   // Nothing to archive when the evidence verified (governance-only failures need configs re-signed) or is already gone.
-  const archive = !result.ok && !result.chain.ok && !errorCounts.ledger_missing;
+  const archive = !chainOk && !errorCounts.ledger_missing;
   return {
-    verified: result.ok,
-    chainOk: result.chain.ok,
+    verified: result.ok && chainOk,
+    chainOk,
     errorCounts,
-    errors: result.errors.slice(0, MAX_PLAN_ERRORS),
+    errors: errors.slice(0, MAX_PLAN_ERRORS),
     action: archive ? "archive_evidence_store" : "none",
     files: archive ? evidenceStoreFiles(workspace) : [],
     ...(interrupted ? { sealRefused: interrupted.refused } : {})
   };
+}
+
+/** What the checkpoint comparison every verify command runs reports here, under the workspace's own keys as the seal refusals use. */
+function checkpointContradictions(workspace: string): string[] {
+  if (!fs.existsSync(join(workspace, ".amc", "evidence.sqlite"))) return [];
+  const ledger = openLedger(workspace, { readonly: true });
+  try { return checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, undefined)); } finally { ledger.close(); }
 }
 
 /** The SQLite ledger only: a JSONL or Postgres session store keeps its session lifecycle elsewhere. */
@@ -257,7 +284,8 @@ function currentStore(workspace: string) {
   }
   const files: StoreFile[] = [];
   const paths = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal", ".amc/evidence.sqlite-shm",
-    ...containedTree(workspace, ".amc/blobs"), ...(backend === "jsonl" ? containedTree(workspace, ".amc/jsonl").filter(path => path.endsWith(".jsonl")) : [])];
+    ...containedTree(workspace, ".amc/blobs"), ...(backend === "jsonl" ? containedTree(workspace, ".amc/jsonl").filter(path => path.endsWith(".jsonl")) : []),
+    ...LEDGER_RECORD_DIRS.flatMap(dir => containedTree(workspace, dir))];
   for (const path of paths) {
     const bytes = readContainedOrNull(workspace, path, Number.MAX_SAFE_INTEGER);
     if (bytes !== null) files.push({ path, bytes: bytes.length, sha256: sha256Hex(bytes) });

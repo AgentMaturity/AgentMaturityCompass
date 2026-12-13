@@ -1,4 +1,8 @@
+import { join } from "node:path";
+import { openLedger } from "../../ledger/ledger.js";
+import { ledgerHeadPosition, type LedgerHeadPosition } from "../../ledger/sealRefusals.js";
 import { readCheckpointChain } from "../../time/checkpoint.js";
+import { pathExists } from "../../utils/fs.js";
 import { loadTrustContext, type TrustContext } from "../../trust/trustContext.js";
 import { parseSignedNote } from "../checkpointNote.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
@@ -10,16 +14,32 @@ import { checkpointNoteText, latestAnchorFiles, loadTransparencyConfig, pinnedTr
  * anti-rollback marks there, as every command that loads that trust does. "unanchored" with reason "not-verified" is a
  * receipt the verifier reports as not anchored under this trust (log or time authority not pinned, no token), the same
  * line `verify-proof` draws, or a receipt under a name transparency.anchors does not hold; "invalid" is a stored anchor
- * that fails a check, and any error. Never "anchored" unless the receipt verifies against a configured log.
+ * that fails a check, and any error. Never "anchored" unless the receipt verifies against a configured log and the ledger
+ * still holds the head the anchored checkpoint committed to (`headPosition` of its `eventCount` events).
  */
 export type PublicAnchorStatus =
-  | { status: "anchored"; sequence: number; log: string; detail: string }
+  | { status: "anchored"; sequence: number; log: string; detail: string; headPosition: number; eventCount: number }
   | { status: "unanchored"; reason: "not-configured" | "not-made" | "not-verified"; detail: string }
   | { status: "invalid"; detail: string };
 
 /** Fixed reasons: the detail reaches the Markdown report, which bundles copy, so raw error text (paths, config lines) stays out. */
 const UNREADABLE_CONFIG = "the transparency configuration in .amc/amc.config.yaml does not parse";
 const UNREADABLE_ANCHOR = "the stored anchor, or the trust it is checked against, cannot be read";
+
+/**
+ * A receipt that verifies says the log holds the checkpoint; it says nothing about the ledger beside it. `head` is where
+ * the ledger holds the event that checkpoint committed to, or null when it no longer does.
+ */
+export function anchoredOverLedger(anchor: { sequence: number; log: string; detail: string }, head: Pick<LedgerHeadPosition, "position" | "total"> | null): PublicAnchorStatus {
+  return head === null ? { status: "invalid", detail: `the ledger no longer holds the head of anchored checkpoint ${anchor.sequence}` }
+    : { status: "anchored", ...anchor, headPosition: head.position, eventCount: head.total };
+}
+
+function ledgerHead(workspace: string, eventHash: string): LedgerHeadPosition | null {
+  if (!pathExists(join(workspace, ".amc", "evidence.sqlite"))) return null;
+  const ledger = openLedger(workspace, { readonly: true });
+  try { return ledgerHeadPosition(ledger.db, eventHash); } finally { ledger.close(); }
+}
 
 export function publicAnchorStatus(workspace: string, trust?: TrustContext): PublicAnchorStatus {
   let config: TransparencyConfig;
@@ -43,7 +63,9 @@ export function publicAnchorStatus(workspace: string, trust?: TrustContext): Pub
     if (!configured) return { status: "unanchored", reason: "not-verified", detail: `the anchor of checkpoint ${stored.sequence} is stored under ${stored.name}, and ${stored.name} is not a public log configured in transparency.anchors` };
     const logs = pinnedTransparencyLogs(context).filter(log => configured.logIds.includes(log.logId));
     const verified = verifyAnchorReceipt(stored.receipt, stored.note, context, logs);
-    if (verified.status === "anchored") return { status: "anchored", sequence: stored.sequence, log: stored.name, detail: verified.detail ?? "" };
+    if (verified.status === "anchored") {
+      return anchoredOverLedger({ sequence: stored.sequence, log: stored.name, detail: verified.detail ?? "" }, ledgerHead(workspace, entry.checkpoint.ledger.headEventHash));
+    }
     return verified.status === "not-anchored"
       ? { status: "unanchored", reason: "not-verified", detail: `the anchor of checkpoint ${stored.sequence} in ${stored.name} does not verify under this trust: ${verified.detail ?? ""}` }
       : { status: "invalid", detail: verified.detail ?? "the anchor receipt does not verify" };
