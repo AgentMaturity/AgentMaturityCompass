@@ -168,6 +168,7 @@ export interface NativeTaskPoll {
   readonly page?: NativeTaskPage;
 }
 export interface NativeTaskService {
+  triggerWorkflow?(id: string, token: string): Promise<string>;
   /** Studio's opt-in from its operator environment at start, as the child records it (--unsafe-unconfined-shell); absent means none (P0-06). */
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;

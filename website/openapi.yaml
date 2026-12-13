@@ -27,6 +27,11 @@ security:
 
 components:
   securitySchemes:
+    amcWorkflowLease:
+      type: apiKey
+      in: header
+      name: x-amc-lease
+      description: Dedicated permission to signal one signed Studio workflow. Keep private and never include it in a URL.
     amcSessionCookie:
       type: apiKey
       in: cookie
@@ -12646,6 +12651,61 @@ paths:
         '200':
           description: Observe anomalies payload
   # BEGIN GENERATED NATIVE TASK PATHS
+  /v1/triggers/{workflowId}:
+    post:
+      summary: Signal one approved Studio workflow
+      description: Owner-enabled preview. Send no body, query, browser credentials or other authorization. A
+        dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the
+        same ID while the permission is current.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcWorkflowLease: []
+      parameters:
+        - name: workflowId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+      responses:
+        "202":
+          description: Admission only. Inspect the signed result separately.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - taskId
+                    properties:
+                      taskId:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+        "400":
+          description: Unexpected query or request body.
+        "401":
+          description: Missing event permission.
+        "403":
+          description: Permission, workflow, budget or schedule did not allow admission.
+        "405":
+          description: Only POST is available.
+        "429":
+          description: Too many requests.
   /v1/native-tasks/{taskId}/timeline:
     get:
       summary: Read the latest 256 authenticated task milestones and check for interrupted effects

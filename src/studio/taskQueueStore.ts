@@ -1,6 +1,7 @@
 /** The queue is an index over sealed, reserved audit sessions. A hint never authorizes a model or a tool. */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { permitRecord } from "../autonomy/workflowPermit.js";
 import { MAX_REQUEST_SCAN_CHARS, protectedWalk } from "../dataflow/detectors.js";
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
@@ -36,7 +37,7 @@ const count = z.number().int().nonnegative().safe();
 const registration = z.strictObject({
   principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
   parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable(),
-  workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32) }).optional()
+  workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32), permit: permitRecord.optional() }).optional()
 });
 const body = z.strictObject({
   format: z.literal("amc/task-queue/v1"), taskId: hex, workspaceId: z.string(), seq: count, previous: hex.nullable(),

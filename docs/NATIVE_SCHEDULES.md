@@ -2,8 +2,8 @@
 
 `amc native-schedule` manages the existing native goal scheduler. It is distinct
 from assessment `amc loop schedule` and prompt/assurance scheduling. Registration,
-imports, `list` and `inspect-file` start no timers or jobs. There is no daemon,
-automatic Studio activation, OS scheduler installation or external harness.
+imports, `list` and `inspect-file` start no timers or jobs. Existing goals stay with the
+foreground runner. The optional Studio preview below only runs definitions with a signed `dispatch` section.
 
 **Qualification:** the original contract was authored on 2026-09-10 under
 AMC-1548. WP19's regression tests are `tests/scheduleWp19.test.ts` and the schedule,
@@ -14,7 +14,54 @@ acceptance remain **UNEXECUTED**. The command group remains hidden and experimen
 Do not treat the commands below as instructions to activate an existing production
 workspace without its normal operator, signing, approval and deployment gates.
 
-## Review and manage
+## Try one background workflow in Studio
+
+Use a fresh local SQLite workspace with a signed owner, an independently saved monitor fingerprint and a confined worker. Read [the recovery notes](adr/024-durable-execution-on-the-ledger.md) before opening a workspace with this build. Start Studio with `AMC_DETACHED_TASKS=1` only where you want background tasks. Keep Studio running. You can close the browser.
+
+For a first check, use the built-in scripted answer. It needs no subscription. Review the definition and the task record yourself. A signed record tells you what ran. It cannot establish that an answer is right.
+
+1. Run `amc native-schedule list` in the workspace. Find your account under `eligibleOwners` and copy its `userId`. Keep the returned `configDigest` for the save.
+2. Save this as `inventory.json`. Enter your ID and replace the sample expiry with a future Unix time in milliseconds. The example starts disabled. Choose `timer` for a periodic check or `event` to wait for a signal.
+
+```json
+{
+  "id": "sample-inventory",
+  "goal": "Name the two fictional items, grapes and lemons. Ask a person to check the count.",
+  "runAs": "default",
+  "maxRounds": 1,
+  "enabled": false,
+  "everyMs": 900000,
+  "dispatch": {
+    "kind": "timer",
+    "ownerUserId": "REPLACE_WITH_OWNER_ID",
+    "provider": "stub",
+    "maxTokens": 128,
+    "maxRuns": 2,
+    "expiresTs": 1
+  }
+}
+```
+
+3. Run `amc native-schedule inspect-file inventory.json` and review the exact text. Use `amc native-schedule put inventory.json --expect-input-sha256 HASH --expect-digest DIGEST` with the returned file hash and the saved configuration digest. Review the new configuration. Use `amc native-schedule enable sample-inventory --expect-digest NEW_DIGEST` when ready.
+4. Open **Run a task** in Studio as the named owner. Check each occurrence, its answer and the signed record. To stop future occurrences, get the current digest with `list` and run `amc native-schedule disable sample-inventory --expect-digest DIGEST`. An active occurrence must be stopped or finished separately.
+
+### Limits and missed checks
+
+Each occurrence makes one text turn with no tools, attachments, file checks or interactive login. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+
+The timer can run immediately on first enable. After downtime Studio can claim **one** due occurrence. It skips the missed intervals, then waits at least `everyMs` from that claim. An event workflow never starts on the timer. Both require an interval of at least one minute. The signed definition allows 1 to 32 starts and a fixed expiry. A title edit or pause does not reset the counter. A changed goal, model, owner or limit creates a new definition. After three consecutive failed occurrences, investigate the signed results before authorizing a replacement. The clock file can delay a run. It cannot by itself authorize repeating one. An interrupted claim without a matching task needs owner investigation. Do not erase the clock file to force a retry.
+
+### Signal a signed event
+
+With `"kind": "event"` and the workflow enabled, run `amc native-schedule trigger-key sample-inventory --expect-digest DIGEST --out /private/path/new-key`. Choose a **new** file outside the workspace in a directory readable only by the event sender. The command prints the lease ID, expiry and path. Only the file contains the credential. Use the normal lease revocation command if the permission must end early.
+
+The event sender makes an empty `POST /api/v1/triggers/sample-inventory` using only the `x-amc-lease` credential header. Never put it in a URL. Do not include a request body, URL parameters, session cookie or other credentials. A permission expires within 15 minutes. It is bound to one workflow revision, owner, agent, model and route. Repeating a valid delivery returns the original task ID. A 202 response confirms admission only. The sender receives no prompt or result. The operator can inspect the signed task in Studio.
+
+### Local qualification
+
+After building the checkout, run `node scripts/qualify-studio-workflow.mjs --smoke` to check two occurrences in a new disposable workspace. The `--six-hours` mode exercises one signed workflow with 25 scheduled text turns. Both modes keep their private local report and use a scripted response with no external provider. The test checks elapsed time, distinct signed records, no HTTP client activity, request reconstruction and server shutdown. It does not qualify any provider or certify a regulated deployment.
+
+## Review and manage foreground goals
 
 Work in the intended existing AMC workspace as its operator. The normal workspace
 signer is required for configuration changes; these commands do not create keys,

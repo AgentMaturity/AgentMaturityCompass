@@ -53,7 +53,7 @@ function schema30(value) {
   return result;
 }
 
-const authNames = { adminToken: "amcAdminToken", sessionCookie: "amcSessionCookie" };
+const authNames = { adminToken: "amcAdminToken", sessionCookie: "amcSessionCookie", workflowLease: "amcWorkflowLease" };
 const publicPaths = (endpoints) => Object.fromEntries(Object.entries(endpoints).map(([path, methods]) => [
   path.replace(/^\/api\//, "/"),
   Object.fromEntries(Object.entries(methods).map(([method, operation]) => [method, {

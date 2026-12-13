@@ -58,7 +58,8 @@ export interface VerifyLeaseResult {
  * validity and revocation), must end at this lease's agent and SPIFFE ID and outlive the lease. Any read that fails
  * refuses: a missing chain store, an unverifiable workload trust config or revocation list is never "no chain".
  */
-function delegationChainRefusal(workspace: string, payload: LeasePayload, revoked: Set<string> | undefined): string | null {
+export function delegationChainRefusal(workspace: string, payload: Pick<LeasePayload, "agentId" | "expiresTs" | "delegationChainDigest" |
+  "spiffeId" | "ancestorLeaseIds">, revoked: Set<string> | undefined): string | null {
   const chain = loadDelegationChain(workspace, payload.delegationChainDigest ?? "");
   if (chain === null || chain.digest !== payload.delegationChainDigest) return "delegation chain unavailable for this lease";
   const trust = loadWorkloadTrustConfig(workspace), revokedIds = revoked ?? revokedLeaseIdSet(workspace);
@@ -74,6 +75,15 @@ function delegationChainRefusal(workspace: string, payload: LeasePayload, revoke
 }
 
 export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
+  const decision = inspectLeaseToken(input);
+  if (decision.ok && decision.payload?.scopes.includes("workflow:trigger") &&
+    (input.requiredScope !== "workflow:trigger" || decision.payload.scopes.length !== 1))
+    return { ok: false, payload: null, error: "Workflow triggers do not grant agent access." };
+  return decision;
+}
+
+/** Inspection and revocation only. Access decisions must go through verifyLeaseToken. */
+export function inspectLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
   try {
     const [payloadB64, signatureB64, ...extra] = input.token.split(".");
     if (!payloadB64 || !signatureB64 || extra.length > 0) {

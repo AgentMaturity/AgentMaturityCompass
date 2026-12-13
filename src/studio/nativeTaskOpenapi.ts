@@ -57,6 +57,18 @@ function operation(summary: string, responseSchema: string, write = false, reque
 export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const prefix = "/api/v1/native-tasks";
   const paths: Record<string, Record<string, OpenApiOperation>> = {
+    "/api/v1/triggers/{workflowId}": { post: {
+      summary: "Signal one approved Studio workflow",
+      description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
+      tags: ["Studio", "Native Tasks"], security: [{ workflowLease: [] }],
+      parameters: [{ name: "workflowId", in: "path", required: true, schema: agent }],
+      responses: {
+        "202": json("Admission only. Inspect the signed result separately.", envelope(object({ taskId: digest }))),
+        "400": { description: "Unexpected query or request body." }, "401": { description: "Missing event permission." },
+        "403": { description: "Permission, workflow, budget or schedule did not allow admission." },
+        "405": { description: "Only POST is available." }, "429": { description: "Too many requests." }
+      }
+    } },
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
       "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },

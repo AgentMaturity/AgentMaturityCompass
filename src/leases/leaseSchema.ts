@@ -17,7 +17,9 @@ export const leaseScopeSchema = z.enum([
   // submission to every lease that already holds it. Because it is in no default
   // grant set (bridgeAuth.ts, studioState.ts, setupWizard.ts), no existing
   // credential can reach the wire until an operator mints a lease naming it.
-  "wire:submit"
+  "wire:submit",
+  // A single signed Studio workflow. Excluded from every default grant and from generic agent authentication.
+  "workflow:trigger"
 ]);
 
 export const leasePayloadSchema = z.object({

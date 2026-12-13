@@ -4,6 +4,7 @@ import { resolveApiRolePolicy } from "../api/accessPolicy.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
 import { assertNativeBrowserAdmission, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
+import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
 export interface StudioApiAuthContext {
   isAdmin: boolean;
@@ -77,6 +78,30 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   params.setRateLimitHeaders(params.res, quota);
   if (!quota.allowed) {
     params.json(params.res, 429, { error: "API rate limit exceeded" });
+    return true;
+  }
+
+  const trigger = /^\/api\/v1\/triggers\/([a-z0-9][a-z0-9_-]{0,127})$/.exec(params.pathname);
+  if (trigger) {
+    const { req, res, json } = params, headers = req.headers;
+    res.setHeader("Cache-Control", "no-store");
+    if (params.method !== "POST") { json(res, 405, { error: "Use POST." }); return true; }
+    // This endpoint is a signal, never an instruction channel. Reject even an empty JSON object.
+    if (req.url !== params.pathname || headers["transfer-encoding"] || (headers["content-length"] ?? "0") !== "0") {
+      json(res, 400, { error: "Send the workflow path without a query or request body." }); return true;
+    }
+    const carrier = extractLeaseCarrier({ headers });
+    if (!params.nativeExecutionAllowed?.() || !params.nativeTaskService?.triggerWorkflow ||
+      ["authorization", "cookie", "origin", "x-api-key", "x-goog-api-key", "api-key", "x-amc-agent-token", "x-amc-admin-token"].some(h => headers[h] !== undefined)) {
+      json(res, 403, { error: "Only a dedicated event lease is accepted." }); return true;
+    }
+    if (!carrier.leaseToken || carrier.leaseCarrier !== "x-amc-lease") {
+      json(res, 401, { error: "A dedicated event lease is required." }); return true;
+    }
+    try {
+      const taskId = await params.nativeTaskService.triggerWorkflow(trigger[1]!, carrier.leaseToken);
+      json(res, 202, { ok: true, data: { taskId } });
+    } catch { json(res, 403, { error: "The event cannot be admitted. Review the signed workflow and permission." }); }
     return true;
   }
 

@@ -2158,10 +2158,12 @@ export function generateFullOpenApiSpec(): OpenApiSpec {
           name: "amc_session",
           description: "Console session cookie (RBAC)",
         },
+        workflowLease: { type: "apiKey", in: "header", name: "x-amc-lease",
+          description: "Dedicated event permission bound to one signed workflow." },
         leaseToken: {
           type: "http",
           scheme: "bearer",
-          description: "Lease JWT token for scoped agent access",
+          description: "Signed lease for scoped agent access",
         },
       },
     } as OpenApiSpec["components"] & { securitySchemes: Record<string, unknown> },

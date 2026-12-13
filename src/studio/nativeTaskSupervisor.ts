@@ -151,6 +151,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       store.advance(head, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS", teardown: null });
       held.delete(d.taskId);
     } else if (status.refusal || result.turnEndReason !== "complete") finish(head, latest, "FAILED", status.refusal ?? "TURN_INCOMPLETE");
+    else if (result.verification === "failed" && (head.admission.workflow || !result.error?.startsWith("NOT PINNED:")))
+      finish(head, latest, "NOT_VERIFIED", "EVIDENCE_UNCONFIRMED");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
     else {
       const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed";
@@ -313,6 +315,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   const publicService: NativeTaskService = {
     ...service,
+    ...(enabled ? { triggerWorkflow: workflows.trigger } : {}),
     async configuration(actor) {
       const config = await service.configuration(actor);
       try { authority(actor.principalId); return { ...config, detachedAvailable: true }; } catch { return config; }

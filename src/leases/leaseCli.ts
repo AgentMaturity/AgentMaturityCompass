@@ -1,6 +1,6 @@
 import { issueLeaseForPrincipal } from "./leasePrincipal.js";
 import { issueLeaseToken } from "./leaseSigner.js";
-import { verifyLeaseToken } from "./leaseVerifier.js";
+import { inspectLeaseToken } from "./leaseVerifier.js";
 import { bootstrapLeaseRevocations, revokeLease, revokeLeaseAsync, revokedLeaseIdSet, signLeaseRevocations, signLeaseRevocationsAsync, verifyLeaseRevocationsSignature } from "./leaseStore.js";
 import type { LeaseScope } from "./leaseSchema.js";
 
@@ -84,7 +84,7 @@ export function verifyLeaseForCli(params: {
   } catch (error) {
     return { ok: false, payload: null, error: String(error instanceof Error ? error.message : error) };
   }
-  const verify = verifyLeaseToken({
+  const verify = inspectLeaseToken({
     workspace: params.workspace,
     token: params.token,
     revokedLeaseIds
@@ -100,7 +100,7 @@ function leaseExpiryForCli(params: Parameters<typeof revokeLeaseForCli>[0]): num
   let expiresTs: number | undefined;
   if (params.token !== undefined) {
     // Only a payload whose signature verified carries a usable expiry; an expired or already revoked lease still does.
-    const verified = verifyLeaseToken({ workspace: params.workspace, token: params.token });
+    const verified = inspectLeaseToken({ workspace: params.workspace, token: params.token });
     if (!verified.ok && verified.error !== "lease expired" && verified.error !== "lease revoked") throw new Error(`--token does not verify: ${verified.error}`);
     if (verified.payload?.leaseId !== params.leaseId) throw new Error("--token is not the lease named by --lease-id");
     expiresTs = verified.payload.expiresTs;
