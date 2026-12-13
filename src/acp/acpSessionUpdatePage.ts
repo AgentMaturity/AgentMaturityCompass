@@ -1,3 +1,4 @@
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readSessionEventPage, type SessionEventPage } from "../session/sessionEventPage.js";
 import { projectSessionUpdates, type AcpProjectedUpdate } from "./acpProjection.js";
 import { ACP_MAX_UPDATE_PARAMS_BYTES } from "./acpRuntimeContracts.js";
@@ -23,8 +24,9 @@ export function readAcpSessionUpdatePage(options: Parameters<typeof readSessionE
       throw new AcpFailure(ACP_ERROR.internal, "Committed session head changed during page sizing; retry a fresh snapshot.", { reason: "history-changed" });
     }
     expectedHead = page.headEventHash;
-    const snapshot = history.events.slice(0, page.headSeq + 1);
-    validateAcpOrderedHistory(options.workspace, snapshot);
+    const stored = history.events.slice(0, page.headSeq + 1);
+    validateAcpOrderedHistory(options.workspace, stored);
+    const snapshot = stored.map(row => evidenceWithOpenedMetadata(options.workspace, row));
     let projected: ReturnType<typeof projectSessionUpdates>;
     try {
       projected = projectSessionUpdates(options.workspace, snapshot, page.firstSeq,

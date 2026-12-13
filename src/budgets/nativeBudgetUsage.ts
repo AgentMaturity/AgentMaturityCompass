@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
@@ -83,13 +83,17 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
     for (const source of sources) {
       let previous = "GENESIS";
       const sessionHeads = new Map<string, { seq: number; hash: string }>();
-      for (const row of source) {
-        if (row.prev_event_hash !== previous) throw new BudgetEvidenceIntegrityError("Budget evidence chain is incomplete", `row ${row.id}`);
-        const preimage = canonicalMetadataForHash({ id: row.id, ts: row.ts, sessionId: row.session_id, runtime: row.runtime,
-          eventType: row.event_type, payloadPath: row.canonical_payload_path ?? row.payload_path,
-          payloadInline: row.canonical_payload_inline ?? row.payload_inline, metaJson: row.meta_json });
-        if (sha256Hex(`${row.prev_event_hash}${preimage}${row.payload_sha256}`) !== row.event_hash ||
-            !verifyHexDigestAny(row.event_hash, row.writer_sig, keys)) throw new BudgetEvidenceIntegrityError("Budget evidence signature or hash is invalid", `row ${row.id}`, row.writer_sig);
+      for (const stored of source) {
+        if (stored.prev_event_hash !== previous) throw new BudgetEvidenceIntegrityError("Budget evidence chain is incomplete", `row ${stored.id}`);
+        // Hash what the writer signed, including plaintext for a row encrypted by a later migration.
+        // Only authenticated metadata can name a request, usage, or a prior reservation.
+        const errors: string[] = [];
+        if (recomputeEventHash(workspace, stored, errors) !== stored.event_hash || errors.length ||
+            !verifyHexDigestAny(stored.event_hash, stored.writer_sig, keys))
+          throw new BudgetEvidenceIntegrityError("Budget evidence signature or hash is invalid", `row ${stored.id}`, stored.writer_sig);
+        let row: EvidenceEvent;
+        try { row = evidenceWithOpenedMetadata(workspace, stored); }
+        catch { throw new BudgetEvidenceIntegrityError("Budget evidence metadata did not authenticate", `row ${stored.id}`); }
         const envelope = extractEnvelope(row.meta_json);
         const head = sessionHeads.get(row.session_id);
         if (!envelope && (head || SESSION_ENVELOPE_META_KEY in budgetMeta(row))) throw new BudgetEvidenceIntegrityError("Budget evidence session envelope is missing or unsupported", `row ${row.id}`);

@@ -35,6 +35,7 @@ import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents, deriveSessionReques
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import { readNominatedRequestSpills, resolveRequestSources, type RequestSpillBinding } from "../llm/request/requestSources.js";
+import { evidenceForSessionVerification, evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -108,7 +109,7 @@ export interface AgentRunSummary {
 
 /** Read one session's committed rows in commit order. */
 function sessionEvents(workspace: string, sessionId: string): EvidenceEvent[] {
-  return readNativeSessionEvents(workspace, sessionId);
+  return readNativeSessionEvents(workspace, sessionId).map(row => evidenceWithOpenedMetadata(workspace, row));
 }
 
 /**
@@ -139,7 +140,7 @@ function simulatedToolCalls(workspace: string, sessionId: string): number {
   try {
     return ledger.getAllEvents().filter((event) => {
       if (event.session_id !== sessionId || event.event_type !== "audit") return false;
-      const meta = JSON.parse(event.meta_json ?? "{}") as { auditType?: unknown; effectiveMode?: unknown; toolName?: unknown; actionClass?: unknown };
+      const meta = JSON.parse(evidenceWithOpenedMetadata(workspace, event).meta_json) as { auditType?: unknown; effectiveMode?: unknown; toolName?: unknown; actionClass?: unknown };
       // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE (simulationNotice).
       return meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && typeof meta.toolName === "string" && meta.actionClass !== "READ_ONLY";
     }).length;
@@ -322,6 +323,9 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
   let records: ReadonlyMap<string, SessionRecord>;
   const add = (row: EvidenceEvent) => {
     if (!ids.has(row.session_id)) return;
+    // The ledger proof above authenticates stored bytes. The turn, review and replay projections need readable fields.
+    try { row = evidenceForSessionVerification(workspace, row); }
+    catch { errors.push(`Session ${oneLineText(row.session_id)} has protected metadata that could not be authenticated`); }
     const existing = rows.get(row.session_id);
     if (existing) existing.push(row); else rows.set(row.session_id, [row]);
   };

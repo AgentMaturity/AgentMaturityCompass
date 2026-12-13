@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { verifyChainIn } from "../actions/actionJournal.js";
 import { readAgentRunSummary } from "../agent/runReport.js";
+import { openSealedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
 import { deriveExecutionStatus, EVIDENCE_INCOMPLETE, INTEGRITY_FAILED, type ExecutionFacts, type ExecutionStatus } from "./executionContract.js";
@@ -31,9 +32,10 @@ export function sessionReceipts(workspace: string, sessionId: string): { readonl
     if (!hasTable(ledger.db, "action_executions")) return none;
     const ids = new Set((ledger.db.prepare("SELECT execution_id FROM action_executions WHERE session_id = ?")
       .all(sessionId) as Array<{ execution_id: string }>).map((row) => row.execution_id));
-    for (const row of ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type = 'audit' AND meta_json LIKE ?")
-      .all('%"ACTION_STATE"%') as Array<{ meta_json: string }>) {
-      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    for (const row of ledger.db.prepare("SELECT id, meta_json FROM evidence_events WHERE event_type = 'audit' AND meta_json LIKE ?")
+      .all('%"ACTION_STATE"%') as Array<{ id: string; meta_json: string }>) {
+      const opened = hasSealedMetadata(row.meta_json) ? openSealedMetadata(workspace, row.id, row.meta_json) : row.meta_json;
+      const meta = JSON.parse(opened) as Record<string, unknown>;
       if (meta.auditType === "ACTION_STATE" && meta.agentSessionId === sessionId && typeof meta.executionId === "string") ids.add(meta.executionId);
     }
     const states: string[] = [], recheckFailures: string[] = [];
