@@ -44,7 +44,7 @@ export function validationOperatorFixture(workspace: string, mode: OutcomeCase) 
   const checks = join(workspace, "operator-checks.json");
   writeFileSync(checks, JSON.stringify({ schemaVersion: 1, checks: [{ id: "public", title: "Exact operator fixture", command, timeoutMs: 15000 }] }));
   const loaded = loadNativeValidationConfiguration(checks);
-  return { checks, sha256: loaded.sha256, toolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!,
+  return { checks, command, sha256: loaded.sha256, toolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!,
     effect: () => existsSync(join(workspace, EFFECT_DIR, "validation-effect")) ? readFileSync(join(workspace, EFFECT_DIR, "validation-effect"), "utf8") : null,
     escaped: () => existsSync(join(workspace, "validation-escape")) };
 }

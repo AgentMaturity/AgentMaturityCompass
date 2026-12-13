@@ -10,7 +10,11 @@ import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
-describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("Studio navigation in Chromium", () => {
+test("the Studio browser fixture can load Chromium support", async () => {
+  await expect(import("@playwright/test")).resolves.toHaveProperty("chromium");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in Chromium", () => {
   test("Studio write controls follow the signed role, while report reads and approval filters stay available", async () => {
     await withStudio(async (page, base, workspace) => {
       const pages = {

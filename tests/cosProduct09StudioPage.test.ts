@@ -162,7 +162,8 @@ integration("P09 an old real poll cannot restore controls after offline, and fai
 
 integration("P09 signed approval visibility, actual cancellation, and same-session resume never imply a prompt replay", async () => {
   await withStudio(async ({ page, f, ui, check, writes }) => {
-    const accepted = await ui.create("Request a governed local demonstration tool; do not approve it automatically.", "workspace");
+    // The stub answers plain sentences in text. Request the one tool call permitted by this fixture.
+    const accepted = await ui.create(JSON.stringify({ tool: "bash", arguments: { command: f.operator.command } }), "workspace");
     await check(page.locator("#nativeTaskApprovalBanner")).toBeVisible();
     await check(page.locator("#nativeTaskApprovals .native-task-approval")).toHaveCount(1);
     const pending = await ui.task(), approval = pending.approvals[0];
