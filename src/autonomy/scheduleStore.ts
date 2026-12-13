@@ -52,8 +52,13 @@ const dispatchSchema = z.strictObject({
   kind: z.enum(["timer", "event"]), ownerUserId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   provider: z.enum(STUDIO_NATIVE_PROVIDERS), model: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f*]+$/).optional(),
   maxTokens: z.number().int().positive().max(1024), maxRuns: z.number().int().positive().max(32),
-  expiresTs: z.number().int().positive().safe()
-}).refine(d => (d.provider === "stub") === (d.model === undefined), "A model is required for any external or local provider.");
+  expiresTs: z.number().int().positive().safe(),
+  followUp: z.strictObject({
+    afterMs: z.number().int().min(60_000).max(12 * 3600_000),
+    prompt: nativeTaskText.refine(t => !!t.trim())
+  }).optional()
+}).refine(d => (d.provider === "stub") === (d.model === undefined), "A model is required for any external or local provider.")
+  .refine(d => !d.followUp || (d.kind === "timer" && d.maxRuns === 1), "A delayed follow-up needs a single timer run.");
 
 const scheduleIdSchema = z.string().min(1).max(128).refine(
   value => !["__proto__", "prototype", "constructor"].includes(value), "reserved schedule id"

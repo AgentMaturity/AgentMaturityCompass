@@ -61,11 +61,12 @@ function sessionStatus(workspace: string, d: NativeTaskDescriptor) {
     }
   }
   if (waiting.size) refusal = "APPROVAL_UNAVAILABLE";
-  return { writer, last, sealed, started: turn >= 0, ended: end >= 0 && end > turn, ...(refusal ? { refusal } : {}) };
+  return { writer, last, sealed, requests: events.filter(e => e.event_type === "request/header").length,
+    started: turn >= 0, ended: end >= 0 && end > turn, ...(refusal ? { refusal } : {}) };
 }
 
 /** A quiet process is not a dead writer. Even a known local death waits through the entire signed lease. */
-export function canReplace(status: NonNullable<ReturnType<typeof sessionStatus>>, now: number): boolean {
+export function canReplace(status: Pick<NonNullable<ReturnType<typeof sessionStatus>>, "writer" | "last" | "sealed">, now: number): boolean {
   if (status.sealed || status.writer.state === "released") return true;
   if (now <= status.last.ts + status.writer.leaseMs) return false;
   try { assertSessionOwnerAvailable(status.last); return true; } catch { return false; }
@@ -140,6 +141,19 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   async function settle(head: QueueHead, d: NativeTaskDescriptor): Promise<void> {
     const actor = actorOf(d);
+    if (head.admission.workflow?.followUpMs && head.state === "RUNNING" && head.attempt === 1 && d.revision === 1 &&
+      !d.pendingTurn && !d.lastFailure && service.poll(actor, d.taskId).task.turnEndReason === "complete") {
+      // End the writer lease and retire credentials. Only the ledger's signed due time can authorize the second turn.
+      const released = await service.release(actor, d.taskId, d.revision);
+      if (checked(d).digest !== head.digest) return;
+      const status = sessionStatus(workspace, d);
+      if (released.state !== "released" || released.error || !status?.ended || status.refusal || status.sealed ||
+        status.requests !== 1 || status.writer.state !== "released" || status.writer.epoch !== head.epoch || unresolved(workspace, d))
+        return finish(head, d, "FAILED", "CLEANUP_UNCONFIRMED");
+      store.advance(head, "QUEUED", { reason: "FOLLOW_UP_AT" });
+      held.delete(d.taskId);
+      return;
+    }
     const result = await service.verify(actor, d.taskId, d.revision);
     const latest = descriptors.read(d.taskId)!;
     if (checked(latest).digest !== head.digest) return;
@@ -151,6 +165,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       store.advance(head, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS", teardown: null });
       held.delete(d.taskId);
     } else if (status.refusal || result.turnEndReason !== "complete") finish(head, latest, "FAILED", status.refusal ?? "TURN_INCOMPLETE");
+    else if (head.admission.workflow?.followUpMs && (head.attempt !== 2 || head.state !== "RUNNING" || status.requests !== 2 || latest.revision !== 2))
+      finish(head, latest, "FAILED", "FOLLOW_UP_INCOMPLETE");
     else if (result.verification === "failed" && (head.admission.workflow || !result.error?.startsWith("NOT PINNED:")))
       finish(head, latest, "NOT_VERIFIED", "EVIDENCE_UNCONFIRMED");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
@@ -169,17 +185,26 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       admitDispatch(d, claimed);
       if (!d.sessionId) await hooks.start(actor, d, claimed.admission.input);
       else {
+        const followUp = head.admission.workflow?.followUpMs && head.state === "QUEUED" && head.reason === "FOLLOW_UP_AT"
+          ? workflows.authorize(claimed) : undefined;
+        if (followUp) {
+          const status = sessionStatus(workspace, d);
+          if (d.revision !== 1 || d.pendingTurn || d.lastFailure || !status?.ended || status.requests !== 1 || status.sealed ||
+            status.writer.state !== "released" || status.writer.epoch !== head.epoch || status.refusal || unresolved(workspace, d))
+            return finish(claimed, d, "FAILED", "FOLLOW_UP_INCOMPLETE");
+        }
         const resumed = await service.resume(actor, d.taskId, d.revision);
         if (resumed.state !== "idle") throw new Error("Resume refused");
-        if (cleanup || sessionStatus(workspace, d)?.refusal) return await settle(claimed, descriptors.read(d.taskId)!);
+        if (cleanup || (head.admission.workflow?.followUpMs && !followUp) || sessionStatus(workspace, d)?.refusal)
+          return await settle(claimed, descriptors.read(d.taskId)!);
         if (unresolved(workspace, d)) {
           await service.release(actor, d.taskId, d.revision);
           store.advance(claimed, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS" });
           held.delete(d.taskId);
           return;
         }
-        // Never re-submit the original task. The ACP child suppresses all tools, validation and follow-up steps.
-        await service.turn(actor, d.taskId, { clientRequestId: randomUUID(), expectedRevision: d.revision, prompt: summary });
+        // No prompt is replayed. A planned second turn must come from the signed timer. Recovery gets a fixed summary only.
+        await service.turn(actor, d.taskId, { clientRequestId: randomUUID(), expectedRevision: d.revision, prompt: followUp?.prompt ?? summary });
       }
     } catch {
       const current = descriptors.read(d.taskId)!;

@@ -5,7 +5,7 @@ import { nativeTaskId, taskBodyHash, type NativeTaskDescriptors } from "./native
 import { assertWorkflowPermitCurrent, verifyWorkflowPermit, type PermitRecord } from "../autonomy/workflowPermit.js";
 import type { InternalTaskService } from "./nativeTaskSupervisor.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
-import { queueTerminal, type QueueHead, type taskQueue } from "./taskQueueStore.js";
+import { assertQueueText, queueTerminal, type QueueHead, type taskQueue } from "./taskQueueStore.js";
 
 type Store = ReturnType<typeof taskQueue>;
 function refuse(): never {
@@ -17,7 +17,7 @@ function plan(schedule: Schedule) {
   const actor: NativeTaskActor = { principalId: `session:LOCAL_USER:${d.ownerUserId}`, agentId: schedule.runAs, demo: false };
   // Pausing, resuming or editing a human-readable title must not reset a spending limit.
   const definition = taskBodyHash({ id: schedule.id, goal: schedule.goal, runAs: schedule.runAs, everyMs: schedule.everyMs, dispatch: d });
-  function request(ordinal: number): NativeTaskStartRequest {
+  function request(ordinal: number): NativeTaskStartRequest & { prompt: string } {
     // A deterministic UUIDv8 identifies this occurrence even if the unsigned scheduler state is lost.
     const h = taskBodyHash(["amc/scheduled-task/v1", definition, ordinal]);
     const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
@@ -27,6 +27,7 @@ function plan(schedule: Schedule) {
   function validate(head: QueueHead, ordinal: number) {
     const a = head.admission;
     if (a.principalId !== actor.principalId || a.scheduleId !== schedule.id || !a.occurrence ||
+      a.workflow?.followUpMs !== d.followUp?.afterMs ||
       a.workflow?.definition !== definition || a.workflow.ordinal !== ordinal || taskBodyHash(a.input) !== taskBodyHash(request(ordinal))) refuse();
   }
   const ids = Array.from({ length: d.maxRuns }, (_, i) => nativeTaskId(actor.principalId, request(i + 1).clientRequestId));
@@ -43,7 +44,8 @@ function plan(schedule: Schedule) {
 
 function completed(head: QueueHead): boolean {
   // A sealed answer is a completed occurrence, never evidence of factual correctness.
-  return head.state === "NOT_CHECKABLE" && head.teardown === "sealed" && head.attempt === 1;
+  const expected = head.admission.workflow?.followUpMs ? 2 : 1;
+  return head.state === "NOT_CHECKABLE" && head.teardown === "sealed" && head.attempt === expected;
 }
 
 export function workflowRunner(workspace: string, store: Store, service: InternalTaskService, descriptors: NativeTaskDescriptors,
@@ -63,6 +65,7 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
       if (!workflow.permit) return refuse();
       assertWorkflowPermitCurrent(workspace, schedule, workflow.permit, sent);
     } else if (workflow.permit) refuse();
+    return current.d.followUp;
   }
   function finish(head: QueueHead) {
     const { scheduleId, occurrence, workflow } = head.admission;
@@ -101,12 +104,17 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
     }
     if (last && (!queueTerminal(last.state) || now < last.createdTs + schedule.everyMs!)) return;
     const input = current.request(ordinal);
+    if (current.d.followUp) {
+      if (now + current.d.followUp.afterMs >= current.d.expiresTs) return refuse();
+      assertQueueText({ ...input, prompt: current.d.followUp.prompt });
+    }
     admit(current.actor, input);
     const claim = claimDueRun(workspace, schedule.id, now, digest, current.d.kind);
     if (!claim.ok) return;
     try {
       const view = await service.start(current.actor, input, undefined, { scheduleId: schedule.id, occurrence: claim.claimId,
-        parentTaskId: previous[0]?.taskId ?? null, workflow: { definition: current.definition, configDigest: digest, ordinal, ...(permit ? { permit } : {}) } });
+        parentTaskId: previous[0]?.taskId ?? null, workflow: { definition: current.definition, configDigest: digest, ordinal,
+          ...(current.d.followUp ? { followUpMs: current.d.followUp.afterMs } : {}), ...(permit ? { permit } : {}) } });
       const head = store.read(view.taskId);
       if (head?.admission.occurrence !== claim.claimId) refuse();
       return view.taskId;

@@ -5,6 +5,8 @@ test("the opt-in is explicit, and the queue status never invites a manual resume
   expect(nativeTasksShell("default")).toMatch(/id="nativeTaskDetachedChoice" hidden[\s\S]+id="nativeTaskDetached" type="checkbox"/);
   const task = { state: "failed", recovery: { state: "ready" }, queue: { state: "INTERRUPTED", attempt: 1, teardown: null, eventId: "proof" } };
   expect(taskStateLabel(task)).toBe("Interrupted");
+  expect(renderTaskRecovery({ ...task, queue: { ...task.queue, state: "QUEUED", reason: "FOLLOW_UP_AT" } }))
+    .toContain("review permissions again");
   expect(renderTaskRecovery(task)).toContain("will not repeat");
   expect(renderTaskRecovery(task)).not.toContain("ready to resume");
   const check = { ...task, queue: { ...task.queue, state: "VERIFIED", teardown: "sealed" } };

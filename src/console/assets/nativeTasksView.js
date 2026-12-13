@@ -209,6 +209,8 @@ const queueLabels = {
   NOT_VERIFIED: "Checks unconfirmed", NOT_CHECKABLE: "Finished without checks"
 };
 export function queueWords(q) {
+  if (q.reason === "FOLLOW_UP_AT") return "The first answer is recorded. Studio will review permissions again before the scheduled follow-up.";
+  if (q.reason === "FOLLOW_UP_INCOMPLETE") return "Studio could not confirm both answers. Check the signed history before trying again.";
   if (q.teardown === "unconfirmed") return "AMC could not confirm that the worker stopped. Inspect the signed session and any changes before starting again.";
   if (q.reason === "AUTHORITY_REVOKED") return "Permissions or workspace settings changed. Ask an owner to review access before you start another task.";
   if (q.reason === "APPROVAL_EXPIRED") return "The approval window closed. Inspect earlier actions before starting a new task.";

@@ -197,3 +197,64 @@ if (process.env.AMC_QUALIFY_DETACHED === "1") test("the model sees only literal 
     } finally { for (const res of replies) if (!res.writableEnded) res.destroy(); await f.close(); }
   } finally { server.closeAllConnections(); server.close(); }
 }, 105_000);
+
+test("one signed timer task releases its worker across a quiet period and resumes once after a Studio restart", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  try {
+    const timer = definition(f), followUp = { afterMs: 60_000, prompt: "Summarize what remains uncertain about that count." };
+    const task = { ...timer, dispatch: { ...timer.dispatch, followUp } };
+    const invalid = [{ kind: "event" }, { maxRuns: 2 }, { followUp: { ...followUp, afterMs: 0 } },
+      { followUp: { ...followUp, afterMs: 25 * 3600_000 } }, { followUp: { ...followUp, tools: "workspace" } },
+      { followUp: { ...followUp, prompt: "\u0001" } }];
+    for (const patch of invalid) expect(() => parseScheduleDefinition({ ...task, dispatch: { ...task.dispatch, ...patch } })).toThrow();
+    saveSchedules(f.workspace, [task]);
+    await f.restart();
+    const store = taskQueue(f.workspace);
+    await expect.poll(() => taskIds(f).length, { timeout: 30_000, interval: 500 }).toBe(1);
+    const id = taskIds(f)[0]!;
+    await expect.poll(() => store.read(id)?.reason, { timeout: 55_000, interval: 500 }).toBe("FOLLOW_UP_AT");
+    const waiting = store.read(id)!;
+    expect(waiting).toMatchObject({ state: "QUEUED", attempt: 1, teardown: null });
+    expect(waiting.nextTs - waiting.ts).toBeGreaterThanOrEqual(60_000);
+    const recorded = () => f.history(waiting.sessionId!).events;
+    expect(recorded().filter(e => e.event_type === "request/header")).toHaveLength(1);
+    expect((await f.poll(id)).task.runtimeStopsAt).toBeNull();
+    expect(() => store.advance(waiting, "CLAIMED")).toThrow(/authenticate/i);
+    const ledger = openLedger(f.workspace);
+    try { ledger.db.prepare("UPDATE task_queue SET next_attempt_ts = 0 WHERE task_id = ?").run(id); }
+    finally { ledger.close(); }
+    await f.restart();
+    expect(store.read(id)?.digest).toBe(waiting.digest);
+    expect((await f.control(id, "resume", 1)).status).toBe(409);
+    await expect.poll(() => store.read(id)?.state, { timeout: 112_000, interval: 1500 }).toBe("NOT_CHECKABLE");
+    const done = store.read(id)!;
+    expect(done).toMatchObject({ sessionId: waiting.sessionId, attempt: 2, teardown: "sealed" });
+    const requests = recorded().filter(e => e.event_type === "request/header");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.ts).toBeGreaterThanOrEqual(waiting.nextTs);
+    expect(recorded().filter(e => e.event_type === "tool/call")).toEqual([]);
+    expect(taskIds(f)).toEqual([id]);
+    expect(scheduleStatus(f.workspace, Date.now()).schedules[0]?.lastOutcome).toMatchObject({ ok: true, claimId: waiting.admission.occurrence });
+  } finally { await f.close(); }
+}, 210_000);
+
+test("disabling a timer while its worker is released stops the follow-up without sending another prompt", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  try {
+    const timer = definition(f);
+    saveSchedules(f.workspace, [{ ...timer, dispatch: { ...timer.dispatch, followUp: { afterMs: 60_000, prompt: "List the open questions." } } }]);
+    await f.restart();
+    const store = taskQueue(f.workspace);
+    await expect.poll(() => taskIds(f).length, { timeout: 25_000, interval: 500 }).toBe(1);
+    const id = taskIds(f)[0]!;
+    await expect.poll(() => store.read(id)?.reason, { timeout: 45_000, interval: 500 }).toBe("FOLLOW_UP_AT");
+    const config = readSchedules(f.workspace);
+    if (!config.ok) throw new Error(config.reason);
+    manageSchedule(f.workspace, config.digest, { kind: "disable", id: timer.id });
+    await expect.poll(() => store.read(id)?.state, { timeout: 15_000, interval: 500 }).toBe("CANCELLED");
+    const done = store.read(id)!;
+    expect(done).toMatchObject({ reason: "AUTHORITY_REVOKED", teardown: "released", attempt: 1 });
+    expect(f.history(done.sessionId!).events.filter(e => e.event_type === "request/header")).toHaveLength(1);
+    expect(scheduleStatus(f.workspace, Date.now()).schedules[0]?.lastOutcome?.ok).toBe(false);
+  } finally { await f.close(); }
+}, 100_000);

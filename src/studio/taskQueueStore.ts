@@ -25,7 +25,7 @@ const stops: QueueState[] = ["INTERRUPTED", "NEEDS_RECONCILE", "CANCELLING", "FA
 const progress: Partial<Record<QueueState, QueueState[]>> = {
   QUEUED: ["CLAIMED", "CANCELLING", "FAILED"],
   CLAIMED: ["RUNNING", ...stops, ...outcomes],
-  RUNNING: ["WAITING_APPROVAL", ...stops, ...outcomes],
+  RUNNING: ["QUEUED", "WAITING_APPROVAL", ...stops, ...outcomes],
   WAITING_APPROVAL: ["RUNNING", ...stops, ...outcomes],
   INTERRUPTED: ["CLAIMED", "NEEDS_RECONCILE", "CANCELLING", "DEAD_LETTER", "FAILED", ...outcomes],
   NEEDS_RECONCILE: ["CANCELLING", "FAILED"],
@@ -37,7 +37,8 @@ const count = z.number().int().nonnegative().safe();
 const registration = z.strictObject({
   principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
   parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable(),
-  workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32), permit: permitRecord.optional() }).optional()
+  workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32), permit: permitRecord.optional(),
+    followUpMs: count.min(60_000).max(12 * 3600_000).optional() }).optional()
 });
 const body = z.strictObject({
   format: z.literal("amc/task-queue/v1"), taskId: hex, workspaceId: z.string(), seq: count, previous: hex.nullable(),
@@ -72,6 +73,13 @@ function assertChange(old: QueueHead | null, row: Body): void {
   } else {
     if (!progress[old.state]?.includes(row.state)) throw new NativeTaskServiceError("QUEUE_STATE", 409, "This queue transition is not allowed.");
     const claim = row.state === "CLAIMED";
+    if (row.state === "QUEUED") {
+      const workflow = old.admission.workflow;
+      if (!workflow?.followUpMs || workflow.permit || workflow.ordinal !== 1 || !old.admission.scheduleId ||
+        old.attempt !== 1 || !old.sessionId || old.admission.input.tools !== "none" || row.reason !== "FOLLOW_UP_AT" ||
+        row.nextTs !== row.ts + workflow.followUpMs) refuse();
+    }
+    if (claim && row.ts < old.nextTs) refuse();
     if (row.admission || row.previous !== old.digest || row.seq !== old.seq + 1 || row.ts < old.ts ||
       row.attempt !== old.attempt + Number(claim) || (claim ? !row.claimId || row.claimId === old.claimId : row.claimId !== old.claimId) ||
       (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
@@ -215,7 +223,8 @@ export function taskQueue(workspace: string) {
         const ts = Math.max(Date.now(), old.ts), claim = state === "CLAIMED";
         return append(ledger, old, body.parse({ format: old.format, taskId: old.taskId, workspaceId: old.workspaceId,
           seq: old.seq + 1, previous: old.digest, state, ts, nextTs: ts, claimId: claim ? randomUUID() : old.claimId,
-          attempt: old.attempt + Number(claim), sessionId: old.sessionId, epoch: old.epoch, reason: null, teardown: null, ...patch }));
+          attempt: old.attempt + Number(claim), sessionId: old.sessionId, epoch: old.epoch, reason: null, teardown: null, ...patch,
+          ...(state === "QUEUED" ? { nextTs: ts + (old.admission.workflow?.followUpMs ?? 0) } : {}) }));
       });
     }
   };

@@ -47,7 +47,22 @@ For a first check, use the built-in scripted answer. It needs no subscription. R
 
 ### Limits and missed checks
 
-Each occurrence makes one text turn with no tools, attachments, file checks or interactive login. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+Each occurrence normally makes one text turn with no tools, attachments, file checks or interactive login. Changing from `stub` requires a supported operator connection and an explicit `model`. A provider may charge for requests, including a possible one-step recovery summary. Set provider and workspace spending limits before enabling a paid connection. Keep secrets and private data out of the saved task. Signed definitions retain their text on disk.
+
+### One task with a later follow-up
+
+For a single timer run with two questions, set `"maxRuns": 1` and add this field inside `dispatch` before signing the file.
+
+```json
+"followUp": {
+  "afterMs": 21600000,
+  "prompt": "Use the first inventory answer to list anything a person still needs to check."
+}
+```
+
+The example waits six hours after the first answer. Allow time for both turns before expiry. The signed delay can be one minute to twelve hours. Studio releases the worker during the wait. The second prompt runs once in the same session, with no new outside information or tools. Each turn can use up to `maxTokens`. A change to the configuration before the second dispatch, lost authority, expiry or uncertainty about the first result stops the follow-up. Check the task record if that happens. Disabling a timer prevents a pending follow-up. It leaves a request already sent to the provider alone.
+
+### Missed intervals
 
 The timer can run immediately on first enable. After downtime Studio can claim **one** due occurrence. It skips the missed intervals, then waits at least `everyMs` from that claim. An event workflow never starts on the timer. Both require an interval of at least one minute. The signed definition allows 1 to 32 starts and a fixed expiry. A title edit or pause does not reset the counter. A changed goal, model, owner or limit creates a new definition. After three consecutive failed occurrences, investigate the signed results before authorizing a replacement. The clock file can delay a run. It cannot by itself authorize repeating one. An interrupted claim without a matching task needs owner investigation. Do not erase the clock file to force a retry.
 
@@ -59,7 +74,7 @@ The event sender makes an empty `POST /api/v1/triggers/sample-inventory` using o
 
 ### Local qualification
 
-After building the checkout, run `node scripts/qualify-studio-workflow.mjs --smoke` to check two occurrences in a new disposable workspace. The `--six-hours` mode exercises one signed workflow with 25 scheduled text turns. Both modes keep their private local report and use a scripted response with no external provider. The test checks elapsed time, distinct signed records, no HTTP client activity, request reconstruction and server shutdown. It does not qualify any provider or certify a regulated deployment.
+After building the checkout, run `node scripts/qualify-studio-workflow.mjs --smoke` to check two occurrences in a new disposable workspace. The `--six-hours` mode exercises one workflow with 25 scheduled turns. Use `--smoke-task` for one two-turn task or `--six-hour-task` for the same task with a six-hour pause and a new writer after release. The scripts keep a private local report and use scripted responses with no external provider. They check elapsed time, distinct signed records, no HTTP client activity, request reconstruction and server shutdown. They cannot qualify a provider or certify a regulated deployment.
 
 ## Review and manage foreground goals
 
