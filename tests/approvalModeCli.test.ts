@@ -108,7 +108,8 @@ describe("amc agent-loop run --approval-mode", () => {
       providerId: STUB_PROVIDER_ID, tools: "none", approveTools: "WRITE_HIGH" }]);
     const { captured } = await runCli("hello", ["--preset", "gated"]);
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
-    expect(captured.errors.join("\n")).toContain("--approve-tools WRITE_HIGH");
+    expect(captured.errors.join("\n")).toMatch(/signed preset "gated".*WRITE_HIGH/);
+    expect(captured.errors.join("\n")).not.toContain("set by --approve-tools");
     expect(captured.errors.join("\n")).not.toMatch(/approval mode none/i);
   });
 

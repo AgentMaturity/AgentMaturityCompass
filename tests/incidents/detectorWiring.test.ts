@@ -92,6 +92,12 @@ describe("detector wiring", () => {
     expect(await status()).toBe("FAIL");
     incident("close", id, "--resolution", "Reviewed missed event and clock.");
     expect(await status()).toBe("INFO");
+    const resolved = (await runDoctorCli(workspace)).checks.find(row => row.id === "incident-detectors");
+    expect(resolved?.message).toContain("does not verify the person's role");
+    // Simulate a damaged copy of the local evidence store. Ordinary updates are refused.
+    ledger.db.exec("DROP TRIGGER protect_causal_edges_immutable");
+    ledger.db.prepare("UPDATE causal_edges SET signature = 'invalid' WHERE from_event_id = ?").run(failureId);
+    expect(await status()).toBe("FAIL");
   });
 
   test("a drift audit event opens a verifiable incident with a recorded clock run", () => {

@@ -55,7 +55,7 @@ export function runLedgerDetectors(
       const failure = db.transaction(() => appendOpsAuditOnLedger(ledger, {
         auditType: DETECTOR_FAILURE, agentId, subjectId: event.eventId, severity: "HIGH",
         payload: { triggerEventId: event.eventId }
-      }))();
+      })).immediate();
       result = `Recorded failure audit ${failure.eventId}`;
     } catch {
       result = "AMC could not record the failure audit";

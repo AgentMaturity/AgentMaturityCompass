@@ -268,6 +268,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       if (trust === undefined) return;
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
+      const explicitGate = opts.approveTools !== undefined;
       let preset: AgentPreset | undefined;
       if (opts.presetCompositionSha256 !== undefined && opts.preset === undefined) {
         io.error("A preset composition pin requires --preset."); io.fail(); return;
@@ -498,7 +499,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       if (approvalMode === undefined) {
         io.error(gate === undefined
           ? chalk.yellow("Approval mode none (unset). This run adds no human approval gate. Signed policies still apply.")
-          : chalk.dim(`Approval gate set by --approve-tools ${gate.actionClass} (risk ${gate.riskTier}).`));
+          : !explicitGate && preset?.approveTools !== undefined
+            ? chalk.dim(`Approval gate set by signed preset "${preset.id}": ${gate.actionClass} (risk ${gate.riskTier}).`)
+            : chalk.dim(`Approval gate set by --approve-tools ${gate.actionClass} (risk ${gate.riskTier}).`));
       }
       let bindToolSession: ((session: ComposedToolSession) => void) | undefined;
       let grantDelegation: ((capability: SubagentCapability) => void) | null = null;

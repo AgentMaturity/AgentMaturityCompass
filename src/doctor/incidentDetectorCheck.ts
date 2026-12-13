@@ -52,7 +52,7 @@ export function incidentDetectorCheck(workspace: string): DoctorCheck | null {
         .all(`${prefix}-`, `${prefix}.`, DETECTOR_FAILURE) as Failure[];
       if (!failures.length) return null;
       const failure = failures.find(row => !acknowledged(ledger, row));
-      if (!failure) return { id, status: "INFO", message: "All recorded detector failures have signed incident resolutions. Detection was not retested." };
+      if (!failure) return { id, status: "INFO", message: "All recorded detector failures have workspace-signed incident resolutions. This does not verify the person's role or retest detection." };
       return { id, status: "FAIL",
         message: `Incident detection failed for agent ${oneLineText(failure.agentId ?? "unknown")}, evidence ${oneLineText(failure.triggerId ?? "unknown")} (audit ${oneLineText(failure.id)}). An incident or clock may be missing.`,
         fixHint: "Review the triggering evidence and clocks. Link the failure audit to an incident and close it after resolution. See docs/REGULATORY_RUNTIME.md." };
