@@ -1,5 +1,5 @@
 /** SH-OBS-04: eval suites against the native agent: graders, pass@k, confinement, isolation, baselines and gates. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,6 +134,24 @@ describe("scoring and graders (pure)", () => {
     expect(call("fs.read", { path: "workspace/output/amc-eval/r/t/2/answer.txt" })).toContain("outside the attempt directory");
     expect(call("fs.read", { path: "workspace/output/amc-eval/r/t/1/../../suite.yaml" })).toContain("outside the attempt directory");
     expect(call("fs.read", { path: 7 })).toContain("names no path");
+  });
+
+  it("evolve keeps evaluation inputs read-only even inside an attempt and through directory aliases", () => {
+    const attempt = mkdtempSync(join(probeDir, "evolve-"));
+    mkdirSync(join(attempt, "graders"));
+    symlinkSync(join(attempt, "graders"), join(attempt, "alias"), "junction");
+    const guard = attemptGuard(probeDir, attempt, "evolve", true);
+    const call = (name: string, file: string) =>
+      guard({ name, arguments: { path: join(attempt, file) } } as unknown as ToolExecution);
+    for (const file of ["tests/check.py", "__tests__/a.js", "src/calc.test.ts", "src/calc.SPEC.ts",
+      "graders/main", "alias/main", "probes/hidden", "evidence-specs/policy.json", "specs/rules.yaml", "evidenceSpecs.ts"]) {
+      for (const tool of ["fs.edit", "fs.write"]) expect(call(tool, file), file).toContain("read-only");
+      expect(call("fs.read", file)).toBeUndefined();
+    }
+    expect(call("fs.write", "answer.txt")).toBeUndefined();
+    expect(call("fs.edit", "src/contest.ts")).toBeUndefined();
+    expect(attemptGuard(probeDir, attempt, "eval")({ name: "fs.write", arguments: {
+      path: join(attempt, "tests/new.ts") } } as unknown as ToolExecution)).toBeUndefined();
   });
 
   it("text graders: exact/contains/regex/not_contains, and an unreadable answer is an error, never a pass", () => {

@@ -12,6 +12,10 @@ persona helps a real agent.
 
 ## What it does
 
+Use `amc evolve` for the governed improvement loop. The separate `runImprovementLoop` export is a library helper. The CLI does not call it.
+
+The editor has no tools. Each evaluation attempt can work only inside its own folder. During evolution, file writes and edits also refuse test, grader, probe and evidence spec names in that folder, including links to those names. Keep candidate answers in a separate output path such as `answer.txt`. Grading uses the original suite inputs.
+
 1. **Splits the suite in three, by content.** The cases of an eval suite (see
    [Eval suites](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVAL_SUITES.md)) are split into
    about half **train**, a quarter **select** and a quarter **test**. A case is identified by its exact content: the

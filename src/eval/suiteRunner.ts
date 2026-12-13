@@ -139,6 +139,8 @@ interface RunEvalSuiteOptions {
   readonly persona?: string;
   /** `amc evolve`: attempt folders and labels carry an opaque name, never the task id. */
   readonly opaqueAttemptDirs?: boolean;
+  /** During evolution even a staged copy of a test or a grader stays read-only. */
+  readonly protectEvaluationInputs?: boolean;
   /**
    * HL-48: keep settled attempts under `.amc/eval/runs/<key>/` and resume an interrupted run of the same key; stop on
    * the first provider-side failure. `amc eval suite run` sets it; `amc evolve` passes false (it never repeats a stage).
@@ -163,7 +165,7 @@ const ATTEMPT_TOOLS: ReadonlyMap<string, "path" | null> = new Map([
 ]);
 
 /** Deny-only (D55): refuses any tool outside {@link ATTEMPT_TOOLS} and any file path outside the attempt directory; it never allows a call. */
-export function attemptGuard(workspace: string, attemptDir: string, label: string): ToolGuard {
+export function attemptGuard(workspace: string, attemptDir: string, label: string, protectEvaluationInputs = false): ToolGuard {
   const relDir = relative(workspace, attemptDir);
   return (execution) => {
     if (!ATTEMPT_TOOLS.has(execution.name)) return `${label}: ${execution.name} is not offered to eval attempts (only ${[...ATTEMPT_TOOLS.keys()].join(", ")})`;
@@ -175,7 +177,14 @@ export function attemptGuard(workspace: string, attemptDir: string, label: strin
     if (!isWithin(attemptDir, target)) return `${label}: ${key} ${JSON.stringify(value)} is outside the attempt directory ${relDir}`;
     // HP-36 review: the file tools open the physical path, so the guard checks it too: a link inside the attempt that
     // points elsewhere in the workspace is refused here, not only a typed path that climbs out.
-    if (!isWithin(physicalPath(attemptDir), physicalPath(target))) return `${label}: ${key} ${JSON.stringify(value)} reaches outside the attempt directory ${relDir} through a link`;
+    const root = physicalPath(attemptDir), actual = physicalPath(target);
+    if (!isWithin(root, actual)) return `${label}: ${key} ${JSON.stringify(value)} reaches outside the attempt directory ${relDir} through a link`;
+    if (protectEvaluationInputs && (execution.name === "fs.write" || execution.name === "fs.edit")) {
+      const protectedInput = /(?:^|[._-])(?:tests?|graders?|probes?|(?:evidence[-_]?)?specs?)(?:[._-]|$)/i;
+      if ([relative(attemptDir, target), relative(root, actual)].some(path => path.split(sep).some(part => protectedInput.test(part)))) {
+        return `${label}: evaluation inputs are read-only during evolution`;
+      }
+    }
     return undefined;
   };
 }
@@ -246,7 +255,8 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
     trialId: `${plan.runId}:${task.id}:${attempt}`, configDigest: sha256Hex(systemPrompt) } };
   let sessionId: string | null = null;
   const { runTrial } = providerTrialRunner(options.workspace, plan.agentId, options.provider,
-    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD, guard: attemptGuard(options.workspace, attemptDir, label) },
+    { verbatimPrompt: true, tools: task.tools ?? suite.defaults.tools, extraGuard: { label: ATTEMPT_GUARD,
+      guard: attemptGuard(options.workspace, attemptDir, label, options.protectEvaluationInputs) },
       // HP-36 third review: the file tools themselves confine every path to the attempt folder when they resolve it to open.
       fileBoundary: { path: attemptDir, dev: String(attemptRoot.dev), ino: String(attemptRoot.ino) }, onSession: (id) => { sessionId = id; },
       ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
