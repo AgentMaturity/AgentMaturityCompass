@@ -143,6 +143,19 @@ describe("the view-only line", () => {
       .toBe("Your role (VIEWER, AUDITOR) cannot use the greyed-out controls on this page.");
   });
 
+  test("local demo can submit a constrained native task while an ordinary operator control stays disabled", () => {
+    const source = readFileSync("src/console/assets/api.js", "utf8");
+    const controls = ["nativeTaskSubmit", "promptBuildNow"].map(id => ({ id, disabled: false, dataset: { roles: "OPERATOR" } }));
+    const scope = { querySelectorAll: () => controls };
+    const state = { me: { userId: "local-demo", roles: ["VIEWER"] } };
+    const gates = vm.runInNewContext("(" + bodyOf(source, "export function applyRoleGates(").replace("export ", "") + ")", { state });
+    gates(scope);
+    expect(controls.map(control => control.disabled)).toEqual([false, true]);
+    state.me.userId = "viewer";
+    gates(scope);
+    expect(controls[0]!.disabled).toBe(true);
+  });
+
   test("applyRoleGates inserts it once, outside #app, only when it disabled a control", () => {
     const gates = bodyOf(readFileSync("src/console/assets/api.js", "utf8"), "export function applyRoleGates(");
     expect(gates).toContain('if (gated === 0 || !app || doc.getElementById("roleGateNote")) return;');

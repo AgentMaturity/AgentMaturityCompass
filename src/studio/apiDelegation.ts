@@ -81,6 +81,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   }
 
   let principal: string | undefined;
+  let memoryOwnerId: string | undefined;
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
   if (!isPublicApiRoute(params.pathname)) {
@@ -121,7 +122,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
       }
       return params.requireRoles({ auth: current, res: params.res, workspace: params.workspace, roles: nativeDemo ? ["VIEWER"] : accessPolicy.roles });
     };
-    if (isNativeStudioPath(params.pathname)) {
+    const removingMemory = params.pathname === "/api/v1/memory" && params.method.toUpperCase() === "DELETE";
+    if (isNativeStudioPath(params.pathname) || removingMemory) {
       const actor = { isAdmin: apiAuth.isAdmin, userId: apiAuth.userId ?? null, nativeCsrfToken: apiAuth.nativeCsrfToken ?? null };
       try {
         assertNativeBrowserAdmission({ req: params.req, actor, allowedOrigins: params.nativeAllowedOrigins ?? [] });
@@ -130,16 +132,24 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         params.json(params.res, error.statusCode, { ok: false, error: error.message, code: error.code });
         return true;
       }
-      if (!params.nativeTaskService) {
-        params.json(params.res, 503, { error: "Native task service is unavailable." });
-        return true;
+      if (removingMemory) {
+        if (actor.isAdmin || !actor.userId || !apiAuth.roles.has("OWNER") || actor.userId === "local-demo") {
+          params.json(params.res, 403, { error: "Sign in as a workspace owner to remove a native memory." });
+          return true;
+        }
+        memoryOwnerId = actor.userId;
+      } else {
+        if (!params.nativeTaskService) {
+          params.json(params.res, 503, { error: "Native task service is unavailable." });
+          return true;
+        }
+        // A renamed/recreated username must not inherit another user's task ownership.
+        const principalId = apiAuth.isAdmin ? "bootstrap-admin"
+          : `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
+        nativeTasks = { service: params.nativeTaskService, principalId, demo: actor.userId === "local-demo",
+          nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
+          executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }
-      // A renamed/recreated username must not inherit another user's task ownership.
-      const principalId = apiAuth.isAdmin ? "bootstrap-admin"
-        : `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
-      nativeTasks = { service: params.nativeTaskService, principalId, demo: actor.userId === "local-demo",
-        nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
-        executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
     }
   }
 
@@ -152,6 +162,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     params.token,
     principal,
     nativeTasks,
-    revalidateAuthority
+    revalidateAuthority,
+    memoryOwnerId
   );
 }

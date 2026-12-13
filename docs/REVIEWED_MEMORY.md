@@ -1,6 +1,6 @@
 # Reviewed reasoning memory
 
-Reasoning memory (`amc memory writeback`, `POST /api/v1/memory/reasoning/writeback`) stores a short lesson taken from an agent's episode record, for later readers to load for a named consumer (`score`, `recommendation`, `fixer` or `studio`) through `amc memory retrieve`, `GET /api/v1/memory/reasoning` and the Studio memory panel. Text that an agent's run produced and later readers load is a path for injected instructions and for personal data to stay around. Since HP-18 a person reviews each new lesson before anything reads it.
+Reasoning memory (`amc memory writeback`, `POST /api/v1/memory/reasoning/writeback`) stores a short lesson taken from an agent's episode record, for later readers to load for a named consumer (`score`, `recommendation`, `fixer` or `studio`, with `native` available separately) through `amc memory retrieve`, `GET /api/v1/memory/reasoning` and the Studio memory panel. Text that an agent's run produced and later readers load is a path for injected instructions and for personal data to stay around. Since HP-18 a person reviews each new lesson before anything reads it.
 
 ## How the gate works
 
@@ -36,7 +36,7 @@ Only active items whose digest checks out and whose artifact signature verifies 
 ## Limits, stated plainly
 
 - The gate covers reasoning memory only. Correction lessons (`amc memory-extract`, `memory-advisories`, prompt-pack lesson transfer) are written by a person from verified corrections and are not gated here. Instruction files an agent edits (`AMC.md`, `AGENTS.md` and the others) are covered by folder trust and the shared text scan ([AGENT_LOOP_CONTINUITY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md)), not by this review.
-- AMC's native agent loop does not inject reasoning memory into model prompts. Its readers today are `amc memory retrieve`, the API and the Studio memory panel; the consumer names are labels a caller passes, and no scoring or fixer code reads the store itself.
+- The native agent can search only lessons explicitly shared with `native` and individually accepted. It needs a signed `memory_search` tool grant. Results carry the review event ID and are treated as untrusted data. Studio owners can remove an individual grant under Held memory. See [ADR 029](adr/029-file-memory-with-fts5.md) for expiry, receipts and rebuilding. The other consumer labels do not establish that scoring or fixer code reads the store.
 - Someone who holds the workspace signing keys can write rows and signatures that pass these checks. The gate stops an agent that can write item files, not a key holder.
 - Each retrieval verifies the ledger chain up to the newest review row, so it costs a ledger verification. Workspaces without signing keys write items without artifact signatures; those items rely on the digest and the signed row alone.
 - The review screens print an item ID only in the form AMC writes (`mem_` and 16 hex characters) and a digest only as 64 hex characters, otherwise `(invalid)`; every other text from an item file is shown with control and direction characters escaped. `--json` output is JSON with DEL, C1 controls and direction marks also written as `\uXXXX` escapes (plain JSON encoding leaves those raw), so it stays valid JSON and a terminal acts on none of them.

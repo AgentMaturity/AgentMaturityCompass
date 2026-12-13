@@ -18,6 +18,7 @@ import type { ReasoningMemoryItem } from "./reasoningMemory.js";
  * Everything else, including an unreadable file or unverifiable records, is held and listed, never loaded.
  */
 export const REVIEW_AUDIT_TYPE = "REASONING_MEMORY_REVIEW";
+export const NATIVE_REMOVAL = "REASONING_MEMORY_NATIVE_REMOVED";
 export const BASELINE_AUDIT_TYPE = "REASONING_MEMORY_BASELINE";
 export const REVIEW_SESSION_PREFIX = "memory-review-";
 export const BASELINE_SESSION_PREFIX = "memory-baseline-";
@@ -81,7 +82,12 @@ export function readMemoryApprovals(workspace: string): Approvals {
     for (const row of rows) {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (row.event_type !== "audit" || typeof meta.agentId !== "string") throw new Error("a memory review record is malformed");
-      if (meta.auditType === REVIEW_AUDIT_TYPE && row.session_id.startsWith(REVIEW_SESSION_PREFIX)) {
+      if (meta.auditType === NATIVE_REMOVAL && row.session_id.startsWith(REVIEW_SESSION_PREFIX)) {
+        const window = out.nativeReviews.get(meta.agentId);
+        if (typeof meta.subjectId !== "string" || typeof meta.reviewEventId !== "string" ||
+            window?.get(meta.subjectId) !== meta.reviewEventId) throw new Error("a native removal does not match its review");
+        window.delete(meta.subjectId);
+      } else if (meta.auditType === REVIEW_AUDIT_TYPE && row.session_id.startsWith(REVIEW_SESSION_PREFIX)) {
         if (typeof meta.subjectId !== "string" || (meta.decision !== "accept" && meta.decision !== "reject")) throw new Error("a memory review record is malformed");
         // The newest decision wins: a reject cancels, an accept replaces any earlier digest.
         out.reviewed.add(approvalKey(meta.agentId, meta.subjectId));

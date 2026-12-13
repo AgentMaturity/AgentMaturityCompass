@@ -1,3 +1,8 @@
+/** Invalid dates grant no access. Expiry is exclusive for both stored and reviewed memory. */
+export function memoryIsLive(expiresAt: number, now = Date.now()): boolean {
+  return Number.isFinite(expiresAt) && expiresAt > now;
+}
+
 interface MemoryEntry {
   value: unknown;
   expiresAt: number;
@@ -13,7 +18,7 @@ export class MemoryTtlStore {
   getMemory(key: string): { value: unknown; expiresAt: number } | null {
     const entry = this.store.get(key);
     if (!entry) return null;
-    if (Date.now() >= entry.expiresAt) {
+    if (!memoryIsLive(entry.expiresAt)) {
       this.store.delete(key);
       return null;
     }
@@ -24,7 +29,7 @@ export class MemoryTtlStore {
     let count = 0;
     const now = Date.now();
     for (const [key, entry] of this.store) {
-      if (now >= entry.expiresAt) {
+      if (!memoryIsLive(entry.expiresAt, now)) {
         this.store.delete(key);
         count++;
       }

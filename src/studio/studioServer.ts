@@ -1352,7 +1352,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
           privilegedApiLimiter,
           nativeTaskService,
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
-          nativeAllowedOrigins: isNativeStudioPath(pathname) ? nativeAllowedBrowserOrigins(options.host,
+          nativeAllowedOrigins: isNativeStudioPath(pathname) || pathname === "/api/v1/memory" ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
             [...(options.corsAllowedOrigins ?? []), ...(options.nativeAllowedOrigins ?? [])]) : undefined,
           setRateLimitHeaders: (response, decision) => setRateLimitHeaders(response, decision)

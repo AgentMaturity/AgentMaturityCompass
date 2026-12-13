@@ -73,10 +73,20 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--query <text>", "filter memory by text or evidence ref")
     .option("--limit <n>", "maximum items", "20")
     .option("--pending", "list items held from loading (waiting for review, unverified or unreadable), with the reason")
+    .option("--rebuild-native", "rebuild native.md from current signed individual reviews without granting access")
     .option("--record-existing [listSha256]", "one time, as a person: print the items written before review was required; with the list digest it printed, sign that list so they keep loading")
     .option("--session-token-file <file>", "with --record-existing <listSha256>: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .option("--json", "print JSON")
-    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
+    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; rebuildNative?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
+      if (opts.rebuildNative) {
+        if (opts.pending || opts.recordExisting !== undefined) throw new Error("Run --rebuild-native separately from a review or listing.");
+        const { resolveAgentId } = await import("./fleet/paths.js");
+        const { refreshNativeMemory } = await import("./learning/nativeMemory.js");
+        const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent() ?? "default");
+        refreshNativeMemory(process.cwd(), agentId);
+        console.log(opts.json ? json({ agentId, rebuilt: true }) : `Rebuilt native.md for ${agentId}.`);
+        return;
+      }
       if (opts.recordExisting !== undefined) {
         const { previewExistingReasoningMemory, recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {

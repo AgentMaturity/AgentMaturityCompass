@@ -1,6 +1,6 @@
 # ADR 029. Search reviewed lessons from a native session
 
-Proposed on 13 December 2026. The local implementation uses the existing per-agent memory review and signed tool policy. Granting the tool does not share earlier lessons.
+Implemented locally on 13 December 2026 for owner review. The local implementation uses the existing per-agent memory review and signed tool policy. Granting the tool does not share earlier lessons.
 
 ## Share a lesson
 
@@ -19,8 +19,12 @@ To delete a lesson from recall, show the item again and use the current digest w
 
 The agent's `memory/reasoning/native.md` lives under its AMC root, alongside the signed item store. The default root is usually `.amc`. The Markdown file contains one indented JSON record per entry. Each line must match the current item and signed individual review exactly. A historical bulk approval cannot enable recall. Restoring a stale Markdown file cannot restore a rejected lesson against the current ledger.
 
-The view holds up to 32 entries and 64 KiB per agent. Acceptance of a 33rd item evicts the oldest acceptance in ledger order. Removing a newer entry does not revive it. Eviction affects recall only. Expiry takes effect at query time. The next review of a native lesson refreshes the file and drops expired rows. A failed refresh can leave a stale file on disk. Check the signed decision before repeating a review.
+Studio’s Held memory page shows the item ID, signed review event, expiry and file status. A signed-in owner can withdraw native recall for one specific review. This preserves the original item and any other consumers. The API lists metadata through `GET /api/v1/memory?agentId=<id>`. Studio submits the selected `memoryId` and `reviewEventId` to `DELETE` at the same URL, with the current session’s same-origin proof. The response contains the signed removal event ID and whether the file was refreshed. A stale selection cannot cancel a later acceptance.
 
-Each query rebuilds a small in-memory SQLite FTS5 database from verified, unexpired rows. No separate search database survives a query. This adds a ledger check on every call and avoids serving an earlier index after revocation.
+The view holds up to 32 entries and 64 KiB per agent. A 33rd acceptance evicts the oldest acceptance in ledger order. Removing a newer entry does not reverse that eviction. Within this window, the file includes the newest sequence of eligible lines that fits in 64 KiB including JSON escapes and line endings. Older lines omitted for space can fit again on a later rebuild. The underlying reviewed items keep their own retention period.
+
+Expiry takes effect at query time. A malformed item is excluded without returning its contents. If the file is missing, stale or damaged, run `amc memory retrieve --agent <id> --rebuild-native`. The rebuild uses current signed grants and valid unexpired items. It neither grants access nor signs a new review. A failed refresh can leave old text on disk. The signed decision still governs recall.
+
+Each query rebuilds a small in-memory SQLite FTS5 database from verified, unexpired rows. This implementation differs from the proposed persistent side database. The 32-item limit keeps rebuilding bounded, avoids storing another copy of private text and prevents a stale index after withdrawal. The cost is a ledger check on every call.
 
 Run `pnpm exec vitest run tests/nativeMemorySearch.test.ts tests/reasoningMemoryGate.test.ts` to exercise the native path and the review checks.

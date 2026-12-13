@@ -292,7 +292,8 @@ export async function apiGet(path, options) {
 
 /** Native task writes use the authenticated inspection token, never a URL credential. */
 export async function apiNativeRequest(path, options = {}) {
-  if (!/^\/api\/v1\/(?:native-tasks|a4)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
+  if (!memoryRemoval && !/^\/api\/v1\/(?:native-tasks|a4)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   const headers = {};
   if (method !== "GET") {

@@ -65,6 +65,7 @@ const ATTESTER_PATHS = new Set([
 ]);
 
 const OWNER_MUTATION_PATHS = new Set([
+  "/api/v1/memory",
   "/api/v1/operator/plans/activate",
   "/api/v1/vault/unlock",
   "/api/v1/vault/seal",

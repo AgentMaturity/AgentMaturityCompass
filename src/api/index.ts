@@ -62,6 +62,8 @@ export type ApiValidationPolicy = 'schema-validated' | 'router-local' | 'passthr
 
 export interface ApiRouteContext {
   workspace: string;
+  /** Set only after a Studio owner session passes browser admission for a memory removal. */
+  memoryOwnerId?: string;
   apiToken?: string;
   /**
    * Identity of the authenticated caller, supplied by the auth layer.
@@ -497,10 +499,10 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'memory',
     description: 'Maturity, integrity, and correction memory APIs',
     prefixes: ['/api/v1/memory'],
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: workspaceRoute(handleMemoryRoute)
+    handler: (path, method, req, res, ctx) => handleMemoryRoute(path, method, req, res, ctx.workspace, ctx.memoryOwnerId, ctx.revalidateAuthority)
   },
   {
     id: 'metrics',
@@ -568,7 +570,8 @@ export async function handleApiRoute(
   apiToken?: string,
   principal?: string,
   nativeTasks?: NativeTaskApiContext,
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  memoryOwnerId?: string
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
   // Studio binds first (it may trust a forwarder's id); every other caller gets a server-generated one.
@@ -583,7 +586,7 @@ export async function handleApiRoute(
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, memoryOwnerId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

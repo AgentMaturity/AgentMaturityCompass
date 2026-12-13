@@ -10386,6 +10386,38 @@ paths:
         '200':
           description: Integrity score
 
+  /v1/memory:
+    parameters:
+      - name: agentId
+        in: query
+        schema: {type: string, default: default}
+    get:
+      tags: [memory]
+      summary: List signed native review IDs, item IDs, expiry and projection status without lesson text
+      responses:
+        '200':
+          description: Reviewed entries eligible for native projection
+    delete:
+      tags: [memory]
+      summary: Withdraw one native acceptance as a signed-in Studio owner
+      description: Requires a same-origin Studio owner session, the native intent header and session CSRF proof. Other consumers and source history remain unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memoryId, reviewEventId]
+              properties:
+                memoryId: {type: string}
+                reviewEventId: {type: string}
+      responses:
+        '200':
+          description: Signed removal audit event ID and file refresh status
+        '403':
+          description: Owner session and browser proof required
+        '409':
+          description: Review changed or removal could not be confirmed
   /v1/memory/reasoning/writeback:
     post:
       tags: [memory]

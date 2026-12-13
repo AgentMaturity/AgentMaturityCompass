@@ -10,7 +10,7 @@ import { interactiveOperator, operatorRefusalText, type OperatorFactor } from ".
 import { listReasoningMemoryEntries, reasoningMemoryItemFile, reviewedReasoningMemoryItem, saveReviewedReasoningMemoryItem,
   type ReasoningMemoryItem } from "./reasoningMemory.js";
 import { BASELINE_AUDIT_TYPE, BASELINE_SESSION_PREFIX, approvalKey, gateReasoningMemory, hasVerifyingSignature, itemBelongsTo, itemIntegrityProblem,
-  MISPLACED_REASON, readMemoryApprovals, REVIEW_AUDIT_TYPE, REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
+  MISPLACED_REASON, NATIVE_REMOVAL, readMemoryApprovals, REVIEW_AUDIT_TYPE, REVIEW_SESSION_PREFIX, type HeldReasoningMemory } from "./reasoningMemoryGate.js";
 
 /**
  * HP-18: a person's review of agent-derived reasoning memory. `amc memory show <id>` prints the item's digest; accept
@@ -112,10 +112,27 @@ export function recordExistingReasoningMemory(workspace: string, agentId: string
     agentId: list.agentId, listSha256, items, actor: factor }) };
 }
 
-function signRow(workspace: string, prefix: string, meta: Record<string, unknown>): string {
+/** Withdraw exactly one native grant. This can neither approve an item nor change a terminal review for another consumer. */
+export function removeNativeRecall(workspace: string, agentId: string, memoryId: string, reviewEventId: string, ownerId: string) {
+  if (process.env.AMC_NO_SIGN === "1" || !ownerId) throw new Error("A signed removal requires a Studio owner.");
+  const auditEventId = signRow(workspace, REVIEW_SESSION_PREFIX, {
+    auditType: NATIVE_REMOVAL, subjectId: memoryId, agentId, reviewEventId, actor: { userId: ownerId, source: "studio" }
+  }, () => {
+    // Compare under the same writer lock as the receipt. A stale tab must never revoke a newer acceptance.
+    if (readMemoryApprovals(workspace).nativeReviews.get(agentId)?.get(memoryId) !== reviewEventId) {
+      throw new Error("The selected acceptance is no longer current.");
+    }
+  });
+  try { refreshNativeMemory(workspace, agentId); }
+  catch { return { auditEventId, refreshed: false }; }
+  return { auditEventId, refreshed: true };
+}
+
+function signRow(workspace: string, prefix: string, meta: Record<string, unknown>, beforeSign?: () => void): string {
   const ledger = openLedger(workspace);
   try {
     return runImmediateTransaction(ledger.db, () => {
+      beforeSign?.();
       const sessionId = `${prefix}${randomUUID()}`;
       ledger.startSession({ sessionId, runtime: "unknown", binaryPath: MEMORY_REVIEW_BINARY, binarySha256: sha256Hex(MEMORY_REVIEW_BINARY),
         capability: SESSION_CAPABILITY });

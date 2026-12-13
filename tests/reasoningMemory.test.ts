@@ -206,6 +206,9 @@ describe("governed reasoning memory", () => {
 
   test("exposes writeback, retrieval, and inspection through the API", async () => {
     const ws = workspace();
+    const native = await callApi({ pathname: "/api/v1/memory/reasoning",
+      url: "/api/v1/memory/reasoning?consumer=native", workspace: ws });
+    expect(native.status).toBe(400);
     const episode = writeEpisodeRecord({
       workspace: ws,
       report: diagnosticReport("memory-run-api", true),

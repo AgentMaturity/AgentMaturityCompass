@@ -79,7 +79,8 @@ export function isNativeApprovalMutationPath(pathname: string, method: string): 
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
-  return isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method);
+  return isNativeStudioPath(pathname) || isNativeApprovalMutationPath(pathname, method) || isHostedTraceRead(pathname, method)
+    || (pathname === "/api/v1/memory" && method.toUpperCase() === "DELETE");
 }
 
 function sameProof(actual: string | undefined, expected: string | null): boolean {

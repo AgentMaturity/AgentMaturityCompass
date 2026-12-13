@@ -1165,7 +1165,7 @@ function plainStatusLine({ readOnly, notaryBroken, transparencyOk, hasResult, la
   const problem = readOnly ? ["AMC settings are not signed, so AMC is read-only.", "./trust", "Why and how to fix it"]
     : notaryBroken ? ["the separate signing service is not answering.", "./trust", "Check signing"]
       : !transparencyOk ? ["AMC's log of signed records does not check out.", "./transparency", "See what changed"]
-        : latestSealVerified === false ? ["the newest result does not pass its seal check: its record was changed after it was signed, or it was never signed. Do not rely on it; run a new check with amc run.", "./score", "See the result"] : null;
+        : latestSealVerified === false ? ["the newest result does not pass its seal check: its record was changed after it was signed, or it was never signed. Do not rely on it; run a new check with amc run.", "./agent", "See the result"] : null;
   if (problem) {
     return `<p class="uc-line status-bad"><strong>Needs attention:</strong> ${htmlEscape(problem[0])} <a href="${problem[1]}">${htmlEscape(problem[2])}</a></p>`;
   }
@@ -2620,7 +2620,8 @@ async function renderIntegrations() {
     return `<tr>
       <td><strong>${htmlEscape(label)}</strong></td>
       <td>${control ? "Control and observe" : "Observe only"}
-        ${qualifiedVersions?.length ? `<br><small>Control versions: ${htmlEscape(qualifiedVersions.join(", "))}</small>` : ""}</td>
+        ${qualifiedVersions?.length ? `<br><small>Control versions: ${htmlEscape(qualifiedVersions.join(", "))}</small>`
+          : control ? "<br><small>No qualified control version.</small>" : ""}</td>
       <td><span class="pill ${statusClass}">${plainCodeHtml(health.status)}</span></td>
       <td>${htmlEscape(health.agentId || "not bound")}</td>
       <td>${htmlEscape(health.mode || "none")}</td>

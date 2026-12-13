@@ -9,12 +9,49 @@ import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
+import { asPerson, episode } from "../helpers/reasoningMemoryFixture.js";
+import { writeReasoningMemoryFromEpisode } from "../../src/learning/reasoningMemory.js";
+import { reviewReasoningMemory } from "../../src/learning/reasoningMemoryReview.js";
+import { searchNativeMemory } from "../../src/learning/nativeMemory.js";
+import { openLedger, verifyEvidenceEventIntegrity } from "../../src/ledger/ledger.js";
 
 test("the Studio browser fixture can load Chromium support", async () => {
   await expect(import("@playwright/test")).resolves.toHaveProperty("chromium");
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in Chromium", () => {
+  test("an owner can remove only the selected acceptance from native recall and receive a signed receipt", async () => {
+    await withStudio(async (page, base, workspace) => {
+      asPerson();
+      const item = writeReasoningMemoryFromEpisode({ workspace, agentId: "default",
+        episodeSelector: episode(workspace, "memory-studio").episodeId, allowedConsumers: ["native"],
+        summaryOverride: "Cobalt manifest for the beta channel" }).items[0]!;
+      const accepted = reviewReasoningMemory({ workspace, memoryId: item.memoryId, reviewedSha256: item.itemSha256,
+        decision: "accept", factor: { user: "fixture", host: "fixture", how: "typed-passphrase", checked: "fixture" } });
+      const url = base + "/api/v1/memory?agentId=default";
+      await page.goto(base + "/console/memory");
+      const response = await page.request.get(url);
+      expect(response.status()).toBe(200);
+      const listing = (await response.json()).data;
+      expect(listing.items).toEqual([expect.objectContaining({ memoryId: item.memoryId, reviewEventId: accepted.auditEventId })]);
+      expect(JSON.stringify(listing)).not.toContain("Cobalt");
+      expect((await page.request.delete(url, { data: listing.items[0] })).status()).toBe(403);
+      const row = page.getByRole("row").filter({ hasText: accepted.auditEventId });
+      await row.getByRole("button", { name: "Remove from recall" }).click();
+      const deleted = page.waitForResponse(r => r.request().method() === "DELETE" && r.url() === url);
+      await row.getByRole("button", { name: "Confirm removal" }).click();
+      const responseDelete = await deleted;
+      expect(responseDelete.status(), await responseDelete.text()).toBe(200);
+      const receipt = page.locator("#nativeMemoryReceipt");
+      await receipt.filter({ hasText: /Signed receipt/ }).waitFor();
+      const eventId = (await receipt.innerText()).match(/[a-f0-9-]{36}/)![0];
+      expect(searchNativeMemory(workspace, "default", "Cobalt", 1)).toEqual([]);
+      expect((await (await page.request.get(url)).json()).data.items).toEqual([]);
+      const ledger = openLedger(workspace, { readonly: true });
+      try { expect(verifyEvidenceEventIntegrity({ ledger, eventId, requireSealedSession: true }).chain.ok).toBe(true); }
+      finally { ledger.close(); }
+    });
+  }, 90_000);
   test("Studio write controls follow the signed role, while report reads and approval filters stay available", async () => {
     await withStudio(async (page, base, workspace) => {
       const pages = {
@@ -115,9 +152,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
       const picker = page.getByRole("combobox", { name: "Select agent" });
       await picker.waitFor();
       expect(await picker.locator("option").allTextContents()).toEqual(["default"]);
-      for (const id of ["first", "second"]) scaffoldAgent(workspace, buildAgentConfig({ agentId: id, agentName: id, role: "assistant", domain: "general",
+      for (const id of ["first", "second"]) {
+        scaffoldAgent(workspace, buildAgentConfig({ agentId: id, agentName: id, role: "assistant", domain: "general",
         primaryTasks: ["support"], stakeholders: ["owner"], riskTier: "low", templateId: "openai",
-        baseUrl: "https://api.openai.com", routePrefix: "/openai", auth: { type: "bearer_env", env: "OPENAI_API_KEY" } }));
+          baseUrl: "https://api.openai.com", routePrefix: "/openai", auth: { type: "bearer_env", env: "OPENAI_API_KEY" } }));
+        if (id === "first") {
+          await page.reload();
+          await picker.waitFor();
+          expect(await picker.locator("option").allTextContents()).toEqual(["default", "first"]);
+        }
+      }
       const report = await runDiagnostic({ workspace, agentId: "second", window: "14d", targetName: "default", claimMode: "auto" });
       const average = report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length;
       await page.goto(base + "/console/agent?agent=first");
@@ -144,6 +188,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
         const row = page.locator("#app tbody tr").filter({ hasText: name });
         await row.waitFor();
         expect(await row.innerText()).toMatch(name === "Codex" ? /observe only/i : /control.*observe/i);
+        if (name === "Gemini CLI") expect(await row.innerText()).toMatch(/no qualified control version/i);
         expect(await row.innerText()).toMatch(/not installed/i);
       }
     });
@@ -173,7 +218,7 @@ async function withStudio(run: (page: import("@playwright/test").Page, base: str
     expect(login.status()).toBe(200);
     try { await run(page, base, workspace); }
     catch (error) {
-      console.error("Studio page", new URL(page.url()).pathname, (await page.locator("#app").innerText()).slice(0, 600));
+      console.error("Studio page", new URL(page.url()).pathname, (await page.locator("#app").allInnerTexts()).join("").slice(0, 600));
       throw error;
     }
   } finally {

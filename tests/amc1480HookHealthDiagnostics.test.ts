@@ -193,8 +193,9 @@ describe("AMC-1480 hook health and last-event diagnostics", () => {
     const workspace = newWorkspace();
     const { codingHookProviders } = await import("../src/watch/codingHookProviders.js");
     const excluded = ["acs", "dsh"]; // Protocol bridges, not coding agents.
-    expect(codingHookProviders.map(p => p.provider).sort()).toEqual(
-      [...providerSchema.options.filter(p => !excluded.includes(p)), "codex"].sort());
+    const coding = ["claude-code", "gemini-cli", "pi"];
+    expect([...providerSchema.options].sort()).toEqual([...coding, ...excluded].sort());
+    expect(codingHookProviders.map(p => p.provider).sort()).toEqual([...coding, "codex"].sort());
     for (const row of codingHookProviders) {
       expect(row.control).toBe(row.provider !== "codex");
       const result = await callWatchRoute(workspace, `/api/v1/watch/hooks/${row.provider}/health`);

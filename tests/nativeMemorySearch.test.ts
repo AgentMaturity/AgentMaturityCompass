@@ -7,8 +7,11 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../src/ledger/ledger.js";
 import { writeReasoningMemoryFromEpisode, type ReasoningMemoryItem } from "../src/learning/reasoningMemory.js";
-import { reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
-import { searchNativeMemory } from "../src/learning/nativeMemory.js";
+import { removeNativeRecall, reviewReasoningMemory } from "../src/learning/reasoningMemoryReview.js";
+import { memorySearchTool, refreshNativeMemory, searchNativeMemory } from "../src/learning/nativeMemory.js";
+import { writeEpisodeRecord } from "../src/lifecycle/episodeRecord.js";
+import { diagnosticReport } from "./helpers/reasoningMemoryFixture.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { NATIVE_MEMORY_LIMIT } from "../src/learning/reasoningMemoryGate.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
@@ -18,6 +21,11 @@ import { initWorkspace } from "../src/workspace.js";
 import { asPerson, cleanupMemoryFixtures, episode, memoryWorkspace, writeLesson } from "./helpers/reasoningMemoryFixture.js";
 
 afterEach(cleanupMemoryFixtures);
+
+function queryCall(workspace: string): ToolExecution {
+  return { token: "t", callId: "q", rootCallId: "q", name: "memory_search", agentId: "default", workspace,
+    actionClass: "READ_ONLY", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", arguments: { query: "cobalt" }, parentToken: null };
+}
 
 function setup() {
   asPerson();
@@ -36,7 +44,7 @@ function write(workspace: string, summary: string, run = "earlier-session") {
 }
 
 function review(workspace: string, item: ReasoningMemoryItem, decision: "accept" | "reject" = "accept") {
-  return reviewReasoningMemory({ workspace, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision,
+  return reviewReasoningMemory({ workspace, agentId: item.agentId, memoryId: item.memoryId, reviewedSha256: item.itemSha256, decision,
     factor: { user: "fixture", host: "fixture", how: "typed-passphrase", checked: "fixture" } });
 }
 
@@ -116,15 +124,75 @@ test("a later native session needs a grant and an individual review, then stops 
   } finally { tools.close(); }
 }, 60_000);
 
-test("recall closes at expiry, isolates agents, and treats FTS operators as words", () => {
+test("a broken item cannot disclose raw data, block other recalls or leave a rejected summary on disk", async () => {
+  const workspace = setup();
+  const bad = review(workspace, write(workspace, "Cobalt broken", "bad"));
+  const good = review(workspace, write(workspace, "Cobalt valid", "good"));
+  const root = join(workspace, ".amc/memory/reasoning");
+  const file = join(root, "items", bad.item.memoryId + ".json");
+  const tool = memorySearchTool(workspace, "default");
+  for (const invalid of ["private-fragment", "null", "[]"]) {
+    writeFileSync(file, invalid);
+    const result = await tool.body(queryCall(workspace));
+    expect(result.output).toContain("Cobalt valid");
+    expect(result.output).not.toMatch(/private-fragment|Cobalt broken/);
+  }
+  review(workspace, good.item, "reject");
+  expect(readFileSync(join(root, "native.md"), "utf8")).not.toContain("Cobalt");
+});
+
+test("recall closes at expiry, isolates populated agents, and treats FTS operators as words", async () => {
   const workspace = setup();
   const { item, auditEventId } = review(workspace, write(workspace, "Cobalt needs a manifest."));
   expect(searchNativeMemory(workspace, "default", "manifest COBALT", 1)).toEqual([
     expect.objectContaining({ memoryId: item.memoryId, reviewEventId: auditEventId, agentId: "default" })
   ]);
-  expect(searchNativeMemory(workspace, "other", "cobalt", 1)).toEqual([]);
+  const second = writeEpisodeRecord({ workspace, report: { ...diagnosticReport("other-run"), agentId: "other" },
+    source: "cli", command: "amc" }).episode;
+  const other = review(workspace, writeReasoningMemoryFromEpisode({ workspace, agentId: "other", episodeSelector: second.episodeId,
+    allowedConsumers: ["native"], summaryOverride: "Cobalt private for other." }).items[0]!);
+  expect(searchNativeMemory(workspace, "other", "cobalt", 10).map(m => m.reviewEventId)).toEqual([other.auditEventId]);
+  expect(searchNativeMemory(workspace, "default", "cobalt", 10).map(m => m.reviewEventId)).toEqual([auditEventId]);
+  const tool = memorySearchTool(workspace, "default");
+  const request = queryCall(workspace);
+  expect((await tool.body(request)).output).not.toContain(other.auditEventId);
+  expect(() => tool.body({ ...request, agentId: "other" })).toThrow(/different agent/);
   expect(searchNativeMemory(workspace, "default", "cobalt OR missing", 1)).toEqual([]);
   expect(searchNativeMemory(workspace, "default", "cobalt", 1, Date.parse(item.expiresAt))).toEqual([]);
+});
+
+test("escaped summaries evict the oldest rows before the view exceeds 64 KiB", () => {
+  const workspace = setup();
+  const accepted = Array.from({ length: 28 }, (_, index) =>
+    review(workspace, write(workspace, "Lesson " + index + "\u0001".repeat(408), "bytes-" + index)));
+  const file = join(workspace, ".amc/memory/reasoning/native.md");
+  const bytes = readFileSync(file);
+  expect(bytes.length).toBeLessThanOrEqual(65536);
+  expect(bytes.length).toBeGreaterThan(62000);
+  expect(bytes.toString()).not.toContain(accepted[0]!.auditEventId);
+  expect(bytes.toString()).toContain(accepted.at(-1)!.auditEventId);
+  writeFileSync(file, "");
+  refreshNativeMemory(workspace, "default");
+  expect(readFileSync(file).equals(bytes)).toBe(true);
+  review(workspace, accepted.at(-1)!.item, "reject");
+  expect(searchNativeMemory(workspace, "default", "27", 1)).toEqual([]);
+}, 120_000);
+
+test("stale native removal cannot cancel a new review, and a rebuild never revives a withdrawn grant", () => {
+  const workspace = setup();
+  const first = review(workspace, write(workspace, "violet"));
+  const next = review(workspace, first.item);
+  const withdraw = (id: string) => removeNativeRecall(workspace, "default", first.item.memoryId, id, "owner-id");
+  expect(() => withdraw(first.auditEventId)).toThrow(/no longer current/);
+  expect(searchNativeMemory(workspace, "default", "violet", 1)[0]?.reviewEventId).toBe(next.auditEventId);
+  const file = join(workspace, ".amc/memory/reasoning/native.md");
+  const old = readFileSync(file);
+  expect(withdraw(next.auditEventId).refreshed).toBe(true);
+  expect(() => withdraw(next.auditEventId)).toThrow(/no longer current/);
+  writeFileSync(file, old);
+  expect(searchNativeMemory(workspace, "default", "violet", 1)).toEqual([]);
+  refreshNativeMemory(workspace, "default");
+  expect(readFileSync(file, "utf8")).not.toContain("violet");
 });
 
 test("the 33rd acceptance evicts the oldest summary, even if the newest is later rejected", () => {
