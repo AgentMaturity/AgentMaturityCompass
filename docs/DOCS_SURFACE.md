@@ -20,9 +20,9 @@ Generated; run `node scripts/check-docs-surface.mjs --write` after adding, movin
 | guide | 236 |
 | internal | 36 |
 | reference | 220 |
-| record | 685 |
+| record | 686 |
 | archive | 41 |
-| **total** | **1218** |
+| **total** | **1219** |
 <!-- /amc:docs-surface -->
 
 ## Adding or retiring a doc
