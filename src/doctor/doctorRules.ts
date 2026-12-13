@@ -34,6 +34,7 @@ import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
+import { localMcpChecks } from "./localMcpChecks.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
@@ -263,6 +264,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   );
   checks.push(nativeModuleCheck());
   checks.push(amcHomeCheck());
+  checks.push(...localMcpChecks(workspace));
   for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a

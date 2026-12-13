@@ -258,6 +258,16 @@ A stdio server that exits on its own is relaunched at most three times per mount
 
 ## Limits and deliberate choices
 
+**Local stdio servers run unconfined.** They can read files outside the workspace and use the network with your account's permissions.
+Discovery starts the program before you approve its tools. A pin checks what
+you reviewed. It does not restrict the process. Register only programs you
+trust to run as your user, including when you use `--yes`.
+
+`amc doctor` lists local servers configured in the current project and user
+scopes without starting them. This includes unreviewed entries. A listed
+server may be stopped. One-off `--mcp-config` files and other credentials
+directories are outside that inventory. Use `amc mcp list` for review status.
+
 ADR 010's documented choices remain in force: every invocation rereads the catalog rather than using TTL/cache hints or tool-list subscriptions; `input_required` is answered only by a human through form elicitation; a stdio server is restarted at most three times and only under the pinned digest. The protected-resource same-origin path-prefix relaxation and lack of a pinned authorization issuer in config remain documented limitations.
 
 Fixture-owned HTTP servers and callback-driver clients have observed request/response/socket closure. The product OAuth callback still calls `closeAllConnections()` and nonawaited `close()`; its internal server-close event was not observed. Public configuration resolution also retains its normal inherited environment and user dotenv layers, even with explicit credential paths. Direct fixture stores disable those layers. The evidence claims stay within those boundaries.

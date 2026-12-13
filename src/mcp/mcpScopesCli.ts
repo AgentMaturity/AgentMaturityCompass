@@ -77,6 +77,9 @@ export function registerMcpScopeCommands(mcp: Command): void {
         const scope = scopeOf(opts.scope), config: NativeMcpConfiguration = { schemaVersion: 1, server };
         const review = opts.yes === true || (process.stdin.isTTY === true && opts.json !== true);
         if (opts.allowUnchangedSubset && !review) throw new McpScopeError("--allow-unchanged-subset requires a terminal review or --yes.");
+        if (server.transport !== "streamable-http") {
+          console.error(`Local MCP server ${scope}:${id} runs unconfined during discovery and use. It can access files outside the workspace and use the network with your account's permissions.`);
+        }
         // When it reviews, nothing is written until the person says yes, so an existing reviewed server keeps working.
         const written = writeScopedMcpConfig(dirsFor(opts), scope, config, opts.force === true, review);
         if (review) {
