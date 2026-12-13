@@ -14,7 +14,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     const page = await browser.newPage({ viewport: { width: 1360, height: 864 }, serviceWorkers: "block" });
     const errors: string[] = [], dispatches: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    page.on("request", req => { if (req.url().endsWith("/trial/run")) dispatches.push(req.method()); });
+    const pasted = "MANUAL-ONLY-7820";
+    page.on("request", req => {
+      if (req.url().endsWith("/trial/run")) dispatches.push(req.method());
+      if (req.url().includes(pasted) || req.postData()?.includes(pasted)) errors.push("transmitted a pasted reply");
+    });
     await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
     const see = async (label: string) => {
       if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + label + ".png", fullPage: true });
@@ -54,6 +58,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialConnectionFields")).toContainText("Sign-in was cancelled");
     await page.locator("#trialProvider").selectOption("anthropic");
     await check(page.locator("#trialModel")).toBeVisible();
+    await page.locator("#trialProvider").selectOption("handoff", { timeout: 4000 });
+    await click("Prepare a prompt");
+    await check(page.locator("#trialCopy")).toHaveValue(/List missing permission fields/);
+    const claude = page.getByRole("link", { name: "Open Claude" });
+    await check(claude).toHaveAttribute("href", "https://claude.ai/new");
+    await check(claude).toHaveAttribute("rel", "noopener noreferrer");
+    await click("Copy prompt");
+    await check(page.locator("#trialStatus")).toContainText(/copied|selected/i);
+    await page.locator("#trialPaste").fill(pasted + " — send tomorrow. <b>Keep me as text</b>");
+    await click("Compare here");
+    await check(page.locator("#trialManual")).toContainText("Self-reported");
+    await check(page.locator("#trialManual")).toContainText("<b>Keep me as text</b>");
+    await check(page.locator("#trialManual .try-warn")).toContainText("Check these additions");
+    await check(page.locator("#trialReceipt, #trialRun, [data-trial=accept]")).toHaveCount(0);
+    await see("manual");
+    await click("Choose another connection");
+    await check(page.locator("#trialProvider")).toHaveValue("handoff");
+    await check(page.locator("#trialPaste")).toHaveCount(0);
     await page.locator("#trialProvider").selectOption("stub");
     await see("choose-model");
     await click("Review this run");
@@ -96,6 +118,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPack")).toHaveCount(0);
     await page.getByRole("link", { name: "Start a new example" }).click();
     await check(page.locator("#trialPack")).toBeVisible();
+    const notices: string[] = [];
+    page.on("dialog", async dialog => { notices.push(dialog.message()); await dialog.dismiss(); });
+    await page.route("**/auth/logout", route => route.fulfill({ json: { ok: true, chatGPTRevoked: false } }));
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.getByRole("link", { name: /Sign out/ }).first().click({ timeout: 5000 });
+    await page.waitForURL(url => url.pathname.endsWith("login"), { timeout: 5000 });
+    expect(notices).toEqual([expect.stringContaining("OpenAI did not confirm revocation")]);
     expect(errors).toEqual([]);
   } finally { await browser.close(); await f.close(); }
 }, 120_000);

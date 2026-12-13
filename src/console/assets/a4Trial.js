@@ -37,6 +37,14 @@ export async function mountTrial() {
   let draft = draftFor(pack), saved = {}, project, config, previous = [], review, task;
   let selection = { provider: "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
+  // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
+  window.addEventListener("pagehide", () => {
+    for (const id of ["trialKey", "trialPaste"]) if (el(id)) el(id).value = "";
+    const manual = el("trialManual");
+    if (manual) manual.replaceChildren(Object.assign(document.createElement("a"), {
+      href: location.href, textContent: "Pasted reply cleared. Return to your draft."
+    }));
+  });
   const query = () => "?agentId=" + encodeURIComponent(project.agentId);
   const path = () => API + "/projects/" + encodeURIComponent(project.projectId);
   const taskPath = (id, action = "") => native + "/" + encodeURIComponent(id) + action + query();
@@ -85,7 +93,7 @@ export async function mountTrial() {
     ++pollGeneration;
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
-    config = { ...setup, providers: [...setup.providers, { id: "chatgpt", local: false }] };
+    config = { ...setup, providers: [...setup.providers, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     draw(2, view.connect(project, config, selection, draft, previous));
@@ -140,6 +148,15 @@ export async function mountTrial() {
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const example = fields.get("Example").trim();
     if (!example) throw new Error("Write a fictional example first.");
+    // Reuse Studio's validation without an executable request. Only copy the user's brief, never a workspace system prompt.
+    if (provider.id === "handoff") {
+      selection = { provider: provider.id, example };
+      const data = await post(path() + "/trial/review", { provider: "stub", connection: "sample", example,
+        clientRequestId: uuid(), expectedHeadSeq: project.headSeq });
+      review = null;
+      draw(3, view.handoff(project, data.prompt));
+      return;
+    }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example };
     const request = { ...selection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
@@ -204,14 +221,21 @@ export async function mountTrial() {
     if (event.target.id === "trialProvider") {
       const selected = config.providers.find(item => item.id === event.target.value);
       el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
-      el("trialConnect").querySelector("button[type=submit]").disabled = false;
+      const submit = el("trialConnect").querySelector("button[type=submit]");
+      submit.textContent = view.reviewLabel(selected);
+      submit.disabled = false;
       if (selected.id === "chatgpt") mountChatGPT(post);
     }
   });
   root.addEventListener("submit", event => {
     event.preventDefault();
     const form = event.target;
-    void perform(() => step === 1 ? save(form) : step === 2 ? preview(form) : launch());
+    if (form.id === "trialManualReview") {
+      const reply = el("trialPaste").value.trim();
+      if (!reply) return fail(new Error("Paste the reply first."));
+      draw(4, view.manualResult(project, selection.example, reply, draft.check));
+    } else if (form.id === "trialRun" && review) void perform(launch);
+    else if (step === 1 || step === 2) void perform(() => step === 1 ? save(form) : preview(form));
   });
   root.addEventListener("click", event => {
     const button = event.target.closest("button");
@@ -222,6 +246,17 @@ export async function mountTrial() {
     if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
     else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
     else if (action === "back" || action === "again") void perform(connect);
+    else if (action === "copy") void perform(async () => {
+      const prompt = el("trialCopy");
+      try {
+        await navigator.clipboard.writeText(prompt.value);
+        el("trialStatus").textContent = "Prompt copied. Paste it into a new chat.";
+      } catch {
+        prompt.focus();
+        prompt.select();
+        el("trialStatus").textContent = "Text selected. Use Copy on your device and paste it into a new chat.";
+      }
+    });
     else if (action === "models") void perform(async () => {
       const provider = el("trialProvider").value;
       el("trialAlert").hidden = true;

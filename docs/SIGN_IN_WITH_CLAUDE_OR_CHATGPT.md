@@ -16,6 +16,14 @@ OpenAI decides which accounts and models can use this preview. The app cannot re
 
 The plan route uses the public Responses API with storage disabled, one turn, no tools and no automatic retries. The signed AMC record stays in your own workspace. Check the provider’s terms and your organization's data rules before sending anything. Start with invented details. See [OpenAI’s registration guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [model and request requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+## Use a Claude subscription in Claude
+
+In **Build an agent**, save your draft, then choose **Claude or another chat app · copy by hand**. Select **Prepare a prompt**. Check that it contains only made-up details you may share. Choose **Copy prompt** and **Open Claude**. Sign in there, turn off tools and connectors, and paste the prompt into a new chat.
+
+For a private comparison, return to Studio, paste just the fictional reply and choose **Compare here**. Studio compares a few details such as dates and amounts in the browser. It does not save this reply in the project. The text you copied can remain in your device’s clipboard and the provider may keep its own chat history.
+
+You control this exchange. AMC cannot enforce the rules in a separate chat or verify what happened there. A pasted reply is self-reported and earns no score, receipt or approval.
+
 ## Use Claude or another API
 
 Select **Claude by Anthropic** for a direct Studio run with an Anthropic API key. For Claude subscription sign-in, keep authentication in the official Claude app or Claude Code. [Anthropic’s authentication rules](https://code.claude.com/docs/en/legal-and-compliance) explain which credentials can be used by another application. Do not paste a subscription token, password or session cookie into a key field.
