@@ -800,7 +800,7 @@ function initSearch() {
       searchReady ??= preloadSearchIndex();
       await searchReady;
     } catch {
-      searchReady = null;
+      // Retry on the next page load. Never refetch a failed multi-megabyte index on every keystroke.
       partial = true;
     }
     if (input.value.toLowerCase().trim() !== q || document.activeElement !== input) return;
@@ -856,7 +856,7 @@ function escHtml(s) {
 // One same-origin request on the first search. Use only guide ids from the verified public list.
 async function preloadSearchIndex() {
   await contentManifest();
-  const response = await fetch(DOCS_CONTENT_BASE + 'search.json', { cache: 'no-cache' });
+  const response = await fetch(DOCS_CONTENT_BASE + 'search.json');
   if (!response.ok) throw new Error('Guide search is unavailable.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength !== searchMetadata?.bytes ||

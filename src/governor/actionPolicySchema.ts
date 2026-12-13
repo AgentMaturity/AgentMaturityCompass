@@ -59,7 +59,7 @@ export const actionPolicyRuleSchema = z.object({
   sensitive: z.boolean().optional(),
   /** HL-05: why the rule exists, where it came from, when it can go and when to review it. Notes only; no allow or deny decision reads them. */
   ...controlNoteFields
-}).superRefine((rule, context) => {
+}).strict().superRefine((rule, context) => {
   if (rule.sensitive && rule.executeOnApproval) {
     context.addIssue({ code: "custom", path: ["sensitive"], message: "Sensitive classes cannot waive evidence with executeOnApproval" });
   }

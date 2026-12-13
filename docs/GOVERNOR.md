@@ -96,6 +96,8 @@ The governor counts only `SANDBOX_EXECUTION_ENABLED` rows that name their confin
 
 ## Sensitive actions
 
+In the native approval flow a sensitive read needs at least one eligible person, even if the ordinary read rule allows zero reviewers. An automatic answer cannot supply that approval. The hook bridge and ToolHub cannot supply the native signed decision and refuse sensitive actions, including reads. Review the class on every connected client before enabling it.
+
 Mark a class with `sensitive: true` in the signed Action Policy to require a person's signed decision for the exact call. This adds a requirement to the existing class. In the default approval policy, the eligible reviewers are APPROVER and OWNER. The signed class rule sets the required roles and quorum. A valid decision is rechecked and consumed at execution. Evidence, budgets, freezes and execution tickets still apply. A sensitive rule cannot also use `executeOnApproval` because that option can waive missing evidence.
 
 | Native approval mode | Ordinary call | Sensitive call |

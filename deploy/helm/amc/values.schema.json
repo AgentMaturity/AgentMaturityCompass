@@ -48,6 +48,7 @@
           "type": "object",
           "properties": {
             "enabled": { "type": "boolean" },
+            "recoveryJobs": { "type": "boolean" },
             "dbSizeBytesWarning": { "type": "integer", "minimum": 1 },
             "gatewayFailureRateWarning": { "type": "number", "exclusiveMinimum": 0 }
           }

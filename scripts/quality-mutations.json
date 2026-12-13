@@ -1,7 +1,7 @@
 [
   {
     "id": "gate",
-    "oldIssue": "G-107",
+    "oldIssue": "core-properties",
     "file": "src/diagnostic/gates.ts",
     "find": "typedEvents.length >= gate.minEvents",
     "replace": "typedEvents.length > gate.minEvents",
@@ -12,7 +12,7 @@
   },
   {
     "id": "chain",
-    "oldIssue": "G-107",
+    "oldIssue": "core-properties",
     "file": "src/ledger/sessionVerification.ts",
     "find": "envelope.prevSessionEventHash !== expectedPrevHash",
     "replace": "false",
@@ -23,7 +23,7 @@
   },
   {
     "id": "canonical",
-    "oldIssue": "G-107",
+    "oldIssue": "core-properties",
     "file": "src/utils/json.ts",
     "find": "Object.keys(input).sort()",
     "replace": "Object.keys(input)",
@@ -34,7 +34,7 @@
   },
   {
     "id": "policy",
-    "oldIssue": "G-107",
+    "oldIssue": "core-properties",
     "file": "src/governor/actionPolicyEngine.ts",
     "find": "rule?.sensitive && input.approvedByPerson !== true",
     "replace": "false",

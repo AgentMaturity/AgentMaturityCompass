@@ -27,7 +27,7 @@ async function nativeRecall(agentId, me) {
           body: { memoryId: item.memoryId, reviewEventId: item.reviewEventId } });
         button.closest("tr")?.remove();
         receipt.textContent = `Removed ${item.memoryId} from recall. Signed receipt ${result.auditEventId}.` +
-          (result.refreshed ? "" : " The file needs a rebuild. Run amc memory retrieve --rebuild-native for this agent.");
+          (result.refreshed ? "" : " The old text may remain in native.md. Rebuild it with amc memory retrieve --rebuild-native for this agent.");
       } catch {
         receipt.textContent = "Removal could not be confirmed. Refresh this page and check the signed record before trying again.";
       }

@@ -90,7 +90,7 @@ Set `comment: 'false'` and keep only `contents: read` when the job does not post
 | Input | Default | Description |
 |-------|---------|-------------|
 | `agent-id` | `default` | Agent identifier to evaluate |
-| `target-level` | `0` | Minimum AMC level (0–5). Build fails if below. |
+| `target-level` | `0` | Minimum AMC level (0–5). Survey answers can reach L1 at most. An `answers-file` with a target of L2 or higher always fails. Use recorded evidence for those targets. |
 | `fail-on-drop` | `false` | Fail if score drops vs base branch |
 | `comment` | `true` | Post/update PR comment with results |
 | `upload-artifacts` | `true` | Upload result JSON + badge as artifacts |

@@ -1,6 +1,10 @@
 # Reviewed reasoning memory
 
-Reasoning memory (`amc memory writeback`, `POST /api/v1/memory/reasoning/writeback`) stores a short lesson taken from an agent's episode record, for later readers to load for a named consumer (`score`, `recommendation`, `fixer` or `studio`, with `native` available separately) through `amc memory retrieve`, `GET /api/v1/memory/reasoning` and the Studio memory panel. Text that an agent's run produced and later readers load is a path for injected instructions and for personal data to stay around. Since HP-18 a person reviews each new lesson before anything reads it.
+Reasoning memory (`amc memory writeback`, `POST /api/v1/memory/reasoning/writeback`) stores a short lesson taken from an agent's episode record, for later readers to load for a named consumer (`score`, `recommendation`, `fixer` or `studio`, with `native` available separately) through `amc memory retrieve`, `GET /api/v1/memory/reasoning` and the Studio memory panel. Text that an agent's run produced and later readers load is a path for injected instructions and for personal data to stay around. A person reviews each new lesson before anything reads it.
+
+## Withdrawal and older clients
+
+After the first signed native withdrawal, older clients that do not recognize the withdrawal record may refuse all reviewed memory in that workspace. Upgrade other readers before removing a grant. A failed file refresh can leave old text on disk even though future recall checks reject that grant. Keep the file private and run `amc memory retrieve --agent <id> --rebuild-native` to refresh it. Withdrawal keeps the source lesson and earlier signed sessions.
 
 ## How the gate works
 

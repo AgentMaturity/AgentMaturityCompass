@@ -522,7 +522,7 @@ function renderApiQuickstart(status, agentId) {
       path: "/api/v1/score/quickscore",
       title: "Run quickscore",
       command: `curl -s ${base}/api/v1/score/quickscore -H "content-type: application/json"${authArgument} -d '{"answers":{"AMC-1.1":2,"AMC-2.1":2,"AMC-3.1.1":2,"AMC-4.1":2,"AMC-5.1":2}}'`,
-      response: '{ "ok": true, "data": { "result": { "preliminaryLevel": "L2", "percentage": 40 } } }'
+      response: '{ "ok": true, "data": { "result": { "preliminaryLevel": "L1", "percentage": 40 } } }'
     }
   ];
   return `

@@ -21,11 +21,13 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Scheduled recovery copies
 
+For offline inspection on an isolated machine, add `--inspection-source <original-absolute-path>` to `backup restore` and name a different, new directory as the target. AMC checks the archived controls against their original checkpoints. It refuses an older revision against a newer checkpoint chain. A successful inspection copy carries a warning and exits 2. It is unsuitable for service. Normal restore requires the original control path and checkpoint store. Keep an independent copy of the checkpoint trust pins. The auditor key supplied by `--pubkey` authenticates the backup envelope only.
+
 Signed control journals require the matching external checkpoints. Verification refuses a standalone bundle with such journals. Restore the dedicated checkpoint directory and its sibling `.shards` directory first, set `AMC_CONTROL_CHECKPOINT_DIR`, and verify with the original absolute workspace path. Restoration checks the target against the checkpoint signatures, pinned signer, revision and head hash before replacing anything. Use an isolated recovery machine with the same path. Never roll back a live checkpoint store to make an old backup pass.
 
 The local engineering targets for a team workspace are at most one hour of data loss and one hour to restore. Use a private encrypted off-host volume with immutable snapshots, separate credentials and a dedicated checkpoint store. Create the empty marker `.amc-backup-volume` on the mounted volume. Supply the paths named in `scripts/scheduled-backup.sh` in the source repository through the scheduler's protected environment. Keep the vault secret, backup password and original public-key pin separate from the volume.
 
-An example hourly crontab entry is `0 * * * * /opt/amc/scripts/scheduled-backup.sh`. The script uses the installed `amc` command, checks the copy with its archived checkpoints and publishes the directory only on success. Investigate nonzero exits and any `.pending.*` directories. Run a separate restore drill after setup. This repository does not install the schedule or choose a destination.
+An example crontab entry with a half-hour safety margin is `*/30 * * * * /opt/amc/scripts/scheduled-backup.sh`. The script uses the installed `amc` command, checks the copy with its archived checkpoints and publishes the directory only on success. Investigate nonzero exits and any `.pending.*` directories. Run a separate restore drill after setup. This repository does not install the schedule or choose a destination.
 
 After building, run `pnpm exec vitest run tests/backupQualification.test.ts` with `AMC_DRILL_RECEIPT_DIR` set to an empty test output directory. The release gate retains signed fixture receipts in `tmp/release-gate/drills`. These measure the local SQLite fixture. They do not establish production recovery times or qualify a replication service.
 

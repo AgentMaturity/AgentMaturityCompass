@@ -15,6 +15,7 @@ import { Command, Option } from "commander";
 import YAML from "yaml";
 import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
+import { recordRecoverySample } from "./ops/metrics/recoveryMetrics.js";
 import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { compareRuns, compareModels, explainDiagnosticReportStatus, generateReport, loadRunReport, resolveRunReport, runDiagnostic } from "./diagnostic/runner.js";
@@ -2622,7 +2623,7 @@ program
       if (!opts.quick && process.stdin.isTTY && !opts.json) {
         console.log("");
         console.log(chalk.bold("  🧭 AMC Guide — Personalized improvement plan"));
-        console.log(chalk.gray("  Answer 5 quick questions to generate your guide."));
+        console.log(chalk.gray("  Answer 5 quick questions to generate your guide. Self-reported levels stop at L1."));
         console.log("");
 
         for (const question of questions) {
@@ -2644,9 +2645,9 @@ program
       const questionScores = result.questionScores.map(qs => ({
         questionId: qs.questionId,
         claimedLevel: qs.level,
-        supportedMaxLevel: qs.level,
-        finalLevel: qs.level,
-        confidence: 1,
+        supportedMaxLevel: Math.min(1, qs.level),
+        finalLevel: Math.min(1, qs.level),
+        confidence: 0,
         evidenceEventIds: [] as string[],
         flags: [] as string[],
         narrative: "",
@@ -2668,7 +2669,7 @@ program
         }
       }
 
-      const overall = (result.totalScore / result.maxScore) * 5;
+      const overall = Number(result.preliminaryLevel.slice(1));
       const targetLevel = opts.target ? parseInt(opts.target, 10) : undefined;
 
       const complianceFws = typeof opts.compliance === "string" && opts.compliance !== "true"
@@ -6194,6 +6195,9 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
+    if (!opts.repair && !opts.relabelLegacy) {
+      recordRecoverySample(process.cwd(), "verify", result.ok && result.trustRoot.anchored && ledgerExitCode(result, trust, opts) === 0);
+    }
     const seal = sealCheckVerdict(result, opts);
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
     if (result.errors.length === 0) {
@@ -7112,7 +7116,7 @@ lifecycle
     });
 
     if (opts.json) {
-      console.log(JSON.stringify(status, null, 2));
+      console.log(JSON.stringify({ ...status, evidenceSource: "self-reported" }, null, 2));
       return;
     }
 
@@ -7182,7 +7186,7 @@ lifecycle
       });
 
       if (opts.json) {
-        console.log(JSON.stringify(out, null, 2));
+        console.log(JSON.stringify({ ...out, evidenceSource: "self-reported" }, null, 2));
         return;
       }
 
@@ -9278,9 +9282,10 @@ withTrustFlags(backup
   .argument("<file>", "backup file path")
   .requiredOption("--workspace <dir>", "explicit operator workspace for scratch and deletion audits")
   .requiredOption("--to <dir>", "restore target directory")
+  .option("--inspection-source <dir>", "verify controls against their original path and extract only for offline inspection into a new directory")
   .option("--force", "allow restore into existing target directory", false)
   .option("--accept-ledger-failure", "a person at a terminal accepts a restored copy whose ledger did not verify (exit 0 instead of 1)"), { pubkey: "pin the auditor public key (artifact-seal)", issuerOnly: true })
-  .action(async (file: string, opts: { workspace: string; to: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
+  .action(async (file: string, opts: { workspace: string; to: string; inspectionSource?: string; force: boolean; acceptLedgerFailure?: boolean } & TrustFlags) => {
     const person = interactiveOperator({ workspace: opts.workspace });
     if (opts.acceptLedgerFailure && !person.ok) {
       console.error(chalk.red(`--accept-ledger-failure needs a person at a terminal, and ${operatorRefusalText(person)}. Run amc backup restore yourself in your own terminal.`));
@@ -9290,6 +9295,7 @@ withTrustFlags(backup
       workspace: opts.workspace,
       backupFile: file,
       toDir: opts.to,
+      inspectionSource: opts.inspectionSource,
       force: opts.force,
       pubkeyPath: opts.pubkey,
       trust: trustFromFlags(opts, ["artifact-seal"])
@@ -9311,6 +9317,7 @@ withTrustFlags(backup
       process.exit(1);
     }
     exitIfUntrusted(restored.report);
+    if (opts.inspectionSource) process.exitCode = 2;
   });
 
 backup

@@ -194,7 +194,7 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
   });
 
   test("survey answers stay a self-reported score, and output that is not a result stays a failure", () => {
-    const run = job({ "answers-file": "answers.json" });
+    const run = job({ "answers-file": "answers.json", "target-level": "2" });
     writeFileSync(join(run.repo, "answers.json"), JSON.stringify({ "AMC-1.1": 3, "AMC-2.1": 3, "AMC-3.1.1": 3, "AMC-4.1": 3, "AMC-5.1": 3 }));
     expect(run.step("Initialize AMC workspace").status).toBe(0);
     const scored = run.step("Run AMC evaluation", "run-amc");
@@ -203,6 +203,9 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(scored.summary).toMatch(/self-reported/i);
     expect(run.step("Generate badge", "badge").outputs.badge_url).toContain("self--reported-L1");
     expect(scored.outputs.evidence).toBeUndefined();
+    const gate = run.step("Target-level gate", "gate");
+    expect(gate.status).not.toBe(0);
+    expect(gate.stdout).toContain("AMC level L1 is below required L2");
     writeFileSync(join(run.repo, "answers.json"), "{not json");
     expect(run.step("Run AMC evaluation", "run-amc").status).not.toBe(0);
   });

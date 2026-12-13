@@ -122,6 +122,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
         addUser({ workspace, username, password, roles: [role] });
         await page.context().clearCookies();
         expect((await page.request.post(base + "/auth/login", { data: { username, password } })).status()).toBe(200);
+        if (role !== "OWNER") {
+          const me = await (await page.request.get(base + "/auth/me")).json();
+          const token = me.nativeCsrfToken ?? me.data?.nativeCsrfToken;
+          expect(token).toBeTruthy();
+          const denied = await page.request.delete(base + "/api/v1/memory?agentId=default", {
+            headers: { Origin: base, "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": token },
+            data: { memoryId: randomUUID(), reviewEventId: randomUUID() }
+          });
+          expect(denied.status()).toBe(403);
+        }
         for (const [route, controls] of Object.entries(pages)) {
           await page.goto(base + "/console/" + route);
           if (role === "APPROVER" && route === "northstar") {

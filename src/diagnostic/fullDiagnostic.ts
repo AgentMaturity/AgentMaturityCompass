@@ -175,8 +175,9 @@ export function scoreFullDiagnostic(
 
   const totalScore = questionScores.reduce((s, q) => s + q.level, 0);
   const maxScore = questionScores.length * 5;
-  const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
-  const overallLevel = selfReportedLevel(maxScore > 0 ? totalScore / maxScore * 100 : 0);
+  const rawPercent = maxScore > 0 ? totalScore / maxScore * 100 : 0;
+  const percentage = rawPercent < 20 ? Math.min(19, Math.round(rawPercent)) : Math.round(rawPercent);
+  const overallLevel = selfReportedLevel(rawPercent);
 
   // Recommendations: lowest-scoring questions, up to 10
   const recommendations = questionScores

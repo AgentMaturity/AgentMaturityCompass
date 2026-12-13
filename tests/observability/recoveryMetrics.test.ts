@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
@@ -32,6 +33,11 @@ test("an authorized scrape distinguishes missing, verified, failed and unresolve
   try {
     expect(await scrape()).toContain("amc_last_good_backup_age_seconds -1");
     expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
+    expect(await scrape()).toContain("amc_last_verification_success -1");
+    const run = (...args: string[]) => spawnSync(process.execPath, [resolve("dist/cli.js"), "verify", "--json", ...args],
+      { cwd: workspace, encoding: "utf8" });
+    const passed = run();
+    expect(passed.status, passed.stderr + passed.stdout).toBe(0);
     const { outFile } = createBackup({ workspace, outFile: join(root, "ok.amcbackup") });
     const check = verifyBackup({ backupFile: outFile, checkpointWorkspace: workspace, trust: workspaceKeyTrust(workspace) });
     expect(check.ok, check.errors.join(" ")).toBe(true);
@@ -58,7 +64,8 @@ test("an authorized scrape distinguishes missing, verified, failed and unresolve
         (execution_id,workspace_id,agent_id,tool_name,action_class,state,created_ts,updated_ts,last_receipt_digest)
         VALUES ('test','fixture','private fixture','test','test','outcome_unknown',1,1,'fixture')`);
     } finally { ledger.close(); }
-    expect(verifyLedgerIntegrity(workspace, { expectedMonitorFingerprint: "0".repeat(64) }).ok).toBe(false);
+    expect(run("--expect-monitor", "0".repeat(64)).status).not.toBe(0);
+    verifyLedgerIntegrity(workspace);
     const body = await scrape();
     expect(body).toContain("amc_last_verification_success 0");
     expect(body).toContain("amc_open_outcome_unknown 1");

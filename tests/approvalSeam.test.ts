@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -322,6 +322,23 @@ describe("P3.3 — the approval seam normalizes answerers and fails closed", () 
 });
 
 describe("P3.3 — a genuine quorum grant survives the seam", () => {
+  test("sensitive native reads require an actual reviewer even with an automatic answerer and a zero-person default", async () => {
+    const fixture = newFixture();
+    const policy = loadActionPolicy(fixture.workspace);
+    policy.actions.find(rule => rule.actionClass === "READ_ONLY")!.sensitive = true;
+    initActionPolicy(fixture.workspace, policy);
+    const seam = new ApprovalSeam({
+      session: fixture.session, workspace: fixture.workspace, agentId: "default",
+      answerers: [answerer("automatic", async () => "allow")],
+      runtime: decidingRuntime(fixture.workspace, id => approveAs(fixture.workspace, id, "ada"))
+    });
+    const decision = await seam.request({ ...ASK, toolName: "fs.read", actionClass: "READ_ONLY" });
+    expect(decision.answeredBy).toBe("approvals-engine");
+    expect(decision.reason).toMatch(/1\/1 approvals/);
+    expect(decision.proceed).toBe(true);
+    fixture.finish();
+  });
+
   test("two distinct approvers on a WRITE_HIGH request produce allow", async () => {
     const fixture = newFixture();
     let raised: string | null = null;

@@ -11,6 +11,7 @@
     "!dist/installers/**",
     "catalog/**",
     "scripts/postinstall.js",
+    "scripts/scheduled-backup.sh",
     "scripts/run-policy-fixtures-ci.mjs",
     "scripts/read-source-archive.mjs",
     "fixtures/policy/amc-ci-policy-fixtures.yaml",

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { tmpdir, availableParallelism, totalmem, release } from "node:os";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, expect, vi } from "vitest";
@@ -97,7 +98,10 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
       ledger.sealSession(sessionId);
       const verified = verifyLedgerIntegrity(workspace);
       const summary = { schema: "amc.sustained-load/1", started, short, node: process.version, platform: process.platform,
-        revision: process.env.GITHUB_SHA ?? process.env.AMC_LOAD_REVISION, singleWriter: true, httpPauseMs: 25, writePauseMs: 50,
+        revision: process.env.GITHUB_SHA || process.env.AMC_LOAD_REVISION || execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+        host: { arch: process.arch, osRelease: release(), cpus: availableParallelism(), memoryBytes: totalmem() },
+        scope: "Paced loopback HTTP and SQLite sample. No capacity or saturation estimate.",
+        singleWriter: true, httpPauseMs: 25, writePauseMs: 50,
         httpMix, statuses, http, writes, ledgerVerified: verified.ok,
         comparison: short ? null : { reference: baseline.revision, platform: baseline.platform, node: baseline.node,
           advisoryOnly: true, httpDelta: delta(http, baseline.http), writeDelta: delta(writes, baseline.writes) } };
@@ -105,6 +109,8 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
       if (process.env.AMC_LOAD_REPORT) writeFileSync(process.env.AMC_LOAD_REPORT, JSON.stringify(summary, null, 2) + "\n", { flag: "wx" });
       expect(verified.ok, verified.errors.slice(0, 3).join(" ")).toBe(true);
       expect(http.errors + writes.errors).toBe(0);
+      expect(http.seconds).toBeLessThan(short ? 15 : 660);
+      expect(writes.seconds).toBeLessThan(short ? 15 : 1980);
     } finally { ledger.close(); }
   } finally {
     await studio?.close();

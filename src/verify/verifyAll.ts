@@ -597,7 +597,7 @@ export async function verifyAll(params: {
     let requiresUnlockedVaultOnly = true;
     for (const file of backupFiles) {
       try {
-        const verify = backupVerifyCli({ backupFile: file, trust: workspaceSelfTrust(workspace) });
+        const verify = backupVerifyCli({ backupFile: file, checkpointWorkspace: workspace, trust: workspaceSelfTrust(workspace) });
         if (!verify.ok) {
           backupErrors.push(`${file}: ${untrustedReasons(verify.report).join("; ")}`);
           // A refused signer is a failure, never a skip: only an admitted backup can be "passphrase or vault only".

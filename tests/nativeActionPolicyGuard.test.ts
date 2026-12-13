@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { agentToolset, checkToolsetReadiness } from "../src/agent/agentToolset.js";
 import { loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { actionPolicyRuleSchema } from "../src/governor/actionPolicySchema.js";
 import { APPROVAL_MODES } from "../src/approvals/approvalModes.js";
 import { actionPolicyOutcomes } from "../src/tools/guards/actionPolicyGuard.js";
 import { initBudgets } from "../src/budgets/budgets.js";
@@ -177,6 +178,11 @@ describe("native calls and the signed Action Policy", () => {
     const outcome = await write(dir);
     expect(outcome.ok, outcome.denied?.reason).toBe(true);
     expect(written(dir)).toBe(true);
+  });
+
+  it("rejects misspelled sensitivity flags before signing an ordinary rule", () => {
+    expect(actionPolicyRuleSchema.safeParse({ actionClass: "READ_ONLY", sensitive: true }).success).toBe(true);
+    expect(actionPolicyRuleSchema.safeParse({ actionClass: "READ_ONLY", sensative: true }).success).toBe(false);
   });
 
   it("a sensitive class never reaches the tool body on its own, including simulated reads and otherwise permitted writes", async () => {

@@ -29,13 +29,13 @@ afterAll(async () => {
 
 describe("standalone API compatibility and readiness", () => {
   it("scores real bank IDs with the CLI survey math, without promoting answers to observed levels", async () => {
-    for (const rapid of [true, false]) {
-      const responses = Object.fromEntries((rapid ? getRapidQuestions() : getAllQuestions()).map(q => [q.id, 5]));
+    for (const [rapid, points] of [[true, 5], [false, 5], [true, 0], [false, 0], [true, 1], [false, 1]] as const) {
+      const responses = Object.fromEntries((rapid ? getRapidQuestions() : getAllQuestions()).map(q => [q.id, points]));
       const result = rapid ? scoreRapidAssessment(responses) : scoreFullDiagnostic(responses, 0);
       const r = await fetch(origin + "/api/quickscore", { method: "POST", body: JSON.stringify({ responses, mode: rapid ? "rapid" : "full" }) });
       const data = await r.json();
       expect(r.status).toBe(200);
-      expect(data.composite).toBe(100);
+      expect(data.composite).toBe(points * 20);
       expect(data.composite).toBe(result.percentage);
       const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "quickscore", ...(rapid ? ["--rapid"] : []),
         "--answers", JSON.stringify(responses), "--json"], { cwd: tmpdir(), encoding: "utf8", timeout: 30000 });
@@ -43,12 +43,12 @@ describe("standalone API compatibility and readiness", () => {
       const score = JSON.parse(cli.stdout);
       expect(data.composite).toBe(score.percentage);
       expect(data.level).toBe(score.preliminaryLevel ?? score.overallLevel);
-      expect(data.level).toBe("L1");
+      expect(data.level).toBe(points ? "L1" : "L0");
       expect(data.level).toBe("preliminaryLevel" in result ? result.preliminaryLevel : result.overallLevel);
       expect(data.evidenceVerified).toBe(false);
-      for (const row of Object.values(data.dimensions) as { level: string }[]) expect(row.level).toBe("L1");
+      for (const row of Object.values(data.dimensions) as { level: string }[]) expect(row.level).toBe(points ? "L1" : "L0");
     }
-  }, 75000);
+  }, 180000);
   it("reports actual catalogs/version rather than stale hardcoded counts", async () => {
     const response = await fetch(`${origin}/api/health`);
     const body = await response.json();

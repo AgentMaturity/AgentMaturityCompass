@@ -648,6 +648,7 @@ export function printBackup(bundleFile: string): BackupManifest {
 
 export async function restoreBackup(params: {
   workspace: string;
+  inspectionSource?: string;
   backupFile: string;
   toDir: string;
   force?: boolean;
@@ -666,9 +667,15 @@ export async function restoreBackup(params: {
   report: VerifierReportV1;
 }> {
   const operator = operatorWorkspace(params.workspace);
+  const target = physicalPathWithMissingSuffix(params.toDir);
+  const inspection = params.inspectionSource !== undefined;
+  if (inspection && (!params.inspectionSource?.trim() || params.force || pathExists(target)
+    || physicalPathWithMissingSuffix(params.inspectionSource) === target)) {
+    throw new Error("Offline inspection requires a separate new directory and the original workspace path. Do not use --force.");
+  }
   const { verification: verify, files } = inspectBackup({
     backupFile: params.backupFile,
-    checkpointWorkspace: physicalPathWithMissingSuffix(params.toDir),
+    checkpointWorkspace: inspection ? physicalPathWithMissingSuffix(params.inspectionSource!) : target,
     passphrase: params.passphrase,
     pubkeyPath: params.pubkeyPath,
     trust: params.trust
@@ -676,7 +683,6 @@ export async function restoreBackup(params: {
   if (verdictExitCode(verify.report) === 1 || !verify.manifest || !files) {
     throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
   }
-  const target = physicalPathWithMissingSuffix(params.toDir);
   if (isWithin(target, operator)) throw new Error("restore operator workspace must not be inside the restore target");
   const existed = pathExists(target);
   if (existed && !params.force) {
@@ -695,7 +701,7 @@ export async function restoreBackup(params: {
       if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
       assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
     }
-    const { warnings, ledger } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust);
+    const { warnings, ledger } = await sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
     if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
       throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
     }
@@ -722,7 +728,7 @@ const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
 
 /** Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`. */
 async function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
-  trust: TrustContext): Promise<{ warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
+  trust: TrustContext, inspection: boolean): Promise<{ warnings: string[]; ledger: { ok: boolean; status: string; errors: string[] } }> {
   const warnings = report.trusted ? [] : untrustedReasons(report).map((reason) => `UNTRUSTED (--allow-unpinned): ${reason}`);
   const opsSig = verifyOpsPolicySignature(stage);
   if (!opsSig.valid) {
@@ -739,19 +745,20 @@ async function sealRestore(stage: string, target: string, report: VerifierReport
   if (!ledger.ok) warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
   const open = openSessionsAt(verdict, now);
   if (open) warnings.push(`INFO: ${open}`);
+  if (inspection) warnings.push("Offline inspection only. Checkpoints remain bound to the source. Do not operate this copy.");
   const problems = warnings.filter((warning) => !isInfo(warning));
   if (problems.length > 0) {
     writeFileAtomic(
       join(stage, ".amc", "RESTORE_WARNING.txt"),
       ["Workspace restored but verification warnings were found:", ...warnings].join("\n"),
-      0o644
+      0o600
     );
   }
   appendOpsAuditEvent({
     workspace: stage,
     auditType: "BACKUP_RESTORED",
     // M2-5: the record says what was and was not verified, so a restore over a failed ledger never reads as a clean one.
-    payload: { backupId: manifest.backupId, source, target, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
+    payload: { backupId: manifest.backupId, source, target, inspection, warnings: problems.length, verification: { backupSignatureTrusted: report.trusted, ledger: ledger.status, transparencyLog: tlog.ok, merkle: merkle.ok } },
     severity: problems.length > 0 ? "HIGH" : "LOW"
   });
   appendTransparencyEntry({

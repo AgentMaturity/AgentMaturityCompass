@@ -41,9 +41,15 @@ test("offline backup verify refuses signed control history missing external chec
   const input = { backupFile: outFile, passphrase, trust, checkpointWorkspace: workspace };
   const withArchive = verifyBackup(input);
   expect(withArchive.ok, withArchive.errors.join(" ")).toBe(true);
-  await expect(restoreBackup({ ...input, workspace, toDir: join(root, "elsewhere") })).rejects.toThrow(/checkpoint/i);
+  const toDir = join(root, "elsewhere");
+  await expect(restoreBackup({ ...input, workspace, toDir })).rejects.toThrow(/checkpoint/i);
+  const offline = await restoreBackup({ ...input, workspace, toDir, inspectionSource: workspace });
+  expect(offline.trusted).toBe(false);
+  expect(offline.warnings.join(" ")).toMatch(/inspection only/i);
+  await expect(restoreBackup({ ...input, workspace, toDir, inspectionSource: workspace, force: true })).rejects.toThrow(/new directory/i);
   writeRuntimeFirewallPolicy({ workspace, mode: "block" });
   expect(verifyBackup(input).ok).toBe(false);
+  await expect(restoreBackup({ ...input, workspace, toDir: join(root, "stale"), inspectionSource: workspace })).rejects.toThrow(/checkpoint/i);
 });
 
 test("possession of the vault file and backup password cannot unlock the vault", () => {

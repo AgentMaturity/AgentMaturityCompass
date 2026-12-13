@@ -11,11 +11,13 @@ Thresholds are proposals for Sid to confirm.
 | `AMCGatewayFailures` | `rate(amc_gateway_failures_total[5m])` | 0.1 per second for 10 minutes | [amc-service-down](../../runbooks/amc-service-down.md) |
 | `AMCVerificationFailed` | `amc_last_verification_success`, `amc_last_verification_timestamp_seconds` | Failure, unknown or older than one hour | [Ledger verification](#ledger-verification) |
 | `AMCUnknownOutcome` | `amc_open_outcome_unknown` | Any unresolved action or an unreadable journal | [Unknown outcomes](#unknown-outcomes) |
-| `AMCBackupOverdue` | `amc_last_good_backup_age_seconds` | Missing or older than two hours | [Restore](BACKUP_RESTORE.md) |
+| `AMCBackupOverdue` | `amc_last_good_backup_age_seconds` | Missing or older than one hour | [Restore](BACKUP_RESTORE.md) |
 | `AMCKeyProviderErrors` | `amc_key_provider_errors_total` | Increase over five minutes | [Provider outage](KEY_PROVIDER_OUTAGE.md) |
 | `AMCSecurityEvent` | `amc_security_events_total` | Increase over five minutes | [Security events](#security-events) |
 
 ### Ledger verification
+
+Enable `metrics.prometheusRule.recoveryJobs` only after both scheduled commands share a private `AMC_METRICS_STATE_DIR` with the server and see the same absolute workspace path. Internal ledger reads do not publish a verification result. Event counters count activity in the process serving the metrics endpoint. Check signed audit records for activity in separate workers or command processes.
 
 Run `amc verify --json` with the independently recorded monitor pin every 30 minutes and inspect both chain and trust results. Stop promotion on failure and preserve the original ledger. Success records the verifier's local verdict. It does not establish external trust. The result and backup age use -1 for unknown. A timestamp of zero means no verification has been recorded.
 

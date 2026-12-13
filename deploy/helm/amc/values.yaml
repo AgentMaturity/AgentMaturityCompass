@@ -220,6 +220,8 @@ metrics:
     labels: {}
   prometheusRule:
     enabled: false
+    # Turn on after scheduling amc verify and backup verify with shared metrics state.
+    recoveryJobs: false
     labels: {}
     # 80% of the default 10 Gi workspace volume.
     dbSizeBytesWarning: 8589934592

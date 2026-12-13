@@ -32,6 +32,8 @@
  * earlier ask obtained.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { actionPolicyPath, loadActionPolicy } from "../../governor/actionPolicyStore.js";
 import type { SessionService } from "../../session/sessionService.js";
 import { askAnswerer } from "./answerNormalize.js";
 import { decideThroughApprovalsEngine } from "./engineAnswerer.js";
@@ -170,7 +172,14 @@ export class ApprovalSeam {
       ...(ask.argumentCoercions === undefined || ask.argumentCoercions.length === 0 ? {} : { argumentCoercions: ask.argumentCoercions })
     });
 
-    const settled = await this.settle(approvalId, ask);
+    // This can only raise the quorum. The native guard verifies the signature again before execution.
+    let humanRequired = ask.humanRequired === true;
+    if (!humanRequired && existsSync(actionPolicyPath(this.workspace))) {
+      try {
+        humanRequired = loadActionPolicy(this.workspace).actions.some(rule => rule.actionClass === ask.actionClass && rule.sensitive);
+      } catch { humanRequired = true; }
+    }
+    const settled = await this.settle(approvalId, humanRequired ? { ...ask, humanRequired: true } : ask);
 
     const answerRef = this.session.recordApproval({
       phase: "answer",

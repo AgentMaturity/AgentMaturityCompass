@@ -2912,6 +2912,7 @@ Restore a verified backup into target directory
 |--------|-------------|
 | `--workspace <dir>` | - |
 | `--to <dir>` | - |
+| `--inspection-source <dir>` | - |
 | `--force` | - |
 | `--accept-ledger-failure` | - |
 | `--pubkey <path>` | - |

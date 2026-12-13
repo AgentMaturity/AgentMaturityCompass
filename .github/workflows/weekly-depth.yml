@@ -2,8 +2,8 @@ name: Core properties and sustained load
 on:
   schedule:
     - cron: '18 2 * * 1'
-  release:
-    types: [published]
+  push:
+    tags: ["v*.*.*"]
   workflow_dispatch:
 permissions:
   contents: read

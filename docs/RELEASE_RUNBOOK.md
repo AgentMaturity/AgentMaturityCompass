@@ -6,7 +6,7 @@ Use it for every production release.
 
 ## Rehearsal by a second maintainer
 
-Use a clean checkout of the exact candidate commit on Node 24. Run `pnpm install --frozen-lockfile`, `pnpm run build`, `node scripts/check-release-candidate.mjs` with the intended candidate tag in `AMC_RELEASE_TAG`, then the full gate from section 1. Inspect the recovery and regulatory checks. Keep all receipts, including any failures. Use a fresh output directory for the local packaging exercise.
+Use a clean checkout of the exact candidate commit on Node 24. Run `pnpm install --frozen-lockfile`, `pnpm run build`, `node scripts/check-release-candidate.mjs` against the checked-out package version, then the full gate from section 1. Inspect the recovery and regulatory checks. Keep all receipts, including any failures. Use a fresh output directory for the local packaging exercise.
 
 ```sh
 out=$(mktemp -d)

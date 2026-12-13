@@ -109,8 +109,9 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <li>2 — No verdict from an artifact claim</li>
 </ul>
 <p>Fixture results describe that test environment. A low failure rate cannot establish that a deployed agent is safe.</p>
-<p><strong>Drift</strong> compares scores and recorded behaviour across native sessions. It does not read output text.</p>
-<p><strong>Hallucination detection</strong> compares a response with supplied source material. This module is library-only and needs grounding context.</p>
+<p>AMC uses recorded evidence when assessing a level above L1. A survey records the respondent's own claims.</p>
+<p><strong>Drift</strong> compares trusted diagnostic reports for an agent. Traffic drift compares recorded behaviour across native sessions.</p>
+<p><strong>Hallucination detection</strong> compares a response with supplied source material. This experimental module runs in source tests only. The public SDK does not export it.</p>
 <p><strong>Truthguard</strong> checks structured claims, evidence references, tool permissions and secret patterns. It cannot establish factual truth.</p>
 <p>Guardrail text detectors use pattern checks. Accuracy not measured. Inspect flagged actions and review missed cases before relying on a rule.</p>
 <p><strong><a href="compliance.html">22 frameworks</a></strong> mapped, such as the EU AI Act, ISO/IEC 42001 and the NIST AI RMF. AMC does not certify legal compliance.</p>
