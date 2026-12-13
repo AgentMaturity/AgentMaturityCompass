@@ -148,6 +148,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await check(match).toContainText("could not be verified");
         await check(offline.locator("#report")).toBeHidden();
       }
+      const { ed25519Signer, signDsse } = await import("../../src/attest/dsse.js");
+      const { runCheckCode, verifyRunCode } = await import("../../src/attest/runManifestVerification.js");
+      const { generateKeyPairSync } = await import("node:crypto");
+      const signer = ed25519Signer(generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+      const body = JSON.parse(Buffer.from(changed.envelope.payload, "base64").toString());
+      const { sessionRoot: _root, ...withoutRoot } = body;
+      for (const altered of [withoutRoot, { ...body, unknown: true }, { ...body, eventCount: 0 },
+        { ...body, endings: ["interrupted"] }, { ...body, endings: ["error"] }, { ...body, replies: [] },
+        { ...body, requests: [{ ...body.requests[0], toolSchemaSha256: "1".repeat(64) }] }]) {
+        const { default: jcs } = await import("canonicalize");
+        const envelope = signDsse(changed.envelope.payloadType, Buffer.from(jcs(altered)!), signer);
+        const record = { ...changed, envelope, publicKeyPem: signer.publicKeyPem };
+        const code = runCheckCode(signer.keyid, envelope.payload);
+        expect(() => verifyRunCode(record, code)).toThrow();
+        await offline.getByLabel("Run check code").fill(code);
+        await select(Buffer.from(JSON.stringify(record)));
+        await verify();
+        await check(match).toContainText("could not be verified");
+        await check(offline.locator("#report")).toBeHidden();
+      }
+      await offline.getByLabel("Run check code").fill(checkCode);
       changed.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
       await select(Buffer.from(JSON.stringify(changed)));
       await verify();

@@ -5,6 +5,10 @@ import type { HarnessRecord } from "../harness/harnessRecord.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { issuanceChecks, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import { parseToolSchemas } from "../llm/request/requestSources.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
+import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
@@ -49,22 +53,37 @@ function settings(params: Meta) {
   };
 }
 
+/** Schema bytes can expire under retention. Preserve their commitment, never substitute a startup tool list. */
+function offeredTools(workspace: string, schemas: ReadonlyMap<string, EvidenceEvent>, meta: RequestHeaderMeta) {
+  if (meta.toolSchemaEventId === null) return [];
+  const row = schemas.get(meta.toolSchemaEventId);
+  if (!row || row.payload_sha256 !== meta.toolSchemaSha256) throw new Error("The tool schema commitment does not match.");
+  const result = readEventPayload(workspace, row, { maxBytes: 4_000_000 });
+  if (result.status === "missing" || result.status === "pruned") return null;
+  if (result.status !== "ok" || sha256Hex(result.bytes) !== row.payload_sha256) throw new Error("Invalid tool schema payload.");
+  const schema = parseToolSchemas(result.bytes);
+  if (!schema) throw new Error("Invalid tool schema.");
+  return schema.map(tool => ({ name: label(tool.name), sha256: digest(tool) }));
+}
+
 /** Projection alone grants no authority. Issuance below always verifies the ledger and sealed session first. */
-function describeRecordedRun(rows: readonly EvidenceEvent[], agentId: string, monitor: string, studio?: StudioManifestContext) {
+function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], agentId: string, monitor: string, studio?: StudioManifestContext) {
   const opened = rows[0];
   if (opened?.event_type !== "session/open") throw new Error("Missing session opening.");
   const opening = object(JSON.parse(opened.meta_json));
   if (opening.agentId !== agentId || (studio && studio.agentId !== agentId)) throw new Error("The run belongs to another agent.");
-  const prompts = new Map<string, string>();
+  const prompts = new Map<string, string>(), schemas = new Map<string, EvidenceEvent>();
+  const endings = rows.filter(row => row.event_type === "turn/end").map(row => readTurnEndMeta(row.meta_json)?.reason ?? "unknown");
   const harnesses: Harness[] = [], requests = [], replies: string[] = [];
   let sources: Meta[] = [];
   const records = new Map(harnessRowsOf(rows).map(row => [row.eventId, row]));
   for (const row of rows) {
+    if (row.event_type === "request/tools") schemas.set(row.id, row);
     if (row.event_type === "system/prompt") prompts.set(row.id, row.payload_sha256);
     if (row.event_type === "assistant/block") replies.push(row.payload_sha256);
     if (row.event_type !== "audit" && row.event_type !== "request/header") continue;
-    const meta = object(JSON.parse(row.meta_json));
     if (row.event_type === "audit") {
+      const meta = object(JSON.parse(row.meta_json));
       if (meta.auditType === "NATIVE_COMPOSITION_PROVENANCE" && meta.phase === "compose") {
         sources = Array.isArray(meta.sources) ? meta.sources.map(object) : [];
       }
@@ -75,17 +94,19 @@ function describeRecordedRun(rows: readonly EvidenceEvent[], agentId: string, mo
       harnesses.push(describeHarness(found.record, found.harnessDigest, found.workspaceDigest, sources));
       continue;
     }
+    const meta = parseRequestHeaderMeta(row.meta_json);
+    if (!meta) throw new Error("Invalid model request header.");
     const harness = harnesses.at(-1);
     const systemPromptSha256 = prompts.get(String(meta.systemPromptEventId));
     if (!harness || !systemPromptSha256 || !hash(meta.requestDigest)) throw new Error("The model request lacks verifiable inputs.");
     if ((studio?.expectedModel && meta.model !== studio.expectedModel) ||
         (studio?.expectedProvider && meta.providerId !== studio.expectedProvider)) throw new Error("The recorded model differs from the task.");
     requests.push({ ...route({ providerId: meta.providerId, model: meta.model }), ...settings(object(meta.params)),
-      harnessDigest: harness.digest, systemPromptSha256, toolSchemaSha256: hash(meta.toolSchemaSha256), requestSha256: meta.requestDigest });
+      harnessDigest: harness.digest, offeredTools: offeredTools(workspace, schemas, meta), systemPromptSha256, toolSchemaSha256: hash(meta.toolSchemaSha256), requestSha256: meta.requestDigest });
   }
-  if (studio?.trial && (requests.length !== 1 || harnesses.length !== 1 || harnesses[0]?.tools?.length !== 0))
-    throw new Error("This task was not a single tool-free request.");
-  return { identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial: studio?.trial ?? null };
+  if (studio?.trial && (schemas.size || rows.some(row => row.event_type === "tool/call")))
+    throw new Error("This example included tools.");
+  return { endings, identity: openingIdentity(agentId, opening, monitor, studio), harnesses, requests, replies, trial: studio?.trial ?? null };
 }
 
 /** Use the operator's existing monitor pins and issuance checks. The artifact key signs a projection, never raw content. */
@@ -101,7 +122,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
     throw new Error("The ledger must verify against the operator's trusted monitor before export.");
   const { descriptor, rows } = exportSessionBundle({ workspace, sessionId, trust, expectedMonitorFingerprint: monitor });
   const studio = options.studio;
-  const projected = describeRecordedRun(rows.map(row => evidenceWithOpenedMetadata(workspace, row as EvidenceEvent)),
+  const projected = describeRecordedRun(workspace, rows.map(row => evidenceWithOpenedMetadata(workspace, row as EvidenceEvent)),
     descriptor.agentId, monitor, studio && {
       trigger: runTrigger(monitor, "studio", "LOCAL_USER", studio.principalId),
       agentId: studio.agentId, trial: studio.trial, expectedProvider: studio.provider,

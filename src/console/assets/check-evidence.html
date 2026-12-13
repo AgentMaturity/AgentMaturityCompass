@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-PevT0wAEuNY4lQeqdpi7UnJdoE1euzVunfEzLBNkfxQ='; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-AMC_CHECKER'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>Check a saved run · AMC</title>
 <style>
 * { box-sizing: border-box; }
@@ -56,14 +56,13 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 </main>
 <script>
 "use strict";
+/* AMC_SCHEMA */
 const el = id => document.getElementById(id);
 const bytes = text => new TextEncoder().encode(text);
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(text))),
   byte => byte.toString(16).padStart(2, "0")).join("");
-const type = "application/vnd.amc.run-manifest.v1+json";
+const type = AMCManifest.MANIFEST_PAYLOAD;
 const invalid = "This file could not be verified. Choose the original AMC file and try again.";
-const exact = (obj, names) => obj && typeof obj === "object" && !Array.isArray(obj) &&
-  JSON.stringify(Object.keys(obj).sort()) === JSON.stringify(names.split(" "));
 function canonical(value) {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   if (!value || typeof value !== "object") return JSON.stringify(value);
@@ -84,11 +83,7 @@ async function verify(file, code) {
   const data = JSON.parse(text);
   // Accept Studio and CLI formatting or minified JSON. Reject ambiguous duplicate keys.
   if (text.trim() !== JSON.stringify(data, null, 2) && text.trim() !== JSON.stringify(data)) return invalid;
-  const { envelope, publicKeyPem } = data;
-  if (!exact(data, "envelope kind publicKeyPem") || data.kind !== "amc.signed-run/v1" ||
-      !exact(envelope, "payload payloadType signatures") || envelope.payloadType !== type ||
-      !Array.isArray(envelope.signatures) || envelope.signatures.length !== 1 ||
-      !exact(envelope.signatures[0], "keyid sig") || typeof publicKeyPem !== "string") return invalid;
+  const { envelope, publicKeyPem } = AMCManifest.fileSchema.parse(data);
   const [signature] = envelope.signatures;
   if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
   if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
@@ -103,20 +98,21 @@ async function verify(file, code) {
   if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) return invalid;
   const body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
   const run = JSON.parse(body);
-  if (canonical(run) !== body || run.schema !== "amc.run-manifest/v1" || !run.requests?.length || !run.harnesses?.length ||
-      !run.requests.every(request => run.harnesses.some(h => h.digest === request.harnessDigest))) return invalid;
-  return run;
+  if (canonical(run) !== body) return invalid;
+  return AMCManifest.runManifestSchema.parse(run);
 }
 function show(run) {
-  const { identity, harnesses, requests } = run;
-  const toolNames = harnesses.some(h => h.tools === null) ? "Not recorded" :
-    [...new Set(harnesses.flatMap(h => h.tools.map(t => t.name)))].join(", ") || "None";
+  const { identity, requests } = run;
+  const toolNames = requests.some(request => request.offeredTools === null) ? "Unavailable for one or more requests" :
+    [...new Set(requests.flatMap(request => request.offeredTools.map(t => t.name)))].join(", ") || "None";
   const rows = [
     ["Agent", identity.agentId],
+    ...(identity.delegateSha256 ? [["Delegate fingerprint", identity.delegateSha256]] : []),
     ["Started by", identity.trigger?.kind === "studio" ? "Signed-in Studio user" : identity.trigger ? identity.trigger.kind + " · " + identity.trigger.provider : "Not recorded"],
     ["Requested model", [...new Set(requests.map(req => req.providerId + " · " + req.model))].join(", ")],
     ["Tools offered", toolNames],
     ["Model requests", requests.length],
+    ["Turn outcomes", run.endings.join(", ") || "Not recorded"],
     ["Finished", new Date(run.endedAt).toLocaleString()],
     ["Record", run.trial?.connection === "sample" ? "Fixed sample" : "Run through AMC"]
   ];

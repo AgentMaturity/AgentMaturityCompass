@@ -7,6 +7,7 @@ import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOut
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import { extractSessionExportJson, type ExtractedSessionExport } from "./observability/sessionExportHtml.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
+import { boundedFile } from "./standard/externalEvidenceFiles.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import { sha256Hex } from "./utils/hash.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -152,30 +153,36 @@ function sessionExportCheckedLine(rows: number, sealed: boolean): string {
 }
 
 async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; acceptUnverifiableContent?: boolean }) {
-  if (opts.expectMonitor !== undefined || opts.acceptUnverifiableContent || opts.allowUnanchored || opts.requireSealCheck) {
-    console.error("A run summary cannot recheck ledger rows or a seal checkpoint. Use a full session export for those checks.");
-    process.exitCode = opts.requireSealCheck ? 3 : 1;
-    return;
-  }
+  let context: ReturnType<typeof trustFromFlags> = {
+    mode: "pinned", asOf: new Date(), lists: [], explicitPins: [], distrust: [], allowUnanchored: false, allowUnpinned: false
+  };
+  const artifact = { kind: "run-manifest", path, sha256: "" };
+  const anchoring = { status: "not-applicable" as const, detail: null };
+  const claim = artifactClaim("session:verify-export");
+  const invalidFlags = opts.expectMonitor !== undefined || opts.acceptUnverifiableContent || opts.allowUnanchored;
+  const refusal = invalidFlags ? "A summary cannot check monitor pins, ledger content or anchoring. Use a full session export."
+    : "The run summary could not be verified. Check the file, code and trusted keys.";
   try {
+    if (invalidFlags) throw new Error(refusal);
     const { verifyRunCode } = await import("./attest/runManifestVerification.js");
-    const bytes = readFileSync(path);
-    if (bytes.length > 4_010_000) throw new Error("File too large");
+    const bytes = boundedFile(path, 4_010_000);
+    artifact.sha256 = sha256Hex(bytes);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     assertNoDuplicateJsonKeys(text);
     const { run, publicKeyPem, key } = verifyRunCode(JSON.parse(text), opts.runCode);
-    const context = withPins(trustFromFlags(opts, ["artifact-seal"]),
+    context = withPins(trustFromFlags(opts, ["artifact-seal"]),
       [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
-    const report = buildVerifierReport({ artifact: { kind: "run-manifest", path, sha256: sha256Hex(bytes) }, context,
-      integrityErrors: [], anchoring: { status: "not-applicable", detail: null },
+    const report = buildVerifierReport({ artifact, context, integrityErrors: [], anchoring,
       warnings: ["This checks the signed summary only. It cannot establish completeness, correctness, safety or compliance."],
       signatures: [admitKey({ publicKeyPem, purpose: "artifact-seal", signature: "signed run summary", context })] });
-    finishVerify("Run summary", report, { json: opts.json,
-      result: { ok: report.trusted, report, ...(report.trusted ? { run } : {}) }, claim: artifactClaim("session:verify-export"),
+    const incomplete = opts.requireSealCheck && report.trusted ? "A summary contains no local seal checkpoint." : undefined;
+    const ok = report.trusted && !incomplete;
+    finishVerify("Run summary", report, { json: opts.json, incomplete,
+      result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run } : {}), incomplete }, claim,
       passedHeadline: "Signature and run match your code.", details: [report.warnings[0]!] });
   } catch {
-    console.error("The run summary could not be verified. Check the file, run code and trusted keys.");
-    process.exitCode = 1;
+    const report = buildVerifierReport({ artifact, context, integrityErrors: [refusal], anchoring, signatures: [] });
+    finishVerify("Run summary", report, { json: opts.json, result: { ok: false, report }, claim });
   }
 }
 

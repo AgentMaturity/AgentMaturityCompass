@@ -68,7 +68,9 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect(run).toMatchObject({ schema: "amc.run-manifest/v1", sessionSha256: sha256Hex(current.sessionId),
       identity: { agentId, trigger: { kind: "studio", provider: "LOCAL_USER" } },
       trial: { reviewDigest: review.body.data.reviewDigest, connection: "sample" } });
+    expect(run.endings).toEqual(["complete"]);
     expect(run.requests).toHaveLength(1);
+    expect(run.requests[0]).toMatchObject({ offeredTools: [], toolSchemaSha256: null });
     expect(run.requests[0]).toMatchObject({ providerId: "stub", model: expect.any(String),
       systemPromptSha256: sha256Hex(review.body.data.systemPrompt), requestSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(run.harnesses[0]).toMatchObject({ tools: [], mcpServers: [], policy: expect.any(Object) });

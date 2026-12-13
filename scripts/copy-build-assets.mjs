@@ -1,4 +1,5 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { build } from "esbuild";
@@ -20,6 +21,18 @@ for (const [source, destination] of [
   rmSync(target, { recursive: true, force: true });
   cpSync(join(root, source), target, { recursive: true });
 }
+// A single downloadable file. Embed the CLI's strict run schema and pin the exact script in the offline page.
+const checker = join(root, "dist/console/assets/check-evidence.html");
+const schema = await build({
+  entryPoints: [join(root, "src/attest/runManifestSchema.ts")], bundle: true, write: false, platform: "browser",
+  format: "iife", globalName: "AMCManifest", minify: true, target: "es2021", legalComments: "inline"
+});
+const template = readFileSync(checker, "utf8");
+if (!template.includes("/* AMC_SCHEMA */") || !template.includes("'sha256-AMC_CHECKER'")) throw new Error("Missing offline checker source markers.");
+const html = template.replace("/* AMC_SCHEMA */", () => schema.outputFiles[0].text);
+const script = html.split("<script>")[1].split("</script>")[0];
+const hash = createHash("sha256").update(script).digest("base64");
+writeFileSync(checker, html.replace("'sha256-AMC_CHECKER'", `'sha256-${hash}'`));
 mkdirSync(join(root, "dist/trust"), { recursive: true });
 cpSync(join(root, "website/tokens.css"), join(root, "dist/console/assets/tokens.css"));
 cpSync(join(root, "src/trust/amc-distrust.json"), join(root, "dist/trust/amc-distrust.json"));

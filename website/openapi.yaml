@@ -4227,6 +4227,73 @@ components:
             - vllm
             - llamacpp
             - chatgpt
+    A4SignedTrial:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - manifest
+            - keyFingerprint
+            - runCode
+          properties:
+            manifest:
+              type: object
+              additionalProperties: false
+              required:
+                - kind
+                - publicKeyPem
+                - envelope
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - amc.signed-run/v1
+                publicKeyPem:
+                  type: string
+                envelope:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - payloadType
+                    - payload
+                    - signatures
+                  properties:
+                    payloadType:
+                      type: string
+                    payload:
+                      type: string
+                    signatures:
+                      type: array
+                      minItems: 1
+                      maxItems: 1
+                      items:
+                        type: object
+                        additionalProperties: false
+                        required:
+                          - keyid
+                          - sig
+                        properties:
+                          keyid:
+                            type: string
+                            pattern: ^[a-f0-9]{64}$
+                          sig:
+                            type: string
+            keyFingerprint:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            runCode:
+              type: string
+              pattern: ^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$
     A4TrialManifest:
       type: object
       additionalProperties: false
@@ -14177,7 +14244,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: x-amc-native-intent
@@ -14190,13 +14256,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -14208,7 +14274,7 @@ paths:
               $ref: "#/components/schemas/A4ChatGPTConnection"
       responses:
         "200":
-          description: Recorded transition (or the recorded result of a retried request ID).
+          description: Local owner only. Sign-in status, authorization link or model choices.
           content:
             application/json:
               schema:
@@ -14266,7 +14332,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: x-amc-native-intent
@@ -14279,13 +14344,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -14297,7 +14362,7 @@ paths:
               $ref: "#/components/schemas/A4LocalModels"
       responses:
         "200":
-          description: Recorded transition (or the recorded result of a retried request ID).
+          description: Local owner only. The configured local model choices.
           content:
             application/json:
               schema:
@@ -14544,7 +14609,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: x-amc-native-intent
@@ -14634,7 +14698,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: x-amc-native-intent
@@ -15405,7 +15468,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -15424,13 +15486,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -15442,7 +15504,7 @@ paths:
               $ref: "#/components/schemas/A4TrialReview"
       responses:
         "200":
-          description: Recorded transition (or the recorded result of a retried request ID).
+          description: Local owner only. Preview and digest of the proposed request.
           content:
             application/json:
               schema:
@@ -15500,7 +15562,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -15519,13 +15580,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -15537,7 +15598,7 @@ paths:
               $ref: "#/components/schemas/A4TrialRun"
       responses:
         "200":
-          description: Recorded transition (or the recorded result of a retried request ID).
+          description: Local owner only. The requested task and its initial status.
           content:
             application/json:
               schema:
@@ -15590,12 +15651,12 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/trial/manifest:
     post:
-      summary: Save a signed summary of an owned, sealed example. Requires a trusted monitor.
+      summary: Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor
+        and loopback access.
       tags:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -15614,13 +15675,13 @@ paths:
           description: Explicit native mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -15632,11 +15693,11 @@ paths:
               $ref: "#/components/schemas/A4TrialManifest"
       responses:
         "200":
-          description: Recorded transition (or the recorded result of a retried request ID).
+          description: Signed run summary, artifact key fingerprint and independent check code.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Response"
+                $ref: "#/components/schemas/A4SignedTrial"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
             HYPOTHESIS_SOURCE_MISMATCH.
@@ -15758,7 +15819,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -15854,7 +15914,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16023,7 +16082,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16118,7 +16176,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16289,7 +16346,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16690,7 +16746,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16787,7 +16842,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16882,7 +16936,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -16995,7 +17048,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17104,7 +17156,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17284,7 +17335,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17551,7 +17601,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17657,7 +17706,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17762,7 +17810,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17873,7 +17920,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -17986,7 +18032,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18087,7 +18132,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18188,7 +18232,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18291,7 +18334,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18393,7 +18435,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18491,7 +18532,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18588,7 +18628,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18687,7 +18726,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18783,7 +18821,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18885,7 +18922,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -18986,7 +19022,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19092,7 +19127,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19193,7 +19227,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19306,7 +19339,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19416,7 +19448,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19521,7 +19552,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19626,7 +19656,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19731,7 +19760,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19836,7 +19864,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -19945,7 +19972,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20051,7 +20077,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20156,7 +20181,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20251,7 +20275,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20346,7 +20369,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20441,7 +20463,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20536,7 +20557,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId
@@ -20633,7 +20653,6 @@ paths:
         - Studio
         - A4 Forge
       security:
-        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: projectId

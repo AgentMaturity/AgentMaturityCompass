@@ -32,14 +32,14 @@ const mutationHeaders = [
 const project = path("projectId", { type: "string", pattern: "^a4p_[0-9a-f]{32}$" });
 const releasePath = path("releaseId", { type: "string", pattern: "^a4r_[0-9a-f]{32}$" });
 
-function operation(summary: string, response: string, options: { write?: boolean; body?: string; status?: string; parameters?: Array<Record<string, unknown>> } = {}): OpenApiOperation {
+function operation(summary: string, response: string, options: { write?: boolean; localOwnerResponse?: string; body?: string; status?: string; parameters?: Array<Record<string, unknown>> } = {}): OpenApiOperation {
   const status = options.status ?? "200";
   return {
-    summary, tags: ["Studio", "A4 Forge"], security: [{ adminToken: [] }, { sessionCookie: [] }],
-    parameters: [...(options.parameters ?? []), ...(options.write ? mutationHeaders : [])],
+    summary, tags: ["Studio", "A4 Forge"], security: options.write ? [{ sessionCookie: [] }] : [{ adminToken: [] }, { sessionCookie: [] }],
+    parameters: [...(options.parameters ?? []), ...(options.localOwnerResponse ? mutationHeaders.map(header => ({ ...header, required: true })) : options.write ? mutationHeaders : [])],
     ...(options.body ? { requestBody: { required: true, content: { "application/json": { schema: ref(options.body) } } } } : {}),
     responses: {
-      [status]: json(options.write ? "Recorded transition (or the recorded result of a retried request ID)." : "Current A4 state; no-store.", ref(response)),
+      [status]: json(options.localOwnerResponse ?? (options.write ? "Recorded transition (or the recorded result of a retried request ID)." : "Current A4 state; no-store."), ref(response)),
       "400": json("Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or HYPOTHESIS_SOURCE_MISMATCH.", ref("A4Error")),
       "401": json("No authenticated Studio session (A4 routes are served only through native Studio admission).", ref("A4Error")),
       "403": json("DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or project membership refused.", ref("A4Error")),
@@ -61,9 +61,9 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
-      "A4Response", { write: true, body: "A4ChatGPTConnection" }) },
+      "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
-      "A4Response", { write: true, body: "A4LocalModels" }) },
+      "A4Response", { write: true, localOwnerResponse: "Local owner only. The configured local model choices.", body: "A4LocalModels" }) },
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks, risks and regulatory references for each Industry Pack", "A4Response") },
     "/api/v1/a4/inbox": { get: operation("This principal's non-READY mandatory readiness items across the projects it reads", "A4Response") },
     "/api/v1/a4/projects": {
@@ -88,11 +88,11 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     [`${p}/transitions`]: { get: read("Transitions (amc.a4-transition/v1), at most 512 per page", [query("cursor", integer, "The first seq to return.")]) },
     [`${p}/gates`]: { get: read("Gates with their decisions and quorum (amc.a4-gate/v1)") },
     [`${p}/trial/review`]: { post: operation("Preview one tool-free fictional example for the signed-in local owner. No model is called.", "A4Response",
-      { write: true, body: "A4TrialReview", parameters: [project] }) },
+      { write: true, localOwnerResponse: "Local owner only. Preview and digest of the proposed request.", body: "A4TrialReview", parameters: [project] }) },
     [`${p}/trial/run`]: { post: operation("Run the reviewed example once as a native task. This never grants approval or deployment.", "A4Response",
-      { write: true, body: "A4TrialRun", parameters: [project] }) },
-    [`${p}/trial/manifest`]: { post: operation("Save a signed summary of an owned, sealed example. Requires a trusted monitor.", "A4Response",
-      { write: true, body: "A4TrialManifest", parameters: [project] }) },
+      { write: true, localOwnerResponse: "Local owner only. The requested task and its initial status.", body: "A4TrialRun", parameters: [project] }) },
+    [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",
+      { write: true, localOwnerResponse: "Signed run summary, artifact key fingerprint and independent check code.", body: "A4TrialManifest", parameters: [project] }) },
     [`${p}/members`]: { get: read("Members; owners also see who can be added"), post: write("Add, change or remove a member (owner)", "A4Members") },
     [`${p}/members/invite`]: { post: write("Invite a person (workspace owner signed in): creates their account with a first password shown once (an existing ACTIVE account is added as it is) and adds them as an approver", "A4Invite", [], "201") },
     [`${p}/comments`]: { get: read("Comments (bodies read from the encrypted blob store; VAULT_LOCKED when it is locked)", [query("card", string, "Only this card.")]),
@@ -191,6 +191,11 @@ export function a4Schemas(): Record<string, unknown> {
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4TrialReview: object(trial, trialRequired),
+    A4SignedTrial: object({ ok: { type: "boolean", enum: [true] }, data: object({
+      manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v1"] }, publicKeyPem: string,
+        envelope: object({ payloadType: string, payload: string, signatures: { type: "array", minItems: 1, maxItems: 1, items: object({ keyid: digest, sig: string }) } }) }),
+      keyFingerprint: digest, runCode: { type: "string", pattern: "^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$" }
+    }) }),
     A4TrialManifest: object({ taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } }),
     A4TrialRun: object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
       apiKey: { type: "string", writeOnly: true, description: "One-time key, required only for the key connection. Never part of the signed task." } },

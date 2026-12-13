@@ -28,11 +28,11 @@ async function fixture() {
   const directory = join(home, "mcp");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, "catalog.json");
-  const write = async (digest: string) => {
+  const write = async (digest: string, pinned = true) => {
     const catalog = { identitySha256: digest, resourcesSha256: digest, instructionsSha256: null, tools: [{ name: "look", sha256: digest }] };
     const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, server: { id: "catalog", transport: "streamable-http",
       url: "https://example.invalid/private-mcp", origin: "https://example.invalid" },
-      expectedCatalogDigest: digest, grants: [{ name: "look", actionClass: "READ_ONLY" }], pin: { catalog } }));
+      expectedCatalogDigest: digest, grants: [{ name: "look", actionClass: "READ_ONLY" }], ...(pinned ? { pin: { catalog } } : {}) }));
     writeFileSync(path, bytes, { mode: 0o600 });
     writeFileSync(path + ".sig", (await prepareFileSignatureWithAuditor(workspace, path, bytes, "BUNDLE")).signatureBytes, { mode: 0o600 });
   };
@@ -49,6 +49,7 @@ test("a sealed native manifest records offered tools and the MCP review at run t
   const record = verifyRunManifest(manifest, keyFingerprint);
   expect(record.identity).toMatchObject({ agentId: "default", trigger: null, credential: "not-recorded" });
   expect(record.requests[0]).toMatchObject({ providerId: "stub", model: "amc-stub-1", maxTokens: 256 });
+  expect(record.requests[0]!.offeredTools).toContainEqual({ name: "fs.read", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(record.harnesses[0]!.tools).toContainEqual({ name: "fs.read", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(record.harnesses[0]!.mcpServers).toEqual([
     { scope: "user", id: "catalog", sha256: expect.stringMatching(/^[a-f0-9]{64}$/), pinState: "catalog-pinned" }
@@ -59,6 +60,19 @@ test("a sealed native manifest records offered tools and the MCP review at run t
   const nextId = await runPlainStubSession(workspace, "A new example");
   const next = exportRunManifest(workspace, nextId, trust);
   expect(verifyRunManifest(next.manifest, keyFingerprint).harnesses[0]!.mcpServers).not.toEqual(record.harnesses[0]!.mcpServers);
+  await write("b".repeat(64), false);
+  async function nextHarness() {
+    const sessionId = await runPlainStubSession(workspace, "Another example");
+    return verifyRunManifest(exportRunManifest(workspace, sessionId, trust).manifest, keyFingerprint).harnesses[0]!;
+  }
+  const unpinned = await nextHarness();
+  expect(unpinned.mcpServers).toMatchObject([{ id: "catalog", pinState: "not-recorded" }]);
+  const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [{ name: "fs.read", actionClass: "READ_ONLY" }] } });
+  const restricted = await nextHarness();
+  expect(restricted.policy.tools).toMatchObject({ signed: true, sha256: expect.any(String) });
+  expect(restricted.policy.tools).not.toEqual(unpinned.policy.tools);
+  expect(restricted.mcpServers).toEqual(unpinned.mcpServers);
   expect(exportIt().manifest).toEqual(manifest);
   expect(() => exportRunManifest(workspace, id, trust, { expectedMonitor: "e".repeat(64) })).toThrow();
   vi.stubEnv("AMC_NO_SIGN", "1");
@@ -86,7 +100,19 @@ test("the session CLI issues an exclusive file and checks it with a separate cod
   expect(JSON.parse(good.stdout)).toMatchObject({ ok: true, report: { trusted: true }, run: { schema: "amc.run-manifest/v1" } });
   expect(verify("AMC1-" + "0".repeat(64) + runCode.slice(69)).status).not.toBe(0);
   expect(verify(runCode.slice(0, 70) + "0".repeat(64)).status).not.toBe(0);
-  expect(verify(runCode, "--require-seal-check").status).not.toBe(0);
+  const incomplete = verify(runCode, "--require-seal-check");
+  expect(incomplete.status).toBe(3);
+  expect(JSON.parse(incomplete.stdout)).toMatchObject({ ok: false, incomplete: expect.any(String), report: { integrity: { status: "pass" } } });
+  const untrusted = JSON.parse(before.toString("utf8"));
+  untrusted.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
+  writeFileSync(path, JSON.stringify(untrusted));
+  for (const flags of [[], ["--require-seal-check"]]) {
+    const damaged = verify(runCode, ...flags);
+    expect(damaged.status).toBe(1);
+    const report = JSON.parse(damaged.stdout);
+    expect(report).toMatchObject({ ok: false, report: { trusted: false, integrity: { status: "fail" } } });
+    expect(report).not.toHaveProperty("run");
+  }
   const shown = session(workspace, "show", id);
   expect(shown.status, shown.stderr).toBe(0);
   expect(JSON.parse(shown.stdout).runFacts).toMatchObject({

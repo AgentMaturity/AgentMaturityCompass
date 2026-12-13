@@ -20,6 +20,16 @@ describe("full OpenAPI contract", () => {
     expect(run.status).toBe(0);
   });
 
+  test("the guided run summary documents only session access and its actual signed response", () => {
+    const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
+    const trial = spec.paths["/v1/a4/projects/{projectId}/trial/manifest"].post;
+    expect(trial.security).toEqual([{ amcSessionCookie: [] }]);
+    for (const name of ["x-amc-native-intent", "x-amc-native-csrf", "Origin"])
+      expect(trial.parameters).toContainEqual(expect.objectContaining({ name, in: "header", required: true }));
+    expect(trial.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/A4SignedTrial");
+    expect(spec.components.schemas.A4SignedTrial.properties.data.required).toEqual(["manifest", "keyFingerprint", "runCode"]);
+  });
+
   test("publishes native routes with the public server prefix, declared auth and OpenAPI 3.0 schemas", () => {
     const spec = YAML.parse(readFileSync(new URL("../website/openapi.yaml", import.meta.url), "utf8"));
     expect(spec.openapi).toBe("3.0.3");

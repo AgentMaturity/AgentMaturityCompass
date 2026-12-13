@@ -576,7 +576,7 @@ function assembleRequestSources(input: RequestSourceInput,
  * ones `canonicalToolSchemaBytes` would produce, so an encoder that re-emits the
  * parsed value cannot drift from what the row committed to.
  */
-function parseToolSchemas(bytes: Buffer): readonly ToolSchema[] | null {
+export function parseToolSchemas(bytes: Buffer): readonly ToolSchema[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bytes.toString("utf8"));
