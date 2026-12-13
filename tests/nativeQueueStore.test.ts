@@ -50,6 +50,20 @@ test("only a signed queue head can change the pending task, even after a stale i
     expect(first.read(id)?.state).toBe("FAILED");
   } finally { ledger.close(); }
 });
+test("a surviving queued admission cannot overwrite a missing stop between two signed ledger rows", () => {
+  const queue = taskQueue(workspace), head = queue.accept(owner, input());
+  const stop = queue.advance(head, "CANCELLING", { reason: "OWNER_CANCELLED" });
+  queue.accept(owner, input());
+  const ledger = openLedger(workspace);
+  try {
+    const db = ledger.db;
+    db.exec("DROP TRIGGER no_delete_evidence; DROP TRIGGER no_delete_sessions");
+    const removed = db.prepare("DELETE FROM evidence_events WHERE id=? RETURNING session_id").get(stop.eventId) as { session_id: string };
+    db.prepare("DELETE FROM sessions WHERE session_id=?").run(removed.session_id);
+    expect(() => queue.read(head.taskId, true)).toThrow(/authenticate/i);
+    expect(() => queue.advance(head, "CLAIMED")).toThrow(/authenticate/i);
+  } finally { ledger.close(); }
+});
 test("a substituted audit hash cannot authorize dispatch or index repair", () => {
   const queue = taskQueue(workspace), head = queue.accept(owner, input());
   const ledger = openLedger(workspace);

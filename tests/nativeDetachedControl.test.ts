@@ -57,3 +57,49 @@ test("the queue refuses detected personal data before committing an unredacted a
     } finally { ledger.close(); }
   } finally { await f.close(); }
 }, 90_000);
+
+test("a failed admission can be retried, cancellation works with dispatch disabled, and a lost history isolates one item", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true });
+  const queue = taskQueue(f.workspace);
+  const list = async () => {
+    const reply = await f.request(API + "?agentId=default");
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    return reply.body.data.tasks as Array<import("../src/studio/nativeTaskTypes.js").NativeTaskView>;
+  };
+  try {
+    const body = { ...f.input("Pick two fictional fruits."), detached: true };
+    const ledger = openLedger(f.workspace);
+    try {
+      ledger.db.exec("CREATE TRIGGER fixture_refuse BEFORE INSERT ON task_queue BEGIN SELECT RAISE(ABORT,'fixture'); END");
+      const refused = await f.request(API, { body });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      ledger.db.exec("DROP TRIGGER fixture_refuse");
+      expect(await list()).toHaveLength(0);
+    } finally { ledger.close(); }
+    const admitted = await f.request(API, { body });
+    expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
+    const id = admitted.body.data.taskId;
+    const other = await f.request(API, { body: { ...f.input(), detached: true } });
+    expect(other.status).toBe(202);
+    delete process.env.AMC_DETACHED_TASKS;
+    await f.restart();
+    expect((await f.request(API + "/options?agentId=default")).body.data.detachedAvailable).toBeFalsy();
+    let head = queue.read(id)!;
+    if (head.state === "QUEUED") head = queue.advance(head, "CLAIMED");
+    if (head.state === "CLAIMED") head = queue.advance(head, "INTERRUPTED");
+    expect(head.state).toBe("INTERRUPTED");
+    expect((await f.control(id, "cancel", 1)).status).toBe(202);
+    await expect.poll(() => queue.read(id)?.state, { interval: 300, timeout: 7000 }).toBe("CANCELLED");
+    expect(queue.read(id)?.teardown).toBe("not-started");
+    const stored = openLedger(f.workspace);
+    try {
+      stored.db.exec("DROP TRIGGER protect_evidence_immutable");
+      stored.db.prepare("UPDATE evidence_events SET payload_pruned=1, payload_inline=NULL, payload_pruned_ts=? WHERE id=?")
+        .run(Date.now(), head.acceptedId);
+    } finally { stored.close(); }
+    const tasks = await list();
+    expect(tasks.find(t => t.taskId === id)).toMatchObject({ state: "failed", canResume: false, verification: "failed" });
+    expect(tasks.find(t => t.taskId === other.body.data.taskId)?.queue?.state).toBe("QUEUED");
+    expect((await f.request(f.taskPath(id))).status).toBe(409);
+  } finally { await f.close(); }
+}, 90_000);

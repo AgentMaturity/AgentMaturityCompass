@@ -92,6 +92,8 @@ export interface AgentToolSeam {
   readonly expectedToolsDigest?: string;
   /** The seam enforces ToolCallRequest.beforeEffect after all approval waits, at the actual effect boundary. */
   readonly supportsEffectGuard?: true;
+  /** Serialize and halt before any further dispatch if permission or the outcome is uncertain. */
+  readonly stopOnToolFailure?: true;
   /** HP-35: what this toolset hands the harness record (skill roots, offered skills, shell decision). */
   readonly harness?: ToolsetHarness;
   /** The entered step owns this admission through completion, failure and cancellation. */

@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
@@ -40,14 +41,14 @@ function stream(res: ServerResponse, tool: boolean) {
 }
 
 // Owns the fixed loopback port exclusively. No real model, user files or external accounts.
-if (process.env.AMC_QUALIFY_DETACHED === "1") test("SIGKILL after an approved file write resumes with no tools and does not replay the write", async () => {
+if (process.env.AMC_QUALIFY_DETACHED === "1") test.each(["deny", "expiry", "kill"])("detached %s keeps two reviewers, halts on refusal and never replays a write", async mode => {
   const wire: Array<{ tools?: unknown[] }> = [];
   const server = createServer(async (req, res) => {
     let bytes = "";
     for await (const chunk of req) bytes += String(chunk);
     if (req.method !== "POST" || req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
     wire.push(JSON.parse(bytes));
-    if (wire.length === 2) return; // The worker waits here, after committing the first call and result.
+    if (wire.length === 2 && mode === "kill") return; // The worker waits here, after committing the first call and result.
     stream(res, wire.length === 1);
   });
   server.listen({ host: "127.0.0.1", port: 9931, exclusive: true });
@@ -59,6 +60,9 @@ if (process.env.AMC_QUALIFY_DETACHED === "1") test("SIGKILL after an approved fi
       const tools = defaultToolsConfig();
       tools.tools.allowedTools = tools.tools.allowedTools.filter(tool => tool.name === "fs.write");
       initToolsConfig(f.workspace, tools);
+      const policy = defaultApprovalPolicy();
+      policy.approvalPolicy.actionClasses.WRITE_HIGH!.ttlMinutes = 1;
+      initApprovalPolicy(f.workspace, policy);
       const body = { ...f.input("Write the fruit list once, then summarize."), detached: true, provider: "llamacpp", model: "fixture",
         tools: "workspace", toolsDigest: loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256 };
       const start = await f.request("/api/v1/native-tasks", { body });
@@ -71,10 +75,31 @@ if (process.env.AMC_QUALIFY_DETACHED === "1") test("SIGKILL after an approved fi
       }, { interval: 350, timeout: 42_000 }).toBe("WAITING_APPROVAL");
       const request = (await read()).approvals[0]!;
       expect(request.toolName).toBe("fs.write");
-      expect(request.required).toBe(1);
+      expect(request.required).toBe(2);
+      expect(request.actionClass).toBe("WRITE_LOW");
+      expect(request.expiresTs).toBeLessThanOrEqual(Date.now() + 60_000);
       const answer = await f.request(`/approvals/${request.approvalRequestId}/approve?agentId=default`, { identity: "ada",
         body: { decision: "APPROVE_EXECUTE", reason: "Disposable automated recovery check" } });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      const path = join(f.workspace, "workspace/output/list.txt");
+      expect(existsSync(path)).toBe(false);
+      if (mode !== "expiry") {
+        const decision = mode === "deny" ? "deny" : "approve";
+        const second = await f.request(`/approvals/${request.approvalRequestId}/${decision}?agentId=default`, {
+          identity: "grace", body: { ...(mode === "deny" ? {} : { decision: "APPROVE_EXECUTE" }), reason: "Isolated test only." } });
+        expect(second.status, JSON.stringify(second.body)).toBe(200);
+      }
+      if (mode !== "kill") {
+        await expect.poll(async () => (await read()).queue?.state, { interval: 1000, timeout: 90_000 }).toBe("FAILED");
+        const task = await read();
+        expect(task.queue?.teardown).toBe("sealed");
+        expect(task.queue?.reason).toBe(mode === "deny" ? "APPROVAL_DENIED" : "APPROVAL_EXPIRED");
+        expect(task.turnEndReason).toBe("error");
+        expect(sessionReceipts(f.workspace, task.sessionId!).states).toEqual(["denied"]);
+        expect(wire).toHaveLength(1);
+        expect(existsSync(path)).toBe(false);
+        return;
+      }
       await expect.poll(() => wire.length, { interval: 300, timeout: 15_000 }).toBe(2);
       const task = await read(), session = task.sessionId!, log = () => f.history(session).events;
       expect(readFileSync(join(f.workspace, "workspace/output/list.txt"), "utf8")).toBe("grapes and lemons");

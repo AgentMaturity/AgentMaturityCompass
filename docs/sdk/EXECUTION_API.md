@@ -187,7 +187,7 @@ This preview applies to Studio only. A local owner can enable it in a new SQLite
 
 The same owner can add `"detached": true` to the normal `POST /api/v1/native-tasks` request, with text and a fresh client request ID. With workspace tools, choose one signed set of checks via `acceptanceChecks` or `validation`. The initial 202 response acknowledges admission only. Retry a lost response with exactly the same body and ID. Poll the returned task as usual and read `queue.state`, `attempt`, `reason`, `eventId` and `teardown` under `queue`. Approval waits do not give permission to proceed. Recovery can use another model request. Close, steer, fork, manual resume and follow-up requests are unavailable while the supervisor controls the task.
 
-* **Waiting for approval** means a required reviewer has yet to decide. Expiry stops the task.
+* **Waiting for approval** means a required reviewer has yet to decide. A denial or an expired request stops the task. With workspace tools the signed WRITE_HIGH approval rule also applies to reads and small writes. The default requires two distinct reviewers.
 * **Interrupted** means Studio is checking the writer and any earlier effects. Studio never repeats a submitted task. A replacement worker can only summarize.
 * **Check earlier actions** means you should inspect the signed history and the system that received the action. Stop the task before preparing any replacement work.
 * **Selected checks passed**, **Checks unconfirmed** and **Finished without checks** distinguish the acceptance decision from a completed model response. Review the actual answer. Use **Verify evidence** to check the current record again.

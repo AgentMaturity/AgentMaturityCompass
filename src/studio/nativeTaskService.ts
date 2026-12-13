@@ -547,8 +547,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
-        descriptors.write(descriptor);
         if (input.detached) supervisor.accept(actor.principalId, input);
+        descriptors.write(descriptor);
+        if (input.detached) supervisor.published(taskId);
         admitted = true; return descriptor;
       });
       const entry = remember(d);

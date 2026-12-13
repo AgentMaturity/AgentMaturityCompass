@@ -15,15 +15,9 @@ import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  a4FloorFor,
-  approvalRuleForAction,
-  evaluateApprovalRequestPolicy,
-  initApprovalPolicy,
-  approvalPolicyPath,
-  defaultApprovalPolicy,
-  captureApprovalPolicyPublication,
-  loadApprovalPolicy,
-  verifyApprovalPolicySignature,
+  a4FloorFor, approvalRuleForAction, evaluateApprovalRequestPolicy, intersectApprovalRules,
+  initApprovalPolicy, approvalPolicyPath, defaultApprovalPolicy, captureApprovalPolicyPublication,
+  loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
 import {
   approvalRequestSchema,
@@ -57,6 +51,7 @@ export interface ApprovalRequestInput {
   intentId: string;
   toolName: string;
   actionClass: ActionClass;
+  classFloor?: ActionClass;
   workOrderId?: string;
   requestedMode: ExecutionMode;
   effectiveMode: ExecutionMode;
@@ -261,7 +256,8 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
         `AMC refuses to approve anything against a policy it cannot verify — sign it with: amc approvals policy sign`
     );
   }
-  const policy = loadApprovalPolicy(input.workspace);
+  const policy = input.classFloor ? loadVerifiedApprovalPolicy(input.workspace).policy : loadApprovalPolicy(input.workspace);
+  if (!policy) throw new Error("Approval policy unavailable");
   const evaluation = evaluateApprovalRequestPolicy({
     actionClass: input.actionClass,
     policy,
@@ -281,7 +277,11 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
     ttlMinutes: Math.max(evaluation.rule.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
   };
   if (floor?.rolesAllowed && rule.requiredApprovals > 0 && rule.rolesAllowed.length === 0) throw new Error("quorumFloor.rolesAllowed leaves no role that may approve");
-  return managedApprovalRule(loadManagedState(), rule, input.toolName, input.actionClass); // HP-22: the organisation floor, stricter only
+  const managed = loadManagedState(), actual = managedApprovalRule(managed, rule, input.toolName, input.actionClass);
+  if (!input.classFloor) return actual;
+  const other = policy.approvalPolicy.actionClasses[input.classFloor];
+  if (!other) throw new Error("Required approval class missing");
+  return intersectApprovalRules(actual, managedApprovalRule(managed, other, input.toolName, input.classFloor));
 }
 
 function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typeof approvalCreationRule>, hashes: () => ReturnType<typeof requestBoundHashes>) {

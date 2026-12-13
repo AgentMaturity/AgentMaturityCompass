@@ -223,6 +223,10 @@ export async function runStep(
       ...(init.beforeChanges === undefined ? {} : { beforeChanges: () => init.beforeChanges!(turn, step, signal) })
     });
     init.guards?.endStep();
+    if (outcome.halted) return {
+      ending: { reason: "error", error: new Error("Task stopped. Review the tool result and its approval before proceeding.") },
+      stopReason, usage
+    };
 
     // A cancelled tool run leaves the step's ending to the turn machine: the abort
     // it observed is the same signal the turn is about to see.

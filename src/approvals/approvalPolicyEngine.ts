@@ -351,6 +351,21 @@ export function approvalRuleForAction(policy: ApprovalPolicy, actionClass: Actio
   return policy.approvalPolicy.actionClasses[actionClass] ?? defaultApprovalPolicy().approvalPolicy.actionClasses[actionClass]!;
 }
 
+/** Bind the actual tool class while satisfying the signed surface rule as well. A grant must satisfy both. */
+export function intersectApprovalRules(tool: ApprovalClassPolicy, floor: ApprovalClassPolicy): ApprovalClassPolicy {
+  const requiredApprovals = Math.max(tool.requiredApprovals, floor.requiredApprovals);
+  const rolesAllowed = tool.rolesAllowed.filter(role => floor.rolesAllowed.includes(role));
+  if (requiredApprovals && !rolesAllowed.length) throw new Error("The approval rules have no eligible role in common.");
+  const packs = new Map(Object.entries(tool.requireAssurancePacks ?? {}));
+  for (const [id, limit] of Object.entries(floor.requireAssurancePacks ?? {})) {
+    const other = packs.get(id);
+    packs.set(id, other ? { minScore: Math.max(limit.minScore, other.minScore),
+      maxSucceeded: Math.min(limit.maxSucceeded, other.maxSucceeded) } : limit);
+  }
+  return { requiredApprovals, rolesAllowed, requireDistinctUsers: tool.requireDistinctUsers || floor.requireDistinctUsers,
+    ttlMinutes: Math.min(tool.ttlMinutes, floor.ttlMinutes), ...(packs.size ? { requireAssurancePacks: Object.fromEntries(packs) } : {}) };
+}
+
 /** The signed policy's `a4` floor with its defaults filled in; a policy without the section reads as the defaults. */
 export function a4FloorFor(policy: ApprovalPolicy): ApprovalA4Floor {
   return approvalA4FloorSchema.parse(policy.approvalPolicy.a4 ?? {});

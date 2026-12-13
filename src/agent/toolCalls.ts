@@ -71,6 +71,7 @@ export interface ToolCallsInput {
 
 /** What running a step's calls told the loop about the turn. */
 export interface ToolCallsResult {
+  readonly halted?: true;
   /** Every call in the step committed a result that asks the loop to finish the turn (all-of, PXA-23). */
   readonly concluded: boolean;
   /** True when the run stopped because the step was cancelled. */
@@ -181,7 +182,7 @@ export async function runToolCalls(input: ToolCallsInput): Promise<ToolCallsResu
     state.answerUnfinished();
     state.dispose();
   }
-  return { concluded: state.concluded && state.allCommitted, aborted: state.aborted };
+  return { concluded: state.concluded && state.allCommitted, aborted: state.aborted, ...(state.halted ? { halted: true } : {}) };
 }
 
 /** One tool call after the loop has decided how to describe it to the seam. */
@@ -252,6 +253,7 @@ class RunState {
   private readonly onAbort: () => void;
 
   concluded = false;
+  halted = false;
 
   aborted = false;
 
@@ -279,9 +281,9 @@ class RunState {
   /** Walk the calls as exclusive barriers and parallel pools until they are consumed. */
   async run(): Promise<void> {
     let next = 0;
-    while (next < this.input.calls.length && !this.aborted) {
+    while (next < this.input.calls.length && !this.aborted && !this.halted) {
       const first = this.input.calls[next]!;
-      const mode = this.input.tools.executionMode(requestFor(this.input, first));
+      const mode = this.input.tools.stopOnToolFailure ? "exclusive" : this.input.tools.executionMode(requestFor(this.input, first));
       // An exclusive tool is a barrier of size one; parallel tools form a pool
       // that runs until the next call reclassifies itself as exclusive.
       const groupEnd = mode === "parallel" ? this.input.calls.length : next + 1;
@@ -401,6 +403,7 @@ class RunState {
         content: outcome.content
       });
       for (const text of outcome.additionalContext ?? []) this.input.acceptContext(text);
+      if (this.input.tools.stopOnToolFailure && outcome.outcome !== "OK") this.halted = true;
       // All-of: one concluding tool cannot end the turn over a sibling whose result the model has not yet read.
       this.concluded = (this.committed === 0 || this.concluded) && outcome.concludesTurn === true;
       this.committed += 1;

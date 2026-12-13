@@ -60,6 +60,8 @@ export interface ApprovalAsk {
   readonly display?: ApprovalAskDisplay;
   /** Require an actual signed human quorum even when this action class allows zero approvals. */
   readonly humanRequired?: true;
+  /** A surface may impose an additional signed approval rule without changing the tool's identity. */
+  readonly classFloor?: ActionClass;
   /**
    * HP-14: the call's arguments were coerced before this question (field and types, never values). Recorded on the
    * `approval/request` row, so a refused call still says why the bytes asked about differ from the model's text.

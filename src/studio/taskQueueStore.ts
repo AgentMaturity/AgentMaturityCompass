@@ -158,7 +158,13 @@ export function taskQueue(workspace: string) {
     try {
       if (write && (process.env.AMC_NO_SIGN === "1" || process.env.AMC_EVALUATED_AGENT === "1" ||
         Number(ledger.db.pragma("synchronous", { simple: true })) < 2)) refuse();
-      return write ? runImmediateTransaction(ledger.db, () => operation(ledger)) : ledger.db.transaction(() => operation(ledger))();
+      if (!write) return ledger.db.transaction(() => operation(ledger))();
+      return runImmediateTransaction(ledger.db, () => {
+        // A signed task prefix alone cannot rule out the loss of a later stop. Check the surrounding
+        // chain under the same SQLite writer lock as every repair, claim and transition.
+        if (ledger.db.prepare("SELECT 1 FROM (SELECT prev_event_hash, lag(event_hash,1,'GENESIS') OVER (ORDER BY rowid) AS predecessor FROM evidence_events) WHERE prev_event_hash IS NOT predecessor LIMIT 1").get()) refuse();
+        return operation(ledger);
+      });
     } catch (error) {
       if (error instanceof NativeTaskServiceError) throw error;
       refuse();

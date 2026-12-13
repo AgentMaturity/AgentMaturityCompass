@@ -138,6 +138,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       intentId: approvalId,
       toolName: ask.toolName,
       actionClass: ask.actionClass,
+      ...(ask.classFloor ? { classFloor: ask.classFloor } : {}),
       requestedMode: mode,
       effectiveMode: mode,
       riskTier: ask.riskTier,

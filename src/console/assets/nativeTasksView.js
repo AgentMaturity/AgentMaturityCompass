@@ -212,6 +212,8 @@ export function queueWords(q) {
   if (q.teardown === "unconfirmed") return "AMC could not confirm that the worker stopped. Inspect the signed session and any changes before starting again.";
   if (q.reason === "AUTHORITY_REVOKED") return "Permissions or workspace settings changed. Ask an owner to review access before you start another task.";
   if (q.reason === "APPROVAL_EXPIRED") return "The approval window closed. Inspect earlier actions before starting a new task.";
+  if (q.reason === "APPROVAL_DENIED") return "A reviewer said no. AMC stopped before running the requested action.";
+  if (q.reason === "APPROVAL_UNAVAILABLE") return "AMC could not confirm permission. Review the approval history before starting new work.";
   switch (q.state) {
     case "WAITING_APPROVAL": return "Waiting for a reviewer. AMC will stop if the approval expires.";
     case "INTERRUPTED": return "AMC is checking the last worker and recorded actions. It will not repeat a submitted prompt or tool call.";

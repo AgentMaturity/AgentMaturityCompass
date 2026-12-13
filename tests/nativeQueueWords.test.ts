@@ -11,6 +11,8 @@ test("the opt-in is explicit, and the queue status never invites a manual resume
   expect(taskStateLabel(check)).toBe("Selected checks passed");
   expect(renderTaskRecovery(check)).toContain("Session sealed");
   expect(renderTaskRecovery(check)).toContain("proof");
+  expect(renderTaskRecovery({ ...check, queue: { ...check.queue, state: "FAILED", reason: "APPROVAL_DENIED" } })).toContain("reviewer said no");
+  expect(renderTaskRecovery({ ...check, queue: { ...check.queue, state: "FAILED", reason: "APPROVAL_EXPIRED" } })).toContain("approval window closed");
   expect(taskStateLabel({ ...task, queue: { state: "NOT_CHECKABLE" } })).toBe("Finished without checks");
   expect(taskStateLabel({ ...task, queue: { state: "NEEDS_RECONCILE" } })).toBe("Check earlier actions");
 });

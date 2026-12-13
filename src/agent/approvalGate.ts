@@ -17,10 +17,8 @@
  * leave the model never learning that permission was the problem — the one fact
  * it needs in order to stop trying.
  *
- * THE INNER SEAM IS NEVER TOUCHED ON A REFUSAL. `execute` is called only after
- * `decision.proceed` is true. That is the whole security content of this file:
- * `proceed` is derived in the seam as `answer === "allow"`, so `unavailable` —
- * the answer to every way of not answering — cannot reach the tool.
+ * A refusal has no authority. Detached sessions record it through the pipeline's
+ * guarded denial path. No refusal may reach a tool body.
  *
  * AN APPROVAL BINDS THE CALL THAT RUNS (P1-02). Over a pipeline-backed seam, a
  * call in an authorized class is asked under the TOOL'S OWN signed class, about
@@ -63,6 +61,8 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolApprovalGateOptions {
+  /** Detached Studio calls also require the signed surface rule and stop at the first unsuccessful call. */
+  readonly detached?: true;
   /** Selects the signed policy rule: how many approvers, which roles, what TTL. */
   readonly actionClass: ActionClass;
   readonly riskTier: ApprovalRiskTier;
@@ -123,6 +123,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     toolName: call.toolName,
     // An authorized class is approved under its own signed rule; a grant under another class never matches it.
     actionClass: intent?.payload.actionClass ?? reviewedClass ?? options.actionClass,
+    ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : {}),
     riskTier: options.riskTier,
     question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.`,
     // Hashed into the engine request's `intentHash`, so the grant is bound to THESE facts and a later call with
@@ -179,6 +180,7 @@ export function gateToolCallsOnApproval(
     ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest, gated?: boolean) => inner.denialBeforeApproval!(request, gated) }),
     ...(inner.coerceArguments === undefined ? {} : { coerceArguments: (request: ToolCallRequest) => inner.coerceArguments!(request) }),
     asksBeforeRunning: (toolName: string): boolean => isGated(options, toolName, classOf(toolName)),
+    ...(options.detached ? { stopOnToolFailure: true as const } : {}),
     schemas: (): readonly ToolSchema[] | null => inner.schemas(),
     executionMode: (request: ToolCallRequest): "parallel" | "exclusive" =>
       inner.executionMode(request),
@@ -211,6 +213,12 @@ export function gateToolCallsOnApproval(
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
       if (!decision.proceed) {
+        if (options.detached && inner.supportsEffectGuard) {
+          const reason = decision.answer === "deny" ? "approval denied" : "approval unavailable";
+          // Identical refusal path to preflight, with a second, always-denying guard immediately before any effect.
+          await inner.execute({ ...request, refusedBeforeApproval: { stage: "approval", guardLabel: null, reason },
+            beforeEffect: () => reason });
+        }
         return {
           outcome: "DENIED",
           content: refusalText(decision, request.toolName),

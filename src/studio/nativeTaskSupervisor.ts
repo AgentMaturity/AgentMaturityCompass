@@ -7,6 +7,7 @@ import { activeUserRecord } from "../auth/authApi.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
+import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "../session/sessionOwnership.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
@@ -38,11 +39,24 @@ function sessionStatus(workspace: string, d: NativeTaskDescriptor) {
   const last = events.at(-1)!, writer = readSessionWriter(last);
   if (!writer) throw new NativeTaskServiceError("QUEUE_WRITER", 409, "The recorded session has no admitted writer.");
   let turn = -1, end = -1;
+  let refusal: string | undefined;
+  const waiting = new Set<string>();
   for (const [index, row] of events.entries()) {
     if (row.event_type === "turn/start") turn = index;
     if (row.event_type === "turn/end") end = index;
+    if (row.event_type === "approval/request") {
+      const ask = readApprovalRequestMeta(row.meta_json);
+      if (ask) waiting.add(ask.approvalId); else refusal = "APPROVAL_UNAVAILABLE";
+    }
+    if (row.event_type === "approval/answer") {
+      const answer = readApprovalAnswerMeta(row.meta_json);
+      if (!answer || !waiting.delete(answer.approvalId)) refusal = "APPROVAL_UNAVAILABLE";
+      else if (answer.answer !== "allow") refusal = answer.answer === "deny" ? "APPROVAL_DENIED" :
+        answer.reason?.includes("expired") ? "APPROVAL_EXPIRED" : "APPROVAL_UNAVAILABLE";
+    }
   }
-  return { writer, last, sealed, started: turn >= 0, ended: end >= 0 && end > turn };
+  if (waiting.size) refusal = "APPROVAL_UNAVAILABLE";
+  return { writer, last, sealed, started: turn >= 0, ended: end >= 0 && end > turn, ...(refusal ? { refusal } : {}) };
 }
 
 /** A quiet process is not a dead writer. Even a known local death waits through the entire signed lease. */
@@ -97,7 +111,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const head = checked(d);
     if (head.state !== "CLAIMED" || held.get(d.taskId) !== head.claimId) no("The queue claim is no longer current.");
     const status = sessionStatus(workspace, d);
-    if (!status || status.sealed || status.writer.state !== "active" || status.writer.epoch <= (head.epoch ?? 0) ||
+    if (!status || status.refusal || status.sealed || status.writer.state !== "active" || status.writer.epoch <= (head.epoch ?? 0) ||
       status.last.ts + status.writer.leaseMs <= Date.now() || unresolved(workspace, d)) return no("Check session ownership and prior effects.");
     admitDispatch(d, head);
     store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch });
@@ -121,13 +135,14 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const result = await service.verify(actor, d.taskId, d.revision);
     const latest = descriptors.read(d.taskId)!;
     if (checked(latest).digest !== head.digest) return;
-    if (result.state !== "closed" || !sessionStatus(workspace, latest)?.sealed) {
+    const status = sessionStatus(workspace, latest);
+    if (result.state !== "closed" || !status?.sealed) {
       if (hooks.active(d.taskId)?.client) await service.release(actor, d.taskId, d.revision);
       finish(head, latest, "FAILED", "CLEANUP_UNCONFIRMED");
     } else if (unresolved(workspace, latest)) {
       store.advance(head, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS", teardown: null });
       held.delete(d.taskId);
-    } else if (result.turnEndReason !== "complete") finish(head, latest, "FAILED", "TURN_INCOMPLETE");
+    } else if (status.refusal || result.turnEndReason !== "complete") finish(head, latest, "FAILED", status.refusal ?? "TURN_INCOMPLETE");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
     else {
       const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed";
@@ -146,7 +161,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       else {
         const resumed = await service.resume(actor, d.taskId, d.revision);
         if (resumed.state !== "idle") throw new Error("Resume refused");
-        if (cleanup) return await settle(claimed, descriptors.read(d.taskId)!);
+        if (cleanup || sessionStatus(workspace, d)?.refusal) return await settle(claimed, descriptors.read(d.taskId)!);
         if (unresolved(workspace, d)) {
           await service.release(actor, d.taskId, d.revision);
           store.advance(claimed, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS" });
@@ -183,6 +198,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       }
       return finish(head, descriptors.read(id)!, "CANCELLED", head.reason ?? "CANCELLED");
     }
+    // The pilot switch affects dispatch only. A previously requested stop must still reach a recorded teardown.
+    if (!enabled) { pending.delete(id); return; }
     try { admitDispatch(d, head); }
     catch {
       store.advance(head, "CANCELLING", { reason: "AUTHORITY_REVOKED" });
@@ -201,8 +218,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const task = service.poll(actor, id).task;
     const local = hooks.active(id);
     if (mine && local?.client) {
-      if (task.approvalError || task.approvals.some(request => request.expiresTs <= Date.now())) {
-        store.advance(head, "CANCELLING", { reason: "APPROVAL_EXPIRED" });
+      if (task.approvalError) {
+        store.advance(head, "CANCELLING", { reason: "APPROVAL_UNAVAILABLE" });
         service.cancel(actor, id, d.revision);
         return;
       }
@@ -224,7 +241,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     if (head.state !== "INTERRUPTED") return interrupt(head, d, "WORKER_INTERRUPTED");
     if (!status) return launch(head, d);
     // Even a cleanup-only writer must first win this exact signed head.
-    return launch(head, d, status.ended || !d.pendingTurn || !status.started || unresolved(workspace, d));
+    // Resume first. It may reconcile a completed journal receipt that was never acknowledged in the turn.
+    return launch(head, d, status.ended || !d.pendingTurn || !status.started);
   }
   const notified = new Set<string>();
   async function step(id: string): Promise<void> {
@@ -244,12 +262,16 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   function tick(): void {
     if (closing) return;
     if (Date.now() >= nextScan) {
-      nextScan = Date.now() + 30_000;
+      nextScan = enabled ? Date.now() + 30_000 : Infinity;
       try {
         for (const d of descriptors.scan()) if (d.detached && !d.archivedAt && !pending.has(d.taskId) && !finished.has(d.taskId)) {
-          pending.add(d.taskId);
-          // Repair an edited or missing hint from the original signed records once on startup.
-          checked(d, true);
+          try {
+            const head = checked(d, enabled);
+            if (enabled || head.state === "CANCELLING") pending.add(d.taskId);
+          } catch {
+            if (!notified.has(d.taskId)) process.stderr.write("A task's queue record is unavailable. Review its retention and evidence.\n");
+            notified.add(d.taskId);
+          }
         }
       } catch { process.stderr.write("Detached task discovery failed. Check the task store and workspace settings.\n"); }
     }
@@ -261,8 +283,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       }).finally(() => { inFlight.delete(id); }));
     }
   }
-  const timer = enabled ? setInterval(tick, 1500) : undefined;
-  timer?.unref();
+  const timer = setInterval(tick, 1500);
+  timer.unref();
 
   function shown(task: NativeTaskView): NativeTaskView {
     const d = hooks.active(task.taskId)?.descriptor ?? descriptors.read(task.taskId);
@@ -287,7 +309,13 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       try { authority(actor.principalId); return { ...config, detachedAvailable: true }; } catch { return config; }
     },
     async start(...args) { return shown(await service.start(...args)); },
-    list: (actor, archived) => service.list(actor, archived).map(shown),
+    list: (actor, archived) => service.list(actor, archived).map(task => {
+      try { return shown(task); } catch {
+        const message = "The signed background history is unavailable. Check retention and evidence before continuing.";
+        return { ...task, state: "failed" as const, canResume: false, verification: "failed" as const, verificationScope: null,
+          error: message, resumeBlockedReason: message, approvals: [], approvalError: message };
+      }
+    }),
     poll(actor, id, cursor) { const result = service.poll(actor, id, cursor); return { ...result, task: shown(result.task) }; },
     async turn(actor, id, input) { manual(actor, id); return service.turn(actor, id, input); },
     async steer(actor, id, input) { manual(actor, id); return service.steer(actor, id, input); },
@@ -302,6 +330,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       const task = service.poll(actor, id).task;
       if (task.revision !== rev) throw new NativeTaskServiceError("STALE_REVISION", 409, "Refresh before cancelling this revision.");
       const head = checked(d);
+      if (!queueTerminal(head.state)) pending.add(id);
       if (!queueTerminal(head.state) && head.state !== "CANCELLING") {
         const stopping = store.advance(head, "CANCELLING", { reason: "OWNER_CANCELLED" });
         if (held.get(id) === head.claimId) service.cancel(actor, id, rev);
@@ -311,13 +340,15 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     },
     async close() {
       closing = true;
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
       await Promise.allSettled(inFlight.values());
       await service.close();
     }
   };
   return { publicService, beforeSend, assertAdmission, accept(principal: string, input: NativeTaskStartRequest) {
     const head = store.accept(principal, input);
-    pending.add(head.taskId);
-  } };
+    // Only a never-claimed admission can predate a descriptor interrupted during publication.
+    if (head.state !== "QUEUED" || head.seq !== 0)
+      throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "Review the earlier task record. Studio will not replay it.");
+  }, published(taskId: string) { pending.add(taskId); } };
 }

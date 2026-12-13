@@ -889,6 +889,23 @@ describe("HL-08/HL-09 fix round", () => {
   const bashCall = (id: string, command = "true") => ({ kind: "tool_use" as const, id: toolCallId(id), name: "bash", arguments: JSON.stringify({ command }) });
   const ok = { outcome: "OK" as const, content: "", exitCode: 0, timedOut: false, denied: false };
 
+  test.each(["TOOL_OUTCOME_UNKNOWN", "DENIED", "ERROR"] as const)("detached %s stops before sibling tools even if offered in parallel", async outcome => {
+    const dispatched: string[] = [], logged: string[] = [];
+    const session = { ...stubSession(), recordToolResult: (row: { outcome: string }) => {
+      logged.push(row.outcome); return { eventId: "e" };
+    } } as unknown as SessionService;
+    const tools = stubTools(async call => {
+      dispatched.push(call.callId);
+      return { ...ok, outcome, denied: outcome === "DENIED" };
+    });
+    const result = await runToolCalls({ session, tools: { ...tools, stopOnToolFailure: true }, turn: 1, step: 1,
+      signal: new AbortController().signal, maxParallel: 4, abandonGraceMs: 10, parentToken: null,
+      acceptContext: () => {}, calls: [bashCall("a"), bashCall("b")] });
+    expect(result.halted).toBe(true);
+    expect(dispatched).toEqual(["a"]);
+    expect(logged).toEqual([outcome, "CANCELLED"]);
+  });
+
   test("a call the loop refuses before dispatch runs no baseline; dispatched calls wait for one baseline", async () => {
     const order: string[] = [];
     const beforeChanges = vi.fn(async () => { order.push("baseline"); });
