@@ -133,9 +133,9 @@ One scale, as the code computes it:
 
 A diagnostic counts the findings it makes in its own penalties and configuration cap. Its own records never earn a level or add another penalty on a later run. An underlying event that remains in the window still counts once per assessment. For example, one blocked network request costs 0.03 even when the diagnostic also records a finding about it.
 
-The evidence window includes both endpoints. A normal run ends its window at the time of evaluation. Internal comparison tests can fix that end in the past for an unsigned assessment. Evidence ages at that instant. The report records when it was actually created. Current configuration, ledger verification and live controls can still affect the result.
+The evidence window includes both endpoints. A normal run ends its window at the time of evaluation. Internal comparison tests can fix that end in the past for an unsigned assessment. Evidence ages at that instant. The comparison stays in memory. It cannot replace the current assessment. Prior diagnostic measurements must match a sealed ledger entry published by the cutoff. Current configuration, ledger verification and live controls can still affect the result.
 
-For each assurance pack, AMC uses the most recent verified measurement issued in the window. The score, observation tier and count of successful violations come from that measurement together. A later failure supersedes an earlier pass. Conflicting or unverifiable evidence can withhold a pack. Earlier verified adverse events still count for rules that consider the entire window.
+For each assurance pack, AMC uses the most recent verified measurement completed in the window. AMC uses the signed completion time, or the report time on older records without a completion field. The score, observation tier and count of successful violations come from that measurement together. A later failure supersedes an earlier pass. Conflicting or unverifiable evidence can withhold a pack. Earlier verified adverse events still count for rules that consider the entire window.
 
 ### Applicability
 

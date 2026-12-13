@@ -102,7 +102,10 @@ function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: ()
   const parsed = parseEvidenceEventWith(event, reader, end);
   if (!event.payload_path && !event.payload_pruned && !isEncryptedField(event.payload_inline)) return parsed;
   // Never analyze ciphertext as an answer or follow a mutable path outside the signed blob store.
-  const payload = readEventPayload(workspace, event, { maxBytes });
+  const payload = readEventPayload(workspace, event, { maxBytes, localReadOnly: false });
+  if (payload.status === "missing" || payload.status === "tampered") {
+    throw new Error(`Cannot assess event ${event.id}. Its payload could not be verified (${payload.reason}).`);
+  }
   return { ...parsed, text: payload.status === "ok" ? payload.bytes.toString("utf8") : "" };
 }
 
@@ -530,7 +533,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       agentId,
       riskTier: configuredRiskTier
     });
-    const persist = !input.noSign || unsignedStore;
+    const persist = !fixed && (!input.noSign || unsignedStore);
     if (persist) {
       instant?.assertCurrent();
       persistAuditFindings(ledger, derivedAudits, runId);
@@ -1110,15 +1113,22 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     // quietly rather than as findings — unlike an in-window assurance report,
     // a stale unsigned run is ordinary history on a noSign workspace.
     const priorRuns = runReportFilesIn(workspace, agentPaths.runsDir)
-      .flatMap((file): DiagnosticReport[] => {
+      .flatMap((file) => {
         try {
           const prior = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
-          return prior.runId !== runId && prior.agentId === agentId && prior.ts <= windowEndTs && sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>) ? [prior] : [];
+          if (prior.runId === runId || prior.agentId !== agentId || prior.ts > windowEndTs ||
+              prior.questionApplicability?.status === "over_limit") return [];
+          const anchor = (signedEvidence ?? ledger).getRun(prior.runId);
+          if (!anchor || !Number.isSafeInteger(anchor.ts) || anchor.ts < prior.ts || anchor.ts > windowEndTs ||
+              anchor.report_json_sha256 !== prior.reportJsonSha256 || anchor.run_seal_sig !== prior.runSealSig ||
+              anchor.status !== prior.status || !sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>)) return [];
+          return [{ report: prior, published: anchor.ts }];
         } catch {
           return []; // An unreadable or malformed report supplies no prior measurement.
         }
       })
-      .sort((a, b) => b.ts - a.ts);
+      .sort((a, b) => b.published - a.published)
+      .map(item => item.report);
 
     if (driftRegressionCount > 0) {
       const previous = priorRuns[0];
@@ -1314,6 +1324,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       ...baseReport,
       evidenceReadiness: evaluateDiagnosticEvidenceReadiness(baseReport)
     };
+    // A historical comparison must never displace the newest sealed assessment or write into the unsigned store.
+    if (fixed) return { ...reportBody, runSealSig: "unsigned", reportJsonSha256: sha256Hex(canonicalize(reportBody)) };
     return await publishDiagnosticReport({ workspace, ledger, body: reportBody, noSign: Boolean(input.noSign), unsignedStore,
       runsDir: agentPaths.runsDir, reportsDir: agentPaths.reportsDir, outputMarkdownPath, targetProfileId: targetProfile?.id ?? null,
       options: { beforePublish, synchronousSeal }, priorEffects: correlationAuditIds.map(id => `evidence:${id}`), assertOriginal,

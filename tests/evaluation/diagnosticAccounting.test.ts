@@ -1,8 +1,11 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { afterEach, expect, test, vi } from "vitest";
+import { writeProvenancedAssuranceReport } from "../helpers/provenancedAssurance.js";
+import { loadAssuranceSummary } from "../../src/diagnostic/assuranceSummary.js";
+import { latestTrustedRun } from "../../src/governor/runTrust.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
@@ -222,4 +225,64 @@ test("an impossible window end is refused before a write", async () => {
   for (const end of [-1, 0, 59_999, 60_000.1, NaN, Infinity, Date.now() + 100_000, Number.MAX_SAFE_INTEGER + 1])
     await expect(runDiagnosticAtWindowEnd({ workspace: root, window: "1m" }, end)).rejects.toThrow(/window end/i);
   expect(state()).toEqual(before);
+});
+
+test.each([false, true])("assurance uses authenticated exchange metadata under encryption (migrated %s)", async migrated => {
+  const root = workspace();
+  if (!migrated) await protect(root);
+  writeProvenancedAssuranceReport(root, { name: "protected-a", packs: [{ packId: "injection", scenarios: [{ scenarioId: "one", pass: true }] }] });
+  if (migrated) await protect(root);
+  const summary = loadAssuranceSummary(root, "default", 0, Date.now());
+  expect.soft(summary.packScores.get("injection")).toBe(100);
+  expect(summary.unverifiableReports).toEqual([]);
+});
+
+test.each([false, true])("a historical assessment never publishes a run or changes the current gate (unsigned store %s)", async unsigned => {
+  const root = workspace(), paths = getAgentPaths(root, "default");
+  seed(root);
+  const current = await run(root);
+  const state = () => {
+    const ledger = openLedger(root, { readonly: true });
+    try { return [readdirSync(paths.runsDir), readdirSync(paths.reportsDir), ledger.listRuns().length, ledger.getAllEvents().length]; }
+    finally { ledger.close(); }
+  };
+  const before = state();
+  if (unsigned) vi.stubEnv("AMC_NO_SIGN", "1");
+  const comparison = await runDiagnosticAtWindowEnd({ workspace: root, window: "14d" }, Date.now());
+  expect(comparison.runSealSig).toBe("unsigned");
+  if (unsigned) {
+    const preview = openLedger(root, { store: "unsigned" });
+    try {
+      expect.soft(preview.listRuns()).toHaveLength(0);
+      expect.soft(preview.getAllEvents()).toHaveLength(0);
+    } finally { preview.close(); }
+    vi.stubEnv("AMC_NO_SIGN", "0");
+  }
+  expect.soft(state()).toEqual(before);
+  expect(latestTrustedRun(root, "default").run?.runId).toBe(current.runId);
+});
+
+test("a drift cap cannot use a run published after the historical cutoff", async () => {
+  const root = workspace(), previous = await run(root);
+  const ledger = openLedger(root, { readonly: true });
+  let published: number;
+  try { published = ledger.getRun(previous.runId)!.ts; } finally { ledger.close(); }
+  expect(published).toBeGreaterThan(previous.ts);
+  seed(root, undefined, previous.ts - 5);
+  audit(root, "regression", { auditType: "DRIFT_REGRESSION_DETECTED" }, previous.ts - 1);
+  const compare = (end: number) => runDiagnosticAtWindowEnd({ workspace: root, window: "14d", claimMode: "auto" }, end);
+  const before = await compare(published - 1), after = await compare(published);
+  expect(before.layerScores.some(row => row.avgFinalLevel > 0)).toBe(true);
+  expect(after.layerScores.every(row => row.avgFinalLevel === 0)).toBe(true);
+});
+
+test("an unreadable protected payload cannot silently become a clean empty answer", async () => {
+  const root = workspace();
+  await protect(root);
+  seed(root);
+  const policy = loadOpsPolicy(root);
+  policy.opsPolicy.retention.maxBlobBytes = 1;
+  writeFileSync(opsPolicyPath(root), YAML.stringify(policy));
+  signOpsPolicy(root);
+  await expect(run(root)).rejects.toThrow(/payload-too-large/);
 });

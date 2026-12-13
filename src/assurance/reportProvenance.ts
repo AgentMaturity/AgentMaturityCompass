@@ -1,3 +1,4 @@
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { eventMeta } from "../claims/evidenceProvenance.js";
 import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
@@ -108,7 +109,7 @@ export class ProvenanceChecker {
       const rows = this.sessionRows(sessionId), keys = this.rowKeys(), errors: string[] = [];
       if (rows.length === 0) errors.push(`session ${sessionId} has no rows`);
       for (const row of rows) {
-        verifyRowIntegrity(keys, row, errors);
+        verifyRowIntegrity(keys, row, errors, this.workspace);
         if (row.prev_event_hash !== row.predecessor_hash) errors.push(`Event ${row.id} previous hash mismatch`);
       }
       verifySeal(keys, record, rows, sessionId, errors, { workspace: this.workspace, backend: "sqlite" });
@@ -132,7 +133,7 @@ export class ProvenanceChecker {
     for (const [index, want] of expected.entries()) {
       const event = this.open().getEventById(ids[index]!);
       if (!event || event.session_id !== sessionId || event.event_type !== want.type) return `${packId}/${row.scenarioId}: event ${ids[index]} is not the ${want.type} row of its session`;
-      const meta = eventMeta(event);
+      const meta = eventMeta(evidenceForSessionVerification(this.workspace, event));
       if (meta.source !== kind.source || meta.packId !== packId || meta.scenarioId !== row.scenarioId || meta.agentId !== agentId
         || (want.direction !== null && meta.direction !== want.direction)) return `${packId}/${row.scenarioId}: event ${ids[index]} names another exchange`;
       if (want.type === "test" && (meta.testType !== "ASSURANCE_SCENARIO_RESULT" || meta.pass !== row.pass)) return `${packId}/${row.scenarioId}: test row disagrees with the graded result`;

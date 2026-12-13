@@ -29,15 +29,22 @@ describe("maturity and bench assurance readers refuse unbacked sealed reports", 
         packs: [{ packId: "injection", scenarios: [{ scenarioId: "fixture", pass }] }] });
     }
     add(now - 200, true);
+    add(now - 300, true, { windowEndTs: now + 150 });
     add(now - 100, false);
     expect.soft(score(now).packScores.get("injection")).toBe(0);
     add(now + 100, true);
     expect.soft(score(now).packScores.get("injection")).toBe(0);
     expect(score(now + 110).packScores.get("injection")).toBe(100);
+    add(now + 120, false);
+    expect.soft(score(now + 130).packScores.get("injection")).toBe(0);
+    expect.soft(score(now + 150).packScores.get("injection")).toBe(100);
+    const bench = (end: number) => latestReadonlyBenchAssuranceByPack({ workspace: ws, windowStartTs: now - 10_000, windowEndTs: end });
+    expect.soft(bench(now + 150).get("injection")?.score0to100).toBe(100);
     const bad = add(now + 200, true, { status: "INVALID", verificationPassed: false });
     const refused = score(now + 210);
     expect(refused.unverifiableReports).toContain(bad.file);
     expect(refused.packScores.has("injection")).toBe(false);
+    expect(bench(now + 210).has("injection")).toBe(false);
   });
 
   test("two competing reports at the same timestamp cannot grant a pass", () => {

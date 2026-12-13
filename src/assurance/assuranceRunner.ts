@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_EFFECT_ATTEMPTS, executeAssurancePack } from "./assurancePackExecution.js";
 import { gatewayReceiptAdmitter } from "./gatewayReceiptAdmission.js";
 import { runReportFilesIn, readRunReportBytes } from "../diagnostic/runReportResolution.js";
-import { verifiedPackWindow } from "./verifiedPackWindow.js";
+import { assuranceCompletedAt, verifiedPackWindow } from "./verifiedPackWindow.js";
 import { basename, join } from "node:path";
 import type { AssurancePackResult, AssuranceReport, AssuranceScenarioResult, RiskTier, TrustLabel, TrustTier } from "../types.js";
 import { loadContextGraph } from "../context/contextGraph.js";
@@ -724,9 +724,9 @@ export function latestAssuranceReports(params: {
       refused.push({ file, ts: null, tampered: true });
       continue;
     }
-    const ts = typeof parsed?.ts === "number" && Number.isFinite(parsed.ts) ? parsed.ts : null;
+    const ts = assuranceCompletedAt(parsed);
     if (parsed?.agentId !== agentId || (ts !== null && (ts < params.windowStartTs || ts > params.windowEndTs))) continue;
-    if (sealedRunReportVerifies(params.workspace, parsed)) {
+    if (ts !== null && sealedRunReportVerifies(params.workspace, parsed)) {
       // Sealed but unbacked: a graded row the writer's session does not hold reads as tampered, never as older evidence.
       if (provenance.check(parsed).ok) { reports.push(parsed as unknown as AssuranceReport); continue; }
       refused.push({ file, ts, tampered: true });
@@ -738,8 +738,8 @@ export function latestAssuranceReports(params: {
   } finally {
     provenance.close();
   }
-  reports.sort((a, b) => b.ts - a.ts);
-  const blocking = refusedRunsBlocking(refused, reports[0]?.ts ?? null);
+  reports.sort((a, b) => assuranceCompletedAt(b)! - assuranceCompletedAt(a)!);
+  const blocking = refusedRunsBlocking(refused, assuranceCompletedAt(reports[0] ?? null));
   if (blocking.length > 0) throw new AssuranceEvidenceUnverifiableError(blocking);
   return reports;
 }
