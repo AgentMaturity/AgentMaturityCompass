@@ -1,9 +1,12 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { listVerifiedUsers } from "../src/auth/authApi.js";
-import { claimDueRun, dueSchedules, readSchedules, saveSchedules, scheduleStatus } from "../src/autonomy/scheduleStore.js";
+import { claimDueRun, dueSchedules, manageSchedule, parseScheduleDefinition, readSchedules, saveSchedules, scheduleStatus } from "../src/autonomy/scheduleStore.js";
+import { NativeTaskDescriptors, taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { taskQueue } from "../src/studio/taskQueueStore.js";
 import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
@@ -22,6 +25,40 @@ function taskIds(f: Fixture): string[] {
   try { return (ledger.db.prepare("SELECT task_id FROM task_queue").all() as { task_id: string }[]).map(row => row.task_id); }
   finally { ledger.close(); }
 }
+test("workflow definitions reject text that Studio cannot reproduce", () => {
+  const timer = { id: "weekly", goal: "Summarize", runAs: "default", maxRounds: 1, everyMs: 60_000,
+    dispatch: { kind: "timer", ownerUserId: "owner", provider: "stub", maxTokens: 128, maxRuns: 1, expiresTs: Date.now() + 60_000 } };
+  expect(parseScheduleDefinition(timer).goal).toBe("Summarize");
+  for (const goal of ["invisible\fseparator", "\ud800"]) expect(() => parseScheduleDefinition({ ...timer, goal })).toThrow();
+});
+
+test("a restart repairs the signed admission only if no worker has claimed it", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  try {
+    const timer = definition(f), { id, goal, runAs, everyMs, dispatch } = timer;
+    saveSchedules(f.workspace, [timer]);
+    const config = readSchedules(f.workspace);
+    if (!config.ok) throw new Error(config.reason);
+    const claim = claimDueRun(f.workspace, id, Date.now(), config.digest, "timer");
+    if (!claim.ok) throw new Error("fixture claim refused");
+    // Fault boundary after admission and before the descriptor write. Build the exact signed, unclaimed first entry.
+    const definitionHash = taskBodyHash({ id, goal, runAs, everyMs, dispatch });
+    const h = taskBodyHash(["amc/scheduled-task/v1", definitionHash, 1]);
+    const clientRequestId = [h.slice(0, 8), h.slice(8, 12), "8" + h.slice(13, 16), "8" + h.slice(17, 20), h.slice(20, 32)].join("-");
+    const store = taskQueue(f.workspace), descriptors = new NativeTaskDescriptors(f.workspace);
+    const head = store.accept("session:LOCAL_USER:" + dispatch.ownerUserId,
+      { clientRequestId, agentId: runAs, provider: "stub", tools: "none", maxTokens: dispatch.maxTokens, maxSteps: 1, prompt: goal, detached: true },
+      { scheduleId: id, occurrence: claim.claimId, parentTaskId: null, workflow: { definition: definitionHash, ordinal: 1, configDigest: config.digest } });
+    expect(descriptors.read(head.taskId)).toBeNull();
+    await f.restart();
+    await expect.poll(() => descriptors.read(head.taskId)?.taskId, { timeout: 13_000, interval: 500 }).toBe(head.taskId);
+    await expect.poll(() => store.read(head.taskId)?.state, { timeout: 55_000, interval: 600 }).toBe("NOT_CHECKABLE");
+    expect(taskIds(f)).toEqual([head.taskId]);
+    expect(store.read(head.taskId)?.attempt).toBe(1);
+    expect((await f.poll(head.taskId)).task.queue?.teardown).toBe("sealed");
+  } finally { await f.close(); }
+}, 120_000);
+
 test("Studio owns only signed timer workflows, claims once after restart and ignores a rolled-back clock file", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
   try {
@@ -115,3 +152,48 @@ test("an event can only enqueue a signed fixed workflow with a dedicated, single
     expect(taskIds(f)).toEqual([id]);
   } finally { await f.close(); }
 }, 150_000);
+
+// This test owns the local adapter port and controls exactly when the two concurrent requests return.
+if (process.env.AMC_QUALIFY_DETACHED === "1") test("the model sees only literal signed instructions and a pause does not cancel active turns", async () => {
+  const requests: { messages: { role: string; content: string }[] }[] = [];
+  const replies: ServerResponse[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const bytes of req) body += String(bytes);
+    if (req.method !== "POST" || req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
+    requests.push(JSON.parse(body));
+    replies.push(res);
+  });
+  server.listen({ host: "127.0.0.1", port: 9931, exclusive: true });
+  await once(server, "listening");
+  try {
+    const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+    try {
+      const timer = definition(f);
+      const a = { ...timer, dispatch: { ...timer.dispatch, provider: "llamacpp", model: "fixture" } };
+      const b = { ...a, id: "second-inventory", goal: "/inventory Return the number two." };
+      saveSchedules(f.workspace, [a, b]);
+      writeFileSync(join(f.workspace, "AGENTS.md"), "UnsignedInstructionAfterSigning");
+      await f.restart();
+      const queue = taskQueue(f.workspace);
+      await expect.poll(() => requests.length, { timeout: 35_000, interval: 500 }).toBe(2);
+      const config = readSchedules(f.workspace);
+      if (!config.ok) throw new Error(config.reason);
+      manageSchedule(f.workspace, config.digest, { kind: "disable", id: a.id });
+      await new Promise(done => setTimeout(done, 4500));
+      const before = taskIds(f).map(id => queue.read(id)?.state);
+      for (const res of replies) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Two."}}]}\n\n');
+        res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n');
+        res.write('data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":2,"total_tokens":52}}\n\n');
+        res.end("data: [DONE]\n\n");
+      }
+      expect.soft(JSON.stringify(requests)).not.toContain("UnsignedInstructionAfterSigning");
+      expect.soft(requests.map(r => r.messages.at(-1)?.content).sort()).toEqual([a.goal, b.goal].sort());
+      expect.soft(before).toEqual(["RUNNING", "RUNNING"]);
+      await expect.poll(() => taskIds(f).map(id => queue.read(id)?.state), { timeout: 25_000, interval: 500 })
+        .toEqual(["NOT_CHECKABLE", "NOT_CHECKABLE"]);
+    } finally { for (const res of replies) if (!res.writableEnded) res.destroy(); await f.close(); }
+  } finally { server.closeAllConnections(); server.close(); }
+}, 105_000);

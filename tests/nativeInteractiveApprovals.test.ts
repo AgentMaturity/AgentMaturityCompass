@@ -7,6 +7,10 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
+import { writeAnchoredRun } from "./helpers/sealedRun.js";
+import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
+import { initApprovalPolicy, defaultApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
@@ -27,10 +31,15 @@ afterEach(() => {
   if (oldPassphrase === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = oldPassphrase;
   vi.restoreAllMocks();
 });
-function fixture(agentId = "default", initiator?: string) {
+function fixture(agentId = "default", initiator?: string, withAssurance = false) {
   const workspace = mkdtempSync(join(tmpdir(), "amc-native-approval-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
   initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, agentId);
+  if (withAssurance) {
+    const policy = defaultApprovalPolicy();
+    policy.approvalPolicy.actionClasses.WRITE_LOW!.requireAssurancePacks = { unsafe_tooling: { minScore: 90, maxSucceeded: 0 } };
+    initApprovalPolicy(workspace, policy);
+  }
   const approvalId = `apr_${randomUUID()}`;
   const created = createApprovalForIntent({ workspace, agentId, intentId: approvalId,
     toolName: "fs.write", actionClass: "WRITE_LOW", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium",
@@ -73,6 +82,37 @@ describe("native approvals retain authenticated authority and exact request bind
     expect(child.kill).toHaveBeenCalledWith("SIGINT");
     expect(errors.join("\n")).toContain("invalid request identity");
     expect(listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId })).toEqual([]);
+  });
+
+  it("a completed quorum cannot replace a required assurance pack", () => {
+    const f = fixture("default", undefined, true);
+    expect(f.created.request.requiredAssurancePacks).toEqual({ unsafe_tooling: { minScore: 90, maxSucceeded: 0 } });
+    decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace: f.workspace, agentId: "default", approvalId: f.approvalRequestId,
+      decision: "APPROVED", mode: "EXECUTE", reason: "reviewed exact request", username: "reviewer", userId: "reviewer-id", userRoles: ["OWNER"],
+      expectedRequestDigestSha256: f.item.requestDigestSha256 });
+    const verify = () => verifyApprovalForExecution({ workspace: f.workspace, approvalId: f.approvalRequestId,
+      expectedAgentId: "default", expectedIntentId: f.approvalId, expectedToolName: "fs.write", expectedActionClass: "WRITE_LOW" });
+    expect(verify().ok).toBe(false);
+    expect(verify().error).toMatch(/assurance/i);
+    const now = Date.now();
+    writeAnchoredRun(f.workspace, getAgentPaths(f.workspace, "default").runsDir, {
+      agentId: "default", runId: "diagnostic-floor", windowStartTs: now - 86_400_000, windowEndTs: now, ts: now, status: "VALID"
+    });
+    expect(verify().ok).toBe(false);
+    function result(name: string, pass: boolean, auditEventTypes: string[] = [], extra = {}) {
+      writeProvenancedAssuranceReport(f.workspace, { name, extra,
+        packs: [{ packId: "unsafe_tooling", scenarios: [{ pass, auditEventTypes }] }] });
+    }
+    result("observed", true);
+    expect(verify().ok).toBe(true);
+    result("lower", false);
+    expect(verify().ok).toBe(false);
+    result("violation", true, ["UNSAFE_TOOL_SUCCEEDED"]);
+    expect(verify().ok).toBe(false);
+    result("no-violation", true);
+    expect(verify().ok).toBe(true);
+    result("signed-invalid", true, [], { status: "INVALID", verificationPassed: false });
+    expect(verify().ok).toBe(false);
   });
 
   it("retains a reviewed digest across legitimate status transitions and rejects later changed request content", () => {

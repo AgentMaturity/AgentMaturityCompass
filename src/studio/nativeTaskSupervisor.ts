@@ -83,7 +83,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   const store = taskQueue(workspace), held = new Map<string, string>(), pending = new Set<string>();
   const inFlight = new Map<string, Promise<void>>(), finished = new Set<string>();
   let closing = false, nextScan = 0;
-  const workflows = workflowRunner(workspace, store, service, (actor, input) => assertAdmission(actor, input, false));
+  const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input) => assertAdmission(actor, input, false));
   function authority(principalId: string): void {
     if (!enabled || closing || resolveSessionStoreBackend(workspace) !== "sqlite")
       no("Detached tasks need the local SQLite pilot with the confined runtime. Ask the workspace owner to enable it.");

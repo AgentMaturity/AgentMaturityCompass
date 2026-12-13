@@ -1,7 +1,7 @@
 /** Signed definitions are the only source of instructions. The timer and event receiver can only name a due workflow. */
-import { assertScheduleClaim, claimDueRun, completeRun, dueSchedules, interruptedClaims, MAX_CONSECUTIVE_FAILURES,
+import { assertScheduleClaim, currentScheduleClaim, claimDueRun, completeRun, dueSchedules, interruptedClaims, MAX_CONSECUTIVE_FAILURES,
   readSchedules, type Schedule } from "../autonomy/scheduleStore.js";
-import { nativeTaskId, taskBodyHash } from "./nativeTaskDescriptors.js";
+import { nativeTaskId, taskBodyHash, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import { assertWorkflowPermitCurrent, verifyWorkflowPermit, type PermitRecord } from "../autonomy/workflowPermit.js";
 import type { InternalTaskService } from "./nativeTaskSupervisor.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
@@ -46,20 +46,22 @@ function completed(head: QueueHead): boolean {
   return head.state === "NOT_CHECKABLE" && head.teardown === "sealed" && head.attempt === 1;
 }
 
-export function workflowRunner(workspace: string, store: Store, service: InternalTaskService,
+export function workflowRunner(workspace: string, store: Store, service: InternalTaskService, descriptors: NativeTaskDescriptors,
   admit: (actor: NativeTaskActor, input: NativeTaskStartRequest) => void) {
   const exhausted = new Set<string>();
   let running: Promise<void> | undefined, next = 0, warned = false;
   function authorize(head: QueueHead) {
     const { scheduleId, occurrence, workflow } = head.admission;
     if (!scheduleId || !occurrence || !workflow) return refuse();
-    const schedule = assertScheduleClaim(workspace, scheduleId, occurrence, workflow.configDigest);
+    const sent = head.state === "RUNNING" || head.state === "WAITING_APPROVAL";
+    const schedule = sent ? currentScheduleClaim(workspace, scheduleId, occurrence).schedule
+      : assertScheduleClaim(workspace, scheduleId, occurrence, workflow.configDigest);
     const current = plan(schedule);
     current.validate(head, workflow.ordinal);
     if (Date.now() >= current.d.expiresTs || workflow.ordinal > current.d.maxRuns) refuse();
     if (current.d.kind === "event") {
       if (!workflow.permit) return refuse();
-      assertWorkflowPermitCurrent(workspace, schedule, workflow.permit);
+      assertWorkflowPermitCurrent(workspace, schedule, workflow.permit, sent);
     } else if (workflow.permit) refuse();
   }
   function finish(head: QueueHead) {
@@ -70,12 +72,27 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
       summary: `Studio task ${head.taskId}, ${head.state}. Inspect its signed session and check the answer.`,
       ...(head.sessionId ? { sessionId: head.sessionId } : {}) }, occurrence);
   }
+  async function ensurePublished(actor: NativeTaskActor, head: QueueHead) {
+    const { input, scheduleId, occurrence, workflow, parentTaskId } = head.admission;
+    const descriptor = descriptors.read(head.taskId);
+    if (descriptor) {
+      if (!descriptor.detached || descriptor.principalId !== actor.principalId || descriptor.agentId !== input.agentId ||
+        descriptor.submissions[0]?.bodyHash !== taskBodyHash(input)) return refuse();
+      return head.taskId;
+    }
+    // A worker needs a descriptor and a signed CLAIMED transition. Only republish the admission before either existed.
+    if (head.state !== "QUEUED" || head.seq !== 0 || !scheduleId || !occurrence || !workflow) return refuse();
+    currentScheduleClaim(workspace, scheduleId, occurrence);
+    const view = await service.start(actor, input, undefined, { scheduleId, occurrence, workflow, parentTaskId });
+    if (view.taskId !== head.taskId) return refuse();
+    return view.taskId;
+  }
   async function enqueue(schedule: Schedule, digest: string, permit?: PermitRecord) {
     const current = plan(schedule);
     if ((current.d.kind === "event") !== !!permit) return refuse();
     const previous = current.history(store);
     const existing = permit && previous.find(h => h.admission.workflow?.permit?.leaseId === permit.leaseId);
-    if (existing) return existing.taskId;
+    if (existing) return ensurePublished(current.actor, existing);
     const last = previous.at(-1), ordinal = previous.length + 1, now = Date.now();
     if (ordinal > current.d.maxRuns || (previous.length >= MAX_CONSECUTIVE_FAILURES &&
       previous.slice(-MAX_CONSECUTIVE_FAILURES).every(h => queueTerminal(h.state) && !completed(h)))) {
@@ -113,15 +130,19 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
     const read = readSchedules(workspace);
     if (!read.ok) return refuse();
     if (!read.schedules.some(s => s.dispatch)) return;
-    // Reconcile the gap between a signed terminal event and acknowledgement in the scheduler's clock file.
+    // Reconcile either side of publishing the descriptor and recording the terminal outcome.
+    let unavailable = false;
     for (const open of interruptedClaims(workspace)) {
       const schedule = read.schedules.find(s => s.id === open.scheduleId);
       if (!schedule?.dispatch || !open.claimId) continue;
-      const head = plan(schedule).history(store).at(-1);
-      if (head?.admission.occurrence === open.claimId && queueTerminal(head.state)) finish(head);
+      try {
+        const current = plan(schedule), head = current.history(store).at(-1);
+        if (head?.admission.occurrence !== open.claimId) continue;
+        if (queueTerminal(head.state)) finish(head);
+        else if (head.state === "QUEUED") await ensurePublished(current.actor, head);
+      } catch { unavailable = true; }
     }
     const due = new Set(dueSchedules(workspace, Date.now(), "timer").map(s => s.id));
-    let unavailable = false;
     for (const schedule of read.schedules) {
       if (!due.has(schedule.id) || schedule.dispatch?.kind !== "timer" || exhausted.has(read.digest + schedule.id)) continue;
       try { await enqueue(schedule, read.digest); } catch { unavailable = true; }

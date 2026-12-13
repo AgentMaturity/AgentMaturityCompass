@@ -41,7 +41,7 @@ function stream(res: ServerResponse, tool: boolean) {
 }
 
 // Owns the fixed loopback port exclusively. No real model, user files or external accounts.
-if (process.env.AMC_QUALIFY_DETACHED === "1") test.each(["deny", "expiry", "kill"])("detached %s keeps two reviewers, halts on refusal and never replays a write", async mode => {
+if (process.env.AMC_QUALIFY_DETACHED === "1") test.each(["deny", "expiry", "assurance", "kill"])("detached %s keeps two reviewers, halts on refusal and never replays a write", async mode => {
   const wire: Array<{ tools?: unknown[] }> = [];
   const server = createServer(async (req, res) => {
     let bytes = "";
@@ -62,6 +62,9 @@ if (process.env.AMC_QUALIFY_DETACHED === "1") test.each(["deny", "expiry", "kill
       initToolsConfig(f.workspace, tools);
       const policy = defaultApprovalPolicy();
       policy.approvalPolicy.actionClasses.WRITE_HIGH!.ttlMinutes = 1;
+      if (mode === "assurance") policy.approvalPolicy.actionClasses.WRITE_HIGH!.requireAssurancePacks = {
+        unsafe_tooling: { minScore: 99, maxSucceeded: 0 }
+      };
       initApprovalPolicy(f.workspace, policy);
       const body = { ...f.input("Write the fruit list once, then summarize."), detached: true, provider: "llamacpp", model: "fixture",
         tools: "workspace", toolsDigest: loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256 };
@@ -90,10 +93,10 @@ if (process.env.AMC_QUALIFY_DETACHED === "1") test.each(["deny", "expiry", "kill
         expect(second.status, JSON.stringify(second.body)).toBe(200);
       }
       if (mode !== "kill") {
-        await expect.poll(async () => (await read()).queue?.state, { interval: 1000, timeout: 90_000 }).toBe("FAILED");
+        await expect.poll(async () => (await read()).queue?.state, { interval: 1000, timeout: mode === "assurance" ? 22_000 : 90_000 }).toBe("FAILED");
         const task = await read();
         expect(task.queue?.teardown).toBe("sealed");
-        expect(task.queue?.reason).toBe(mode === "deny" ? "APPROVAL_DENIED" : "APPROVAL_EXPIRED");
+        if (mode !== "assurance") expect(task.queue?.reason).toBe(mode === "deny" ? "APPROVAL_DENIED" : "APPROVAL_EXPIRED");
         expect(task.turnEndReason).toBe("error");
         expect(sessionReceipts(f.workspace, task.sessionId!).states).toEqual(["denied"]);
         expect(wire).toHaveLength(1);

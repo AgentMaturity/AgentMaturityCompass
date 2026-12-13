@@ -448,6 +448,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
 
     /** A refused skill command is a string; an admitted prompt is the inbox receipt. */
     const queueSkill = async (text: string, enqueue: (prompt: string) => InboxReceipt, submitted = text): Promise<InboxReceipt | string | PromptHookRefused> => {
+      if (init.fixedContext) return (await promptRefusal(submitted)) ?? enqueue(text);
       // HP-29 review M1: checked against the session's skill baseline at use; a person's load is recorded with its tier.
       const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
       const prepared = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });

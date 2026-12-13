@@ -534,13 +534,19 @@ export function scanVerifiedAssuranceByPack(params: {
     if (report.ts < params.windowStartTs || report.ts > params.windowEndTs) {
       continue;
     }
-    // A seal proves who wrote the report; provenance proves its graded rows exist in that writer's sealed session (SH-TRUST-02).
-    if (!sealedRunReportVerifies(params.workspace, report as unknown as Record<string, unknown>) || !provenance.check(report).ok) {
+    // An INVALID run can also have a valid seal. Only measured results backed by the writer's graded rows may grant access.
+    if (!Number.isSafeInteger(report.ts) || report.status !== "VALID" || report.verificationPassed !== true ||
+        report.evidenceStatus !== "MEASURED" || !sealedRunReportVerifies(params.workspace, report as unknown as Record<string, unknown>) ||
+        !provenance.check(report).ok) {
       unverifiedReports.push(file);
       continue;
     }
     for (const pack of report.packResults) {
       const prior = map.get(pack.packId);
+      if (prior && prior.ts === report.ts) {
+        unverifiedReports.push(file);
+        break;
+      }
       if (!prior || report.ts > prior.ts) {
         map.set(pack.packId, { ts: report.ts, pack });
       }

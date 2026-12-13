@@ -349,7 +349,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
     const agentContext = trial ? trialContext(workspace, d.agentId, d.provider)
-      : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
+      : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
     const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);

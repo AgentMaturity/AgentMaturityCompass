@@ -26,6 +26,12 @@ The ACP child holds the session writer lease. The queue claim only serializes di
 
 A new session may start only before the initial prompt is dispatched. After interruption of an admitted turn, a replacement can ask the same model for a one-step summary. Recovery has no tool set and runs no validation command. Unknown or unresolved effects hold the task for inspection. Stopping work leaves earlier changes in place. An answer without selected checks is marked `NOT_CHECKABLE`. A `VERIFIED` outcome means the selected checks passed on the first attempt with anchored evidence. The checks have only their stated scope. People still need to judge factual correctness and suitability.
 
+## How a signed approval is checked
+
+Collecting the required votes alone cannot grant permission. If the request names assurance packs, the execution check requires a valid, sealed diagnostic anchored in this agent's ledger. Its window length determines how far back to look from the time of execution. The diagnostic must still be inside that interval. Each required pack needs a measured, observed result backed by a verified session. The latest result must meet both the minimum score and the limit on successful violations. An invalid, ambiguous or unverifiable report blocks the check. Re-run assurance and the diagnostic before requesting a fresh decision.
+
+Detached prompts use the verified agent context literally. They cannot load workspace instructions or expand slash commands. On restart Studio can restore a missing workflow descriptor only from the same signed, never-claimed admission and matching occurrence. An edited or lost descriptor after dispatch requires investigation.
+
 ## Local checks
 
 After building, use `pnpm exec vitest run tests/nativeQueueStore.test.ts tests/nativeDetachedHttp.test.ts tests/nativeDetachedControl.test.ts`. The process-death check requires an unused loopback port 9931. Run `AMC_QUALIFY_DETACHED=1 pnpm exec vitest run tests/nativeDetachedCrash.test.ts`. The test verifies that the process it stops is its own child. It uses an isolated file write, a scripted provider and two automated reviewers. Its result covers local recovery. Keep automated retry of tools disabled, including after an apparently safe read.

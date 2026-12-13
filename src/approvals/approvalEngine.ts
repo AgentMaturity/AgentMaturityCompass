@@ -1,4 +1,5 @@
 import { NATIVE_UPDATE_APPROVAL_SCHEMA } from "./approvalSchemas.js";
+import { approvalAssuranceError } from "./approvalAssurance.js";
 import { readFileSync } from "node:fs";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -644,6 +645,8 @@ export const verifyApprovalForExecution = inCheckPass(function verifyApprovalFor
       }
     };
   }
+  const blocked = approvalAssuranceError(params.workspace, request);
+  if (blocked) return { ok: false, status: status.status, approval: request, error: blocked };
   return {
     ok: true,
     status: status.status,

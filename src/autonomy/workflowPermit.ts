@@ -21,10 +21,10 @@ const route = (id: string) => `/api/v1/triggers/${id}`;
 const workOrder = (id: string, configDigest: string) => `workflow:${id}:${configDigest}`;
 const keySet = (workspace: string) => sha256Hex(JSON.stringify(getPublicKeyHistory(workspace, "lease")));
 function unavailable(): never { throw new Error("The signed workflow or its dedicated event permission is unavailable."); }
-function event(workspace: string, s: Schedule) {
+function event(workspace: string, s: Schedule, alreadySent = false) {
   assertScheduleOwner(workspace);
   const d = s.dispatch;
-  if (!s.enabled || d?.kind !== "event" || d.expiresTs <= Date.now()) return unavailable();
+  if ((!s.enabled && !alreadySent) || d?.kind !== "event" || d.expiresTs <= Date.now()) return unavailable();
   const owner = activeUserRecord(workspace, d.ownerUserId);
   if (!owner?.roles.includes("OWNER") || owner.roles.includes("AGENT")) return unavailable();
   return d;
@@ -63,8 +63,8 @@ export function verifyWorkflowPermit(workspace: string, s: Schedule, configDiges
 }
 
 /** Called only for newly verified credentials or their previously admitted, authenticated queue binding. */
-export function assertWorkflowPermitCurrent(workspace: string, s: Schedule, permit: PermitRecord) {
-  const d = event(workspace, s), now = Date.now(), revoked = revokedLeaseIdSet(workspace), profile = regulatedLeaseProfile(workspace);
+export function assertWorkflowPermitCurrent(workspace: string, s: Schedule, permit: PermitRecord, alreadySent = false) {
+  const d = event(workspace, s, alreadySent), now = Date.now(), revoked = revokedLeaseIdSet(workspace), profile = regulatedLeaseProfile(workspace);
   if (!profile.verified || permit.issuedTs > now || permit.expiresTs <= now || permit.expiresTs > d.expiresTs ||
     permit.expiresTs - permit.issuedTs > Math.min(limitMs, profile.maxLeaseTtlMs ?? limitMs) ||
     permit.keys !== keySet(workspace) || revoked.has(permit.leaseId) || revoked.has(agentLeaseRevocationId(s.runAs)) ||

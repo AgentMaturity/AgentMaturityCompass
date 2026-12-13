@@ -5,6 +5,7 @@ import YAML from "yaml";
 import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { signFileWithAuditor } from "../org/orgSigner.js";
+import { nativeTaskText } from "../utils/nativeTaskText.js";
 import { STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import { parseDelegationScope } from "../agent/delegationScope.js";
 import { getMode } from "../mode/mode.js";
@@ -84,7 +85,7 @@ const scheduleSchema = z.object({
   "exactly one of everyMs or calendar is required").refine(schedule => schedule.scope === undefined || parseDelegationScope(schedule.scope).ok,
   "scope must name a nonempty set of valid action classes").refine(s => !s.dispatch ||
     (s.maxRounds === 1 && !s.scope && !s.objective && s.everyMs !== undefined && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
-      && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.runAs) && s.goal.trim() && Buffer.byteLength(s.goal) <= 16384),
+      && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.runAs) && s.goal.trim() && nativeTaskText.safeParse(s.goal).success),
     "Studio workflows require a plain task and agent ID, one text turn, an interval and no tools or file objective.");
 
 const schedulesSchema = z.array(scheduleSchema).max(256).refine(
@@ -240,14 +241,21 @@ function entryFor(state: ScheduleState, id: string) {
 
 /** Same claim and signed policy must still authorize each next round and terminal transition. */
 export function assertScheduleClaim(workspace: string, scheduleId: string, claimId: string, configDigest: string): Schedule {
+  const { schedule, digest } = currentScheduleClaim(workspace, scheduleId, claimId);
+  if (digest !== configDigest) throw new Error("Signed schedule authority changed during execution; no further round is authorized.");
+  if (!schedule.enabled) throw new Error("No matching enabled schedule claim authorizes this round.");
+  return schedule;
+}
+
+/** A disabled schedule can still own work already sent. This check alone never authorizes a new dispatch. */
+export function currentScheduleClaim(workspace: string, scheduleId: string, claimId: string) {
   assertScheduleOwner(workspace);
   const read = readSchedules(workspace);
   if (!read.ok) throw new Error(read.reason);
-  if (read.digest !== configDigest) throw new Error("Signed schedule authority changed during execution; no further round is authorized.");
   const schedule = read.schedules.find(item => item.id === scheduleId);
   const entry = entryFor(readState(workspace), scheduleId);
-  if (!schedule?.enabled || entry.inFlightSince === null || entry.claimId !== claimId) throw new Error("No matching enabled schedule claim authorizes this round.");
-  return schedule;
+  if (!schedule || entry.inFlightSince === null || entry.claimId !== claimId) throw new Error("No matching signed schedule claim.");
+  return { schedule, digest: read.digest };
 }
 
 function calendarClockExceeded(schedule: Schedule, now: number): boolean {

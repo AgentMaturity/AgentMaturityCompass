@@ -12,13 +12,10 @@ import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
-export const NATIVE_TASK_MAX_TEXT_BYTES = 16_384;
+import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
+export { NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
 export const NATIVE_TASK_MAX_PARTS_BYTES = MAX_WIRE_LINE_BYTES - 2048;
-const controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
-const text = z.string().max(NATIVE_TASK_MAX_TEXT_BYTES).refine(value => !controls.test(value)
-  && Buffer.from(value, "utf8").toString("utf8") === value
-  && Buffer.byteLength(value, "utf8") <= NATIVE_TASK_MAX_TEXT_BYTES, "Text must be lossless UTF-8 within the Studio bound.");
 const image = z.object({ type: z.literal("image"), mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
   data: z.string().min(1).max(NATIVE_TASK_MAX_PARTS_BYTES) }).strict();
 const audio = z.object({ type: z.literal("audio"), mimeType: z.literal("audio/wav"),
