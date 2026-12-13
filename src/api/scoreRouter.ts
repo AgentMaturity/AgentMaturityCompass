@@ -1,3 +1,5 @@
+import { withheldSurvey } from "../diagnostic/surveyScope.js";
+import type { DiagnosticReport } from "../types.js";
 import { runHashHttpOptions } from "./runHashPublication.js";
 /**
  * scoreRouter.ts — Score/diagnostic API routes.
@@ -43,9 +45,8 @@ const scoreRunBodySchema = z.object({
   questionSetVersion: optionalNonEmptyStringSchema,
   applyIndustryPackWeights: z.boolean().optional(),
 });
-const quickscoreBodySchema = z.object({ answers: answersSchema });
-const quickScoreBodySchema = z.object({
-  answers: answersSchema,
+const quickscoreBodySchema = z.object({ answers: answersSchema, agentId: optionalNonEmptyStringSchema });
+const quickScoreBodySchema = quickscoreBodySchema.extend({
   tier: z.enum(["quick", "standard", "deep"]).optional(),
 });
 const compareBodySchema = z.object({
@@ -326,21 +327,7 @@ export async function handleScoreRoute(
         questionSetVersion: body.questionSetVersion,
         applyIndustryPackWeights: body.applyIndustryPackWeights === true,
       }, undefined, runHashHttpOptions(res, revalidateAuthority));
-      queueScoreComputationMetric({
-        agentId,
-        runId: result.runId,
-        sessionId: result.runId,
-        score: result.layerScores?.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) ?? 0,
-        maxScore: (result.layerScores?.length ?? 0) * 5,
-        percentage: result.layerScores?.length
-          ? Math.round((result.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / (result.layerScores.length * 5)) * 100)
-          : 0,
-        level: result.layerScores?.length
-          ? Math.round(result.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / result.layerScores.length)
-          : 0,
-        ts: Date.now(),
-        source: 'api.score.run',
-      }, workspace);
+      recordDiagnosticScore(workspace, agentId, result, "api.score.run");
       apiSuccess(res, result, 200);
     } catch (err) {
       scoreRouteError(res, err, 'Diagnostic run failed');
@@ -354,7 +341,7 @@ export async function handleScoreRoute(
       const body = await bodyJsonSchema(req, quickscoreBodySchema);
       const { getRapidQuestions, scoreRapidAssessment } = await import('../diagnostic/rapidQuickscore.js');
       const questions = getRapidQuestions();
-      const result = scoreRapidAssessment(body.answers);
+      const result = withheldSurvey(workspace, body.agentId) ?? scoreRapidAssessment(body.answers);
       apiSuccess(res, { questions: questions.map((q: { id: string; title: string }) => ({ id: q.id, title: q.title })), result });
     } catch (err) {
       scoreRouteError(res, err, 'Quickscore failed');
@@ -381,7 +368,7 @@ export async function handleScoreRoute(
       const tier = body.tier ?? 'quick';
       const { getQuestionsForTier, computeQuickScore } = await import('../diagnostic/quickScore.js');
       const questions = getQuestionsForTier(tier);
-      const result = computeQuickScore(body.answers, tier);
+      const result = withheldSurvey(workspace, body.agentId) ?? computeQuickScore(body.answers, tier);
       apiSuccess(res, { tier, questions: questions.map((q: { id: string; title: string }) => ({ id: q.id, title: q.title })), result });
     } catch (err) {
       scoreRouteError(res, err, 'Quick score failed');
@@ -480,19 +467,7 @@ export async function handleScoreRoute(
       const agentId = resolveAgentId(workspace, body.agentId);
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({ workspace, agentId, window: body.window ?? '30d' }, undefined, runHashHttpOptions(res, revalidateAuthority));
-      const score = result.layerScores?.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) ?? 0;
-      const max = (result.layerScores?.length ?? 0) * 5;
-      queueScoreComputationMetric({
-        agentId,
-        runId: result.runId,
-        sessionId: result.runId,
-        score,
-        maxScore: max,
-        percentage: max > 0 ? Math.round((score / max) * 100) : 0,
-        level: Math.round(score / Math.max(result.layerScores?.length ?? 1, 1)),
-        ts: Date.now(),
-        source: 'api.score.formal-spec',
-      }, workspace);
+      recordDiagnosticScore(workspace, agentId, result, "api.score.formal-spec");
       apiSuccess(res, result, 200);
     } catch (err) {
       scoreRouteError(res, err, 'Score failed');
@@ -684,6 +659,11 @@ export async function handleScoreRoute(
     const session = getScoreSession(workspace, rParams.sessionId!);
     if (!session) { apiError(res, 404, 'Session not found'); return true; }
     const answeredCount = Object.keys(session.answers).length;
+    const withheld = withheldSurvey(workspace, session.agentId);
+    if (withheld) {
+      apiSuccess(res, { ...withheld, sessionId: session.id, agentId: session.agentId, answeredCount, createdAt: session.createdAt });
+      return true;
+    }
     const totalScore = Object.values(session.answers).reduce((s, a) => s + (a as { value: number }).value, 0);
     const maxPossible = answeredCount * 5;
     const percentage = maxPossible > 0 ? Math.round((totalScore / maxPossible) * 100) : 0;
@@ -882,4 +862,16 @@ export async function handleScoreRoute(
   }
 
   return false;
+}
+
+
+function recordDiagnosticScore(workspace: string, agentId: string, result: DiagnosticReport, source: "api.score.formal-spec" | "api.score.run") {
+  if (result.questionApplicability?.status === "over_limit") return;
+  const score = result.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0);
+  const maxScore = result.layerScores.length * 5;
+  queueScoreComputationMetric({
+    agentId, runId: result.runId, sessionId: result.runId, score, maxScore,
+    percentage: maxScore > 0 ? Math.round((score / maxScore) * 100) : 0,
+    level: Math.round(score / Math.max(1, result.layerScores.length)), ts: Date.now(), source,
+  }, workspace);
 }

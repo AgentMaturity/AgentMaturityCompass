@@ -196,6 +196,9 @@ export function evaluateGatePolicy(params: {
   policy: GatePolicy;
   eventTrustTier?: Map<string, string>;
 }): { pass: boolean; reasons: string[] } {
+  if (params.report.questionApplicability?.status === "over_limit") {
+    return { pass: false, reasons: ["Assessment incomplete. Restore excluded questions and reassess before applying this gate."] };
+  }
   const reasons: string[] = [];
 
   if (params.report.integrityIndex < params.policy.minIntegrityIndex) {

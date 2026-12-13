@@ -28,7 +28,8 @@ test("a partial assessment cannot pass even the lowest grade or issue a survey s
         excludedCount: 0, methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION });
       return parsed;
     };
-    expect(execute(["run", "--fail-below", "F"], 1)).toMatchObject({ overallGrade: null, overallScore: null });
+    expect(execute(["ci", "check", "--min-score", "0", "--min-level", "L0"], 1)).toMatchObject({ passed: false, score: null, level: null });
+    expect(execute(["run", "--fail-below", "F", "--fix"], 1)).toMatchObject({ overallGrade: null, overallScore: null });
     expect(execute(["run", "--score-only", "--fail-below", "F"], 1).score).toBeNull();
     expect(execute(["quickscore", "--rapid", "--answers", '{"AMC-1.1":5}'], 0).preliminaryLevel).toBeUndefined();
     expect(execute(["quickscore", "--auto"], 0).statusDimensions.result).toBe("not_evaluated");

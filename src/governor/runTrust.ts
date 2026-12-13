@@ -22,6 +22,19 @@ import { agentRunFiles, latestVerifiedRun, readRunReportBytes, refusedRunsBlocki
  * unverified run use `latestDisplayRun` and label it.
  */
 export function latestTrustedRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
+  const anchored = latestAnchoredRun(workspace, agentId);
+  if (anchored.run?.questionApplicability?.status === "over_limit") {
+    return { run: null, refusal: incompleteRefusal(anchored.run) };
+  }
+  return anchored;
+}
+
+function incompleteRefusal(run: DiagnosticReport): string {
+  return `diagnostic run ${run.runId} is incomplete because too many questions were excluded`;
+}
+
+/** For individual measurements only. Aggregate scores and authorization must use latestTrustedRun. */
+export function latestAnchoredRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
   const { run, blocking } = latestVerifiedRun(workspace, agentId);
   if (blocking.length > 0) return { run: null, refusal: sealRefusal(blocking) };
   if (!run) return { run: null, refusal: null };
@@ -95,7 +108,12 @@ export function scanTrustedRuns(workspace: string, agentId: string): TrustedRunS
       else if (owner === null) untrusted.push(`the ledger records run ${row.run_id} with no matching run file on disk`);
     }
   }
-  return { runs, blocking, untrusted, foreign };
+  // Check ledger coverage before omitting non-graded history. Never fall back to an earlier grade.
+  if (runs[0]?.questionApplicability?.status === "over_limit") {
+    untrusted.push(incompleteRefusal(runs[0]));
+    return { runs: [], blocking, untrusted, foreign };
+  }
+  return { runs: runs.filter(run => run.questionApplicability?.status !== "over_limit"), blocking, untrusted, foreign };
 }
 
 /** The trusted history for a consumer that signs or exports it, newest first; throws with every reason otherwise. */

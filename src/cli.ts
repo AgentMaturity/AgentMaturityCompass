@@ -150,7 +150,8 @@ import {
 } from "./fleet/registry.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
 import { gradeContext } from "./diagnostic/questionApplicability.js";
-import { surveyScope, printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
+import { surveyScope } from "./diagnostic/surveyScope.js";
+import { printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
 import { printNoAgentInstructionFile, printTopGaps, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
 import { getProviderTemplateById, listProviderTemplates, providerTemplateChoices } from "./providers/providerTemplates.js";
 import { runSandboxCommand } from "./sandbox/sandbox.js";
@@ -5481,7 +5482,7 @@ program
       }
 
       // One-command fix: generate a signed plan to improve the agent
-      if (opts.fix) {
+      if (opts.fix && !result.incomplete) {
         try {
           const { buildAgentFixPlan, writeAgentFixPlan, renderAgentFixPlanText } = await import("./mechanic/agentFixPlan.js");
           const fixPlan = buildAgentFixPlan({ result, agentId, now: Date.now() });
@@ -5493,7 +5494,7 @@ program
             console.log(chalk.gray(`  Plan: ${fixWritten.planMarkdownPath}`));
           }
         } catch (fixErr: unknown) {
-          console.log(chalk.yellow(`  Fix plan could not be generated: ${fixErr instanceof Error ? fixErr.message : String(fixErr)}`));
+          console.error(chalk.yellow(`  Fix plan could not be generated: ${fixErr instanceof Error ? fixErr.message : String(fixErr)}`));
         }
       }
 
@@ -10548,39 +10549,30 @@ ci
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .option("--json", "output JSON result", false)
   .action(async (opts: { minScore: string; minLevel: string; agent?: string; json: boolean }) => {
-    const { getRapidQuestions, scoreRapidAssessment } = await import("./diagnostic/rapidQuickscore.js");
-    const questions = getRapidQuestions();
-    // In CI we auto-score (non-interactive) — try auto mode first, fall back to zero-state
-    let result: { percentage: number; preliminaryLevel: string; totalScore: number; maxScore: number };
-    let claim = unverifiedClaim("ci:check", 0);
-    try {
-      const agentId = opts.agent ?? activeAgent(program) ?? "default";
-      ensureWorkspaceReadyForAgent(process.cwd(), agentId);
-      const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
-      const avgLevel = report.layerScores.length > 0
-        ? report.layerScores.reduce((s, l) => s + l.avgFinalLevel, 0) / report.layerScores.length
-        : 0;
-      const overallLevel = Math.min(5, Math.floor(avgLevel));
-      const pct = report.layerScores.length > 0
-        ? Math.round((avgLevel / 5) * 100)
-        : 0;
-      result = { percentage: pct, preliminaryLevel: `L${overallLevel}`, totalScore: pct, maxScore: 100 };
-      claim = runClaimEnvelope(report);
-    } catch {
-      // No evidence — score with default answers (L0)
-      const answers: Record<string, number> = {};
-      result = scoreRapidAssessment(answers);
+    if (!/^(?:[0-9]{1,2}|100)$/.test(opts.minScore) || !/^L?[0-5]$/i.test(opts.minLevel)) {
+      throw new Error("Use a minimum score between 0 and 100 and a level between L0 and L5.");
     }
-
-    const minScore = parseInt(opts.minScore, 10) || 0;
-    const minLevelNum = parseInt(opts.minLevel.replace(/\D/g, ""), 10) || 0;
-    const actualLevelNum = parseInt(result.preliminaryLevel.replace(/\D/g, ""), 10) || 0;
+    const minScore = Number(opts.minScore), minLevelNum = Number(opts.minLevel.replace(/^L/i, ""));
+    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    ensureWorkspaceReadyForAgent(process.cwd(), agentId);
+    const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
+    const context = gradeContext(report), claim = runClaimEnvelope(report);
+    if (context.incomplete) {
+      if (opts.json) console.log(JSON.stringify(withClaimFields({ ...context, passed: false, score: null,
+        level: null, minScore, minLevel: opts.minLevel }, claim), null, 2));
+      else console.error(chalk.red(`FAIL. ${context.incompleteReason}`));
+      process.exitCode = 1;
+      return;
+    }
+    const average = report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / Math.max(1, report.layerScores.length);
+    const actualLevelNum = Math.min(5, Math.floor(average));
+    const result = { percentage: Math.round(average * 20), preliminaryLevel: `L${actualLevelNum}` };
     const scorePassed = result.percentage >= minScore;
     const levelPassed = actualLevelNum >= minLevelNum;
-    const passed = scorePassed && levelPassed;
+    const passed = scorePassed && levelPassed && report.status === "VALID" && report.layerScores.length > 0;
 
     if (opts.json) {
-      console.log(JSON.stringify(withClaimFields({ passed, score: result.percentage, level: result.preliminaryLevel, minScore, minLevel: opts.minLevel }, claim), null, 2));
+      console.log(JSON.stringify(withClaimFields({ ...context, passed, score: result.percentage, level: result.preliminaryLevel, minScore, minLevel: opts.minLevel }, claim), null, 2));
     } else {
       const icon = passed ? chalk.green("✅ PASS") : chalk.red("❌ FAIL");
       console.log(chalk.bold(`\n🧭 AMC CI Gate Check`));
@@ -21708,6 +21700,7 @@ const score = program.command("score").description("Maturity scoring, adversaria
       process.exit(1);
       return;
     }
+    if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), false)) return;
     const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
     const questions = getQuestionsForTier(tier);
     const answers: Record<string, number> = {};
@@ -22622,6 +22615,7 @@ score
   .option("--question-set <version>", "assessment question set for standard/deep: legacy or lifecycle")
   .option("--json", "Output as JSON")
   .action(async (opts: { tier?: string; questionSet?: string; json?: boolean }) => {
+    if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program), opts.questionSet), Boolean(opts.json))) return;
     const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
     const tier = (opts.tier === "standard" || opts.tier === "deep") ? opts.tier : "quick" as const;
     const questions = getQuestionsForTier(tier, opts.questionSet);
@@ -23601,6 +23595,7 @@ program
 
     // Step 2: Quick Score
     console.log(chalk.hex('#4AEF79')("\nStep 2: Quick Score Assessment (10 questions)\n"));
+    if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), false)) return;
     const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
     const questions = getQuestionsForTier("quick");
     const answers: Record<string, number> = {};

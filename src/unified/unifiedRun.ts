@@ -31,7 +31,8 @@ import {
 
 /* ── Types ──────────────────────────────────────────────────── */
 
-export type LetterGrade = "A+" | "A" | "A-" | "B+" | "B" | "B-" | "C+" | "C" | "C-" | "D+" | "D" | "D-" | "F";
+import { scoreToGrade, type LetterGrade } from "./grades.js";
+export { scoreToGrade, type LetterGrade };
 
 export interface ModuleResult {
   name: string;
@@ -82,35 +83,6 @@ export interface UnifiedRunResult {
 interface ScoreModuleOutput {
   module: ModuleResult;
   report: DiagnosticReport | null;
-}
-
-/* ── Grade helpers ──────────────────────────────────────────── */
-
-export function scoreToGrade(score: number): LetterGrade {
-  if (score >= 97) return "A+";
-  if (score >= 93) return "A";
-  if (score >= 90) return "A-";
-  if (score >= 87) return "B+";
-  if (score >= 83) return "B";
-  if (score >= 80) return "B-";
-  if (score >= 77) return "C+";
-  if (score >= 73) return "C";
-  if (score >= 70) return "C-";
-  if (score >= 67) return "D+";
-  if (score >= 63) return "D";
-  if (score >= 60) return "D-";
-  return "F";
-}
-
-function gradeToNumeric(grade: LetterGrade): number {
-  const map: Record<LetterGrade, number> = {
-    "A+": 97, "A": 93, "A-": 90,
-    "B+": 87, "B": 83, "B-": 80,
-    "C+": 77, "C": 73, "C-": 70,
-    "D+": 67, "D": 63, "D-": 60,
-    "F": 40,
-  };
-  return map[grade];
 }
 
 /* ── Module weights for overall grade ───────────────────────── */

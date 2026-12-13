@@ -2,6 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { defaultGatePolicy, evaluateGatePolicy } from "../../src/ci/gate.js";
+import { generateBadgeSvg } from "../../src/exports/policyExport.js";
+import { latestTrustedRun, listTrustedRuns } from "../../src/governor/runTrust.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
@@ -65,6 +68,15 @@ test("the largest permitted share counts, one more mark restores every question 
   expect.soft(generateReport(assessed, "md") as string).toMatch(/incomplete.*49.*20%/i);
   expect.soft(deriveTrustSummaryFromRun(workspace, agentId, assessed).runTrustGap).toMatch(/incomplete/i);
   expect.soft(readAgentDiagnosticScores(workspace, agentId, [many[0]!.id], "oversight").outcome).toBe("measured");
+  const policy = defaultGatePolicy();
+  policy.minOverall = policy.minIntegrityIndex = 0;
+  for (const name of Object.keys(policy.minLayer)) policy.minLayer[name as keyof typeof policy.minLayer] = 0;
+  policy.denyIfLowTrust = false;
+  expect(evaluateGatePolicy({ policy, report: baseline }).pass).toBe(true);
+  expect.soft(evaluateGatePolicy({ policy, report: assessed })).toMatchObject({ pass: false, reasons: [expect.stringMatching(/incomplete/i)] });
+  expect.soft(() => generateBadgeSvg(assessed)).toThrow(/incomplete/i);
+  expect.soft(latestTrustedRun(workspace, agentId)).toMatchObject({ run: null, refusal: expect.stringMatching(/incomplete/i) });
+  expect.soft(() => listTrustedRuns(workspace, agentId)).toThrow(/incomplete/i);
   const result = await unifiedRun({ workspace, agentId });
   expect.soft(result).toMatchObject({ incomplete: true, incompleteReason: expect.stringMatching(/49.*20%/),
     excludedCount: 0, methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION, overallGrade: null, overallScore: null });

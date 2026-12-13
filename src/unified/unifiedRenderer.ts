@@ -4,6 +4,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import { GRADE_MINIMUM } from "./grades.js";
 import type { UnifiedRunResult, LetterGrade, ModuleResult } from "./unifiedRun.js";
 
 /* ── Color helpers (ANSI) ───────────────────────────────────── */
@@ -185,10 +186,7 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
 
 /** Keep JSON output parseable, including when a CI gate is not met. */
 export function checkUnifiedGrade(result: UnifiedRunResult, threshold: string, json: boolean) {
-  const thresholds: Record<string, number> = {
-    "A+": 97, A: 93, "A-": 90, "B+": 87, B: 83, "B-": 80, "C+": 77, C: 73, "C-": 70, "D+": 67, D: 63, "D-": 60, F: 0
-  };
-  const minimum = Object.hasOwn(thresholds, threshold) ? thresholds[threshold] : undefined;
+  const minimum = Object.hasOwn(GRADE_MINIMUM, threshold) ? GRADE_MINIMUM[threshold as LetterGrade] : undefined;
   const met = !result.incomplete && minimum !== undefined && result.overallScore !== null &&
     (result.nothingToAssess ? minimum === 0 : result.overallScore >= minimum);
   const message = minimum === undefined ? "Unknown minimum grade."

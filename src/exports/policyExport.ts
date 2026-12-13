@@ -328,6 +328,7 @@ function escapeXml(value: string): string {
 }
 
 export function generateBadgeSvg(report: DiagnosticReport): string {
+  if (report.questionApplicability?.status === "over_limit") throw new Error("An incomplete assessment cannot issue a score badge.");
   const overall = overallScore(report);
   const integrity = report.integrityIndex;
   const ts = new Date(report.ts).toISOString();

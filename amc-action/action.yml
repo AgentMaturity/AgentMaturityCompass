@@ -399,6 +399,7 @@ runs:
       if: always() && inputs.suite-paths == ''
       shell: bash
       env:
+        RESULT_PATH: ${{ steps.run-amc.outputs.result_path }}
         LEVEL: ${{ steps.run-amc.outputs.level }}
         SCORE: ${{ steps.run-amc.outputs.score }}
         LEVEL_NUM: ${{ steps.run-amc.outputs.level_num }}
@@ -428,8 +429,10 @@ runs:
         echo "badge_url=$BADGE_URL" >> "$GITHUB_OUTPUT"
 
         # Save badge markdown to temp for artifact
-        if [[ "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
-          echo "[![AMC Score](${BADGE_URL})](https://github.com/${GITHUB_REPOSITORY})" > "${RUNNER_TEMP}/amc-badge.md"
+        if [[ -n "$RESULT_PATH" && "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+          badge_path="${RESULT_PATH%/*}/amc-badge.md"
+          echo "[![AMC Score](${BADGE_URL})](https://github.com/${GITHUB_REPOSITORY})" > "$badge_path"
+          echo "badge_path=$badge_path" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Comment on PR
@@ -483,5 +486,5 @@ runs:
         name: amc-results
         path: |
           ${{ steps.run-amc.outputs.result_path }}
-          ${{ runner.temp }}/amc-badge.md
+          ${{ steps.badge.outputs.badge_path }}
         retention-days: 90

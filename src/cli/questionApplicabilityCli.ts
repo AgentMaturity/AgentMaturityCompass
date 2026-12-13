@@ -3,7 +3,7 @@
  * applies to this folder's agent. Kept out of cli.ts (under a line cap).
  */
 import chalk from "chalk";
-import { AMC_PUBLIC_METHODOLOGY_VERSION } from "../methodology/publicMethodology.js";
+import type { surveyScope } from "../diagnostic/surveyScope.js";
 import { withClaimFields, unverifiedClaim } from "./claimOutput.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { applicabilityLine, loadQuestionApplicability, setQuestionApplicability } from "../diagnostic/questionApplicability.js";
@@ -34,16 +34,6 @@ export function markQuestionApplicability(
       : message));
     process.exit(1);
   }
-}
-
-/** The survey awards self-answer points on the whole sample. It never substitutes for a diagnostic. */
-export function surveyScope(workspace: string, explicitAgentId?: string) {
-  const state = loadQuestionApplicability(workspace, resolveAgentId(workspace, explicitAgentId), []);
-  return {
-    methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION,
-    excludedCount: 0,
-    ...(state.status === "over_limit" ? { incomplete: true, incompleteReason: applicabilityLine(state) } : {})
-  };
 }
 
 export function printIncompleteSurvey(scope: ReturnType<typeof surveyScope>, json: boolean) {

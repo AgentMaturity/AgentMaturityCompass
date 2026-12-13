@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { setQuestionApplicability } from "../../src/diagnostic/questionApplicability.js";
+import { getQuestionSet } from "../../src/diagnostic/questionSets.js";
 import { handleScoreRoute } from "../../src/api/scoreRouter.js";
 import { getPublicKeyPem } from "../../src/crypto/keys.js";
 import { setCurrentAgent } from "../../src/fleet/paths.js";
@@ -111,6 +113,20 @@ function expectReadsOf(reads: Awaited<ReturnType<typeof readAll>>, agentId: stri
     expect.soft(Array.isArray(reads[route]!.data.questionDeltas), `${route} question deltas`).toBe(true);
   }
 }
+
+test("quick scores cannot issue a partial grade for the selected agent", async () => {
+  const workspace = workspaceFixture(["bravo"]);
+  for (const question of getQuestionSet().questions.filter(q => q.layerName === "Strategic Agent Operations")) {
+    setQuestionApplicability({ workspace, agentId: "bravo", question, reason: "Out of scope" });
+  }
+  for (const route of ["quickscore", "quick"]) {
+    const response = await call(workspace, "POST", "/api/v1/score/" + route, { agentId: "bravo", answers: { "AMC-1.1": 5 } });
+    expect.soft(response.data.result).toMatchObject({ incomplete: true, overallScore: null });
+    expect.soft(response.data.result).not.toHaveProperty("percentage");
+    const control = await call(workspace, "POST", "/api/v1/score/" + route, { agentId: "default", answers: { "AMC-1.1": 5 } });
+    expect.soft(control.data.result).not.toHaveProperty("incomplete");
+  }
+});
 
 describe("score read routes that name no agent read the workspace's current agent", () => {
   test("a run made with no agent named is read back with no agent named on every read route", async () => {

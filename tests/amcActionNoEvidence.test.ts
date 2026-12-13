@@ -11,7 +11,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterAll, describe, expect, test } from "vitest";
 
-interface Step { name: string; run?: string; env?: Record<string, string>; with?: { script?: string } }
+interface Step { name: string; run?: string; env?: Record<string, string>; with?: { script?: string; path?: string } }
 type Inputs = Record<string, { default: string | number | boolean }>;
 const action = YAML.parse(readFileSync("amc-action/action.yml", "utf8")) as { inputs: Inputs; runs: { steps: Step[] } };
 const workflow = YAML.parse(readFileSync(".github/workflows/amc-score.yml", "utf8")) as {
@@ -103,6 +103,10 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
   });
   return {
     repo,
+    uploadPaths() {
+      const paths = steps.find(step => step.name === "Upload artifacts")!.with!.path!;
+      return substitute(paths).trim().split("\n");
+    },
     stub(result: object, status = 0) {
       writeFileSync(stubJson, JSON.stringify(result));
       writeFileSync(stubStatus, String(status));
@@ -182,6 +186,20 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     const comment = await run.comment();
     expect(comment).toContain("AMC: no evidence yet");
     expect(comment).not.toMatch(/AMC Score|\bL0\b/);
+  });
+
+  test("a second invocation cannot upload the first invocation's badge for an incomplete assessment", () => {
+    const run = job();
+    run.stub({ level: "L5", score: 100 });
+    const first = run.step("Run AMC evaluation", "run-amc");
+    const badge = run.step("Generate badge", "badge");
+    const file = join(dirname(first.outputs.result_path!), "amc-badge.md");
+    expect.soft(badge.outputs.badge_path).toBe(file);
+    expect.soft(existsSync(file)).toBe(true);
+    run.stub({ incomplete: true, incompleteReason: "49 marks exceed 20%" });
+    const next = run.step("Run AMC evaluation", "run-amc");
+    expect(run.step("Generate badge", "badge").outputs.badge_path).toBeUndefined();
+    expect(run.uploadPaths()).toEqual([next.outputs.result_path]);
   });
 
   test("an incomplete score has no grade, badge or passing gate even with a target of zero", () => {

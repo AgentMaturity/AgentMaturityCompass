@@ -12,7 +12,7 @@ export function approvalAssuranceError(workspace: string, request: ApprovalReque
   try {
     const { run } = latestTrustedRun(workspace, request.agentId);
     const now = Date.now();
-    if (!run || run.status !== "VALID" || run.questionApplicability?.status === "over_limit" || run.windowStartTs >= run.windowEndTs || run.windowEndTs > now) return unavailable;
+    if (!run || run.status !== "VALID" || run.windowStartTs >= run.windowEndTs || run.windowEndTs > now) return unavailable;
     const start = now - (run.windowEndTs - run.windowStartTs);
     if (!Number.isSafeInteger(start) || start < 0 || run.windowEndTs < start) return unavailable;
     const { packs } = verifiedGovernorAssuranceSummary(workspace, request.agentId, start, now);
