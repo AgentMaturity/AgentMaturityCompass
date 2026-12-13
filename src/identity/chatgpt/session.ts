@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { assertManagedDirectModel } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
-import { checkEgress } from "../../residency/checkEgress.js";
+import { checkEgress, residencyFetch } from "../../residency/checkEgress.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { readBoundedResponseText } from "../../utils/readBoundedResponseText.js";
 import { oidcFetchJson, verifyJwtIdToken } from "../oidc/jwtVerify.js";
@@ -39,8 +39,9 @@ async function revoke(workspace: string, client: string, refresh: string) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await delay(350);
     try {
-      permit(workspace, REVOKE);
-      const response = await fetch(REVOKE, { method: "POST", body, redirect: "error", signal: AbortSignal.timeout(5_000) });
+      assertManagedDirectModel(loadManagedState(), { providerId: "chatgpt", model: null, url: REVOKE, listing: true });
+      const response = await residencyFetch(workspace, "provider", REVOKE, { method: "POST", body, redirect: "error",
+        signal: AbortSignal.timeout(5_000) }, { providerId: "chatgpt" });
       await response.body?.cancel();
       if (response.status < 500) return response.status === 200;
     } catch { /* Stop local use even when remote revocation cannot be confirmed. */ }
@@ -152,9 +153,9 @@ class ChatGPTSession {
   private async list(): Promise<Choice[]> {
     const token = await this.current();
     const url = CHATGPT_API + "/models";
-    permit(this.workspace, url);
-    const response = await fetch(url, { headers: { authorization: "Bearer " + token.access, accept: "application/json" },
-      redirect: "error", signal: AbortSignal.timeout(10_000) });
+    assertManagedDirectModel(loadManagedState(), { providerId: "chatgpt", model: null, url, listing: true });
+    const response = await residencyFetch(this.workspace, "provider", url, { headers: { authorization: "Bearer " + token.access, accept: "application/json" },
+      redirect: "error", signal: AbortSignal.timeout(10_000) }, { providerId: "chatgpt" });
     if (!response.ok) { await response.body?.cancel(); throw new Error("Models unavailable"); }
     const body = JSON.parse(await readBoundedResponseText(response, 4 * 1024 * 1024, { missing: "Missing", overflow: "Too large" }));
     const rows = z.array(z.unknown()).max(4096).parse(body.models);

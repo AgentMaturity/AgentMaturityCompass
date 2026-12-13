@@ -1,23 +1,17 @@
-import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
-import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
+import { taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
-import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
-import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput, nativeTaskInputCapabilities,
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
   nativeTaskForkSchema, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
-import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
-import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
-import { credentialRef } from "../credentials/credentialRef.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
@@ -43,17 +37,10 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
+import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
-function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
-  if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
-  if (!(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
-  const ref = defaultCredentialRefFor(provider, undefined);
-  if (!ref) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
-  return ref;
-}
 const SWEEP_MS = 10_000;
 /** P0-62: how long reads may keep meeting a moving store (CHANGED) before Studio fails closed and names that cause. */
 const SETTLE_MS = 30_000;
@@ -103,10 +90,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   // workspace's signed blob cap. Advertise the effective bound so the browser refuses early, and refuse here
   // before a signed admission for anything larger.
   const queuedInputCap = () => Math.min(NATIVE_TASK_MAX_PARTS_BYTES, sessionSpillCap(workspace));
-  const inputCapabilities = (id: Parameters<typeof nativeTaskInputCapabilities>[0]) => ({ ...nativeTaskInputCapabilities(id),
-    maxSerializedPartsBytes: Math.max(1, queuedInputCap() - 512) });
   const paths = resolveCredentialsPaths({ env: environment, ...(options.credentialsHome ? { homeDir: options.credentialsHome } : {}),
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
+  const { describeProviders, childEnvironment } = taskConnections(workspace, environment, paths, queuedInputCap);
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
@@ -337,22 +323,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!entry.client && !retainProjection) { entry.projection = undefined; entry.projectionAt = 0; }
     return result;
   }
-  function childEnvironment(provider: NativeTaskDescriptor["provider"]): NodeJS.ProcessEnv {
-    // Erase every ambient key before the fixed allowlist: this is also the credential store's environment, and an
-    // inheritEnv SDK launch would otherwise merge them back.
-    const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
-    const permitted = ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
-      "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
-      // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the credentials home below.
-      TRUST_WORKSPACE_ENV];
-    const ref = operatorRef(provider);
-    if (ref && provider !== "chatgpt") permitted.push(ref);
-    for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
-    env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
-    const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
-    if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
-    return runtimeChildEnv(env, true);
-  }
   async function configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration> {
     assertActor(actor);
     const tools = loadVerifiedToolsConfigSnapshot(workspace);
@@ -365,31 +335,20 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
-      if (!actor.demo) for (const id of STUDIO_KEY_PROVIDERS) {
-        const ref = operatorRef(id)!;
-        // Describe with exactly that child's intentional reference, never resolve or expose its value.
-        const providerStore = new LocalCredentialsService({ homeDir: paths.homeDir, path: paths.file, env: childEnvironment(id), projectDir: null, includeDotenv: false, watch: false });
-        try { const description = providerStore.describe(credentialRef(ref));
-          providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref: ref, configured: description.configured,
-            source: description.source === "env" || description.source === "file" ? description.source : null } });
-        } finally { await providerStore.close(); }
-      }
-      // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
-      if (!actor.demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
-      return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
-        scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
-          tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
-            paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
-            nativeSandbox: t.nativeSandbox ?? null })),
-          message: actor.demo ? "Demo authentication permits local stub recording with no workspace tools."
-            : ready ? (supportedTools.every(tool => tool.actionClass === "READ_ONLY")
-              ? "Read-only tools are available; editing and shell are not granted. Every workspace tool call still requires the signed WRITE_HIGH approval quorum."
-              : "Existing signed tool grants apply. Every workspace tool call also requires the signed WRITE_HIGH approval quorum.")
-              : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
-                : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
-        validation: inspectNativeTaskValidation(validationConfig, actor.demo),
-        boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
+    const providers = await describeProviders(actor.demo);
+    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
+      scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
+        tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
+          paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
+          nativeSandbox: t.nativeSandbox ?? null })),
+        message: actor.demo ? "Demo authentication permits local stub recording with no workspace tools."
+          : ready ? (supportedTools.every(tool => tool.actionClass === "READ_ONLY")
+            ? "Read-only tools are available; editing and shell are not granted. Every workspace tool call still requires the signed WRITE_HIGH approval quorum."
+            : "Existing signed tool grants apply. Every workspace tool call also requires the signed WRITE_HIGH approval quorum.")
+            : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
+              : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
+      validation: inspectNativeTaskValidation(validationConfig, actor.demo),
+      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string }, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
     const resume = mode === "resume", d = entry.descriptor;

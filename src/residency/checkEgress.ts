@@ -153,15 +153,16 @@ export function checkEgress(input: CheckEgressInput): Accepted {
 }
 /** Shared preflight for transports; only unregulated workspaces with no registry permit an unscoped cwd fallback. */
 export function checkScopedEgress(workspace: string | undefined, channel: EgressChannel, url: string,
-  details: Pick<CheckEgressInput, "dataClasses" | "purpose" | "agentId"> = {}): Accepted {
+  details: Pick<CheckEgressInput, "dataClasses" | "purpose" | "agentId" | "providerId"> = {}): Accepted {
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
   return evaluate(input, context(input, scoped === undefined));
 }
 /** Preflight only. A 3xx response is returned without following, never reported as an undispatched residency denial. */
-export async function residencyFetch(workspace: string | undefined, channel: EgressChannel, url: string, init: RequestInit = {}): Promise<Response> {
-  checkScopedEgress(workspace, channel, url);
+export async function residencyFetch(workspace: string | undefined, channel: EgressChannel, url: string, init: RequestInit = {},
+  details: Pick<CheckEgressInput, "providerId"> = {}): Promise<Response> {
+  checkScopedEgress(workspace, channel, url, details);
   return fetch(url, { ...init, redirect: init.redirect === "error" ? "error" : "manual", signal: init.signal ?? AbortSignal.timeout(30_000) });
 }
 /**

@@ -9,8 +9,6 @@
  * release seam (P1-62).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
-import { join } from "node:path";
 import { z } from "zod";
 import { answersDigestOf, aspireSpecOf } from "./spec/aspire.js";
 import { approvalDecisionSchema, approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
@@ -21,10 +19,8 @@ import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { envelopeForUnboundResult } from "../claims/eligibility/adapters.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 import { signingRoute } from "../crypto/signing/signer.js";
-import { getAgentPaths } from "../fleet/paths.js";
 import { highSeveritySecretTypes } from "../release/releaseSecretScan.js";
 import { requestTrustOverride } from "../trust/requestTrust.js";
-import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditA4 } from "./a4Audit.js";
@@ -41,7 +37,7 @@ import {
 import { captureA4RequestActor, gateRequestActor } from "./a4TransitionSigning.js";
 import { memberCandidates, resolveA4Principal } from "./a4Identity.js";
 import { catalogTerms } from "./spec/adapt.js";
-import { approvalsNote, assertPracticeAllowed, inviteMember, startFacts } from "./a4Onboarding.js";
+import { createProject, inviteMember, startFacts } from "./a4Onboarding.js";
 import { A4_PRESENCE_TTL_MS, presenceOf, touchPresence } from "./a4Presence.js";
 import { gateStatus, isRegulated, type A4Action, type A4ReadinessState } from "./a4Readiness.js";
 import { monitorView } from "./a4Monitor.js";
@@ -62,7 +58,6 @@ import { A4_API_PREFIX, sendA4Error } from "./a4RouterError.js";
 export { A4_API_PREFIX, A4_UNPARSED_RECORD, sendA4Error } from "./a4RouterError.js";
 import { currentRelease } from "./spec/activate.js";
 import { residencyView } from "../residency/admissionWords.js";
-import { witnessA4Project } from "../transparency/configWitness.js";
 const BODY_LIMIT = 1024 * 1024;
 const SPEC_LIMIT = 256 * 1024;
 const PROJECT_PATH = /^\/projects\/(a4p_[0-9a-f]{32})(\/.*)?$/;
@@ -267,57 +262,6 @@ export const projectView = (row: A4ProjectRow, members: readonly A4Member[], rea
   deployedReleaseId: row.deployed_release_id, baseReleaseId: row.base_release_id, createdByKey: row.created_by_key, createdTs: row.created_ts,
   updatedTs: row.updated_ts, members: [...members], readiness
 });
-
-const createSchema = z.strictObject({
-  clientRequestId: clientRequestIdSchema,
-  name: z.string().trim().min(1).max(200).refine((value) => !/[\x00-\x1f\x7f-\x9f]/.test(value), "The project name cannot contain control characters."),
-  agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, "Choose a valid agent ID.").optional(),
-  archetype: z.string().trim().min(1).max(128).optional(),
-  packId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,80}$/).optional(),
-  packDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  expertise: z.enum(["novice", "practitioner", "expert"]),
-  practice: z.boolean().optional() // one person trying A4 alone (a4Schema.practiceNow); refused where self-approval could not apply
-});
-
-/**
- * POST /projects (design §12.1): a human session with a live OPERATOR or OWNER role (the store checks it again); a
- * project for an agent that already exists (its config, context graph or target profile is on disk) needs OWNER (`AgentConfig` names no owner and `signAgentConfig` records no
- * signer, so nobody else can show a claim on it), so one OPERATOR cannot fill every agent's slot.
- */
-async function createProject(route: A4Route): Promise<void> {
-  const principal = requirePrincipal(route);
-  const { body, request } = await readJson(route, createSchema);
-  const replay = priorReplay(route.store, request, null);
-  // A replay completes the creation witness a crash after the commit left unwritten (idempotent per project).
-  if (replay) {
-    witnessA4Project(route.workspace, replay.agentId, replay.projectId, replay.bodyDigest);
-    return apiSuccess(route.res, replay);
-  }
-  assertNoSecrets({ name: body.name, archetype: body.archetype ?? null }, "The project name");
-  const industryPack = body.packId ? (await import("./industryStarters.js")).packBinding(body.packId) : null;
-  if ((body.packId && !industryPack) || (!industryPack && body.packDigest)) throw a4Fail(400, "A4_UNKNOWN_PACK", "Choose a listed Industry Pack.");
-  if (body.packDigest && body.packDigest !== industryPack?.digest) throw a4Fail(409, "A4_PACK_CHANGED", "This pack has changed. Review the new example and rules before creating a project.");
-  route.assertAuthority?.();
-  const slug = body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "agent";
-  const agentId = body.agentId ?? `${slug}-${randomBytes(3).toString("hex")}`;
-  let existing = true;
-  try {
-    // Any of the agent's own files makes it existing: the root default agent of `amc init` has a context graph and a
-    // signed target profile but no agent config, and Aspire's Build re-signs what it finds (src/a4/stages/aspire.ts).
-    const paths = getAgentPaths(route.workspace, agentId);
-    existing = [paths.agentConfig, paths.contextGraph, join(paths.targetsDir, "default.target.json")].some((path) => pathExists(path));
-  } catch {
-    // An agent the fleet cannot resolve is treated as existing: OWNER only.
-  }
-  if (existing && !principal.roles.includes("OWNER")) {
-    throw a4Fail(403, "A4_EXISTING_AGENT_OWNER_ONLY", `Agent ${agentId} already exists; only a workspace OWNER can start a project for it.`);
-  }
-  const call = callOf(route, request), practice = body.practice === true, start = startFacts(route.workspace, principal, call.hostedRouter === true);
-  if (practice) assertPracticeAllowed(start);
-  const result = route.store.createProject({ actor: principal, agentId, name: body.name, hostedRouter: call.hostedRouter === true, request,
-    profile: { expertise: body.expertise, archetype: body.archetype ?? null, ...(industryPack ? { industryPack } : {}), ...(practice ? { practice: true as const } : {}) } });
-  apiSuccess(route.res, mutationResult(result, { agentId, practice, approvals: approvalsNote(start, practice), deployNote: start.deployNote }), result.replay ? 200 : 201);
-}
 
 /** GET /options: vocabularies, limits and this workspace's A4 state; no project data. */
 function options(route: A4Route): void {
