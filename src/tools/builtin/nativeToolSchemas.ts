@@ -3,6 +3,7 @@ import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../
 import { goalTool } from "../../autonomy/goalTool.js";
 import { JobRegistry } from "../../jobs/jobRegistry.js";
 import { jobTools } from "../../jobs/jobTools.js";
+import { memorySearchTool } from "../../learning/nativeMemory.js";
 import { skillLoadTool } from "../../skills/skillLoadTool.js";
 import { NativeTerminalTools } from "../../terminal/nativeTerminalTools.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -62,6 +63,7 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
     ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), ...searchTools(), bashTool(),
     toolSearchTool({ catalog: () => [] }), sessionSpillReadTool({ workspace, agentId: "schema-listing", sessionId }),
     ...sessionSpillQueryTools({ workspace, agentId: "schema-listing", sessionId }),
+    memorySearchTool(workspace, "schema-listing"),
     webFetchTool({ record: never }), webSearchTool({ record: never }), askUserTool({ sessionId, record: never }),
     todoTool({ sessionId, record: never }), planTool({ sessionId, record: never }), planExitTool(() => { throw new Error("schema listing never runs a tool body"); }), skillLoadTool({ roots: [], record: never }), goalTool(),
     ...jobTools({ registry: new JobRegistry(), sessionId, ownerStep: () => undefined, run: () => { throw new Error("never runs"); } }),
