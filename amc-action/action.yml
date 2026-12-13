@@ -32,7 +32,7 @@ inputs:
     required: false
     default: ''
   amc-version:
-    description: 'Pinned release (currently "1.2.0") for maturity scoring, or "local" (the suite default) to build the action checkout.'
+    description: 'Pinned release (currently "2.0.0") for maturity scoring, or "local" (the suite default) to build the action checkout.'
     required: false
     default: ''
   working-directory:
@@ -122,7 +122,7 @@ runs:
         AMC_VAULT_PASSPHRASE: ''
       run: |
         set -euo pipefail
-        VERSION="1.2.0"
+        VERSION="2.0.0"
         repository=$(CDPATH= cd -- "$GITHUB_ACTION_PATH/.." && pwd -P)
         bash "$GITHUB_ACTION_PATH/install-cli.sh" "${AMC_VERSION:-$VERSION}" "$VERSION" "$repository"
 

@@ -1,6 +1,6 @@
 # Your first native AMC workflow
 
-This workflow requires the current **1.2.0 source build**. Follow [the source installation](INSTALL.md#option-b-from-github-development) first; the published npm package and GitHub release are 1.1.1 and predate these native commands.
+This workflow requires the current **2.0.0 source build**. Follow [the source installation](INSTALL.md#option-b-from-github-development) first; the published npm package and GitHub release are 1.1.1 and predate these native commands.
 
 AMC runs its own model loop with workspace tools, approval gates, sessions, context compaction and MCP connections. It does not need DSH, Pi or another agent runtime. Use this path to request an answer, work with explicitly permitted files, continue a recorded conversation and inspect its evidence. A first score is a baseline; it is not an agent task.
 
