@@ -369,8 +369,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider);
-    if (trial?.secret) childEnv[operatorRef(d.provider)!] = trial.secret;
+    const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);
+    if (trial?.secret && credential) childEnv[credential] = trial.secret;
     assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
@@ -379,7 +379,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
       ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
-      credential: operatorRef(d.provider) ?? undefined,
+      ...(credential ? { credential } : {}),
       ...(d.tools === "workspace" ? { approveTools: "WRITE_HIGH", approveRisk: "high" as const } : {}),
       ...(trial ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
