@@ -382,4 +382,12 @@ amc backup verify <backup-file> --pubkey <recorded-auditor.pub>
 
 The kill switch stops only effects that pass through AMC. An action performed outside AMC or in observation mode is outside that boundary.
 
+### Live provider qualification
+
+The **Native route qualification** workflow runs on the default branch. It creates a seven-day artifact containing a dated row for each native route and a separate [ACP result](ACP_DELEGATES.md). The checked-in capability matrix records fixture tests. Use the artifact's live section for the tested revision. A pass covers a streamed response, normal stop, reported usage and a validated function reply. It covers the default reasoning configuration and sends an image when the adapter claims image support. Other reasoning settings and cross-vendor ACP remain unqualified.
+
+The `provider-qualification` environment needs `AMC_CANARY_KEYS` as a secret mapping provider IDs to isolated credentials. Use `AMC_CANARY_SETTINGS` for a JSON map from each provider ID to its `model`, `ceilingMicroUsd` per request and ISO `expiresAt`. Azure also needs its `azureOrigin`. Only loopback routes omit keys. They need pre-provisioned model servers on the runner. An ordinary hosted runner without these servers fails those rows.
+
+Set `AMC_CANARY_CAP_MICRO_USD` to a positive integer only after reviewing the sum. One US dollar equals one million microdollars. Set a hard spending limit with each provider and verify each ceiling covers 65,536 request bytes, any image charge and 128 output tokens. The local guard reserves that ceiling before every dispatch, including retries, up to three requests per route. It cannot verify vendor pricing. Absent limits stop the job. Missing models or credentials fail their rows. A failed row leaves the run red. Only the sanitized reports leave the runner.
+
 Check the scheduled **Installed agent control checks** workflow. Each row uses an installed Claude Code or Pi version with a loopback model. The versions come from the control adapter registry. Inspect the combined `control-matrix.json` for the agent, version, operating system, mode, date and commit. The run fails if a row is missing. Check seven consecutive scheduled runs before reporting a seven-night streak. A workflow dispatch is useful for diagnosis and does not count as a scheduled night. Provider access and evaluations require separate qualification.

@@ -1,5 +1,9 @@
 # ACP delegates and cross-vendor review
 
+On 13 December 2026 the AMC delegate client completed a local session with the built Agent Maturity Compass 1.2.0 ACP agent over standard input and output. The agent used a separate workspace and the stub model. The prompt was delivered, a reply arrived and the agent returned `end_turn`. This checks the two AMC processes together. Other vendors and live models remain unverified.
+
+Reproduce this check after building with `pnpm exec vitest run tests/acpDelegateClient.test.ts -t "built AMC ACP agent"`. Set `AMC_ACP_RECEIPT` to a new file to save the version, time and result without the prompt or response.
+
 AMC can also be the *client* side of the Agent Client Protocol (ACP). It starts another agent program that speaks ACP
 (a "delegate"), gives it one task, reads its reply, and stops it. This page covers how to set that up, what AMC
 controls and what it does not, and the cross-vendor review that can use a delegate or a model from another vendor.

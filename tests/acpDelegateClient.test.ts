@@ -60,6 +60,41 @@ function recorder(): { rows: Record<string, unknown>[]; hooks: AcpDelegateHooks 
   return { rows, hooks: { record: row => { rows.push({ ...row }); } } };
 }
 
+it("runs the built AMC ACP agent through the delegate client with an isolated stand-in model", async () => {
+  const cli = join(process.cwd(), "dist/cli.js");
+  const child = join(workspace, "delegated");
+  mkdirSync(child);
+  // The peer owns a fresh vault. No vault credential from the delegating workspace crosses the ACP boundary.
+  writeFileSync(agentPath, `
+    import { randomUUID } from "node:crypto";
+    import { pathToFileURL } from "node:url";
+    process.env.AMC_VAULT_PASSPHRASE = randomUUID();
+    process.env.AMC_HOME = ${JSON.stringify(join(root, "delegate-home"))};
+    process.env.AMC_CONTROL_CHECKPOINT_DIR = ${JSON.stringify(join(root, "delegate-checkpoints"))};
+    const { initWorkspace } = await import(pathToFileURL(${JSON.stringify(join(process.cwd(), "dist/workspace.js"))}));
+    initWorkspace({ workspacePath: process.cwd(), agentId: "default", trustBoundaryMode: "isolated" });
+    process.argv.splice(1, 1);
+    await import(pathToFileURL(process.argv[1]));
+  `);
+  const host = { id: "amc-local", command: process.execPath, args: [agentPath, cli, "acp", "--provider", "stub"],
+    workingDirectory: "delegated", limits: { wallClockMs: 60000, maxOutputBytes: 65536 } };
+  writeFileSync(join(workspace, ".amc", "hosts.yaml"), JSON.stringify({ hosts: { version: 1, delegates: [host] } }));
+  await signHostsConfig(workspace, false);
+  const loaded = loadVerifiedHosts(workspace);
+  if (!loaded.ok) throw Error(loaded.reason);
+  const result = await runAcpDelegate({ workspace, hostsDigest: loaded.digest, delegate: loaded.config.hosts.delegates[0]!,
+    hooks: recorder().hooks, prompt: "Say hello." });
+  expect(result.protocolError).toBeNull();
+  expect(result.promptSent).toBe(true);
+  expect(result.stopReason).toBe("end_turn");
+  expect(result.text.trim()).not.toBe("");
+  if (process.env.AMC_ACP_RECEIPT) writeFileSync(process.env.AMC_ACP_RECEIPT, JSON.stringify({
+    agent: "agent-maturity-compass", version: JSON.parse(readFileSync("package.json", "utf8")).version,
+    revision: process.env.GITHUB_SHA ?? process.env.AMC_LOAD_REVISION, time: new Date().toISOString(),
+    provider: "stub", transport: "stdio", result: "pass", stopReason: result.stopReason
+  }) + "\n", { flag: "wx" });
+}, 90_000);
+
 interface Report { argv: string[]; env: Record<string, string>; pid: number; grandchildPid: number; cwd: string }
 const report = (): Report => JSON.parse(readFileSync(reportPath, "utf8")) as Report;
 
