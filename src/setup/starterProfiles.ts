@@ -313,6 +313,7 @@ function printReport(workspace: string, report: StarterProfileReport): void {
     console.log("  Experimental: the Layer 0 controls are agent-drafted and not independently reviewed (D-08 is open); a plan is not a compliance claim.");
   }
   if (report.kind === "regulated") {
+    console.log("For power-loss protection on macOS, set AMC_LEDGER_FULLFSYNC=1 for every SQLite ledger writer. Check the setting with amc doctor.");
     console.log("Approvals: in a --preset regulated run every tool call waits for a signed approval under the WRITE_HIGH rule (two distinct");
     console.log("  APPROVER or OWNER users); add a reviewer with: amc user add --username <name> --role APPROVER");
   }

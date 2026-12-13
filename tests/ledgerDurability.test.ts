@@ -7,6 +7,12 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import YAML from "yaml";
 
+it("keeps Windows setup and gateway-only provider guidance visible", () => {
+  expect(readFileSync("docs/INSTALL.md", "utf8").split("## System Requirements")[0]).toMatch(/Windows.*native shell.*unavailable[^]*WSL/);
+  const providers = readFileSync("docs/NATIVE_PROVIDERS.md", "utf8");
+  for (const provider of ["Bedrock", "Vertex"]) expect(providers).toMatch(new RegExp(provider + ".*gateway template only", "i"));
+});
+
 /**
  * Power-loss durability is opt-in.
  *

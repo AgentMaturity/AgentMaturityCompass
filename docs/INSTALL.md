@@ -1,5 +1,9 @@
 # AMC Installation Guide
 
+**Windows users** can install AMC, but the native shell is unavailable on Windows.
+The unsafe flag cannot enable it. If your agent needs shell tools, try Linux
+with [Bubblewrap](NATIVE_SANDBOX_UBUNTU.md) under WSL 2. This setup is untested.
+
 ## System Requirements
 
 | Component | Minimum |

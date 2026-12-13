@@ -35,6 +35,8 @@ import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
 import { localMcpChecks } from "./localMcpChecks.js";
+import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurability.js";
+import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
@@ -265,6 +267,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push(nativeModuleCheck());
   checks.push(amcHomeCheck());
   checks.push(...localMcpChecks(workspace));
+  if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a
@@ -311,6 +314,15 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
     message: "AMC workspace initialized"
   });
 
+  const sync = ledgerSynchronousMode(), flush = ledgerFullFsync(workspace);
+  const durability = sync === "OFF" || sync === "NORMAL"
+    ? "Reduced durability. Use FULL or EXTRA for crash durability."
+    : flush ? "Crash durable. Requests a full drive flush on macOS for power loss."
+      : "Crash durable. Power loss on macOS can lose recent commits.";
+  checks.push({ id: "ledger-durability", status: "INFO",
+    message: `SQLite ledger synchronous=${sync} fullfsync=${flush ? "on" : "off"}. ${durability}` });
+  checks.push({ id: "studio-restart", status: "INFO",
+    message: "Studio has single-instance login and write throttles. Counters reset on restart. Workspace legal holds persist in the signed registry." });
   const studio = studioStatus(workspace);
   checks.push(
     studio.running

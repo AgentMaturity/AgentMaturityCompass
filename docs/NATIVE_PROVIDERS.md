@@ -35,7 +35,8 @@ Origins were read from each provider's reference on 2026-11-07: Groq `https://ap
 
 Studio's native tasks (and A4 Forge builds, which run through them) offer their own reviewed set: `stub`, `openai`, `openai-responses`, `anthropic`, `deepseek`, `gemini`, `gemini-audio` and `ollama`. The OpenAI-compatible routes and Azure are not offered there, by design: that set is a contract repeated in the signed task-descriptor schema, Studio's OpenAPI schema and the A4 spec vocabulary, a browser-started task may not supply an origin (Azure needs one), and the local servers' fixed loopback ports (8000, 1234, 9931) are common to unrelated local services, which a browser user could otherwise make the Studio host call. Use them through `agent-loop run` or `chat`, `amc acp` or either SDK.
 
-Not native in this build: Anthropic on Bedrock (SigV4 and the Converse event stream) and Anthropic or Gemini on Vertex (OAuth2 access tokens). Both remain gateway templates with operator-supplied upstream and auth, and are deferred with a sketch in the providers plan.
+- **AWS Bedrock** — gateway template only. Supply the upstream and authentication. The native harness has no SigV4 or Converse event stream adapter.
+- **Google Vertex AI** — gateway template only. Supply the upstream and authentication. The native harness has no Vertex OAuth2 adapter for Anthropic or Gemini.
 
 ## Reasoning controls
 

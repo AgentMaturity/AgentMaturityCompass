@@ -4,6 +4,35 @@ AMC Studio can run as a production service with persistence, TLS, and hardened d
 
 ## Running AMC for live users
 
+### What survives a restart
+
+Studio keeps login and write throttles in process memory. Counters reset on
+restart and each replica counts separately. Use one Studio instance if you
+rely on those counters. For a limit that spans restarts or replicas, enforce
+it at a shared gateway as well.
+
+The workspace legal hold registry persists on disk. Preserve the workspace
+and its verification keys. Use `amc legal-hold --list` to check active holds.
+Code using the compatibility API without a workspace has only in-memory
+state. `amc doctor` describes the single-instance limit. It does not check
+whether a particular hold exists.
+
+### SQLite ledger durability
+
+The default SQLite ledger is crash durable (`synchronous=FULL`). On macOS,
+power-loss durability requires the full flush switch. A drive cache can lose
+recent commits during a power failure. Set `AMC_LEDGER_FULLFSYNC=1` for every
+writer, or set `security.durability` to `power-loss` in the signed workspace
+configuration. The environment overrides that setting. Keep
+`AMC_LEDGER_SQLITE_SYNCHRONOUS` at `FULL` or `EXTRA`. Full flushes can slow writes.
+
+Run `amc doctor` in the writer's environment to see both settings. The report
+describes what a new SQLite writer requests. It cannot verify the drive or a
+running process with a different environment. The JSONL backend does not
+provide the macOS full flush.
+
+### Deployment options
+
 Every path below is documented and none is qualified. In D-03's vocabulary a deployment is "qualified within scope S, versions V, window W" only with the receipts and agreed recovery targets that [docs/deploy/reference/TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md) describes; no deployment has them yet.
 
 | Audience | Path | Status |

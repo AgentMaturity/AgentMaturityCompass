@@ -48,6 +48,6 @@ describe("the native shell platform gate", () => {
     expect(decideNativeShell({ platform: "linux", bwrap: { ok: false, reason: "Bubblewrap requires Linux." }, seatbelt: notChecked, optIn: null })).toEqual({ kind: "refused", platform: "linux",
       remediation: "The native shell is refused: Bubblewrap requires Linux. Install Bubblewrap at /usr/bin/bwrap (Debian and Ubuntu: apt install bubblewrap); on Ubuntu 24.04 also follow docs/NATIVE_SANDBOX_UBUNTU.md. AMC never falls back to an unconfined Linux shell." });
     expect(decideNativeShell({ platform: "win32", bwrap: notChecked, seatbelt: notChecked, optIn: "cli-flag" })).toEqual({ kind: "refused", platform: "win32",
-      remediation: "The native shell is not available on Windows. AMC has no confined Windows runner yet; the unsafe flag does not apply on Windows." });
+      remediation: "The native shell is not available on Windows. The unsafe flag cannot enable it. For shell tools, try Linux with Bubblewrap under WSL 2. This setup is unqualified." });
   });
 });
