@@ -1,9 +1,12 @@
 # Verifier inventory
 
-Every `verify` command that the CLI registers, from `git grep -n -F 'command("verify' -- src` (72 registrations) matched to the generated [CLI command inventory](../CLI_COMMAND_INVENTORY.md). Issue P0-09 uses this list to decide which commands must refuse issuer keys that the verifier operator has not pinned.
+Run `node scripts/gen-verifier-inventory.mjs --write` after building AMC. The generator reads the registered CLI paths and descriptions. A new path containing the word `verify`, including hyphenated names, requires a reviewed class and trust inputs. The check also detects commands removed from the build.
 
 - **Portable artifact**: the command verifies a file, bundle or token that may come from somewhere else, so the signing key has to be pinned by `--pubkey`, a signed trust list ([TRUST_LIST.md](../TRUST_LIST.md)) or another operator-held key. A key shipped inside the artifact must never vouch for it.
 - **Workspace self-check**: the command checks the workspace's own signed configuration or records with keys read from that same workspace. A pass shows internal consistency only, not that an independent party vouches for the content. A workspace can sign its own configuration, so its keys never count as an independent issuer.
+
+- **Pinned export** commands take specific external keys or roots. Their flags vary by format.
+- **Local diagnostic** commands check a condition or property without authenticating an external artifact.
 
 ## Status
 
@@ -13,17 +16,22 @@ Every portable row is wired. P0-09 wired its issue table; P0-51 wired the ten po
 
 The [staged project issuer list](../TRUST_LIST.md#project-issuer-list-staged-not-published) is release-only, unsigned and not installed by any verifier. The bundle, certificate, passport, assurance certificate and ledger checks still depend on independent operator pins for those issuers.
 
-23 of the 72 commands are portable artifact verifiers.
+Use the class and pinning column to choose a check that matches the claim you need to verify.
 
 | Command | Description | Kind | Pinning |
 |---|---|---|---|
+| `amc a4 deploy verify` | Run AMC's own token-less check of the recorded destination (owner) | local diagnostic | Probes the recorded destination. It does not establish artifact provenance. |
+| `amc a4 verify` | Verify a project's chain, or an exported .amcbundle or amc.a4-record/v1 file, under your trust list | portable artifact | Use an operator trust list for exported records. Project checks also use the local chain. |
 | `amc adapters verify` | Verify adapters.yaml signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc agent-loop verify` | Re-derive every model request in a session from the log and check the chains | workspace self-check | Wired (PR 2, step 9): run-report verify fails when unanchored unless `--allow-unanchored` |
 | `amc alerts verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc assurance cert-verify` | Verify assurance certificate bundle offline | portable artifact | Pin an external public key or trust list before relying on the certificate. |
 | `amc assurance verify` | Verify assurance run determinism and signatures | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc assurance verify-policy` | Verify assurance policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc audit binder validation verify` | Check an evidence package offline | pinned export | Use the auditor key, expected monitor or signed trust list for the exported package. |
 | `amc audit binder verify` | Verify an .amcaudit binder or a signed industry-pack audit (.json) | portable artifact | Wired (PR 3): `verifyAuditBinderFile`; signer and signed Merkle root need `artifact-seal`, and inclusion proofs must resolve to that signed root. A `.json` industry-pack audit goes to `verifyIndustryPackAuditSignature` (P0-20), whose auditor signer needs `artifact-seal` |
 | `amc audit map verify` | Verify builtin and active map signatures | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc audit monitoring verify` | Check a monitoring report's signature against the workspace keys | workspace self-check | Checks report signatures with the workspace keys. |
 | `amc audit verify` | Verify audit workspace signatures/artifacts | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc audit verify-policy` | Verify signed audit policy | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc backup verify` | Verify signed backup bundle offline | portable artifact | Wired (PR 3): `verifyBackup`; the manifest signer needs `artifact-seal` (`backup restore` takes the same pins) |
@@ -41,46 +49,61 @@ The [staged project issuer list](../TRUST_LIST.md#project-issuer-list-staged-not
 | `amc cert verify-revocation` | Verify revocation file signature | portable artifact | Wired (PR 2): `verifyRevocation`; the issuer needs `revocation-list` |
 | `amc cgx verify` | Verify CGX policy/graph/pack signatures | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc compliance verify` | Verify compliance maps signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc corrections-verify-closure` | Show open feedback loops that need closure | local diagnostic | Reports pending feedback. It does not verify a signature. |
 | `amc diagnostic bank verify` | Verify diagnostic bank signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
-| `amc domain pack verify` | Verify an Industry Packs license key | portable artifact | Wired (P0-51): `verifyIndustryPackLicenseReport`; only an Ed25519 license signature counts. Since P1-51 it checks the same keys as `domain pack activate`: only a key a loaded trust list pins for `artifact-seal`, never `--pubkey` (removed) or an environment key, secret or allowlist; with none pinned it reports licence verification not configured (exit 1). A license signed with `AMC_INDUSTRY_PACKS_LICENSE_SECRET` or a legacy allowlisted key names no signer and never verifies here. Industry Packs are free since 2026-11-07, so a licence is legacy and unlocks nothing |
+| `amc domain pack verify` | Verify a legacy Industry Packs license key against the licence key pinned in the AMC trust list | portable artifact | Wired (P0-51): `verifyIndustryPackLicenseReport`; only an Ed25519 license signature counts. Since P1-51 it checks the same keys as `domain pack activate`: only a key a loaded trust list pins for `artifact-seal`, never `--pubkey` (removed) or an environment key, secret or allowlist; with none pinned it reports licence verification not configured (exit 1). A license signed with `AMC_INDUSTRY_PACKS_LICENSE_SECRET` or a legacy allowlisted key names no signer and never verifies here. Industry Packs are free since 2026-11-07, so a licence is legacy and unlocks nothing |
+| `amc enforce formal-verify` | Model-check AMC's built-in safety properties (not your agent) and print the results | local diagnostic | Checks the built-in model and its properties. It does not validate a deployed agent. |
 | `amc enforce resources verify` | Verify the current workspace resources against an Enforce resource manifest | workspace self-check | Keys come from the workspace under test; internal consistency only |
-| `amc enforce verify-certificate` | Verify the integrity of a proof certificate (pass JSON as string) | portable artifact | Wired (P0-51): a proof certificate carries an unkeyed hash and names no signer, so it is refused as `not-pinned` and never trusted; the hash checks still run |
+| `amc enforce verify-certificate` | Check the hash of a formal-verification certificate; it is unsigned, so never trusted (pass JSON as string) | portable artifact | Wired (P0-51): a proof certificate carries an unkeyed hash and names no signer, so it is refused as `not-pinned` and never trusted; the hash checks still run |
+| `amc esign verify` | Verify electronic signatures: exit 0 verified, 1 invalid, 3 esign-required-missing | workspace self-check | Review electronic signatures in the context of the workspace and its policy. |
+| `amc eval suite verify` | Re-derive every verdict, score and summary number of results files and check their signed rows | workspace self-check | Recomputes results and checks signed rows against the configured trust context. |
 | `amc evidence verify` | Run full workspace verification suite | workspace self-check | Wired (PR 2, step 9): runs `verifyAll`, whose `ledger-trust-root` check fails when unanchored unless `--allow-unanchored` |
+| `amc evidence-stores worm-verify` | Verify a downloaded WORM export offline against a trust list (P2-09) | pinned export | Supply the trust list separately from the WORM export. |
+| `amc experiment packet verify` | (no description registered) | pinned export | Check the packet and report against operator-supplied keys. |
 | `amc federate verify` | Verify federation config signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc federate verify-bundle` | Verify .amcfed package | portable artifact | Wired (PR 3): `verifyFederationPackage`; the publisher needs `artifact-seal`; PR 3 also gave it `--pubkey`. `federate import` admits only peers added with `federate peer add` or pinned by a trust list |
 | `amc forecast verify` | Verify forecast policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc gateway verify-config` | Verify .amc/gateway.yaml signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc harness verify` | Check a session's harness record against this workspace now and name what no longer matches | workspace self-check | Compares the session record with the current workspace. |
 | `amc identity verify` | Verify identity.yaml signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc identity workload-trust verify` | Verify the workload trust config's signature and schema; exits 1 when it does not verify | workspace self-check | Checks local workload identity configuration and its signature. |
 | `amc imports verify-profile` | Independently verify an external-evidence profile without opening a workspace | portable artifact | Wired (P0-51): the `--authorities` key the signature names is pinned for `evidence-authority`; since P0-55 an `evidence-authority` entry of a loaded trust list (matched by `keyId`) is admitted by its list; the operator's distrust beats both; an unsigned profile is refused as `not-pinned` |
+| `amc integrations source verify` | Verify the source policy signature and parse | workspace self-check | Checks the workspace source policy and signature. |
 | `amc integrations verify` | Verify integrations config signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc lease verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc managed verify` | Check a signed organisation policy before installing it | pinned export | Check the supplied organisation roots and threshold before installation. |
 | `amc mechanic profile verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc mechanic targets verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc mechanic tuning verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc mechanic verify` | Verify mechanic signatures and artifacts | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc notary log-verify` | Verify notary append-only signing log + seal signature | workspace self-check | Checks the configured signing log and seal. |
 | `amc notary verify-attest` | Verify a .amcattest bundle offline | portable artifact | Wired (P0-51): `verifyNotaryAttestationBundle`; the signer needs `notary`, and `notary.pub` and `--pubkey` only locate it. `POST /api/v1/crypto/notary/verify-attest` and `POST /api/v1/attest/notary/verify` use the server's trust |
+| `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window | workspace self-check | Checks a retained trace under the configured workspace. |
 | `amc ops verify` | Verify ops-policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc org verify` | Verify signed org.yaml | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc outcomes verify` | Verify outcome contract signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc passport verify` | Verify .amcpass artifact offline | portable artifact | Wired (PR 2): `verifyPassportArtifactFile`; signer and signed Merkle root need `artifact-seal`, and inclusion proofs must resolve to that signed root |
 | `amc passport verify-policy` | Verify signed passport policy | workspace self-check | Keys come from the workspace under test; internal consistency only |
-| `amc passport verify-token` | Verify an AMC Trust Token (pass JSON string) | portable artifact | Wired (P0-51): a trust token is an HMAC under the CLI's built-in demo secret and names no signer, so it is refused as `not-pinned` and never trusted |
+| `amc passport verify-token` | Check a demo AMC Trust Token (pass JSON string); it is never verified, because the demo secret is public | portable artifact | Wired (P0-51): a trust token is an HMAC under the CLI's built-in demo secret and names no signer, so it is refused as `not-pinned` and never trusted |
 | `amc plugin registry verify` | Verify registry signature and package hashes | portable artifact | Wired (PR 3): `verifyPluginRegistry`; the index signer needs `artifact-seal`; PR 3 also gave it `--pubkey`. The registry client (`plugin install`, `plugin search`, the marketplace) refuses a `registry.pub` nobody pinned |
 | `amc plugin verify` | Verify plugin package signature + artifact hashes | portable artifact | Wired (PR 3): `verifyPluginPackage`; the publisher needs `artifact-seal` |
+| `amc plugin workspace-verify` | Verify workspace plugin signatures/integrity | workspace self-check | Checks installed workspace plugin signatures and integrity. |
 | `amc policy action verify` | Verify action policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc policy approval verify` | Verify approval-policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc prompt pack verify` | Verify .amcprompt signature and lint signature | portable artifact | Wired (PR 3): `verifyPromptPackFile`; `pack.sig` and `lint/lint.sig` need `artifact-seal` (before PR 3 `--pubkey` was accepted and ignored) |
 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc release verify` | Verify a .amcrelease bundle offline | portable artifact | Wired (PR 2): `verifyReleaseBundle`; the manifest signer needs `release` |
 | `amc retention verify` | Verify archive manifests/signatures and ledger continuity | workspace self-check | Keys come from the workspace under test; internal consistency only |
-| `amc session verify` | Verify the ledger and report per-session lifecycle verdicts (open / released / interrupted / closed) | workspace self-check | Wired (PR 2, step 9): fails when unanchored unless `--allow-unanchored` |
+| `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions | workspace self-check | Wired (PR 2, step 9): fails when unanchored unless `--allow-unanchored` |
+| `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint | pinned export | Pin the monitor fingerprint or use the supplied trust list. Review seal and content warnings. |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | portable artifact | Wired (P0-51): `--expect-auditor-key` stays required and pins the auditor key for `artifact-seal`; the operator's distrust and trust lists now apply to it |
 | `amc standard verify` | Verify schema bundle signatures and manifest digests | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc target verify` | Verify target profile signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc ticket verify` | Verify signed execution ticket | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc tools verify` | Verify tools.yaml signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc transform attest-verify` | (no description registered) | workspace self-check | Checks the attestation against the configured workspace trust context. |
 | `amc transform verify` | Verify signed transform map | workspace self-check | Keys come from the workspace under test; internal consistency only |
-| `amc transparency merkle verify-proof` | Verify signed inclusion proof bundle | portable artifact | Wired (P0-51): `verifyTransparencyProofBundle`; the signer of `proof.json`, which names the Merkle root the proof path must resolve to, needs `artifact-seal`, and `auditor.pub`, the envelope key and `--pubkey` only locate it. `POST /api/v1/crypto/merkle/verify-proof` and Studio `POST /transparency/merkle/verify-proof` use the server's trust and read only a bundle under `.amc/transparency/proofs/` (`verifyWorkspaceProofBundle`) |
+| `amc transparency merkle verify-proof` | Verify a signed inclusion proof bundle | portable artifact | Wired (P0-51): `verifyTransparencyProofBundle`; the signer of `proof.json`, which names the Merkle root the proof path must resolve to, needs `artifact-seal`, and `auditor.pub`, the envelope key and `--pubkey` only locate it. `POST /api/v1/crypto/merkle/verify-proof` and Studio `POST /transparency/merkle/verify-proof` use the server's trust and read only a bundle under `.amc/transparency/proofs/` (`verifyWorkspaceProofBundle`) |
 | `amc transparency verify` | Verify transparency chain + seal signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc transparency verify-bundle` | Verify exported transparency bundle | portable artifact | Wired (P0-51): `verifyTransparencyBundle`; the seal signer needs `artifact-seal`, and `auditor.pub`, the envelope key and `--pubkey` only locate it |
 | `amc user verify` | Verify users.yaml signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
@@ -88,6 +111,7 @@ The [staged project issuer list](../TRUST_LIST.md#project-issuer-list-staged-not
 | `amc value verify` | Verify value workspace signatures/artifacts | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc value verify-policy` | Verify signed value policy | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc verify` | Verify integrity across AMC artifacts | workspace self-check | Wired (PR 2, step 9): fails when unanchored unless `--allow-unanchored` |
+| `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass | workspace self-check | Runs the workspace checks together. Review monitor and policy trust separately. |
 | `amc workorder verify` | Verify work order signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 
 ## Notes

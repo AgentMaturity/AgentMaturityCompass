@@ -29,6 +29,12 @@
     .plain-page pre{max-width:760px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:1rem;overflow-x:auto;margin:0 0 1.5rem}
     .plain-page code{font-size:.9rem;overflow-wrap:anywhere}
     .plain-page pre code{overflow-wrap:normal}
+    #bundle-form{display:grid;gap:.8rem;max-width:760px;padding:clamp(1rem,4vw,2rem);border:1px solid var(--text-muted);border-radius:12px}
+    #bundle-form input,#bundle-form textarea{box-sizing:border-box;min-width:0;width:100%;background:transparent;color:var(--text);padding:.75rem;border:1px solid var(--text-muted);border-radius:6px}
+    #bundle-form textarea{font: .88rem/1.5 monospace;resize:vertical}
+    #bundle-form button{justify-self:start;cursor:pointer;border-radius:6px;font-weight:bold;padding:.75rem 1.2rem;color:var(--bg);background:var(--accent)}
+    #bundle-form :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    #bundle-result{line-height:1.5;overflow-wrap:anywhere}
   </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
 </head>
@@ -59,6 +65,20 @@
       <h1>Don't trust us. Check us.</h1>
 
       <p>Every AMC score comes in a bundle: one signed file that holds the score and the records behind it. Anyone can check a bundle offline. You need no account and no AMC server, only the sender's public key, which you get from them some other way than the bundle. You can try it now on a real bundle we made and published.</p>
+
+      <h2>Check a bundle in this browser</h2>
+      <p>Save the <a href="verify/amc-sample-evidence.amcbundle" download>sample bundle</a> and select it below. The sample key is already filled in. For another bundle, replace it with the auditor public key from a source you trust. Keep the private signing key with its owner.</p>
+      <form id="bundle-form">
+        <label for="bundle-file">Evidence bundle (.amcbundle)</label>
+        <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
+        <label for="bundle-key">Auditor public key (Ed25519)</label>
+        <textarea id="bundle-key" spellcheck="false" autocomplete="off" rows="4" required>-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
+-----END PUBLIC KEY-----</textarea>
+        <button type="submit" id="check-bundle">Check on this device</button>
+        <output role="status" id="bundle-result" aria-live="polite"></output>
+      </form>
+      <p id="bundle-limits">Your file stays on this device. The browser checks an Ed25519 signature over the SHA-256 digest of the manifest, then checks each listed file’s size and hash. The limit is 32 MiB before and after decompression. Use the CLI below for the ledger chain and monitor signatures. A match cannot establish the truth of the recorded actions.</p>
 
       <h2>Check a real bundle in two minutes</h2>
       <p>1. Install AMC (free, open source). The current version is the source build; the <a href="./#install">install</a> section has the commands. Check that it works:</p>
@@ -106,6 +126,7 @@ amc bundle inspect their-agent-evidence.amcbundle</code></pre>
       <p>The full scoring method is public: the levels, which records count and for how long, and how records line up with frameworks: <a href="methodology.html">methodology</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/METHODOLOGY_CROSSWALK.md">framework crosswalk</a>.</p>
     </div>
   </main>
+  <script src="verify/bundle-check.js"></script>
   <script src="script.js?v=14"></script>
 <script src="anatomy.js?v=2"></script>
 </body>

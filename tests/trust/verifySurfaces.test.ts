@@ -45,6 +45,18 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe("verify surfaces (P0-09)", () => {
+  it("lists every registered verify path once with a reviewed class and pinning rule", () => {
+    const current = spawnSync(process.execPath, [resolve("dist/cli.js"), "commands", "--json"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    expect(current.status, current.stderr).toBe(0);
+    const paths = (JSON.parse(current.stdout).commands as Array<{ path: string }>).map(item => item.path)
+      .filter(path => /(^|[ -])verify($|[ -])/.test(path));
+    const rows = inventoryRows();
+    expect(rows.map(row => row.command).sort()).toEqual(paths.sort());
+    for (const row of rows) {
+      expect(["workspace self-check", "portable artifact", "pinned export", "local diagnostic"]).toContain(row.kind);
+      expect(row.pinning.trim().length).toBeGreaterThan(10);
+    }
+  }, 90_000);
   it("lists every PR 3 command as a wired portable verifier", () => {
     const rows = new Map(inventoryRows().map(row => [row.command, row]));
     for (const command of PR3_COMMANDS) {
@@ -59,9 +71,8 @@ describe("verify surfaces (P0-09)", () => {
     // Step 10 puts the flags on every portable verify command. P0-09 left ten open; P0-51 wired them. The list must
     // shrink, never grow, and is now empty.
     const open: string[] = [];
-    // assurance cert-verify is portable but registered as command("cert-verify"), so it is a note, not a table row.
-    const portable = [...inventoryRows().filter(row => row.kind === "portable artifact").map(row => row.command), "assurance cert-verify"];
-    expect(portable.length).toBe(24);
+    const portable = inventoryRows().filter(row => row.kind === "portable artifact").map(row => row.command);
+    expect(portable.length).toBeGreaterThanOrEqual(24);
     const missing = portable.filter(command => {
       const help = spawnSync(process.execPath, [resolve("dist/cli.js"), ...command.split(" "), "--help"], { encoding: "utf8", timeout: 60_000 });
       expect(help.status, command).toBe(0);

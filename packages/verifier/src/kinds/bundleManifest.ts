@@ -8,16 +8,10 @@
 import { parseJson, same, sha256Hex, verifySignature } from "../bytes.js";
 import type { Finding } from "../codes.js";
 import { notRecomputable, result, scopeResult, type Env, type Evaluation } from "../evaluation.js";
-import { anyRecord, arr, attempt, int, nonEmpty, obj, sha256 } from "../schema.js";
+import { anyRecord, arr, attempt } from "../schema.js";
+import { manifestSig, manifestFiles } from "../bundleSchema.js";
 import { admit, listedKeys } from "../trust.js";
 import { refused } from "./common.js";
-
-const manifestSig = (value: unknown) => {
-  const record = anyRecord(value, "manifest.sig");
-  return { manifestSha256: sha256(record.manifestSha256, "manifest.sig.manifestSha256"), signature: nonEmpty(record.signature, "manifest.sig.signature"),
-    signedTs: int()(record.signedTs, "manifest.sig.signedTs") };
-};
-const manifestFiles = obj({ path: nonEmpty, sha256, size: int({ min: 0 }) });
 
 export function evaluateBundleManifest(members: ReadonlyMap<string, Buffer>, appleDouble: number, env: Env): Evaluation {
   const manifestBytes = members.get("manifest.json");
