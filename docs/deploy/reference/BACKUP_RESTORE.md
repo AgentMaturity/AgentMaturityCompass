@@ -19,7 +19,13 @@ Backups are signed by the workspace auditor key and encrypted with `AMC_BACKUP_P
     The bundle and this archive must come from one moment: make no firewall, guardrail, legal-hold or compiled-control change from the start of the bundle to the end of the archive, and take both again if one was made. Keep the two files together; a restore needs both.
 
     These Helm forms ran on a throwaway kind cluster on 2026-11-09 ([What was run](#what-was-run)); the Compose forms are in [COMPOSE.md](COMPOSE.md#backup).
-2. Prepare a new isolated namespace with the same image, projected secrets and an empty workspace volume. Restore the checkpoint archive and any sibling shards to the private state claim first. Mount it at the original location. In the recovery pod, run `amc backup verify <file> --checkpoint-workspace /data/amc --pubkey <auditor.pub> --json` with the passphrase file set. Use an auditor key recorded separately from the backup. A standalone archive with signed journals fails this check. (check BR-1)
+2. Prepare a new isolated namespace with the same image, projected secrets and an empty workspace volume. Restore the checkpoint archive and any sibling shards to the private state claim first. Mount it at the original location. Restoring a workspace without its checkpoint archive leaves every signed control that requires a checkpoint failing closed. Extract only a trusted archive into the empty, isolated state claim.
+
+    ```bash
+    kubectl -n <ns> exec -i <recovery-pod> -- tar -xzf - -C /home/amc/.config/amc/state < ./amc-control-checkpoints-<ts>.tgz
+    ```
+
+    In the recovery pod, run `amc backup verify <file> --checkpoint-workspace /data/amc --pubkey <auditor.pub> --json` with the passphrase file set. Use an auditor key recorded separately from the backup. A standalone archive with signed journals fails this check. (check BR-1)
 3. Use a separate initialized operator workspace. Run `amc backup restore <file> --workspace <operator> --to /data/amc --pubkey <auditor.pub>`. Keep the source's absolute path because it is part of the signed checkpoint identity. Inspect any `RESTORE_WARNING.txt`, then run `amc verify --json` in the restored workspace before starting Studio. Investigate missing seals or other failures. (check BR-1)
 4. Confirm the restored chain is a prefix of the source chain and `PRAGMA integrity_check` returns `ok`. (check BR-1)
 5. Measure recovery: one backup cadence after a backup, delete the volume, restore, and record RPO and RTO against [RECOVERY_TARGETS.md](RECOVERY_TARGETS.md). (check BR-2)

@@ -113,7 +113,8 @@ describe("the end of amc up", () => {
     const cli = readFileSync(join(process.cwd(), "src", "cli.ts"), "utf8");
     const upAction = cli.slice(cli.indexOf('.command("up")'), cli.indexOf('const hostCmd = program.command("host")'));
     expect(upAction.trimEnd()).toMatch(/await finishUp\(workspace, `http:\/\/\$\{state\.host\}:\$\{state\.apiPort\}\/console`, typedPassphrase\);\n\s*\}\);$/);
-    expect(cli).not.toContain("printConsoleSignInStep(");
+    // The separate foreground console also prints sign-in help. Up delegates the whole step to finishUp.
+    expect(upAction).not.toContain("printConsoleSignInStep(");
   });
 });
 
