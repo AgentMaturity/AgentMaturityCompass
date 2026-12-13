@@ -19,7 +19,7 @@ import { runCheck } from "./evaluator.js";
 import { writeSnapshot } from "./suiteGraders.js";
 import type { CheckStatus } from "./evaluatorChecks.js";
 import type { FixtureFile, LoadedSuite } from "./suiteLoader.js";
-import type { EvalCheck, EvalTask } from "./suiteSchema.js";
+import { judgeOnlyChecks, type EvalCheck, type EvalTask } from "./suiteSchema.js";
 
 interface CheckOutcome { readonly criterion: string; readonly index: number; readonly type: string; readonly status: CheckStatus; readonly reason: string; readonly detail: string }
 interface NotChecked { readonly criterion: string; readonly index: number; readonly type: string; readonly why: string }
@@ -43,7 +43,7 @@ const REFUSED = "the sandbox refused the command (pass --unsafe-unconfined-grade
 /** The task's graders (required, as `grader-<n>`) and the checks of its required, non-advisory criteria. */
 function requiredChecks(task: EvalTask): RequiredCheck[] {
   const graders = task.graders.map((check, index) => ({ criterion: `grader-${index + 1}`, index: 0, check: check as EvalCheck }));
-  const named = task.criteria.filter((criterion) => criterion.required !== false && !criterion.checks.every((check) => check.type === "llm_judge"))
+  const named = task.criteria.filter((criterion) => criterion.required !== false && !judgeOnlyChecks(criterion.checks))
     .flatMap((criterion) => criterion.checks.map((check, index) => ({ criterion: criterion.id, index, check })));
   return [...graders, ...named];
 }

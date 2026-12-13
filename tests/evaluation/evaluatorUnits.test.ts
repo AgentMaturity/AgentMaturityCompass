@@ -1,5 +1,5 @@
 /** HP-36: schema rules, the loader's privacy checks, how checks combine into criteria and criteria into a verdict. */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +9,11 @@ import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
 
 const dirs: string[] = [];
+it("the suite guide states the advisory rule where authors define criteria", () => {
+  const guide = readFileSync("docs/EVAL_SUITES.md", "utf8").split("### Reference solutions")[0]!;
+  expect(guide).toContain("Judge-only criteria are advisory");
+  expect(guide).toContain("50 labelled examples");
+});
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const tmp = (): string => { const dir = mkdtempSync(join(tmpdir(), "amc-evaluator-unit-")); dirs.push(dir); return dir; };
 

@@ -111,8 +111,13 @@ export const suiteSchema = z.object({
 
 type ParsedTask = z.infer<typeof taskSchema>;
 
+/** Used by the schema, dry-run validation and final verdict. */
+export function judgeOnlyChecks(checks: readonly { readonly type: string }[]): boolean {
+  return checks.every(check => check.type === "llm_judge");
+}
+
 function refineCriteria(task: ParsedTask, ctx: z.RefinementCtx): void {
-  const judgeOnly = (criterion: ParsedTask["criteria"][number]) => criterion.checks.every((check) => check.type === "llm_judge");
+  const judgeOnly = (criterion: ParsedTask["criteria"][number]) => judgeOnlyChecks(criterion.checks);
   if (task.graders.length === 0 && !task.criteria.some((criterion) => criterion.required !== false && !judgeOnly(criterion))) {
     ctx.addIssue({ code: "custom", message: `task ${task.id}: give it graders or at least one required criterion with a deterministic check` });
   }

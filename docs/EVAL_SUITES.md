@@ -53,6 +53,10 @@ but is refused (a link, a named pipe, a hard link, an unsafe name) makes the che
 
 `{{taskDir}}` in a prompt is replaced with the attempt directory relative to the workspace, so a governed `fs.*` call can address it.
 
+Judge-only criteria are advisory. They cannot decide whether a task passes. Include a deterministic check for a required criterion. An uncalibrated judge is recorded as unchecked.
+
+For a suite judge, run `amc eval suite calibrate` with your labelled set and selected provider. The suite rule requires at least 50 labelled examples, including at least ten of each label. The lower bound of the 95% agreement interval must reach 0.8 and Cohen’s kappa must reach 0.6. AMC checks the signed sessions and label provenance before using the result. A fixture run only tests the software. It gives no evidence of a live model’s agreement.
+
 ### Reference solutions, expected time and context
 
 - `referenceSolution: { dir, finalText? }` on a task names a folder of files that, laid over the fixture, solve the task, and the final text a solved attempt would give. The folder is snapshotted when the suite loads, like `graderFixture`. A suite whose reference folder overlaps a folder copied into attempts is refused, and no reference file is copied into an attempt folder. A named pipe or other special file in the reference folder is refused when the suite loads. `amc eval suite validate` grades it (below).
