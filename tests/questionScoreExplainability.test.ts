@@ -53,6 +53,25 @@ afterEach(() => {
 });
 
 describe("question score explainability receipts", () => {
+  test("explains the signed provider evidence missing at each higher AMC-5.29 gate", () => {
+    for (const [current, requirement] of [[3, "reviewer-signed sampling"], [4, "independent scoped attestation"]] as const) {
+      const report = buildQuestionExplainabilityReport({
+        agentId: "scored-agent",
+        runId: "run-higher-gate-hint",
+        generatedAt: "2026-12-06T00:00:00.000Z",
+        rows: [{
+          question: question("AMC-5.29"),
+          score: score({ questionId: "AMC-5.29", finalLevel: current, supportedMaxLevel: current }),
+          acceptedEvidence: [],
+          rejectedEvidence: [],
+          missingGateReasons: []
+        }]
+      });
+      expect(report.rows[0]?.repairHint).toContain(`Target L${current + 1}:`);
+      expect(report.rows[0]?.repairHint).toContain(requirement);
+    }
+  });
+
   test("binds SkillLens-style rubric checks, fix hints, market signals, and certificate hashes into question rows", () => {
     const report = buildQuestionExplainabilityReport({
       agentId: "skill-agent",

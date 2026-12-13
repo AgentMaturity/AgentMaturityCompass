@@ -89,6 +89,7 @@ function renderEuAIActClassification(classification: EuAIActClassification): str
   const lines = [
     "## EU AI Act Classification",
     `- Status: ${classification.contentStatus}. ${QUESTIONNAIRE_NOTICE}`,
+    "- Applicability: unresolved. Station categories and pack citations do not determine deployment classification or compliance.",
     `- Station category: ${classification.domainCategory}`,
     "",
     "| Pack | Classification | Annex III Points | General Purpose AI |",

@@ -90,6 +90,9 @@ function rehash(receipt: Receipt): void { const { receiptHash: _, ...rest } = re
 
 // P2-08 added these exports for awaited provider-backed signing; every original export stays.
 const P2_08_ADDED_EXPORTS: Partial<Record<string, string[]>> = { gate: ["initCiForAgentAttemptAsync", "prepareSignedGatePolicy"] };
+// G26 (under P0-23) added the claim-service bridge and checks each decision, so its decision and decidedAt reads are new.
+const G26_ADDED_EXPORTS: Partial<Record<string, string[]>> = { reviewer: ["reviewerIndependenceEvidence"] };
+const G26_DECISION_READ = /\.(?:decision|decidedAt)$/;
 for (const [name, path, currentNamespace, buildName, verifyName, renderName, rowInput] of definitions) {
   const current = currentNamespace as unknown as WorkflowModule;
   const old = () => originals.get(path)!;
@@ -103,7 +106,7 @@ for (const [name, path, currentNamespace, buildName, verifyName, renderName, row
   }
   describe(`${name} complete original workflow`, () => {
     test("preserves complete module exports, root public consumers and unchanged domain source bytes", () => {
-      expect(Object.keys(currentNamespace).sort()).toEqual([...Object.keys(old()), ...(P2_08_ADDED_EXPORTS[name] ?? [])].sort());
+      expect(Object.keys(currentNamespace).sort()).toEqual([...Object.keys(old()), ...(P2_08_ADDED_EXPORTS[name] ?? []), ...(G26_ADDED_EXPORTS[name] ?? [])].sort());
       for (const exported of [buildName, verifyName, renderName]) expect((publicApi as unknown as Record<string, unknown>)[exported]).toBe(current[exported]);
       const inverses = JSON.parse(readFileSync(resolve(archive, "inverse-text.json"), "utf8")) as Record<string, Array<{ position: number; before: string; after: string }>>;
       let restored = landedText(path);
@@ -154,7 +157,8 @@ for (const [name, path, currentNamespace, buildName, verifyName, renderName, row
         const actualTrace: string[] = [], oldTrace: string[] = [];
         const actual = outcome(() => current[buildName]!(tracked(value, actualTrace))), expected = outcome(() => old()[buildName]!(tracked(value, oldTrace)));
         expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
-        expect(actualTrace).toEqual(oldTrace);
+        const comparable = (trace: string[]) => name === "reviewer" ? trace.filter((read) => !G26_DECISION_READ.test(read)) : trace;
+        expect(comparable(actualTrace)).toEqual(comparable(oldTrace));
       }
     });
     test("preserves generatedAt fallback and caller array identity", () => {

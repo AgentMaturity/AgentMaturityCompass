@@ -70,7 +70,7 @@ function resolveConsolePath(pathname: string): string | null {
   return join(moduleDir(), "pages", file);
 }
 
-export function serveConsolePath(pathname: string, res: ServerResponse): boolean {
+export function serveConsolePath(pathname: string, res: ServerResponse, consoleBasePath = "/console"): boolean {
   if (!pathname.startsWith("/console")) {
     return false;
   }
@@ -105,7 +105,7 @@ export function serveConsolePath(pathname: string, res: ServerResponse): boolean
   res.statusCode = 200;
   res.setHeader("content-type", contentType(file));
   if (file.endsWith(join("assets", "sw.js"))) {
-    res.setHeader("Service-Worker-Allowed", "/console/");
+    res.setHeader("Service-Worker-Allowed", `${consoleBasePath}/`);
   }
   // Bytes, not text: the PNG icons would be corrupted by a UTF-8 read.
   res.end(readFileSync(file));

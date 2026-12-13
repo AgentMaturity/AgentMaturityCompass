@@ -10,13 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { revokeCertificate, revokeCertificateAsync, verifyRevocation } from "../../src/assurance/certificate.js";
 import { handleCryptoRoute } from "../../src/api/cryptoRouter.js";
-import { getSigningKey, getSigningPublicKeyPem } from "../../src/keys/purposeKeys.js";
-import { readHistory } from "../../src/keys/signingKeys.js";
-import { assertKeysetComplete, commitKeyset } from "../../src/keys/keyset.js";
-import { buildKeyHistoryEntry } from "../../src/crypto/keyHistoryChain.js";
-import { sealKeyHistory } from "../../src/crypto/keyHistoryEnvelope.js";
-import { markWrittenHistories, lockVault, purposeKeyPaths, vaultPaths } from "../../src/vault/vault.js";
-import { logHistoryRevisions } from "../../src/keys/anchors.js";
+import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
+import { lockVault } from "../../src/vault/vault.js";
 import { loadTrustContext, withPins } from "../../src/trust/trustContext.js";
 import { transparencyLogPath } from "../../src/transparency/logChain.js";
 import { AWS_ARN, awsFake, fakeKey } from "./providerFakes.js";
@@ -47,25 +42,14 @@ function fixture() {
   expect(spawnSync("tar", ["-czf", certFile, "-C", content, "cert.json"], { encoding: "utf8" }).status).toBe(0);
   return { root, certFile };
 }
-/** Real owner keyset/history state: current CLI binder deliberately still refuses this purpose until lease integration. */
 async function ownerProvider(root: string) {
-  const local = getSigningPublicKeyPem(root, "revocation-list"), privateKey = getSigningKey(root, "revocation-list");
-  const prior = readHistory(root, "revocation-list", local)!;
   const id = AWS_ARN(randomUUID()), failure = { fail: undefined as string | undefined };
   const fake = awsFake({ [id]: fakeKey("p256") }, failure); sdk.call = fake.call;
   const provider = awsKmsProvider(fake.call), description = await provider.describe({ provider: "aws-kms", id });
-  const envelope = sealKeyHistory("revocation-list", [...prior.entries, buildKeyHistoryEntry(description.publicKeyPem, prior.entries, "imported")], privateKey, prior.revision + 1);
   const path = join(root, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(path, "utf8"));
   config.keys = { refs: { "revocation-list": { provider: "aws-kms", id } } };
   writeFileSync(path, YAML.stringify(config)); signAmcConfig(root);
-  const current = assertKeysetComplete(root)!;
-  const writes = [
-    { path: join(vaultPaths(root).keysDir, "revocation-list-provider.pub"), bytes: description.publicKeyPem, mode: 0o644 },
-    { path: purposeKeyPaths(root, "revocation-list").historyFile, bytes: JSON.stringify(envelope, null, 2), mode: 0o600 }
-  ];
-  commitKeyset(root, { expectedGeneration: current.generation, keys: current.keys, writes, providers: { ...current.providers,
-    "revocation-list": { provider: "aws-kms", id, keyId: description.keyId, algorithm: description.algorithm, protection: description.protection, protectionBasis: description.protectionBasis } } });
-  logHistoryRevisions(root, markWrittenHistories(root, writes));
+  await bindPurposeProviderKey(root, "revocation-list", { provider });
   const trust = withPins(loadTrustContext({ amcHome: join(root, "owned-empty-home"), env: {} }),
     [{ keyId: description.keyId, purposes: ["revocation-list"], origin: "owned fixture operator" }]);
   return { description, fake, failure, trust, configPath: path, config };
@@ -89,7 +73,7 @@ describe("actual async certificate revocation runtime", () => {
     expect(readFileSync(second.outFile)).toEqual(readFileSync(first.outFile));
   });
 
-  it("routes the actual HTTP producer through a real P256 provider and independently verifies its output", async () => {
+  it("routes the HTTP producer through emulated AWS KMS P-256 and independently verifies its output", async () => {
     const { root, certFile } = fixture(), provider = await ownerProvider(root);
     const before = provider.fake.requests.filter(row => row.operation === "Sign").length;
     const result = await api(root, certFile, "api.amcrevoke");
@@ -135,4 +119,3 @@ describe("actual async certificate revocation runtime", () => {
     expect(readFileSync(path, "utf8")).toBe(other);
   });
 });
-

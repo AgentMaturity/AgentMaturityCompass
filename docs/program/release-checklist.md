@@ -22,3 +22,20 @@ Release vX.Y.Z · <YYYY-MM-DD> · operator <name>
 ```
 
 For a bad release, follow the [rollback and deprecation policy](../RELEASE_RUNBOOK.md#5-rollback-and-deprecation-policy): deprecate, never unpublish.
+
+## After deploy
+
+After Sid deploys, the watcher runs the public probes from an up-to-date checkout using the confirmed hosted API origin:
+
+```sh
+node scripts/check-published-release.mjs --go-live --api-origin "https://<confirmed-api-host>" --out tmp/go-live/receipt.json
+```
+
+This checks `/api/health`, the website and its docs manifest, and compares live npm and GitHub latest versions with
+`website/publication-status.json`. Omit `--api-origin` only for a public-distribution check; hosted API health then
+remains **not evaluated**. Website revision drift from that dated record is informational; compare the receipt's
+live revision with the approved Pages deployment commit before confirming go-live.
+
+After Sid publishes the release, inspect the automatically triggered **Post-publish verify** run for the exact-version
+npm install smoke. To run it again, use `gh workflow run post-publish-verify.yml -f version=X.Y.Z` and inspect the
+`post-publish-receipt` artifact, including `npm-install-smoke.txt` for the installed CLI version.

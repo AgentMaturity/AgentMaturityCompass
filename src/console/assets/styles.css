@@ -2464,6 +2464,7 @@ body[data-page="login"] #status:empty {
 .is-wait .state-dot { background: var(--wait); border-color: var(--wait); }
 .is-stop .state-dot { background: var(--stop); border-color: var(--stop); }
 .records-folds { display: grid; gap: 4px; margin: 0 0 24px; }
+[data-page="runtime"] .records-folds { grid-template-columns: minmax(0, 1fr); }
 .records-folds > .more-info, .records-folds > .more-info[open] { margin: 0; }
 
 .station-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }

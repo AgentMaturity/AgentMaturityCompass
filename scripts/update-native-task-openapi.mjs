@@ -7,7 +7,7 @@ import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTas
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
 import { experimentRunEndpoints } from "../dist/studio/trialCoordinationOpenapi.js";
 import { a4Endpoints, a4Schemas } from "../dist/studio/a4Openapi.js";
-import { API_RESULT_ROUTES, claimResultOperation, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
+import { API_RESULT_ROUTES, withClaimResponses } from "../dist/api/resultRouteRegistry.js";
 
 function schema30(value) {
   if (Array.isArray(value)) return value.map(schema30);
@@ -111,19 +111,16 @@ const experimentPaths = publicPaths(experimentRunEndpoints());
 for (const item of Object.values(experimentPaths)) item.servers = experimentServers;
 output = publishBlock(output, "PATHS", experimentPaths, 2, appendPaths, "EXPERIMENT RUN");
 // P0-23: every registered result route is in the public document. Routes the hand-written part does not describe are
-// published as claim-labelled stubs (claimResultOperation); this block's own earlier output does not count as described.
+// published as claim-labelled stubs; this block's own earlier output does not count as described.
 const RESULT_LABEL = "RESULT ROUTE", resultBegin = `  # BEGIN GENERATED ${RESULT_LABEL} PATHS\n`;
 const previousStart = original.indexOf(resultBegin), previousEnd = original.indexOf(`  # END GENERATED ${RESULT_LABEL} PATHS\n`);
 const previous = previousStart < 0 ? {} : YAML.parse(original.slice(previousStart + resultBegin.length, previousEnd)
   .split("\n").map(line => line.slice(2)).join("\n")) ?? {};
 const shapeOf = (route) => route.replace(/^\/api(?=\/v1\/)/, "").replace(/:\w+|\{[^}]+\}/g, "{}");
 const described = new Set(Object.keys(document.paths).filter(key => !Object.hasOwn(previous, key)).map(shapeOf));
-const resultPaths = {};
-for (const route of API_RESULT_ROUTES) {
-  if (described.has(shapeOf(route.path))) continue;
-  const key = route.path.replace(/^\/api\//, "/").replace(/:(\w+)/g, "{$1}");
-  resultPaths[key] = { ...resultPaths[key], [route.method.toLowerCase()]: schema30(claimResultOperation(route, true)) };
-}
+const missingResultRoutes = API_RESULT_ROUTES.filter(route => !described.has(shapeOf(route.path)));
+const resultPaths = Object.fromEntries(Object.entries(withClaimResponses({}, missingResultRoutes, true, true))
+  .map(([path, methods]) => [path.replace(/^\/api\//, "/"), schema30(methods)]));
 output = publishBlock(output, "PATHS", resultPaths, 2, appendPaths, RESULT_LABEL);
 const proofHeaders = paths["/v1/native-tasks"].post.parameters.filter(parameter => parameter.in === "header");
 for (const action of ["decide", "cancel"]) {

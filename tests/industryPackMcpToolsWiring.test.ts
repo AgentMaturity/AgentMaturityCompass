@@ -53,6 +53,7 @@ describe("amc MCP server registers the industry pack tools", () => {
       "amc_list_industry_packs",
       "amc_get_industry_pack",
       "amc_score_industry_pack",
+      "amc_test_industry_pack",
       "amc_industry_station_summary",
       "amc_score_sector_pack",
     ]) {

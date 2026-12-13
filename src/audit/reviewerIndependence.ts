@@ -1,3 +1,4 @@
+import type { ReviewIndependenceEvidence } from "../claims/claimEligibilityService.js";
 import {
   isAuditEvidenceSha256 as isSha256,
   uniqueAuditReasons as unique,
@@ -147,6 +148,14 @@ function conflictSignaturePresent(conflictCheck: ReviewerConflictCheck | undefin
   return Boolean(conflictCheck?.signedEvidenceRef && isSha256(conflictCheck.signatureSha256));
 }
 
+const DECISIONS: ReadonlySet<string> = new Set<ReviewerIndependenceDecision>(["approved", "rejected", "escalated"]);
+
+/** G26: only a known decision with a real decision time counts; any other non-empty value used to pass. */
+function decisionValid(decision: unknown, decidedAt: unknown): boolean {
+  return typeof decision === "string" && DECISIONS.has(decision)
+    && typeof decidedAt === "string" && Number.isFinite(Date.parse(decidedAt));
+}
+
 function secondReviewSatisfied(approval: ReviewerIndependenceApproval): boolean {
   if (!HIGH_RISK_TIERS.has(approval.riskTier)) {
     return true;
@@ -156,8 +165,9 @@ function secondReviewSatisfied(approval: ReviewerIndependenceApproval): boolean 
     second?.required
     && second.reviewerId
     && second.reviewerRole
-    && second.decision
-    && second.decidedAt
+    && decisionValid(second.decision, second.decidedAt)
+    // A rejected or escalated second review cannot carry an approval.
+    && (approval.decision !== "approved" || second.decision === "approved")
     && second.approvalReceiptRef
     && second.signedEvidenceRef
     && isSha256(second.signatureSha256)
@@ -223,6 +233,9 @@ export function buildReviewerIndependenceReceipt(input: {
     if (citationIds.some((sourceId) => !sourceIds.has(sourceId))) {
       failClosedReasons.push(`${approval.approvalId}:sourceCitation:unknown`);
     }
+    if (!decisionValid(approval.decision, approval.decidedAt)) {
+      failClosedReasons.push(`${approval.approvalId}:decision:invalid`);
+    }
     if (!approval.separationRuleId) {
       failClosedReasons.push(`${approval.approvalId}:separationRule:missing`);
     }
@@ -269,6 +282,9 @@ export function verifyReviewerIndependenceReceipt(
     if (rowHash(withoutRowHash) !== actualRowHash) {
       reasons.push(`${row.approvalId}:rowHash:mismatch`);
     }
+    if (!decisionValid(row.decision, row.decidedAt)) {
+      reasons.push(`${row.approvalId}:decision:invalid`);
+    }
     if (!row.roleSeparationPassed) {
       reasons.push(`${row.approvalId}:roleSeparation:failed`);
     }
@@ -290,6 +306,19 @@ export function verifyReviewerIndependenceReceipt(
   return {
     valid: reasons.length === 0,
     reasons: unique(reasons),
+  };
+}
+
+/**
+ * The independence evidence the claim-eligibility service takes for one approval (reviewForClaim): the receipt must
+ * verify, and its row must be an approval with role separation, no conflicts and any required second review.
+ */
+export function reviewerIndependenceEvidence(receipt: ReviewerIndependenceReceipt, approvalId: string): ReviewIndependenceEvidence {
+  const row = receipt.rows.find((candidate) => candidate.approvalId === approvalId);
+  return {
+    valid: verifyReviewerIndependenceReceipt(receipt).valid && receipt.failClosedReasons.length === 0,
+    independent: row !== undefined && row.decision === "approved" && decisionValid(row.decision, row.decidedAt)
+      && row.roleSeparationPassed && row.conflictFree && row.secondReviewSatisfied,
   };
 }
 

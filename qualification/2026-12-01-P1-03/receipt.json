@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-03",
+  "date": "2026-12-01",
+  "commit": "77132bc730b9ac3c26f00b09b882b02ff6e853bd",
+  "branch": "rtd/p1-03-durable-action-intent",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "linux",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "npx vitest run tests/actions tests/toolPipeline.test.ts tests/lighthouse/financeOpsTools.test.ts", "exit": 0, "durationMs": 344863 },
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 150882 },
+    { "cmd": "npm run typecheck && npm run typecheck:tests", "exit": 0, "durationMs": 326721 },
+    { "cmd": "npm run lint", "exit": 0, "durationMs": 12577 },
+    { "cmd": "npm run check:counts", "exit": 0, "durationMs": 4920 },
+    { "cmd": "npm run check:docs-drift", "exit": 0, "durationMs": 1347 },
+    { "cmd": "npm run check:architecture-boundaries", "exit": 0, "durationMs": 9562 },
+    { "cmd": "npm run check:clean-source", "exit": 0, "durationMs": 216823 },
+    { "cmd": "npm run check:freeze", "exit": 0, "durationMs": 11285 },
+    { "cmd": "npx vitest run tests/nativeMcpClient.test.ts tests/nativeMcpHttp.test.ts tests/cosProduct03McpRecoveryMount.test.ts tests/keys/actionJournalReceiptProcesses.test.ts --no-file-parallelism", "exit": 1, "durationMs": 403916 },
+    { "cmd": "npx vitest run tests/nativeMcpClient.test.ts tests/nativeMcpHttp.test.ts tests/cosProduct03McpRecoveryMount.test.ts --no-file-parallelism -t 'cancellation ends that request only|cancellation aborts the active stream|cancelling an in-flight recovery GET'", "exit": 1, "durationMs": 72158 }
+  ],
+  "tests": { "total": 294, "passed": 294, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "dispatch.txt", "sha256": "70cbe41f489e114075914c3822d3818c57de72a6c864b09ca38cf725f6ed91e3" }
+  ],
+  "notes": "The attached finance observation is from the earlier targeted pass at d81f634d03483c3b159daa9db16c49a0ad82dc21; the targeted total above is from the tested commit. The pre-fix and missing-journal mutant excerpts are in dispatch.txt. The clean-source run includes the frozen install in its fresh clone. Lint passed on the tested commit; its recorded timing is from the earlier standalone lint run. The native suite passed 106 tests, with one cancellation failure (tests/cosProduct03McpRecoveryMount.test.ts:229: expected false to be true); the last command reproduced that failure on unmodified origin/main ac87f8b018bcb3b1ca8fd182dcfccdedc61e1b08. No full test suite, Node 24, or hosted CI result is claimed."
+}

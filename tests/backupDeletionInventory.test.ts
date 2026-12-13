@@ -17,12 +17,16 @@ describe("backup deletion inventory", () => {
         const path = `${backupDir}/${name}`;
         return src(path).split("\n").flatMap((line, index) =>
           /\b(?:rmSync|unlinkSync|rmdirSync|rm|unlink|rmdir)\s*\(/.test(line) ||
-            (path === engine && line.includes('withBackupDeletion(source, "backup.replace", publish)'))
+            (path === engine && line.includes("writeFileAtomic(outFile, "))
             ? [{ path, line: index + 1, source: line.trim(), status: "gated" }] : []);
       });
-    expect(effects).toHaveLength(3);
+    // Two scratch removals and the sync and async archive publications; the inventory lists the physical effects.
+    expect(effects).toHaveLength(4);
     expect(entries).toHaveLength(effects.length);
     for (const effect of effects) expect(entries).toContainEqual(expect.objectContaining(effect));
+    // Both publications reach an existing archive only through the shared replacement gate.
+    expect(src(engine).match(/\breplaceBackup\(/g)).toHaveLength(3);
+    expect(src(engine)).toContain('return withBackupDeletion(source, "backup.replace", publish);');
     expect(src(gate)).toContain("return withDeletionGate({ workspace, executor, target: { kind } }, next");
   });
 });

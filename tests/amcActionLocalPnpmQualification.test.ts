@@ -119,11 +119,20 @@ afterAll(() => {
 });
 
 describe("AMC action local pnpm shell qualification", () => {
+  test("pnpm setup ignores the pnpm version a caller repository pins", () => {
+    // pnpm/action-setup v4.2.0 reads <workspace>/<package_json_file> and throws "Multiple versions of pnpm specified"
+    // when its "packageManager" differs from `version`; a missing file is skipped.
+    const manifest = action.runs.steps[0]?.with?.package_json_file;
+    expect(manifest).toBe(".amc-action/no-caller-manifest.json");
+    expect(manifest).not.toBe("package.json");
+    expect(existsSync(String(manifest))).toBe(false);
+  });
+
   test("selects a locked source build on Node 22 for suites and preserves the legacy effective defaults", () => {
     expect(action.runs.steps.slice(0, 3).map(step => step.name)).toEqual(["Set up pnpm", "Set up Node.js", "Install AMC CLI"]);
     expect(action.runs.steps[0]).toMatchObject({
       if: "inputs.amc-version == 'local' || (inputs.amc-version == '' && inputs.suite-paths != '')",
-      with: { version: "10.33.0" }
+      with: { version: "10.33.0", package_json_file: ".amc-action/no-caller-manifest.json" }
     });
     expect(action.runs.steps[1]).toMatchObject({
       with: { "node-version": "${{ inputs.node-version || (inputs.suite-paths != '' && '22') || '20' }}" }

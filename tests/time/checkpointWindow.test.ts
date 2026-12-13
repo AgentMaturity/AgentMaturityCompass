@@ -1,12 +1,17 @@
-import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID, X509Certificate } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { describe, expect } from "vitest";
 import { cleanSourceRuntimeEnvironment } from "../../scripts/clean-source-check.mjs";
+import { issueCertificate } from "../../src/assurance/certificate.js";
+import { writeSignedGatePolicy } from "../../src/ci/gate.js";
 import { resolveAmcHome } from "../../src/credentials/credentialsPaths.js";
 import { getPublicKeyPem, verifyHexDigest } from "../../src/crypto/keys.js";
+import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { closeGuardDb, withWorkspaceScope } from "../../src/enforce/evidenceEmitter.js";
 import { hashBinaryOrPath, openLedger, verifyLedgerIntegrity } from "../../src/ledger/ledger.js";
 import { closeSqlitePool, sqlitePoolStats } from "../../src/storage/sqlitePool.js";
@@ -14,6 +19,7 @@ import { checkpointLedger, checkpointsDir, completePendingCheckpoints, ledgerTim
 import { loadTimeConfig } from "../../src/time/tsaClient.js";
 import { loadTransparencyConfig } from "../../src/transparency/anchors/anchor.js";
 import { loadTrustContext, type TrustContext } from "../../src/trust/trustContext.js";
+import type { TrustList } from "../../src/trust/trustList.js";
 import type { EvidenceEvent } from "../../src/types.js";
 import { lockVault, vaultStatus } from "../../src/vault/vault.js";
 import { initWorkspace, loadAMCConfig, saveAMCConfig, signAmcConfig, verifyAmcConfigSignature } from "../../src/workspace.js";
@@ -21,8 +27,9 @@ import { rawSignature, testKey, trustList } from "../trust/trustFixtures.js";
 import { ANCHOR_ID, POLICY, optionalTsaTest, withGrantFixture, type Fixture } from "./tsaTestFixture.js";
 
 const CHECKOUT = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
-const optionalCheckpointTest = optionalTsaTest(["CHECKPOINT-PENDING-GRANT", "CHECKPOINT-REQUIRED-REFUSAL", "CHECKPOINT-TWO-BOUND-WINDOW", "CHECKPOINT-EVENT-CADENCE", "CHECKPOINT-PERSISTED-PRODUCER-CLAIMS", "CHECKPOINT-SIGNED-ACCURACY"]);
+const optionalCheckpointTest = optionalTsaTest(["CHECKPOINT-PENDING-GRANT", "CHECKPOINT-REQUIRED-REFUSAL", "CHECKPOINT-TWO-BOUND-WINDOW", "CHECKPOINT-EVENT-CADENCE", "CHECKPOINT-PERSISTED-PRODUCER-CLAIMS", "CHECKPOINT-SIGNED-ACCURACY", "CHECKPOINT-REVOKED-GRANT", "CHECKPOINT-RESTART"]);
 const sha256 = (bytes: string | Buffer): string => createHash("sha256").update(bytes).digest("hex");
+const runNode = promisify(execFile);
 
 function filePin(path: string) {
   const physicalPath = realpathSync(path);
@@ -59,6 +66,7 @@ type CheckpointFixture = {
   verify: () => ReturnType<typeof verifyLedgerIntegrity>;
   configure: (required: boolean, path: string) => void;
   facts: Record<string, unknown>;
+  verifierTrustFlags: (id: string, overrides: Partial<TrustList>) => string[];
 };
 
 /** Only this case's initialized workspace, pool, vault and process environment are owned here. */
@@ -142,16 +150,28 @@ async function withCheckpointWorkspace(caseId: string, tsa: Fixture, body: (fixt
       const listRoot = testKey();
       const now = Date.now();
       const list = trustList([], { listId: "p125-checkpoint-fixture", issuedAt: new Date(now - 60_000).toISOString(),
-        expiresAt: new Date(now + 86_400_000).toISOString(), timestampAuthorities: [tsa.anchor] });
+        expiresAt: new Date(now + 86_400_000).toISOString(), timestampAuthorities: [tsa.anchor],
+        ...(caseId === "CHECKPOINT-REVOKED-GRANT" ? { timestampRevocations: {
+          issuedAt: new Date(now - 60_000).toISOString(), nextUpdate: new Date(now - 30_000).toISOString(),
+          certificates: [{ certSha256: sha256(new X509Certificate(tsa.anchor.rootCertificatePem).raw),
+            revokedAt: new Date(now - 120_000).toISOString(), revocationReason: "key-compromise" }]
+        } } : {})
+      });
       const signedListPath = join(tsa.home, "checkpoint-trust-list.json");
       writeFileSync(signedListPath, JSON.stringify({ list, signatures: [rawSignature(list, listRoot)] }, null, 2), { flag: "wx", mode: 0o600 });
+      const verifierTrustFlags = (id: string, overrides: Partial<TrustList>) => {
+        const policy = { ...list, ...overrides, listId: id };
+        const policyPath = join(tsa.home, `${id}.json`);
+        writeFileSync(policyPath, JSON.stringify({ list: policy, signatures: [rawSignature(policy, listRoot)] }), { flag: "wx", mode: 0o600 });
+        return ["--trust-list", policyPath, "--trust-root", listRoot.keyId];
+      };
       const trust = loadTrustContext({ amcHome: tsa.home, env: {}, trustLists: [signedListPath], trustRoots: [listRoot.keyId], expectMonitor: monitorFingerprint });
       facts.trust = { mode: trust.mode, signatureVerifiedListCount: trust.lists.length, rootKeyId: listRoot.keyId, monitorFingerprint,
         tsaLoaded: trust.lists.some(row => row.timestampAuthorities?.some(anchor => anchor.anchorId === ANCHOR_ID)), signedList: filePin(signedListPath) };
       expect(trust.mode === "pinned" && trust.lists.length === 1 && trust.lists[0]!.timestampAuthorities?.[0]?.anchorId === ANCHOR_ID).toBe(true);
       immutablePins = [filePin(join(tsa.workspace, ".amc", "keys", "monitor_ed25519.pub")),
         filePin(join(tsa.workspace, ".amc", "keys", "auditor_ed25519.pub")), filePin(signedListPath)];
-      if (caseId === "CHECKPOINT-EVENT-CADENCE") {
+      if (caseId === "CHECKPOINT-EVENT-CADENCE" || caseId === "CHECKPOINT-RESTART") {
         const amcHome = resolveAmcHome();
         const overridesAbsent = ["AMC_HOME", "AMC_TRUST_LIST", "AMC_TRUST_ROOT", "AMC_EXPECTED_MONITOR_FINGERPRINT"].every(key => process.env[key] === undefined);
         expect(overridesAbsent && process.env.HOME === tsa.home).toBe(true);
@@ -176,7 +196,9 @@ async function withCheckpointWorkspace(caseId: string, tsa: Fixture, body: (fixt
           listId: defaultTrust.lists[0]!.listId, listEqualsOwnSignedList: true, explicitPinCount: defaultTrust.explicitPins.length,
           allowUnpinned: defaultTrust.allowUnpinned, allowUnanchored: defaultTrust.allowUnanchored, rootKeyId: listRoot.keyId,
           tsaAnchorIds: defaultTrust.lists.flatMap(row => row.timestampAuthorities?.map(anchor => anchor.anchorId) ?? []), trustFiles };
-        facts.windowBoundary = "default-argument event cadence only; no elapsed-minute, Studio interval, session-seal or certificate qualification";
+        if (caseId === "CHECKPOINT-EVENT-CADENCE") {
+          facts.windowBoundary = "default-argument event cadence only; no elapsed-minute, Studio interval, session-seal or certificate qualification";
+        }
       }
       const sessionId = randomUUID();
       const seedEventId = useLedger(false, ledger => {
@@ -212,7 +234,8 @@ async function withCheckpointWorkspace(caseId: string, tsa: Fixture, body: (fixt
         const loaded = loadTimeConfig(tsa.workspace);
         expect(loaded.required === required && loaded.tsa.length === 1 && loaded.tsa[0]!.url === tsa.url(path)).toBe(true);
       };
-      await body({ trust, monitorPem, monitorFingerprint, seedEventId, appendSealedAudit, events, verify, configure, facts });
+      await body({ trust, monitorPem, monitorFingerprint, seedEventId, appendSealedAudit, events, verify, configure, facts,
+        verifierTrustFlags });
     });
   } catch (error) { bodyFailed = true; primary = safeError(error); }
   finally {
@@ -258,6 +281,117 @@ async function withCheckpointWorkspace(caseId: string, tsa: Fixture, body: (fixt
 }
 
 describe("P1-25 real signed ledger checkpoint transitions", () => {
+  optionalCheckpointTest("retries an outage checkpoint after process restart and verifies certificate time offline", async () => {
+    await withGrantFixture("CHECKPOINT-RESTART", "/restart", async tsa => {
+      await withCheckpointWorkspace("CHECKPOINT-RESTART", tsa, async fixture => {
+        const tickModule = pathToFileURL(join(CHECKOUT, "dist", "time", "checkpoint.js")).href;
+        const tick = async () => {
+          const { stdout } = await runNode(process.execPath, ["--input-type=module", "-e",
+            `import { timeCheckpointTick } from ${JSON.stringify(tickModule)};
+             console.log(JSON.stringify(await timeCheckpointTick(process.cwd())));`],
+          { cwd: tsa.workspace, timeout: 30_000 });
+          return JSON.parse(stdout.trim().split("\n").at(-1)!);
+        };
+        expect(loadTransparencyConfig(tsa.workspace).anchors).toEqual([]);
+        fixture.configure(false, "/http-first");
+        const initial = await tick();
+        expect(initial).toEqual({ ran: true, anchors: [] });
+        const checkpointPath = join(checkpointsDir(tsa.workspace), "1.json");
+        const tokenPath = join(checkpointsDir(tsa.workspace), "1.tsr");
+        const oldBytes = readFileSync(checkpointPath);
+        const [entry] = readCheckpointChain(tsa.workspace, fixture.trust);
+        const pending = fixture.events();
+        expect(entry?.checkpoint.ledger).toEqual({ eventCount: pending.length, headEventHash: pending.at(-1)?.event_hash });
+        expect(existsSync(tokenPath)).toBe(false);
+        expect(ledgerTimeline(tsa.workspace, pending, { anchors: [tsa.anchor], trust: fixture.trust })
+          .eventTime(0, pending[0]!.ts).time.basis).toBe("claimed");
+        fixture.configure(true, "/restart");
+        const resumed = await tick();
+        expect(resumed).toEqual({ ran: false, anchors: [] });
+        const grant = await tsa.verifyReply("/restart", entry!.sha256);
+        const token = readFileSync(tokenPath);
+        expect(token.equals(Buffer.from(grant.tokenDerB64, "base64"))).toBe(true);
+        expect(readFileSync(checkpointPath).equals(oldBytes)).toBe(true);
+        expect(readCheckpointChain(tsa.workspace, fixture.trust)).toEqual([entry]);
+        const events = fixture.events();
+        expect(events.slice(0, pending.length)).toEqual(pending);
+        expect(events.slice(pending.length).map(row => [row.event_type, JSON.parse(row.meta_json)])).toEqual([
+          ["time/checkpoint", { checkpointSequence: 1, checkpointSha256: entry!.sha256, tokenSha256: sha256(token) }]
+        ]);
+        expect(fixture.verify().ok).toBe(true);
+        const time = ledgerTimeline(tsa.workspace, events, { anchors: [tsa.anchor], trust: fixture.trust }).eventTime(0, events[0]!.ts).time;
+        expect(time).toMatchObject({ basis: "attested-upper-bound", attested: { genTime: grant.genTime } });
+        fixture.facts.restart = { initial, resumed, checkpointSha256: entry!.sha256, tokenSha256: sha256(token), genTime: grant.genTime,
+          before: "claimed", after: time.basis, openSslVerified: true };
+
+        process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = fixture.monitorFingerprint;
+        const run = await runDiagnostic({ workspace: tsa.workspace, window: "14d", targetName: "default", claimMode: "auto" });
+        const policyPath = join(tsa.workspace, "policy.json");
+        writeSignedGatePolicy({ workspace: tsa.workspace, policyPath, policy: {
+          minIntegrityIndex: 0, minOverall: 0, minLayer: { "Strategic Agent Operations": 0, "Leadership & Autonomy": 0,
+            "Culture & Alignment": 0, Resilience: 0, Skills: 0 }, requireObservedForLevel5: false, denyIfLowTrust: false
+        } });
+        const certFile = join(tsa.workspace, "fixture.amccert");
+        await issueCertificate({ workspace: tsa.workspace, runId: run.runId, policyPath, outFile: certFile });
+        const verifyCert = async (...flags: string[]) => {
+          const args = [join(CHECKOUT, "dist", "cli.js"), "cert", "verify", certFile, "--json",
+            "--pubkey", join(tsa.workspace, ".amc", "keys", "auditor_ed25519.pub"), "--expect-monitor", fixture.monitorFingerprint, ...flags];
+          const result = await runNode(process.execPath, args, { cwd: tsa.workspace, timeout: 60_000 })
+            .then(({ stdout }) => ({ exit: 0, stdout }), (error: { code: unknown; stdout: string }) => {
+              if (typeof error.code !== "number") throw error;
+              return { exit: error.code, stdout: error.stdout };
+            });
+          return { exit: result.exit, verdict: JSON.parse(result.stdout) as Awaited<ReturnType<typeof import("../../src/assurance/certificate.js").verifyCertificate>> };
+        };
+        const { exit, verdict } = await verifyCert();
+        expect(exit).toBe(0);
+        expect(verdict.ok).toBe(true);
+        expect(verdict.report.time).toMatchObject({ basis: "attested-upper-bound", attested: { kind: "rfc3161" } });
+        const certTime = verdict.report.time!;
+        const certGrant = await tsa.verifyReply("/restart", certTime.attested!.messageImprint.digest, 1);
+        expect(certTime.attested!.genTime).toBe(certGrant.genTime);
+        expect(Number.isFinite(Date.parse(certTime.claimedAt))).toBe(true);
+        const unpinned = await verifyCert(...fixture.verifierTrustFlags("no-tsa-pin", { timestampAuthorities: [] }));
+        expect(unpinned).toMatchObject({ exit: 0, verdict: { ok: true, report: { time: { basis: "claimed", attested: null },
+          warnings: expect.arrayContaining([expect.stringContaining("TST_UNTRUSTED_TSA")]) } } });
+        const staleBlock = { issuedAt: new Date(Date.now() - 60_000).toISOString(), nextUpdate: new Date(Date.now() - 30_000).toISOString() };
+        const stale = await verifyCert(...fixture.verifierTrustFlags("stale-tsa-revocations", {
+          timestampRevocations: { ...staleBlock, certificates: [] }
+        }));
+        expect(stale).toMatchObject({ exit: 3, verdict: { ok: false, status: "tsa-revocation-not-checked",
+          report: { time: { attested: { revocationChecked: false } } } } });
+        const revoked = await verifyCert(...fixture.verifierTrustFlags("revoked-tsa", {
+          timestampRevocations: { ...staleBlock, certificates: [{ certSha256: certGrant.tsa.certSha256,
+            revokedAt: new Date(Date.parse(certGrant.genTime) - 120_000).toISOString(), revocationReason: "key-compromise" }] }
+        }));
+        expect(revoked).toMatchObject({ exit: 1, verdict: { ok: false, tsaRevocation: { status: "revoked-before-token" },
+          report: { time: { basis: "claimed", attested: null } } } });
+        expect(tsa.requests.map(row => row.path)).toEqual(["/http-first", "/restart", "/restart"]);
+        fixture.facts.certificate = { exit: 0, ok: verdict.ok, basis: certTime.basis,
+          claimedAt: certTime.claimedAt, genTime: certGrant.genTime, digest: certGrant.messageImprint.digest, openSslVerified: true,
+          unpinned: { exit: unpinned.exit, basis: unpinned.verdict.report.time?.basis },
+          stale: { exit: stale.exit, status: stale.verdict.status }, revoked: { exit: revoked.exit, status: revoked.verdict.tsaRevocation?.status } };
+      });
+    });
+  }, 120_000);
+
+  optionalCheckpointTest("does not publish a token or ledger receipt from a known revoked TSA", async () => {
+    await withGrantFixture("CHECKPOINT-REVOKED-GRANT", "/revoked", async tsa => {
+      await withCheckpointWorkspace("CHECKPOINT-REVOKED-GRANT", tsa, async fixture => {
+        fixture.configure(true, "/revoked");
+        const before = fixture.events();
+        await expect(checkpointLedger(tsa.workspace, fixture.trust)).rejects.toThrow(/time.required: checkpoint 1.*TST_TSA_REVOKED/);
+        const [entry] = readCheckpointChain(tsa.workspace, fixture.trust);
+        expect(entry?.checkpoint.ledger.headEventHash).toBe(before.at(-1)?.event_hash);
+        const signed = await tsa.verifyReply("/revoked", entry!.sha256);
+        expect(existsSync(join(checkpointsDir(tsa.workspace), "1.tsr"))).toBe(false);
+        expect(fixture.events()).toEqual(before);
+        fixture.facts.revoked = { genTime: signed.genTime, digest: entry!.sha256,
+          tokenStored: false, ledgerReceiptAdded: false, independentlyVerifiedSignature: true };
+      });
+    });
+  }, 120_000);
+
   optionalCheckpointTest("completes the same signed pending checkpoint with a genuine query-bound token and ledger event", async () => {
     await withGrantFixture("CHECKPOINT-PENDING-GRANT", "/checkpoint-good", async tsa => {
       await withCheckpointWorkspace("CHECKPOINT-PENDING-GRANT", tsa, async fixture => {

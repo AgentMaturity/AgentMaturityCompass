@@ -1,5 +1,5 @@
 import type { ContextGraph } from "../context/contextGraph.js";
-import { notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
+import { higherGateRequirements, notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
 import { questionBank } from "../diagnostic/questionBank.js";
 import type { DiagnosticReport, TargetProfile, UpgradePlan, UpgradeTask } from "../types.js";
 
@@ -76,6 +76,7 @@ function taskForRow(
     requiredEvidence: [
       `Minimum viable evidence to unlock L${nextLevel}: ${gateSummary}`,
       gateMustInclude.length > 0 ? `Must include signals: ${gateMustInclude.join(", ")}` : "No additional mustInclude constraints for next gate.",
+      ...higherGateRequirements(question, row.current, nextLevel),
       `Collect observed multi-session evidence and rerun amc verify + amc run`,
       ...(notEvaluated ? [notEvaluated.notice] : [])
     ]

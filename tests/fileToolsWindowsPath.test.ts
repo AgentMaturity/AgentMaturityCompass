@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyPatchTool } from "../src/tools/builtin/applyPatchTool.js";
 import { fsTools } from "../src/tools/builtin/fsTools.js";
+import * as pinnedHelper from "../src/tools/builtin/pinnedWriteHelper.js";
 import type { PinnedRunOptions } from "../src/tools/builtin/pinnedWriteHelper.js";
 import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
@@ -26,7 +27,7 @@ let root: string;
 beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), "amc-win-path-"))); calls.atomic = 0; writeFileSync(join(root, "f.txt"), "original\n"); });
 afterEach(() => { vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 
-const source = readFileSync(new URL("../src/tools/builtin/fsWritePrimitives.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/tools/builtin/fsWritePrimitives.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("the in-process writes are reachable on Windows only", () => {
   it("source: one guarded call, and the absolute-path system calls only inside it", () => {
@@ -47,7 +48,7 @@ describe("the in-process writes are reachable on Windows only", () => {
     expect(source.slice(source.indexOf("function makeFoldersChecked"), start)).toContain("mkdirSync(current)");
   });
 
-  async function runAll(pinned?: PinnedRunOptions) {
+  async function runAll(pinned?: PinnedRunOptions, writesSucceed = true) {
     const ledger = new ReadBeforeEditLedger();
     const registry = new ToolRegistry();
     for (const tool of fsTools({ ledger, ...(pinned === undefined ? {} : { pinned }) })) registry.define(tool);
@@ -55,17 +56,25 @@ describe("the in-process writes are reachable on Windows only", () => {
     const pipeline = new ToolPipeline({ registry, workspace: root });
     const run = (name: string, args: Record<string, unknown>) => pipeline.execute({ name, agentId: "a", arguments: args, requestedMode: "EXECUTE" });
     const outcomes = [await run("fs.read", { path: "f.txt" }), await run("fs.write", { path: "f.txt", content: "w\n" }),
-      await run("fs.edit", { path: "f.txt", find: "w", replace: "e" }), await run("fs.write", { path: "n/new.txt", content: "n\n" }),
-      await run("apply_patch", { patch: "*** Begin Patch\n*** Update File: f.txt\n@@\n-e\n+p\n*** End Patch" })];
-    expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, true, true, true, true]);
-    expect(readFileSync(join(root, "f.txt"), "utf8")).toBe("p\n");
+      await run("fs.edit", { path: "f.txt", find: writesSucceed ? "w" : "original", replace: "e" }),
+      await run("fs.write", { path: "n/new.txt", content: "n\n" }),
+      await run("apply_patch", { patch: `*** Begin Patch\n*** Update File: f.txt\n@@\n-${writesSucceed ? "e" : "original"}\n+p\n*** End Patch` })];
+    expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, writesSucceed, writesSucceed, writesSucceed, writesSucceed]);
+    expect(readFileSync(join(root, "f.txt"), "utf8")).toBe(writesSucceed ? "p\n" : "original\n");
+    if (!writesSucceed) expect(readdirSync(root)).toEqual(["f.txt"]);
   }
 
-  it.each([["this process's platform", undefined], ["linux, injected", { platform: "linux" as const }], ["darwin, injected", { platform: "darwin" as const }]])
-  ("%s: every write goes through the helper, never the in-process writer", async (_name, pinned) => {
+  it("uses the writer for this process's platform", async () => {
+    await runAll();
+    expect(calls.atomic).toBe(process.platform === "win32" ? 4 : 0);
+  });
+
+  it.each(["linux", "darwin"] as const)
+  ("%s, injected: every write goes through the helper, never the in-process writer", async (platform) => {
     // MUTATION: `!== "darwin"` for `=== "win32"` in commitPlanned and the linux case calls the in-process writer.
-    if (pinned === undefined && process.platform === "win32") return;
-    await runAll(pinned);
+    const helper = vi.spyOn(pinnedHelper, "runPinnedHelper");
+    await runAll({ platform }, process.platform !== "win32");
+    expect(helper.mock.calls.filter(([job]) => job.ops[0]?.kind === "write")).toHaveLength(4);
     expect(calls.atomic).toBe(0);
   });
 
@@ -82,7 +91,7 @@ describe("the in-process writes are reachable on Windows only", () => {
     const lstat = fs.lstatSync;
     let armed = true;
     vi.spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: fs.StatSyncOptions) => {
-      if (armed && String(path) === join(root, "sub", "x")) { armed = false; renameSync(join(root, "sub"), join(root, "sub.real")); symlinkSync(outside, join(root, "sub")); }
+      if (armed && String(path) === join(root, "sub", "x")) { armed = false; renameSync(join(root, "sub"), join(root, "sub.real")); symlinkSync(outside, join(root, "sub"), "junction"); }
       return lstat(path, options);
     }) as typeof fs.lstatSync);
     const registry = new ToolRegistry();

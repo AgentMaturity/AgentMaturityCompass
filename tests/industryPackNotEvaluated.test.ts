@@ -130,6 +130,19 @@ describe("surfaces report the shared result", () => {
 });
 
 describe("the pack audit uses the same rule", () => {
+  test("an empty caller-supplied pack has no assessment or score", () => {
+    const audit = buildIndustryPackAudit({ pack: { ...PACK, questions: [] }, responses: {}, now: 1_700_000_000_000 });
+    expect(audit.overall).toMatchObject({
+      selfAssessment: { complete: false, answered: 0, total: 0 },
+      percentage: null, level: null, eligibleLevel: null,
+    });
+  });
+
+  test("a caller-supplied pack with a zero denominator is rejected, not scored as zero", () => {
+    const pack = { ...PACK, questions: PACK.questions.map((q) => ({ ...q, weight: 0 })) };
+    expect(() => buildIndustryPackAudit({ pack, responses: ALL, now: 1_700_000_000_000 })).toThrow(RangeError);
+  });
+
   test("an unanswered control is not evaluated: no level, no gap, and the overall has no score", () => {
     const [missing, ...rest] = PACK.questions;
     const audit = buildIndustryPackAudit({ pack: PACK, responses: Object.fromEntries(rest.map((q) => [q.id, 4])), now: 1_700_000_000_000 });

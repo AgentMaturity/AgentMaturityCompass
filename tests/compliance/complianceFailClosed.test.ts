@@ -107,6 +107,7 @@ const FIXTURE_MAPS: ComplianceMapsFileInput = {
       fixtureMapping("fx_event", [EVENT]),
       fixtureMapping("fx_workspace_event", [EVENT], { binding: { scope: "workspace" } }),
       fixtureMapping("fx_pack", [PACK]),
+      fixtureMapping("fx_positive", [EVENT, PACK]),
       fixtureMapping("fx_full", [EVENT, PACK, NO_AUDIT])
     ]
   }
@@ -246,17 +247,17 @@ describe("compliance fails closed (P0-17)", () => {
     }
   });
 
-  test("runtime events for agent A and no denied audits: requires_no_audit has sufficient evidence, applicability unresolved", () => {
+  test("runtime activity unrelated to the control is not observation coverage", () => {
     const workspace = newWorkspace();
     initComplianceMaps(workspace, FIXTURE_MAPS);
     appendEvent(workspace, { eventType: "metric", meta: { agentId: AGENT_A } });
     const row = category(workspace, AGENT_A, "fx_no_audit");
     expect(row.status).toBe("NOT_EVALUATED");
     expect(row.result).toBe("not_evaluated");
-    expect(row.evidence).toBe("sufficient");
+    expect(row.evidence).toBe("incomplete");
     expect(row.dimensions.applicability.state).toBe("unresolved");
-    expect(row.claimKind).toBe("observed");
-    expect(row.admitted.length).toBe(1);
+    expect(row.claimKind).toBe("self_reported");
+    expect(row.admitted).toHaveLength(0);
   });
 
   test("imported review rows carrying agent A's id are not agent activity for requires_no_audit", () => {
@@ -326,9 +327,42 @@ describe("compliance fails closed (P0-17)", () => {
     expect(row.evidenceRefs.length).toBe(1);
   });
 
+  test("a generic ledger row cannot impersonate an observation-window producer", () => {
+    const workspace = newWorkspace();
+    initComplianceMaps(workspace, FIXTURE_MAPS);
+    appendEvent(workspace, { auditType: "COMPLIANCE_OBSERVATION_WINDOW", meta: {
+      agentId: AGENT_A, controlIds: ["fx_no_audit"], producerId: "amc.complianceObservation", complete: true
+    } });
+    expect(category(workspace, AGENT_A, "fx_no_audit")).toMatchObject({
+      status: "NOT_EVALUATED", evidence: "incomplete", admitted: [], evidenceRefs: []
+    });
+  });
+
+  test("explicit denial scope requires subject attribution except for designated workspace violations", () => {
+    const workspace = newWorkspace();
+    const requirement = { type: "requires_no_audit", auditTypesDenylist: ["DENIED_SIGNAL", "CONFIG_SIGNATURE_INVALID"],
+      workspaceViolationAuditTypes: ["CONFIG_SIGNATURE_INVALID"] } satisfies ComplianceEvidenceRequirement;
+    initComplianceMaps(workspace, { complianceMaps: { version: 1, mappings: [fixtureMapping("fx_strict", [requirement])] } });
+    appendEvent(workspace, { sessionId: "system", auditType: "DENIED_SIGNAL", meta: {} });
+    appendEvent(workspace, { sessionId: "system", auditType: "DENIED_SIGNAL", meta: { agentId: AGENT_B } });
+    appendEvent(workspace, { auditType: "DENIED_SIGNAL", meta: { agentId: AGENT_A, controlIds: ["other-control"] } });
+    expect(category(workspace, AGENT_A, "fx_strict")).toMatchObject({ result: "not_evaluated", evidence: "incomplete", evidenceRefs: [] });
+    expect(category(workspace, AGENT_B, "fx_strict").result).toBe("fail");
+
+    appendEvent(workspace, { auditType: "DENIED_SIGNAL", meta: { agentId: AGENT_A } });
+    expect(category(workspace, AGENT_A, "fx_strict")).toMatchObject({ result: "fail", evidence: "incomplete" });
+    appendEvent(workspace, { sessionId: "system", auditType: "CONFIG_SIGNATURE_INVALID", meta: {} });
+    expect(category(workspace, "agent-c", "fx_strict").result).toBe("fail");
+  });
+
   test("an event bound to soc2_availability does not satisfy nist_map", () => {
     const workspace = newWorkspace();
-    initComplianceMaps(workspace);
+    const maps = defaultComplianceMapsFile();
+    const availability = maps.complianceMaps.mappings.find((mapping) => mapping.id === "soc2_availability")!;
+    initComplianceMaps(workspace, { complianceMaps: { version: 1, mappings: [
+      ...maps.complianceMaps.mappings.filter((mapping) => mapping.id !== availability.id),
+      { ...availability, evidenceRequirements: availability.evidenceRequirements.filter((req) => req.type === "requires_evidence_event") }
+    ] } });
     appendEvent(workspace, { auditType: "NIST_MAP_SIGNAL", meta: { agentId: "default", controlIds: ["soc2_availability"] } });
     const nistMap = category(workspace, "default", "nist_map", "NIST_AI_RMF");
     expect(nistMap.status).toBe("NOT_EVALUATED");
@@ -439,19 +473,22 @@ describe("compliance fails closed (P0-17)", () => {
     expect(row.notEvaluatedReasons.join(" ")).toContain("3 of 4 scenarios inconclusive");
   });
 
-  test("bound runtime OBSERVED events, a sealed passing run and no violations: sufficient and observed, but not a pass without applicability", () => {
+  test("bound runtime OBSERVED events and a sealed passing run: sufficient and observed, but not a pass without applicability", () => {
     const workspace = newWorkspace();
     initComplianceMaps(workspace, FIXTURE_MAPS);
-    appendEvent(workspace, { meta: { agentId: AGENT_A, controlIds: ["fx_full"] } });
+    appendEvent(workspace, { meta: { agentId: AGENT_A, controlIds: ["fx_positive", "fx_full"] } });
     writeSealedAssuranceReport(workspace, AGENT_A, 88);
     const out = report(workspace, AGENT_A);
-    const row = out.categories.find((entry) => entry.id === "fx_full");
+    const row = out.categories.find((entry) => entry.id === "fx_positive");
     expect(row?.status).toBe("NOT_EVALUATED");
     expect(row?.result).toBe("not_evaluated");
     expect(row?.evidence).toBe("sufficient");
     expect(row?.claimKind).toBe("observed");
     expect(row?.dimensions).toMatchObject({ applicability: { state: "unresolved" }, enforcement: { state: "observed" }, review: "pending" });
     expect(row?.notEvaluatedReasons.join(" ")).toContain("no compiled plan decides this control's applicability yet");
+    expect(out.categories.find((entry) => entry.id === "fx_full")).toMatchObject({
+      evidence: "incomplete", result: "not_evaluated", claimKind: "self_reported"
+    });
     expect(out.coverage.evaluated).toBe(0);
     expect(out.coverage.score).toBeNull();
   });

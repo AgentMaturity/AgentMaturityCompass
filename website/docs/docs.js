@@ -35,7 +35,7 @@ const CATEGORIES = [
   {
     name: 'Adapters & Integration',
     icon: '05',
-    docs: ['ADAPTERS', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PAIRING_LAN_PWA', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
+    docs: ['ADAPTERS', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
   },
   {
     name: 'Scoring & Dimensions',
@@ -75,7 +75,7 @@ const CATEGORIES = [
   {
     name: 'API Reference',
     icon: '13',
-    docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'ECOSYSTEM', 'ECOSYSTEM_VIEW', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas']
+    docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'ECOSYSTEM', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas']
   },
   {
     name: 'Multi-Agent & Advanced',
@@ -110,7 +110,7 @@ const ALL_DOCS = [
   'CLI_COMMAND_INVENTORY','CLOUD_REFERENCE_ARCHITECTURES','COMPLIANCE','COMPLIANCE_FRAMEWORKS','COMPLIANCE_MAPS','CONNECT','CONNECTORS','CONSOLE','CONTEXT_GRAPH','CONTROL_PROJECTION','CONTROL_SIMULATION','CUSTOM_ADAPTER',
   'CONTINUOUS_MONITORING','CONTINUOUS_RECURRENCE','DASHBOARD','DEPLOYMENT','DEPLOYMENT_CHECKLIST','DIAGNOSTIC_BANK',
   'DOCS_DRIFT_CLEANUP_PLAN','DOCTOR','DOMAIN_PACKS','DOMAIN_PROOF_LANE','DRIFT_ALERTS','DUAL_CONTROL_APPROVALS','ECONOMIC_SIGNIFICANCE','ELECTRONIC_SIGNATURES',
-  'ECOSYSTEM','ECOSYSTEM_COMPARATIVE_VIEW','ECOSYSTEM_VIEW','ENCRYPTION_AT_REST',
+  'ECOSYSTEM','ECOSYSTEM_COMPARATIVE_VIEW','ENCRYPTION_AT_REST',
   'ENTERPRISE','EQUALIZER_TARGETS','EU_AI_ACT_COMPLIANCE','EVALUATOR_REGISTRY','EVIDENCE_REQUESTS',
   'EVIDENCE_TRUST','TRUSTED_TIME','PUBLIC_ANCHORING','STANDALONE_VERIFIER','EXECUTIVE_OVERVIEW','EXPERIMENTS','DETERMINISTIC_IMPROVEMENT_DEMO','FEDERATION','FLEET','FORECASTING',
   'GDPR_ARTICLE_COMPLIANCE','GETTING_STARTED','GOVERNANCE','GOVERNOR','GO_TO_MARKET_PACK',
@@ -122,7 +122,7 @@ const ALL_DOCS = [
   'MODEL_GOVERNANCE','MODES','MULTI_AGENT_TRUST','MULTI_MODEL_VALIDATION',
   'NORTHSTAR_PROMPTS','NOTARY','NO_CODE_GOVERNANCE','OPEN_RUBRIC_STANDARD',
   'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE','OPERATIONS','OPS_HARDENING','ORG_COMPASS','ORG_EOC','OUTCOMES',
-  'PAIRING','PAIRING_LAN_PWA','PLAYGROUND','PLUGINS','PLUGIN_SUPPLY_CHAIN',
+  'PAIRING','PLAYGROUND','PLUGINS','PLUGIN_SUPPLY_CHAIN',
   'POLICY_EXPORT','POLICY_PACKS','POST_MARKET_MONITORING','PREDICTION_LOG',
   'PREDICTIVE_MAINTENANCE','PROMPT_POLICY','PROVIDERS','PUBLISHING','PYTHON_MODULE_MAPPING',
   'QUESTION_BANK','QUICKSTART','RBAC','REALTIME','REAL_PEOPLE_COUNCIL','RECEIPTS',
@@ -712,7 +712,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,513</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,514</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>

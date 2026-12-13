@@ -4,8 +4,7 @@
  * dimensions come from the shared service in src/claims/eligibility, never from the tool.
  */
 import { claimFields, envelopeForUnboundResult, type ClaimEnvelope, type ClaimMethod } from "../claims/eligibility/index.js";
-import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
-import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
+import { storedRunClaim } from "../claims/claimEligibilityService.js";
 import { resolveRunReport } from "../diagnostic/runReportResolution.js";
 
 export const CLAIM_KINDS_POINTER = "Claim kinds: see docs/CLAIM_KINDS.md";
@@ -34,10 +33,7 @@ export function unboundClaim(producer: string, method: ClaimMethod, regulated = 
 export function agentRunClaim(workspace: string, agentId: string, runId = "latest"): ClaimEnvelope {
   try {
     const { report } = resolveRunReport(workspace, runId, agentId);
-    return envelopeForStoredRun(report, {
-      sealVerified: sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>),
-      now: Date.now()
-    });
+    return storedRunClaim(workspace, report);
   } catch {
     return unboundClaim(`diagnostic:${agentId}`, "runtime_observation");
   }

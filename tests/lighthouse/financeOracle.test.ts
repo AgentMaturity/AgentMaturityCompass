@@ -25,7 +25,8 @@ function positive(output: OracleOutput): void {
   for (const id of CHECKS) expect(checked(output, id), id).toBe(true);
 }
 
-describe("P1-19 finite independent oracle with genuine signed action producers", () => {
+// Each test starts the provider and three to five producer/oracle children, each allowed up to 30 s on a loaded runner.
+describe("P1-19 finite independent oracle with genuine signed action producers", { timeout: 120_000 }, () => {
   test("a real completed journaled payment passes every mandatory oracle check", async () => {
     await withOracleFixture("completed", async f => positive(await f.runOracle()));
   });

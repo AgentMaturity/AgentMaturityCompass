@@ -37,7 +37,7 @@ Packs whose `stationId` is `education`, as returned by `getIndustryPacksByStatio
 
 Total: 5 packs, 87 questions.
 
-Run one with `amc domain pack run --pack <id>` [C9]. Industry Packs are free, so the command needs no licence, account or payment [C10]. In a terminal the operator picks a level per question (L1 to L5), or loads saved answers with `--responses <file>` [C11]; with `--baseline`, or without a terminal, no question is answered, so every question is not evaluated and no score is computed [C12]. The answers are self-reported and cap the eligible level at L1 [C13], so a pack result is a self-assessment, not an observation of the agent. Meeting the self-assessment target certifies nothing.
+Run available synthetic aspects with `amc domain pack test --pack <id> --agent <agentId>`. Unconverted aspects are not evaluated; fixture diagnostics are not production evidence. Use `amc domain pack self-assess --pack <id>` for a questionnaire only [C9]. Industry Packs are free, so the questionnaire needs no licence, account or payment [C10]. In a terminal the operator picks a level per question (L1 to L5), or loads saved answers with `--responses <file>` [C11]; with `--baseline`, or without a terminal, no question is answered, so every question is not evaluated and no score is computed [C12]. The answers are self-reported and cap the eligible level at L1 [C13], so a questionnaire result is a self-assessment, not an observation of the agent. Meeting the self-assessment target certifies nothing.
 
 ## Frameworks referenced
 
@@ -116,7 +116,7 @@ No output above was produced for this guide. Each row names the function that pr
 - 37 of 41 framework strings do not resolve to a compliance-report framework (see Frameworks referenced).
 - The packs' 39 `regulatoryBasis` entries resolve to catalogue records with a status and review date where the catalogue has one [C94]; 0 resolve to no record and 21 to a record marked unverified, so those cannot show whether they are current.
 - `amc domain assurance` invokes no agent, so its result is always not evaluated (see Assurance packs).
-- Pack results from `amc domain pack run` are self-assessments capped at L1 (see Sector packs).
+- Results from `amc domain pack self-assess` are self-assessments capped at L1 (see Sector packs).
 - Pack questions, deep questions and this guide are AI-drafted and experimental: no qualified expert has reviewed them.
 
 ## Education overlay draft
@@ -151,7 +151,7 @@ An A4 catalog-lock change is `scope_changed`, never a fault; capture any applica
 | C6 | Declared recommended packs | `src/domains/domainRegistry.ts` | `  education: {` … `recommendedIndustryPacks:` |
 | C7 | Station pack lookup filters INDUSTRY_PACKS by stationId | `src/domains/industryPacks.ts` | `export function getIndustryPacksByStation` |
 | C8 | The registry stamps every pack experimental | `src/domains/industryPacks.ts` | `contentStatus: QUESTIONNAIRE_CONTENT_STATUS` |
-| C9 | Sector pack run command | `src/cli-domain-product-commands.ts` | `Run an industry sector pack` |
+| C9 | Sector pack self-assessment command | `src/cli-domain-product-commands.ts` | `Self-assess an industry pack` |
 | C10 | Every workspace's Industry Packs access is free | `src/domains/industryPackEntitlement.ts` | `export function getIndustryPackEntitlement` … `source: "free"` |
 | C11 | Interactive runs offer L1 to L5 | `src/domains/packRunCli.ts` | `...[1, 2, 3, 4, 5].map((level)` |
 | C12 | Baseline answers nothing | `src/cli-domain-product-commands.ts` | `every question is not evaluated and no score is computed` |

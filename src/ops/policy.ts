@@ -112,13 +112,19 @@ export function defaultOpsPolicy(): OpsPolicy {
   });
 }
 
+const MAX_MEMOIZED_OPS_POLICY_BYTES = 64 * 1024;
+let lastParsedOpsPolicy: { bytes: Buffer; policy: OpsPolicy } | undefined;
+
 export function loadOpsPolicy(workspace: string): OpsPolicy {
   const path = opsPolicyPath(workspace);
   if (!pathExists(path)) {
     return defaultOpsPolicy();
   }
-  const parsed = YAML.parse(readFileSync(path, "utf8")) as unknown;
-  return opsPolicySchema.parse(parsed);
+  const bytes = readFileSync(path);
+  if (lastParsedOpsPolicy?.bytes.equals(bytes)) return structuredClone(lastParsedOpsPolicy.policy);
+  const policy = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
+  if (bytes.length <= MAX_MEMOIZED_OPS_POLICY_BYTES) lastParsedOpsPolicy = { bytes, policy: structuredClone(policy) };
+  return policy;
 }
 
 const BODY = ".amc/ops-policy.yaml", SIG = `${BODY}.sig`;

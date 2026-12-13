@@ -16,6 +16,7 @@ import { register as registerActivate } from "./a4Activate.js";
 import { API, claimSink, errorText, guarded, listOf, me, notice, one, params, previewOptions, root, send, setClaimSink, setMe, setShowClaims,
   showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
 import { bindCreateForm, renderListPage } from "./a4ListPage.js";
+import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
 import { approvalPeopleHtml } from "./dailyView.js";
@@ -36,6 +37,7 @@ function showSecondPeople() {
 }
 
 const page = document.body.dataset.page;
+const projectIdFromUrl = params.get("project");
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 for (const register of [registerAspire, registerAssemble, registerAdapt, registerActivate]) register();
 
@@ -111,7 +113,7 @@ function mountProject(projectId, options) {
   const state = { project: null, readiness: null, headReadiness: null, gates: [], revision: null, stageRevision: null, comments: [], members: null, diff: null, refs: [], options, laterRead: false };
   let stage = null, activeCard = params.get("card") || "specification", cursor = 0, timer = null;
   const invited = []; // what each Add a person answered on this page (first passwords included), never stored
-  let loading = null, loadAgain = false;
+  let loading = null, loadAgain = false, holding = false, heartbeatTimer = null;
   let presence = [], presenceError = "", conflict = null, specBase = null;
   // The gate and readiness digest the approvals bar first showed. Polls re-render the bar, so a decision binds these,
   // never whatever the newest poll loaded; a change disables deciding until the user shows the new gate.
@@ -181,6 +183,7 @@ function mountProject(projectId, options) {
    * run once more, so every caller's await ends after a load that began after its call.
    */
   function load() {
+    if (holding) return Promise.resolve();
     if (loading) {
       loadAgain = true;
       return loading;
@@ -262,6 +265,7 @@ function mountProject(projectId, options) {
     apiNativeRequest(projectPath(`/evidence?revision=${project.revisionNo}`)).then((data) => listOf(data, "refs"))]).then(([comments, members, diff, refs]) => ({ comments, members, diff, refs }));
 
   function render() {
+    if (holding) return;
     const fields = () => new Map([...root.querySelectorAll("[name]")].map((field) => [draftKey(field), field]).filter(([key]) => key));
     const focused = document.activeElement && root.contains(document.activeElement) ? draftKey(document.activeElement) : null;
     const caret = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
@@ -669,7 +673,7 @@ function mountProject(projectId, options) {
 
   function schedule(ms) {
     clearTimeout(timer);
-    if (!document.hidden) timer = setTimeout(() => void poll(), ms);
+    if (!holding && !document.hidden) timer = setTimeout(() => void poll(), ms);
   }
 
   async function poll() {
@@ -682,13 +686,19 @@ function mountProject(projectId, options) {
       renderPresenceChips();
       if (update.head.headSeq > state.project.headSeq || update.events.length > 0) await load();
     } catch (error) {
+      if (isA4StorageHold(error)) {
+        holding = true;
+        clearInterval(heartbeatTimer);
+        await showStorageHold(error, stage).catch(pageLoadError);
+        return;
+      }
       showError(error);
     }
     schedule(buildRunning() ? 1000 : 4000);
   }
 
   async function heartbeat() {
-    if (document.hidden) return;
+    if (holding || document.hidden) return;
     try {
       // The heartbeat's answer carries the presence too, so presence does not depend on the poll alone.
       const data = await apiNativeRequest(projectPath("/presence"), { method: "POST", body: { card: presenceCard() }, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
@@ -742,7 +752,7 @@ function mountProject(projectId, options) {
     await load();
     schedule(0);
     void heartbeat();
-    setInterval(() => void heartbeat(), 10_000);
+    heartbeatTimer = setInterval(() => void heartbeat(), 10_000);
   })();
 }
 
@@ -782,20 +792,36 @@ async function main() {
     if (claims.length > 0) deliver?.(claims);
   });
   if (page === "a4") return renderListPage(options);
-  const projectId = params.get("project");
-  if (!projectId) {
+  if (!projectIdFromUrl) {
     root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
     return;
   }
-  return mountProject(projectId, options);
+  return mountProject(projectIdFromUrl, options);
+}
+
+async function showStorageHold(error, stage = params.get("stage")) {
+  if (notice) notice.hidden = true;
+  root.setAttribute("aria-busy", "true");
+  root.innerHTML = '<section class="card skeleton" aria-label="Loading storage hold details"><p class="muted">Loading storage hold details…</p></section>';
+  try {
+    root.innerHTML = await readA4StorageHold(apiNativeRequest, projectIdFromUrl, stage, error);
+  } finally {
+    root.removeAttribute("aria-busy");
+  }
 }
 
 // The first render (or a failure) ends the loading state; a failed load says so and offers Retry (brief item 7).
-main().catch((error) => {
+function pageLoadError(error) {
+  if (notice) notice.hidden = false;
   if (root && root.querySelector(".skeleton")) {
     root.innerHTML = `<section class="card"><h3>This page did not load</h3><p>${start.errorHtml(error)}</p>
       <p><button type="button" data-a4-reload>Retry</button></p></section>`;
     root.querySelector("[data-a4-reload]")?.addEventListener("click", () => location.reload());
   }
   showError(error);
-}).finally(() => root?.removeAttribute("aria-busy"));
+}
+
+main().catch((error) => {
+  if (page === "a4Project" && projectIdFromUrl && isA4StorageHold(error)) return showStorageHold(error);
+  throw error;
+}).catch(pageLoadError).finally(() => root?.removeAttribute("aria-busy"));

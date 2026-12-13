@@ -37,6 +37,7 @@ const KINDS = ["assurance-certificate", "passport", "bench", "audit-binder", "no
 /** Artifact verifiers that are not registry kinds, and why: each is verified in place by its own consumers. */
 const NOT_REGISTRY_KINDS: Record<string, string> = {
   verifyA4Bundle: "A4 project bundles: verified by `amc a4 verify` and the A4 chain, which read nothing else",
+  verifyAssessorAttestation: "G15b assessor records: an in-memory record checked against the caller's pinned assessor registry, program trust list and evidence; the slice has no command or file reader yet (docs/program/g15b-assessor-records.md)",
   verifyAttestation: "score output attestations: verified by the score module that issues and reads them",
   verifyAuditMapFile: "compliance map configuration: read only through auditMapStore, which verifies it",
   verifyBenchProofBundle: "inclusion proofs: checked inside the bench, passport and binder verifiers",

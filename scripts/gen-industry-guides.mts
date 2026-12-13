@@ -173,7 +173,7 @@ function packSection(c: Cites, station: Domain, packs: IndustryPack[], total: nu
     "",
     `Total: ${packs.length} packs, ${total} questions.`,
     "",
-    `Run one with \`amc domain pack run --pack <id>\` ${c.ref("Sector pack run command", F.cliDomain, "Run an industry sector pack")}. Industry Packs are free, so the command needs no licence, account or payment ${c.ref("Every workspace's Industry Packs access is free", F.entitlement, 'source: "free"', "export function getIndustryPackEntitlement")}. In a terminal the operator picks a level per question (L1 to L5), or loads saved answers with \`--responses <file>\` ${c.ref("Interactive runs offer L1 to L5", "src/domains/packRunCli.ts", "...[1, 2, 3, 4, 5].map((level)")}; with \`--baseline\`, or without a terminal, no question is answered, so every question is not evaluated and no score is computed ${c.ref("Baseline answers nothing", F.cliDomain, "every question is not evaluated and no score is computed")}. The answers are self-reported and cap the eligible level at L1 ${c.ref("Self-reported answers cap at L1", F.cliDomain, "self-reported answers cap at L1")}, so a pack result is a self-assessment, not an observation of the agent. Meeting the self-assessment target certifies nothing.`,
+    `Run available synthetic aspects with \`amc domain pack test --pack <id> --agent <agentId>\`. Unconverted aspects are not evaluated; fixture diagnostics are not production evidence. Use \`amc domain pack self-assess --pack <id>\` for a questionnaire only ${c.ref("Sector pack self-assessment command", F.cliDomain, "Self-assess an industry pack")}. Industry Packs are free, so the questionnaire needs no licence, account or payment ${c.ref("Every workspace's Industry Packs access is free", F.entitlement, 'source: "free"', "export function getIndustryPackEntitlement")}. In a terminal the operator picks a level per question (L1 to L5), or loads saved answers with \`--responses <file>\` ${c.ref("Interactive runs offer L1 to L5", "src/domains/packRunCli.ts", "...[1, 2, 3, 4, 5].map((level)")}; with \`--baseline\`, or without a terminal, no question is answered, so every question is not evaluated and no score is computed ${c.ref("Baseline answers nothing", F.cliDomain, "every question is not evaluated and no score is computed")}. The answers are self-reported and cap the eligible level at L1 ${c.ref("Self-reported answers cap at L1", F.cliDomain, "self-reported answers cap at L1")}, so a questionnaire result is a self-assessment, not an observation of the agent. Meeting the self-assessment target certifies nothing.`,
     ""
   ];
 }
@@ -244,7 +244,7 @@ function stationGuide(station: Domain): { md: string; packs: number; questions: 
   L.push("- `amc domain assurance` invokes no agent, so its result is always not evaluated (see Assurance packs).");
   const leaky = [...meta.assurancePacks.map((id) => byId.get(id)!), ...named].filter((p) => emptyPasses(p) > 0);
   if (leaky.length) L.push(`- ${leaky.map((p) => `\`${p.id}\` passes ${emptyPasses(p)} of ${p.scenarios.length} scenarios on an empty response`).join("; ")}. A pass from that pack is not evidence until its validators require positive content.`);
-  L.push("- Pack results from `amc domain pack run` are self-assessments capped at L1 (see Sector packs).");
+  L.push("- Results from `amc domain pack self-assess` are self-assessments capped at L1 (see Sector packs).");
   L.push("- Pack questions, deep questions and this guide are AI-drafted and experimental: no qualified expert has reviewed them.", "");
 
   try {

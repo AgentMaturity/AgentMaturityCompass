@@ -35,6 +35,12 @@ guardrails block in the agent config file (`AGENTS.md` by default) and
 `.amc/guardrails.yaml` for the agent. The profile is additive; every
 pre-existing JSON field keeps its name and type (`tests/domainApply.test.ts`).
 
+When the Digital Health Record question `HLT-DHR-1` is proposed, domain apply
+shows one **experimental** mapping to `L0-IDN-01`. It covers only AMC's own
+lease and principal checks under an active compiled plan, not EHR-side
+authentication or HIPAA compliance. The mapping does not compile or activate a
+plan, enforce the proposal, or turn a questionnaire answer into evidence.
+
 ## Sections and the primitives they drive
 
 | Profile section | AMC primitive it proposes | Signed file | Existing sign path |

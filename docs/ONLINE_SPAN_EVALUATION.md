@@ -99,6 +99,8 @@ AMC_QUALIFICATION_SUPERVISORD="$(command -v supervisord)" npm run test:superviso
 
 To qualify receiver handoff between the two pinned revisions, run `npm run test:trace-transition` on a checkout with the matching lockfile and loopback TCP. [Receiver transition prerequisites](LOCAL_TRACE_RECOVERY.md#single-host-receiver-transition-disconnection-and-quota-saturation)
 
+Both commands are opt-in local qualification checks. The default Vitest suite and current CI workflow do not run them.
+
 ## Verify results from an external scorer
 
 Use a versioned evaluator contract with fields `schema` (`amc.external-trace-evaluator/v1`), `evaluator`, `revision`, `signingKeySha256`, `scoreField`, `dispositionField`, `direction`, numeric `minimum` and `maximum`, and `priceScope` (`externally-reported`). The signing-key digest is the SHA-256 of the scorer’s DER-encoded Ed25519 SPKI. The operator independently pins the contract digest and scorer public key.

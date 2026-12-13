@@ -1,0 +1,319 @@
+{
+  "noteDigest": "008a00ed8b01e7498508414ac87cdd12f94b521906b71bbc04811f6d64074b8d",
+  "checkpointDigest": "41672a7a9b7073f9dbafe5bec15cea4674e9e907d750cea43a65cf5a1e0e8990",
+  "genTime": "2026-12-01T15:39:36.000Z",
+  "queryBoundOpenSslVerified": true,
+  "logPosts": 1,
+  "tsaPosts": 3,
+  "reports": [
+    {
+      "case": "covered",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "proof": {
+          "v": 1,
+          "ts": 1796139576130,
+          "entryHash": "7b0c96f76415a37c1dcf57e0c581e34d284f278c1816e83bf5e65656a8c4ecdf",
+          "leafIndex": 11,
+          "merkleRoot": "1dd8e5ed0e51f1c3f7457c92d60ed4b5b9d46705fc923201afb45fbcf100c125",
+          "algorithm": "rfc9162-sha256",
+          "treeSize": 13,
+          "proofPath": [
+            {
+              "position": "left",
+              "hash": "e3409e21ca9884cdb1e6aa0555b5888c23e866a98b6f41d4e94cbcf7ba75a049"
+            },
+            {
+              "position": "left",
+              "hash": "7860b432d898e5bd6f042f4ba2f412641dbe74dd75ca9f506c30586b40d6d922"
+            },
+            {
+              "position": "right",
+              "hash": "85c710d5440853b2d87e80b1393dd69df69740d903ac6b648092c2e2f868ac78"
+            },
+            {
+              "position": "left",
+              "hash": "e7ea213c58cd00e91820da223f49e37787b2d04aff4f51b6f4abef794845bd96"
+            }
+          ],
+          "rootSignatureFingerprint": "5a6180c0c3b479362f1939a82643504dd77ce7d38740d8c1ffe771181a8bf929"
+        },
+        "report": {
+          "type": "amc.verifier-report",
+          "version": 1,
+          "artifact": {
+            "kind": "transparency-proof",
+            "path": "/tmp/amc-p125-grant-private-VdzP7j/home/offline-it1WHW/covered.amcproof",
+            "sha256": "24b1a34aabd3d83583b2fb56e818d1118d6f060ba79a223ad03cc8fb29893187"
+          },
+          "verifier": {
+            "name": "agent-maturity-compass",
+            "version": "1.2.0"
+          },
+          "verifiedAt": "2026-12-01T15:39:39.066Z",
+          "asOf": "2026-12-01T15:39:38.994Z",
+          "integrity": {
+            "status": "pass",
+            "errors": []
+          },
+          "issuerAdmission": {
+            "status": "pass",
+            "signatures": [
+              {
+                "signature": "proof.sig",
+                "purpose": "artifact-seal",
+                "keyId": "5a6180c0c3b479362f1939a82643504dd77ce7d38740d8c1ffe771181a8bf929",
+                "status": "admitted",
+                "source": "explicit-key",
+                "listId": null,
+                "timeBasis": null,
+                "detail": null
+              },
+              {
+                "signature": "root.sig",
+                "purpose": "artifact-seal",
+                "keyId": "5a6180c0c3b479362f1939a82643504dd77ce7d38740d8c1ffe771181a8bf929",
+                "status": "admitted",
+                "source": "explicit-key",
+                "listId": null,
+                "timeBasis": null,
+                "detail": null
+              },
+              {
+                "signature": "anchor.note",
+                "purpose": "artifact-seal",
+                "keyId": "5a6180c0c3b479362f1939a82643504dd77ce7d38740d8c1ffe771181a8bf929",
+                "status": "admitted",
+                "source": "explicit-key",
+                "listId": null,
+                "timeBasis": null,
+                "detail": null
+              }
+            ]
+          },
+          "anchoring": {
+            "status": "not-applicable",
+            "detail": null,
+            "public": {
+              "status": "anchored",
+              "backend": "rekor-v2",
+              "logIndex": 1,
+              "detail": "fixture-log.invalid (trust-list log fixture) holds the checkpoint at index 1 of 2; RFC 3161 genTime 2026-12-01T15:39:36.000Z from amc-p125-grant-test-root (the time authority's certificate revocation was not checked)"
+            }
+          },
+          "scope": {
+            "status": "not-evaluated",
+            "reasons": []
+          },
+          "freshness": {
+            "status": "not-evaluated",
+            "reasons": []
+          },
+          "completeness": {
+            "status": "not-evaluated",
+            "reasons": []
+          },
+          "satisfaction": {
+            "status": "not-evaluated",
+            "reasons": []
+          },
+          "trusted": true,
+          "overrides": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "case": "no-receipt",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "not-anchored",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the bundle carries no public anchor"
+          }
+        }
+      }
+    },
+    {
+      "case": "uncovered",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "not-anchored",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the entry is newer than the anchored tree of 12 leaves, which the signed root extends"
+          }
+        }
+      }
+    },
+    {
+      "case": "inclusion",
+      "exit": 1,
+      "result": {
+        "ok": false,
+        "errors": [
+          "public anchor invalid: the Rekor inclusion proof does not verify"
+        ],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "invalid",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the Rekor inclusion proof does not verify"
+          }
+        }
+      }
+    },
+    {
+      "case": "consistency",
+      "exit": 1,
+      "result": {
+        "ok": false,
+        "errors": [
+          "public anchor invalid: the signed root does not extend the anchored tree of 12 leaves"
+        ],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "invalid",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the signed root does not extend the anchored tree of 12 leaves"
+          }
+        }
+      }
+    },
+    {
+      "case": "log-origin",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "not-anchored",
+            "backend": null,
+            "logIndex": null,
+            "detail": "log other-log.invalid is not pinned in a verified trust list"
+          }
+        }
+      }
+    },
+    {
+      "case": "log-signature",
+      "exit": 1,
+      "result": {
+        "ok": false,
+        "errors": [
+          "public anchor invalid: the log checkpoint has no valid signature by the pinned key for fixture-log.invalid"
+        ],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "invalid",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the log checkpoint has no valid signature by the pinned key for fixture-log.invalid"
+          }
+        }
+      }
+    },
+    {
+      "case": "missing-time",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "not-anchored",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the Rekor v2 receipt carries no RFC 3161 token, so the anchor has no attested time"
+          }
+        }
+      }
+    },
+    {
+      "case": "wrong-time-imprint",
+      "exit": 1,
+      "result": {
+        "ok": false,
+        "errors": [
+          "public anchor invalid: the anchor's RFC 3161 token: TST_IMPRINT_MISMATCH: the token's messageImprint is not the expected sha256"
+        ],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "invalid",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the anchor's RFC 3161 token: TST_IMPRINT_MISMATCH: the token's messageImprint is not the expected sha256"
+          }
+        }
+      }
+    },
+    {
+      "case": "unpinned-time",
+      "exit": 0,
+      "result": {
+        "ok": true,
+        "errors": [],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "not-anchored",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the anchor's RFC 3161 token: TST_UNTRUSTED_TSA: no path from TSA certificate \"CN=AMC TSA GRANT SIGNER TEST ONLY\" to a pinned TSA anchor"
+          }
+        }
+      }
+    },
+    {
+      "case": "revoked-time",
+      "exit": 1,
+      "result": {
+        "ok": false,
+        "errors": [
+          "public anchor invalid: the anchor's RFC 3161 token: TST_TSA_REVOKED: TSA certificate 3c9a8add71a2716d31ec883741ee2c41f270a5dc2d61dca287564b4cb6540fcd was revoked at 2026-12-01T15:38:35.836Z (key-compromise), at or before the token time 2026-12-01T15:39:36.000Z"
+        ],
+        "anchoring": {
+          "status": "not-applicable",
+          "detail": null,
+          "public": {
+            "status": "invalid",
+            "backend": null,
+            "logIndex": null,
+            "detail": "the anchor's RFC 3161 token: TST_TSA_REVOKED: TSA certificate 3c9a8add71a2716d31ec883741ee2c41f270a5dc2d61dca287564b4cb6540fcd was revoked at 2026-12-01T15:38:35.836Z (key-compromise), at or before the token time 2026-12-01T15:39:36.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

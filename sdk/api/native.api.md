@@ -650,6 +650,7 @@ export type NativeValidationStatus = "not-requested" | "pending" | "passed" | "f
 
 ```ts
 export interface OrderedAgentSession extends AgentSession {
+    reconcileOnResume(signal?: AbortSignal): Promise<void>;
     shutdown(options?: {
         readonly timeoutMs?: number;
     }): Promise<AgentSessionShutdownResult>;

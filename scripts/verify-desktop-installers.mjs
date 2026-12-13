@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { openDesktopZip } from "./lib/desktop-zip.mjs";
 import { assertNoAppleMetadata } from "./lib/tar-metadata.mjs";
 
 const root = resolve(process.cwd());
@@ -17,7 +18,7 @@ function sha256(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-// GNU tar (Git Bash on Windows) reads "D:" in D:\a\... as a remote host, so tar and unzip run in the archive's own
+// GNU tar (Git Bash on Windows) reads "D:" in D:\a\... as a remote host, so tar runs in the archive's own
 // folder and get its bare file name, never a path with a drive letter.
 function archiver(command, flags, archivePath, entries = []) {
   return spawnSync(command, [...flags, basename(archivePath), ...entries], {
@@ -36,22 +37,19 @@ function list(command, flags, archivePath) {
   return result.stdout.toString("utf8");
 }
 
-function readArchiveEntry(archivePath, entry) {
-  const result = archivePath.endsWith(".zip")
-    ? archiver("unzip", ["-p"], archivePath, [entry])
-    : archiver("tar", ["-xOzf"], archivePath, [entry]);
+function readArchiveEntry(archivePath, entry, zip) {
+  if (zip) return zip.read(entry);
+  const result = archiver("tar", ["-xOzf"], archivePath, [entry]);
   if (result.status !== 0) {
     fail(`could not read ${entry} from ${archivePath}\n${String(result.stderr ?? result.error ?? "")}`);
   }
   return result.stdout;
 }
 
-function assertArchiveContains(archivePath, entries) {
-  const listing = archivePath.endsWith(".zip")
-    ? list("unzip", ["-Z1"], archivePath)
-    : list("tar", ["-tzf"], archivePath);
+function assertArchiveContains(archivePath, entries, zip) {
+  const listing = zip ? null : list("tar", ["-tzf"], archivePath);
   for (const entry of entries) {
-    if (!listing.includes(entry)) {
+    if (!(zip ? zip.has(entry) : listing.includes(entry))) {
       fail(`${archivePath} is missing ${entry}`);
     }
   }
@@ -140,21 +138,22 @@ for (const pkg of manifest.packages ?? []) {
           ...[48, 128, 256, 512].map((size) => `${base}/icons/hicolor/${size}x${size}/apps/agent-maturity-compass-studio.png`)
         ])
     ];
-  assertArchiveContains(archivePath, platformEntries);
-  if (!archivePath.endsWith(".zip")) assertNoAppleMetadata(archivePath);
+  const zip = archivePath.endsWith(".zip") ? openDesktopZip(archivePath) : null;
+  assertArchiveContains(archivePath, platformEntries, zip);
+  if (!zip) assertNoAppleMetadata(archivePath);
   const packageEntries = [`${base}/agent-maturity-compass-${manifest.packageVersion}.tgz`];
   if (pkg.platform === "macos-universal") {
     // The app carries its own copy so it still starts after it is moved out of the extracted folder.
     packageEntries.push(`${appResources}/agent-maturity-compass-${manifest.packageVersion}.tgz`);
   }
   for (const packageEntry of packageEntries) {
-    const packagedTarball = readArchiveEntry(archivePath, packageEntry);
+    const packagedTarball = readArchiveEntry(archivePath, packageEntry, zip);
     if (createHash("sha256").update(packagedTarball).digest("hex") !== manifest.npmTarball.sha256) {
       fail(`nested npm tarball hash mismatch for ${packageEntry}`);
     }
   }
   const installerEntry = `${base}/${pkg.kind === "windows" ? "install.ps1" : "install.sh"}`;
-  const installer = readArchiveEntry(archivePath, installerEntry).toString("utf8");
+  const installer = readArchiveEntry(archivePath, installerEntry, zip).toString("utf8");
   if (!installer.includes(manifest.npmTarball.sha256)) {
     fail(`installer does not pin the nested npm tarball hash for ${pkg.platform}`);
   }
@@ -169,7 +168,7 @@ for (const pkg of manifest.packages ?? []) {
     ? [`${appResources}/launch-studio.sh`]
     : pkg.kind === "windows" ? [`${base}/Agent Maturity Compass Studio.ps1`] : [`${base}/launch-studio.sh`];
   for (const entry of launcherEntries) {
-    const launcher = readArchiveEntry(archivePath, entry).toString("utf8");
+    const launcher = readArchiveEntry(archivePath, entry, zip).toString("utf8");
     if (!launcher.includes(manifest.npmTarball.sha256)) {
       fail(`${entry} does not pin the nested npm tarball hash`);
     }

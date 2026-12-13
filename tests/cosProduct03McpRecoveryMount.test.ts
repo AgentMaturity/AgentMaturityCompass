@@ -49,6 +49,8 @@ async function fixture() {
   const resolvedHeaders = { Authorization: `Bearer ${SECRET}` };
   const calls: Call[] = [], sockets = new Set<Socket>(), mounts: MountedNativeMcpServer[] = [];
   const notifications = new Map<ServerResponse, string>(), held = new Set<Held>();
+  let signalToolRecoveryHeld!: () => void;
+  const toolRecoveryHeld = new Promise<void>(resolve => { signalToolRecoveryHeld = resolve; });
   const cursorOwners = new Map<string, string>();
   const pending = new Map<string, { id: string | number; session: string; result: unknown }>();
   let sessionSequence = 0, cursorSequence = 0, callSequence = 0;
@@ -57,6 +59,7 @@ async function fixture() {
   const hold = (kind: Held["kind"], response: ServerResponse, release: () => void) => {
     const entry = { kind, response, release: () => { held.delete(entry); if (!response.destroyed) release(); } };
     held.add(entry); response.once("close", () => held.delete(entry));
+    if (kind === "tool") signalToolRecoveryHeld();
   };
   const notificationStream = (response: ServerResponse, session: string, recovered: boolean) => {
     const cursor = `notify:${session}:${++cursorSequence}`; cursorOwners.set(cursor, session);
@@ -155,7 +158,7 @@ async function fixture() {
   const server: NativeMcpHttpServer = { transport: "streamable-http", id: "p03", url: `${origin}/mcp`, origin,
     headers: resolvedHeaders, timeoutMs: 4000, notificationLifetimeMs: 30_000 };
   const posts = (method: string) => calls.filter(call => call.method === "POST" && call.rpc === method);
-  return { state, server, calls, toolset, name, resolvedHeaders, held, posts, dropNotifications,
+  return { state, server, calls, toolset, name, resolvedHeaders, held, toolRecoveryHeld, posts, dropNotifications,
     release: (kind: Held["kind"]) => { for (const item of [...held]) if (item.kind === kind) item.release(); },
     ready: () => vi.waitFor(() => expect(notifications.size).toBe(1)),
     mount: async (mutateHeaderDuringCatalog = false) => {
@@ -226,7 +229,10 @@ describe("P03 governed native MCP recovery", () => {
   test("cancelling an in-flight recovery GET disposes the mount without replaying the tool", async () => {
     const f = await fixture(); await f.mount(); f.state.toolMode = "resume"; f.state.holdToolRecovery = true;
     const controller = new AbortController(), calling = f.call(controller.signal);
-    await vi.waitFor(() => expect([...f.held].some(item => item.kind === "tool")).toBe(true));
+    await Promise.race([
+      f.toolRecoveryHeld,
+      calling.then(result => { throw new Error(`Tool call finished before its recovery GET was held: ${result.outcome}`); })
+    ]);
     // WP16: the tools/call was dispatched before recovery was cancelled, so its remote effect is unknown, not cancelled.
     controller.abort(new Error("synthetic cancellation reason")); expect((await calling).outcome).toBe("TOOL_OUTCOME_UNKNOWN");
     await vi.waitFor(() => expect([...f.held].some(item => item.kind === "tool")).toBe(false));

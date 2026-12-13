@@ -4,17 +4,15 @@ No invented benchmarks. No synthetic customer theater. Every artifact here exist
 
 ---
 
-## Score Badge
+## Local Run Comparison Badge
 
-Add a trust badge to your README after running AMC:
+Generate a comparison from two real runs in your workspace:
 
-```markdown
-[![AMC Score](https://img.shields.io/badge/AMC-L3_(72.5)-green)](https://github.com/AgentMaturity/AgentMaturityCompass)
+```bash
+amc compare <run-a> <run-b> --output compare.json --badge
 ```
 
-Result: ![AMC Score](https://img.shields.io/badge/AMC-L3_(72.5)-green)
-
-See: `README.md` badge block
+The generated SVG describes local run results, not an independent assessment or certification mark. See the [README's run comparison badge section](../README.md#run-comparison-badge).
 
 ---
 
@@ -60,7 +58,7 @@ See: `.github/workflows/amc-score.yml`
 | Domain packs | 40 |
 | Framework adapters | 16 |
 | Scoring modules | 74+ |
-| CLI command paths | 1,513 |
+| CLI command paths | 1,514 |
 
 These numbers come from the actual repo, not marketing material.
 

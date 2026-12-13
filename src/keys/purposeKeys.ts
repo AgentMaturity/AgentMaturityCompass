@@ -302,8 +302,7 @@ export function rotatePurposeKeys(input: RotatePurposeKeysInput): RotationResult
     markWrittenHistories(workspace, writes);
     anchorRotation(workspace, statements, writes);
     if (resigned) {
-      logSequence(resigned.anchor);
-      markSequence(resigned.anchor);
+      anchorKeyRevocationCutover(resigned.anchor);
     }
     return committed;
   } });
@@ -313,6 +312,11 @@ export function rotatePurposeKeys(input: RotatePurposeKeysInput): RotationResult
     recoveryDirectory: keysetRecoveryDir(workspace, keyset.generation),
     rotated: statements.map(row => ({ purpose: row.purpose, previousKeyId: row.previousKeyId, nextKeyId: nextKeys[row.purpose]!.keyId, reason: row.reason, statementPath: row.path }))
   };
+}
+
+export function anchorKeyRevocationCutover(target: Parameters<typeof markSequence>[0]): void {
+  logSequence(target);
+  markSequence(target);
 }
 
 /** The key revocation list's next sequence, same rows, signed by the rotation's new revocation-list key. */
@@ -492,6 +496,7 @@ function assertKeyRevocationRequest(workspace: string, purpose: KeyPurpose, keyI
 export function revokeKey(workspace: string, purpose: KeyPurpose, keyId: string, reason: KeyRevocationReason,
   passphrase: string | undefined = process.env.AMC_VAULT_PASSPHRASE): { listId: string; sequence: number; trustConfig: TrustConfigRevocationOutcome } {
   const local = assertKeyRevocationRequest(workspace, purpose, keyId, reason, passphrase);
+  assertVaultMaySign(workspace, "revocation-list");
   const trustConfig = resignTrustConfigForRevocationSync(workspace, keyId, reason);
   return withControlFileLock({ root: vaultPaths(workspace).keysDir, name: "key-revocations", operation: () => {
     const location = keyRevocationLocation(workspace);
@@ -513,7 +518,7 @@ export function revokeKey(workspace: string, purpose: KeyPurpose, keyId: string,
 export async function revokeKeyAsync(workspace: string, purpose: KeyPurpose, keyId: string, reason: KeyRevocationReason,
   passphrase: string | undefined = process.env.AMC_VAULT_PASSPHRASE, opts: { provider?: KeyProvider } = {}): Promise<{ listId: string; sequence: number; trustConfig: TrustConfigRevocationOutcome }> {
   const local = assertKeyRevocationRequest(workspace, purpose, keyId, reason, passphrase);
-  const trustConfig = await resignTrustConfigForRevocation(workspace, keyId, reason);
+  let trustConfig: TrustConfigRevocationOutcome | undefined;
   const locked = <T>(operation: () => T): T => withControlFileLock({ root: vaultPaths(workspace).keysDir, name: "key-revocations", operation });
   for (let attempt = 0; attempt < 3; ++attempt) {
     const plan = locked(() => {
@@ -531,6 +536,7 @@ export async function revokeKeyAsync(workspace: string, purpose: KeyPurpose, key
         keyset: canonicalize(keysetIdentity(workspace)) };
     });
     const prepared = await signPurposeRevocationList(workspace, plan.list, opts);
+    const trustOutcome = trustConfig ??= await resignTrustConfigForRevocation(workspace, keyId, reason);
     const result = locked(() => {
       const location = keyRevocationLocation(workspace);
       recoverPendingRevocationList(location);
@@ -549,7 +555,7 @@ export async function revokeKeyAsync(workspace: string, purpose: KeyPurpose, key
       }
       assertSigningKeyUsable(workspace, "revocation-list", description.publicKeyPem, provider);
       const published = publishSignedRevocationList(location, prepared.signed, logRevocationSequence);
-      return { listId: location.listId, sequence: published.list.sequence, trustConfig };
+      return { listId: location.listId, sequence: published.list.sequence, trustConfig: trustOutcome };
     });
     if (result !== null) return result;
   }

@@ -37,6 +37,19 @@ describe("the industry pages", () => {
   });
 });
 
+test("current website copy states the per-question level reach", () => {
+  const pages = ["executive.html", "compliance.html", "lite.html", "vs-promptfoo.html", "llms.txt"];
+  const blogSummary = visible(read("website/blog.html").split("<!-- Article:")[0]);
+  const currentCopy = [...pages.map((page) => [page, visible(read(`website/${page}`))]), ["blog.html index", blogSummary]];
+  for (const [page, text] of currentCopy) {
+    expect(text, page).toContain("Four of the 244 default questions can reach L2.");
+    expect(text, page).toContain(page === "lite.html"
+      ? "Only one of those questions, AMC-5.29, can reach L3 through L5"
+      : "Only AMC-5.29 can reach L3–L5");
+    expect(text, page).not.toMatch(/L2 is the highest|highest level[^.]*\bL2\b|\bL2 at most\b|no question can reach L3|not evaluated yet/i);
+  }
+});
+
 describe("the methodology and frameworks pages", () => {
   test("state the real number of frameworks", () => {
     const count = `${complianceFrameworkFamilies.length} frameworks`;
@@ -45,9 +58,15 @@ describe("the methodology and frameworks pages", () => {
     expect(read("website/compliance.html").match(/<ul class="dots fw-list">([\s\S]*?)<\/ul>/)?.[1].match(/<li>/g)).toHaveLength(complianceFrameworkFamilies.length);
   });
 
-  test("never present L4 or L5 as reachable, nor the trust weights as setting the level", () => {
+  test("state the per-question level reach without presenting trust weights as setting the level", () => {
     const text = visible(read("website/methodology.html"));
-    expect(text).toContain("No question can reach L3, L4 or L5 yet");
+    expect(text).toContain("Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5.");
+    expect(text).toContain("These are levels individual questions can reach, not overall scores.");
+    for (const evidence of ["Native per-step tool evidence", "Verified anchored sampling", "A verified independent scoped attestation"]) {
+      expect(text).toContain(evidence);
+    }
+    const { html } = JSON.parse(read("website/figures/levels.json")) as { html: string };
+    expect(html).toContain("L3 to L5: only AMC-5.29, with additional evidence");
     expect(text).not.toMatch(/OBSERVED_HARDENED|1\.1×|0\.4×/);
     expect(text).toContain("They do not set a question's level");
     expect(text).not.toContain("the lowest level");

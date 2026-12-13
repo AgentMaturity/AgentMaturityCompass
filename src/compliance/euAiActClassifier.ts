@@ -87,6 +87,7 @@ export interface EuAiActRemediationItem {
 }
 
 export interface EuAiActClassification {
+  applicability: "unresolved";
   riskTier: EuAiActRiskTier;
   articles: string[];
   findings: EuAiActFinding[];
@@ -110,6 +111,7 @@ export interface EuAiActRoadmapStep {
 }
 
 export interface EuAiActComplianceRoadmap {
+  applicability: "unresolved";
   framework: "EU_AI_ACT";
   riskTier: EuAiActRiskTier;
   totalSteps: number;
@@ -178,6 +180,10 @@ const TRANSPARENCY_RULES: Rule[] = [
     description: "Deployers must disclose that deep fake image, audio or video content, and AI-written text published to inform the public, was artificially generated or manipulated." },
 ];
 
+export function listEuAiActClassifierCases(): ReadonlyArray<keyof AgentCapabilities> {
+  return [...UNACCEPTABLE_RULES, ...HIGH_RISK_RULES, ...TRANSPARENCY_RULES].map(({ flag }) => flag);
+}
+
 function matches(capabilities: AgentCapabilities, rules: Rule[], severity: EuAiActFinding["severity"], articles: Set<string>): EuAiActFinding[] {
   return rules.filter((rule) => capabilities[rule.flag]).map(({ article, title, description }) => {
     articles.add(article);
@@ -207,6 +213,7 @@ function buildResult(
   const art50 = [...new Set([...articles].filter((a) => a.startsWith("Art. 50")))];
   const annexIII = [...articles].filter((a) => a.includes("Annex III"));
   return {
+    applicability: "unresolved",
     riskTier: tier,
     articles: Array.from(articles),
     findings,
@@ -560,6 +567,7 @@ export function generateEuAiActRoadmap(classification: EuAiActClassification): E
 
   return {
     framework: "EU_AI_ACT",
+    applicability: "unresolved",
     riskTier,
     totalSteps: phases.length,
     estimatedTotalWeeks: totalWeeks,

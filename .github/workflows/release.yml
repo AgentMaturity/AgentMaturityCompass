@@ -106,6 +106,11 @@ jobs:
       - name: Install the Python SDK's test dependency
         run: python3 -m pip install --require-hashes -r sdk/python/requirements-ci.txt
 
+      - name: Set up Helm for full test suite
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+        with:
+          version: "v4.3.0"
+
       # Version, one CHANGELOG heading, release notes, no pending changesets.
       - name: Check the release candidate
         run: node scripts/check-release-candidate.mjs

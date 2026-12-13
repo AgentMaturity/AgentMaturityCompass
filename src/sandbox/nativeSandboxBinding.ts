@@ -76,6 +76,7 @@ export function createNativeSandboxBash(options: {
   readonly onOutput?: (execution: ToolExecution, stream: "stdout" | "stderr", text: string) => void;
   readonly scrubValues?: readonly string[];
   readonly onRun?: BashToolDeps["onRun"];
+  readonly fullCapture?: BashToolDeps["fullCapture"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
@@ -83,7 +84,7 @@ export function createNativeSandboxBash(options: {
   const { workspace, record, recordEgress } = options;
   const scrubValues = Object.freeze([...(options.scrubValues ?? [])]);
   const admissions = new WeakMap<ToolExecution, NativeSandboxValidationPermit>();
-  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, runConfined: async (execution, command, timeoutMs, cwd) => {
+  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);
@@ -108,7 +109,8 @@ export function createNativeSandboxBash(options: {
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
         egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
         egressHowToAllow: (entries: readonly string[]) => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`,
-        ...(options.onOutput ? { onOutput: (stream: "stdout" | "stderr", text: string) => options.onOutput!(execution, stream, text) } : {}),
+        // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
+        ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),
         ...(recordEgress ? { onEgress: (row: ShellEgressRow) => recordEgress(execution, row) } : {}) };
       // Policy preparation awaits imports; a directory replaced during that time cannot escape the workspace.
       if (insideWorkspace(workspace, cwd).full !== cwd || !statSync(cwd).isDirectory()) {

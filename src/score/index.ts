@@ -143,6 +143,7 @@ export type { MultiAgentDimensionScore, MultiAgentProfile } from "./multiAgentDi
 
 export { scoreDomainPack, getDomainPackQuestions, listDomainPacks } from "./domainPacks.js";
 export type { DomainPackResult, DomainPackAssessment } from "./domainPacks.js";
+export { level, likert, type Level0to5, type Likert1to5 } from "./units.js";
 
 export { computeTrajectory, analyzePopulationRisk } from "./predictiveMaturity.js";
 export type { MaturityTrajectory, PopulationRiskReport } from "./predictiveMaturity.js";

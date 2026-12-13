@@ -1,13 +1,14 @@
 // Proposed destination: tests/keys/asyncKeyRevokeDigestV2.test.ts. Additive v2 successor; frozen v1/race tests stay intact.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { initWorkspace } from "../../src/workspace.js";
+import YAML from "yaml";
+import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { revokeKeyAsync, rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
-import { boundKeyset, commitKeyset } from "../../src/keys/keyset.js";
+import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { keyRevocationLocation, readKeyRevocations } from "../../src/keys/keyRevocations.js";
 import { nextRevocationList, publishRevocationList, readAnchoredRevocationList, revocationListSha256 } from "../../src/keys/revocationList.js";
 import { withControlFileLock } from "../../src/lifecycle/controlFileLock.js";
@@ -39,19 +40,24 @@ describe("async key-revoke owner flow selects digest-v2 before provider signing"
     expect(old.signatureVersion).toBeUndefined();
 
     const key = fakeKey(kind), ref = { provider: "aws-kms" as const, id: AWS_ARN("large-owner-revocation") }, fake = awsFake({ [ref.id]: key });
-    const provider = awsKmsProvider(fake.call), description = await provider.describe(ref), keyset = boundKeyset(ws)!;
-    // Owned, authenticated key-set fixture state; current bind CLI remains ledger-row-only until its other callers migrate.
-    commitKeyset(ws, { keys: keyset.keys, providers: { ...keyset.providers, "revocation-list": {
-      provider: ref.provider, id: ref.id, keyId: description.keyId, algorithm: description.algorithm,
-      protection: description.protection, protectionBasis: description.protectionBasis } },
-      writes: [{ path: join(ws, ".amc", "keys", "revocation-list-provider.pub"), bytes: description.publicKeyPem, mode: 0o644 }] });
-    await expect(revokeKeyAsync(ws, "receipt", retired, "superseded", PASS, { provider })).resolves.toMatchObject({ sequence: large.sequence + 1 });
+    const provider = awsKmsProvider(fake.call), description = await provider.describe(ref);
+    const configPath = join(ws, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8"));
+    config.keys = { refs: { "revocation-list": ref } };
+    writeFileSync(configPath, YAML.stringify(config));
+    signAmcConfig(ws);
+    await bindPurposeProviderKey(ws, "revocation-list", { provider, passphrase: PASS });
+    const cutover = readAnchoredRevocationList(keyRevocationLocation(ws))!;
+    expect(cutover.signatureVersion).toBe(2);
+    expect(cutover.list.previousSha256).toBe(revocationListSha256(large));
+    expect(cutover.list.revoked).toEqual(rows);
+    const requestCount = fake.requests.length;
+    await expect(revokeKeyAsync(ws, "receipt", retired, "superseded", PASS, { provider })).resolves.toMatchObject({ sequence: cutover.list.sequence + 1 });
     const published = readAnchoredRevocationList(keyRevocationLocation(ws))!;
-    expect(published.signatureVersion).toBe(2); expect(published.list.previousSha256).toBe(revocationListSha256(large));
+    expect(published.signatureVersion).toBe(2); expect(published.list.previousSha256).toBe(revocationListSha256(cutover.list));
     expect(published.list.revoked.map(row => row.id).sort()).toEqual([...rows.map(row => row.id), retired].sort());
     const legacy = Buffer.from("AMC_REVOCATION_LIST_V1\0" + canonicalize(published.list)); expect(legacy.length).toBeGreaterThan(4096);
     const exact = Buffer.concat([Buffer.from("AMC_REVOCATION_LIST_V2_DIGEST\0"), createHash("sha256").update(legacy).digest()]);
-    const requests = fake.requests.filter(row => row.operation === "Sign"); expect(requests).toHaveLength(1);
+    const requests = fake.requests.slice(requestCount).filter(row => row.operation === "Sign"); expect(requests).toHaveLength(1);
     expect(Buffer.from(requests[0]!.input.Message as Uint8Array)).toEqual(exact); expect(requests[0]!.input.MessageType).toBe("RAW");
     expect(readKeyRevocations(ws, true).map(row => row.keyId)).toContain(retired); expect(getSigningKey(ws, "receipt")).toContain("PRIVATE KEY");
 

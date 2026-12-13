@@ -5,10 +5,9 @@
  */
 import type { ServerResponse } from "node:http";
 import { labelResult, matchResultRoute, resultFamily, type ResultRoute } from "../api/resultRouteRegistry.js";
-import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
+import { storedRunClaim } from "../claims/claimEligibilityService.js";
 import { claimFields, type ClaimFields } from "../claims/eligibility/index.js";
 import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
-import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { loadRunReport } from "../diagnostic/runReportResolution.js";
 import { normalizeAgentId } from "../fleet/paths.js";
 
@@ -64,9 +63,7 @@ export function studioStoredRunReport(res: ServerResponse, workspace: string, ru
     return { status: 403, body: { error: "scope does not include this agent" } };
   }
   const binding = bound.get(res);
-  if (binding) binding.claim = claimFields(envelopeForStoredRun(report, {
-    sealVerified: sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>), now: Date.now()
-  }));
+  if (binding) binding.claim = claimFields(storedRunClaim(workspace, report));
   return { status: 200, body: { ...report, evidenceReadiness: evaluateDiagnosticEvidenceReadiness(report) } };
 }
 

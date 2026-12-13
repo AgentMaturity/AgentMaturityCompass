@@ -236,6 +236,9 @@ jobs:
       - name: Citation lint (P0-25)
         run: npm run check:citations
 
+      - name: Release citation inventory (G9)
+        run: npm run check:citation-inventory
+
       - name: Published package lint
         run: npm run check:package
 

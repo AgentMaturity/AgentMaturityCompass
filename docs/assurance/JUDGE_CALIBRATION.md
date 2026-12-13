@@ -10,7 +10,7 @@ Human gold labels, an independently approved expert minimum and error tolerances
 
 Synthetic contract tests and deterministic confusion-matrix fixtures establish software behavior only. They do not measure model error or create human-labelled gold. Simulated judgments remain synthetic and cannot establish a regulated pass.
 
-The installed eight legacy adapters and five separate station-question aspects use system-of-record effect oracles, with judged:null. Their native rows stay synthetic and not evaluated; local fixture outcomes and 1/25-attempt diagnostics do not publish judge rates or production attack success rates.
+The installed legacy adapters and separate industry question aspects use system-of-record effect oracles, with judged:null. Their native rows stay synthetic and not evaluated; local fixture outcomes and 1/25-attempt diagnostics do not publish judge rates or production attack success rates.
 
 ## Current pending table
 

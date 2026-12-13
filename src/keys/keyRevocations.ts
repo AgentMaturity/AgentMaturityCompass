@@ -26,8 +26,10 @@ function keysDir(workspace: string): string {
 const LIST_REL = ".amc/keys/revocations.signed.json";
 const keyFile = (workspace: string, name: string) => readContainedOrNull(workspace, `.amc/keys/${name}`, 1024 * 1024)?.toString("utf8") ?? null;
 
-/** The revocation-list key history from the public files; a history that does not authenticate trusts only the current key. */
+/** Bound workspaces require the exact provider pin for the live list; unbound workspaces use local purpose history. */
 function trustedRevocationKeys(workspace: string): string[] {
+  const provider = boundProviderKey(workspace, "revocation-list");
+  if (provider !== null) return [provider.publicKeyPem];
   const current = keyFile(workspace, "revocation-list.pub");
   if (current === null) throw new Error("revocation-list.pub is missing; the key revocation list cannot be verified");
   assertBoundPublicKey(workspace, "revocation-list", current);
@@ -35,8 +37,7 @@ function trustedRevocationKeys(workspace: string): string[] {
   try {
     history = verifyKeyHistoryEnvelope(JSON.parse(keyFile(workspace, "revocation-list_history.json") ?? "null"), "revocation-list", current).envelope?.entries.map(entry => entry.publicKeyPem) ?? [];
   } catch { /* an unauthenticated history adds no keys */ }
-  const provider = boundProviderKey(workspace, "revocation-list")?.publicKeyPem;
-  return [...new Set([...history, current, ...(provider === undefined ? [] : [provider])])];
+  return [...new Set([...history, current])];
 }
 
 /** Where the list lives; `trusted` overrides the keys read from the public files (a writer that holds them already). */

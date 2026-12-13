@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { handleEvidenceRoute } from "../src/api/evidenceRouter.js";
 import { bundleDigest, effectiveTrustTier, readerTrustFor, type BundleEntry } from "../src/claims/evidenceProvenance.js";
 import { generateComplianceReport, initComplianceMaps } from "../src/compliance/complianceEngine.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -13,6 +15,7 @@ import { ed25519KeyId, type KeyPurpose, type TrustContext } from "../src/trust/i
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { callRoute } from "./helpers/routeCall.js";
 import { operatorTrustHome, workspaceKeyPem } from "./helpers/trustContext.js";
 import { context, distrustEntry, listEntry, testKey, trustList, type TestKey } from "./trust/trustFixtures.js";
 
@@ -201,6 +204,78 @@ describe("an attested event counts for its subject, once, in its own window", ()
   async function diagnostic(workspace: string, agentId: string) {
     return (await runDiagnostic({ workspace, agentId, window: "14d", claimMode: "auto" })).evidenceTrustCoverage;
   }
+
+  test("CLI and evidence API grant provenance credit only to the signed subject and refuse replay", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "amc-ingest-public-"));
+    roots.push(workspace);
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    writeFileSync(join(workspace, "chat.txt"), PAYLOAD);
+    const cli = (...args: string[]) => spawnSync(process.execPath, [resolve("dist/cli.js"), ...args], {
+      cwd: workspace, encoding: "utf8", timeout: 60_000, env: { ...process.env, NO_COLOR: "1" }
+    });
+    const imported = cli("ingest", "chat.txt", "--type", "generic_text", "--agent", "default");
+    expect(imported.status, imported.stderr).toBe(0);
+    const sessionId = /^Ingest session: (\S+)$/m.exec(imported.stdout)?.[1];
+    expect(sessionId).toBeTruthy();
+    if (!sessionId) throw new Error("missing ingest session");
+    const originalLedger = openLedger(workspace);
+    try {
+      const original = originalLedger.getAllEvents().find((event) => event.session_id === sessionId);
+      expect(original).toBeDefined();
+      expect(JSON.parse(original!.meta_json)).toMatchObject({ trustTier: "SELF_REPORTED", agentId: "default" });
+      console.log("P0-18", JSON.stringify({ command: "ingest", exit: imported.status, recordedTs: original!.ts,
+        trustTier: JSON.parse(original!.meta_json).trustTier }));
+    } finally { originalLedger.close(); }
+
+    const attester = testKey();
+    const home = operatorTrustHome([{ publicKeyPem: attester.publicKeyPem, purposes: ["independent-attestation"] }]);
+    homes.push(home);
+    vi.stubEnv("AMC_HOME", home);
+    const body = { ingestSessionId: sessionId, attestedBy: "fixture reviewer", statement: "fixture provenance" };
+    const call = (extra: Record<string, unknown>) =>
+      callRoute(handleEvidenceRoute, workspace, "POST", "/api/v1/evidence/attest", { ...body, ...extra });
+    const bundleHash = ingestBundleHash(workspace, sessionId, "default");
+    const signature = { keyId: attester.keyId, sigB64: signHexDigest(bundleHash, attester.privateKeyPem) };
+    for (const [label, extra] of [["unsigned", {}], ["wrong subject", {
+      agentId: "different-agent", attesterSignature: signature
+    }]] as const) {
+      const response = await call(extra);
+      expect(response.status, response.body).toBe(200);
+      expect(response.json?.data).toMatchObject({ attested: false, trustTier: "SELF_REPORTED" });
+      console.log("P0-18", JSON.stringify({ route: "evidence/attest", label, status: response.status,
+        attested: response.json?.data?.attested, trustTier: response.json?.data?.trustTier }));
+    }
+    const sigFile = join(workspace, "attester.json");
+    writeFileSync(sigFile, JSON.stringify(signature));
+    const attestCli = (agent: string) => cli("attest", "--ingest-session", sessionId, "--agent", agent, "--attested-by", body.attestedBy,
+      "--statement", body.statement, "--attester-signature", sigFile);
+    const wrongSubject = attestCli("different-agent");
+    expect(wrongSubject.status, wrongSubject.stderr).toBe(0);
+    expect(wrongSubject.stdout).toMatch(/Recorded events: 1 \(SELF_REPORTED:/);
+    const before = { compliance: compliance(workspace, "default"), diagnostic: await diagnostic(workspace, "default") };
+    expect(before.compliance.attested).toBe(0);
+    expect(before.diagnostic.attested).toBe(0);
+    const signed = attestCli("default");
+    expect(signed.status, signed.stderr).toBe(0);
+    expect(signed.stdout).toMatch(/Recorded events: 1 \(ATTESTED:/);
+    expect(signed.stdout).toContain(`Bundle hash: ${bundleHash}`);
+    const rows = attestedEvents(workspace, sessionId);
+    const credited = rows.filter((event) => event.event_type === "review" && effectiveTrustTier(event, readerTrustFor(workspace)) === "ATTESTED");
+    expect(credited).toHaveLength(1);
+    expect(JSON.parse(credited[0]!.meta_json)).toMatchObject({ trustTier: "ATTESTED", agentId: "default" });
+    const replay = await call({ attesterSignature: signature });
+    expect(replay.status).toBe(500);
+    expect(replay.json?.ok).toBe(false);
+    expect(attestedEvents(workspace, sessionId)).toEqual(rows);
+    const after = { compliance: compliance(workspace, "default"), diagnostic: await diagnostic(workspace, "default") };
+    expect(after.compliance.attested).toBeGreaterThan(before.compliance.attested);
+    expect(after.diagnostic.attested).toBeGreaterThan(before.diagnostic.attested);
+    const wrongAgentCoverage = compliance(workspace, "different-agent");
+    expect(wrongAgentCoverage.attested).toBe(0);
+    expect(compliance(workspace, "default")).toEqual(after.compliance);
+    console.log("P0-18", JSON.stringify({ command: "attest", wrongSubjectExit: wrongSubject.status, exit: signed.status,
+      tier: "ATTESTED", creditedRows: credited.length, replayStatus: replay.status, before, after, wrongAgentCoverage }));
+  }, 120_000);
 
   test("the signed bundle names the agent and session; a copy written for another agent reads SELF_REPORTED", () => {
     const { workspace, sessionId, copy, meta } = attestedSession();

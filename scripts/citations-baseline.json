@@ -27,7 +27,7 @@
       "counts": {
         "src/domains/domainRegistry.ts": 14,
         "src/domains/industryPacks.ts": 221,
-        "src/domains/packs/catalogueEu.ts": 97,
+        "src/domains/packs/catalogueEu.ts": 96,
         "src/domains/packs/catalogueIntl.ts": 151,
         "src/domains/packs/catalogueUs.ts": 76,
         "catalog/questionnaires/domain-rubrics.yaml": 29

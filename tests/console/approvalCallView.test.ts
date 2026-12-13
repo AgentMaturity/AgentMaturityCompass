@@ -3,7 +3,7 @@ import { approvalCallHtml, offersApprove } from "../../src/console/assets/approv
 
 /** UX-04 (H2, M3): the console offers Approve only from the server's `approveHere` flag, on every card and list row. */
 describe("approval controls from the server's flag", () => {
-  const base = { approvalRequestId: "apprreq_x", toolName: "bash", actionClass: "WRITE_HIGH", riskTier: "high" };
+  const base = { approvalRequestId: "apprreq_x", toolName: "bash", actionClass: "WRITE_HIGH", riskTier: "high", status: "PENDING" };
   it("offers Approve only for a call Studio marked shown whole", () => {
     expect(offersApprove({ ...base, call: { title: "Run a shell command", lines: ["Command: ls"], complete: true, folder: ".", digest: "a".repeat(64), approveHere: true } })).toBe(true);
     expect(offersApprove({ ...base, call: { withheld: ["aws key"], digest: "a".repeat(64), approveHere: false } }), "withheld").toBe(false);
@@ -27,5 +27,16 @@ describe("approval controls from the server's flag", () => {
       adjusted: "AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) <b>." } };
     expect(approvalCallHtml(row)).toContain("AMC converted part of this call before anyone was asked: timeoutMs (sent as text, read as a whole number) &lt;b&gt;.");
     expect(offersApprove(row)).toBe(true);
+  });
+  it("distinguishes the requested tool from its approval rule and describes a denied call without implying execution", () => {
+    const row = { ...base, toolName: "fs.read", actionClass: "WRITE_LOW", status: "DENIED",
+      call: { title: "Read a file", lines: ["Read: workspace/example.txt"], complete: true, folder: "." } };
+    const html = approvalCallHtml(row);
+    expect(html).toContain("Requested call: Read a file");
+    expect(html).toContain("<dt>Tool</dt><dd>fs.read</dd>");
+    expect(html).toContain("<dt>Approval rule</dt><dd>Small changes</dd>");
+    expect(html).toContain("<dt>Approval risk</dt><dd>high</dd>");
+    expect(html).not.toMatch(/What you are approving|Kind of action/);
+    expect(approvalCallHtml({ ...row, call: { withheld: ["secret"] } })).not.toContain("Decide it at the terminal");
   });
 });

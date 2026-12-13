@@ -74,14 +74,17 @@ export function gapListHtml(report, limit = 3) {
 
 const DECIDED_LABEL = { PENDING: "Waiting", QUORUM_MET: "Approved", CONSUMED: "Approved", APPROVED: "Approved", DENIED: "Turned down", EXPIRED: "Expired", CANCELLED: "Cancelled" };
 
-/** An approval request's path: asked, then its decision in two words, then used. */
+// A met quorum proves the decision, not whether the tool ran. Not every tool records consumption.
+export const approvalStatusLabel = (status) => status === "QUORUM_MET" ? "Approval quorum met" : plainCode(status);
+
+/** An approval request's path: asked, then decided, with use shown only when recorded. */
 export function approvalRoute(status) {
   const s = String(status ?? "");
   const decided = s === "PENDING" ? "wait" : ["QUORUM_MET", "CONSUMED", "APPROVED"].includes(s) ? "done" : "stop";
   return routeTrack([
     { label: "Asked", state: "done" },
-    { label: DECIDED_LABEL[s] ?? "Decided", state: decided, hint: plainCode(s) },
-    { label: s === "CONSUMED" ? "Used" : "Done", state: s === "CONSUMED" ? "done" : "todo" }
+    { label: DECIDED_LABEL[s] ?? "Decided", state: decided, hint: approvalStatusLabel(s) },
+    ...(s === "CONSUMED" ? [{ label: "Used", state: "done" }] : [])
   ], { label: "Where this request is", className: "route-small" });
 }
 
@@ -122,7 +125,7 @@ export function approvalPeopleHtml(row, detail = null) {
  */
 export function approvalSubHtml(row, detail = null) {
   const request = detail?.request ?? row ?? {};
-  const risk = row?.riskTier ? `${String(row.riskTier)[0].toUpperCase()}${String(row.riskTier).slice(1)} risk` : "";
+  const risk = row?.riskTier ? `Approval risk: ${row.riskTier}` : "";
   const ts = Number(row?.createdTs ?? request.createdTs);
   const asked = ts > 0 ? `Asked ${new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.` : "";
   const tool = request.toolName ? `<code>${esc(request.toolName)}</code>. ` : "";
@@ -137,7 +140,7 @@ export function approvalSubHtml(row, detail = null) {
  */
 export function approvalCardHtml(row, { controls = "", href = "", selected = false, detail = null, details = "" } = {}) {
   const id = String(row?.approvalRequestId ?? "");
-  const title = plainCode(row?.actionClass || "Request");
+  const title = row?.actionClass ? `Approval rule: ${plainCode(row.actionClass)}` : "Approval request";
   return `<article class="appr-card${selected ? " selected" : ""}" data-appr="${esc(id)}">
     <div class="appr-head">${icon("approvals", { size: 22 })}<div><strong class="appr-title">${esc(title)}</strong>`
     + `${approvalSubHtml(row, detail)}</div>`

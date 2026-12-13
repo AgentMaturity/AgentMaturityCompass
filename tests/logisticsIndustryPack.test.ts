@@ -45,6 +45,8 @@ describe("freight, 3PL, and warehouse industry pack", () => {
     expect(pack.questions.length).toBeGreaterThanOrEqual(15);
     // P1-44: with no answers nothing is evaluated: no level, no gap, every question listed (was L1 and a gap each).
     expect(baseline.level).toBeNull();
+    expect(baseline.percentage).toBeNull();
+    expect(baseline.eligibleLevel).toBeNull();
     expect(baseline.selfAssessment).toEqual({ complete: false, answered: 0, total: pack.questions.length });
     expect(baseline.complianceGaps).toEqual([]);
     expect(baseline.notEvaluatedQuestionIds).toEqual(pack.questions.map((question) => question.id));
@@ -57,5 +59,10 @@ describe("freight, 3PL, and warehouse industry pack", () => {
     expect(mature.claimKind).toBe("self_reported");
     expect(mature.eligibleLevel).toBe(1);
     expect("certified" in mature).toBe(false);
+  });
+
+  test.each([6, -1, 2.5, 80])("rejects %s as a logistics Likert answer", (invalid) => {
+    const pack = getIndustryPack("freight-3pl-warehouse");
+    expect(() => scoreIndustryPack(pack.id, { [pack.questions[0]!.id]: invalid })).toThrow(RangeError);
   });
 });

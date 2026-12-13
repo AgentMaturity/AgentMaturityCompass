@@ -91,7 +91,7 @@ export interface FixtureState { tools: RemoteTool[]; pageSize?: number; result?:
 const cleanups: (() => Promise<void>)[] = [];
 export async function closeNativeMcpFixtures(): Promise<void> { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); }
 
-export function setupNativeMcpFixture(state: FixtureState, permitted = state.tools.map(remote => remote.name), actionClass: "READ_ONLY" | "WRITE_HIGH" = "READ_ONLY") {
+export function setupNativeMcpFixture(state: FixtureState, permitted = state.tools.map(remote => remote.name), actionClass: "READ_ONLY" | "WRITE_LOW" | "WRITE_HIGH" = "READ_ONLY") {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-fixture-vault-passphrase");
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-native-mcp-")));
   cleanups.push(async () => { rmSync(workspace, { recursive: true, force: true }); });

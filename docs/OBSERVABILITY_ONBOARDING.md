@@ -49,7 +49,9 @@ python3 -m venv "$work/venv"
 
 Verify each returned identity with the command above and add `--synthetic`. A search for the same IDs under another project returns no receipt. The committed [offline support trace](../examples/harness-comparison/support-trace/README.md) exercises a richer trace and independent answer checks.
 
-| Qualification | Outcome on the local fixture |
+These outcomes were reported for local fixture runs, not for the current release candidate in hosted CI.
+
+| Qualification | Reported local outcome |
 |---|---|
 | Direct JSON synthetic probe into Studio | Scoped signed receipt. A repeated probe returned the same receipt. |
 | Python 3.12, SDK 1.38.0, gRPC → Collector core 0.143.0 → AMC JSON | Two sends of one span. One durable receipt matched the source trace and span IDs. |

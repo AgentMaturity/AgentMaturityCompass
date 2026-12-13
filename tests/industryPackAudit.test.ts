@@ -69,6 +69,9 @@ describe("industry pack audit", () => {
     }
     const euCoverage = audit.frameworkCoverage.find((f) => f.framework === "EU AI Act");
     expect(euCoverage?.controls).toBe(audit.controls.length);
+    expect(euCoverage?.status).toBe("not_evaluated");
+    expect(audit.euAIActApplicability).toBe("unresolved");
+    expect(audit.controls.flatMap((c) => c.crosswalk).every((entry) => entry.applicability === "unresolved")).toBe(true);
   });
 
   test("generates a concrete remediation for every control below PASS, none for PASS", () => {

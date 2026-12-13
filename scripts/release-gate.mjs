@@ -3,10 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runGateDag } from "./lib/gateDag.mjs";
 import { signGateReceipt } from "./lib/releaseGateReceipt.mjs";
+import { validateZeroSkipVitestReport } from "./lib/vitestZeroSkipReport.mjs";
+
+function resolveGitCommit(root) {
+  const git = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", timeout: 10_000 });
+  return git.status === 0 && /^[0-9a-f]{40}$/.test(git.stdout.trim()) ? git.stdout.trim() : null;
+}
 
 function outputTail(current, chunk) {
   return `${current}${chunk.toString()}`.slice(-4000);
@@ -142,8 +147,14 @@ fetch(url, { signal: controller.signal }).then((res) => {
 /** Run registered checks; dependency omissions remain explicit in the receipt. */
 export async function releaseGate({
   root = process.cwd(), quick = false, liveUrl = process.env.AMC_RELEASE_GATE_LIVE_URL,
+  supervisordPath = process.env.AMC_QUALIFICATION_SUPERVISORD,
+  runTraceTransition = process.env.AMC_QUALIFICATION_TRACE_TRANSITION === "1",
+  platform = process.platform,
+  commit = resolveGitCommit(root),
   execute = runStep
 } = {}) {
+  const supervisordBin = typeof supervisordPath === "string" ? supervisordPath.trim() : "";
+  const traceTransitionEnabled = Boolean(runTraceTransition);
   const temporary = mkdtempSync(join(tmpdir(), "amc-release-gate-artifacts-"));
   const inventoryPath = join(temporary, "CLI_COMMAND_INVENTORY.md");
   let steps = [];
@@ -151,53 +162,28 @@ export async function releaseGate({
   const add = (id, run, needs = []) => tasks.push({ id, run, needs, allowFailure: false,
     after: tasks.length ? [tasks[tasks.length - 1].id] : [] });
   const step = (id, command, args, options = {}) => execute(id, command, args, { cwd: root, ...options });
-  const vitestStep = async (id, args, timeoutMs, quickReason) => {
+  const vitestStep = async (id, args, timeoutMs, skipReason, options = {}) => {
+    const { skip = quick, env } = options;
     let testReportPath = null;
-    if (!quick) {
+    if (!skip) {
       const reports = join(root, "tmp", "release-gate");
       mkdirSync(reports, { recursive: true });
       testReportPath = join(mkdtempSync(join(reports, `vitest-${id}-`)), "results.json");
     }
-    const suite = quick
-      ? skippedStep(id, quickReason)
+    const suite = skip
+      ? skippedStep(id, skipReason)
       : await step(id, "npx", ["vitest", "run", ...args, "--reporter=dot", "--reporter=json",
         ...(testReportPath ? [`--outputFile.json=${testReportPath}`] : [])], {
-        timeoutMs, remediation: `Fix ${id} before release.`
+        timeoutMs, ...(env ? { env } : {}), remediation: `Fix ${id} before release.`
       });
     if (testReportPath) {
-      const produced = existsSync(testReportPath);
-      let valid = false;
-      let sha256 = null;
-      let counts = null;
-      if (produced) {
-        const bytes = readFileSync(testReportPath);
-        sha256 = createHash("sha256").update(bytes).digest("hex");
-        try {
-          const report = JSON.parse(bytes.toString("utf8"));
-          const count = (value) => Number.isFinite(value) ? value : null;
-          counts = {
-            total: count(report?.numTotalTests), passed: count(report?.numPassedTests),
-            failed: count(report?.numFailedTests), pending: count(report?.numPendingTests),
-            todo: count(report?.numTodoTests), failedSuites: count(report?.numFailedTestSuites),
-            pendingSuites: count(report?.numPendingTestSuites),
-            files: Array.isArray(report?.testResults) ? report.testResults.length : null
-          };
-          // This mandatory profile permits no skipped/todo tests. Vitest's JSON
-          // success excludes unhandled errors, so process success is also required below.
-          valid = report?.success === true
-            && Object.values(counts).every((value) => Number.isInteger(value) && value >= 0)
-            && counts.passed > 0 && counts.total === counts.passed
-            && counts.failed === 0 && counts.pending === 0 && counts.todo === 0
-            && counts.failedSuites === 0 && counts.pendingSuites === 0 && counts.files > 0
-            && report.testResults.every((file) => file?.status === "passed" && file.message === "");
-        } catch { /* Malformed reports cannot qualify successful execution. */ }
-      }
-      if (suite.status === "passed" && !valid) {
+      const artifact = validateZeroSkipVitestReport(testReportPath);
+      if (suite.status === "passed" && !artifact.valid) {
         suite.status = "failed";
         suite.stderr = "Vitest exited successfully without a valid JSON report of passing tests and zero failed, pending, todo, or errored suites.";
         suite.remediation = "Fix structured Vitest reporting and execute every mandatory test before qualifying the full suite.";
       }
-      suite.artifact = { path: testReportPath, produced, valid, sha256, counts, temporary: false, retained: true };
+      suite.artifact = artifact;
     }
     return suite;
   };
@@ -247,7 +233,8 @@ export async function releaseGate({
     add("full-test-suite", () => vitestStep("full-test-suite", ["--coverage", "--coverage.reportOnFailure", "--exclude", "tests/performance/**"],
       7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release."), quick ? [] : ["build"]);
     add("performance-floors", () => vitestStep("performance-floors", ["tests/performance", "--no-file-parallelism"],
-      600_000, "Quick mode skips serial performance floors; run the full release gate."), quick ? [] : ["build"]);
+      600_000, "Quick mode skips serial performance floors; run the full release gate.",
+      { env: { AMC_SUBJECT_SEARCH_PERF: "1" } }), quick ? [] : ["build"]);
     add("per-file-coverage", () => quick
       ? skippedStep("per-file-coverage", "Quick mode omits coverage measurement and per-file enforcement.")
       : step("per-file-coverage", "npm", ["run", "check:coverage"], {
@@ -282,6 +269,24 @@ export async function releaseGate({
         timeoutMs: 600_000,
         remediation: "Fix install, one-command score, domain-pack, or persona-specific CLI regressions."
       }), quick ? [] : ["build"]);
+    add("supervisord-qualification", () => vitestStep(
+      "supervisord-qualification",
+      ["--mode", "supervisord", "--no-file-parallelism"],
+      180_000,
+      quick
+        ? "Quick mode skips Supervisor worker qualification; set AMC_QUALIFICATION_SUPERVISORD and run the full release gate."
+        : "supervisord-qualification skipped: set AMC_QUALIFICATION_SUPERVISORD to a Supervisor 4.x executable to execute npm run test:supervisord.",
+      { skip: quick || !supervisordBin, env: supervisordBin ? { AMC_QUALIFICATION_SUPERVISORD: supervisordBin } : undefined }
+    ), quick ? [] : ["build"]);
+    add("trace-transition-qualification", () => vitestStep(
+      "trace-transition-qualification",
+      ["--mode", "trace-transition", "--no-file-parallelism"],
+      360_000,
+      quick
+        ? "Quick mode skips receiver transition qualification; set AMC_QUALIFICATION_TRACE_TRANSITION=1 and run the full release gate."
+        : "trace-transition-qualification skipped: set AMC_QUALIFICATION_TRACE_TRANSITION=1 in a full git checkout with matching pnpm-lock.yaml to execute npm run test:trace-transition.",
+      { skip: quick || !traceTransitionEnabled }
+    ), quick ? [] : ["build"]);
     add("live-deploy-health", () => liveHealthStep(liveUrl, step));
     steps = await runGateDag(tasks, (node, blocked) => skippedStep(node.id,
       `Required gates did not pass: ${blocked.join(", ")}; stale or missing evidence cannot qualify this check.`));
@@ -296,7 +301,7 @@ export async function releaseGate({
   const partial = skipped.length > 0;
   return {
     schemaVersion: "2026-09-08", receiptType: "release-gate", createdAt: new Date().toISOString(),
-    workspace: root, quick,
+    workspace: root, platform, commit, quick,
     // Preserve the process/check result contract; qualification carries completeness.
     status: failed.length === 0 ? "passed" : "failed",
     qualification: failed.length > 0 ? "failed" : partial ? "partial" : "complete",

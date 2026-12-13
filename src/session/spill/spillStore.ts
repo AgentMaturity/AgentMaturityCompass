@@ -269,6 +269,29 @@ export class SessionSpillStore {
   }
 }
 
+/**
+ * HL-20: an owner-only scratch file in a session's spill folder, unlinked before it is returned, so only the returned
+ * descriptor reaches its bytes and no exit path (a crash included) leaves it on disk. Its name passes `purge()`'s check.
+ * The unlink is not behind the deletion gate: the file is no spill object and no commitment names it, and a hold that
+ * kept it would keep unredacted bytes.
+ */
+export function openUnlinkedSessionScratch(workspace: string, sessionId: string, root: string = spillRoot(workspace)): number {
+  const store = new SessionSpillStore(workspace, sessionId, root);
+  const path = join(checkedDirectory(store.workspace, resolve(root), store.sessionHash, true), `${randomBytes(16).toString("hex")}-capture.tmp`);
+  const fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, OBJECT_FILE_MODE);
+  try {
+    const opened = fstatSync(fd);
+    ownerOnly(opened, false, true);
+    if (!sameIdentity(opened, lstatSync(path))) throw new Error("spill scratch file changed after creation");
+    unlinkSync(path);
+    return fd;
+  } catch (error) {
+    try { if (sameIdentity(fstatSync(fd), lstatSync(path))) unlinkSync(path); } catch { /* already gone or replaced: keep the first error */ }
+    closeSync(fd);
+    throw error;
+  }
+}
+
 export function resolveSpillPath(workspace: string, locator: string, root: string = spillRoot(workspace)): string | null {
   const parts = parseSpillLocator(locator);
   if (parts === null) return null;

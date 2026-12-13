@@ -1,17 +1,18 @@
 // Proposed destination: tests/keys/asyncKeyRevokeOwner.test.ts. Static proposal; no execution by reviewer.
+import { createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { initWorkspace } from "../../src/workspace.js";
-import { revokeKeyAsync, rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
+import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
+import { revokeKey, revokeKeyAsync, rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
+import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { registerKeysCommands } from "../../src/keys/keysCli.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
-import { boundKeyset, commitKeyset } from "../../src/keys/keyset.js";
 import { keyRevocationLocation, readKeyRevocations } from "../../src/keys/keyRevocations.js";
-import { encodeSignedRevocationList, nextRevocationList, readAnchoredRevocationList, revocationListSha256, signRevocationList } from "../../src/keys/revocationList.js";
+import { encodeSignedRevocationList, nextRevocationList, readAnchoredRevocationList, revocationListSha256, revocationListSigningBytes, signRevocationList } from "../../src/keys/revocationList.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
 import { signingKeyId } from "../../src/keys/algorithmPolicy.js";
 import { type KeyProvider } from "../../src/keys/provider.js";
@@ -34,15 +35,15 @@ function workspace() {
 }
 async function providerFixture() {
   const f = workspace(), key = fakeKey("p256"), ref = { provider: "aws-kms" as const, id: AWS_ARN("revocation-owner") };
-  const alias = AWS_ARN("same-public-key-alias"), fake = awsFake({ [ref.id]: key, [alias]: key }), provider = awsKmsProvider(fake.call), description = await provider.describe(ref);
-  // Real owner commit API: fixture state names this provider key for the existing revocation-list purpose.
-  // This is intentionally NOT a claim that current ledger-row-only bind CLI admits this purpose yet.
-  const before = boundKeyset(f.ws)!;
-  commitKeyset(f.ws, { keys: before.keys, providers: { ...before.providers, "revocation-list": { provider: ref.provider, id: ref.id,
-    keyId: description.keyId, algorithm: description.algorithm, protection: description.protection, protectionBasis: description.protectionBasis } },
-    writes: [{ path: join(f.ws, ".amc", "keys", "revocation-list-provider.pub"), bytes: description.publicKeyPem, mode: 0o644 }] });
+  const alias = AWS_ARN("same-public-key-alias"), failure = { fail: undefined as string | undefined };
+  const fake = awsFake({ [ref.id]: key, [alias]: key }, failure), provider = awsKmsProvider(fake.call), description = await provider.describe(ref);
+  const local = getSigningKey(f.ws, "revocation-list");
+  const path = join(f.ws, ".amc", "amc.config.yaml"), config = YAML.parse(readFileSync(path, "utf8"));
+  config.keys = { refs: { "revocation-list": ref } };
+  writeFileSync(path, YAML.stringify(config)); signAmcConfig(f.ws);
+  await bindPurposeProviderKey(f.ws, "revocation-list", { provider, passphrase: PASS });
   readKeyRevocations(f.ws, true); // warm the verified read before the first provider-signed publication
-  return { ...f, key, ref, alias, fake, provider, description };
+  return { ...f, key, ref, alias, fake, failure, local, provider, description };
 }
 function paused(provider: KeyProvider) {
   let ready!: () => void, resume!: () => void, first = true;
@@ -105,6 +106,34 @@ describe("async owner key revocation plans and publishes without awaiting inside
     await expect(revokeKeyAsync(f.ws, "receipt", f.first, "superseded", PASS, { provider: alias })).rejects.toMatchObject({ code: "KEY_PROVIDER_KEY_REFUSED" });
     expect(bytesOfList(f.ws)).toEqual(original);
     expect(existsSync(join(f.ws, ".amc", "keys", "revocations.signed.json.pending"))).toBe(false);
+  });
+
+  test("emulated KMS rejects a different key at the same ref, and an outage never publishes or uses the unlocked vault", async () => {
+    const f = await providerFixture(), original = bytesOfList(f.ws);
+    const logPath = join(f.ws, ".amc", "transparency", "log.jsonl"), log = readFileSync(logPath);
+    const mismatch = awsFake({ [f.ref.id]: fakeKey("p256") });
+    const revoke = (provider: KeyProvider) => revokeKeyAsync(f.ws, "receipt", f.first, "superseded", PASS, { provider });
+    await expect(revoke(awsKmsProvider(mismatch.call))).rejects.toMatchObject({ code: "KEY_PROVIDER_KEY_REFUSED" });
+    expect(mismatch.requests.some(row => row.operation === "Sign")).toBe(false);
+    f.failure.fail = "TimeoutError";
+    await expect(revoke(f.provider)).rejects.toMatchObject({ code: "KEY_PROVIDER_UNAVAILABLE" });
+    expect(() => revokeKey(f.ws, "receipt", f.first, "superseded", PASS)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" }));
+    expect(bytesOfList(f.ws)).toEqual(original);
+    expect(readFileSync(logPath)).toEqual(log);
+    expect(existsSync(join(f.ws, ".amc", "keys", "revocations.signed.json.pending"))).toBe(false);
+  });
+
+  test("the live list admits neither its former vault signer nor HMAC claiming the bound key ID", async () => {
+    const f = await providerFixture(), location = keyRevocationLocation(f.ws);
+    const before = readAnchoredRevocationList(location)!.list;
+    const list = nextRevocationList(location.listId, { sequence: before.sequence, sha256: revocationListSha256(before) }, [], 0);
+    const old = signRevocationList(list, f.local);
+    const hmac = createHmac("sha512", "legacy-shared-secret").update(revocationListSigningBytes(list)).digest("base64");
+    const path = join(f.ws, location.rel);
+    writeFileSync(path, encodeSignedRevocationList(old));
+    expect(() => readKeyRevocations(f.ws, true)).toThrow(/not a trusted revocation-list key/);
+    writeFileSync(path, encodeSignedRevocationList({ ...old, signature: { keyId: f.description.keyId, signature: hmac } }));
+    expect(() => readKeyRevocations(f.ws, true)).toThrow(/signature/);
   });
 
   test("the registered keys revoke CLI awaits the actual owner result and prints its final sequence", async () => {

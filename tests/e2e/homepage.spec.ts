@@ -107,3 +107,75 @@ test.describe('Homepage', () => {
     await expect(page.locator('#main-content')).toBeFocused();
   });
 });
+
+test.describe('Industry Packs free path', () => {
+  for (const { width, height, label } of [
+    { width: 1440, height: 1000, label: 'desktop' },
+    { width: 390, height: 844, label: '390px' },
+  ]) {
+    test(`browse from the free card to a station at ${label} without checkout`, async ({ page }) => {
+      const home = process.env.AMC_E2E_PAGES_ORIGIN ?? INDEX_URL;
+      const origin = new URL(home).origin;
+      const screenshots = process.env.AMC_IP_SCREENSHOT_DIR;
+      const commerce: string[] = [];
+      const commercePath = /(?:^|[./_-])(?:stripe|checkout|payment|subscribe|sign-?up|log-?in|purchase)(?:[./_-]|$)/i;
+      await page.route('**/*', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (commercePath.test(url.hostname + url.pathname) || !['GET', 'HEAD'].includes(request.method())) {
+          commerce.push(request.method() + ' ' + url.origin + url.pathname);
+          await route.abort();
+        } else if (url.origin !== origin) {
+          await route.abort();
+        } else {
+          await route.fallback();
+        }
+      });
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(home);
+      const card = page.locator('#pricing .pricing-card').filter({ has: page.getByRole('heading', { name: 'Industry Packs', exact: true }) });
+      await expect(card).toContainText('free · no licence · no account');
+      await expect(card).toContainText('are free in the current source build');
+      await expect(card).toContainText('You answer the questions yourself');
+      await expect(card).toContainText('experimental');
+      await expect(card).toContainText('published 1.1.1 release still locks the packs');
+      await expect(page.locator('#pricing')).toContainText('Nothing to buy');
+      await expect(page.locator('#pricing')).toContainText('checkout is not available');
+      const browse = card.getByRole('link', { name: /browse the packs/i });
+      await expect(card.getByRole('link')).toHaveCount(1);
+      await expect(browse).toHaveAttribute('href', '#domains');
+      if (screenshots) await card.screenshot({ path: resolve(screenshots, `${label}-free-card.png`), animations: 'disabled' });
+      await browse.click();
+      const catalogue = page.locator('#domains');
+      const heading = catalogue.getByRole('heading', { level: 2 });
+      await expect(heading).toBeInViewport();
+      await expect(heading).toContainText(/7 stations\. 41 packs/);
+      if (width === 390) {
+        const nav = page.locator('nav.nav');
+        const eyebrow = catalogue.locator('.section-heading .label');
+        await expect(eyebrow).toBeInViewport();
+        const navBottom = await nav.evaluate(element => element.getBoundingClientRect().bottom);
+        for (const label of [eyebrow, heading]) {
+          expect(await label.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThan(navBottom);
+        }
+        if (screenshots) await page.screenshot({ path: resolve(screenshots, '390px-catalogue-viewport.png'), animations: 'disabled' });
+      }
+      const health = catalogue.locator('a.station-card[href="station-health.html"]');
+      await expect(health).toBeVisible();
+      if (screenshots) await catalogue.screenshot({ path: resolve(screenshots, `${label}-catalogue.png`), animations: 'disabled' });
+      await health.click();
+      await expect(page).toHaveURL(/\/station-health\.html$/);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Health');
+      await expect(page.getByRole('button', { name: /Digital Health Record/ })).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.goBack();
+      // The 2026-12-03 home page copy answers the account question in this entry; "Do Industry Packs require an account?" is gone.
+      const paid = page.locator('.faq-item').filter({ has: page.getByRole('button', { name: /What is free and what is paid/ }) });
+      await paid.getByRole('button').click();
+      await expect(paid.locator('.faq-a')).toContainText('with no account, licence or checkout');
+      await expect(paid.locator('.faq-a')).toContainText('published 1.1.1 release still locks them behind the earlier licence gate');
+      expect(commerce).toEqual([]);
+    });
+  }
+});

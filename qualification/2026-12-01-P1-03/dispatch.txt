@@ -1,0 +1,11 @@
+Compiled Lighthouse finance entry point: provider counts in order are before durable start, after producer crash, and after a fresh approved call is blocked.
+
+P1-03 dispatch {"counts":[{"posts":0,"commits":0},{"posts":1,"commits":1},{"posts":1,"commits":1}],"crash":{"signal":"SIGKILL","pidAbsent":true},"recovery":{"outcomeUnknown":["exec_632f0f76-6432-47f1-ab9c-9e12dad429ac"],"cancelled":[],"integrityFailures":[]},"states":["requested","authorized","started","outcome_unknown"],"blocked":"authorization"}
+
+Before the production change, the WRITE_LOW stdio regression saw one fixture request then failed on the missing blocking receipt:
+AssertionError: expected [] to have a length of 1 but got +0
+Tests  1 failed | 74 skipped (75)
+
+With the binding flag and journal selection in place but the missing-journal refusal removed in a detached worktree, the focused pipeline regression failed:
+AssertionError: expected null to match object { stage: 'authorization', …(1) }
+Tests  1 failed | 25 skipped (26)

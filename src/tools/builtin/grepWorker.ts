@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { clip, MAX_FILES_WALKED, matchingLines, scanGrep, type GrepArgs, type ScanResult } from "./grepScan.js";
 import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
+import { redactCaptureSections, type CaptureRedactionInput } from "./captureRedaction.js";
 
 interface GrepWorkerInput {
   readonly kind: "grep";
@@ -28,7 +29,14 @@ interface TextWorkerInput {
   readonly args: { readonly pattern: string; readonly flags: string; readonly maxMatches: number; readonly timeoutMs: number };
 }
 
-export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput | TextWorkerInput;
+/** HL-20: a kept shell capture's streams, redacted here so the main thread never runs the filter over them. */
+interface RedactWorkerInput {
+  readonly kind: "redact";
+  readonly input: CaptureRedactionInput;
+  readonly args: { readonly timeoutMs: number };
+}
+
+export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput | TextWorkerInput | RedactWorkerInput;
 
 export type SearchResult = ScanResult;
 
@@ -69,6 +77,7 @@ export function scanText({ text, args }: TextWorkerInput): SearchResult {
 
 if (parentPort !== null) {
   const input = workerData as SearchWorkerInput;
-  if (input.kind === "text") parentPort.postMessage(scanText(input));
+  if (input.kind === "redact") parentPort.postMessage({ ok: true, output: JSON.stringify(redactCaptureSections(input.input)) });
+  else if (input.kind === "text") parentPort.postMessage(scanText(input));
   else parentPort.postMessage(input.kind === "glob" ? scanGlob(input) : scanGrep(input.workspace, input.args));
 }

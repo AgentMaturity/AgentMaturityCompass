@@ -143,6 +143,7 @@ function printClassification(result: EuAiActClassification, roles: readonly EuAi
   printClaimResult(claim, {});
   console.log("");
   console.log(`Risk Tier: ${chalk.bold(result.riskTier)}`);
+  console.log("Applicability: unresolved (advisory, not a compliance finding).");
   console.log(`Articles: ${result.articles.length > 0 ? result.articles.join(", ") : "none"}`);
   console.log("");
   console.log(result.summary);

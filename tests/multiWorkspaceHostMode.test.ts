@@ -572,6 +572,95 @@ describe("multi-workspace host mode", () => {
     }
   }, 30_000);
 
+  test("host portfolio opens a workspace with a scoped session for an owner or viewer, not an outsider", async () => {
+    const { hostDir } = setupHostWithTwoWorkspaces();
+    createHostUser({ hostDir, username: "ownerb", password: "owner-pass-123", isHostAdmin: false });
+    grantMembership({ hostDir, username: "ownerb", workspaceId: "ws-b", role: "OWNER" });
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: 0 });
+    try {
+      const base = `http://127.0.0.1:${host.port}`;
+      const openPath = "/host/api/workspaces/ws-b/open";
+      const script = await httpRaw({ url: base + "/host/console/assets/host.js", method: "GET" });
+      expect(script.body).toContain("link.href = '/host/api/workspaces/'");
+      expect((await httpRaw({ url: base + openPath, method: "GET" })).status).toBe(401);
+
+      for (const [username, password, role] of [
+        ["ownerb", "owner-pass-123", "OWNER"],
+        ["viewerb", "viewer-pass-123", "VIEWER"]
+      ] as const) {
+        const login = await httpRaw({ url: base + "/host/api/login", method: "POST", body: { username, password } });
+        expect(login.status).toBe(200);
+        const hostSession = (login.headers["set-cookie"] as string[]).find((cookie) => cookie.startsWith("amc_host_session="))!;
+        expect(hostSession).toContain("Path=/host;");
+        const cookie = hostSession.split(";")[0];
+        const workspace = await httpRaw({ url: base + openPath, method: "GET", cookie });
+        expect(workspace.status).toBe(302);
+        expect(workspace.headers.location).toBe("/w/ws-b/console/");
+        const workspaceSession = (workspace.headers["set-cookie"] as string[])[0]!;
+        expect(workspaceSession).toContain("Path=/w/ws-b;");
+        const workspaceCookie = workspaceSession.split(";")[0];
+        const console = await httpRaw({ url: base + workspace.headers.location, method: "GET", cookie: workspaceCookie });
+        expect(console.status).toBe(200);
+        const me = await httpRaw({ url: base + "/w/ws-b/auth/me", method: "GET", cookie: workspaceCookie });
+        expect(me.status).toBe(200);
+        expect(JSON.parse(me.body)).toMatchObject({ username, roles: role === "OWNER" ? ["OWNER", "APPROVER"] : ["VIEWER"] });
+
+        const forbidden = await httpRaw({ url: base + "/host/api/workspaces/ws-a/open", method: "GET", cookie });
+        expect(forbidden.status).toBe(403);
+        expect(JSON.parse(forbidden.body)).toMatchObject({ error: "membership required" });
+        expect(forbidden.headers["set-cookie"]).toBeUndefined();
+      }
+    } finally {
+      await host.close();
+    }
+  }, 30_000);
+
+  test("signed-out workspace visitors can load the login page and assets but not private data", async () => {
+    const { hostDir } = setupHostWithTwoWorkspaces();
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: 0 });
+    try {
+      const base = `http://127.0.0.1:${host.port}/w/ws-a`;
+      const login = await httpRaw({ url: base + "/console/login", method: "GET" });
+      expect(login.status).toBe(200);
+      expect(login.body).toContain('data-page="login"');
+      expect(login.headers["set-cookie"]).toBeUndefined();
+      const app = await httpRaw({ url: base + "/console/assets/app.js", method: "GET" });
+      expect(app.status).toBe(200);
+      expect(app.headers["content-type"]).toContain("application/javascript");
+      const worker = await httpRaw({ url: base + "/console/assets/sw.js", method: "GET" });
+      expect(worker.headers["service-worker-allowed"]).toBe("/w/ws-a/console/");
+      for (const path of ["/auth/me", "/console/snapshot", "/api/v1/agents"]) {
+        expect((await httpRaw({ url: base + path, method: "GET" })).status).toBe(401);
+      }
+    } finally {
+      await host.close();
+    }
+  }, 30_000);
+
+  test("fresh password-only hosts accept auth session aliases without exposing SSO or SCIM", async () => {
+    const { hostDir } = setupHostWithTwoWorkspaces();
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: 0 });
+    try {
+      const base = `http://127.0.0.1:${host.port}/host/api/auth`;
+      expect((await httpRaw({ url: base + "/me", method: "GET" })).status).toBe(401);
+      const login = await httpRaw({
+        url: base + "/login", method: "POST", body: { username: "viewerb", password: "viewer-pass-123" }
+      });
+      expect(login.status).toBe(200);
+      const cookie = (login.headers["set-cookie"] as string[]).find((value) => value.startsWith("amc_host_session="))!.split(";")[0];
+      const me = await httpRaw({ url: base + "/me", method: "GET", cookie });
+      expect(me.status).toBe(200);
+      expect(JSON.parse(me.body)).toMatchObject({ authMode: "LEGACY", user: { username: "viewerb", isHostAdmin: false } });
+      const logout = await httpRaw({ url: base + "/logout", method: "POST", cookie });
+      expect(logout.status).toBe(200);
+      expect(logout.headers["set-cookie"]).toContainEqual(expect.stringMatching(/^amc_host_session=; .*Max-Age=0/));
+      expect((await httpRaw({ url: base + "/providers", method: "GET" })).status).toBe(503);
+      expect((await httpRaw({ url: `http://127.0.0.1:${host.port}/host/scim/v2/Users`, method: "GET" })).status).toBe(503);
+    } finally {
+      await host.close();
+    }
+  }, 30_000);
+
   test("explicit local demo mode lets the desktop launcher bootstrap the default workspace console", async () => {
     const { hostDir } = setupHostWithTwoWorkspaces();
     const port = await pickFreePort();

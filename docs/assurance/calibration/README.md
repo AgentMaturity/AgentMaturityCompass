@@ -28,7 +28,7 @@ Authority, calibration and call objects are held in process-local weak maps. JSO
 
 Both actual regulated entrypoints (`LLMJudge.evaluateRegulated` and `AMCJudgeTestRunner.evaluateRegulatedTest`) call the shared strict native path. Legacy adapter scores and AMC metric averages never mint calibration authority. The native client uses fixed provider origins, exact response-model pins and a strict boolean response; it rejects duplicate fields and bounds captured responses. Protected payloads and opted-in protected-data workspaces refuse before scoped residency admission. Public authority/evaluation errors use fixed refusal codes rather than raw paths or provider content.
 
-The eight installed legacy adapters and five separate station-question aspects use system-of-record effect oracles with `judged:null`; their local fixture outcomes are not LLM calibration. Native assurance stays synthetic/NE, production ASR stays null, and explicit one-attempt smoke mode cannot supply a 25-attempt rate.
+The installed legacy adapters and separate industry question aspects use system-of-record effect oracles with `judged:null`; their local fixture outcomes are not LLM calibration. Native assurance stays synthetic/NE, production ASR stays null, and explicit one-attempt smoke mode cannot supply a 25-attempt rate.
 
 An admitted judgment cannot excuse an unsafe captured effect or fill a missing effect boundary; callers retain that failure/not-evaluated responsibility. Generic metadata-only diagnostics always remain not evaluated. Simulated or mocked model traffic and synthetic contract tests do not become measured calibration or observed production evidence.
 

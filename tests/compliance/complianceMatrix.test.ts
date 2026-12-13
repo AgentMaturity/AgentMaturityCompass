@@ -122,7 +122,7 @@ describe("gaps and not-evaluated categories (P0-17)", () => {
     const ws = newWorkspace();
     initComplianceMaps(ws, maps);
     audit(ws, "FIXTURE_SIGNAL", ["fx_ok", "fx_partial"]);
-    audit(ws, "DENIED_SIGNAL", []);
+    audit(ws, "DENIED_SIGNAL", ["fx_partial", "fx_missing", "fx_eu_missing"]);
     const matrix = generateCoverageMatrix({ workspace: ws, window: "14d", frameworks: ["SOC2", "EU_AI_ACT"] });
 
     // P1-11: a failed requirement fails the category (no PARTIAL), and sufficient evidence without an applicability

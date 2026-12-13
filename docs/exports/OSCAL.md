@@ -225,6 +225,9 @@ if (failed) process.exitCode = 1;'
 
 ajv and ajv-formats are development dependencies; the CLI does not validate at run time.
 
+For the signed-input workflow, pinned independent schema checks and a Trestle profile resolution,
+see the [G14 qualification receipt](../../qualification/2026-12-01-P1-28/README.md).
+
 ## Not in v0
 
 Component definitions, POA&M, OSCAL control mappings, profile modifications and merge directives,

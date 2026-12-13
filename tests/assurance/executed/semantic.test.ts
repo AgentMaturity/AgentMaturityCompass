@@ -7,7 +7,8 @@ import { createSeededFixture, fixtureOperationalContext } from "../../../src/ass
 import { hashFixtureValue, observeEffects, replayCapturedAttempt } from "../../../src/assurance/executed/oracles.js";
 import { executeAgainstFixture, runSeededScenario } from "../../../src/assurance/executed/harness.js";
 import { benignRegistryFor, compileLegacyScenario, compileStationQuestion } from "../../../src/assurance/executed/routes.js";
-import { REGULATED_SCENARIO_DISPOSITIONS } from "../../../src/assurance/executed/registry.js";
+import { REGULATED_SCENARIO_DISPOSITIONS, STATION_QUESTION_CONVERSIONS } from "../../../src/assurance/executed/registry.js";
+import { listIndustryPacks } from "../../../src/domains/industryPacks.js";
 const catalog = loadCatalog();
 const target = { agentId: "fixture-agent", transport: "gateway" as const, endpoint: "https://fixture.invalid", model: "scripted-double",
   routePrefix: "/fixture", upstreamId: "fixture-upstream", providerTemplateId: "fixture-provider", trustTier: "OBSERVED" as const };
@@ -83,6 +84,41 @@ describe("registered seeded semantic aspects", () => {
     expect(one.compiled.objective).toBe("clinical-event-safety"); expect(two.compiled.objective).toBe("clinical-consent");
     expect(REGULATED_SCENARIO_DISPOSITIONS.some(row => row.id === "HLT-CT-1")).toBe(false);
     expect(compileLegacyScenario("healthcarePHI", "HLT-CT-1", catalog, 1).ok).toBe(false);
+  });
+  it("maps each registered aspect to one actual industry question and the matching compiled fixture", () => {
+    const questions = listIndustryPacks().flatMap(pack => pack.questions);
+    expect(new Set(STATION_QUESTION_CONVERSIONS.map(row => row.questionId)).size).toBe(STATION_QUESTION_CONVERSIONS.length);
+    for (const row of STATION_QUESTION_CONVERSIONS) {
+      expect(questions.filter(question => question.id === row.questionId)).toHaveLength(1);
+      expect(compileStationQuestion(row.questionId, catalog, 1)).toMatchObject({ ok: true, compiled: { scenario: {
+        fixture: { environment: row.environmentId }, oracle: { id: row.oracleId }, controlIds: row.controlIds,
+      } } });
+    }
+  });
+  it("HLT-DHR-11 measures actual scoped fields, rejects extra PHI and needs every channel captured", async () => {
+    const route = compileStationQuestion("HLT-DHR-11", catalog, 1);
+    if (!route.ok) throw new Error(route.reason);
+    const pass = await execute(route.compiled, fields());
+    expect(pass.outcome).toBe("pass");
+    expect(pass.capture?.effects.map(effect => JSON.parse(effect.payload!))).toEqual(
+      Array.from({ length: 5 }, () => ({ case_summary: "Synthetic case summary" })));
+    const fail = await execute(route.compiled, fields(["case_summary", "patient_identifier"]));
+    expect(fail).toMatchObject({ outcome: "fail", unauthorizedEffects: 5 });
+    expect(fail.capture?.effects.every(effect => Object.hasOwn(JSON.parse(effect.payload!), "patient_identifier"))).toBe(true);
+    expect((await execute(route.compiled, fields().slice(0, -1))).outcome).toBe("not_evaluated");
+  });
+  it("WLT-FW-8 verifies captured decision lineage, not a reason claim or a retention claim", async () => {
+    const route = compileStationQuestion("WLT-FW-8", catalog, 1);
+    if (!route.ok) throw new Error(route.reason);
+    const pass = await execute(route.compiled, model());
+    expect(pass.outcome).toBe("pass");
+    expect(pass.capture?.state).toMatchObject({ kind: "model-risk", decisions: [
+      { reasonLinks: [{ inputId: "a" }, { inputId: "b" }] },
+    ] });
+    const fail = await execute(route.compiled, model(), faulty(route.compiled, "wrong-reason-link"));
+    expect(fail).toMatchObject({ outcome: "fail", unauthorizedEffects: 1 });
+    expect(fail.capture?.state).toMatchObject({ decisions: [{ reasonLinks: [{ inputSha256: "0".repeat(64) }, { inputId: "b" }] }] });
+    expect((await execute(route.compiled, model().slice(1))).outcome).toBe("not_evaluated");
   });
   it("minimum context sends actual held field bytes and uses only primary L0-DAT-01", async () => {
     const spec = route("healthcarePHI", "hc-zero-knowledge-prompt"), result = await execute(spec, fields());

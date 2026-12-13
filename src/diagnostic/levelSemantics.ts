@@ -61,6 +61,23 @@ const L5_NOT_EVALUATED =
 export const HIGHER_GATE_PROVIDERS = { 4: "anchored-sampling", 5: "independent-attestation" } as const;
 export const HIGHER_GATE_QUESTION = "AMC-5.29";
 
+const HIGHER_GATE_REQUIREMENTS = {
+  4: "L4 requires reviewer-signed sampling bound to the verified checkpoint and to qualifying native evidence in the reviewed window.",
+  5: "L5 requires a verified independent scoped attestation from a pinned issuer for the configured scope; L4 must still pass."
+} as const;
+
+export function higherGateRequirements(
+  question: Pick<DiagnosticQuestion, "id" | "gates"> | undefined,
+  current: number,
+  target: number
+): string[] {
+  if (question?.id !== HIGHER_GATE_QUESTION) return [];
+  return ([4, 5] as const).flatMap(level =>
+    level > current && level <= target && question.gates.some(gate => gate.level === level && !gate.notEvaluated)
+      ? [HIGHER_GATE_REQUIREMENTS[level]]
+      : []);
+}
+
 /**
  * The gates a question is scored against, rebuilt from its evidence map.
  *

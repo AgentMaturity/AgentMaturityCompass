@@ -29,6 +29,7 @@ import { NO_HOOKS } from "./loopTypes.js";
 import { NATIVE_BUILTIN_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { recordedReplayModel, type RecordedReplayResponse } from "./recordedReplayModel.js";
 import { firstRetryDifference, type RecordedFailedAttempt } from "./recordedReplayRetry.js";
+import { isFullCaptureCommitment, type FullCaptureStatus } from "./recordedReplaySpill.js";
 import { readRecordedReplayTape, replayArgsDigest, replayStepEndingDigest, ReplayUnavailable, type RecordedReplayStep } from "./recordedReplayTape.js";
 import type { AgentToolSeam, ToolCallRequest, ToolCallOutcome } from "./toolSeam.js";
 
@@ -40,6 +41,8 @@ interface ReplayOptions {
   readonly allowSelfReported?: boolean;
   readonly trustLists?: readonly string[];
   readonly trustRoots?: readonly string[];
+  /** HL-20: receives each kept shell capture as the verified tape read found it (not part of the signed receipt). */
+  readonly onFullCaptures?: (captures: readonly { readonly callId: string; readonly status: FullCaptureStatus }[]) => void;
 }
 
 type Divergence = NonNullable<SessionReplayReceipt["divergence"]>;
@@ -404,6 +407,13 @@ function prepareSource(source: ReplaySource) {
   return { history, replayWorkspace, authority, encryption, ...prepareTape(source) };
 }
 
+/** HL-20: kept captures as the verified tape read found them; without a tape (refused before it) none was checked. */
+function fullCapturesOf(source: ReturnType<typeof prepareSource>) {
+  if (source.tape !== null) return source.tape.steps.flatMap(step => step.fullCaptures);
+  return source.history.events.filter(isFullCaptureCommitment)
+    .map(row => ({ callId: String((JSON.parse(row.meta_json) as { callId?: unknown }).callId), status: "not checked" as FullCaptureStatus }));
+}
+
 async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, sourceSessionId: string): Promise<SessionReplayReceipt> {
   const { history, replayWorkspace, authority, encryption, tape, harness, failure } = source;
   admitTarget(replayWorkspace);
@@ -450,5 +460,6 @@ async function replayVerifiedSource(source: ReturnType<typeof prepareSource>, so
 /** Re-execute the native loop in a separately initialized workspace. */
 export async function replayNativeSession(input: ReplayOptions): Promise<SessionReplayReceipt> {
   const source = await withReplaySource(input, prepareSource);
+  input.onFullCaptures?.(fullCapturesOf(source));
   return replayVerifiedSource(source, input.sessionId);
 }

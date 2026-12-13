@@ -3,8 +3,8 @@ import { MCP_TOOL_METADATA, resetRateLimiter } from "../src/mcp/amcMcpServer.js"
 import { a4ToolMetadata } from "../src/mcp/a4Tools.js";
 
 describe("MCP Tool Metadata", () => {
-  test("contains the 15 core tools plus the A4 preview tools", () => {
-    expect(MCP_TOOL_METADATA.length).toBe(15 + a4ToolMetadata().length);
+  test("contains the 16 core tools plus the A4 preview tools", () => {
+    expect(MCP_TOOL_METADATA.length).toBe(16 + a4ToolMetadata().length);
     expect(MCP_TOOL_METADATA.map((t) => t.name)).toContain("amc_incident_clocks");
   });
 
@@ -35,7 +35,7 @@ describe("MCP Tool Metadata", () => {
   });
 
   test("all tool descriptions include (read-only), except the named write tools, which say what they write", () => {
-    const writeTools = new Set(["amc_a4_comment"]); // AMC_A4_PREVIEW=1; posts a self-reported comment through Studio
+    const writeTools = new Set(["amc_a4_comment", "amc_test_industry_pack"]);
     for (const tool of MCP_TOOL_METADATA) {
       expect(tool.description).toMatch(writeTools.has(tool.name) ? /\(writes [^)]+\)/ : /\(read-only\)/);
     }

@@ -1,0 +1,16 @@
+Regression reproducer on pre-fix production code:
+  npx vitest run tests/time/checkpointWindow.test.ts -t 'known revoked TSA'
+  AssertionError: promise resolved "{ sequence: 1, …(2) }" instead of rejecting
+  Test Files  1 failed (1)
+  Tests  1 failed | 6 skipped (7)
+
+Mutation with the fix in place: omit `revocation` in the online call to `verifyTimestampToken`.
+  npx vitest run tests/time/checkpointWindow.test.ts -t 'known revoked TSA'
+  AssertionError: promise resolved "{ sequence: 1, …(2) }" instead of rejecting
+  Test Files  1 failed (1)
+  Tests  1 failed | 7 skipped (8)
+
+Restored the production file and checked it against the implementation commit:
+  npx vitest run tests/time tests/keys/asyncCheckpointNote.test.ts tests/residency/tsaClient.test.ts
+  Test Files  9 passed (9)
+  Tests  81 passed (81)

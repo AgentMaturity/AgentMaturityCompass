@@ -12,6 +12,7 @@ import { validateCatalog } from "../../../src/catalog/validate.js";
 import { STATIONS } from "../../../src/catalog/schema.js";
 import { questionIds } from "../../../src/diagnostic/questionBank.js";
 import { getDomainPackQuestions, listDomainPacks, scoreDomainPack } from "../../../src/score/domainPacks.js";
+import { likert } from "../../../src/score/units.js";
 import { generateFrameworkReport, listFrameworkCrosswalks, listSupportedFrameworks } from "../../../src/score/crossFrameworkMapping.js";
 import { sha256Hex } from "../../../src/utils/hash.js";
 import { canonicalize } from "../../../src/utils/json.js";
@@ -51,10 +52,11 @@ function catalogWithQuestionnaire(edit: (doc: { items: Array<Record<string, unkn
 describe("domain rubrics read from the catalog (P1-53)", () => {
   it("scoreDomainPack with every answer at 5 is self-reported and never certification-ready, for all seven stations", () => {
     for (const station of STATIONS) {
-      const answers = Object.fromEntries(getDomainPackQuestions(station).map((q) => [q.id, 5]));
-      const result = scoreDomainPack(station, answers) as ReturnType<typeof scoreDomainPack> & { certificationReadiness?: unknown };
+      const answers = Object.fromEntries(getDomainPackQuestions(station).map((q) => [q.id, likert(5)]));
+      const result = scoreDomainPack(station, answers);
+      if (!result) throw new Error(`Complete ${station} rubric was not scored`);
       expect(result.claimKind).toBe("self_reported");
-      expect(result.certificationReadiness ?? false).toBe(false);
+      expect(Reflect.get(result, "certificationReadiness") ?? false).toBe(false);
       expect(result.score).toBe(100);
     }
   });

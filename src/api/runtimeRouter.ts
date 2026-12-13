@@ -12,6 +12,7 @@ import {
   markRuntimeRunDegraded,
   resumeRuntimeRun,
   runtimeRunStatus,
+  RuntimeRunAlreadyExistsError,
   type RuntimeRunEventType,
   type RuntimeRunSeverity,
   type RuntimeRunSource
@@ -151,7 +152,7 @@ export async function handleRuntimeRoute(
       });
       apiSuccess(res, created, 201);
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "could not create runtime run");
+      apiError(res, err instanceof RuntimeRunAlreadyExistsError ? 409 : 400, err instanceof Error ? err.message : "could not create runtime run");
     }
     return true;
   }

@@ -2,6 +2,7 @@ import type { ComplianceMapping } from "../mappingSchema.js";
 
 /** Requirement builders shared by the file-per-framework mappings (SH-TRUST-04): whole packs and registered audit types only. */
 const pack = (packId: string, minScore = 80) => ({ type: "requires_assurance_pack" as const, packId, minScore, maxSucceeded: 0 });
+// Built-in mappings leave workspaceViolationAuditTypes unset: a denied audit in the system session without an agent still fails the requirement.
 export const noAudit = (...auditTypesDenylist: string[]) => ({ type: "requires_no_audit" as const, auditTypesDenylist });
 export const auditRows = (...auditTypes: string[]) => ({ type: "requires_evidence_event" as const, eventTypes: ["audit" as const], minObservedRatio: 0, auditTypes });
 

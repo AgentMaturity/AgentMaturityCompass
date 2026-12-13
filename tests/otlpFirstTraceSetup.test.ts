@@ -15,6 +15,12 @@ const clean: string[] = [];
 function directory() { const d = mkdtempSync(join(tmpdir(), "amc-first-trace-")); clean.push(d); return d; }
 afterEach(() => { vi.unstubAllEnvs(); for (const d of clean.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
+it("refuses a different Collector version when preparing the qualification config", () => {
+  const workspace = directory();
+  expect(traceCollectorConfig(workspace, "otelcol version 0.143.0")).toBe(traceCollectorConfig(workspace));
+  expect(() => traceCollectorConfig(workspace, "otelcol version 0.142.0")).toThrow("Collector differs from the fixture version");
+});
+
 it("reports manifest, import and provider registration evidence without exposing secrets or evaluating the app", () => {
   const d = directory();
   expect(inspectOtlpApplication(d, {}).profiles).toEqual([]);

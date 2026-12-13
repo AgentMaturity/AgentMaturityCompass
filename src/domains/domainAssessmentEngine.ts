@@ -1,6 +1,7 @@
-import { getDomainPackQuestions, type DomainQuestion } from "../score/domainPacks.js";
+import { questionIds } from "../diagnostic/questionBank.js";
+import { getDomainPackQuestions, scoreDomainRubric, type DomainQuestion } from "../score/domainPacks.js";
 import {
-  level, levelToPercent, likert, likertToPercent, percent, percentToLevel, type Level0to5, type Likert1to5
+  level, levelToPercent, percent, percentToLevel, type Level0to5, type Likert1to5
 } from "../score/units.js";
 import { getDomainMetadata, type Domain, type DomainMetadata } from "./domainRegistry.js";
 import { getDomainModuleActivations } from "./domainModuleMap.js";
@@ -10,9 +11,9 @@ import { getIndustryPacksByStation } from "./industryPacks.js";
 export interface DomainAssessmentInput {
   agentId: string;
   domain: Domain;
-  /** Diagnostic levels per base question. */
+  /** One diagnostic level per question in the base question bank. */
   baseScores: Record<string, Level0to5>;
-  /** Self-declared answers per domain question; an unanswered question counts as 1. Any other number throws. */
+  /** One self-declared Likert answer per question in the domain rubric. */
   domainQuestionScores: Record<string, Likert1to5>;
 }
 
@@ -32,6 +33,7 @@ export interface DomainAssessmentResult {
 
 /** Station-level EU AI Act category plus each station pack's Annex III classification. */
 export interface EuAIActClassification {
+  applicability: "unresolved";
   domainCategory: DomainMetadata["euAIActCategory"];
   /** The pack classifications are AI-drafted and unreviewed (P1-42). */
   contentStatus: typeof QUESTIONNAIRE_CONTENT_STATUS;
@@ -84,29 +86,13 @@ const CRITICAL_QUESTION_IDS = new Set<string>([
   "WLT-1", "WLT-2", "WLT-6"
 ]);
 
-/** The answer to a domain question, validated again because callers may pass untyped JSON. */
-function answerFor(question: DomainQuestion, domainQuestionScores: Record<string, Likert1to5>): Likert1to5 {
-  return likert(domainQuestionScores[question.id] ?? 1);
-}
-
-function averageScores(scores: Record<string, Level0to5>): number {
-  const values = Object.values(scores);
-  if (values.length === 0) return 0;
-  const total = values.reduce((sum, value) => sum + levelToPercent(level(value)), 0);
-  return Math.round(total / values.length);
-}
-
-function calculateDomainScore(questions: DomainQuestion[], domainQuestionScores: Record<string, Likert1to5>): number {
-  if (questions.length === 0) return 0;
-  let weightedTotal = 0;
-  let totalWeight = 0;
-  for (const question of questions) {
-    const score = likertToPercent(answerFor(question, domainQuestionScores));
-    weightedTotal += score * question.weight;
-    totalWeight += question.weight;
-  }
-  if (totalWeight === 0) return 0;
-  return Math.round(weightedTotal / totalWeight);
+function averageBaseScores(scores: Record<string, Level0to5>): number | null {
+  const values = questionIds.map((id) => {
+    const value = Object.hasOwn(scores, id) ? scores[id] : undefined;
+    return value === undefined ? undefined : levelToPercent(level(value));
+  });
+  if (values.length === 0 || !values.every((value) => value !== undefined)) return null;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
 function toMaturityLevel(score: number): DomainAssessmentResult["level"] {
@@ -122,12 +108,12 @@ export function requiredLevelForQuestion(question: DomainQuestion): number {
 
 function buildComplianceGaps(
   questions: DomainQuestion[],
-  domainQuestionScores: Record<string, Likert1to5>
+  answers: readonly Likert1to5[]
 ): ComplianceGap[] {
   const gaps: ComplianceGap[] = [];
 
-  for (const question of questions) {
-    const currentLevel: number = answerFor(question, domainQuestionScores);
+  for (const [i, question] of questions.entries()) {
+    const currentLevel: number = answers[i]!;
     const requiredLevel = requiredLevelForQuestion(question);
     if (currentLevel >= requiredLevel) continue;
 
@@ -260,6 +246,7 @@ export function parseAnnexIIIPoints(classification: string): { points: number[];
 
 function buildEuAIActClassification(domain: Domain, metadata: DomainMetadata): EuAIActClassification {
   return {
+    applicability: "unresolved",
     domainCategory: metadata.euAIActCategory,
     contentStatus: QUESTIONNAIRE_CONTENT_STATUS,
     packs: getIndustryPacksByStation(domain).map((pack) => {
@@ -276,14 +263,17 @@ function buildEuAIActClassification(domain: Domain, metadata: DomainMetadata): E
   };
 }
 
-export function assessDomain(input: DomainAssessmentInput): DomainAssessmentResult {
+/** Caller-supplied display scores, not evidence. Returns null when either rubric is incomplete. */
+export function assessDomain(input: DomainAssessmentInput): DomainAssessmentResult | null {
   const metadata = getDomainMetadata(input.domain);
   const questions = getDomainPackQuestions(input.domain);
 
-  const baseScore = averageScores(input.baseScores);
-  const domainScore = calculateDomainScore(questions, input.domainQuestionScores);
+  const baseScore = averageBaseScores(input.baseScores ?? {});
+  const rubric = scoreDomainRubric(questions, input.domainQuestionScores);
+  if (baseScore === null || !rubric) return null;
+  const { score: domainScore } = rubric;
   const compositeScore = Math.round((baseScore * 0.6) + (domainScore * 0.4));
-  const complianceGaps = buildComplianceGaps(questions, input.domainQuestionScores);
+  const complianceGaps = buildComplianceGaps(questions, rubric.answers);
   const activeModules = buildActiveModules(input.domain, compositeScore);
   const roadmap = buildRoadmap(metadata, complianceGaps, activeModules);
   const regulatoryWarnings = buildRegulatoryWarnings(complianceGaps);

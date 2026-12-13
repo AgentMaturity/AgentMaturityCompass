@@ -131,12 +131,14 @@ For Codex the questions are the same, and then Codex itself must trust the hook 
 Choose "Just show my score" in the menu (or type `amc --no-menu`). The first lines look like this:
 
 ```text
-  Artifact seal: VALID | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED
+  Artifact seal: UNPINNED | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED
 
   Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS
   No range: not enough evidence to estimate one
   AMC has not seen your agent do anything yet, so this score is empty.
 ```
+
+**UNPINNED** on a new workspace means the record is intact but nobody has confirmed whose key signed it yet. Run `amc trust pin-monitor` once to pin this workspace's monitor key; every score after that shows `Artifact seal: VALID`.
 
 **Evidence.** A record of something your agent really did, saved by AMC as it happened. Watching your agent work is how evidence builds up.
 
@@ -174,7 +176,7 @@ Next: [After your first score](AFTER_FIRST_SCORE.md) and [Getting started](GETTI
 | Approver | A person allowed to decide a gate. The person who wrote, built or asked for a step cannot approve it. |
 | Pack | A set of questions or tests. An Industry Pack is a questionnaire for one sector (experimental, AI-drafted, not legal advice); an assurance pack is a set of attack tests run against an agent. |
 | Station | One of the seven groups of Industry Packs: health, wealth, education, mobility, technology, environment and governance. |
-| Level (L0 to L5) | How far one question is supported by evidence. L0: not evidenced. L1: self-declared. L2: configuration evidence AMC observed (4 of 244 questions can reach it today). L3: runtime evidence AMC observed (no question can reach it yet). L4 and L5: not evaluated yet. |
+| Level (L0 to L5) | How far one question is supported by evidence, not the overall score. L0: not evidenced. L1: self-declared. L2: configuration evidence AMC observed (4 of 244 default questions can reach it). Only AMC-5.29 can reach L3 with native per-step tool evidence, L4 with verified anchored sampling, and L5 with a verified independent scoped attestation. |
 | Evidence tier | How much a piece of evidence counts: observed by AMC, attested, or self-reported. The tier decides the highest level a question can reach; a self-reported answer never counts above L1. |
 | Bundle | A `.amcbundle` file: one scored run and its evidence, packed so a reviewer can check it with `amc bundle verify` or the standalone `amc-verify`. |
 | Passport | A `.amcpass` file: a signed summary of an agent's results. It is self-issued: the workspace signs it about its own agent, so the signature shows who wrote it and that it is unchanged, not that its figures are true. |

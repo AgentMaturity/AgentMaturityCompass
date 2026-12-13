@@ -26,7 +26,7 @@ function actionReferences(): string[] {
 }
 
 describe("AMC-1467 Docker action Node 24 migration", () => {
-  test("uses only the native Node 24 Docker action majors", () => {
+  test("uses only the reviewed native Node 24 Docker action pins", () => {
     const references = actionReferences();
     const buildx = references.filter((uses) => uses.startsWith("docker/setup-buildx-action@"));
     const metadata = references.filter((uses) => uses.startsWith("docker/metadata-action@"));

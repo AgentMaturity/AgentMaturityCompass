@@ -1,8 +1,5 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignoreIssues": {
-    "scripts/vendor/anatomy/iso-kit.mjs": ["exports"]
-  },
   "workspaces": {
     ".": {
       "entry": [

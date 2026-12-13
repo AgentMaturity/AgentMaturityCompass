@@ -47,9 +47,10 @@ function claudeBinary(): string {
   let prefix = process.env.AMC_CLAUDE_CODE_PREFIX;
   if (!prefix) {
     prefix = mkdtempSync(join(tmpdir(), `amc-claude-code-${version}-`));
+    const cache = join(prefix, "npm-cache");
     writeFileSync(join(prefix, "package.json"), '{"name":"amc-claude-code-conformance","private":true}\n');
-    const installed = spawnSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", `@anthropic-ai/claude-code@${version}`],
-      { cwd: prefix, encoding: "utf8", timeout: 600_000 });
+    const installed = spawnSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", "--cache", cache, `@anthropic-ai/claude-code@${version}`],
+      { cwd: prefix, encoding: "utf8", timeout: 600_000, env: { ...process.env, npm_config_cache: cache, NPM_CONFIG_CACHE: cache } });
     if (installed.status !== 0) throw new Error(`npm install of Claude Code ${version} failed: ${installed.stderr}`);
   }
   return realpathSync(join(resolve(prefix), "node_modules", "@anthropic-ai", `claude-code-${process.platform}-${process.arch}`, "claude"));
@@ -93,7 +94,7 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
   let scratch = "";
   let bridge: Awaited<ReturnType<typeof startBridgeServer>> | null = null;
   let bridgeBase = "";
-  let model: Server;
+  let model: Server | undefined;
   let modelBase = "";
   let steps: Array<Step & { id: string }> = [];
   let requests: Array<Record<string, unknown>> = [];
@@ -105,7 +106,7 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
     mkdirSync(join(workspace, "workspace", "output"), { recursive: true });
     writeFileSync(join(scratch, "mcp.mjs"), MCP_SERVER);
     writeFileSync(join(scratch, "mcp.json"), JSON.stringify({ mcpServers: { amcprobe: { type: "stdio", command: process.execPath, args: [join(scratch, "mcp.mjs")] } } }));
-    model = createServer((req, res) => {
+    const server = createServer((req, res) => {
       let body = "";
       req.on("data", (chunk) => { body += String(chunk); });
       req.on("end", () => {
@@ -121,9 +122,10 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
           .end(sse(next ? { type: "tool_use", id: next.id, name: next.name, input: next.input } : { type: "text", text: "done" }));
       });
     });
+    model = server;
     if (!QUALIFIED_CLAUDE_CODE_VERSIONS.includes(version)) throw new Error(`Claude Code ${version} has no payload schema in claudeCodePayloads.ts`);
-    await new Promise<void>((done) => model.listen(pinnedPorts[0] ?? 0, "127.0.0.1", done));
-    modelBase = `http://127.0.0.1:${(model.address() as { port: number }).port}`;
+    await new Promise<void>((done) => server.listen(pinnedPorts[0] ?? 0, "127.0.0.1", done));
+    modelBase = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const port = pinnedPorts[1] ?? await freePort();
     bridgeBase = `http://127.0.0.1:${port}`;
     bridge = await startBridgeServer({ workspace, host: "127.0.0.1", port, gatewayBaseUrl: "http://127.0.0.1:1" });
@@ -133,10 +135,11 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
 
   afterAll(async () => {
     await bridge?.close();
-    await new Promise((done) => model.close(done));
+    const server = model;
+    if (server) await new Promise((done) => server.close(done));
     const out = process.env.AMC_CLAUDE_CODE_CONFORMANCE_OUT;
     if (out) writeFileSync(out, `${JSON.stringify({ version, binary, platform: `${process.platform}-${process.arch}`, cases }, null, 2)}\n`);
-    rmSync(scratch, { recursive: true, force: true });
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
     removeFixtureWorkspaces();
   });
 

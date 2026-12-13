@@ -9,12 +9,13 @@
  * better-sqlite3 for the Node that is actually running amc (process.execPath) —
  * so the fix always targets the correct ABI, whatever npm used.
  *
- * Normal runs pay ~no cost (the module simply loads). Opt out with
+ * Normal runs pay ~no cost (a marker beside the binding records the ABI it loaded under). Opt out with
  * AMC_NO_AUTO_REBUILD=1. Skipped in CI and for explicit guide/help requests.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { delimiter, dirname, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -25,18 +26,60 @@ function isAbiMismatch(err: unknown): boolean {
 
 /**
  * Returns "ok" if better-sqlite3's native binding loads, "abi" on an ABI
- * mismatch, "other" otherwise. better-sqlite3 loads the native addon lazily —
- * it only throws when a database is actually opened — so we open a throwaway
- * in-memory database to force the real check.
+ * mismatch, "other" otherwise. The check runs in a child Node: once this
+ * process has dlopen()ed a binding built for another ABI, the stale library
+ * stays mapped, so a rebuild cannot be picked up in-process and the process
+ * can crash on exit when the rebuild rewrites the mapped file. better-sqlite3
+ * loads the addon lazily, so the child opens an in-memory database.
  */
 function probe(): "ok" | "abi" | "other" {
+  let entry: string;
   try {
-    const Database = requireFromHere("better-sqlite3");
-    const db = new Database(":memory:");
-    db.close();
-    return "ok";
-  } catch (err) {
-    return isAbiMismatch(err) ? "abi" : "other";
+    entry = requireFromHere.resolve("better-sqlite3");
+  } catch {
+    return "other";
+  }
+  const script = `const D = require(${JSON.stringify(entry)}); new D(":memory:").close();`;
+  const result = spawnSync(process.execPath, ["-e", script], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: 60_000
+  });
+  if (result.status === 0) return "ok";
+  return isAbiMismatch(result.stderr ?? "") ? "abi" : "other";
+}
+
+/** The built binding and a marker next to it naming the Node ABI it last loaded under, so normal runs skip the child probe. */
+function bindingPath(): string {
+  return join(dirname(requireFromHere.resolve("better-sqlite3/package.json")), "build", "Release", "better_sqlite3.node");
+}
+
+function bindingStamp(): string | null {
+  try {
+    const info = statSync(bindingPath());
+    return `${process.versions.modules}:${info.size}:${Math.trunc(info.mtimeMs)}`;
+  } catch {
+    return null;
+  }
+}
+
+const stampPath = (): string => join(dirname(bindingPath()), ".amc-abi-ok");
+
+function knownGood(): boolean {
+  const stamp = bindingStamp();
+  if (stamp === null) return false;
+  try {
+    return readFileSync(stampPath(), "utf8").trim() === stamp;
+  } catch {
+    return false;
+  }
+}
+
+function rememberGood(): void {
+  const stamp = bindingStamp();
+  if (stamp === null) return;
+  try {
+    writeFileSync(stampPath(), `${stamp}\n`);
+  } catch {
+    /* read-only install: the child probe simply runs again next time */
   }
 }
 
@@ -58,14 +101,6 @@ function rebuildForCurrentNode(): void {
   // Windows starts npm.cmd only through a shell (CVE-2024-27980); one command string avoids Node's DEP0190.
   if (process.platform === "win32") execFileSync("npm rebuild better-sqlite3", { ...options, shell: true });
   else execFileSync("npm", ["rebuild", "better-sqlite3"], options);
-}
-
-function clearCache(): void {
-  try {
-    delete requireFromHere.cache[requireFromHere.resolve("better-sqlite3")];
-  } catch {
-    /* not cached — nothing to clear */
-  }
 }
 
 /** Only command shapes whose handlers cannot open a database may skip repair.
@@ -141,19 +176,22 @@ function guard(): void {
   if (process.env.AMC_NO_AUTO_REBUILD === "1" || process.env.CI || process.env.CONTINUOUS_INTEGRATION) {
     return;
   }
-  if (probe() !== "abi") {
+  if (knownGood()) return;
+  const first = probe();
+  if (first === "ok") rememberGood();
+  if (first !== "abi") {
     return; // loads fine (or a non-ABI error the real import will surface clearly)
   }
 
   process.stderr.write(`AMC: adapting the database engine to Node ${process.version} (one-time, ~10s)…\n`);
   try {
     rebuildForCurrentNode();
-    clearCache();
   } catch {
     /* fall through to the guidance below */
   }
 
   if (probe() === "ok") {
+    rememberGood();
     process.stderr.write("AMC: database engine ready.\n");
     return;
   }

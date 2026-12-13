@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
@@ -11,6 +11,7 @@ import { inlinePlaintextOrNull } from "../src/ledger/encryption/ledgerCipher.js"
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import * as fsExecutors from "../src/toolhub/toolhubExecutors/fs.js";
 import * as validators from "../src/toolhub/toolhubValidators.js";
 import { ToolHubService } from "../src/toolhub/toolhubServer.js";
@@ -43,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   service?.close();
   lockVault(workspace);
+  closeSqlitePool(`ledger:${resolve(workspace)}:${join(workspace, ".amc", "evidence.sqlite")}`);
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
@@ -108,11 +110,11 @@ it.each([200_000, 40_000])("returns a %i-byte read intact and signs a compact re
 it("keeps the host path out of a missing read error and its signed result", async () => {
   const path = "workspace/output/missing.txt";
   const request = intent("fs.read", { path });
-  await expect(service.executeIntent({ intentId: request.intentId })).rejects.toMatchObject({ code: "ENOENT",
-    message: `ToolHub could not read "${path}" (ENOENT).` });
+  const message = `ToolHub could not read ${JSON.stringify(relative(workspace, join(workspace, path)))} (ENOENT).`;
+  await expect(service.executeIntent({ intentId: request.intentId })).rejects.toMatchObject({ code: "ENOENT", message });
   const [, result] = signedEvidence(request.intentId);
-  expect(result!.body).toMatchObject({ success: false, reasonCode: "definite_failure", result: { error: `ToolHub could not read "${path}" (ENOENT).` } });
-  expect(JSON.stringify(result!.body)).not.toContain(workspace);
+  expect(result!.body).toMatchObject({ success: false, reasonCode: "definite_failure", result: { error: message } });
+  expect(JSON.stringify(result!.body)).not.toContain(JSON.stringify(workspace).slice(1, -1));
 });
 
 it("signs the exact approved write request and result and writes the UTF-8 bytes", async () => {

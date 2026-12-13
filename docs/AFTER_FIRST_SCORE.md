@@ -12,11 +12,11 @@ High level:
 - **L0 — Absent**: not evidenced
 - **L1 — Initial**: self-declared (240 of the 244 questions cannot rise above L1 today)
 - **L2 — Developing**: configuration evidence AMC observed (4 questions can reach it today)
-- **L3 — Defined**: runtime evidence AMC observed (no question can reach it yet)
-- **L4 — Managed**: continuity, anchoring and sampling (not evaluated yet)
-- **L5 — Optimizing**: independently attested (not evaluated yet)
+- **L3 — Defined**: native per-step tool evidence (AMC-5.29 only)
+- **L4 — Managed**: verified anchored sampling (AMC-5.29 only)
+- **L5 — Optimizing**: verified independent scoped attestation (AMC-5.29 only)
 
-The score matters, but the score alone is not the point.
+These are levels individual questions can reach, not the overall score. The score matters, but the score alone is not the point.
 
 The point is:
 - what gaps were found

@@ -34,8 +34,8 @@ const restoration = JSON.parse(readFileSync(resolve(archive, "restoration.json")
  * Intended behaviour changes since the archive are recorded in its restoration.json `forwardEdits` and applied to the
  * archived source, so the parity still runs every other archived byte. Each `before` occurs once in the archive and each
  * `after` once in the live source, so an edit is exactly the landed change. P1-07 follow-up (8f6665727): repairHintFor
- * names a not-evaluated next level and its reason instead of advising toward it; rowHash, manifestHash and packHash
- * follow from that hint.
+ * names a not-evaluated next level and its reason instead of advising toward it. Reachable higher gates name their
+ * signed evidence requirements; rowHash, manifestHash and packHash follow from the hint.
  */
 const forwardEdits = restoration.forwardEdits;
 
@@ -175,6 +175,24 @@ describe("explainability shared contracts retain complete original exported flow
       }
     }
     expect(changedHints).toBeGreaterThan(0);
+  });
+  test("reachable higher gates only change the archived repair hint and its dependent hashes", () => {
+    const question = getQuestionSet().questions.find(row => row.id === "AMC-5.29")!;
+    for (const [current, requirement] of [[3, "reviewer-signed sampling"], [4, "independent scoped attestation"]] as const) {
+      const input = structuredClone(obsInput);
+      Object.assign(input.rows[0], { question });
+      Object.assign(input.rows[0].score, { questionId: question.id, finalLevel: current, supportedMaxLevel: current });
+      const archived = archivedQuestion.buildQuestionExplainabilityReport(structuredClone(input));
+      const actual = parity(input);
+      const { repairHint, rowHash } = actual.rows[0];
+      expect(repairHint).toContain(`Target L${current + 1}:`);
+      expect(repairHint).toContain(requirement);
+      expect(repairHint).not.toBe(archived.rows[0].repairHint);
+      expect(rowHash).not.toBe(archived.rows[0].rowHash);
+      expect(actual.manifestHash).not.toBe(archived.manifestHash);
+      expect(actual).toEqual({ ...archived, manifestHash: actual.manifestHash,
+        rows: [{ ...archived.rows[0], repairHint, rowHash }] });
+    }
   });
   test("rows whose next level is evaluable keep the archived repair advice byte for byte", () => {
     // Every literal fixture sits below a not-evaluated level, so lower each row to an evaluable one to run the archived advice.

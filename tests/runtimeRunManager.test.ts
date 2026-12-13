@@ -273,6 +273,28 @@ describe("runtime run manager", () => {
     expect(existsSync(join(ws, ".amc", "runtime-runs", "api-events.jsonl"))).toBe(true);
   });
 
+  test("refuses to create a duplicate run without changing its finished state or events", async () => {
+    const ws = workspace();
+    const input = { workspace: ws, agentId: "agent-api", runId: "finished-run" };
+    createRuntimeRun(input);
+    completeRuntimeRun(input);
+    const before = inspectRuntimeRun(input);
+    expect(before.run.status).toBe("completed");
+    expect(before.events).toHaveLength(2);
+
+    expect(() => createRuntimeRun({ ...input, runId: " finished-run " })).toThrow("Runtime run already exists: finished-run");
+    const conflict = await callApi({
+      pathname: "/api/v1/runtime/runs",
+      method: "POST",
+      body: { agentId: input.agentId, runId: input.runId },
+      workspace: ws
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.json).toMatchObject({ ok: false, error: "Runtime run already exists: finished-run" });
+    expect(inspectRuntimeRun(input)).toEqual(before);
+    expect(createRuntimeRun({ ...input, agentId: "another-agent" }).run.status).toBe("running");
+  });
+
   test("attaches runtime event summaries to lifecycle artifacts", () => {
     const ws = workspace();
     createRuntimeRun({ workspace: ws, runId: "diagnostic-runtime-1", agentId: "default", source: "cli", stage: "score.generated" });

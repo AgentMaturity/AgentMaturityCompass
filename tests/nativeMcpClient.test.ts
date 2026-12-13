@@ -16,12 +16,16 @@ import { reviewedMcpCatalogPin } from "../src/mcp/nativeMcpReviewPin.js";
 import { reviewMcpExecutable } from "../src/mcp/mcpExecutablePin.js";
 import { nativeMcpLaunchInput } from "../src/mcp/nativeMcpStdioLaunch.js";
 import { openActionJournal } from "../src/actions/actionJournal.js";
+import { approvalRequestBindingDigest } from "../src/approvals/approvalChainStore.js";
+import { createApprovalForIntent, decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { prepareFileSignatureWithAuditor } from "../src/org/orgSigner.js";
 import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
 import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
 import { mcpResultJson } from "./helpers/mcpResultFence.js";
 import { withNativeMcpPromptCli } from "./helpers/nativeMcpPromptCli.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
 
 import { closeNativeMcpFixtures, setupNativeMcpFixture as setup, type FixtureState } from "./helpers/nativeMcpStdioFixture.js";
 
@@ -316,6 +320,28 @@ describe("native MCP pinned stdio integration", () => {
     if (!fixture.tools.registry.visible("default").has(nativeMcpToolName("fixture", "lookup"))) await fixture.mount();
     const second = await fixture.call("lookup", { query: "fixture" });
     expect(second.outcome).toBe("DENIED"); expect(String(second.content)).toContain(`blocked_by_unreconciled:${blocking[0]}`);
+    expect(fixture.calls()).toHaveLength(1);
+  });
+  test("a signed WRITE_LOW MCP grant still journals external dispatch and blocks after a lost reply", async () => {
+    const fixture = setup({ tools: [tool()], waitOnCall: true }, undefined, "WRITE_LOW");
+    await fixture.mount();
+    const first = await fixture.call("lookup", { query: "fixture" });
+    expect(first.outcome).toBe("TOOL_OUTCOME_UNKNOWN");
+    expect(fixture.calls()).toHaveLength(1);
+    const journal = openActionJournal(fixture.workspace);
+    let executionId: string;
+    try {
+      const blocking = journal.blockingExecutions({ workspaceId: journal.workspaceId, agentId: "default" });
+      expect(blocking).toHaveLength(1);
+      executionId = blocking[0]!;
+      const chain = journal.verifyReceiptChain(executionId);
+      expect(chain.errors).toEqual([]);
+      expect(chain.ok).toBe(true);
+      expect(chain.receipts.map(receipt => receipt.state)).toEqual(["requested", "authorized", "started", "outcome_unknown"]);
+    } finally { journal.close(); }
+    const next = await fixture.call("lookup", { query: "different intent" });
+    expect(next.outcome).toBe("DENIED");
+    expect(String(next.content)).toContain(`blocked_by_unreconciled:${executionId}`);
     expect(fixture.calls()).toHaveLength(1);
   });
   test("P2-02: a stdio call carrying a token has no destination to restore to, so it is refused before tools/call", async () => {
@@ -651,6 +677,8 @@ describe("native MCP configuration admission", () => {
   });
   test("mixed reviewed servers retain their own approval classes and changed second bytes refuse all review", async () => {
     const fixture = setup({ tools: [tool()] });
+    permitAgentActions(fixture.workspace, "default");
+    initApprovalPolicy(fixture.workspace);
     const secondName = nativeMcpToolName("second", "lookup");
     const config = loadToolsConfig(fixture.workspace);
     initToolsConfig(fixture.workspace, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools,
@@ -670,14 +698,25 @@ describe("native MCP configuration admission", () => {
       const asked: string[] = [];
       const gate = gateToolCallsOnApproval(fixture.tools.seam, { request: async ask => {
         asked.push(ask.actionClass);
-        return { approvalId: "fixture-approval", answer: "allow", proceed: true, answeredBy: "fixture", reason: "test", approvalRequestId: null, requestEventId: "fixture-request", answerEventId: "fixture-answer" };
+        let approvalRequestId: string | null = null;
+        if (ask.actionClass === "WRITE_LOW") {
+          const { request } = createApprovalForIntent({ workspace: fixture.workspace, agentId: "default",
+            intentId: ask.toolCallId, toolName: ask.toolName, actionClass: ask.actionClass, riskTier: ask.riskTier,
+            requestedMode: "EXECUTE", effectiveMode: "EXECUTE", intentPayload: ask.intentPayload, initiator: "fixture-operator" });
+          approvalRequestId = request.approvalRequestId;
+          decideApprovalForIntent({ workspace: fixture.workspace, agentId: "default", approvalId: approvalRequestId,
+            decision: "APPROVED", mode: "EXECUTE", reviewerAuthentication: "authenticated", username: "fixture", userId: "fixture",
+            userRoles: ["OWNER"], reason: "test", expectedRequestDigestSha256: approvalRequestBindingDigest(request) });
+        }
+        return { approvalId: "fixture-approval", answer: "allow", proceed: true, answeredBy: "fixture", reason: "test", approvalRequestId, requestEventId: "fixture-request", answerEventId: "fixture-answer" };
       } }, { actionClass: "SECURITY", riskTier: "low", reviewedActionClasses: Object.freeze(Object.fromEntries(
         reviews.flatMap(entry => entry.review.capabilities.map(({ name, actionClass }) => [name, actionClass])))) });
       for (const name of [nativeMcpToolName("fixture", "lookup"), secondName]) {
         const call = { callId: name, toolName: name, rawArguments: JSON.stringify({ query: name }), sessionId: "native-mcp-fixture",
           turn: 1, step: 1, parentToken: null, dispatch: "native" as const, signal: new AbortController().signal };
         expect(gate.executionMode(call)).toBe(name === secondName ? "exclusive" : "parallel");
-        expect((await gate.execute(call)).outcome).toBe("OK");
+        const result = await gate.execute(call);
+        expect(result.outcome, String(result.content)).toBe("OK");
       }
       expect(asked).toEqual(["READ_ONLY", "WRITE_LOW"]);
       expect(fixture.calls()).toHaveLength(2);

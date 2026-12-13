@@ -37,6 +37,9 @@ test("an approval request shows its path in words and its people as initials, es
   expect(approvalRoute("DENIED")).toMatch(/is-stop[^>]*>.*Turned down/);
   expect(approvalRoute("EXPIRED")).toContain(">Expired<");
   expect(approvalRoute("CONSUMED")).toContain(">Used<");
+  const approved = approvalRoute("QUORUM_MET");
+  expect(approved).toContain("Approval quorum met");
+  expect(approved).not.toMatch(/not used yet|>Used<|>Done</i);
   const row = { approvalRequestId: "apprreq_1", status: "PENDING", actionClass: "SECURITY", riskTier: "high", agentId: "default", quorum: { required: 2, received: 1 } };
   const detail = { decisions: [{ username: "<img src=x>", decision: "APPROVE_EXECUTE", authentication: "authenticated" }], request: { rolesAllowed: ["OWNER", "AUDITOR"] } };
   const people = approvalPeopleHtml(row, detail);
@@ -49,7 +52,7 @@ test("an approval request shows its path in words and its people as initials, es
   expect(approvalPeopleHtml({ ...row, status: "EXPIRED", quorum: { required: 2, received: 0 } }, detail)).not.toContain("of 2 approvals");
   const card = approvalCardHtml(row, { controls: '<button data-approve="apprreq_1">Approve</button>', href: "./approvals?approval=apprreq_1" });
   expect(card).toContain('data-approve="apprreq_1"');
-  expect(card).toContain("Security settings");
+  expect(card).toContain("Approval rule: Security settings");
 });
 
 test("surfaces draw their state as a dot and words, never a tick; runs and packs carry their own words", () => {
@@ -87,7 +90,7 @@ test("an approval that does not count is never drawn as an approval; a card says
   expect(sub).toContain("<code>audit.binder.export</code>");
   expect(sub).toContain("Asked ");
   expect(sub).toContain('title="Intent audit-&lt;x&gt;"');
-  expect(sub).toContain("High risk, agent default");
+  expect(sub).toContain("Approval risk: high, agent default");
   expect(approvalCardHtml(row)).toContain("Asked ");
   const runs = runCardsHtml([{ runId: "r", status: "running", currentStage: "gateway.connected" }]);
   expect(runs).toContain("Last step: gateway connected");

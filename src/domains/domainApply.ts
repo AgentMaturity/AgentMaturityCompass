@@ -4,6 +4,7 @@ import { getAgentPaths } from "../fleet/paths.js";
 import { KNOWN_AGENT_CONFIGS, applyGuardrails } from "../guide/guideGenerator.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { assessDomainForAgent } from "./domainCliIntegration.js";
+import { domainControlMapping, domainControlMappingText, type DomainControlMapping } from "./domainControlMapping.js";
 import { parseDomain, type Domain } from "./domainRegistry.js";
 import {
   getPackById,
@@ -46,6 +47,7 @@ export interface DomainApplyResult {
   configFileUpdated: string | null;
   /** Proposed controls (`<pack>:<question>`). AMC does not enforce them; only a compiled, activated plan is enforced (P1-12). */
   guardrailsProposed: string[];
+  experimentalControlMappings: DomainControlMapping[];
   /** @deprecated Always empty since P1-12: domain apply enables nothing. Kept for one minor release. */
   guardrailsEnabled: string[];
   complianceFrameworks: string[];
@@ -81,10 +83,21 @@ function toRuleText(question: IndustryPackQuestion): string {
 }
 
 /** The guardrails.yaml row for one proposed rule. Proposals claim nothing: AMC enforces only compiled plans. */
-interface DomainRuleProposal { id: string; packId: string; questionId: string; status: "proposed"; enforcement: "none" }
+interface DomainRuleProposal {
+  id: string;
+  packId: string;
+  questionId: string;
+  status: "proposed";
+  enforcement: "none";
+  experimentalControlMapping?: DomainControlMapping;
+}
 function proposal(id: string): DomainRuleProposal {
   const at = id.indexOf(":");
-  return { id, packId: id.slice(0, Math.max(at, 0)), questionId: id.slice(at + 1), status: "proposed", enforcement: "none" };
+  const packId = id.slice(0, Math.max(at, 0));
+  const questionId = id.slice(at + 1);
+  const mapping = domainControlMapping(packId, questionId);
+  return { id, packId, questionId, status: "proposed", enforcement: "none",
+    ...(mapping === undefined ? {} : { experimentalControlMapping: mapping }) };
 }
 
 function dedupe(values: string[]): string[] {
@@ -106,9 +119,10 @@ function buildGuardrailsContent(params: {
   packs: IndustryPack[];
   complianceFrameworks: string[];
   responses?: Record<string, number>;
-}): { content: string; proposedRules: string[] } {
+}): { content: string; proposedRules: string[]; experimentalControlMappings: DomainControlMapping[] } {
   const lines: string[] = [];
   const proposedRules: string[] = [];
+  const experimentalControlMappings: DomainControlMapping[] = [];
   const domainLabel = toDomainLabel(params.domain);
 
   lines.push(`# AMC Domain Guardrails — ${domainLabel}`);
@@ -137,12 +151,17 @@ function buildGuardrailsContent(params: {
       lines.push(`# Required at L3: ${question.l3}`);
       lines.push(`# Required at L5: ${question.l5}`);
       lines.push(toRuleText(question));
+      const mapping = domainControlMapping(pack.id, question.id);
+      if (mapping !== undefined) {
+        experimentalControlMappings.push(mapping);
+        lines.push(domainControlMappingText(mapping));
+      }
       lines.push("");
       proposedRules.push(`${pack.id}:${question.id}`);
     }
   }
 
-  return { content: lines.join("\n").trimEnd(), proposedRules: dedupe(proposedRules) };
+  return { content: lines.join("\n").trimEnd(), proposedRules: dedupe(proposedRules), experimentalControlMappings };
 }
 
 function parseYamlObject(raw: string): Record<string, unknown> {
@@ -271,6 +290,7 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
     guardrailsGenerated: rendered.proposedRules.length,
     configFileUpdated: applyResult.path,
     guardrailsProposed: rendered.proposedRules,
+    experimentalControlMappings: rendered.experimentalControlMappings,
     guardrailsEnabled: [],
     complianceFrameworks,
     assessment: { status, reasons },

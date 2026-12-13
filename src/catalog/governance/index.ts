@@ -6,6 +6,7 @@ import type { z } from "zod";
 import { parseWith, parseYaml, type LoadedCatalog } from "../loader.js";
 import { statusReviewDue } from "../register.js";
 import type { CatalogIssue } from "../schema.js";
+import { citationDuePassed } from "../citations.js";
 import { effectiveSupport, shownReviewStatus, type ReviewAuthority } from "./support.js";
 import { f5ConfirmationsFileSchema, type F5Confirmation } from "./reviewRecord.js";
 import { reverifyChecklistSchema, type ReverifyItem } from "./reverify.js";
@@ -94,7 +95,7 @@ export function catalogCurrencyFindings(cat: LoadedCatalog, authority: ReviewAut
     // (src/catalog/citations.ts), so this is where they surface; an error for content that declares reviewed or qualified
     // support (its currency is claimed), a warning for a draft.
     for (const c of control.citations) {
-      if (c.statusType === "binding-future" && c.superseded === null && c.complianceDueDate !== null && c.complianceDueDate <= asOf) {
+      if (citationDuePassed(c, asOf)) {
         add("GOV_CITATION_DUE_PASSED", control.support === "experimental" ? "warning" : "error",
           `${c.key}: complianceDueDate ${c.complianceDueDate} has passed; the clause is binding now: cite it binding-now and re-verify`);
       }

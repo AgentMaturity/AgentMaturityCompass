@@ -1,0 +1,34 @@
+Temporarily return event.trust_tier directly from outcomeTrustTier in src/outcomes/outcomeScoring.ts.
+Command: npx vitest run tests/outcomeIngestTrust.test.ts -t 'a legacy elevated tier cannot satisfy'
+Exit: 1
+
+ FAIL  tests/outcomeIngestTrust.test.ts > outcome ingestion trust tier > a legacy elevated tier cannot satisfy the score's observed evidence requirement
+AssertionError: expected { levelReached: 5, …(3) } to deeply equal { levelReached: 2, …(3) }
+
+- Expected
++ Received
+
+  {
+-   "levelReached": 2,
+-   "status": "UNKNOWN",
++   "levelReached": 5,
++   "status": "SATISFIED",
+    "tiers": {
+      "attested": 0,
+-     "observed": 0,
+-     "selfReported": 1,
++     "observed": 1,
++     "selfReported": 0,
+    },
+    "value": 1,
+  }
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+
+After restoration, git hash-object src/outcomes/outcomeScoring.ts and git rev-parse HEAD:src/outcomes/outcomeScoring.ts:
+40cb8c896ccfa5cc7d811a1c9b9f7e705d93ad7c
+
+Restored nine-file Vitest run:
+ Test Files  9 passed (9)
+      Tests  127 passed (127)

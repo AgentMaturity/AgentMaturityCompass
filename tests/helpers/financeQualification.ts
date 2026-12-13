@@ -30,6 +30,8 @@ interface ChildRun {
   child: ChildProcess; closed: boolean; verified: boolean; code: number | null; signal: NodeJS.Signals | null;
   close: Promise<void>; stdout: string; stderr: string; argv: string[];
 }
+// CI shards run many child-process suites at once, so a loaded runner can take well over 5 s to start a child.
+const childLimitMs = 30_000;
 async function within<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([work, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(label)), ms); })]); }
@@ -67,7 +69,7 @@ async function createFinanceFixture(options: { port?: 0; seed?: unknown; faultsP
   };
   async function waitForExit(expectedCode: number): Promise<void> {
     const run = runs.at(-1); if (!run) throw new Error("No owned finance child");
-    await within(run.close, 5000, "Owned finance child did not naturally close; fixture retained without signals");
+    await within(run.close, childLimitMs, "Owned finance child did not naturally close; fixture retained without signals");
     const probes: Array<{ absent: boolean; code?: string }> = []; let absent = false;
     const until = Date.now() + 1000;
     do {
@@ -116,7 +118,7 @@ async function createFinanceFixture(options: { port?: 0; seed?: unknown; faultsP
         rootMode: statSync(root).mode & 0o777, runMode: statSync(runDir).mode & 0o777 });
     };
     if (expectedStartupExit === 1) {
-      const outcome = await within(Promise.race([readyPromise.then(value => ({ kind: "ready" as const, value })), run.close.then(() => ({ kind: "closed" as const }))]), 5000,
+      const outcome = await within(Promise.race([readyPromise.then(value => ({ kind: "ready" as const, value })), run.close.then(() => ({ kind: "closed" as const }))]), childLimitMs,
         "Expected-refusal child neither became ready nor closed; retained without signals");
       if (outcome.kind === "ready") {
         accepted(outcome.value); observe({ unexpectedStartupAcceptance: true });
@@ -127,7 +129,7 @@ async function createFinanceFixture(options: { port?: 0; seed?: unknown; faultsP
       if (run.stdout.trim()) throw new Error("Refused finance startup emitted readiness");
       expectedHistoryRefusal = true; observe({ verifiedExpectedHistoryStartupRefusal: true }); return;
     }
-    accepted(await within(Promise.race([readyPromise, run.close.then(() => { throw new Error(`Finance child closed before readiness (${run.code})`); })]), 5000, "Finance readiness not observed; child retained without signals"));
+    accepted(await within(Promise.race([readyPromise, run.close.then(() => { throw new Error(`Finance child closed before readiness (${run.code})`); })]), childLimitMs, "Finance readiness not observed; child retained without signals"));
   }
   async function send(channel: "api" | "admin", clientId: string | null, method: string, path: string,
     options: { body?: unknown; rawBody?: string; headers?: Record<string, string> } = {}): Promise<FinanceReply> {

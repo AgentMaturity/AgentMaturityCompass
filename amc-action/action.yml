@@ -104,6 +104,9 @@ runs:
       uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       with:
         version: 10.33.0
+        # pnpm/action-setup aborts when the caller's package.json pins another pnpm in "packageManager".
+        # AMC builds from its own checkout, so point the lookup at a path no caller has.
+        package_json_file: .amc-action/no-caller-manifest.json
 
     - name: Set up Node.js
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

@@ -422,7 +422,7 @@ async function choosePriority(interactive: boolean): Promise<WizardPriority> {
   }
   const answer = await inquirer.prompt<{ priority: WizardPriority }>([
     {
-      type: "list",
+      type: "select",
       name: "priority",
       message: "What should AMC optimize first for your team?",
       choices: [

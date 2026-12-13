@@ -240,6 +240,7 @@ export function generateEvidencePackage(
 // ---------------------------------------------------------------------------
 
 export interface EuAiActRiskAssessment {
+  applicability: "unresolved";
   systemId: string;
   riskLevel: "unacceptable" | "high" | "limited" | "minimal";
   subClassification: string;
@@ -316,6 +317,7 @@ export function classifyEuAiActRisk(
   }
 
   return {
+    applicability: "unresolved",
     systemId: `eu-ai-${Date.now()}`,
     riskLevel,
     subClassification,

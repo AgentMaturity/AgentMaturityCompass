@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { envelopeForExecutedTest } from "../../src/claims/eligibility/adapters/results.js";
+import { effectiveTrustTier, eventMeta } from "../../src/claims/evidenceProvenance.js";
 import { verifyEvidenceBundle } from "../../src/bundles/bundle.js";
 import { addPublicKeyToHistory, getPublicKeyHistory, getPublicKeyPem, getSigningKey, signHexDigest, verifyHexDigestAny, verifyKeyHistoryChain } from "../../src/crypto/keys.js";
 import { getPurposeKeyHistory, getSigningPublicKeyPem } from "../../src/keys/signingKeys.js";
@@ -541,8 +542,18 @@ describe("P1-35 genuine v1.1.1 generated originals", () => {
       let sessionHashes: string[] = [];
       f.facts.genuineLedgerReadOnlyOpened = true;
       try {
+        const events = ledger.getAllEvents();
+        const inflatedImports = events.filter(event => {
+          const meta = eventMeta(event);
+          return meta.source === "eval_import" && meta.trustTier === "OBSERVED";
+        });
+        expect(inflatedImports.length).toBeGreaterThan(0);
+        expect(inflatedImports.map(event => effectiveTrustTier(event, { trustList: trust })))
+          .toEqual(inflatedImports.map(() => "SELF_REPORTED"));
+        console.log("P0-18", JSON.stringify({ legacy: "v1.1.1 SQLite fixture", rows: inflatedImports.length,
+          storedTier: "OBSERVED", effectiveTier: "SELF_REPORTED" }));
         const hashes = new Map<string, string[]>();
-        for (const event of ledger.getAllEvents()) {
+        for (const event of events) {
           const row = hashes.get(event.session_id) ?? []; row.push(event.event_hash); hashes.set(event.session_id, row);
         }
         sessionHashes = [...hashes.values()].map(row => digest(row.join("\n")));

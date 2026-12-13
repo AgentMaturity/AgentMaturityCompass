@@ -112,6 +112,7 @@ export interface IndustryPack {
    */
   riskTier: "critical" | "very-high" | "high" | "elevated";
   euAIActClassification: string;
+  euAIActApplicability?: "unresolved";
   sdgAlignment: string[];
   certificationPath: string;
   keyRisks: string[];
@@ -198,7 +199,7 @@ function withQuestionDetail<T extends { questions: readonly IndustryPackQuestion
 
 /** Registry with derived regulatory currency (regulatoryReferences, complianceFrameworkRefs) and the content status attached. */
 export const INDUSTRY_PACKS = Object.fromEntries(
-  Object.entries(PACK_CONTENT).map(([id, pack]) => [id, { ...withRegulatoryCurrency(withQuestionDetail(pack, PACK_QUESTION_DETAIL[id] ?? {})), contentStatus: QUESTIONNAIRE_CONTENT_STATUS }])
+  Object.entries(PACK_CONTENT).map(([id, pack]) => [id, { ...withRegulatoryCurrency(withQuestionDetail(pack, PACK_QUESTION_DETAIL[id] ?? {})), contentStatus: QUESTIONNAIRE_CONTENT_STATUS, euAIActApplicability: "unresolved" }])
 ) as Record<IndustryPackId, IndustryPack>;
 
 // ---------------------------------------------------------------------------

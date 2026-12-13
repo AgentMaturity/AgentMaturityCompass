@@ -1,8 +1,8 @@
 # AMC Validity Framework
 **How the Agent Maturity Compass assessment would show validity, and what has been measured so far**
-*Version 1.0 | Generated 2026-02-19 | Revised 2026-10-11 (plan item P0-28)*
+*Version 1.1 | Generated 2026-02-19 | Revised 2026-10-11 (P0-28), 2026-12-01 (G11 / PR V1 preregistration)*
 
-> **Status (2026-10-11):** no validity study has been run for this version, and no figure below is a measured validity statistic. The case-study figures come from two example agents (ContentModerationBot and DataPipelineBot) assessed in test harnesses on the legacy Python platform, not from production systems or independent assessors. Rows that were never measured say "not measured". The planned studies are plan items P2-21 (inter-rater agreement) and P3-18 (predictive validity against real incidents).
+> **Status (2026-12-01):** no validity study has been run for this version, and no figure below is a measured validity statistic. The case-study figures come from two example agents (ContentModerationBot and DataPipelineBot) assessed in test harnesses on the legacy Python platform, not from production systems or independent assessors. Rows that were never measured say "not measured". Both planned studies—`P2-21` (inter-rater agreement) and `P3-18` (matched longitudinal predictive validity)—are preregistered against methodology `2026.12.04-r229` (re-pinned from `2026.11.16-r227` on 2026-12-10, before sign-off) in [VALIDITY_STUDY_PREREGISTRATION.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VALIDITY_STUDY_PREREGISTRATION.md) and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`). Independent statistician sign-off, external rater recruitment, and enterprise cohort recruitment remain **open** human-gated prerequisites. Analytic utilities (`src/score/predictiveValidity.ts`, `src/score/metricValidity.ts`) and their fixtures are never empirical study data.
 
 ---
 
@@ -189,7 +189,8 @@ These observations are consistent with the predictive model but are based on sim
   - Customer-reported agent failure rate
   - MTTD and MTTR for agent failures
 - **Analysis:** Pearson correlation between baseline AMC score and incident frequency; regression controlling for team size, industry, and agent complexity
-- **Timeline:** not started; the predictive validity study is plan item P3-18
+- **Preregistration:** [VALIDITY_STUDY_PREREGISTRATION.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VALIDITY_STUDY_PREREGISTRATION.md) §3 and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`, methodology `2026.12.04-r229`), specifying matched baseline covariates, confounders, missingness sensitivity bounds, G23-aligned privacy/consent/legal-hold controls, stop rules, and transparent reporting thresholds.
+- **Timeline:** preregistered; not started (`P3-18`). Independent statistician sign-off and partner cohort recruitment remain open.
 
 **Statistical Power Calculation:**
 - Required sample: n=50 organizations to detect correlation of r≥0.4 with α=0.05, power=0.80
@@ -246,7 +247,7 @@ The rubric is applied identically regardless of assessor. A human can't give 20 
 - Evidence artifacts are deterministic: module output → score mapping is 1:1
 
 **Repeatability check (same harness, same input):**
-Three executions of the AMC scoring harness on the same CMB codebase (frozen at iteration 10) were reported to give the same score each time. No run record is kept. Repeating one harness on one input shows determinism, not agreement between assessors; inter-rater agreement is not measured (P2-21).
+Three executions of the AMC scoring harness on the same CMB codebase (frozen at iteration 10) were reported to give the same score each time. No run record is kept. Repeating one harness on one input shows determinism, not agreement between assessors; inter-rater agreement is not measured (`P2-21`, preregistered in [VALIDITY_STUDY_PREREGISTRATION.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VALIDITY_STUDY_PREREGISTRATION.md) §2; independent statistician sign-off and rater recruitment remain open).
 
 **Limitation:** Organizational questions (GOV-1, OPS-5) still require human input. In these cases, the rubric reduces but does not eliminate inter-rater variance. Inter-rater variance for these questions is not measured (P2-21).
 
@@ -320,11 +321,12 @@ The clearest test of discriminant validity is whether AMC separates genuinely di
 
 ---
 
-## 8. Planned Validation Roadmap
+## 8. Preregistered Validation Roadmap
 
-The earlier quarterly roadmap (an expert panel review and a longitudinal study, both dated in the past) has no study record and was removed on 2026-10-11. The studies are now plan items:
+The earlier quarterly roadmap (an expert panel review and a longitudinal study, both dated in the past) has no study record and was removed on 2026-10-11. The studies are preregistered in [VALIDITY_STUDY_PREREGISTRATION.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VALIDITY_STUDY_PREREGISTRATION.md) and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in [AMC_1512_EVIDENCE_PROTOCOL.md](AMC_1512_EVIDENCE_PROTOCOL.md):
 
-| Plan item | Milestone |
-|---|---|
-| P2-21 | Validity study 1: inter-rater agreement, with published assessor criteria |
-| P3-18 | Validity study 2: predictive validity against real incidents |
+| Plan item | Milestone | Current status |
+|---|---|---|
+| P2-21 | Validity study 1: independent blinded-pair inter-rater agreement | Preregistered (V1); independent statistician sign-off and rater recruitment open |
+| P3-18 | Validity study 2: matched longitudinal predictive validity against real incidents | Preregistered (V1); independent statistician sign-off and cohort recruitment open |
+| AMC-1512 | Real-provider qualification sample (`RP-01`–`RP-04` chain) | Protocol authored; Sept 8 local pilot had 0 qualified passes; remote execution held |

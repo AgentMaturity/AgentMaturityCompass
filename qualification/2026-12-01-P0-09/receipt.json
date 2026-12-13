@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "key": "P0-09",
+  "date": "2026-12-01",
+  "commit": "875f7284e1ece34d526e24d46852eaba77c99efe",
+  "branch": "rtd/p0-09-issuer-list-delivery",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS (Linux 6.8.0-1060-aws)",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm install --frozen-lockfile && pnpm run build", "exit": 0, "durationMs": 114287 },
+    { "cmd": "npx vitest run tests/trust/trustListScript.test.ts -t 'stages only the tracked release issuer' (before implementation)", "exit": 1, "durationMs": 1199 },
+    { "cmd": "npx vitest run tests/trust/trustListScript.test.ts -t 'stages only the tracked release issuer' (purpose mutation via Node loader)", "exit": 1, "durationMs": 1402 },
+    { "cmd": "npx vitest run tests/trust/trustListScript.test.ts", "exit": 0, "durationMs": 12958 },
+    { "cmd": "npx vitest run --maxWorkers=2 tests/trust/embeddedKeyForgery.test.ts -t 'signed-list delivery to a clean consumer'", "exit": 0, "durationMs": 82439 },
+    { "cmd": "npx vitest run --disableConsoleIntercept --maxWorkers=2 tests/trust tests/ledgerTrustRootAnchorCli.test.ts tests/verifier/parityWithAmc.test.ts", "exit": 0, "durationMs": 259406 },
+    { "cmd": "npm run typecheck", "exit": 0, "durationMs": 98393 },
+    { "cmd": "npm run typecheck:tests", "exit": 0, "durationMs": 147657 },
+    { "cmd": "npm run lint", "exit": 0, "durationMs": 10228 },
+    { "cmd": "npm run check:counts", "exit": 0, "durationMs": 4123 },
+    { "cmd": "npm run check:docs-drift", "exit": 0, "durationMs": 1144 },
+    { "cmd": "npm run check:architecture-boundaries", "exit": 0, "durationMs": 9084 },
+    { "cmd": "npm run check:clean-source", "exit": 0, "durationMs": 152320 },
+    { "cmd": "npm run check:freeze", "exit": 0, "durationMs": 8669 }
+  ],
+  "tests": { "total": 360, "passed": 360, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "cli-transcript.txt", "sha256": "5a560d8a8bd6431c86c4950f27d42ade261762b2446200a8778a5b697f1afd19" },
+    { "path": "regression-and-mutation.txt", "sha256": "50c43d74a3be31073b092960a3d7036d66d9fef3739425e88ab42342df87edbe" }
+  ],
+  "notes": "The regression and purpose mutant are intentional red runs. An initial focused-suite run and test typecheck exposed fixture setup and import errors fixed in 875f7284; the production script and docs are unchanged from 58dad57a, which was qualified by clean-source. Build wall time is estimated from the log's timestamps. Full npm test was not run locally. No real signing, ceremony, project-list publication, public-log submission or closure claim."
+}

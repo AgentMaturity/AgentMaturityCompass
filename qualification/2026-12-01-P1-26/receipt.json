@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "key": "P1-26",
+  "date": "2026-12-01",
+  "commit": "8e4cea737cf70be32d4b7140165210aff7d99afe",
+  "branch": "rtd/p1-26-public-log-proof",
+  "node": "v22.23.5",
+  "pnpm": "10.33.0",
+  "os": "Ubuntu 22.04.5 LTS",
+  "arch": "x64",
+  "commands": [
+    { "cmd": "pnpm run build", "exit": 0, "durationMs": 118439 },
+    { "cmd": "npm run typecheck", "exit": 0, "durationMs": 110588 },
+    { "cmd": "npm run typecheck:tests", "exit": 0, "durationMs": 164008 },
+    { "cmd": "npm run lint", "exit": 0, "durationMs": 12900 },
+    { "cmd": "AMC_P126_KEEP_FIXTURE=1 npx vitest run tests/transparency tests/time/tsaRevocationSurfaces.test.ts tests/keys/asyncCheckpointNote.test.ts", "exit": 0, "durationMs": 71786 },
+    { "cmd": "npm run check:counts", "exit": 0, "durationMs": 1925 },
+    { "cmd": "npm run check:docs-drift", "exit": 0, "durationMs": 589 },
+    { "cmd": "npm run check:architecture-boundaries", "exit": 0, "durationMs": 9589 },
+    { "cmd": "npm run check:freeze", "exit": 0, "durationMs": 10101 },
+    { "cmd": "npm run check:clean-source", "exit": 0, "durationMs": 157817 }
+  ],
+  "tests": { "total": 95, "passed": 95, "failed": 0, "skipped": 0 },
+  "artifacts": [
+    { "path": "reports.json", "sha256": "3d32dd50eae084496f09dc0396529d1c57bbbf773a1a02662c30c4641df813f9" }
+  ],
+  "notes": "OpenSSL 3.0.2; loopback only. The clean-source check performed a frozen install and build in a separate clone. The initial targeted run exposed a fixture assumption about consistency-path length in an initialized workspace; the final control preserves the actual path length and changes one hash. No production behavior changed, and neither real public evidence nor hosted CI nor a full-suite run is claimed."
+}

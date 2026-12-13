@@ -1,6 +1,6 @@
 # G7 — atomic harness writes
 
-This is evidence for strategic gap G7 in `docs/program/gaps.json`, not the October reconciliation's AMC-1503 test-quality group. The strategic record remains open until a merged SHA can be recorded. The original tested source and exact commands are in [receipt.json](receipt.json); its Windows ToolHub experiment was dropped after review.
+This is evidence for strategic gap G7 in `docs/program/gaps.json`, not the October reconciliation's AMC-1503 test-quality group. The original tested source and exact commands are in [receipt.json](receipt.json); its Windows ToolHub experiment was dropped before PR #88 merged.
 
 ## Before and after
 
@@ -11,7 +11,7 @@ Previously a native first write could publish the final filename before its cont
 
 The native harness and the shared pinned writer used by ToolHub on macOS and Linux stage and flush the full file in its destination directory before checking and publishing. A first write cannot replace a name that appeared after the check, and an unsupported hard-link operation refuses the write without falling back to partial publication. Existing-file writes retain the original name and contents until rename.
 
-ToolHub's separate Windows writer still writes directly to the destination. Review found that replacing the file with a sibling could lose the original file's ACL, and that an unclassified publication refusal could leave a journaled write with an unknown outcome. Both must be addressed before making that path atomic. The receipt retains the original simulated experiment as history, not as proof for the final scope.
+PR #88 left ToolHub's separate Windows writer writing directly to the destination. Review found that replacing the file with a sibling could lose the original file's ACL, and that an unclassified publication refusal could leave a journaled write with an unknown outcome. The receipt retains the original simulated experiment as history, not as proof for the final scope. See the [Windows ToolHub follow-up](../2026-12-01-P0-05-g7-toolhub-windows-atomic/README.md) for its separate evidence and limitations.
 
 For a mutation control, a separate worktree used the candidate and moved each create-only link ahead of the write and flush. The two selected native regressions failed with `expected true to be false` at the check for an absent destination; the candidate was not mutated.
 

@@ -43,10 +43,38 @@ holds a key-shaped secret, switch on the content guard (`contentGuard` in the
 signed `.amc/tools.yaml`, described in `docs/TOOLHUB.md`). It refuses the write
 and names up to three secret types with their lines, never the value.
 
+## The full output of a long shell call
+
+A `bash` call keeps at most 64,000 bytes of each stream in its result: the head
+and the tail, with the middle dropped. When bytes were dropped and the session
+writer can keep spill objects, AMC also keeps the output in one encrypted spill
+object behind a signed `tool/spill-commitment` row with subject
+`tool/full-capture`, at most 2,097,152 bytes. The object has a stdout section
+and a stderr section, each under a fixed header line, and each section is that
+stream's output passed through this filter on its own, so a secret one stream
+wrote in two pieces is redacted even when the other stream wrote between them.
+The redaction runs in a worker thread, not on the session's main thread, and
+stops after 5 seconds or when the call is cancelled; then nothing is kept. When
+a stream is longer than the object can hold, it is read 4,096 bytes past the
+cut, redacted, and cut back at a line break, so the cut does not leave the start
+of a secret. The result names the object on its first and its last line:
+
+    [amc: full output kept, locator=<locator>, <N> bytes; read with session.spill_read]
+
+`<N>` is what the command wrote on both streams; when part was cut the line
+adds `kept <M> bytes`, the stored object's size. When the copy cannot be kept,
+the dropped-output notice says why, for example
+`full output not kept (redaction timed out)`. Nothing is kept in protected-data
+mode, when the filter replaces a stream or the visible text with one
+placeholder, or once the session keeps 67,108,864 bytes of such copies. No
+scratch file is left after the call. `amc session replay` reports, on a line
+of its own, a kept copy that is missing or no longer matches its digest.
+
 ## Reading retained output
 
-Retained output (a spilled result) is read back by three model-facing tools,
-none of them granted by default: `session.spill_read` reads a byte range,
+Retained output (a spilled result or a kept shell copy) is read back by three
+model-facing tools, none of them granted by default: `session.spill_read`
+reads a byte range,
 `session.spill_inspect` describes an object (bytes, sha256, `kind` json, jsonl
 or text, line count, the first line cut at 400 characters, and up to 64
 top-level keys of a JSON object), and `session.spill_query` reads part of it

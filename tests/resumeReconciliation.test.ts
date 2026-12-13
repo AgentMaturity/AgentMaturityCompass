@@ -4,6 +4,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
+import { prepareAcpNativeSession } from "../src/acp/acpNativeSession.js";
+import type { OrderedAgentSession } from "../src/agent/agentSession.js";
 import { openActionJournal, type ActionJournal } from "../src/actions/actionJournal.js";
 import type { ReconcileAdapter } from "../src/actions/reconcile.js";
 import { reconcileInterruptedCalls } from "../src/session/resumeRules.js";
@@ -36,6 +38,25 @@ function blocking(dir: string): string[] {
   const journal = openActionJournal(dir);
   try { return journal.blockingExecutions({ workspaceId: journal.workspaceId, agentId: "default" }); } finally { journal.close(); }
 }
+
+test("ACP load records an unavailable adapter before admitting a turn without replaying the effect", async () => {
+  const { dir, sessionId, sor } = await crashed("payment");
+  const recovered = resumeSession({ workspace: dir, sessionId, claimant, staleAfterMs: 0, ...identity });
+  expect(recovered.report.recovery?.unknownToolOutcomes).toBe(1);
+  recovered.service.releaseWithoutClosing();
+  const acp = await prepareAcpNativeSession({
+    session: { ...identity, workspace: dir, sessionId, tools: "none", trustWorkspace: true,
+      systemPrompt: "Fixture", route: { providerId: "fixture", model: "fixture", params: {} },
+      makeLlm: () => ({ prepare() { throw new Error("Resume must not invoke the model"); } }) },
+    claimant, signal: new AbortController().signal, initiator: "test-operator", onApprovalRaised: () => {}
+  });
+  try {
+    const rows = (acp as typeof acp & Pick<OrderedAgentSession, "readEvents">).readEvents().filter(row => row.event_type === "tool/reconciled");
+    expect(rows.map(row => JSON.parse(row.meta_json))).toMatchObject([{ toolCallId: "pay-1", result: "unknown", effect: null }]);
+    expect(blocking(dir)).toHaveLength(1);
+    expect(sor.effects).toHaveLength(1);
+  } finally { await acp.close(); }
+});
 const unknownAdapter: ReconcileAdapter = { adapterId: PAYMENT_ADAPTER, lookup: async () => ({ kind: "unknown", reason: "system of record offline" }) };
 
 test("an UNKNOWN FINANCIAL call is reconciled before the next turn: completed, recorded once, never repeated", async () => {
@@ -90,7 +111,7 @@ test("an interrupted READ_ONLY call may run again: it is not reconciled and bloc
   } finally { resumed.service.close({ reason: "completed" }); }
 });
 
-test("an interrupted workspace write repeats only while its file still has the recorded beforeSha256", async () => {
+test("an interrupted workspace write may repeat while its file still has the recorded beforeSha256", async () => {
   const { dir, sessionId } = await crashed("write");
   const resumed = resumeSession({ workspace: dir, sessionId, claimant, staleAfterMs: 0, ...identity });
   try {
@@ -100,6 +121,9 @@ test("an interrupted workspace write repeats only while its file still has the r
     expect(await reconcileInterruptedCalls({ workspace: dir, session: resumed.service, adapters: new Map() })).toEqual([expect.objectContaining({
       toolCallId: "write-1", toolName: "fs.write", rule: "repeat-with-same-idempotency-key", result: "not-found" })]);
   } finally { resumed.service.close({ reason: "completed" }); }
+});
+
+test("an interrupted workspace write reconciles first after its file changes", async () => {
   // The same crash, but the file changed since the recorded beforeSha256: the call reconciles first.
   const changed = await crashed("write");
   writeFileSync(join(changed.dir, "notes.txt"), "after\n");

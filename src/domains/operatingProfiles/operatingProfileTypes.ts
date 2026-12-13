@@ -127,6 +127,7 @@ export interface OperatingProfile extends StationOperatingProfileData {
   derivedFrom: {
     registryRiskLevel: string;
     euAIActCategory: string;
+    euAIActApplicability?: "unresolved";
     regulatoryBasis: string[];
     complianceFrameworks: string[];
     assurancePacks: ProfileAssurancePackRef[];

@@ -22,8 +22,11 @@ export function writeTraceLease(scope: Scope, path: string, synthetic: boolean):
   try { writeFileSync(fd, token + "\n", "utf8"); } finally { closeSync(fd); }
 }
 
-export const COLLECTOR_VERSION = "0.143.0";
-export function traceCollectorConfig(workspace: string): string {
+const COLLECTOR_VERSION = "0.143.0";
+export function traceCollectorConfig(workspace: string, collectorVersionOutput?: string): string {
+  if (collectorVersionOutput !== undefined && !collectorVersionOutput.includes(COLLECTOR_VERSION)) {
+    throw new Error("Collector differs from the fixture version");
+  }
   return [
     "# OpenTelemetry Collector core v" + COLLECTOR_VERSION + ", one local trace pipeline per authorized project",
     "receivers:", "  otlp:", "    protocols:", "      grpc:", "        endpoint: 127.0.0.1:4317",

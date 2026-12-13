@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { describe, expect, it } from "vitest";
-import { validateCitation, type CitationContext } from "../../src/catalog/citations.js";
+import { citationDuePassed, validateCitation, type CitationContext } from "../../src/catalog/citations.js";
 import { citationSchema, controlRecordSchema } from "../../src/catalog/schema.js";
 import type { Citation, SupportLevel } from "../../src/catalog/types.js";
 import { getRegisterEntry, REGULATORY_REGISTER } from "../../src/compliance/regulatory/index.js";
@@ -78,6 +78,20 @@ describe("catalog citation rules", () => {
 
   it("refuses an unknown register ID", () => {
     expect(validateCitation({ ...citation(), registerId: "qualification-unknown-register" }, context()).map((issue) => issue.code)).toContain("CAT_CITATION_REGISTER");
+  });
+
+  it("does not allow a binding-now citation before the effective date, but allows it on the date", () => {
+    const input: Citation = { ...citation(), registerId: "eu-gdpr", statusType: "binding-now", effectiveDate: asOf };
+    expect(validateCitation(input, { ...context(), asOf: "2026-10-14" })).toContainEqual(
+      expect.objectContaining({ code: "CAT_CITATION_NOT_EFFECTIVE", severity: "error" }),
+    );
+    expect(validateCitation(input, context())).toEqual([]);
+  });
+
+  it("flags a future citation for currency review on, not before, its due date", () => {
+    const input: Citation = { ...citation(), statusType: "binding-future", complianceDueDate: asOf };
+    expect(citationDuePassed(input, "2026-10-14")).toBe(false);
+    expect(citationDuePassed(input, asOf)).toBe(true);
   });
 
   it("refuses a live citation to a register entry marked superseded", () => {

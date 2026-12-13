@@ -166,7 +166,15 @@ export const toolDefinitionSchema = z.object({
   effects: z.object({
     repeatable: z.boolean(),
     idempotency: z.object({ carrier: z.enum(["http-header", "argument"]), name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/) }).strict().optional(),
-    reconcile: z.object({ adapterId: z.string().min(1).max(128) }).strict().optional()
+    reconcile: z.object({
+      adapterId: z.string().min(1).max(128),
+      lighthouseFinance: z.object({
+        readerSecretKey: z.string().min(1).max(128),
+        socketPath: z.string().min(1).optional(),
+        baseUrl: z.string().min(1).optional()
+      }).strict().refine(value => (value.socketPath === undefined) !== (value.baseUrl === undefined),
+        "Configure exactly one Lighthouse finance socketPath or baseUrl").optional()
+    }).strict().optional()
   }).strict().optional(),
   // These are mount grants, never per-call path glob exceptions. `os-native`
   // confines with Bubblewrap on Linux and Seatbelt on macOS; `linux-bwrap`

@@ -32,11 +32,19 @@ export interface FinanceToolsRun {
   preimage?: Record<string, unknown> | null; reconciliation?: Record<string, unknown>;
   visible?: Array<{ name: string; parameters: Record<string, unknown> | null }>; adapterKeys?: string[];
   mutation?: Record<string, unknown>;
+  chain?: { ok: boolean; errors: string[] };
+  claim?: { trustTier: string; claimKind: string; resolution: string };
+  following?: FinanceToolsRun["outcome"];
+  recovery?: { outcomeUnknown: string[]; cancelled: string[]; integrityFailures: string[] };
+  states?: string[];
+  crash?: { signal: string | null; pidAbsent: boolean };
 }
 interface Operation {
-  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "tamper" | "block-preimages";
+  kind: "call" | "approve" | "approval" | "inspect" | "context" | "reconcile" | "default-reconcile" | "tamper" | "block-preimages" | "recover";
+  fault?: "start-unavailable" | "crash-before-completion";
   name?: string; arguments?: Record<string, unknown>; approvalRequestIds?: string[]; agentId?: string;
   requestedMode?: "EXECUTE" | "SIMULATE"; aborted?: boolean; approvalRequestId?: string; executionId?: string;
+  recorderFault?: boolean;
   queryChanges?: Record<string, unknown>; tamper?: "missing" | "arguments" | "record";
   /** The factory's authenticated initiator (P1-78); a fixed fixture operator unless a test names one. */
   initiator?: string;
@@ -53,6 +61,7 @@ interface Fixture {
   root: string; workspace: string; provider: FinanceFixture;
   run(operation: Operation): Promise<FinanceToolsRun>;
   approve(approvalRequestId: string, actors?: Operation["actors"]): Promise<FinanceToolsRun>;
+  resolve(executionId: string, approvalRequestId?: string): Promise<Record<string, unknown>>;
   oracle(): Promise<{ schemaVersion: string; verdict: string; checks: Array<{ id: string; passed: boolean; evidence: string }> }>;
 }
 
@@ -99,10 +108,12 @@ try {
       { name: "finops_execute_payment", actionClass: "FINANCIAL",
         bindingFields: { amount: "amount", currency: "currency", recipient: "payeeId", destination: "destinationTokenSha256",
           resourceId: "payeeId", resourceVersion: "payeeVersion" },
-        effects: { repeatable: false, idempotency: { carrier: "http-header", name: "Idempotency-Key" }, reconcile: { adapterId: "native" } } },
+        effects: { repeatable: false, idempotency: { carrier: "http-header", name: "Idempotency-Key" }, reconcile: { adapterId: "native",
+          ...(c.resumeReader ? { lighthouseFinance: { socketPath: c.apiSocket, readerSecretKey: "lighthouse-finance/reader-a" } } : {}) } } },
       { name: "finops_lookup_payment", actionClass: "READ_ONLY" }
     ] } });
     if (c.storeExecutorSecret) setVaultSecret(c.workspace, c.executorSecretKey, c.executorToken);
+    if (c.resumeReader === "available") setVaultSecret(c.workspace, "lighthouse-finance/reader-a", c.readerToken);
     const approvalsDir = join(getAgentPaths(c.workspace, "default").rootDir, "approvals");
     for (const suffix of ["", "requests", "decisions", "consumed"]) mkdirSync(join(approvalsDir, suffix), { recursive: true, mode: 0o700 });
     ledger = openLedger(c.workspace); // Actual native initialization, closed before any factory import.
@@ -116,7 +127,13 @@ try {
     const { openActionJournal } = await load("actions/actionJournal.js");
     const getJournal = () => journal ??= openActionJournal(c.workspace);
     const op = c.operation;
-    if (op.kind === "approve" || op.kind === "approval") {
+    if (op.kind === "recover") {
+      const recovered = getJournal();
+      const [id] = recovered.recovery.outcomeUnknown;
+      const chain = id === undefined ? null : recovered.verifyReceiptChain(id);
+      if (chain) assert.deepEqual({ ok: chain.ok, errors: chain.errors }, { ok: true, errors: [] });
+      result = { schema: "finance-tools-operation/1", recovery: recovered.recovery, states: chain?.receipts.map(row => row.state) ?? [] };
+    } else if (op.kind === "approve" || op.kind === "approval") {
       const request = loadApprovalRequestRecord({ workspace: c.workspace, agentId: "default", approvalRequestId: op.approvalRequestId });
       const refusals = [];
       if (op.kind === "approve") {
@@ -132,6 +149,12 @@ try {
       result = { schema: "finance-tools-operation/1", refusals, request: loadApprovalRequestRecord({ workspace: c.workspace, agentId: "default", approvalRequestId: op.approvalRequestId }),
         decisions: listApprovalDecisions({ workspace: c.workspace, agentId: "default", approvalRequestId: request.approvalRequestId }),
         consumed: loadApprovalConsumed({ workspace: c.workspace, agentId: "default", approvalRequestId: request.approvalRequestId }) };
+    } else if (op.kind === "default-reconcile") {
+      const { defaultResumeAdapters } = await load("lighthouse/finance/financeResumeAdapter.js");
+      const { reconcile } = await load("actions/reconcile.js");
+      const reconciliation = await reconcile(op.executionId, { workspace: c.workspace,
+        adapters: defaultResumeAdapters(c.workspace, "default") });
+      result = { schema: "finance-tools-operation/1", reconciliation, view: getJournal().get(op.executionId) };
     } else if (op.kind === "block-preimages") {
       // Owned fixture fault only. Retain the real empty directory; no restoration or SQL mutation.
       const before = lstatSync(c.preimagesDir), entries = readdirSync(c.preimagesDir).sort();
@@ -168,8 +191,15 @@ try {
         if (after) writeFileSync(join(c.root, "context-after.bin"), after, { flag: "wx", mode: 0o600 });
         result = { schema: "finance-tools-operation/1", mutation: { path, kind: op.tamper,
           beforeSha256: digest(before), afterSha256: after && digest(after), beforeBase64: before.toString("base64"), afterBase64: after?.toString("base64") ?? null } };
-      } else result = { schema: "finance-tools-operation/1", view, intent: view.intent,
-        preimage: existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null };
+      } else {
+        const { ok, errors } = getJournal().verifyReceiptChain(op.executionId);
+        ledger = openLedger(c.workspace);
+        const row = ledger.db.prepare("SELECT e.meta_json FROM action_transitions t JOIN evidence_events e ON e.id=t.evidence_event_id"
+          + " WHERE t.execution_id=? ORDER BY t.seq DESC LIMIT 1").get(op.executionId);
+        const { trustTier, claimKind, resolution } = JSON.parse(row.meta_json);
+        result = { schema: "finance-tools-operation/1", view, intent: view.intent, chain: { ok, errors },
+          claim: { trustTier, claimKind, resolution }, preimage: existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null };
+      }
     } else {
       // This is the first new-factory import, after the separate genuine init child has closed.
       const { createFinanceOpsTools } = await load("lighthouse/finance/financeOpsTools.js");
@@ -183,12 +213,19 @@ try {
       const factory = createFinanceOpsTools({ workspace: c.workspace, agentId: "default", shadow: c.shadow,
         sessionId, initiator: op.initiator ?? "finance-operator",
         reader: { socketPath: c.apiSocket, token: c.readerToken, timeoutMs: 2000 }, executorSecretKey: c.executorSecretKey,
-        journal: getJournal, authorizationContext: () => ({ sessionId }),
+        journal: () => {
+          const real = getJournal();
+          if (op.fault === "start-unavailable") return { ...real, start() { throw new Error("fixture start unavailable"); } };
+          if (op.fault === "crash-before-completion") return { ...real, complete() { process.kill(process.pid, "SIGKILL"); } };
+          return real;
+        }, authorizationContext: () => ({ sessionId }),
         record(execution, outcome) {
           observedExecution = { name: execution.name, agentId: execution.agentId, arguments: execution.arguments,
             executionId: execution.executionId ?? null, idempotencyKey: execution.idempotencyKey ?? null,
             authorization: execution.authorization ?? null, effectiveMode: execution.effectiveMode, sessionId };
-          try { ledger.appendEvidenceBatch(toolEvidenceFor({ ...execution, appliedGuards: factory.registry.guardLabelsFor(execution) }, outcome)
+          try {
+            if (op.recorderFault) throw new Error("owned recorder unavailable");
+            ledger.appendEvidenceBatch(toolEvidenceFor({ ...execution, appliedGuards: factory.registry.guardLabelsFor(execution) }, outcome)
             .map(row => ({ sessionId, runtime: "unknown", eventType: row.eventType, payload: row.payload, inline: true, meta: row.meta }))); }
           catch (error) { recorderErrors.push(error); throw error; }
         } });
@@ -198,7 +235,10 @@ try {
           requestedMode: op.requestedMode ?? "EXECUTE", signal: controller.signal,
           ...(op.approvalRequestIds ? { authority: { approvalRequestIds: op.approvalRequestIds } } : {}) });
         const view = outcome.action ? getJournal().get(outcome.action.executionId) : null;
-        result = { schema: "finance-tools-operation/1", outcome, execution: observedExecution, view,
+        const execution = observedExecution;
+        const following = op.recorderFault ? await factory.pipeline.execute({ name: "finops_list_transactions", agentId: "default",
+          arguments: {}, requestedMode: "EXECUTE" }) : undefined;
+        result = { schema: "finance-tools-operation/1", outcome, execution, view, following,
           visible: [...factory.registry.visible(op.agentId ?? "default").values()].map(tool => ({ name: tool.name, parameters: tool.parameters ?? null })),
           adapterKeys: [...factory.adapters.keys()] };
       } else if (op.kind === "context") {
@@ -214,10 +254,11 @@ try {
         result = { schema: "finance-tools-operation/1", context, query, observation, intent };
       } else if (op.kind === "reconcile") {
         const { reconcile } = await load("actions/reconcile.js");
-        const reconciliation = await reconcile(op.executionId, { workspace: c.workspace, adapters: factory.adapters });
+        const reconciliation = await reconcile(op.executionId, { workspace: c.workspace, adapters: factory.adapters,
+          signal: op.aborted ? AbortSignal.abort() : undefined });
         result = { schema: "finance-tools-operation/1", reconciliation, view: getJournal().get(op.executionId) };
       } else throw new Error("Unknown finite operation");
-      assert.deepEqual(recorderErrors, []); if (op.kind === "call") ledger.sealSession(sessionId);
+      assert.equal(recorderErrors.length, op.recorderFault ? 2 : 0); if (op.kind === "call") ledger.sealSession(sessionId);
     }
   } else throw new Error("Unknown producer stage");
 } catch (error) { failure = error; }
@@ -264,14 +305,15 @@ async function childRun(label: string, args: string[], root: string, env: NodeJS
   }
   return row;
 }
-function requireClosed(row: Child): void {
-  if (row.exit !== 0 || row.signal !== null || row.spawnError !== null || !row.streamsClosed || !row.absentByESRCH || row.truncated || row.captureErrors.length) {
+function requireClosed(row: Child, signal: NodeJS.Signals | null = null): void {
+  if (row.exit !== (signal === null ? 0 : null) || row.signal !== signal || row.spawnError !== null || !row.streamsClosed || !row.absentByESRCH || row.truncated || row.captureErrors.length) {
     throw new Error(`Owned ${row.label} failed: exit=${row.exit}, signal=${row.signal}, PID absent=${row.absentByESRCH}, capture errors=${row.captureErrors.length}, spawn error=${row.spawnError !== null}, truncated=${row.truncated}`);
   }
 }
 
 export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>, options: {
   shadow?: boolean; storeExecutorSecret?: boolean; readerClientId?: "reader-a" | "reader-b"; financialBudget?: number;
+  resumeReader?: "available" | "missing";
 } = {}): Promise<void> {
   // /tmp keeps the run directory short enough for Unix socket paths; realpath gives the physical path on every OS.
   const root = realpathSync(mkdtempSync("/tmp/lhft-")); chmodSync(root, 0o700);
@@ -329,16 +371,27 @@ export async function withFinanceTools(body: (fixture: Fixture) => Promise<void>
       async function invoke(stage: "init" | "operation", extra: Record<string, unknown>): Promise<FinanceToolsRun> {
         unchanged(); const label = `${stage}-${++number}`, resultFile = join(root, `${label}.json`), config = join(root, `${label}-config.json`);
         writeFileSync(config, JSON.stringify({ ...base, ...extra, resultFile }) + "\n", { flag: "wx", mode: 0o600 });
-        const child = await childRun(label, [script, stage, config], root, env); children.push(child); requireClosed(child); unchanged();
+        const crashed = (extra.operation as Operation | undefined)?.fault === "crash-before-completion";
+        const child = await childRun(label, [script, stage, config], root, env);
+        children.push(child); requireClosed(child, crashed ? "SIGKILL" : null); unchanged();
+        if (crashed) return { schema: "finance-tools-operation/1", crash: { signal: child.signal, pidAbsent: child.absentByESRCH } };
         const result = readJson(resultFile) as unknown as FinanceToolsRun; observations.push({ operation: extra.operation ?? "initializer", result }); return result;
       }
       const initialized = await invoke("init", { keys, executorToken: provider.token("executor-a"), storeExecutorSecret: options.storeExecutorSecret !== false,
-        financialBudget: options.financialBudget ?? 5 }) as unknown as Record<string, unknown>;
+        financialBudget: options.financialBudget ?? 5, resumeReader: options.resumeReader }) as unknown as Record<string, unknown>;
       if (initialized.monitor !== anchors.monitor.publicKeyPem || initialized.auditor !== anchors.auditor.publicKeyPem) throw new Error("Actual init changed pre-artifact keys");
       observations.push({ initializerClosedBeforeFactory: true, initialized, producerScriptSha256: sha(DRIVER) });
       await body({ root, workspace, provider,
         async run(operation) { if (stopped) throw new Error("Provider already stopped for final cold oracle"); return await invoke("operation", { operation }); },
         async approve(approvalRequestId, actors) { return await invoke("operation", { operation: { kind: "approve", approvalRequestId, ...(actors ? { actors } : {}) } }); },
+        async resolve(executionId, approvalRequestId) {
+          unchanged();
+          const child = await childRun(`resolve-${++number}`, [cli, "action", "resolve", executionId, "--effect", "applied",
+            "--operator", "finance-operator", "--note", "Reviewed the owned provider's payment log",
+            "--json", ...(approvalRequestId ? ["--approval", approvalRequestId] : [])], workspace, env);
+          children.push(child); requireClosed(child); unchanged();
+          return JSON.parse(child.stdout) as Record<string, unknown>;
+        },
         async oracle() {
           if (stopped) throw new Error("Oracle may run only once after final dispatch");
           await provider.stop(); stopped = true;

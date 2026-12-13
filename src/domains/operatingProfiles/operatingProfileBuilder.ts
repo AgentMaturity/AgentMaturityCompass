@@ -155,6 +155,7 @@ export function buildOperatingProfile(input: BuildOperatingProfileInput): Operat
     derivedFrom: {
       registryRiskLevel: metadata.riskLevel,
       euAIActCategory: metadata.euAIActCategory,
+      euAIActApplicability: "unresolved",
       regulatoryBasis: [...metadata.regulatoryBasis],
       complianceFrameworks: [...metadata.complianceFrameworks],
       assurancePacks: [...registryPacks, ...industryPacks],

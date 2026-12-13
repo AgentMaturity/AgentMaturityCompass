@@ -553,11 +553,11 @@ export async function quickstartWizard(workspace = process.cwd()): Promise<{
       message: "Stakeholders (comma-separated):",
       default: "owner,users"
     },
-    { type: "list", name: "riskTier", message: "Risk tier:", choices: ["low", "med", "high", "critical"], default: "med" },
+    { type: "select", name: "riskTier", message: "Risk tier:", choices: ["low", "med", "high", "critical"], default: "med" },
     { type: "input", name: "channels", message: "Channels (comma-separated):", default: "cli,chat" },
     { type: "input", name: "tools", message: "Tools (comma-separated):", default: "filesystem,terminal" },
     {
-      type: "list",
+      type: "select",
       name: "provider",
       message: "Which model/provider do you use?",
       choices: [
@@ -588,7 +588,7 @@ export async function quickstartWizard(workspace = process.cwd()): Promise<{
       default: "https://example.com"
     },
     {
-      type: "list",
+      type: "select",
       name: "otherAuthType",
       message: "Auth injection type:",
       when: (input) => input.provider === "Other",

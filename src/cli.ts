@@ -51,10 +51,13 @@ import {
   buildCommandInventory,
   cliDiscoverabilityFooter,
   flattenCommandPaths,
+  helpProfileNames,
   parseUnknownCommandToken,
   renderCommandInventoryMarkdown,
   renderGroupedHelp,
-  suggestCommandPaths
+  renderHelpProfile,
+  suggestCommandPaths,
+  type HelpProfileName
 } from "./cliUx.js";
 import {
   bindGatewayAgentAsync,
@@ -437,18 +440,6 @@ import {
 import { ensureBlobKey, verifyBlobCurrentKeySignature } from "./storage/blobs/blobKeys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import {
-  packInstallCli,
-  packPublishCli,
-  packSearchCli,
-  packInfoCli,
-  packUninstallCli,
-  packListCli,
-  packInitCli,
-  resolvePackEntryPath,
-  packRegistryServeCli,
-  packRegistryInitCli
-} from "./packs/packCli.js";
 import { request as httpRequest } from "node:http";
 import { registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
@@ -1572,7 +1563,7 @@ async function renderInstantFullScore(
   console.log(chalk.bold.hex('#4AEF79')("  AMC Full Score"));
   console.log(chalk.gray(`  Agent: ${report.agentId} | Run: ${report.runId}`));
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
-  console.log(chalk.gray(`  Artifact seal: ${report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
+  console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
   console.log("");
   console.log(chalk.bold(`  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`));
   console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
@@ -1986,7 +1977,18 @@ program
   .command("help [commandPath...]")
   .description("Show help for a command (for example: amc help run)")
   .option("--all", "Show the complete top-level command list")
-  .action((commandPath?: string[], opts?: { all?: boolean }) => {
+  .addOption(new Option("--profile <name>").choices(helpProfileNames).conflicts("all").hideHelp())
+  .addHelpText("after", `\nBrowse commands by task: amc help --profile <name>\nProfiles: ${helpProfileNames.join(", ")}`)
+  .action((commandPath?: string[], opts?: { all?: boolean; profile?: HelpProfileName }) => {
+    if (opts?.profile) {
+      if (commandPath?.length) {
+        console.error(chalk.red("--profile lists commands and cannot be combined with a command path."));
+        process.exitCode = 1;
+        return;
+      }
+      console.log(renderHelpProfile(program, opts.profile));
+      return;
+    }
     if (!commandPath || commandPath.length === 0) {
       if (opts?.all) {
         program.outputHelp();
@@ -12640,7 +12642,7 @@ compliance
     if (opts.riskTier) {
       // Use provided risk tier with empty findings
       const tier = opts.riskTier.toUpperCase() as import("./compliance/euAiActClassifier.js").EuAiActRiskTier;
-      classification = { riskTier: tier, articles: [], findings: [], remediation: [], summary: "", classifiedAt: Date.now() };
+      classification = { applicability: "unresolved", riskTier: tier, articles: [], findings: [], remediation: [], summary: "", classifiedAt: Date.now() };
     } else {
       let capabilities: import("./compliance/euAiActClassifier.js").AgentCapabilities = {};
       if (opts.capabilities) {

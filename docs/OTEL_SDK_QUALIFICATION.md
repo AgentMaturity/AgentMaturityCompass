@@ -1,6 +1,6 @@
 # OpenTelemetry SDK trace qualification
 
-On 3 December 2026, TypeScript, Go and Java exported synthetic spans to Collector core 0.143.0 over both OTLP/gRPC and OTLP/HTTP protobuf. The collector sent OTLP/HTTP JSON to the running AMC Studio receiver on loopback. The ten client exports produced six distinct signed receipts. The public CLI verified all six using the workspace monitor fingerprint captured before sending.
+The 3 December 2026 local run reported that TypeScript, Go and Java exported synthetic spans to Collector core 0.143.0 over both OTLP/gRPC and OTLP/HTTP protobuf. The collector sent OTLP/HTTP JSON to AMC Studio on loopback. The run reported ten client exports and six distinct signed receipts, verified with the workspace monitor fingerprint captured before sending. The identifiers below document that run; they are not a stored signed receipt bundle or a CI qualification result.
 
 | Client and runtime on macOS ARM64 | Trace implementation | Exports per transport | Receipts per transport |
 |---|---|---:|---:|

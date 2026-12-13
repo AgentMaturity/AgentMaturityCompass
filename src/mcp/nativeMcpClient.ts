@@ -637,6 +637,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
           toolName: name, remoteToolName: remote.name, alias: grant.alias } };
       };
       dispose.push(toolset.registry.define({ name, actionClass: grant.actionClass,
+        requiresActionJournal: grant.actionClass !== "READ_ONLY",
         ...(grant.alias === undefined ? {} : { modelAlias: grant.alias }),
         exposure: "deferred",
         // HP-20: the server's words sit inside AMC's fence; the label names AMC's own identity for the tool.

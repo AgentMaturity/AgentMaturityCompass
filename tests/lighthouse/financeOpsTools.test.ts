@@ -24,6 +24,11 @@ async function dispatch(f: Fixture, p: FinanceProposal, args = p.arguments) {
   return await f.run({ kind: "call", name: execute, arguments: args, approvalRequestIds: [p.approvalRequestId] });
 }
 const posts = (f: Fixture) => f.provider.snapshot().posts.length;
+const requestsAfter = (f: Fixture, index: number) => f.provider.snapshot().records.slice(index).filter(row => row.kind === "request");
+function expectOnePayment(f: Fixture) {
+  expect(f.provider.snapshot().posts).toHaveLength(1);
+  expect(f.provider.snapshot().commits).toHaveLength(1);
+}
 
 describe("P1-19 actual opt-in finance tools", () => {
   test("five model schemas and a real PENDING proposal require no provider call or decision", async () => {
@@ -76,6 +81,81 @@ describe("P1-19 actual opt-in finance tools", () => {
       expect(f.provider.snapshot().posts).toEqual([]); expect(f.provider.snapshot().commits).toEqual([]);
     }, { financialBudget: 0 });
   });
+  test("P1-04: recorder failure and unavailable lookup preserve the block until a separate operator resolution", async () => {
+    await withFinanceTools(async f => {
+      const p = await granted(f);
+      const run = await f.run({ kind: "call", name: execute, arguments: p.arguments,
+        approvalRequestIds: [p.approvalRequestId], recorderFault: true });
+      const out = outcome(run);
+      expect(out.ok).toBe(true);
+      expect(run.view).toMatchObject({ state: "completed", evidenceComplete: false, effect: "applied" });
+      expect(run.following?.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining("EVIDENCE_RECORDER_FAILED") });
+      const executionId = out.action!.executionId;
+      expectOnePayment(f);
+      const before = f.provider.snapshot().records.length;
+      const blocked = outcome(await dispatch(f, p));
+      expect(blocked.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining(`blocked_by_unreconciled:${executionId}`) });
+      expect((await f.run({ kind: "tamper", executionId, tamper: "missing" })).mutation).toMatchObject({ kind: "missing" });
+      const unavailable = await f.run({ kind: "reconcile", executionId });
+      expect(unavailable.reconciliation).toMatchObject({ receipt: null,
+        observation: { kind: "unknown", reason: "payment_lookup_context_unavailable" } });
+      expect(unavailable.view).toEqual(run.view);
+      const requested = await f.resolve(executionId);
+      expect(requested).toMatchObject({ status: "approval_requested", executionId, requiredApprovals: 2 });
+      expect((await f.run({ kind: "inspect", executionId })).view).toEqual(run.view);
+      const approved = await f.approve(String(requested.approvalRequestId));
+      expect(approved.refusals).toEqual([]);
+      expect(approved.decisions).toHaveLength(2);
+      const resolved = await f.resolve(executionId, String(requested.approvalRequestId));
+      expect(resolved).toMatchObject({ status: "resolved", claimKind: "self_reported",
+        receipt: { state: "completed", effect: "applied", resolution: "operator", evidenceComplete: true } });
+      const after = await f.run({ kind: "inspect", executionId });
+      expect(after.chain).toEqual({ ok: true, errors: [] });
+      expect(after.claim).toEqual({ trustTier: "SELF_REPORTED", claimKind: "self_reported", resolution: "operator" });
+      expect(requestsAfter(f, before)).toEqual([]);
+      expectOnePayment(f);
+      f.provider.observe({ kind: "p104-operator", requested: { status: requested.status, requiredApprovals: requested.requiredApprovals },
+        resolved: { status: resolved.status, claimKind: resolved.claimKind }, claim: after.claim, requests: 0, posts: 1, commits: 1 });
+    });
+  });
+  test("P1-03: no payment before durable intent; a killed producer leaves one effect and blocks a new approved payment", async () => {
+    await withFinanceTools(async f => {
+      const refused = await granted(f);
+      const denied = outcome(await f.run({ kind: "call", name: execute, arguments: refused.arguments,
+        approvalRequestIds: [refused.approvalRequestId], fault: "start-unavailable" }));
+      expect(denied.denied).toMatchObject({ stage: "authorization", reason: expect.stringContaining("journal_unavailable") });
+      const beforeStart = f.provider.snapshot();
+      expect(beforeStart.posts).toHaveLength(0);
+      expect(beforeStart.commits).toHaveLength(0);
+
+      const payment = await granted(f);
+      const crash = await f.run({ kind: "call", name: execute, arguments: payment.arguments,
+        approvalRequestIds: [payment.approvalRequestId], fault: "crash-before-completion" });
+      expect(crash.crash).toEqual({ signal: "SIGKILL", pidAbsent: true });
+      const afterCrash = f.provider.snapshot();
+      expect(afterCrash.posts).toHaveLength(1);
+      expect(afterCrash.commits).toHaveLength(1);
+
+      const restart = await f.run({ kind: "recover" });
+      expect(restart.recovery).toEqual({ outcomeUnknown: [expect.any(String)], cancelled: [], integrityFailures: [] });
+      expect(restart.states).toEqual(["requested", "authorized", "started", "outcome_unknown"]);
+      const laterRun = outcome(await f.run({ kind: "call", name: propose, arguments: financeProposalInput({ reference: "RF-LATER" }) }));
+      expect(laterRun.ok).toBe(true);
+      const later = JSON.parse(laterRun.output) as FinanceProposal;
+      expect(later.argumentsDigest).not.toBe(payment.argumentsDigest);
+      expect((await f.approve(later.approvalRequestId)).decisions).toHaveLength(2);
+      const blocked = outcome(await dispatch(f, later));
+      expect(blocked.denied).toMatchObject({ stage: "authorization",
+        reason: expect.stringContaining(`blocked_by_unreconciled:${restart.recovery!.outcomeUnknown[0]}`) });
+      const afterBlocked = f.provider.snapshot();
+      expect(afterBlocked.posts).toHaveLength(1);
+      expect(afterBlocked.commits).toHaveLength(1);
+      console.log("P1-03 dispatch", JSON.stringify({
+        counts: [beforeStart, afterCrash, afterBlocked].map(({ posts, commits }) => ({ posts: posts.length, commits: commits.length })),
+        crash: crash.crash, recovery: restart.recovery, states: restart.states, blocked: blocked.denied?.stage
+      }));
+    });
+  }, 60_000);
   test("the proposing principal cannot approve its own payment; two other reviewers still reach quorum (P1-78)", async () => {
     await withFinanceTools(async f => {
       const p = proposal(await f.run({ kind: "call", name: propose, arguments: financeProposalInput(), initiator: "finance-owner" }));

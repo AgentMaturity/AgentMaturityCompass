@@ -313,6 +313,8 @@ export function createRedactingSession(session: SessionService, redactor: Redact
       return session.retainFileCheckpoint(bytes, callId, cap);
     },
     retainOversizeInput(...[what, bytes, cap, subject]: Parameters<SessionService["retainOversizeInput"]>): ReturnType<SessionService["retainOversizeInput"]> {
+      // HL-20: a full shell capture would skip this session's tokenisation, so protected-data mode keeps none.
+      if (active() && subject.subject === "tool/full-capture") throw Object.assign(new Error("protected-data mode keeps no full shell capture"), { stage: "protected-data" });
       if (!active() || subject.subject !== "loop/inbox") return session.retainOversizeInput(what, bytes, cap, subject);
       // Media is refused before its spill commitment or object is written, not after.
       if (MEDIA_INPUT_PREFIXES.some(prefix => bytes.subarray(0, prefix.length).equals(prefix))) throw new RedactionRefused("attachment_not_redactable");

@@ -201,6 +201,9 @@ details.fine>summary:hover{color:var(--amc-text)}
 details.fine>p{font-size:.86rem;color:var(--amc-muted);margin:0 0 .9rem;animation:fine-in .35s ease both}
 @keyframes fine-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
+details.wide-fine{max-width:none}
+details.wide-fine>summary{justify-content:center}
+details.wide-fine>.product-info-grid,details.wide-fine>.research-grid{margin-top:.6rem}
 
 /* A4 Forge: four stages, an approval gate after each */
 .forge-track{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:2.2rem auto 0;max-width:920px;counter-reset:forge}
@@ -286,3 +289,4 @@ details.center-fine{max-width:720px;margin:1.4rem auto 0;text-align:left}
 .levels-figure{max-width:760px;margin:1.5rem auto}
 /* only the picked module is green */
 [data-figure="rack"] [data-part="module"]:not([data-picked]){--anatomy-lit:var(--anatomy-hi);--anatomy-lit-top:var(--anatomy-top);--anatomy-lit-shade:var(--anatomy-shade-2);--anatomy-face:var(--anatomy-paper)}
+.pricing-card details.fine{margin-bottom:1rem}

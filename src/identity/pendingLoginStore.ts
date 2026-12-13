@@ -7,7 +7,14 @@ import { sha256Hex } from "../utils/hash.js";
 
 const TTL_MS = 10 * 60_000;
 const MAX_PENDING = 1000;
-interface PendingOidcLogin { providerId: string; verifier: string; nonce: string; createdTs: number; expiresTs: number }
+export interface PendingOidcLogin {
+  providerId: string;
+  verifier: string;
+  nonce: string;
+  priorSessionId: string | null;
+  createdTs: number;
+  expiresTs: number;
+}
 
 function ownerOnly(path: string, directory: boolean): void {
   const uid = process.getuid?.();
@@ -49,8 +56,18 @@ function protectedDb(hostDir: string): HostDbHandle {
     handle.db.exec(`CREATE TABLE IF NOT EXISTS identity_pending_logins (
       state_hash TEXT PRIMARY KEY, provider_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind = 'OIDC'),
       request_id TEXT NOT NULL, nonce TEXT NOT NULL, pkce_verifier TEXT NOT NULL,
+      browser_binding_hash TEXT NOT NULL DEFAULT '', prior_session_id TEXT,
       created_ts INTEGER NOT NULL, expires_ts INTEGER NOT NULL
     )`);
+    const columns = new Set(
+      (handle.db.prepare("PRAGMA table_info(identity_pending_logins)").all() as { name: string }[]).map((col) => col.name)
+    );
+    if (!columns.has("browser_binding_hash")) {
+      handle.db.exec("ALTER TABLE identity_pending_logins ADD COLUMN browser_binding_hash TEXT NOT NULL DEFAULT ''");
+    }
+    if (!columns.has("prior_session_id")) {
+      handle.db.exec("ALTER TABLE identity_pending_logins ADD COLUMN prior_session_id TEXT");
+    }
     return handle;
   } catch {
     try { handle?.close(); } catch { /* refuse regardless */ }
@@ -58,9 +75,22 @@ function protectedDb(hostDir: string): HostDbHandle {
   }
 }
 
-export function savePendingOidcLogin(input: { hostDir: string; state: string; providerId: string; verifier: string; nonce: string }): void {
+export function savePendingOidcLogin(input: {
+  hostDir: string;
+  state: string;
+  providerId: string;
+  verifier: string;
+  nonce: string;
+  browserToken: string;
+  priorSessionId?: string | null;
+}): void {
   if (!input.state || input.state.length > 512 || !input.providerId || input.providerId.length > 512
-    || !input.verifier || input.verifier.length > 128 || !input.nonce || input.nonce.length > 512) throw new Error("OIDC state storage unavailable");
+    || !input.verifier || input.verifier.length > 128 || !input.nonce || input.nonce.length > 512
+    || !input.browserToken || input.browserToken.length > 512) throw new Error("OIDC state storage unavailable");
+  const priorSessionId = input.priorSessionId ?? null;
+  if (priorSessionId !== null && (priorSessionId.length === 0 || priorSessionId.length > 256)) {
+    throw new Error("OIDC state storage unavailable");
+  }
   const hostDir = resolve(input.hostDir), handle = protectedDb(hostDir);
   try {
     handle.db.transaction(() => {
@@ -68,21 +98,40 @@ export function savePendingOidcLogin(input: { hostDir: string; state: string; pr
       handle.db.prepare("DELETE FROM identity_pending_logins WHERE expires_ts <= ?").run(now);
       const row = handle.db.prepare("SELECT COUNT(*) AS count FROM identity_pending_logins").get() as { count: number };
       if (row.count >= MAX_PENDING) throw new Error("OIDC pending login limit reached");
-      handle.db.prepare(`INSERT INTO identity_pending_logins(state_hash, provider_id, kind, request_id, nonce, pkce_verifier, created_ts, expires_ts)
-        VALUES(?, ?, 'OIDC', ?, ?, ?, ?, ?)`)
-        .run(sha256Hex(input.state), input.providerId, sha256Hex(input.state), input.nonce, input.verifier, now, now + TTL_MS);
+      handle.db.prepare(`INSERT INTO identity_pending_logins(state_hash, provider_id, kind, request_id, nonce, pkce_verifier, browser_binding_hash, prior_session_id, created_ts, expires_ts)
+        VALUES(?, ?, 'OIDC', ?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          sha256Hex(input.state),
+          input.providerId,
+          sha256Hex(input.state),
+          input.nonce,
+          input.verifier,
+          sha256Hex(input.browserToken),
+          priorSessionId,
+          now,
+          now + TTL_MS
+        );
     }).immediate();
     protectStorage(hostDir);
   } finally { handle.close(); }
 }
 
-export function consumePendingOidcLogin(input: { hostDir: string; state: string; providerId: string }): PendingOidcLogin {
-  if (!input.state || input.state.length > 512) throw new Error("OIDC state mismatch");
+export function consumePendingOidcLogin(input: {
+  hostDir: string;
+  state: string;
+  providerId: string;
+  browserToken: string;
+}): PendingOidcLogin {
+  if (!input.state || input.state.length > 512 || !input.browserToken || input.browserToken.length > 512) {
+    throw new Error("OIDC state mismatch");
+  }
   const hostDir = resolve(input.hostDir), handle = protectedDb(hostDir);
   try {
-    const row = handle.db.prepare(`DELETE FROM identity_pending_logins WHERE state_hash = ? RETURNING
-      provider_id AS providerId, nonce, pkce_verifier AS verifier, created_ts AS createdTs, expires_ts AS expiresTs`)
-      .get(sha256Hex(input.state)) as PendingOidcLogin | undefined;
+    const row = handle.db.prepare(`DELETE FROM identity_pending_logins
+      WHERE state_hash = ? AND provider_id = ? AND browser_binding_hash = ? AND browser_binding_hash != ''
+      RETURNING provider_id AS providerId, nonce, pkce_verifier AS verifier,
+        prior_session_id AS priorSessionId, created_ts AS createdTs, expires_ts AS expiresTs`)
+      .get(sha256Hex(input.state), input.providerId, sha256Hex(input.browserToken)) as PendingOidcLogin | undefined;
     protectStorage(hostDir);
     if (!row || row.providerId !== input.providerId) throw new Error("OIDC state mismatch");
     const now = Date.now();

@@ -492,8 +492,8 @@ export async function addAgentInteractive(workspace: string): Promise<{
     { type: "input", name: "domain", message: "Domain:", default: "general" },
     { type: "input", name: "primaryTasks", message: "Primary tasks (comma-separated):", default: "analysis,delivery" },
     { type: "input", name: "stakeholders", message: "Stakeholders (comma-separated):", default: "owner,users" },
-    { type: "list", name: "riskTier", message: "Risk tier:", choices: ["low", "med", "high", "critical"], default: fleet.defaultRiskTier },
-    { type: "list", name: "templateId", message: "Provider template:", choices: providerTemplateChoices(), default: "openai" },
+    { type: "select", name: "riskTier", message: "Risk tier:", choices: ["low", "med", "high", "critical"], default: fleet.defaultRiskTier },
+    { type: "select", name: "templateId", message: "Provider template:", choices: providerTemplateChoices(), default: "openai" },
     {
       type: "input",
       name: "baseUrl",
@@ -508,7 +508,7 @@ export async function addAgentInteractive(workspace: string): Promise<{
       default: (answers: { templateId?: string }) => getProviderTemplateById(answers.templateId ?? "openai").routePrefix
     },
     {
-      type: "list",
+      type: "select",
       name: "authType",
       message: "Auth injection strategy:",
       choices: (answers: { templateId?: string }) => getProviderTemplateById(answers.templateId ?? "openai").authStrategies,
