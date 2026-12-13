@@ -374,6 +374,13 @@
       "sha256": "b441577305fc5464ab38f634ce767a45369f013a8e1b379f8d218efcd9bc0ba2"
     },
     {
+      "path": "src/claims/confidenceDrift.ts",
+      "issue": "T-126",
+      "baseCommit": "48498ac74bea29821787dd2616f2bd6392372965",
+      "archivePath": "unused-code/plan-edits/T-126/src/claims/confidenceDrift.ts.landed",
+      "sha256": "ca10a7fed6835054bb3facd42b1ca87efc80997351d10c2736b8c5483b8dedf9"
+    },
+    {
       "path": "src/cli-late-stage-commands.ts",
       "issue": "GAP-WP32",
       "baseCommit": "20b87b5e647bf67a58a909781fb252dedd0ebb51",
