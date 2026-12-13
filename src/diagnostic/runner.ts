@@ -5,7 +5,10 @@ import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
 import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { evidenceForSessionVerification, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { loadOpsPolicy } from "../ops/policy.js";
 import { z } from "zod";
 import { loadContextGraph, summarizeContextGraphForPrompt } from "../context/contextGraph.js";
 import { detectTrustBoundaryViolation, openLedger } from "../ledger/ledger.js";
@@ -59,7 +62,7 @@ import { extractAuditType, buildAuditCountMap, countAuditFromMap, includeRunFind
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
 import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
 import { loadAMCConfig } from "../workspace.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { pathExists } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
@@ -95,25 +98,12 @@ import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./repor
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 
-function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust): ParsedEvidenceEvent {
+function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust, maxBytes: number): ParsedEvidenceEvent {
   const parsed = parseEvidenceEventWith(event, reader);
-  if (parsed.text.length > 0) {
-    return parsed;
-  }
-  if (!event.payload_path) {
-    return parsed;
-  }
-  const payloadFile = join(workspace, event.payload_path);
-  if (!resolve(payloadFile).startsWith(resolve(workspace))) {
-    throw new Error(`Path traversal detected: ${event.payload_path}`);
-  }
-  if (!pathExists(payloadFile)) {
-    return parsed;
-  }
-  return {
-    ...parsed,
-    text: readUtf8(payloadFile)
-  };
+  if (!event.payload_path && !event.payload_pruned && !isEncryptedField(event.payload_inline)) return parsed;
+  // Never analyze ciphertext as an answer or follow a mutable path outside the signed blob store.
+  const payload = readEventPayload(workspace, event, { maxBytes });
+  return { ...parsed, text: payload.status === "ok" ? payload.bytes.toString("utf8") : "" };
 }
 
 const claimsSchema = z.object({
@@ -513,8 +503,13 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
 
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
     // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
-    const events = filterEventsForAgent(countAttestedOnce([...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)].filter((event) => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
-        .map((event) => parseEventForRunner(workspace, event, reader)), (event) => event.trustTier, { startTs: windowStartTs, endTs: now }), agentId);
+    const maxBytes = loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes;
+    const observations = [...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)]
+      .map(event => evidenceForSessionVerification(workspace, event))
+      .filter(event => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
+      .map(event => parseEventForRunner(workspace, event, reader, maxBytes));
+    const events = filterEventsForAgent(countAttestedOnce(observations, event => event.trustTier,
+      { startTs: windowStartTs, endTs: now }), agentId);
     const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
@@ -990,7 +985,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       try {
         for (const questionId of assuranceMissingQuestions) {
           instant?.assertCurrent();
-          const meta = { auditType: "ASSURANCE_EVIDENCE_MISSING", severity: "HIGH", questionId, runId };
+          const meta = { auditType: "ASSURANCE_EVIDENCE_MISSING", source: "derived", severity: "HIGH", questionId, runId };
           ledger.appendEvidence({ sessionId: runId, runtime: "unknown", eventType: "audit", payloadExt: "json", inline: true, meta,
             payload: JSON.stringify({ ...meta, message: "Assurance evidence missing in selected window for high/critical risk scoring." }) });
         }

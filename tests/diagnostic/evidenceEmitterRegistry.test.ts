@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
@@ -21,6 +21,13 @@ function raw(meta: Record<string, unknown>, eventType: EvidenceEvent["event_type
 }
 
 describe("P1-07 emitter registry finite correspondence", () => {
+  test("the old missing-assurance marker stays exclusive to the diagnostic writer", () => {
+    const root = join(CHECKOUT, "src");
+    const writers = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter(path => /\.[cm]?[jt]s$/.test(path))
+      .filter(path => /["']?auditType["']?\s*:\s*["']ASSURANCE_EVIDENCE_MISSING["']/.test(readFileSync(join(root, path), "utf8")));
+    expect(writers).toEqual([join("diagnostic", "runner.ts")]);
+  });
   test("registered IDs are unique and keep both canonical tool-decision anchors", () => {
     const ids = EVIDENCE_EMITTERS.map(row => row.id);
     expect(ids.length).toBeGreaterThan(0); expect(ids.every(id => id.trim().length > 0)).toBe(true);

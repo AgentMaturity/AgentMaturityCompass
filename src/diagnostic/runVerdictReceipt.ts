@@ -12,6 +12,8 @@ const auditType = "DIAGNOSTIC_RUN_FAILED";
  */
 export function isDiagnosticGeneratedAudit(eventType: string, meta: Record<string, unknown>): boolean {
   if (eventType !== "audit") return false;
+  // This type has only ever been written by the diagnostic. Older rows lacked a source.
+  if (meta.auditType === "ASSURANCE_EVIDENCE_MISSING") return true;
   return typeof meta.runId === "string" && (meta.source === "derived" || meta.source === "correlation");
 }
 

@@ -22,6 +22,7 @@ import {
 } from "./mappingSchema.js";
 import { coverageScore } from "./coverageScorer.js";
 import { countAttestedOnce, effectiveTrustTier, eventMeta, evidenceProducer, readerTrustFor } from "../claims/evidenceProvenance.js";
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isDiagnosticGeneratedAudit } from "../diagnostic/runVerdictReceipt.js";
 import type { ClaimEnvelope, ResultState } from "../claims/eligibility/types.js";
 import { envelopeForAggregate, envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
@@ -246,7 +247,8 @@ export function generateComplianceReport(params: {
     // Synthetic rows count for nothing, not even as SELF_REPORTED (P0-18); the workspace's own keys never attest, and an
     // attested event counts once, inside the window of its own time. A chain that does not verify vouches for no tier.
     // A diagnostic run's own audit rows are AMC bookkeeping, left out exactly as the diagnostic leaves them out.
-    const subjectRows = source.rows.filter((row) => subjectRole(row, agentId, "agent") === "positive" && evidenceProducer(row) !== "synthetic"
+    const subjectRows = source.rows.map(row => evidenceForSessionVerification(workspace, row))
+      .filter((row) => subjectRole(row, agentId, "agent") === "positive" && evidenceProducer(row) !== "synthetic"
       && !isDiagnosticGeneratedAudit(row.event_type, eventMeta(row)));
     const tiers = new Map(subjectRows.map((row) => [row, source.chainError ? "SELF_REPORTED" : effectiveTrustTier(row, reader)]));
     for (const event of countAttestedOnce(subjectRows, (row) => tiers.get(row), { startTs: windowStartTs, endTs: windowEndTs })) {

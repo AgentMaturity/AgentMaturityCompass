@@ -9,12 +9,12 @@ export function extractAuditType(event: ParsedEvidenceEvent): string {
     return metaAudit;
   }
   try {
-    const parsed = event.payload_inline ? JSON.parse(event.payload_inline) as Record<string, unknown> : null;
+    const parsed = event.text ? JSON.parse(event.text) as Record<string, unknown> : null;
     if (parsed && typeof parsed.auditType === "string") {
       return parsed.auditType;
     }
   } catch {
-    // Malformed payload_inline JSON — event contributes no audit type
+    // Malformed audit JSON — event contributes no audit type
   }
   return "";
 }
