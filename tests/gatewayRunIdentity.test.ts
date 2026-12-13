@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { expect, test } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
+import { handleSessionHookHttp } from "../src/bridge/sessionObservations.js";
 import { getPublicKeyHistory } from "../src/crypto/keys.js";
 import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -92,3 +93,21 @@ test("model receipts bind the verified principal on both sides of a request with
   } finally { upstream.closeAllConnections(); upstream.close(); }
   expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
 }, 60_000);
+
+test("a hook observation identifies the lease holder but leaves the provider's report self-reported", async () => {
+  const { workspace, token, identity } = fixture();
+  const server = createServer((req, res) => {
+    void handleSessionHookHttp({ workspace, req, res, url: new URL(req.url!, "http://localhost") });
+  });
+  const base = await listen(server);
+  try {
+    const response = await fetch(base + "/hooks/session/v1", { method: "POST",
+      headers: { "x-amc-lease": token, "content-type": "application/json" },
+      body: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "one word", agentId: "other",
+        runIdentity: { triggering: "other-user" } }) });
+    expect(response.status, await response.text()).toBe(201);
+    const record = read(workspace).find(row => row.meta.auditType === "HOOK_SESSION_EVENT")!;
+    expect(record.meta).toMatchObject({ claim: "self-reported", trustTier: "SELF_REPORTED", agentId: "default" });
+    expect(record.meta.runIdentity).toEqual(identity);
+  } finally { server.closeAllConnections(); server.close(); }
+});

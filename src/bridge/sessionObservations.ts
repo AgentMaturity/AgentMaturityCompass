@@ -1,3 +1,4 @@
+import { leaseRunIdentity, type LeaseRunIdentity } from "../leases/leaseRunIdentity.js";
 /**
  * Whole-session observation (Watch): what Claude Code and Codex report at their session hooks (session start and end,
  * prompts, turn ends and failures, sub-agents, compaction, permission prompts, interrupts), recorded as the provider's
@@ -73,7 +74,7 @@ function readSession(provider: SessionProvider, rawInput: string): { read: Json;
  * Record one session hook report as the provider's own word, under the lease's agent. Signed and verified as written,
  * through the same latch and intake caps as tool observations (leasedObservation.ts): over a cap it throws 429, latched 503.
  */
-export function recordSessionEvent(input: { workspace: string; agentId: string; provider: SessionProvider; rawInput: string; leaseId: string | null; now?: number }):
+export function recordSessionEvent(input: { workspace: string; agentId: string; provider: SessionProvider; rawInput: string; leaseId: string | null; runIdentity?: LeaseRunIdentity; now?: number }):
   { eventId: string; event: string } {
   const now = input.now ?? Date.now();
   const { read, sessionId } = readSession(input.provider, input.rawInput);
@@ -83,7 +84,8 @@ export function recordSessionEvent(input: { workspace: string; agentId: string; 
     const ledger = openLedger(input.workspace);
     try {
       const { eventId } = appendVerified(ledger, { id: observationId(input.provider === "codex" ? "cxsess" : "ccsess", [input.agentId, undefined], now), now, body,
-        meta: { auditType: "HOOK_SESSION_EVENT", sessionEventSchemaVersion: 1, trustTier: "SELF_REPORTED", contentTier: "SELF_REPORTED", ...body, leaseId: input.leaseId },
+        meta: { auditType: "HOOK_SESSION_EVENT", sessionEventSchemaVersion: 1, trustTier: "SELF_REPORTED", contentTier: "SELF_REPORTED", ...body, leaseId: input.leaseId,
+          ...(input.runIdentity ? { runIdentity: input.runIdentity } : {}) },
         receipt: { kind: "work_accepted", providerId: `hook-session:${input.provider}` } });
       return { eventId, event: String(read.event) };
     } finally {
@@ -116,7 +118,8 @@ export async function handleSessionHookHttp(options: { workspace: string; req: I
     }
     const rawInput = await readCapped(req, MAX_SESSION_EVENT_BYTES);
     if (rawInput === null) return refuse(res, 413, "session hook payload exceeds 256 KiB");
-    const recorded = recordSessionEvent({ workspace, agentId: auth.payload.agentId, provider, rawInput, leaseId: auth.payload.leaseId });
+    const recorded = recordSessionEvent({ workspace, agentId: auth.payload.agentId, provider, rawInput, leaseId: auth.payload.leaseId,
+      runIdentity: leaseRunIdentity(workspace, auth.payload, auth.leaseCarrier ?? null) });
     writeControlJson(res, 201, { ok: true, observed: true, claim: "self-reported", ...recorded });
   } catch (error) {
     if (error instanceof HookControlError) return refuse(res, error.statusCode, error.message);
