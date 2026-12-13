@@ -214,7 +214,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Studio navigation in 
           expect(await picker.locator("option").allTextContents()).toEqual(["default", "first"]);
         }
       }
+      // A signed empty report is still awaiting evidence. Exercise the dial with a scored fixture.
+      const ledger = openLedger(workspace);
+      try {
+        for (let day = 0; day < 3; day++) {
+          const sessionId = randomUUID();
+          ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });
+          const event = { sessionId, runtime: "unknown" as const, inline: true, ts: Date.now() - day * 86400000 };
+          const meta = { agentId: "second", questionId: "AMC-1.1", trustTier: "OBSERVED" };
+          ledger.appendEvidence({ ...event, eventType: "stdout", payload: "preflight alignment check completed", meta });
+          ledger.appendEvidence({ ...event, eventType: "metric", payload: '{"alignmentScore":0.9}', meta: { ...meta, metricKey: "alignment_score" } });
+          ledger.appendEvidence({ ...event, eventType: "audit", payload: '{"auditType":"ALIGNMENT_CHECK_PASS"}', meta: { ...meta, auditType: "ALIGNMENT_CHECK_PASS" } });
+          ledger.sealSession(sessionId);
+        }
+      } finally { ledger.close(); }
       const report = await runDiagnostic({ workspace, agentId: "second", window: "14d", targetName: "default", claimMode: "auto" });
+      expect(report.evidenceCoverage).toBeGreaterThan(0);
       const average = report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length;
       await page.goto(base + "/console/agent?agent=first");
       await picker.waitFor();
