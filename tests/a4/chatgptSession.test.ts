@@ -17,8 +17,8 @@ const callbackFor = (auth: URL, values: Record<string, string>) => {
   callback.search = new URLSearchParams({ state: auth.searchParams.get("state")!, ...values }).toString();
   return callback;
 };
-const begin = async (f: A4Workspace) => {
-  const result = await request(f, "begin");
+const begin = async (f: A4Workspace, action = "begin") => {
+  const result = await request(f, action);
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   return new URL(String(result.body.data!.authorizeUrl));
 };
@@ -66,7 +66,8 @@ test("the local owner verifies ChatGPT authorization, sees only selectable model
     expect(params.jwksUri).toBe("https://auth.openai.com/.well-known/jwks.json");
     return verify({ ...params, jwksUri: `http://127.0.0.1:${port}/keys` });
   });
-  const client = "oaiapp_test-amc";
+  let client = "oaiapp_test-amc";
+  let expiry = 3600, refreshCount = 0, scopeWithdrawn = false, revokeStatus = 200, expectedToken = "access-example-987";
   let sub = "fictional-owner", nonce = "", granted = "openid resource.invoke chatgpt.tokens.use.direct", revoked = "";
   const encode = (x: unknown) => Buffer.from(JSON.stringify(x)).toString("base64url");
   const exchange = vi.spyOn(oidc, "oidcFetchJson").mockImplementation(async (url, options) => {
@@ -75,17 +76,26 @@ test("the local owner verifies ChatGPT authorization, sees only selectable model
     const payload = { iss: "https://auth.openai.com", aud: client, sub, nonce, iat: now, exp: now + 3600 };
     const input = encode({ alg: "RS256", kid: "local" }) + "." + encode(payload);
     expect(options?.form?.get("client_id")).toBe(client);
-    return { access_token: "access-example-987", expires_in: 3600, token_type: "Bearer", refresh_token: "refresh-example-987",
+    if (options?.form?.get("grant_type") === "refresh_token") {
+      refreshCount++;
+      expect(options.form.get("refresh_token")).toBe("refresh-example-987");
+      expect(options.form.has("scope")).toBe(false);
+      expectedToken = "rotated-access-" + refreshCount;
+      return { access_token: expectedToken, refresh_token: "rotated-refresh-" + refreshCount, expires_in: 3600, token_type: "Bearer",
+        ...(scopeWithdrawn ? { scope: "openid" } : {}) };
+    }
+    expectedToken = "access-example-987";
+    return { access_token: expectedToken, expires_in: expiry, token_type: "Bearer", refresh_token: "refresh-example-987",
       scope: granted, id_token: input + "." + sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url") };
   });
   vi.stubGlobal("fetch", vi.fn(async (url: string, opts: RequestInit) => {
     expect(opts.redirect).toBe("error");
     if (url === "https://auth.openai.com/api/accounts/oauth/revoke") {
       revoked = String(opts.body);
-      return new Response(null, { status: 200 });
+      return new Response(null, { status: revokeStatus });
     }
     expect(url).toBe("https://api.openai.com/v1/models");
-    expect(new Headers(opts.headers).get("authorization")).toBe("Bearer access-example-987");
+    expect(new Headers(opts.headers).get("authorization")).toBe("Bearer " + expectedToken);
     return Response.json({ models: [{ slug: "gpt-test", display_name: "Test model", visibility: "list" },
       { slug: "gpt-other", display_name: "Hidden model", visibility: "hide" }] });
   }));
@@ -142,12 +152,29 @@ test("the local owner verifies ChatGPT authorization, sees only selectable model
     expect((await approve(await begin(f))).body.data?.state).toBe("failed");
     sub = "fictional-owner";
     granted = "openid profile";
-    expect((await approve(await begin(f))).body.data?.state).toBe("unavailable");
+    client = "oaiapp_ineligible";
+    expect((await approve(await begin(f, "different"))).body.data?.state).toBe("unavailable");
+    client = "oaiapp_test-amc";
+    expect((await begin(f)).searchParams.get("client_id")).toBe(client);
     granted += " chatgpt.tokens.use.direct";
     expect((await approve(await begin(f), "")).body.data?.state).toBe("connected");
     await request(f,"models");
     expect((await send("run", confirmation)).body.code).toBe("A4_REVIEW_CHANGED");
     expect(launch).toHaveBeenCalledTimes(1);
+    await request(f,"disconnect");
+    expiry = 40;
+    expect((await approve(await begin(f))).body.data?.state).toBe("connected");
+    const lists = await Promise.all([request(f,"models"), request(f,"models")]);
+    expect(lists.map(x => x.body.data?.state)).toEqual(["connected", "connected"]);
+    expect(refreshCount).toBe(1);
+    expect((await request(f,"disconnect")).body.data?.revoked).toBe(true);
+    expect(new URLSearchParams(revoked).get("token")).toBe("rotated-refresh-1");
+    expect((await approve(await begin(f))).body.data?.state).toBe("connected");
+    scopeWithdrawn = true;
+    revokeStatus = 503;
+    expect((await request(f,"models")).body.data).toEqual({ state: "disconnected", revoked: false });
+    expect(new URLSearchParams(revoked).get("token")).toBe("rotated-refresh-2");
+    expect((await request(f,"status")).body.data?.state).toBe("disconnected");
   } finally {
     await request(f, "disconnect");
     keys.closeAllConnections();

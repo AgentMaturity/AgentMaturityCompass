@@ -47,6 +47,7 @@ export function mountChatGPT(post, previous) {
         render('<p role="status">Loading your available models…</p>' + button("Disconnect", "disconnect", true));
         const catalog = await call("models");
         if (!current()) return;
+        if (catalog.revoked === false) throw new Error("Disconnected locally. OpenAI did not confirm revocation. Disconnect AMC in ChatGPT settings.");
         if (!catalog.models?.length) throw new Error("No models are available for this account.");
         render(`<p>Connected for up to one hour. Running a task uses this account’s plan allowance.</p>
           <input type="hidden" name="connection" value="chatgpt">

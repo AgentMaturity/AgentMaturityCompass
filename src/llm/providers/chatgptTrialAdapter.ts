@@ -24,7 +24,30 @@ const string = (value: unknown) => typeof value === "string" && value.length > 0
 
 async function* completedText(response: HttpResponse): AsyncIterable<StreamChunk> {
   let streamId: string | undefined, sequence = -1, bytes = 0;
-  const deltas = new Map<string, string>(), kinds = new Map<number, string>();
+  const deltas = new Map<string, string>(), kinds = new Map<number, string>(), completed = new Map<number, string>();
+  const idAt = new Map<number, string>(), textAt = new Map<string, string>();
+  const key = (item: number, part: number) => item + ":" + part;
+  const identify = (index: number, raw: unknown) => {
+    const id = string(raw);
+    if (idAt.has(index) && idAt.get(index) !== id) return stop();
+    idAt.set(index, id);
+  };
+  const snapshot = (index: number, part: number, raw: unknown) => {
+    const k = key(index, part), text = string(raw);
+    if ((deltas.has(k) && deltas.get(k) !== text) || (textAt.has(k) && textAt.get(k) !== text)) return stop();
+    textAt.set(k, text);
+  };
+  const message = (item: Record<string, unknown>) => {
+    if (item.type !== "message" || item.role !== "assistant" || item.status !== "completed" || !Array.isArray(item.content) ||
+        (item.phase != null && item.phase !== "final_answer" && item.phase !== "commentary")) return stop();
+    const parts = item.content.map(raw => {
+      const part = record(raw);
+      if (part.type === "refusal") return refuse();
+      if (part.type !== "output_text" || (part.annotations != null && (!Array.isArray(part.annotations) || part.annotations.length))) return stop();
+      return string(part.text);
+    });
+    return { phase: item.phase ?? null, parts };
+  };
   for await (const event of sseEvents(response.body)) {
     bytes += Buffer.byteLength(event.data);
     if (bytes > 4 * 1024 * 1024) return stop();
@@ -47,51 +70,71 @@ async function* completedText(response: HttpResponse): AsyncIterable<StreamChunk
     if (type === "response.output_item.added" || type === "response.output_item.done") {
       const item = record(frame.item), index = integer(frame.output_index);
       if (item.type !== "reasoning" && item.type !== "message") return stop();
-      const key = item.type + ":" + string(item.id);
-      if (kinds.has(index) && kinds.get(index) !== key) return stop();
-      kinds.set(index, key);
+      identify(index, item.id);
+      if ((kinds.has(index) && kinds.get(index) !== item.type) || completed.has(index)) return stop();
+      kinds.set(index, item.type);
+      if (type === "response.output_item.done") {
+        const data = item.type === "message" ? message(item) : null;
+        data?.parts.forEach((text, i) => snapshot(index, i, text));
+        completed.set(index, JSON.stringify(data));
+      } else if (item.type === "message" && (!Array.isArray(item.content) || item.content.length)) return stop();
       continue;
     }
-    if (type === "response.output_text.delta") {
-      const k = integer(frame.output_index) + ":" + integer(frame.content_index);
-      deltas.set(k, (deltas.get(k) ?? "") + string(frame.delta));
+    if (type === "response.output_text.delta" || type === "response.output_text.done") {
+      const index = integer(frame.output_index), part = integer(frame.content_index);
+      identify(index, frame.item_id);
+      const k = key(index, part);
+      if (completed.has(index) || (kinds.has(index) && kinds.get(index) !== "message")) return stop();
+      if (type === "response.output_text.done") snapshot(index, part, frame.text);
+      else {
+        if (textAt.has(k)) return stop();
+        deltas.set(k, (deltas.get(k) ?? "") + string(frame.delta));
+      }
       continue;
     }
     if (type === "response.content_part.added" || type === "response.content_part.done") {
       const part = record(frame.part);
       if (part.type === "refusal") return refuse();
       if (part.type !== "output_text" && part.type !== "reasoning_text") return stop();
+      const index = integer(frame.output_index), content = integer(frame.content_index);
+      identify(index, frame.item_id);
+      if (completed.has(index)) return stop();
+      if (part.type === "output_text") {
+        if (type === "response.content_part.done") snapshot(index, content, part.text);
+        else if (part.text !== "") return stop();
+      }
       continue;
     }
     if (type.startsWith("response.refusal.")) return refuse();
-    if (type === "response.output_text.done" || /^response\.reasoning(_summary)?_(part|text)\.(added|delta|done)$/.test(type)) continue;
+    if (/^response\.reasoning(_summary)?_(part|text)\.(added|delta|done)$/.test(type)) continue;
     if (type !== "response.completed") return stop();
     const final = record(frame.response);
     if (final.status !== "completed" || final.error != null || final.incomplete_details != null ||
         (streamId && streamId !== final.id) || !Array.isArray(final.output)) return stop();
     string(final.id);
     const answer: string[] = [];
+    const ids = new Set<string>();
     for (const [index, raw] of final.output.entries()) {
       const item = record(raw);
-      if ((kinds.has(index) && kinds.get(index) !== string(item.type) + ":" + string(item.id)) ||
+      const id = string(item.id);
+      identify(index, id);
+      if (ids.has(id) || (kinds.has(index) && kinds.get(index) !== item.type) ||
           (item.status != null && item.status !== "completed")) return stop();
+      ids.add(id);
+      idAt.delete(index);
       kinds.delete(index);
       if (item.type === "reasoning") continue;
-      if (item.type !== "message" || item.role !== "assistant" || item.status !== "completed" || !Array.isArray(item.content) ||
-        (item.phase != null && item.phase !== "final_answer" && item.phase !== "commentary")) return stop();
-      for (const [partIndex, value] of item.content.entries()) {
-        const part = record(value);
-        if (part.type === "refusal") return refuse();
-        if (part.type !== "output_text" || (part.annotations != null && (!Array.isArray(part.annotations) || part.annotations.length))) return stop();
-        const k = index + ":" + partIndex;
-        const text = string(part.text);
-        if (deltas.has(k) && deltas.get(k) !== text) return stop();
-        deltas.delete(k);
-        if (item.phase !== "commentary") answer.push(text);
+      const data = message(item);
+      if (completed.has(index) && completed.get(index) !== JSON.stringify(data)) return stop();
+      for (const [i, text] of data.parts.entries()) {
+        snapshot(index, i, text);
+        deltas.delete(key(index, i));
+        textAt.delete(key(index, i));
+        if (data.phase !== "commentary") answer.push(text);
       }
     }
     const text = answer.join("\n"), usage = responseUsage(final.usage);
-    if (kinds.size || deltas.size || !usage || !text.trim() || Buffer.byteLength(text) > 128 * 1024) return stop();
+    if (kinds.size || idAt.size || textAt.size || deltas.size || !usage || !text.trim() || Buffer.byteLength(text) > 128 * 1024) return stop();
     yield { type: "block-start", index: 0, blockKind: "text" };
     yield { type: "text-delta", index: 0, text };
     yield { type: "block-end", index: 0, block: { kind: "text", text } };
@@ -106,6 +149,9 @@ export const chatgptTrialAdapter: LlmAdapter = {
   id: "chatgpt-trial", version: 1, encoderId: openaiResponsesAdapter.encoderId, encoderVersion: openaiResponsesAdapter.encoderVersion,
   capabilities: CHATGPT_TRIAL_CAPABILITIES, decode: completedText,
   envelope(input) {
+    // The managed floor and fallback selector ask for a URL without a credential or body, before admission.
+    if (input.body.length === 0 && input.credential === null && input.baseUrl === "https://api.openai.com" &&
+        !Object.keys(input.extraHeaders).length) return openaiResponsesAdapter.envelope(input);
     const data = wire.safeParse(JSON.parse(input.body.toString("utf8")));
     if (input.baseUrl !== "https://api.openai.com" || !input.credential || Object.keys(input.extraHeaders).length ||
         !data.success || data.data.model !== input.model)

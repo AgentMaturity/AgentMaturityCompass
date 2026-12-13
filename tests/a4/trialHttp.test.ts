@@ -52,3 +52,16 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect((await f.request(path)).body.data.headSeq).toBe(save.body.data.seq);
   } finally { await f.close(); }
 }, 90_000);
+
+test("leaving Studio closes a pending ChatGPT browser sign-in", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const start = await f.request("/api/v1/a4/connections/chatgpt", { body: { action: "begin" } });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    const auth = new URL(start.body.data.authorizeUrl);
+    const redirect = new URL(auth.searchParams.get("redirect_uri")!);
+    redirect.search = new URLSearchParams({ state: auth.searchParams.get("state")!, error: "access_denied" }).toString();
+    expect((await f.request("/auth/logout", { body: {} })).status).toBe(200);
+    await expect(fetch(redirect, { signal: AbortSignal.timeout(2000) })).rejects.toThrow();
+  } finally { await f.close(); }
+}, 60_000);

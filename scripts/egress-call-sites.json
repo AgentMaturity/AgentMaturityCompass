@@ -663,7 +663,7 @@
     {
       "siteId": "src/identity/chatgpt/session.ts:residencyFetch:8b9add6003b3ffc0:1",
       "path": "src/identity/chatgpt/session.ts",
-      "line": 157,
+      "line": 163,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(this.workspace, \"provider\", url, { headers: { authorization: \"Bearer \" + token.access, accept: \"application/json\" },",
       "status": "gated",

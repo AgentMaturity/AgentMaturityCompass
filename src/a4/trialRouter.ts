@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
-import { chatGPTConnection, type OwnerScope } from "../identity/chatgpt/session.js";
+import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
 import { matchesTrialConnection, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
@@ -105,7 +105,8 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
     let secret = body.apiKey;
     if (binding.connection === "chatgpt") {
       const connection = chatGPTConnection(ownerScope(route));
-      secret = await connection.grant(body.model!, binding.connectionId!, assertCurrent).catch(() => {
+      secret = await connection.grant(body.model!, binding.connectionId!, assertCurrent).catch(error => {
+        if (error instanceof ChatGPTSessionEnded) throw a4Fail(409, "A4_CHATGPT_RECONNECT", error.message);
         throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Your connection changed. Sign in and review the task again.");
       });
     }

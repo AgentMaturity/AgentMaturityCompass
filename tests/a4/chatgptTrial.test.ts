@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
+import { installLayer, removeLayer } from "../helpers/managedLayer.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { paramsFor } from "../../src/cli-agent-options.js";
@@ -9,7 +11,7 @@ import type { HttpRequest } from "../../src/llm/adapter/transport.js";
 import { okStream } from "../helpers/llmStubUpstream.js";
 import { audioCleanup, audioWorkspace } from "../fixtures/nativeSignedAudio.js";
 
-afterEach(audioCleanup);
+afterEach(async () => { removeLayer(); await audioCleanup(); });
 const model = "gpt-test", token = "test-example-token-fixture", instructions = "List only facts in the example.";
 const trial = (workspace: string) => ({ workspace, agentId: "default", providerId: "chatgpt", model,
   systemPrompt: instructions, trialReview: "c".repeat(64), steeringTaskId: "a".repeat(64), tools: "none" as const,
@@ -30,7 +32,7 @@ const frames = [
 const sse = (values: Array<Record<string,unknown>>) => okStream(values.map((value, sequence_number) =>
   ({ event: String(value.type), data: JSON.stringify({ ...value, sequence_number }) })));
 
-test("a reviewed ChatGPT trial sends the exact signed instructions and one user input to the public plan endpoint", async () => {
+test.each([false,true])("a reviewed ChatGPT trial sends one signed input to the public endpoint (managed policy %s)", async managed => {
   const root = audioWorkspace();
   const selected = acpRouteFor(trial(root));
   if ("error" in selected) throw new Error(selected.error);
@@ -47,6 +49,7 @@ test("a reviewed ChatGPT trial sends the exact signed instructions and one user 
       return sse(frames);
     } }) });
   try {
+    if (managed) installLayer({ models: { allow: [{ provider: "chatgpt", origins: ["https://api.openai.com"], models: ["gpt-*"] }] } });
     const reply = await session.prompt("Fictional input.");
     expect(reply, JSON.stringify(reply)).toMatchObject({ ok: true, text: "A draft for review.", turnEndReason: "complete" });
     expect(requests).toHaveLength(1);
@@ -69,6 +72,12 @@ test("ChatGPT is trial-only and refuses incomplete, inconsistent and tool-bearin
     for await (const chunk of selection.adapter.decode(sse(rows))) chunks.push(chunk);
     return chunks;
   };
+  for (const extra of [
+    { type: "response.output_text.done", item_id: "a", output_index: 1, content_index: 0, text: "Changed" },
+    { type: "response.content_part.done", item_id: "a", output_index: 1, content_index: 0, part: { type: "output_text", text: "Changed" } }
+  ]) await expect(collect([...frames.slice(0,5), extra, ...frames.slice(5)])).rejects.toThrow();
+  await expect(collect(frames.map(f => f.delta ? { ...f, item_id: "other" } : f))).rejects.toThrow();
+  await expect(collect(frames.map(f => f.item === text ? { ...f, item: { ...text, content: [{ type: "output_text", text: "Changed" }] } } : f))).rejects.toThrow();
   await expect(collect(frames.slice(0,-1))).rejects.toThrow();
   await expect(collect([...frames.slice(0,-1), { type: "response.incomplete" }])).rejects.toThrow();
   await expect(collect([{ type: "response.output_item.added", item: { type: "function_call" } }, ...frames])).rejects.toThrow();

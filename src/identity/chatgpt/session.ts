@@ -51,9 +51,16 @@ async function revoke(workspace: string, client: string, refresh: string) {
 
 const connections = new Map<string, ChatGPTSession>();
 
+export class ChatGPTSessionEnded extends Error {
+  constructor(readonly status: Status) {
+    super(status.revoked === false ? "Disconnected locally. OpenAI did not confirm revocation. Disconnect AMC in ChatGPT settings." :
+      "Plan access ended. Sign in to ChatGPT and review the task again.");
+  }
+}
+
 /** A short, local, per-owner and per-Studio-session authorization. Only the host and registration survive sign-out. */
 class ChatGPTSession {
-  pending?: Pending;
+  private pending?: Pending;
   private active?: Token;
   private catalog?: { items: Choice[]; until: number };
   private timer?: NodeJS.Timeout;
@@ -61,7 +68,7 @@ class ChatGPTSession {
   // Consume codes and rotate refresh tokens only once even when two tabs ask together.
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly workspace: string, private readonly principal: string, private readonly sessionKey: string) {}
+  constructor(readonly workspace: string, private readonly principal: string, private readonly sessionKey: string) {}
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.queue.then(work, work);
@@ -122,8 +129,8 @@ class ChatGPTSession {
       const subjectHash = sha256Hex(id.claims.sub);
       if (!pending.fresh && pending.profile.saved && pending.profile.saved.subjectHash !== subjectHash) return;
       assertCurrent();
-      pending.profile.save({ clientId, subjectHash });
       if (!allowed(pair.scope)) { this.state = "unavailable"; return; }
+      pending.profile.save({ clientId, subjectHash });
       this.active = { client: clientId, access: pair.access_token, refresh: pair.refresh_token,
         expires: Date.now() + pair.expires_in * 1000, id: randomUUID() };
       unused = undefined;
@@ -145,8 +152,7 @@ class ChatGPTSession {
       if (pair.scope !== undefined && !allowed(pair.scope)) throw new Error("Plan access changed");
       return this.active;
     } catch {
-      await this.close();
-      throw new Error("Reconnect");
+      throw new ChatGPTSessionEnded(await this.close());
     }
   }
 
@@ -203,8 +209,20 @@ export function chatGPTAction(scope: OwnerScope, action: ConnectionAction, asser
     session = new ChatGPTSession(scope.workspace, scope.principalId, id);
     connections.set(id, session);
   }
-  return session ? session.action(action, assertCurrent) : Promise.resolve({ state: "disconnected" });
+  if (!session) return Promise.resolve({ state: "disconnected" });
+  return session.action(action, assertCurrent).catch(error => {
+    if (error instanceof ChatGPTSessionEnded) return error.status;
+    throw error;
+  });
 }
+/** Close owned callback listeners and release renewable credentials on Studio logout or shutdown. */
+export async function endChatGPTConnections(workspace: string, owner?: Pick<OwnerScope, "principalId" | "session">) {
+  const targets = owner ? [connections.get(key({ workspace, ...owner }))] :
+    [...connections.values()].filter(connection => connection.workspace === workspace);
+  const results = await Promise.all(targets.map(connection => connection?.action("disconnect", () => {})));
+  return results.some(result => result?.revoked === false) ? { chatGPTRevoked: false } : {};
+}
+
 export function chatGPTConnection(scope: OwnerScope) {
   const connection = connections.get(key(scope));
   if (!connection) throw new Error("Reconnect");

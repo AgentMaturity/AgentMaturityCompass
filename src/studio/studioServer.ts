@@ -126,6 +126,7 @@ import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js
 import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
 import { listenWithTimeouts } from "./serverTimeouts.js";
 import { createNativeTaskService } from "./nativeTaskService.js";
+import { endChatGPTConnections } from "../identity/chatgpt/session.js";
 import { isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { admitStudioApproval } from "./studioApprovalAdmission.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -1690,6 +1691,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/auth/logout" && req.method === "POST") {
+        const { payload } = sessionFromRequest({ workspace: options.workspace, req });
         const token = parseCookieHeader(req.headers.cookie, "amc_session");
         if (token) {
           revokeSessionByToken({
@@ -1699,7 +1701,10 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
-        json(res, 200, { ok: true });
+        const outcome = payload ? await endChatGPTConnections(options.workspace, {
+          principalId: "session:LOCAL_USER:" + payload.userId, session: nativeCsrfTokenForSession(payload)
+        }) : {};
+        json(res, 200, { ok: true, ...outcome });
         return;
       }
 
@@ -8482,6 +8487,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
     close: async () => {
       shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
       let nativeCleanupError: unknown;
+      await endChatGPTConnections(options.workspace);
       try { await nativeTaskService.close(); } catch (error) { nativeCleanupError = error; }
       for (const socket of openSockets) {
         socket.setKeepAlive(false);

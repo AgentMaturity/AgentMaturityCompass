@@ -225,12 +225,13 @@ export async function login(params) {
 }
 
 export async function logout() {
-  await request("/auth/logout", {
+  const result = await request("/auth/logout", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: {}
   });
   state.me = null;
+  if (result.data?.chatGPTRevoked === false) window.alert("Signed out of Studio. OpenAI did not confirm revocation. Disconnect AMC in your ChatGPT settings.");
 }
 
 export async function whoami() {
