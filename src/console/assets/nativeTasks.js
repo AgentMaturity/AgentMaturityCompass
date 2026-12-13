@@ -1,7 +1,7 @@
 import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
 import { apiNativeRequest, applyRoleGates, getAdminToken } from "./api.js";
 import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
-  renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, appendTaskEvent,
+  renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, queueActive, queueWords, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
   renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords, submitButtonLabel } from "./nativeTasksView.js";
 import { captureNativeSubmission, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
@@ -164,7 +164,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   }
   const endpoint = (id, suffix = "") => `${API}/${encodeURIComponent(id)}${suffix}?agentId=${encodeURIComponent(task?.agentId || selectedAgent)}`;
   // HP-07: the steer control; its answer is a disposition, so it goes around mutate() and never marks the view stale.
-  const steerControls = bindNativeTaskSteer({ el, listen, getTask: () => task, endpoint, post: (path, body) => request(path, { method: "POST", body }) });
+  const steerControls = bindNativeTaskSteer({ el, listen, getTask: () => task?.queue ? null : task, endpoint, post: (path, body) => request(path, { method: "POST", body }) });
   const workspaceScope = () => {
     const url = new URL(window.location.href), parts = url.pathname.split("/").filter(Boolean);
     return `${url.origin}${parts[0] === "w" ? `/w/${parts[1] || ""}` : parts[0] === "host" ? "/host" : ""}`;
@@ -208,9 +208,10 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskSubmittedText").textContent = error ? "Review the reported limit or provider mismatch and adjust the selection. No partial input will be sent." : combined + sequence;
     const html = renderTaskAttachments(attachments), node = el("nativeTaskAttachmentList");
     if (node.dataset.rendered !== html) { node.innerHTML = html; node.dataset.rendered = html; }
-    el("nativeTaskAttachments").disabled = !config || readingAttachments;
+    const textOnly = el("nativeTaskDetached").checked || Boolean(task?.queue);
+    el("nativeTaskAttachments").disabled = !config || readingAttachments || textOnly;
     const supportedMimes = [...(capability?.imageMimeTypes || []), ...(capability?.audioMimeTypes || [])];
-    el("nativeTaskMediaAttachments").disabled = !config || readingAttachments || supportedMimes.length === 0;
+    el("nativeTaskMediaAttachments").disabled = !config || readingAttachments || textOnly || supportedMimes.length === 0;
     el("nativeTaskMediaAttachments").accept = supportedMimes.join(",");
     el("nativeTaskMediaHelp").textContent = !supportedMimes.length
       ? "The selected provider has not advertised a supported original-media input contract. Text files remain available; no media-to-text fallback is used."
@@ -259,7 +260,12 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       && (!(task?.validationSelection || selectedChecks.length) || (config.validation.ready
         && (task?.validationSelection?.configSha256 || selectedChecksDigest) === config.validation.configSha256
         && el("nativeTaskTools").value === "workspace" && config.scope.tools.some(tool => tool.name === "bash")));
-    const canPrompt = !stale && setupReady && (!task || task.state === "idle" && task.history.status === "authenticated");
+    const detached = el("nativeTaskDetached");
+    const optional = config?.detachedAvailable === true && !task;
+    el("nativeTaskDetachedChoice").hidden = !optional;
+    if (!optional && !pending) detached.checked = false;
+    detached.disabled = !optional || mutation || inspecting || reconciling || Boolean(pending) || readingAttachments || attachments.length > 0;
+    const canPrompt = !stale && setupReady && !task?.queue && (!detached.checked || optional && !attachments.length) && (!task || task.state === "idle" && task.history.status === "authenticated");
     el("nativeTaskSubmit").disabled = !draft() || readingAttachments || !canPrompt || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskSubmit").textContent = submitButtonLabel({ mutation, operationAction, pending, task });
     el("nativeTaskRetry").hidden = !pending;
@@ -271,24 +277,24 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : retryReady ? "Retry sends only the original task text and choices. Any edits in the draft below stay here for a later submission."
       : "Refresh status first. If Studio cannot find the original admission, you can explicitly retry that same submission.";
     // Keep the draft editable while a submission is awaiting acknowledgement.
-    el("nativeTaskPrompt").disabled = !config;
+    el("nativeTaskPrompt").disabled = !config || !!task?.queue;
     el("nativeTaskProvider").disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
     el("nativeTaskTools").disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending) || config.demo;
     el("nativeTaskAgent").disabled = Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
     el("nativeTaskSetup").querySelector('button[type="submit"]').disabled = mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     for (const name of ["MaxSteps","MaxTokens"]) el(`nativeTask${name}`).disabled = !config || Boolean(task) || mutation || inspecting || reconciling || Boolean(pending);
-    el("nativeTaskCancel").hidden = !task || !["starting","running","cancel-requested"].includes(task.state);
+    el("nativeTaskCancel").hidden = !task || (task.queue ? !queueActive(task) : !["starting","running","cancel-requested"].includes(task.state));
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
     el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : "Stop task";
-    steerControls(task, stale || mutation || reconciling || !navigator.onLine);
-    el("nativeTaskRelease").hidden = !task || !!task.trial || !["idle","failed"].includes(task.state) || !task.sessionId;
+    steerControls(task?.queue ? null : task, stale || mutation || reconciling || !navigator.onLine);
+    el("nativeTaskRelease").hidden = !task || !!task.trial || !!task.queue || !["idle","failed"].includes(task.state) || !task.sessionId;
     el("nativeTaskResume").hidden = !task || !task.canResume;
-    el("nativeTaskVerify").hidden = !task || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
+    el("nativeTaskVerify").hidden = !task || queueActive(task) || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
     for (const action of ["Release","Resume","Verify"]) el(`nativeTask${action}`).disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskResume").disabled ||= !setupReady;
     el("nativeTaskVerify").disabled ||= task?.history.status === "unavailable";
     el("nativeTaskVerify").textContent = task && ["released","closed","failed"].includes(task.state) ? "Verify evidence" : "Close and verify";
-    el("nativeTaskArchive").hidden = !task || task.state !== "closed" || task.archived || !task.sessionId;
+    el("nativeTaskArchive").hidden = !task || queueActive(task) || task.state !== "closed" || task.archived || !task.sessionId;
     el("nativeTaskArchive").disabled = stale || task?.history.status !== "authenticated" || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;
     el("nativeTaskArchiveHelp").hidden = el("nativeTaskArchive").hidden;
     el("nativeTaskIncludeArchived").disabled = !config || mutation || inspecting || reconciling || Boolean(pending);
@@ -309,6 +315,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       : config ? "Setup available. This page has not submitted the current draft." : "Task setup unavailable. Check setup before submitting.";
     el("nativeTaskObservedAt").textContent = lastObservedAt === null ? "No current task observation." : `Status received ${new Date(lastObservedAt).toLocaleTimeString()}. Task changes and provider activity may occur between reads.`;
     el("nativeTaskActionHelp").textContent = stale ? "Current controls are withheld until Refresh status succeeds. Disconnecting does not cancel server work."
+      : task?.queue ? queueWords(task.queue)
       : task?.state === "cancel-requested" ? "Cancellation is requested, not confirmed. Wait for a recorded turn ending; no rollback of earlier tool effects is implied."
       : task?.canResume ? "Resume reopens the same recorded session. It does not replay the last prompt; send a follow-up only after resume is acknowledged."
       : task?.state === "released" ? "The writer is released. Review recovery eligibility before continuing; no replacement session is created automatically."
@@ -323,7 +330,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     // Resume, takes no follow-up, so its box goes (never while a submission is unconfirmed: Retry lives there).
     root.querySelector(".native-tasks").dataset.run = pending ? (task ? "task" : "recover")
       : !task ? (stale || readPaused || (!config && !inspecting) ? "recover" : "empty")
-      : task.state === "closed" ? "closed" : task.state === "released" || task.canResume ? "resume" : "task";
+      : queueActive(task) ? "task" : task.state === "closed" ? "closed" : task.state === "released" || task.canResume ? "resume" : "task";
     el("nativeTasksTitle").textContent = task ? "Your task" : "What should your agent do?";
     const route = renderTaskRoute(task, { stale: stale || readPaused });
     if (el("nativeTaskRoute").dataset.rendered !== route) { el("nativeTaskRoute").innerHTML = route; el("nativeTaskRoute").dataset.rendered = route; }
@@ -414,7 +421,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
   }
   function schedule() {
     clearTimer();
-    if (!disposed && !mutation && !inspecting && !reconciling && !readPaused && task && navigator.onLine && (historyPending || !["released","closed"].includes(task.state))) {
+    if (!disposed && !mutation && !inspecting && !reconciling && !readPaused && task && navigator.onLine && (historyPending || queueActive(task) || (!task.queue && !["released","closed"].includes(task.state)))) {
       const delay = retryDelay ?? (historyPending ? 0 : ACTIVE.has(task.state) ? 1000 : 4000); retryDelay = null;
       timer = setTimeout(()=>{ void poll().catch(showError); }, delay);
     }
@@ -553,7 +560,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, config.limits.maxPromptBytes); }
     catch (error) { showError(error); return; }
     const id=crypto.randomUUID();
-    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),maxTokens:Number(el("nativeTaskMaxTokens").value)};
+    const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {...(el("nativeTaskDetached").checked ? {detached:true} : {}),agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),maxTokens:Number(el("nativeTaskMaxTokens").value)};
     try { assertNativeTaskRequestSize(body); } catch (error) { showError(error); return; }
     pending=captureNativeSubmission({ url:task?endpoint(task.taskId,"/turn"):API,body,agentId:selectedAgent,
       taskId:task?.taskId || null,...submissionScope(), draftPrompt, attachments });
@@ -621,6 +628,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     selectedChecks=[...el("nativeTaskValidationSetup").querySelectorAll("[data-native-validation-id]:checked")].map(node=>node.dataset.nativeValidationId);
     selectedChecksDigest=config.validation.configSha256;controls();
   });
+  listen(el("nativeTaskDetached"),"change",()=>controls());
   listen(el("nativeTaskTools"),"change",()=>{if(!task && el("nativeTaskTools").value === "none") { selectedChecks=[];controls(); }});
   listen(el("nativeTaskPromptForm"),"submit",event=>{event.preventDefault();void submit();});
   listen(el("nativeTaskPrompt"),"input",controls);

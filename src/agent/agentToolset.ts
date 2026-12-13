@@ -104,6 +104,7 @@ export interface AgentToolsetOptions {
   readonly agentId: string;
   /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
   readonly expectedToolsDigest?: string;
+  readonly journalAllCalls?: true;
   /** Reviewed implementations mounted by this caller after composition; never inferred from arbitrary policy names. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
   /** `code` collapses every direct call onto `run_code`. */
@@ -643,15 +644,13 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
-    // SH-SANDBOX-06: every tool's output (and a thrown body's message) has its secrets replaced before the outcome exists.
-    // H-3: a call that asked for EXECUTE and ran as SIMULATE says so, and why, in its own output.
+    // Redact secrets and tell callers when policy downgraded execution to simulation.
     filters: [secretRedactionFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
     narrowMode: composeNarrowing(actionPolicyMode(workspace), options.approvalMode === undefined ? null : approvalModeNarrowing(options.approvalMode)),
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
-      // A class the signed Action Policy runs on a person's approval is bound to a record, so that approval is rechecked
-      // against the exact call and consumed before the body (the guard reads it from the record).
-      : { authorizeClasses: new Set<string>([...DEFAULT_AUTHORIZE_CLASSES, ...executeOnApprovalClasses(workspace)]) }),
+      // All detached calls and every approval-bound class require a journal entry.
+      : { authorizeClasses: new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace)]) }),
     // Read per call: the CLI binds its session writer after composing.
     managedApproval: managedApprovalFor(workspace),
     authorizationContext: () => {

@@ -2466,6 +2466,15 @@ components:
           pattern: ^[a-f0-9]{64}$
         validation:
           $ref: "#/components/schemas/NativeTaskValidationSelection"
+        detached:
+          type: boolean
+          description: Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a
+            committed prompt, automatic recovery can only summarize with tools disabled.
+          enum:
+            - true
+        acceptanceChecks:
+          $ref: "#/components/schemas/NativeTaskValidationSelection"
+          description: For detached work with workspace tools. Choose these signed checks or validation, never both.
         prompt:
           type: string
           minLength: 1
@@ -2783,6 +2792,59 @@ components:
       description: "The four execution phases (P2-13, docs/sdk/EXECUTION_API.md). Each has one source and none
         implies another: a finished turn whose evidence nobody verified reads model-completion succeeded,
         evidence-verification pending."
+    NativeTaskQueue:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - attempt
+        - teardown
+        - reason
+        - ts
+        - epoch
+        - eventId
+      properties:
+        state:
+          type: string
+          enum:
+            - QUEUED
+            - CLAIMED
+            - RUNNING
+            - WAITING_APPROVAL
+            - INTERRUPTED
+            - NEEDS_RECONCILE
+            - CANCELLING
+            - CANCELLED
+            - FAILED
+            - DEAD_LETTER
+            - VERIFIED
+            - NOT_VERIFIED
+            - NOT_CHECKABLE
+        attempt:
+          type: integer
+          minimum: 0
+          maximum: 3
+        teardown:
+          type: string
+          enum:
+            - sealed
+            - released
+            - not-started
+            - unconfirmed
+            - null
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        ts:
+          type: integer
+          minimum: 0
+        epoch:
+          type: integer
+          minimum: 0
+          nullable: true
+        eventId:
+          type: string
     NativeTask:
       type: object
       additionalProperties: false
@@ -2837,6 +2899,8 @@ components:
         revision:
           type: integer
           minimum: 0
+        queue:
+          $ref: "#/components/schemas/NativeTaskQueue"
         trial:
           type: object
           additionalProperties: false
@@ -3821,6 +3885,8 @@ components:
           type: boolean
         shell:
           $ref: "#/components/schemas/NativeTaskShell"
+        detachedAvailable:
+          type: boolean
     NativeTaskShell:
       type: object
       additionalProperties: false

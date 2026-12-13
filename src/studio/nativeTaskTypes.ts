@@ -8,6 +8,8 @@ import type { SteeringResult } from "../agent/steering.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
+export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
+  "CANCELLING", "CANCELLED", "FAILED", "DEAD_LETTER", "VERIFIED", "NOT_VERIFIED", "NOT_CHECKABLE"] as const;
 export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio",
   "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
 export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
@@ -26,6 +28,7 @@ export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
 export interface NativeTaskActor { readonly principalId: string; readonly agentId: string; readonly demo: boolean }
 export interface NativeTaskStart {
+  readonly detached?: true;
   readonly clientRequestId: string;
   readonly agentId: string;
   readonly provider: NativeTaskProvider;
@@ -83,6 +86,7 @@ export interface NativeTaskToolScope {
   readonly message: string;
 }
 export interface NativeTaskConfiguration {
+  readonly detachedAvailable?: boolean;
   readonly schemaVersion: "2026-09-08"; readonly agentId: string; readonly demo: boolean;
   readonly providers: readonly { readonly id: NativeTaskProvider; readonly local: boolean;
     /** `fixed`: the provider pins its own model (stub). `required`: the operator names an accessible model, local servers included. */
@@ -123,6 +127,7 @@ export interface NativeTaskHistory {
   readonly message: string;
 }
 export interface NativeTaskView {
+  readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;

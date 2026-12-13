@@ -100,6 +100,10 @@ export function nativeTasksShell(agentId) {
     <section class="card composer" aria-label="Your task">
       <div class="composer-pickers"><label>Model<select id="nativeTaskProvider" disabled><option value="">Choose a provider</option></select></label><label>Model name<input id="nativeTaskModel" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Enter the model name" disabled></label>
       <label>Tools<select id="nativeTaskTools" disabled><option value="none">No tools</option><option value="workspace">Signed workspace tools</option></select></label></div>
+      <div id="nativeTaskDetachedChoice" hidden>
+        <label class="native-task-check"><input id="nativeTaskDetached" type="checkbox" aria-describedby="nativeTaskDetachedHelp"> Keep working after I leave this page</label>
+        <p class="muted" id="nativeTaskDetachedHelp">Preview for fictional text tasks. Omit personal details and secrets. Keep Studio running. AMC saves the request, waits for any required approvals and closes the run when done. After an interruption it may ask the model for a summary. Each request can use your provider allowance.</p>
+      </div>
       <p id="nativeTaskCredential" class="muted composer-note"></p><p id="nativeTaskShell" class="native-task-approval-banner" role="status" hidden></p>
       <form id="nativeTaskPromptForm"><label for="nativeTaskPrompt" class="visually-hidden">Task or follow-up</label><textarea id="nativeTaskPrompt" rows="3" placeholder="Ask your agent to do something" aria-describedby="nativeTaskDraftHint nativeTaskDraftBytes" required disabled></textarea>
         <div class="native-task-row native-task-run-row composer-actions"><button id="nativeTaskCancel" data-roles="OWNER,OPERATOR" type="button" class="danger" hidden>Stop task</button><button id="nativeTaskSubmit" data-roles="OWNER,OPERATOR" type="submit" disabled>Run task</button></div>
@@ -147,6 +151,12 @@ export function renderTaskIdentity(task) {
 }
 /** Whether the session can be picked up again, beside Resume (it used to sit in Task details, out of sight). */
 export function renderTaskRecovery(task) {
+  if (task?.queue) {
+    const q = task.queue;
+    const cleanup = { sealed: "Session sealed", released: "Writer released", "not-started": "No session opened", unconfirmed: "Cleanup unconfirmed" }[q.teardown];
+    return `<p><strong>${esc(taskStateLabel(task))}</strong> · Attempt ${esc(q.attempt)}${cleanup ? ` · ${esc(cleanup)}` : ""}</p>
+      <p>${esc(queueWords(q))}</p><p class="muted">Signed queue record <code>${esc(q.eventId)}</code></p>`;
+  }
   if (!task?.recovery) return "";
   const words = { interrupted: "Interrupted session: recovery available", ready: "Session ready to resume" }[task.recovery.state] || "Recovery unavailable";
   return `<p data-native-recovery-state="${esc(task.recovery.state)}"><strong>${words}</strong></p><p class="muted">${esc(task.recovery.message)}</p>`;
@@ -192,7 +202,33 @@ export function submitButtonLabel({ mutation, operationAction, pending, task }) 
   if (mutation && !operationAction) return pending ? "Awaiting admission…" : "Loading status…";
   return task ? "Send follow-up" : "Run task";
 }
+const queueLabels = {
+  QUEUED: "Queued", CLAIMED: "Starting", RUNNING: "Running in Studio", WAITING_APPROVAL: "Waiting for approval",
+  INTERRUPTED: "Interrupted", NEEDS_RECONCILE: "Check earlier actions", CANCELLING: "Stopping", CANCELLED: "Stopped",
+  FAILED: "Could not finish", DEAD_LETTER: "Attempt limit reached", VERIFIED: "Selected checks passed",
+  NOT_VERIFIED: "Checks unconfirmed", NOT_CHECKABLE: "Finished without checks"
+};
+export function queueWords(q) {
+  if (q.teardown === "unconfirmed") return "AMC could not confirm that the worker stopped. Inspect the signed session and any changes before starting again.";
+  if (q.reason === "AUTHORITY_REVOKED") return "Permissions or workspace settings changed. Ask an owner to review access before you start another task.";
+  if (q.reason === "APPROVAL_EXPIRED") return "The approval window closed. Inspect earlier actions before starting a new task.";
+  switch (q.state) {
+    case "WAITING_APPROVAL": return "Waiting for a reviewer. AMC will stop if the approval expires.";
+    case "INTERRUPTED": return "AMC is checking the last worker and recorded actions. It will not repeat a submitted prompt or tool call.";
+    case "NEEDS_RECONCILE": return "An earlier action has an unknown result. Work is on hold. Inspect the affected system before starting again.";
+    case "VERIFIED": return "The selected checks passed. Review the answer yourself before using it.";
+    case "NOT_VERIFIED": return "Review the checks and signed session before relying on this work.";
+    case "NOT_CHECKABLE": return "No acceptance check was selected. Read the answer and check it against the task.";
+    case "CANCELLED": case "CANCELLING": return "Stopping a task leaves earlier changes in place. Review them before you start again.";
+    case "FAILED": case "DEAD_LETTER": return "Review the signed session and any changes before starting a new task.";
+    default: return "Studio is handling this task. You can leave this page and return to Your tasks.";
+  }
+}
+export function queueActive(task) {
+  return !!task?.queue && task.queue.teardown === null;
+}
 export function taskStateLabel(task) {
+  if (task?.queue && !task.archived) return queueLabels[task.queue.state] || "Check task status";
   if (task?.state === "running" && task.approvals?.length) return "Waiting for approval";
   return task ? task.archived ? "Archived" : labels[task.state] || "Unknown task state" : "No task selected";
 }

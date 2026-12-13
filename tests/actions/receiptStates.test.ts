@@ -1,4 +1,8 @@
 import YAML from "yaml";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
+import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
+import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
+import { sessionReceipts } from "../../src/execution/executionStatus.js";
 import { signAmcConfig } from "../../src/workspace.js";
 import { signingKeyId } from "../../src/keys/algorithmPolicy.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
@@ -52,7 +56,7 @@ const fixtures: Fixture[] = [];
 const roots: string[] = [];
 const workspaces: string[] = [];
 
-function fixture(): Fixture {
+function fixture(protection?: "metadata" | "inline"): Fixture {
   const root = mkdtempSync(join(tmpdir(), "amc-p103-receipts-"));
   roots.push(root);
   const home = join(root, "home");
@@ -68,6 +72,12 @@ function fixture(): Fixture {
   workspaces.push(workspace);
   prepareFaultWorkspace(workspace);
   roots.push(workspace);
+  if (protection) {
+    const config = loadOpsPolicy(workspace);
+    Object.assign(config.opsPolicy.encryption, { protectedLedger: protection === "metadata", ledgerEncryptionEnabled: protection === "inline" });
+    writeFileSync(opsPolicyPath(workspace), YAML.stringify(config));
+    signOpsPolicy(workspace);
+  }
   const monitor = getPublicKeyPem(workspace, "monitor");
   vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(monitor));
   // Keep the pooled handle first; the journal uses an overflow lease. This
@@ -94,6 +104,7 @@ afterEach(() => {
     for (const workspace of workspaces.splice(0).reverse()) {
       try {
         closeSqlitePool(`ledger:${resolve(workspace)}:${join(workspace, ".amc", "evidence.sqlite")}`);
+        closeLedgerDataKeys(workspace);
         lockVault(workspace);
       } catch (error) { errors.push(error); unsafe.add(workspace); }
     }
@@ -215,6 +226,19 @@ describe("P1-03 public receipt transitions", () => {
     expect(() => f.journal.settle(a.id, stale)).toThrow(TransitionRefused);
     expect(logical(f.ledger.db)).toEqual(restored);
     expect(f.journal.verifyReceiptChain(a.id).ok).toBe(true);
+  });
+
+  test.each(["inline", "metadata"] as const)("a journal with protected %s still verifies actions and can find damage to the index", async protection => {
+    const f = fixture(protection), a = action(f);
+    await encryptExistingLedger(f.workspace);
+    toState(f, a, "completed");
+    expect(f.journal.verifyReceiptChain(a.id).ok).toBe(true);
+    expect(sessionReceipts(f.workspace, f.sessionId).states).toEqual(["completed"]);
+    expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 1, integrityFailures: 0 });
+    const db = f.ledger.db;
+    db.prepare("UPDATE action_executions SET session_id = ? WHERE execution_id = ?").run("other", a.id);
+    expect(sessionReceipts(f.workspace, f.sessionId).states).toEqual(["integrity_failed"]);
+    expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 0, integrityFailures: 1 });
   });
 
   test("each real transition binds canonical bytes, the pinned monitor, evidence and its sealed ledger session", () => {
@@ -388,7 +412,7 @@ describe("P1-03 evidence coverage and durability", () => {
   });
 });
 
-test("a real historical v11 file migrates through v17 including action tables, preserves data and is logically idempotent", () => {
+test("a real historical v11 file migrates through v18 including action tables, preserves data and is logically idempotent", () => {
   const root = mkdtempSync(join(tmpdir(), "amc-p103-migration-")); roots.push(root);
   const bytes = readFileSync(fileURLToPath(new URL("../fixtures/actions/ledgerSchemaV11.ts", import.meta.url)));
   expect(bytes.length).toBe(20_118);
@@ -406,8 +430,8 @@ test("a real historical v11 file migrates through v17 including action tables, p
     db.prepare("INSERT INTO amc_guard_events(id,agent_id,module_code,decision,reason,severity,created_at) VALUES ('synthetic-migration-guard','default','TEST','deny','synthetic migration sentinel','low','1970-01-01T00:00:00.001Z')").run();
     const before = logical(db);
     runMigrations(db);
-    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 17 }, (_, i) => ({ version: i + 1 })));
-    for (const name of ["action_executions", "action_transitions", "a4_projects", "agent_lifecycle_state", "incident_clock_runs"]) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)).toEqual({ name });
+    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 18 }, (_, i) => ({ version: i + 1 })));
+    for (const name of ["action_executions", "action_transitions", "a4_projects", "agent_lifecycle_state", "incident_clock_runs", "task_queue"]) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)).toEqual({ name });
     const after = logical(db);
     for (const [name, rows] of Object.entries(before.rows)) {
       if (name === "schema_migrations") expect(after.rows[name]!.slice(0, 11)).toEqual(rows);

@@ -651,6 +651,23 @@ const migrations: Migration[] = [
         SELECT RAISE(ABORT, 'evidence immutable fields changed');
       END;
     `
+  },
+  {
+    version: 18,
+    // Scheduling index only. No prompt, credential, lease or authority to execute lives in this table.
+    sql: `
+      CREATE TABLE IF NOT EXISTS task_queue (
+        task_id TEXT PRIMARY KEY, session_id TEXT, agent_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('QUEUED','CLAIMED','RUNNING','WAITING_APPROVAL','INTERRUPTED',
+          'NEEDS_RECONCILE','CANCELLING','CANCELLED','FAILED','DEAD_LETTER','VERIFIED','NOT_VERIFIED','NOT_CHECKABLE')),
+        attempt_round INTEGER NOT NULL CHECK(attempt_round >= 0 AND attempt_round <= max_rounds),
+        max_rounds INTEGER NOT NULL CHECK(max_rounds BETWEEN 1 AND 3), next_attempt_ts INTEGER NOT NULL,
+        claimed_epoch INTEGER, parent_task_id TEXT, schedule_id TEXT, claim_id TEXT, acceptance_json TEXT,
+        accepted_event_id TEXT NOT NULL, verdict_event_id TEXT, last_error TEXT, created_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL,
+        head_seq INTEGER NOT NULL, head_digest TEXT NOT NULL, head_event_id TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_queue_due ON task_queue(state, next_attempt_ts);
+    `
   }
 ];
 

@@ -117,6 +117,7 @@ export interface AcpStdioInit {
   readonly systemPrompt: string;
   /** Review digest for the one-turn Studio example. Only the two reviewed messages may be model-visible. */
   readonly trialReview?: string;
+  readonly detachedTask?: string;
   /** `--reviewer-session-token-file`: offer `allow_once` on `session/request_permission`, decided under this tracked login (SH-UI-04). */
   readonly reviewerSessionTokenFile?: string;
   /** `--reviewer-reason`: the decision reason when the client's response carries none. */
@@ -207,6 +208,11 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
   }
 }
 
+function recoveryOnly(session: AgentSessionInit & { sessionId: string }): AgentSessionInit & { sessionId: string } {
+  const { expectedToolsDigest: _pin, validation: _validation, ...base } = session;
+  return { ...base, tools: "none", maxSteps: 1, fixedContext: true };
+}
+
 export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // Capture the operator's bytes once. Wire prompts cannot select commands or widen this plan.
   const validation = resolveNativeValidationSelection(init);
@@ -223,6 +229,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
     maxSteps !== 1 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng)) {
     throw new Error("A reviewed Studio example requires an isolated one-turn connection.");
+  }
+  if (init.detachedTask !== undefined && (!/^[0-9a-f]{64}$/.test(init.detachedTask) || init.detachedTask !== init.steeringTaskId ||
+    !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || init.maxRetries !== "0" || init.trialReview ||
+    init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
+    throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
   const requestParams = paramsFor(route.providerId, maxTokens, init);
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
@@ -306,9 +317,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       },
       systemPrompt: init.systemPrompt,
       ...(init.trialReview === undefined ? {} : { fixedContext: true }),
+      ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
       compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools, maxTokens, maxSteps, approval, mcp: mcpIdentity,
         ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
+        ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", system: sha256Hex(init.systemPrompt) }),
         ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
         ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
         ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
@@ -332,8 +345,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     log: message => stderr.write(`amc acp: ${message}\n`) });
   const claimant = { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Date.now() };
   const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => prepareAcpNativeSession({
-    session, signal, ...(resumed ? { claimant } : {}),
-    ...(approval ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
+    // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
+    session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
+    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
     ...(init.credentialsHome === undefined ? {} : { credentialsHome: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { credentialsFile: init.credentialsFile }),
     initiator: init.initiator ?? cliInitiator(),

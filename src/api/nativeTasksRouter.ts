@@ -105,6 +105,7 @@ export async function handleNativeTasksRoute(
     if (pathname === prefix && method === "POST") {
       assertQuery(params, []);
       const input = await bodyJsonSchema(req, startSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. No native task was started.");
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });
@@ -155,10 +156,12 @@ export async function handleNativeTasksRoute(
       apiError(res, 405, "Method not allowed for this native task operation."); return true;
     }
     if (action === "turn") {
+      const input = await bodyJsonSchema(req, turnSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. This turn was not started.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
-      apiSuccess(res, await native.service.turn(actor, taskId, await bodyJsonSchema(req, turnSchema)), 202);
+      apiSuccess(res, await native.service.turn(actor, taskId, input), 202);
       return true;
     }
     if (action === "steer") {
@@ -171,13 +174,16 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (action === "fork") {
+      const input = await bodyJsonSchema(req, forkSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. No fork was started.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
-      apiSuccess(res, await native.service.fork(actor, taskId, await bodyJsonSchema(req, forkSchema)), 202);
+      apiSuccess(res, await native.service.fork(actor, taskId, input), 202);
       return true;
     }
     const { expectedRevision } = await bodyJsonSchema(req, controlSchema);
+    if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
     if (action === "resume") {
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. The task was not resumed.");
       const current = await native.service.poll(actor, taskId);

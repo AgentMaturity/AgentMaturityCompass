@@ -1,4 +1,4 @@
-import { STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -97,7 +97,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },
     NativeTaskStart: { ...object({ clientRequestId: uuid, agentId: agent, provider, model: { ...string, minLength: 1, maxLength: 200 },
-      tools, toolsDigest: digest, validation: ref("NativeTaskValidationSelection"), prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
+      tools, toolsDigest: digest, validation: ref("NativeTaskValidationSelection"),
+      detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
+      acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
+      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
       maxTokens: { type: "integer", minimum: 1, maximum: 1024 }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       description: "Supply exactly one of prompt or ordered input. Workspace tools require the reviewed toolsDigest; no-tools requests must omit it. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
@@ -126,7 +129,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
       description: "The four execution phases (P2-13, docs/sdk/EXECUTION_API.md). Each has one source and none implies another: a finished turn whose evidence nobody verified reads model-completion succeeded, evidence-verification pending." },
+    NativeTaskQueue: object({ state: { type: "string", enum: STUDIO_QUEUE_STATES }, attempt: { ...integer, maximum: 3 },
+      teardown: { type: ["string", "null"], enum: ["sealed", "released", "not-started", "unconfirmed", null] },
+      reason: nullableString, ts: integer, epoch: { type: ["integer", "null"], minimum: 0 }, eventId: string }),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
+      queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
         packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
         connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] } }, undefined, ["connectionId"]),
@@ -148,7 +155,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage", "trial"]),
+    }, undefined, ["plans", "usage", "trial", "queue"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -205,8 +212,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
-      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell")
-    }),
+      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool
+    }, undefined, ["detachedAvailable"]),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },
       enforcement: { type: "string", enum: ["enforced", "none"] }, boundary: { type: ["string", "null"], enum: ["linux-bwrap", "macos-seatbelt", null] },
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),

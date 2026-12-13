@@ -1,6 +1,6 @@
 # 024. Recovery before detached execution
 
-Local decision record, 13 December 2026. The authenticated timeline is implemented. Automatic detached execution is pending qualification.
+Local decision record, 14 December 2026. The authenticated timeline and a detached execution preview are implemented. The preview is off by default pending qualification.
 
 ## Trace of an interrupted call
 
@@ -16,8 +16,16 @@ An authenticated operator can read `GET /api/v1/native-tasks/{taskId}/timeline?a
 
 `check-effects` means there are pending or uncertain calls, including a missing journal entry for a write. Review the original evidence and check the system of record before retrying. `none-flagged` gives no authorization to replay work. `not-started` means there is no session yet. The timeline cannot approve, execute or retry a task.
 
-## Conditions for the proposed queue
+## How the preview handles an interruption
 
-The ledger would index signed transitions in one `task_queue` table. Session rows retain the writer fence. A supervisor must authenticate each task, check the lease, authority, budget and kill switch again on takeover, retain approval waits, and record teardown in every terminal path. Unknown effects need reconciliation before a dependent action. A missing or edited index must be rebuilt from authenticated transitions before any dispatch.
+[The supervisor](../../src/studio/nativeTaskSupervisor.ts) runs inside Studio. A new request needs a local owner, signed workspace settings, a confined worker and a SQLite workspace. The operator enables it with `AMC_DETACHED_TASKS=1`. Use a fresh test workspace. Opening an existing SQLite ledger for writing advances its schema to 18. Older readers can refuse a newer schema.
 
-Before enabling automatic restart, qualify the provider and CI prerequisites, then demonstrate process death, lease expiry with a competing worker, approval expiry, cancellation, no duplicate dispatch and signed cleanup on an isolated database. This change leaves schema 17 and explicit resume in place.
+The request is signed into the evidence ledger. A matching signed owner descriptor proves which task was admitted. [The queue store](../../src/studio/taskQueueStore.ts) verifies each sealed audit session, transition, hash link, writer signature and payload. Claiming work checks the current signed head in the same write transaction. A missing or edited `task_queue` index can be reconstructed on startup. The index cannot approve, start, repeat or complete work on its own. A missing or inconsistent signed record requires investigation. Local storage cannot prove the absence of rollback of the entire workspace. Keep an independent checkpoint and a tested backup.
+
+The ACP child holds the session writer lease. The queue claim only serializes dispatch. Studio waits for the lease to expire before taking over a dead local writer. An active process or unknown remote owner blocks automatic takeover. A replacement must pass the native resume checks. Each attempt rechecks permissions, the signed tool policy and stop controls. Each detached tool call goes through the action journal, including reads and small writes. Every terminal queue record reports whether the session was sealed, the writer was released, no session started, or cleanup could not be confirmed.
+
+A new session may start only before the initial prompt is dispatched. After interruption of an admitted turn, a replacement can ask the same model for a one-step summary. Recovery has no tool set and runs no validation command. Unknown or unresolved effects hold the task for inspection. Stopping work leaves earlier changes in place. An answer without selected checks is marked `NOT_CHECKABLE`. A `VERIFIED` outcome means the selected checks passed on the first attempt with anchored evidence. The checks have only their stated scope. People still need to judge factual correctness and suitability.
+
+## Local checks
+
+After building, use `pnpm exec vitest run tests/nativeQueueStore.test.ts tests/nativeDetachedHttp.test.ts tests/nativeDetachedControl.test.ts`. The process-death check requires an unused loopback port 9931. Run `AMC_QUALIFY_DETACHED=1 pnpm exec vitest run tests/nativeDetachedCrash.test.ts`. The test verifies that the process it stops is its own child. It uses an isolated file write, a scripted provider and a test reviewer. Its result covers local recovery. Keep automated retry of tools disabled, including after an apparently safe read.

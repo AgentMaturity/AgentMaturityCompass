@@ -4,6 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import YAML from "yaml";
+import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
+import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
 import { initUsersConfig, addUser } from "../../src/auth/authApi.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../../src/session/sessionEventHistory.js";
@@ -16,7 +20,7 @@ type Identity = { username: string; password: string; cookie: string; csrf: stri
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean } = {}) {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; protectedLedger?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
@@ -29,7 +33,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     AMC_NO_SIGN: undefined, AMC_NATIVE_VALIDATION_CONFIG: join(workspace, "operator-checks.json"),
     AMC_CONTROL_CHECKPOINT_DIR: join(root, "control-checkpoints"),
     // Studio's operator-only opt-in for the macOS native shell the validation check runs through (P0-06).
-    AMC_UNSAFE_UNCONFINED_SHELL: "1",
+    AMC_UNSAFE_UNCONFINED_SHELL: options.detached ? undefined : "1", AMC_DETACHED_TASKS: options.detached ? "1" : undefined,
     OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined,
   };
   const prior = Object.fromEntries(Object.keys(chosen).map(key => [key, process.env[key]]));
@@ -51,6 +55,13 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
   }, null, 2) + "\n", { mode: 0o600 });
   try {
     const operator = validationOperatorFixture(workspace, mode);
+    if (options.protectedLedger) {
+      const policy = loadOpsPolicy(workspace);
+      policy.opsPolicy.encryption.protectedLedger = true;
+      writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+      signOpsPolicy(workspace);
+      await encryptExistingLedger(workspace);
+    }
     if (options.pinNewMonitor) process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = createHash("sha256")
       .update(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub"))).digest("hex");
     openSessionEventStore(workspace, backend).close();
@@ -66,13 +77,13 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     const base = server.url;
     async function login(name: string): Promise<void> {
       const user = identities[name]!;
-      const response = await fetch(`${base}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
+      const response = await fetch(`${base}/auth/login`, { method: "POST", headers: { "content-type": "application/json", connection: "close" },
         body: JSON.stringify({ username: user.username, password: user.password }), signal: AbortSignal.timeout(15_000) });
       assert.equal(response.status, 200, `Actual fixture login ${name} failed`);
       await response.arrayBuffer();
       const cookie = response.headers.getSetCookie().find(value => value.startsWith("amc_session="));
       assert.ok(cookie, "Actual login must set a session cookie"); user.cookie = cookie.split(";")[0]!;
-      const me = await fetch(`${base}/auth/me`, { headers: { cookie: user.cookie }, signal: AbortSignal.timeout(15_000) });
+      const me = await fetch(`${base}/auth/me`, { headers: { cookie: user.cookie, connection: "close" }, signal: AbortSignal.timeout(15_000) });
       assert.equal(me.status, 200); const body = await me.json() as { nativeCsrfToken: string };
       assert.match(body.nativeCsrfToken, /^[a-f0-9]{64}$/); user.csrf = body.nativeCsrfToken;
     }
@@ -138,7 +149,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
       if (closed) return; closed = true;
       try {
         if (server) { await server.close(); closures.push({ kind: "Studio-final-stop", port: server.port, listening: server.server.listening }); assert.equal(server.server.listening, false); }
-      } finally { save(); lockVault(workspace); environment(prior); }
+      } finally { save(); closeLedgerDataKeys(workspace); lockVault(workspace); environment(prior); }
     }
     return { root, workspace, backend, mode, base, identities, operator, request, poll, settle, control, restart, close,
       taskPath, observations, closures,
@@ -150,7 +161,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
       jsonlBytes: () => readFileSync(join(workspace, ".amc/jsonl/events.jsonl")),
     };
   } catch (error) {
-    try { await server?.close(); } finally { save(); lockVault(workspace); environment(prior); }
+    try { await server?.close(); } finally { save(); closeLedgerDataKeys(workspace); lockVault(workspace); environment(prior); }
     throw error;
   }
 }

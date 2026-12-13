@@ -1,0 +1,62 @@
+import { expect, test } from "vitest";
+import { nativeTasksShell, renderTaskRecovery, taskStateLabel } from "../src/console/assets/nativeTasksView.js";
+
+test("the opt-in is explicit, and the queue status never invites a manual resume or implies answer accuracy", () => {
+  expect(nativeTasksShell("default")).toMatch(/id="nativeTaskDetachedChoice" hidden[\s\S]+id="nativeTaskDetached" type="checkbox"/);
+  const task = { state: "failed", recovery: { state: "ready" }, queue: { state: "INTERRUPTED", attempt: 1, teardown: null, eventId: "proof" } };
+  expect(taskStateLabel(task)).toBe("Interrupted");
+  expect(renderTaskRecovery(task)).toContain("will not repeat");
+  expect(renderTaskRecovery(task)).not.toContain("ready to resume");
+  const check = { ...task, queue: { ...task.queue, state: "VERIFIED", teardown: "sealed" } };
+  expect(taskStateLabel(check)).toBe("Selected checks passed");
+  expect(renderTaskRecovery(check)).toContain("Session sealed");
+  expect(renderTaskRecovery(check)).toContain("proof");
+  expect(taskStateLabel({ ...task, queue: { state: "NOT_CHECKABLE" } })).toBe("Finished without checks");
+  expect(taskStateLabel({ ...task, queue: { state: "NEEDS_RECONCILE" } })).toBe("Check earlier actions");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in owner can run a background task from Studio, return and see the recorded outcome", async () => {
+  const { chromium, expect: check } = await import("@playwright/test");
+  const { publicTaskHttpFixture } = await import("./helpers/publicTaskHttpFixture.js");
+  const { NativeTasksPage } = await import("./e2e/native-tasks-page.mjs");
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  const browser = await chromium.launch({ headless: true,
+    ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 830 }, serviceWorkers: "block" });
+    const errors: string[] = [];
+    page.on("pageerror", err => errors.push(err.message));
+    await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
+    const ui = new NativeTasksPage(page, check, f.base, "default");
+    await ui.open(f.identities.owner);
+    await page.locator("#nativeTaskProvider").selectOption("stub");
+    await check(page.locator("#nativeTaskDetached")).not.toBeChecked();
+    await page.locator("#nativeTaskDetached").check();
+    await check(page.locator("#nativeTaskAttachments")).toBeDisabled();
+    await page.locator("#nativeTaskPrompt").fill("List the two fictional items, grapes and lemons.");
+    const screen = async (name: string) => {
+      if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + name + ".png", fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    };
+    await screen("submit");
+    const ack = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/native-tasks");
+    await page.locator("#nativeTaskSubmit").click();
+    const accepted = await ack;
+    expect(accepted.status()).toBe(202);
+    const task = (await accepted.json()).data;
+    expect(task.queue.state).toBe("QUEUED");
+    await page.goto("about:blank");
+    await page.goto(ui.url() + "&task=" + task.taskId);
+    await check(page.locator("#nativeTaskState")).toHaveText("Finished without checks", { timeout: 55_000 });
+    await check(page.locator("#nativeTaskRecovery")).toContainText("Session sealed");
+    await check(page.locator("#nativeTaskResume")).toBeHidden();
+    await check(page.locator("#nativeTaskSteerForm")).toBeHidden();
+    await screen("result");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await screen("result-mobile");
+    await page.locator("#nativeTaskNew").click();
+    await check(page.locator("#nativeTaskDetached")).not.toBeChecked();
+    expect(errors).toEqual([]);
+  } finally { await browser.close(); await f.close(); }
+}, 140_000);
+

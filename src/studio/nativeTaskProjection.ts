@@ -2,6 +2,7 @@ import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import { readNativeTaskValidationOutputs } from "./nativeTaskValidation.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
@@ -83,7 +84,7 @@ export interface NativeTaskProjection {
 }
 
 /** Authenticate before rendering. No summary or ACP stop code is promoted to a whole-ledger verdict. */
-function authenticatedHistory(workspace: string, sessionId: string, agentId: string) {
+export function authenticatedHistory(workspace: string, sessionId: string, agentId: string) {
   const history = loadSessionEventHistory({ workspace, sessionId, agentId });
   const rows = history.events;
   if (rows.length > 100_000 || rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.meta_json), 0) > 16 * 1024 * 1024) {
@@ -91,9 +92,10 @@ function authenticatedHistory(workspace: string, sessionId: string, agentId: str
   }
   if (rows.length === 0) throw new Error("Native session has no committed opening.");
   validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
-  if (rows[0]?.event_type !== "session/open" || JSON.parse(rows[0].meta_json).agentId !== agentId) throw new Error("Native session belongs to a different agent.");
+  const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));
+  if (opened[0]?.event_type !== "session/open" || JSON.parse(opened[0].meta_json).agentId !== agentId) throw new Error("Native session belongs to a different agent.");
   validateAcpOrderedHistory(workspace, rows);
-  return history;
+  return { ...history, events: opened };
 }
 
 const timelineTypes = new Set(["session/open", "turn/start", "request/header", "request/response", "request/failure",

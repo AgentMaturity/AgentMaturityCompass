@@ -109,6 +109,8 @@ export interface AgentSessionInit {
   /** ACP explicitly defaults to none; existing direct callers retain workspace tools. */
   readonly tools?: "none" | "workspace";
   readonly expectedToolsDigest?: string;
+  /** A detached writer must journal even low impact writes and reads. */
+  readonly journalAllCalls?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
   /**
@@ -296,6 +298,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       workspace,
       agentId: init.agentId,
       sessionId,
+      ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),

@@ -1,0 +1,323 @@
+/**
+ * Opt-in local owner pilot. Studio never owns the writer lease. The ACP worker does.
+ * Process memory only identifies handles we can close; execution needs both original signed records each time.
+ */
+import { randomUUID } from "node:crypto";
+import { activeUserRecord } from "../auth/authApi.js";
+import { sessionReceipts } from "../execution/executionStatus.js";
+import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { killSwitchDenial } from "../runtime/killSwitch.js";
+import { assertSessionOwnerAvailable, readSessionWriter } from "../session/sessionOwnership.js";
+import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
+import { assertNativeStorageAdmission } from "./nativeResidency.js";
+import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
+import type { Entry } from "./nativeTaskEntry.js";
+import { authenticatedHistory, readNativeTimeline } from "./nativeTaskProjection.js";
+import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
+  type NativeTaskView } from "./nativeTaskTypes.js";
+import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueState } from "./taskQueueStore.js";
+
+interface SupervisorHooks {
+  workspace: string;
+  environment: NodeJS.ProcessEnv;
+  service: NativeTaskService;
+  descriptors: NativeTaskDescriptors;
+  active(id: string): Entry | undefined;
+  assertToolPin(d: NativeTaskDescriptor): void;
+  capacity(): void;
+  stop(entry: Entry): Promise<void>;
+  start(actor: NativeTaskActor, d: NativeTaskDescriptor, input: NativeTaskStartRequest): Promise<void>;
+}
+const operator = "session:LOCAL_USER:";
+const no = (message: string): never => { throw new NativeTaskServiceError("DETACHED_REFUSED", 403, message); };
+const actorOf = (d: NativeTaskDescriptor): NativeTaskActor => ({ agentId: d.agentId, principalId: d.principalId, demo: d.demo });
+const summary = "The previous worker stopped. Use the work already recorded to summarize what finished and what remains unknown. Do not retry any action. No tools are available.";
+function sessionStatus(workspace: string, d: NativeTaskDescriptor) {
+  if (!d.sessionId) return null;
+  const { events, sealed } = authenticatedHistory(workspace, d.sessionId, d.agentId);
+  const last = events.at(-1)!, writer = readSessionWriter(last);
+  if (!writer) throw new NativeTaskServiceError("QUEUE_WRITER", 409, "The recorded session has no admitted writer.");
+  let turn = -1, end = -1;
+  for (const [index, row] of events.entries()) {
+    if (row.event_type === "turn/start") turn = index;
+    if (row.event_type === "turn/end") end = index;
+  }
+  return { writer, last, sealed, started: turn >= 0, ended: end >= 0 && end > turn };
+}
+
+/** A quiet process is not a dead writer. Even a known local death waits through the entire signed lease. */
+export function canReplace(status: NonNullable<ReturnType<typeof sessionStatus>>, now: number): boolean {
+  if (status.sealed || status.writer.state === "released") return true;
+  if (now <= status.last.ts + status.writer.leaseMs) return false;
+  try { assertSessionOwnerAvailable(status.last); return true; } catch { return false; }
+}
+function unresolved(workspace: string, d: NativeTaskDescriptor): boolean {
+  if (!d.sessionId) return false;
+  if (readNativeTimeline(workspace, d.sessionId, d.agentId).review === "check-effects") return true;
+  const receipts = sessionReceipts(workspace, d.sessionId);
+  return receipts.states.some(state => !["completed", "denied", "cancelled"].includes(state)) || receipts.recheckFailures.length > 0;
+}
+
+export function superviseNativeTasks(hooks: SupervisorHooks) {
+  const { workspace, environment, service, descriptors } = hooks;
+  const enabled = environment.AMC_DETACHED_TASKS === "1" && !service.shellOptIn;
+  const store = taskQueue(workspace), held = new Map<string, string>(), pending = new Set<string>();
+  const inFlight = new Map<string, Promise<void>>(), finished = new Set<string>();
+  let closing = false, nextScan = 0;
+  function authority(principalId: string): void {
+    if (!enabled || closing || resolveSessionStoreBackend(workspace) !== "sqlite")
+      no("Detached tasks need the local SQLite pilot with the confined runtime. Ask the workspace owner to enable it.");
+    const user = principalId.startsWith(operator) && activeUserRecord(workspace, principalId.slice(operator.length));
+    if (!user || !user.roles.includes("OWNER") || user.roles.includes("AGENT") || !verifyTrustConfigSignature(workspace).valid)
+      no("A current local workspace owner and verified trust settings are required.");
+    assertNativeStorageAdmission(workspace);
+  }
+  function assertAdmission(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: boolean): void {
+    if (actor.demo || trial || input.input || input.provider === "chatgpt") no("Use a text task with an operator connection.");
+    authority(actor.principalId);
+    assertQueueText(input);
+    if (killSwitchDenial(workspace, { kind: "model", agentId: actor.agentId, providerId: input.provider }))
+      no("A stop switch prevents this task from running.");
+  }
+  function checked(d: NativeTaskDescriptor, repair = false) {
+    const head = store.read(d.taskId, repair);
+    if (!d.detached || !head || head.admission.principalId !== d.principalId ||
+      head.admission.input.agentId !== d.agentId || d.submissions[0]?.bodyHash !== taskBodyHash(head.admission.input) ||
+      (head.sessionId && d.sessionId !== head.sessionId))
+      throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "The signed task and queue records disagree. Review the original admission.");
+    return head;
+  }
+  function admitDispatch(d: NativeTaskDescriptor, head: QueueHead): void {
+    assertAdmission(actorOf(d), head.admission.input, false);
+    hooks.assertToolPin(d);
+    if (Date.now() - head.createdTs > 24 * 3600_000 || head.createdTs > Date.now() + 5000)
+      no("This task is outside its dispatch window. Review a new task.");
+  }
+  function beforeSend(d: NativeTaskDescriptor) {
+    const head = checked(d);
+    if (head.state !== "CLAIMED" || held.get(d.taskId) !== head.claimId) no("The queue claim is no longer current.");
+    const status = sessionStatus(workspace, d);
+    if (!status || status.sealed || status.writer.state !== "active" || status.writer.epoch <= (head.epoch ?? 0) ||
+      status.last.ts + status.writer.leaseMs <= Date.now() || unresolved(workspace, d)) return no("Check session ownership and prior effects.");
+    admitDispatch(d, head);
+    store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch });
+  }
+  function finish(head: QueueHead, d: NativeTaskDescriptor, state: QueueState, reason: string | null = null) {
+    const status = sessionStatus(workspace, d);
+    const teardown = !status ? "not-started" : status.sealed ? "sealed" : status.writer.state === "released" ? "released" : "unconfirmed";
+    store.advance(head, state, { reason, teardown, sessionId: d.sessionId, epoch: status?.writer.epoch ?? null });
+    held.delete(d.taskId);
+    pending.delete(d.taskId);
+    finished.add(d.taskId);
+  }
+  function interrupt(head: QueueHead, d: NativeTaskDescriptor, reason: string) {
+    const status = sessionStatus(workspace, d);
+    const nextTs = Math.max(Date.now() + 1000, status && status.writer.state === "active" ? status.last.ts + status.writer.leaseMs + 1 : 0);
+    store.advance(head, "INTERRUPTED", { sessionId: d.sessionId, epoch: status?.writer.epoch ?? null, nextTs, reason });
+    held.delete(d.taskId);
+  }
+  async function settle(head: QueueHead, d: NativeTaskDescriptor): Promise<void> {
+    const actor = actorOf(d);
+    const result = await service.verify(actor, d.taskId, d.revision);
+    const latest = descriptors.read(d.taskId)!;
+    if (checked(latest).digest !== head.digest) return;
+    if (result.state !== "closed" || !sessionStatus(workspace, latest)?.sealed) {
+      if (hooks.active(d.taskId)?.client) await service.release(actor, d.taskId, d.revision);
+      finish(head, latest, "FAILED", "CLEANUP_UNCONFIRMED");
+    } else if (unresolved(workspace, latest)) {
+      store.advance(head, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS", teardown: null });
+      held.delete(d.taskId);
+    } else if (result.turnEndReason !== "complete") finish(head, latest, "FAILED", "TURN_INCOMPLETE");
+    else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
+    else {
+      const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed";
+      finish(head, latest, verified ? "VERIFIED" : "NOT_VERIFIED", verified ? null : "CHECKS_UNCONFIRMED");
+    }
+  }
+  async function launch(head: QueueHead, d: NativeTaskDescriptor, cleanup = false): Promise<void> {
+    const actor = actorOf(d);
+    try { hooks.capacity(); } catch { return; }
+    if (head.attempt >= 3) return finish(head, d, "DEAD_LETTER", "ATTEMPTS_EXHAUSTED");
+    const claimed = store.advance(head, "CLAIMED");
+    held.set(d.taskId, claimed.claimId!);
+    try {
+      admitDispatch(d, claimed);
+      if (!d.sessionId) await hooks.start(actor, d, claimed.admission.input);
+      else {
+        const resumed = await service.resume(actor, d.taskId, d.revision);
+        if (resumed.state !== "idle") throw new Error("Resume refused");
+        if (cleanup) return await settle(claimed, descriptors.read(d.taskId)!);
+        if (unresolved(workspace, d)) {
+          await service.release(actor, d.taskId, d.revision);
+          store.advance(claimed, "NEEDS_RECONCILE", { reason: "CHECK_EFFECTS" });
+          held.delete(d.taskId);
+          return;
+        }
+        // Never re-submit the original task. The ACP child suppresses all tools, validation and follow-up steps.
+        await service.turn(actor, d.taskId, { clientRequestId: randomUUID(), expectedRevision: d.revision, prompt: summary });
+      }
+    } catch {
+      const current = descriptors.read(d.taskId)!;
+      const owned = hooks.active(d.taskId);
+      if (owned?.client) await hooks.stop(owned);
+      const after = checked(current);
+      if (after.claimId !== claimed.claimId || after.state === "CANCELLING") return;
+      if (after.state === "RUNNING") interrupt(after, current, "WORKER_INTERRUPTED");
+      else finish(after, current, "FAILED", "START_REFUSED");
+    }
+  }
+
+  async function tickOne(d: NativeTaskDescriptor): Promise<void> {
+    const id = d.taskId, actor = actorOf(d);
+    const head = checked(d);
+    if (queueTerminal(head.state)) { pending.delete(id); held.delete(id); finished.add(id); return; }
+    if (head.state === "NEEDS_RECONCILE") return;
+    const mine = held.get(id) === head.claimId;
+    if (head.state === "CANCELLING") {
+      if (mine && hooks.active(id)?.client) {
+        service.cancel(actor, id, d.revision);
+        await service.release(actor, id, d.revision);
+      } else {
+        const status = sessionStatus(workspace, d);
+        if (status && !canReplace(status, Date.now())) return;
+      }
+      return finish(head, descriptors.read(id)!, "CANCELLED", head.reason ?? "CANCELLED");
+    }
+    try { admitDispatch(d, head); }
+    catch {
+      store.advance(head, "CANCELLING", { reason: "AUTHORITY_REVOKED" });
+      if (mine && hooks.active(id)?.client) service.cancel(actor, id, d.revision);
+      return;
+    }
+    if (head.nextTs > Date.now()) return;
+    if (head.state === "QUEUED") return launch(head, d);
+    if (head.state === "CLAIMED") {
+      // A claimant can still be waiting for a worker. Only an authenticated session may dispatch.
+      if (Date.now() - head.ts <= 180_000) return;
+      const status = sessionStatus(workspace, d);
+      if (!status || canReplace(status, Date.now())) interrupt(head, d, "START_INTERRUPTED");
+      return;
+    }
+    const task = service.poll(actor, id).task;
+    const local = hooks.active(id);
+    if (mine && local?.client) {
+      if (task.approvalError || task.approvals.some(request => request.expiresTs <= Date.now())) {
+        store.advance(head, "CANCELLING", { reason: "APPROVAL_EXPIRED" });
+        service.cancel(actor, id, d.revision);
+        return;
+      }
+      if (local.turn || local.work || local.finishing || local.preparation) {
+        const state = task.approvals.length > 0 ? "WAITING_APPROVAL" : "RUNNING";
+        if (state !== head.state) store.advance(head, state);
+        return;
+      }
+      if (task.state === "idle" || !d.pendingTurn) return settle(head, d);
+      // A protocol failure is not proof of a dead process.
+      await service.release(actor, id, d.revision);
+      return interrupt(head, d, "WORKER_INTERRUPTED");
+    }
+    const status = sessionStatus(workspace, d);
+    if (mine && local?.processCleanupConfirmed && !status?.sealed && head.state !== "INTERRUPTED")
+      return interrupt(head, d, "WORKER_INTERRUPTED");
+    if (status && !canReplace(status, Date.now())) return;
+    if (status?.sealed) return settle(head, d);
+    if (head.state !== "INTERRUPTED") return interrupt(head, d, "WORKER_INTERRUPTED");
+    if (!status) return launch(head, d);
+    // Even a cleanup-only writer must first win this exact signed head.
+    return launch(head, d, status.ended || !d.pendingTurn || !status.started || unresolved(workspace, d));
+  }
+  const notified = new Set<string>();
+  async function step(id: string): Promise<void> {
+    try {
+      const d = descriptors.read(id);
+      if (!d?.detached) throw new Error("Missing detached task");
+      await tickOne(d);
+      notified.delete(id);
+    } catch {
+      // Do not rely on a damaged descriptor to release an already-owned worker.
+      const entry = hooks.active(id);
+      if (entry && held.has(id) && (entry.client || entry.preparation || entry.work)) await hooks.stop(entry);
+      if (!notified.has(id)) process.stderr.write("A detached task could not be authenticated or updated. Inspect its signed history.\n");
+      notified.add(id);
+    }
+  }
+  function tick(): void {
+    if (closing) return;
+    if (Date.now() >= nextScan) {
+      nextScan = Date.now() + 30_000;
+      try {
+        for (const d of descriptors.scan()) if (d.detached && !d.archivedAt && !pending.has(d.taskId) && !finished.has(d.taskId)) {
+          pending.add(d.taskId);
+          // Repair an edited or missing hint from the original signed records once on startup.
+          checked(d, true);
+        }
+      } catch { process.stderr.write("Detached task discovery failed. Check the task store and workspace settings.\n"); }
+    }
+    // One slow startup must not stop other tasks checking permission or responding to a stop.
+    for (const id of pending) {
+      if (inFlight.has(id)) continue;
+      inFlight.set(id, step(id).catch(() => {
+        process.stderr.write("A detached task could not stop cleanly. Review its signed session.\n");
+      }).finally(() => { inFlight.delete(id); }));
+    }
+  }
+  const timer = enabled ? setInterval(tick, 1500) : undefined;
+  timer?.unref();
+
+  function shown(task: NativeTaskView): NativeTaskView {
+    const d = hooks.active(task.taskId)?.descriptor ?? descriptors.read(task.taskId);
+    if (!d?.detached) return task;
+    const head = checked(d);
+    const unattended = !queueTerminal(head.state);
+    const state = head.state === "CANCELLING" ? "cancel-requested" : ["QUEUED", "CLAIMED"].includes(head.state) ? "starting" :
+      ["RUNNING", "WAITING_APPROVAL"].includes(head.state) ? "running" : task.state;
+    return { ...task, queue: queueView(head), state, canResume: false,
+      error: unattended || head.teardown === "sealed" ? null : task.error,
+      resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
+  }
+  function manual(actor: NativeTaskActor, id: string, after = false) {
+    const d = descriptors.read(id);
+    if (d?.detached && d.principalId === actor.principalId && d.agentId === actor.agentId && (!after || !queueTerminal(checked(d).state)))
+      throw new NativeTaskServiceError("DETACHED_CONTROL", 409, "Studio controls this detached task. Cancel it or wait for the signed result.");
+  }
+  const publicService: NativeTaskService = {
+    ...service,
+    async configuration(actor) {
+      const config = await service.configuration(actor);
+      try { authority(actor.principalId); return { ...config, detachedAvailable: true }; } catch { return config; }
+    },
+    async start(...args) { return shown(await service.start(...args)); },
+    list: (actor, archived) => service.list(actor, archived).map(shown),
+    poll(actor, id, cursor) { const result = service.poll(actor, id, cursor); return { ...result, task: shown(result.task) }; },
+    async turn(actor, id, input) { manual(actor, id); return service.turn(actor, id, input); },
+    async steer(actor, id, input) { manual(actor, id); return service.steer(actor, id, input); },
+    async release(actor, id, rev) { manual(actor, id); return service.release(actor, id, rev); },
+    async resume(actor, id, rev) { manual(actor, id); return service.resume(actor, id, rev); },
+    async fork(actor, id, input) { manual(actor, id); return service.fork(actor, id, input); },
+    async verify(actor, id, rev) { manual(actor, id, true); return shown(await service.verify(actor, id, rev)); },
+    archive(actor, id, rev) { manual(actor, id, true); return shown(service.archive(actor, id, rev)); },
+    cancel(actor, id, rev) {
+      const d = descriptors.read(id);
+      if (!d?.detached) return service.cancel(actor, id, rev);
+      const task = service.poll(actor, id).task;
+      if (task.revision !== rev) throw new NativeTaskServiceError("STALE_REVISION", 409, "Refresh before cancelling this revision.");
+      const head = checked(d);
+      if (!queueTerminal(head.state) && head.state !== "CANCELLING") {
+        const stopping = store.advance(head, "CANCELLING", { reason: "OWNER_CANCELLED" });
+        if (held.get(id) === head.claimId) service.cancel(actor, id, rev);
+        if (!d.sessionId && head.state === "QUEUED") finish(stopping, d, "CANCELLED", "OWNER_CANCELLED");
+      }
+      return shown(task);
+    },
+    async close() {
+      closing = true;
+      if (timer) clearInterval(timer);
+      await Promise.allSettled(inFlight.values());
+      await service.close();
+    }
+  };
+  return { publicService, beforeSend, assertAdmission, accept(principal: string, input: NativeTaskStartRequest) {
+    const head = store.accept(principal, input);
+    pending.add(head.taskId);
+  } };
+}

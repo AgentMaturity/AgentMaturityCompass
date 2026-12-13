@@ -45,14 +45,17 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   provider: z.enum(STUDIO_TRIAL_PROVIDERS),
   model: z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value)).optional(),
   tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  validation: nativeTaskValidationSelectionSchema.optional(), ...payload,
+  validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
+  detached: z.literal(true).optional(), ...payload,
   maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: z.number().int().min(1).max(1024).optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });
-  if (value.validation && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
-}).transform(value => value as NativeTaskStartRequest);
+  if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
+  if (value.acceptanceChecks && (!value.detached || value.validation)) context.addIssue({ code: "custom", message: "Choose one signed set of checks for a detached task." });
+  if (value.detached && (value.input || value.provider === "chatgpt")) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
+}).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: z.number().int().min(1).max(32) }).strict();
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: z.number().int().min(1).max(32), ...payload

@@ -1,3 +1,6 @@
+import type { Entry } from "./nativeTaskEntry.js";
+import { superviseNativeTasks } from "./nativeTaskSupervisor.js";
+import { NATIVE_DETACHED_TASK_ENV } from "../acp/acpRuntimeContracts.js";
 import { taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, restingError,
@@ -8,7 +11,7 @@ import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInpu
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AMCNativeClient, AMCNativeRefusedError, type AMCNativeSession, type AMCNativeTurn } from "../sdk/nativeAgentClient.js";
+import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
 import { bindStudioSteeringLaunch } from "../sdk/nativeSdkLaunch.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
@@ -38,7 +41,7 @@ import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
-  type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
+  type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 const SWEEP_MS = 10_000;
@@ -49,26 +52,6 @@ const PAGE_READ_ATTEMPTS = 5;
 const MOVING = "Committed history was changing while it was read, so no authenticated snapshot is shown yet. Nothing was concluded from a partial read; refresh in a moment.";
 const UNSETTLED = "Committed history kept changing while it was read, for 30 s, so no authenticated snapshot could be taken. Nothing was concluded from a partial read; refresh once writers are quiet.";
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
-interface Entry {
-  descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
-  client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
-  preparation?: Promise<void>; runtimeStartedAt: number;
-  /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
-  leaseId?: string;
-  /** P2-25: the delegation chain that lease binds, for the session detail; absent for a v1 lease. */
-  delegationChainDigest?: string;
-  startupCancelled: boolean; startupAbort: AbortController;
-  validationPriorTurn?: number | null;
-  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
-  /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
-  changedSince?: number;
-  verificationStoreHead?: string;
-  verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
-  /** Process closure is distinct from a successful signed session handover. */
-  processCleanupConfirmed?: boolean;
-  /** P2-13: verified receipt states read with the projection, and whether a start or fork was refused before any session. */
-  receipts?: ReturnType<typeof sessionReceipts>; admissionRefused?: boolean;
-}
 export interface NativeTaskServiceOptions {
   readonly workspace: string;
   /** Operator configuration only. Never populated from HTTP input. */
@@ -376,12 +359,13 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
       ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
+      ...(d.detached ? { [NATIVE_DETACHED_TASK_ENV]: d.taskId } : {}),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
       ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
       ...(credential ? { credential } : {}),
       ...(d.tools === "workspace" ? { approveTools: "WRITE_HIGH", approveRisk: "high" as const } : {}),
-      ...(trial ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
+      ...(trial || d.detached ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
@@ -471,6 +455,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     }
     // History may have taken seconds to settle. Recheck the A4 head, hold, identity and context after that await.
     assertCurrent?.();
+    if (entry.descriptor.detached) supervisor.beforeSend(entry.descriptor);
     const precedingEndingId = entry.projection.endingId;
     entry.validationPriorTurn = entry.projection.validation.turn;
     entry.state = "running"; entry.error = null; entry.verification = "not-verified"; entry.touchedAt = Date.now(); entry.withdrawal = undefined;
@@ -515,7 +500,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
   }, SWEEP_MS);
   sweep.unref();
-  return {
+  const service: NativeTaskService = {
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
@@ -532,6 +517,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Workspace tools require the exact reviewed scope digest; no-tools tasks must omit it.");
       if (!trial && input.provider === "chatgpt")
         throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Use ChatGPT from a reviewed A4 draft.");
+      if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;
@@ -556,15 +542,17 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
-          ...(trial ? { trial: { ...trial.binding } } : {}),
+          ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
-        descriptors.write(descriptor); admitted = true; return descriptor;
+        descriptors.write(descriptor);
+        if (input.detached) supervisor.accept(actor.principalId, input);
+        admitted = true; return descriptor;
       });
       const entry = remember(d);
-      if (!admitted) return view(entry);
+      if (!admitted || d.detached) return view(entry);
       entry.state = "starting";
       try { entry.preparation = prepare(actor, entry, "new", preparedInput!, trial); await entry.preparation;
         if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); await dispatch(entry, preparedInput!, trial?.assertCurrent); }
@@ -788,4 +776,18 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return shutdown;
     }
   };
+  const supervisor = superviseNativeTasks({ workspace, service, descriptors, environment, assertToolPin, capacity, stop,
+    active: id => entries.get(id), start: async (actor, d, input) => {
+      const entry = remember(d), prompt = prepareNativeTaskInput(input, d.provider);
+      assertQueuedInputWithinCap(prompt, queuedInputCap());
+      entry.state = "starting";
+      try {
+        entry.preparation = prepare(actor, entry, "new", prompt);
+        await entry.preparation;
+        await dispatch(entry, prompt);
+      } catch (error) {
+        await stop(entry); entry.state = "failed"; throw error;
+      } finally { entry.preparation = undefined; }
+    } });
+  return supervisor.publicService;
 }

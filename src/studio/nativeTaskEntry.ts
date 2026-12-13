@@ -1,0 +1,28 @@
+import type { sessionReceipts } from "../execution/executionStatus.js";
+import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
+import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
+import type { Withdrawal } from "./nativeResidency.js";
+import type { NativeTaskProjection } from "./nativeTaskProjection.js";
+import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+
+/** An in-memory handle. Signed descriptors and authenticated history remain authoritative after restart. */
+export interface Entry {
+  descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
+  client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
+  preparation?: Promise<void>; runtimeStartedAt: number;
+  /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
+  leaseId?: string;
+  /** P2-25: the delegation chain that lease binds, for the session detail; absent for a v1 lease. */
+  delegationChainDigest?: string;
+  startupCancelled: boolean; startupAbort: AbortController;
+  validationPriorTurn?: number | null;
+  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
+  /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
+  changedSince?: number;
+  verificationStoreHead?: string;
+  verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
+  /** Process closure is distinct from a successful signed session handover. */
+  processCleanupConfirmed?: boolean;
+  /** P2-13: verified receipt states read with the projection, and whether a start or fork was refused before any session. */
+  receipts?: ReturnType<typeof sessionReceipts>; admissionRefused?: boolean;
+}

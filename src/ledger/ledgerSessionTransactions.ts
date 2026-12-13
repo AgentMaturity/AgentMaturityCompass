@@ -27,6 +27,7 @@ export const A4_STORE_BINARY = "a4-store";
 
 /** The binary the reasoning memory review (src/learning/reasoningMemoryReview.ts) starts its signed decision sessions with. */
 export const MEMORY_REVIEW_BINARY = "amc-memory-review";
+export const TASK_QUEUE_BINARY = "amc-task-queue";
 
 /**
  * Reserved session namespaces: each is written only by one module, which starts its sessions as its binary with a
@@ -37,6 +38,7 @@ export const MEMORY_REVIEW_BINARY = "amc-memory-review";
  *   could add (an agent naming the session through the bridge) would hold, or with a forged audit row approve, memory.
  */
 const NAMESPACES = [
+  { prefixes: ["task-queue-"], binary: TASK_QUEUE_BINARY, code: "TASK_QUEUE_SESSION_RESERVED", owner: "the native task supervisor", capability: null as symbol | null },
   { prefixes: ["a4-"], binary: A4_STORE_BINARY, code: "A4_SESSION_RESERVED", owner: "the A4 store", capability: null as symbol | null },
   { prefixes: ["memory-review-", "memory-baseline-"], binary: MEMORY_REVIEW_BINARY, code: "MEMORY_REVIEW_SESSION_RESERVED", owner: "a person's memory review",
     capability: null as symbol | null }
@@ -49,6 +51,7 @@ function claim(binary: string): symbol {
 }
 export const claimA4SessionCapability = (): symbol => claim(A4_STORE_BINARY);
 export const claimMemoryReviewSessionCapability = (): symbol => claim(MEMORY_REVIEW_BINARY);
+export const claimTaskQueueSessionCapability = (): symbol => claim(TASK_QUEUE_BINARY);
 
 /**
  * A reserved session is started only as its owner's binary with the owner's capability, and appended to only while it is

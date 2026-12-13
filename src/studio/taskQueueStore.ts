@@ -1,0 +1,202 @@
+/** The queue is an index over sealed, reserved audit sessions. A hint never authorizes a model or a tool. */
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { MAX_REQUEST_SCAN_CHARS, protectedWalk } from "../dataflow/detectors.js";
+import { verifyHexDigestAny } from "../crypto/keys.js";
+import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
+import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { claimTaskQueueSessionCapability, runImmediateTransaction, TASK_QUEUE_BINARY } from "../ledger/ledgerSessionTransactions.js";
+import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import type { EvidenceEvent } from "../types.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
+import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { nativeTaskId, taskBodyHash } from "./nativeTaskDescriptors.js";
+import { nativeTaskStartSchema } from "./nativeTaskInput.js";
+import { STUDIO_QUEUE_STATES as states, NativeTaskServiceError, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
+
+const capability = claimTaskQueueSessionCapability();
+export type QueueState = typeof states[number];
+const outcomes: QueueState[] = ["VERIFIED", "NOT_VERIFIED", "NOT_CHECKABLE"];
+const stops: QueueState[] = ["INTERRUPTED", "NEEDS_RECONCILE", "CANCELLING", "FAILED", "DEAD_LETTER"];
+const progress: Partial<Record<QueueState, QueueState[]>> = {
+  QUEUED: ["CLAIMED", "CANCELLING", "FAILED"],
+  CLAIMED: ["RUNNING", ...stops, ...outcomes],
+  RUNNING: ["WAITING_APPROVAL", ...stops, ...outcomes],
+  WAITING_APPROVAL: ["RUNNING", ...stops, ...outcomes],
+  INTERRUPTED: ["CLAIMED", "NEEDS_RECONCILE", "CANCELLING", "DEAD_LETTER", "FAILED", ...outcomes],
+  NEEDS_RECONCILE: ["CANCELLING", "FAILED"],
+  CANCELLING: ["CANCELLED", "FAILED"]
+};
+export const queueTerminal = (state: QueueState): boolean => progress[state] === undefined;
+const hex = z.string().regex(/^[a-f0-9]{64}$/);
+const count = z.number().int().nonnegative().safe();
+const registration = z.strictObject({
+  principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
+  parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable()
+});
+const body = z.strictObject({
+  format: z.literal("amc/task-queue/v1"), taskId: hex, workspaceId: z.string(), seq: count, previous: hex.nullable(),
+  state: z.enum(states), attempt: count.max(3), ts: count, nextTs: count, claimId: z.string().uuid().nullable(),
+  sessionId: z.string().min(1).max(200).nullable(), epoch: count.nullable(),
+  reason: z.string().regex(/^[A-Z0-9_]{2,80}$/).nullable(),
+  teardown: z.enum(["sealed", "released", "not-started", "unconfirmed"]).nullable(),
+  admission: registration.optional()
+});
+type Body = z.infer<typeof body>;
+type Admission = z.infer<typeof registration>;
+export interface QueueHead extends Omit<Body, "admission"> {
+  readonly admission: Admission;
+  readonly acceptedId: string;
+  readonly createdTs: number;
+  readonly eventId: string;
+  readonly digest: string;
+}
+type Update = Partial<Pick<Body, "reason" | "sessionId" | "epoch" | "nextTs" | "teardown">>;
+export type QueueView = Pick<Body, "state" | "attempt" | "reason" | "teardown" | "ts" | "epoch"> & { readonly eventId: string };
+export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId }: QueueHead): QueueView {
+  return { state, attempt, reason, teardown, ts, epoch, eventId };
+}
+function refuse(): never {
+  throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "Could not authenticate the task queue. Inspect the signed evidence before continuing.");
+}
+function assertChange(old: QueueHead | null, row: Body): void {
+  if (old === null) {
+    if (!row.admission?.input.detached || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
+      nativeTaskId(row.admission.principalId, row.admission.input.clientRequestId) !== row.taskId) refuse();
+  } else {
+    if (!progress[old.state]?.includes(row.state)) throw new NativeTaskServiceError("QUEUE_STATE", 409, "This queue transition is not allowed.");
+    const claim = row.state === "CLAIMED";
+    if (row.admission || row.previous !== old.digest || row.seq !== old.seq + 1 || row.ts < old.ts ||
+      row.attempt !== old.attempt + Number(claim) || (claim ? !row.claimId || row.claimId === old.claimId : row.claimId !== old.claimId) ||
+      (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
+  }
+  if (queueTerminal(row.state) !== (row.teardown !== null))
+    throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
+  if (row.state === "RUNNING" && (!row.sessionId || !row.epoch) || outcomes.includes(row.state) && row.teardown !== "sealed") refuse();
+}
+
+function project(ledger: Ledger, head: QueueHead): void {
+  const a = head.admission;
+  ledger.db.prepare(`INSERT OR REPLACE INTO task_queue(task_id,session_id,agent_id,workspace_id,state,attempt_round,max_rounds,next_attempt_ts,
+    claimed_epoch,parent_task_id,schedule_id,claim_id,acceptance_json,accepted_event_id,verdict_event_id,last_error,created_ts,updated_ts,
+    head_seq,head_digest,head_event_id) VALUES(?,?,?,?,?,?,3,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(head.taskId, head.sessionId, a.input.agentId, head.workspaceId, head.state, head.attempt, head.nextTs, head.epoch, a.parentTaskId,
+      a.scheduleId, a.occurrence ?? head.claimId, a.input.validation ? canonicalize(a.input.validation) : null, head.acceptedId,
+      queueTerminal(head.state) ? head.eventId : null, head.reason, head.createdTs, head.ts, head.seq, head.digest, head.eventId);
+}
+
+const session = (taskId: string, seq: number | "*") => `task-queue-${taskId}-${seq}`;
+function authenticate(ledger: Ledger, taskId: string): QueueHead | null {
+  if (!hex.safeParse(taskId).success) refuse();
+  const { workspace, db } = ledger, pattern = session(taskId, "*");
+  // Count sessions too. Losing only an event (or only the index) must never rewind a task.
+  const events = db.prepare("SELECT * FROM evidence_events WHERE session_id GLOB ? ORDER BY rowid LIMIT 257").all(pattern) as EvidenceEvent[];
+  const count = db.prepare("SELECT count(*) n FROM sessions WHERE session_id GLOB ?").get(pattern) as { n: number };
+  if (events.length !== count.n || events.length > 256) refuse();
+  if (!events.length) return null;
+  const keys = legacyLedgerRowKeys(workspace);
+  if (operationalEvidenceProblems(workspace, events, { ledger }).length) refuse();
+  let head: QueueHead | null = null;
+  for (const [seq, event] of events.entries()) {
+    const id = session(taskId, seq), record = ledger.getSessionById(id);
+    const errors: string[] = [];
+    if (event.session_id !== id || event.event_type !== "audit" || record?.binary_path !== TASK_QUEUE_BINARY || record.ended_ts == null ||
+      !record.session_seal_sig || record.session_final_event_hash !== event.event_hash ||
+      !verifySessionSealSignature(id, event.event_hash, record.session_seal_sig, keys) ||
+      recomputeEventHash(workspace, event, errors) !== event.event_hash || errors.length ||
+      !verifyHexDigestAny(event.event_hash, event.writer_sig, keys)) refuse();
+    const payload = readEventPayload(workspace, event, { maxBytes: 128 * 1024 });
+    if (payload.status !== "ok" || sha256Hex(payload.bytes) !== event.payload_sha256) refuse();
+    const bytes = payload.bytes.toString("utf8"), row = body.parse(JSON.parse(bytes));
+    const meta = JSON.parse(evidenceWithOpenedMetadata(workspace, event).meta_json) as Record<string, unknown>;
+    if (row.taskId !== taskId || row.workspaceId !== workspaceIdFromDirectory(workspace) || row.seq !== seq || row.ts !== event.ts ||
+      meta.auditType !== "NATIVE_TASK_QUEUE" || meta.taskId !== taskId || meta.seq !== seq || meta.source !== TASK_QUEUE_BINARY ||
+      meta.trustTier !== "SELF_REPORTED" || canonicalize(row) !== bytes) refuse();
+    assertChange(head, row);
+    head = mergeHead(head, row, event);
+  }
+  return head;
+}
+
+function mergeHead(prior: QueueHead | null, row: Body, event: EvidenceEvent): QueueHead {
+  return { ...row, admission: row.admission ?? prior!.admission, eventId: event.id, digest: event.payload_sha256,
+    acceptedId: prior?.acceptedId ?? event.id, createdTs: prior?.createdTs ?? row.ts };
+}
+
+function append(ledger: Ledger, old: QueueHead | null, row: Body): QueueHead {
+  assertChange(old, row);
+  const id = session(row.taskId, row.seq);
+  ledger.startSession({ sessionId: id, runtime: "unknown", binaryPath: TASK_QUEUE_BINARY, binarySha256: TASK_QUEUE_BINARY, capability });
+  ledger.appendEvidence({ sessionId: id, runtime: "unknown", eventType: "audit", ts: row.ts, payload: canonicalize(row), inline: true,
+    meta: { source: TASK_QUEUE_BINARY, auditType: "NATIVE_TASK_QUEUE", taskId: row.taskId, seq: row.seq,
+      trustTier: "SELF_REPORTED", claimKind: "self_reported" } });
+  ledger.sealSession(id);
+  const current = authenticate(ledger, row.taskId);
+  if (!current || current.seq !== row.seq) refuse();
+  project(ledger, current);
+  return current;
+}
+
+/** A durable instruction is committed before the session redactor can run. Reject detected private input before that write. */
+export function assertQueueText(input: NativeTaskStartRequest): void {
+  try {
+    const walk = protectedWalk({ budget: MAX_REQUEST_SCAN_CHARS });
+    walk.text(input.prompt ?? "");
+    if (input.model) walk.text(input.model);
+    if (!walk.findings.length && input.prompt && !input.input) return;
+  } catch { /* Never return a detector error containing submitted text. */ }
+  throw new NativeTaskServiceError("DETACHED_REFUSED", 403,
+    "Use a short fictional example without secrets or personal details. Studio could not confirm that this text was suitable for the queue.");
+}
+
+export function taskQueue(workspace: string) {
+  function using<T>(write: boolean, operation: (ledger: Ledger) => T): T {
+    const ledger = openLedger(workspace, { readonly: !write });
+    try {
+      if (write && (process.env.AMC_NO_SIGN === "1" || process.env.AMC_EVALUATED_AGENT === "1" ||
+        Number(ledger.db.pragma("synchronous", { simple: true })) < 2)) refuse();
+      return write ? runImmediateTransaction(ledger.db, () => operation(ledger)) : ledger.db.transaction(() => operation(ledger))();
+    } catch (error) {
+      if (error instanceof NativeTaskServiceError) throw error;
+      refuse();
+    } finally { ledger.close(); }
+  }
+  return {
+    read(taskId: string, repair = false): QueueHead | null {
+      return using(repair, ledger => {
+        const head = authenticate(ledger, taskId);
+        if (repair && head) project(ledger, head);
+        return head;
+      });
+    },
+    accept(principalId: string, input: NativeTaskStartRequest,
+      source?: Pick<Admission, "parentTaskId" | "scheduleId" | "occurrence">): QueueHead {
+      assertQueueText(input);
+      return using(true, ledger => {
+        const admission = registration.parse({ principalId, input, parentTaskId: null, scheduleId: null, occurrence: null, ...source });
+        const taskId = nativeTaskId(principalId, input.clientRequestId), old = authenticate(ledger, taskId);
+        if (old) {
+          if (taskBodyHash(old.admission) !== taskBodyHash(admission)) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "This ID belongs to a different task.");
+          return old;
+        }
+        const ts = Date.now();
+        return append(ledger, null, body.parse({ format: "amc/task-queue/v1", taskId, workspaceId: workspaceIdFromDirectory(workspace),
+          seq: 0, previous: null, state: "QUEUED", ts, nextTs: ts, claimId: null, attempt: 0, sessionId: null,
+          epoch: null, reason: null, teardown: null, admission }));
+      });
+    },
+    advance(expected: QueueHead, state: QueueState, patch: Update = {}): QueueHead {
+      return using(true, ledger => {
+        const old = authenticate(ledger, expected.taskId);
+        if (!old || old.digest !== expected.digest) throw new NativeTaskServiceError("QUEUE_CHANGED", 409, "Task ownership or state changed. Refresh before continuing.");
+        const ts = Math.max(Date.now(), old.ts), claim = state === "CLAIMED";
+        return append(ledger, old, body.parse({ format: old.format, taskId: old.taskId, workspaceId: old.workspaceId,
+          seq: old.seq + 1, previous: old.digest, state, ts, nextTs: ts, claimId: claim ? randomUUID() : old.claimId,
+          attempt: old.attempt + Number(claim), sessionId: old.sessionId, epoch: old.epoch, reason: null, teardown: null, ...patch }));
+      });
+    }
+  };
+}
