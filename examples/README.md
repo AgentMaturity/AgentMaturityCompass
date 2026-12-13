@@ -1,5 +1,7 @@
 # AMC Examples
 
+To run two external tools with separate grants, see [Inspect a browser and a demo database through AMC](mcp-browser-and-database/README.md).
+
 Working examples for all 14 AMC framework adapters. Each example shows how to integrate an AI agent framework with AMC for evidence-based maturity scoring.
 
 ## How It Works
