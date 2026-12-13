@@ -12,6 +12,9 @@ import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 
+// At 25ms per request, one health check in 24 stays below Studio's 120 checks per minute.
+const httpMix = ["studioHealth", ...Array<string>(12).fill("gatewayHealth"), ...Array<string>(11).fill("consoleHome")];
+
 async function measure(seconds: number, pause: number, request: (n: number) => Promise<void>) {
   const start = performance.now(), samples: number[] = [];
   let errors = 0;
@@ -28,6 +31,7 @@ async function measure(seconds: number, pause: number, request: (n: number) => P
 }
 
 test("the load sampler counts failed attempts and reports latency", async () => {
+  expect(httpMix.filter(path => path === "studioHealth").length * 60_000 / 25 / httpMix.length).toBeLessThan(120);
   expect(await measure(0, 0, async () => { throw Error("fixture"); })).toMatchObject({ samples: 1, errors: 1, errorRate: 1 });
 });
 
@@ -52,7 +56,9 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
     studio = await startStudioApiServer({ workspace: service, host: "127.0.0.1", port: 0, token: randomUUID() });
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     pinWorkspaceMonitor(workspace);
-    const urls = [studio.url + "/healthz", "http://127.0.0.1:" + gateway.port + "/__amc/health", studio.url + "/console/home"];
+    const urls: Record<string, string> = { studioHealth: studio.url + "/healthz",
+      gatewayHealth: "http://127.0.0.1:" + gateway.port + "/__amc/health", consoleHome: studio.url + "/console/home" };
+    const statuses: Record<string, number> = {};
     const ledger = openLedger(workspace);
     const sessionId = randomUUID();
     const started = new Date().toISOString();
@@ -60,9 +66,17 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
       ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "load", binarySha256: "fixture" });
       const [http, writes] = await Promise.all([
         measure(short ? 2 : 600, 25, async n => {
-          const response = await fetch(urls[n % urls.length]!, { signal: AbortSignal.timeout(5000), redirect: "error" });
-          await response.arrayBuffer();
-          if (!response.ok) throw Error("HTTP status " + response.status);
+          const route = httpMix[n % httpMix.length]!;
+          let status = "transport-error";
+          try {
+            const response = await fetch(urls[route]!, { signal: AbortSignal.timeout(5000), redirect: "error" });
+            await response.arrayBuffer();
+            status = String(response.status);
+            if (!response.ok) throw Error("HTTP status " + response.status);
+          } finally {
+            const key = route + ":" + status;
+            statuses[key] = (statuses[key] ?? 0) + 1;
+          }
         }).then(row => { console.log("HTTP sample", row); return row; }),
         measure(short ? 3 : 1800, 50, async n => {
           ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: "record-" + n, inline: true });
@@ -72,7 +86,7 @@ if (process.env.AMC_SUSTAINED_LOAD === "1") test("release load sample on loopbac
       const verified = verifyLedgerIntegrity(workspace);
       const summary = { schema: "amc.sustained-load/1", started, short, node: process.version, platform: process.platform,
         revision: process.env.GITHUB_SHA ?? process.env.AMC_LOAD_REVISION, singleWriter: true, httpPauseMs: 25, writePauseMs: 50,
-        http, writes, ledgerVerified: verified.ok };
+        httpMix, statuses, http, writes, ledgerVerified: verified.ok };
       console.log(JSON.stringify(summary));
       if (process.env.AMC_LOAD_REPORT) writeFileSync(process.env.AMC_LOAD_REPORT, JSON.stringify(summary, null, 2) + "\n", { flag: "wx" });
       expect(verified.ok, verified.errors.slice(0, 3).join(" ")).toBe(true);
