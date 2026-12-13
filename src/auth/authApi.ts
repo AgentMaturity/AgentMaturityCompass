@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import YAML from "yaml";
@@ -68,6 +68,13 @@ export function usersConfigPath(workspace: string): string {
 
 export function usersConfigSigPath(workspace: string): string {
   return usersSigPath(workspace);
+}
+
+/** Either half of a previous publication, unreadable paths and dangling links block initial setup. */
+export function assertNoUsers(workspace: string): void {
+  for (const path of [usersPath(workspace), usersSigPath(workspace)]) {
+    if (lstatSync(path, { throwIfNoEntry: false })) throw new Error("Account files already exist. Use amc user add.");
+  }
 }
 
 export function verifyUsersConfigSignature(workspace: string): {

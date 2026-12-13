@@ -1,5 +1,7 @@
 # Your First Five Minutes with AMC
 
+> **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
+
 This page walks you through your first run of AMC (Agent Maturity Compass), one screen at a time. It says what you will see, what to press, and what each new word means. You do not need to know anything about AMC first.
 
 AMC helps you build an AI agent for work that gets audited, run it, and check what it really did. The first run has two parts: build an agent for your industry, then watch or score an agent you already have. Words in **bold** are explained where they first appear, and [Words you will meet](#words-you-will-meet) at the end lists them all.

@@ -1,5 +1,31 @@
 # START_HERE.md — Where to begin with AMC
 
+## First recorded action
+
+Run a local demonstration, then check its signed record. This uses the stand-in model and an echo tool. No provider account or paid request is needed. It checks recording and replay. It does not establish model quality or a maturity level.
+
+**From the current source checkout**, use Node 22 and pnpm. Run `pnpm install --frozen-lockfile`, `pnpm run build` and `npm pack --ignore-scripts --offline` to create the development archive. This package is for testing. Set `AMC_ARCHIVE` to its absolute path and `AMC_INSTALL` to an empty private installation directory outside the workspace. Use a fresh workspace directory for the commands below. Set `AMC_VAULT_PASSPHRASE` through your private shell or CI secret store before starting.
+
+Review the firewall step before running it. It signs the default policy for this new workspace. Save the monitor fingerprint outside the workspace before the first turn. Both verifiers must report success.
+
+<!-- first-run:begin -->
+```sh
+npm install --prefix "$AMC_INSTALL" --no-audit --no-fund --omit=dev "$AMC_ARCHIVE"
+export PATH="$AMC_INSTALL/node_modules/.bin:$PATH"
+amc init --minimal
+amc firewall enable
+pin=$(shasum -a 256 .amc/keys/monitor_ed25519.pub | cut -d " " -f 1)
+amc agent-loop run "Check recording" --provider stub --tools echo --max-steps 2 --max-tokens 512 --json > "$AMC_INSTALL/run.json"
+session=$(node -p 'require(process.argv[1]).sessionId' "$AMC_INSTALL/run.json")
+amc session verify --json --expect-monitor "$pin"
+amc agent-loop verify "$session" --json --expect-monitor "$pin"
+```
+<!-- first-run:end -->
+
+**To open Studio**, run `amc up` in this workspace and keep Studio running. On a new local installation, enter the private setup code printed in your terminal on the sign-in page. If no code appears, follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Run a task** to load a sample. Check that the stand-in model is selected and press **Run task**. For a solo project, **Build an agent** offers a preview in A4 Forge. A preview does not authorize release.
+
+## More ways to use AMC
+
 AMC helps you build an AI agent for work that gets audited, run it, and check what it really did. Most people start by building an agent for their industry, then watch or score an agent they already have. Install the current source build first ([README](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/README.md#install)).
 
 | Your intent | Start here | What happens |

@@ -40,7 +40,7 @@ async function accountPassword(username: string, passwordFile: string | undefine
 /** --username, else (in a terminal) the OS user name, said aloud; without a terminal the option stays required. */
 function ownerUsername(given: string | undefined): string {
   if (given !== undefined) return given;
-  if (process.stdin.isTTY !== true) throw new Error("required option '--username <name>' not specified");
+  if (process.stdin.isTTY !== true) throw new Error("To create your first console account without a terminal, run amc user init --username <name> --password-file <path> with a private password file.");
   const name = userInfo().username;
   console.log(`Using your OS user name: ${name} (pass --username to choose another).`);
   return name;
@@ -64,7 +64,7 @@ export function registerUserCommands(program: Command): void {
         workspace: process.cwd(),
         username,
         password: await accountPassword(username, opts.passwordFile)
-      });
+      }, opts.force);
       console.log(chalk.green(`Users config created: ${created.path}`));
       console.log(`Signature: ${created.sigPath}`);
       console.log(`Owner: ${created.username} roles=${created.roles.join(",")}`);

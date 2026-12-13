@@ -1,5 +1,7 @@
 # Getting Started with AMC
 
+> **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
+
 AMC (Agent Maturity Compass) helps you build an AI agent for work that gets audited, run it, and check what it really did. It keeps signed records of what an agent did and scores how far you can trust it from that record, not from what the agent claims about itself.
 
 The first run has two parts: build an agent for your industry with A4 Forge, then watch or score an agent you already have. The shortest path: install (below), go to your project folder, type `amc`, and pick from the menu. [Your first five minutes](FIRST_FIVE_MINUTES.md) walks through every screen for a first-time user and ends with [a short glossary](FIRST_FIVE_MINUTES.md#words-you-will-meet), and [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) has the fix for each message new users meet most often.

@@ -63,6 +63,7 @@ export interface StudioRuntime {
 }
 
 export interface StartStudioDaemonOptions {
+  firstOwnerTerminal?: boolean;
   hostDir?: string;
   defaultWorkspaceId?: string;
   allowLocalDemoWorkspace?: boolean;
@@ -294,6 +295,7 @@ function writeStudioLifecycleAudit(workspace: string, agentId: string, auditType
 }
 
 export async function runStudioForeground(params: {
+  firstOwnerTerminal?: (code: string) => void;
   workspace: string;
   hostDir?: string;
   defaultWorkspaceId?: string;
@@ -496,6 +498,7 @@ export async function runStudioForeground(params: {
   const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
+      firstOwnerTerminal: params.firstOwnerTerminal,
       trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
   started.push(() => api.close());
 
@@ -612,11 +615,20 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
     args.push("--dashboard-port", String(options.dashboardPort));
   }
 
+  // Only a fresh, interactive amc up requests a private IPC channel. Never use daemon logs, argv or environment.
+  const terminal = options.firstOwnerTerminal && !options.hostDir && process.stdout.isTTY;
   const child = spawn(process.execPath, args, {
     detached: true,
-    stdio: ["ignore", outFd, errFd],
+    stdio: terminal ? ["ignore", outFd, errFd, "ipc"] : ["ignore", outFd, errFd],
     env: process.env
   });
+  let setupCode: string | undefined;
+  if (terminal) {
+    child.once("message", (message: unknown) => {
+      if (typeof message === "string" && /^[\w-]{32}$/.test(message)) setupCode = message;
+    });
+    child.channel?.unref();
+  }
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.
   let exited: string | null = null;
@@ -627,6 +639,9 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   while (Date.now() - started < STUDIO_DAEMON_START_MS) {
     const state = readStudioState(workspace);
     if (state && state.pid > 0 && processRunning(state.pid)) {
+      if (terminal && state.pid === child.pid && setupCode) {
+        process.stdout.write(`\nFirst owner setup code (valid for 10 minutes): ${setupCode}\nEnter it only on your local Studio sign-in page. Keep it private.\n`);
+      }
       return state;
     }
     if (exited !== null) {

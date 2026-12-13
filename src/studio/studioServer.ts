@@ -418,6 +418,7 @@ import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } 
 import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
+import { firstOwnerSetup } from "./firstOwner.js";
 import {
   standardGenerateForApiAsync as standardGenerateForApi,
   standardSchemaReadForApi,
@@ -427,6 +428,7 @@ import {
 } from "../standard/standardApi.js";
 
 interface StudioApiOptions {
+  firstOwnerTerminal?: (code: string) => void;
   workspace: string;
   host: string;
   port: number;
@@ -1075,6 +1077,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
   close: () => Promise<void>;
 }> {
   const passportStartup = capturePassportInitialization(options.workspace);
+  let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
   await promptInitForApi(options.workspace);
   await passportStartup.initialize();
   const toolhub = new ToolHubService(options.workspace);
@@ -1293,7 +1296,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       metricRoute = normalizeMetricRoute(pathname);
       bindStudioResultRoute(res, method, pathname, options.workspace);
 
-      if (pathname === "/auth/login") {
+      if (pathname === "/auth/login" || pathname === "/auth/first-owner") {
         if (!authLimiter(`auth:${clientIp}`)) {
           json(res, 429, { error: "too many login attempts" });
           return;
@@ -1442,6 +1445,11 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
 
       const lanMode = loadLanMode(options.workspace);
       const lanSig = verifyLanModeSignature(options.workspace);
+      if (pathname === "/auth/first-owner" && setupOwner) {
+        const result = await setupOwner(req, () => readBody(req, Math.min(8192, options.maxRequestBytes ?? 8192)));
+        json(res, result.status, result.body);
+        return;
+      }
 
       if (pathname === "/pair/create" && req.method === "POST") {
         const auth = authenticate(req, options.workspace, options.token);
@@ -8463,6 +8471,9 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
   const address = server.address();
   const host = typeof address === "object" && address ? address.address : options.host;
   const port = typeof address === "object" && address ? address.port : options.port;
+  setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port, terminal: options.firstOwnerTerminal,
+    allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&
+      !options.trustedProxyCidrs?.length && !loadLanMode(options.workspace).enabled && !requiresReadOnlyMode(options.workspace) });
 
   return {
     server,

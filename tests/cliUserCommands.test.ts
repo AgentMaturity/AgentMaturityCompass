@@ -63,6 +63,9 @@ describe("amc user without a terminal", () => {
 
   test("without --password-file it names the option instead of failing in the prompt; an empty or short file is refused (LIVE-VAULT-13)", () => {
     const { secret, amc } = fixture();
+    const bare = amc("user", "init");
+    expect(bare.status).toBe(1);
+    expect(bare.out).toContain("amc user init --username <name> --password-file <path>");
     const missing = amc("user", "init", "--username", "owner");
     expect(missing.status).toBe(1);
     expect(missing.out).toContain("No terminal for the password prompt: pass --password-file <path> (a private file holding the password).");

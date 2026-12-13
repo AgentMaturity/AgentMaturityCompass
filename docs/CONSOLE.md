@@ -20,6 +20,10 @@ The menu runs down the left side (on a phone it is a tab bar at the bottom, with
 
 ## Accounts
 
+When you start a new Studio with `amc up` in a local operator terminal, the terminal prints a private setup code. Enter it on the local sign-in page, choose a username and a password of at least 12 characters, and select **Create owner and sign in**. The code expires after ten minutes. Never paste it in a chat, ticket or URL.
+
+This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. An existing account file or signature closes setup. If there is no code, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Sign in with the password you chose. Ask an existing owner to add other people.
+
 ```bash
 amc user init --username <owner> [--password-file <path>] [--force]
 amc user add --username <name> --role <roles> [--password-file <path>]

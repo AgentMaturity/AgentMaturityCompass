@@ -193,7 +193,19 @@ function recordClaims(body) {
   if (claims.length > 0) for (const listener of claimListeners) listener(claims);
 }
 
+export async function firstOwnerStatus() {
+  const result = await request("/auth/first-owner", { allowAuthErrors: true, cache: "no-store" });
+  return result.data?.setup ?? "closed";
+}
+
 export async function login(params) {
+  if (params?.setupCode) {
+    await request("/auth/first-owner", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: { username: params.username, password: params.password, code: params.setupCode }
+    });
+  }
   if (params?.pairingCode) {
     await request("/pair/claim", {
       method: "POST",

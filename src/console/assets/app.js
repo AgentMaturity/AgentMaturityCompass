@@ -13,7 +13,7 @@ import { renderGovernorOutcomes } from "./governorOutcomes.js";
 import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
-import { apiGet, apiPost, applyRoleGates, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, firstOwnerStatus, getAdminToken, getCurrentUser, login, logout, onClaims, pendingApprovalCount, setAdminToken, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
 import { renderBars, renderLine } from "./charts.js";
@@ -1307,13 +1307,15 @@ function renderSignedIn(me) {
     .then(() => window.location.assign("./login"), (error) => setStatus(`Sign out failed: ${errText(error)}`, true)));
 }
 
-function renderAuthScreen() {
+async function renderAuthScreen() {
   if (!root) {
     return;
   }
   // A signed-out visitor has no results to label: the claim strip returns once renderPage signs them in.
   document.getElementById("claimStrip")?.setAttribute("hidden", "");
-  root.innerHTML = loginCardHtml({ demoMode: currentWorkspaceLabel() === "demo", hostMode: window.location.pathname.startsWith("/w/") });
+  const demoMode = currentWorkspaceLabel() === "demo", hostMode = window.location.pathname.startsWith("/w/");
+  const setup = demoMode || hostMode ? "closed" : await firstOwnerStatus().catch(() => "closed");
+  root.innerHTML = loginCardHtml({ demoMode, hostMode, setup });
   const qr = document.getElementById("pairQr");
   if (qr) {
     renderQrLike(qr, `${window.location.origin}${withConsolePath("/login")}`);
@@ -1327,6 +1329,7 @@ function renderAuthScreen() {
       await login({
         username: username.trim(),
         password,
+        setupCode: document.getElementById("firstOwnerCode")?.value.trim(),
         pairingCode: pairingCode.trim() || undefined
       });
       setStatus("Signed in.");
@@ -3875,12 +3878,12 @@ async function renderPage() {
   if (page === "login") {
     const signedIn = await whoami().catch(() => null);
     if (signedIn) renderSignedIn(signedIn);
-    else renderAuthScreen();
+    else await renderAuthScreen();
     return;
   }
 
   if (!(await ensureAuthenticated())) {
-    renderAuthScreen();
+    await renderAuthScreen();
     return;
   }
   decorateShell();

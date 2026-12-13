@@ -1,0 +1,66 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { z } from "zod";
+import { assertNoUsers, initUsersConfigAsync } from "../auth/authApi.js";
+import { passwordPolicyProblem } from "../auth/passwordHash.js";
+import { assertNewUsername } from "../auth/userSchema.js";
+import { getMode } from "../mode/mode.js";
+import { sha256Hex } from "../utils/hash.js";
+
+const claim = z.object({ code: z.string().max(256), username: z.string().trim().min(1).max(128),
+  password: z.string().min(1).max(1024) }).strict();
+const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const refused = { status: 403, body: { error: "First account setup is unavailable or the code is invalid. Check the terminal that started Studio." } };
+const invalid = { status: 400, body: { error: "Check the setup code, username and password. Use a password of at least 12 characters." } };
+
+/** Scoped to one listening Studio instance. The only output for the raw code is its parent's terminal. */
+export function firstOwnerSetup(options: {
+  workspace: string; address: string; port: number; terminal?: (code: string) => void; allowed: () => boolean;
+}) {
+  const { workspace, address, port, allowed } = options;
+  let closed = false;
+  const available = () => {
+    if (closed) return false;
+    try {
+      assertNoUsers(workspace);
+      if (loopback.has(address) && allowed() && getMode(workspace) === "owner") return true;
+    } catch { /* an unreadable workspace never gets a claim */ }
+    closed = true;
+    return false;
+  };
+  const deadline = Date.now() + 10 * 60_000;
+  let digest: Buffer | undefined;
+  if (options.terminal && available()) {
+    const code = randomBytes(24).toString("base64url");
+    digest = Buffer.from(sha256Hex(code), "hex");
+    options.terminal(code);
+  }
+  return async (req: IncomingMessage, read: () => Promise<string>) => {
+    const host = req.headers.host;
+    const direct = loopback.has(req.socket.remoteAddress ?? "") &&
+      [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host ?? "") &&
+      !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
+    const open = direct && available();
+    if (Date.now() >= deadline) digest = undefined;
+    if (req.method === "GET") return { status: 200, body: { setup: open ? (digest ? "terminal-code" : "command") : "closed" } };
+    if (!open || req.method !== "POST" || !digest || req.headers.origin !== "http://" + host ||
+        req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
+        (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return refused;
+    const parsed = claim.safeParse(JSON.parse(await read()));
+    if (!parsed.success) return invalid;
+    const { username, password, code } = parsed.data;
+    if (!digest || !timingSafeEqual(digest, Buffer.from(sha256Hex(code), "hex"))) return refused;
+    try { assertNewUsername(username); } catch { return invalid; }
+    if (passwordPolicyProblem(password, username)) return invalid;
+    // Consume synchronously before signing. The account writer checks the guard again inside its publication lock.
+    digest = undefined;
+    const assertAuthorized = () => {
+      if (!available() || Date.now() >= deadline) throw new Error("First account setup closed");
+    };
+    try {
+      await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
+      closed = true;
+      return { status: 201, body: { created: true } };
+    } catch { return refused; }
+  };
+}

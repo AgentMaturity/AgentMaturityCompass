@@ -1,6 +1,6 @@
 // The console sign-in card (LIVE-UX-01). Pure: options in, HTML out; app.js attaches the handlers. The card says how an
 // account is created for the deployment it is served from, and never invites a non-first user to run `amc user init`,
-// which replaces every login in users.yaml.
+// which refuses existing logins unless the operator explicitly forces a replacement.
 
 const DEMO_BANNER = '<p class="banner">Local demo mode creates a no-login session on loopback only. If this screen remains after startup, refresh the page once.</p>';
 // The "no account yet" steps, collapsed under the form so a beginner sees what AMC is and the sign-in fields first.
@@ -10,7 +10,7 @@ const LOCAL_HINT = `<ol>
           <li>Sign in above.</li>
         </ol>
         <p class="muted">Brand-new workspace with no accounts at all? In the terminal where you ran <code>amc up</code>, create the first account once with
-        <code>amc user init --username &lt;you&gt;</code>. It replaces any existing logins, so never run it on a workspace that has accounts.</p>`;
+        <code>amc user init --username &lt;you&gt;</code>. Only <code>--force</code> replaces any existing logins. Never use it to add a person.</p>`;
 // A host login alone is answered 403 "membership required" on /w/<id>/: the membership grant is the second step.
 const HOST_HINT = `<ol>
           <li>Ask the host administrator to create your host login with
@@ -24,27 +24,32 @@ const NO_ACCOUNT = "No console account exists yet in this workspace. In the term
   + "amc user init --username <you> (asks for a password), then sign in here.";
 
 /** The card's markup. demoMode keeps the demo banner and names no command; hostMode is a /w/<id>/ console. */
-export function loginCardHtml({ demoMode = false, hostMode = false } = {}) {
+export function loginCardHtml({ demoMode = false, hostMode = false, setup = "closed" } = {}) {
+  const first = !demoMode && !hostMode && setup === "terminal-code";
+  const command = !demoMode && !hostMode && setup === "command";
   return `
     <div class="card auth-card">
       <img class="auth-logo" src="./assets/icons/compass.svg" alt="" width="56" height="56" />
-      <h2>Sign in to Compass Console</h2>
-      <p class="auth-lead">Build, run and check AI agents for regulated work.</p>
+      <h2>${first || command ? "Create the first owner account" : "Sign in to Compass Console"}</h2>
+      ${first ? '<p>Enter the private code printed by <code>amc up</code> in the last 10 minutes. Choose a password with at least 12 characters.</p>' :
+        command ? '<p>Keep Studio running. In another terminal in this workspace, run <code>amc user init --username owner</code>, choose your password, then sign in below.</p>' :
+        '<p class="auth-lead">Build, run and check AI agents for regulated work.</p>'}
       ${demoMode ? DEMO_BANNER : ""}
       <form id="loginForm" method="post">
+        ${first ? '<label for="firstOwnerCode">Setup code</label><input id="firstOwnerCode" type="password" autocomplete="off" required />' : ""}
         <label for="loginUser">Username</label>
         <input id="loginUser" name="username" autocomplete="username" required />
         <label for="loginPass">Password</label>
-        <input id="loginPass" name="password" type="password" autocomplete="current-password" required />
-        <details class="auth-advanced">
+        <input id="loginPass" name="password" type="password" autocomplete="${first ? "new-password" : "current-password"}" required />
+        <details class="auth-advanced"${first ? " hidden" : ""}>
           <summary>Advanced: pairing code</summary>
           <label for="pairCode">Pairing code (LAN mode only)</label>
           <input id="pairCode" name="pairingCode" autocomplete="off" />
           <p class="muted">Only needed when this console runs in LAN mode and an OWNER gave you a code.</p>
         </details>
-        <button id="loginBtn" type="submit">Sign in</button>
+        <button id="loginBtn" type="submit">${first ? "Create owner and sign in" : "Sign in"}</button>
       </form>
-      ${demoMode ? "" : `<details class="auth-help">
+      ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh to sign in or see the terminal command.</p>' : `<details class="auth-help">
         <summary>No account yet? How to get one</summary>
         ${hostMode ? HOST_HINT : LOCAL_HINT}
       </details>`}

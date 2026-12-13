@@ -6,7 +6,7 @@
 import { userInfo } from "node:os";
 import type { UserRole } from "./roles.js";
 
-export type UserChangeActor = { kind: "cli"; osUser: string } | { kind: "session"; userId: string; username: string };
+export type UserChangeActor = { kind: "cli"; osUser: string } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" };
 export interface UserChange {
   action: "init" | "add" | "revoke" | "roles" | "password";
   username: string;

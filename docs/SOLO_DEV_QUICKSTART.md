@@ -1,5 +1,7 @@
 # Solo Developer Quickstart
 
+> **First time here?** [Start with one recorded action](START_HERE.md#first-recorded-action). Follow that page for setup and verification. The sections below are reference material.
+
 If you are one person trying to evaluate or harden an agent quickly, start here.
 
 ## Goal

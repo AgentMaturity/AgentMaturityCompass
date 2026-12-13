@@ -3707,7 +3707,7 @@ program
       );
     }
 
-    const state = await startStudioDaemon(workspace);
+    const state = await startStudioDaemon(workspace, { firstOwnerTerminal: interactiveOperator({ workspace }).ok });
     const latest = latestRunSummary(workspace, state.currentAgent);
     console.log(chalk.green("\n\u2713 AMC is running.") + chalk.gray(` (agent: ${state.currentAgent})`));
     console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${state.host}:${state.apiPort}/console`)}`);
@@ -18306,6 +18306,7 @@ program
     const resolvedDashboardPort = explicitDashboardPort ?? runtimeConfig.dashboardPort;
     const runtime = await runStudioForeground({
       workspace: runtimeConfig.workspaceDir,
+      firstOwnerTerminal: process.send && process.connected ? (code) => process.send?.(code, () => { if (process.connected) process.disconnect?.(); }) : undefined,
       hostDir: runtimeConfig.hostDir ?? undefined,
       defaultWorkspaceId: runtimeConfig.defaultWorkspaceId,
       allowLocalDemoWorkspace: opts.allowLocalDemoWorkspace === true,

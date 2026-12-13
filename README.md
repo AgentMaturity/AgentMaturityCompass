@@ -4,6 +4,8 @@
 
 <h1 align="center">Agent Maturity Compass</h1>
 
+[Start here to record and verify a first action with the source build](docs/START_HERE.md#first-recorded-action).
+
 <p align="center">
   <strong>Build an AI agent for work that gets audited</strong><br>
   Build, run and check AI agents for regulated work.<br>
