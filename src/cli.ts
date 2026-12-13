@@ -9266,12 +9266,12 @@ backup
 withTrustFlags(backup
   .command("verify")
   .description("Verify signed backup bundle offline")
+  .option("--checkpoint-workspace <dir>", "original workspace path for separately restored control checkpoints")
   .argument("<file>", "backup file path"), { pubkey: "pin the auditor public key (artifact-seal)", json: true })
-  .action((file: string, opts: TrustFlags) => {
-    const verified = backupVerifyCli({ backupFile: file, pubkeyPath: opts.pubkey, trust: trustFromFlags(opts, ["artifact-seal"]) });
+  .action((file: string, opts: TrustFlags & { checkpointWorkspace?: string }) => {
+    const verified = backupVerifyCli({ backupFile: file, checkpointWorkspace: opts.checkpointWorkspace, pubkeyPath: opts.pubkey, trust: trustFromFlags(opts, ["artifact-seal"]) });
     finishVerify("Backup", verified.report, { json: opts.json, result: verified, details: [`backupId: ${verified.manifest?.backupId ?? "unknown"}`] });
   });
-
 withTrustFlags(backup
   .command("restore")
   .description("Restore a verified backup into target directory")

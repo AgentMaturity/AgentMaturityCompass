@@ -1826,7 +1826,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 113,
+      "line": 115,
       "call": "rmSync",
       "source": "withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
       "status": "gated",
@@ -1836,7 +1836,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 243,
+      "line": 245,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
@@ -1846,7 +1846,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 483,
+      "line": 485,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1856,7 +1856,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 722,
+      "line": 708,
       "call": "rmSync",
       "source": "if (existed) rmSync(stage, { recursive: true, force: true });",
       "status": "gated",

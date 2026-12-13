@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getPublicKeyHistory } from "../../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { verifyDecryptedFiles, verifyControlCheckpoints } from "./verifyBackupPayload.js";
+import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { loadOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicySignature, verifyOpsPolicyBytes } from "../policy.js";
 import { currentTransparencyMerkleRoot, verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
 import { transparencySealSigPath, verifyTransparencyLog, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
@@ -82,7 +84,7 @@ function backupPassphraseFromEnv(): string | null {
 function replaceBackup(workspace: string, outFile: string, passphrase: string | null, existing: boolean, publish: () => void): void {
   assertStorageAdmission(workspace);
   if (!existing) return publish();
-  const { verification: prior, files } = inspectBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: backupReplacementTrust(workspace) });
+  const { verification: prior, files } = inspectBackup({ backupFile: outFile, passphrase: passphrase ?? "", trust: backupReplacementTrust(workspace) }, "replacement");
   const root = realpathSync(workspace);
   let source: string[] | null = null;
   if (prior.ok && prior.manifest?.sourceWorkspaces && prior.manifest.workspace.pathHint === root
@@ -558,34 +560,11 @@ function verifyManifestSignature(manifestBytes: Buffer, sigBytes: Buffer, candid
   return errors;
 }
 
-function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {
-  const errors: string[] = [];
-  const paths = new Set(manifest.files.map(row => row.path));
-  if (paths.size !== manifest.files.length || [...files.keys()].some(path => !paths.has(path))) {
-    errors.push("payload file set does not match signed manifest");
-  }
-  for (const row of manifest.files) {
-      const bytes = files.get(row.path)?.bytes;
-      if (!bytes) {
-        errors.push(`missing file in payload: ${row.path}`);
-        continue;
-      }
-      const sha = sha256Hex(bytes);
-      if (sha !== row.sha256) {
-        errors.push(`file hash mismatch: ${row.path}`);
-      }
-      if (bytes.byteLength !== row.bytes) {
-        errors.push(`file size mismatch: ${row.path}`);
-      }
-  }
-  return errors;
-}
-
 /**
  * Verifies a .amcbackup offline. keys/auditor.pub and --pubkey only locate the signer; manifest.sig needs a key the
  * trust context admits for artifact-seal (P0-09). ok equals report.trusted.
  */
-type VerifyBackupInput = { backupFile: string; pubkeyPath?: string; passphrase?: string; trust: TrustContext };
+type VerifyBackupInput = { backupFile: string; pubkeyPath?: string; passphrase?: string; trust: TrustContext; checkpointWorkspace?: string };
 
 export function verifyBackup(params: VerifyBackupInput): {
   ok: boolean;
@@ -593,10 +572,14 @@ export function verifyBackup(params: VerifyBackupInput): {
   manifest: BackupManifest | null;
   report: VerifierReportV1;
 } {
-  return inspectBackup(params).verification;
+  const result = inspectBackup(params).verification;
+  if (result.ok && result.manifest && params.checkpointWorkspace) {
+    recordRecoverySample(params.checkpointWorkspace, "backup", true, result.manifest.createdTs);
+  }
+  return result;
 }
 
-function inspectBackup(params: VerifyBackupInput) {
+function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery") {
   const errors: string[] = [];
   const signatures: IssuerAdmission[] = [];
   const bytes = boundedFile(params.backupFile, AMC_ARCHIVE_LIMITS.maxCompressedBytes);
@@ -649,6 +632,8 @@ function inspectBackup(params: VerifyBackupInput) {
       });
       files = readTarGzipFiles(decrypted, "backup payload", AMC_ARCHIVE_LIMITS);
       errors.push(...verifyDecryptedFiles(files, manifest));
+      // Comparing a prior output before replacement needs byte integrity only. Its checkpoint can have advanced.
+      if (!errors.length && purpose === "recovery") errors.push(...verifyControlCheckpoints(files, params.checkpointWorkspace));
     } catch (error) {
       errors.push(`payload decrypt failed: ${String(error)}`);
     }
@@ -683,6 +668,7 @@ export async function restoreBackup(params: {
   const operator = operatorWorkspace(params.workspace);
   const { verification: verify, files } = inspectBackup({
     backupFile: params.backupFile,
+    checkpointWorkspace: physicalPathWithMissingSuffix(params.toDir),
     passphrase: params.passphrase,
     pubkeyPath: params.pubkeyPath,
     trust: params.trust

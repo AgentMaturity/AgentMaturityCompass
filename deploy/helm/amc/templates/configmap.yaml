@@ -37,4 +37,5 @@ data:
   {{- if .Values.metrics.enabled }}
   AMC_METRICS_BIND: "0.0.0.0"
   AMC_METRICS_PORT: {{ .Values.metrics.port | quote }}
+  AMC_METRICS_STATE_DIR: {{ printf "%s/metrics" .Values.amcHomeState.mountPath | quote }}
   {{- end }}

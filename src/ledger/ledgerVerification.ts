@@ -1,3 +1,4 @@
+import { recordRecoverySample } from "../ops/metrics/recoveryMetrics.js";
 import { runHashVerificationKeys } from "./runHashSignature.js";
 /**
  * Verification of the evidence ledger.
@@ -391,7 +392,14 @@ export function verifyLedgerIntegrity(
   workspacePath: string,
   options: LedgerVerifyOptions = {}
 ): VerifyResult {
-  return verifyLedger(workspacePath, options);
+  let ok = false;
+  try {
+    const result = verifyLedger(workspacePath, options);
+    ok = result.ok;
+    return result;
+  } finally {
+    recordRecoverySample(workspacePath, "verify", ok);
+  }
 }
 
 /**

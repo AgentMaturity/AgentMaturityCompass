@@ -259,10 +259,17 @@ export async function releaseGate({
     add("docs-drift-public-naming", () => step("docs-drift-public-naming", "npm", ["run", "check:docs-drift"], {
       remediation: "Fix public docs drift, stale quickscore primary path, or forbidden source-name leakage."
     }));
+    add("regulatory-currency", () => step("regulatory-currency", "node", ["scripts/check-regulatory-currency.mjs"], {
+      remediation: "Review the cited official sources, correct stale entries and run pnpm run check:regulatory-currency."
+    }));
     add("runtime-dependency-audit", () => step("runtime-dependency-audit", "npm", ["run", "audit:runtime"], {
       timeoutMs: 120_000, remediation: "Fix runtime dependency advisories at moderate severity or higher."
     }));
     add("cli-and-domain-smoke", () => cliSmokeStep(root, step), ["build"]);
+    add("backup-restore-qualification", () => vitestStep(
+      "backup-restore-qualification", ["tests/backupQualification.test.ts", "--no-file-parallelism"], 240_000,
+      "", { skip: false, env: { AMC_DRILL_RECEIPT_DIR: join(root, "tmp", "release-gate", "drills") } }
+    ), ["build"]);
     add("install-persona-qa", () => quick
       ? skippedStep("install-persona-qa", "Quick mode skips isolated package install persona QA; run the full release gate before release.")
       : step("install-persona-qa", "npm", ["run", "qa:install-personas", "--", "--json", "--out", "tmp/persona-install-qa/latest.json"], {

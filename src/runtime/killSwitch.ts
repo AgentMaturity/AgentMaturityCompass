@@ -22,6 +22,7 @@
  * suspension would refuse, and workspace, tool-class and provider kills name no agent. An ungoverned agent (no lifecycle
  * row) is not enrolled by a kill. The suspension runs after the kill is published, and its failure never undoes the kill.
  */
+import { recordSecurityEvent } from "../ops/metrics/metricsRegistry.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -367,6 +368,7 @@ export async function activateKillSwitch(input: ActivateKillSwitchInput): Promis
   const noSign = process.env.AMC_NO_SIGN === "1";
   const record: KillSwitchRecord = { ...unsigned, signature: noSign ? UNSIGNED : await signDigest(input.workspace, killDigest(unsigned)) };
   publish(input.workspace, `${record.killId}.json`, record);
+  recordSecurityEvent("kill_switch_change");
   ledgerAudit(input.workspace, "KILL_SWITCH_ACTIVATED", record.issuedTs,
     { killId: record.killId, scope: record.scope, mode: record.mode, incidentId: record.incidentId, issuedBy: record.issuedBy,
       agentId: record.scope.kind === "agent" ? record.scope.id : "workspace", ...(noSign ? { unsigned: true } : {}) });
@@ -406,6 +408,7 @@ export async function releaseKillSwitch(input: { workspace: string; releasedBy: 
   const release: KillSwitchRelease = { ...unsigned, signature: await signDigest(input.workspace, releaseDigest(unsigned)) };
   // Competing or interrupted attempts retain independent proposals. Only a committed audit makes one effective.
   publish(input.workspace, `${release.killId}.${release.auditEventId}.release.json`, release);
+  recordSecurityEvent("kill_switch_change");
   ledgerAudit(input.workspace, "KILL_SWITCH_RELEASED", release.releasedTs, releaseAuditMeta(release), release.auditEventId);
   return release;
 }

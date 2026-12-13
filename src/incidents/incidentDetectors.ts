@@ -3,6 +3,7 @@
  * autoDetectAndAssemble decides whether it opens an incident (deduplicated by trigger id among open incidents), the
  * incident is stored, and startIncidentClocks records which clocks apply. Only failures append a separate audit.
  */
+import { recordSecurityEvent } from "../ops/metrics/metricsRegistry.js";
 import type Database from "better-sqlite3";
 import type { Ledger } from "../ledger/ledger.js";
 import { appendOpsAuditOnLedger } from "../ops/audit.js";
@@ -49,6 +50,7 @@ export function runLedgerDetectors(
     runIncidentDetectors({ workspace, db, agentId, sign,
       event: { id: event.eventId, ts: event.ts, event_type: "audit", meta_json: JSON.stringify(event.meta) } });
   } catch {
+    recordSecurityEvent("detector_failure");
     // Never export exception text. A failed audit must not leave a partial session or undo the triggering row.
     let result: string;
     try {

@@ -328,6 +328,7 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
           const created = await backupCreateCliAsync(workspace, backupFile);
           const verified = backupVerifyCli({
             backupFile: created.outFile,
+            checkpointWorkspace: workspace,
             passphrase: backupPassphrase,
             trust: workspaceSelfTrust(workspace)
           });

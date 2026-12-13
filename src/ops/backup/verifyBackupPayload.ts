@@ -1,0 +1,54 @@
+import { verifyArchivedJournal, type SignedControlKind } from "../../lifecycle/signedControlJournal.js";
+import type { readTarGzipFiles } from "../../security/safeTarArchive.js";
+import { sha256Hex } from "../../utils/hash.js";
+import type { BackupManifest } from "./backupSchema.js";
+
+export function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {
+  const errors: string[] = [];
+  const paths = new Set(manifest.files.map(row => row.path));
+  if (paths.size !== manifest.files.length || [...files.keys()].some(path => !paths.has(path))) {
+    errors.push("payload file set does not match signed manifest");
+  }
+  for (const row of manifest.files) {
+      const bytes = files.get(row.path)?.bytes;
+      if (!bytes) {
+        errors.push(`missing file in payload: ${row.path}`);
+        continue;
+      }
+      const sha = sha256Hex(bytes);
+      if (sha !== row.sha256) {
+        errors.push(`file hash mismatch: ${row.path}`);
+      }
+      if (bytes.byteLength !== row.bytes) {
+        errors.push(`file size mismatch: ${row.path}`);
+      }
+  }
+  return errors;
+}
+
+// Only the journal is portable. Trust pins must never be installed from the object being verified.
+const journals = new Map<string, SignedControlKind>([
+  ["guardrails/heads", "guardrail-control"], ["firewall/policy-revisions", "runtime-firewall-policy"],
+  ["control-plan/heads", "compiled-control-plan"], ["residency/legal-holds/journal", "legal-hold-head"],
+  ["project-trace-grants", "project-trace-grants"], ["remote-case-admissions", "remote-case-admissions"]
+]);
+
+export function verifyControlCheckpoints(files: ReturnType<typeof readTarGzipFiles>, workspace?: string): string[] {
+  const groups = new Map<SignedControlKind, Map<number, Uint8Array>>();
+  for (const [path, file] of files) {
+    const match = /^\.amc\/(.+)\/(\d{12})\.json$/.exec(path);
+    if (!match) continue;
+    const scoped = /^observability-checkpoints\/((?:incident|research)-control-[a-f0-9]{64})$/.exec(match[1]!);
+    const kind = journals.get(match[1]!) ?? (scoped?.[1] as SignedControlKind | undefined);
+    if (!kind) continue;
+    if (!workspace) return ["Signed controls require a separate checkpoint archive. Restore it first and verify with --checkpoint-workspace <original-path>."];
+    const revisions = groups.get(kind) ?? new Map<number, Uint8Array>();
+    revisions.set(Number(match[2]), file.bytes);
+    groups.set(kind, revisions);
+  }
+  for (const [kind, revisions] of groups) {
+    try { verifyArchivedJournal(workspace!, kind, revisions); }
+    catch { return [`Missing, stale or invalid checkpoint chain for ${kind}. Check the archive and original workspace path.`]; }
+  }
+  return [];
+}

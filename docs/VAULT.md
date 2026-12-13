@@ -8,6 +8,10 @@ Vault files:
 
 Private keys are not kept in plaintext key files.
 
+## If the passphrase is lost
+
+Check the configured secret store and any authorized recovery copy first. If every copy is gone and the vault is locked, AMC cannot reset the passphrase or recover the signing keys from the vault file. The backup password decrypts the archive only. Restoring that archive still requires the vault passphrase. A fresh vault starts a different signing identity. Preserve the old records, public keys and trust pins so earlier signatures can still be checked. The throwaway vault test in `tests/backupQualification.test.ts` exercises both passwords separately.
+
 ## Commands
 
 ```bash

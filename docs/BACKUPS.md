@@ -4,7 +4,7 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Commands
 - `amc backup create --workspace <source> --out <file.amcbackup>`
-- `amc backup verify <file.amcbackup> [--pubkey <path>]`
+- `amc backup verify <file.amcbackup> [--pubkey <path>] [--checkpoint-workspace <original-path>]`
 - `amc backup print <file.amcbackup>`
 - `amc backup restore <file.amcbackup> --workspace <operator-workspace> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
 
@@ -18,6 +18,16 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
 - Backup passphrase is read from:
   - `AMC_BACKUP_PASSPHRASE_FILE`, or
   - interactive prompt (CLI only).
+
+## Scheduled recovery copies
+
+Signed control journals require the matching external checkpoints. Verification refuses a standalone bundle with such journals. Restore the dedicated checkpoint directory and its sibling `.shards` directory first, set `AMC_CONTROL_CHECKPOINT_DIR`, and verify with the original absolute workspace path. Restoration checks the target against the checkpoint signatures, pinned signer, revision and head hash before replacing anything. Use an isolated recovery machine with the same path. Never roll back a live checkpoint store to make an old backup pass.
+
+The local engineering targets for a team workspace are at most one hour of data loss and one hour to restore. Use a private encrypted off-host volume with immutable snapshots, separate credentials and a dedicated checkpoint store. Create the empty marker `.amc-backup-volume` on the mounted volume. Supply the paths named in [scheduled-backup.sh](../scripts/scheduled-backup.sh) through the scheduler's protected environment. Keep the vault secret, backup password and original public-key pin separate from the volume.
+
+An example hourly crontab entry is `0 * * * * /opt/amc/scripts/scheduled-backup.sh`. The script uses the installed `amc` command, checks the copy with its archived checkpoints and publishes the directory only on success. Investigate nonzero exits and any `.pending.*` directories. Run a separate restore drill after setup. This repository does not install the schedule or choose a destination.
+
+After building, run `pnpm exec vitest run tests/backupQualification.test.ts` with `AMC_DRILL_RECEIPT_DIR` set to an empty test output directory. The release gate retains signed fixture receipts in `tmp/release-gate/drills`. These measure the local SQLite fixture. They do not establish production recovery times or qualify a replication service.
 
 ## SQLite files
 - Each SQLite database in the backup set (`evidence.sqlite` among them) is captured with `VACUUM INTO` from a read-only connection: one consistent snapshot, committed WAL content included, taken without stopping writers. Its `-wal`, `-shm` and `-journal` sidecars are not copied, and the manifest hashes the snapshot.
