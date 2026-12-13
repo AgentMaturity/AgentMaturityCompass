@@ -78,6 +78,7 @@ export interface SessionOpenParams {
   readonly parent?: SessionLineage;
   /** Owner-consumed wire work: committed in the first native row, not inferred from a filename. */
   readonly acceptedWork?: { readonly eventId: string; readonly receipt: string; readonly claimId: string; readonly leaseId: string };
+  readonly runIdentity?: import("../leases/leaseRunIdentity.js").LeaseRunIdentity;
 }
 
 /** A verified pointer at another session's last enveloped row. */

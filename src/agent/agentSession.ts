@@ -34,6 +34,7 @@ import { reconcileInterruptedCalls } from "../session/resumeRules.js";
 import { defaultResumeAdapters } from "../lighthouse/finance/financeResumeAdapter.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import { runLease } from "../leases/runLease.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
 import { nativeSessionManifest } from "../lifecycle/versionManifest.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
@@ -392,6 +393,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         session,
         ...(claimant === undefined ? { open: { sessionId, agentId: init.agentId, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, policyDigest: init.policyDigest,
+          ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
         makeLlm: init.makeLlm,

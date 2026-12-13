@@ -202,6 +202,9 @@ function expectLeaseNamesOwner(sessionId: string, ownerId: string): void {
   const lease = minted.mock.results[0]!.value as ReturnType<typeof issueLeaseToken>;
   expect(lease.payload.principal).toEqual({ userId: ownerId });
   expect(lease.payload.scopes).toEqual(["toolhub:execute"]);
+  const open = readNativeSessionEvents(workspace, sessionId).find(row => row.event_type === "session/open")!;
+  expect(JSON.parse(open.meta_json).runIdentity).toMatchObject({ acting: { agentId: "default" },
+    triggering: { identityProvider: "LOCAL_USER", subject: ownerId }, credential: { leaseId: lease.payload.leaseId } });
   const { allowed, denied, records } = governed(sessionId);
   expect(denied, "no governed call was denied").toEqual([]);
   expect(allowed, "the fs.read call ran").toBeGreaterThan(0);
@@ -267,6 +270,9 @@ describe("CLI and ACP native runs under an activated identity-binding plan (P1-7
     writeFileSync(file, issued.token + "\n", { mode: 0o600 });
     minted.mockClear();
     const summary = await cliRun(["--lease-file", file]);
+    const open = readNativeSessionEvents(workspace, summary.sessionId).find(row => row.event_type === "session/open")!;
+    expect(JSON.parse(open.meta_json).runIdentity).toMatchObject({
+      triggering: { subject: ownerId }, credential: { leaseId: issued.payload.leaseId } });
     const { allowed, denied, records } = governed(summary.sessionId);
     expect(denied, "no governed call was denied").toEqual([]);
     expect(allowed, "the fs.read call ran").toBeGreaterThan(0);

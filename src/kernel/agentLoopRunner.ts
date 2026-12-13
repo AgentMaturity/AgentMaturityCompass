@@ -77,6 +77,7 @@ import type { ActionClass } from "../types.js";
 import { createDriverRunner } from "../agent/subagentRunner.js";
 import { sealComposedSession } from "./composedSessionSeal.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { planRequiresAgentLease, planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { refuseRetired } from "../lifecycle/reassessment.js";
@@ -454,6 +455,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
   const profile = promptProfileFor(options);
   const identity = {
     agentId: options.agentId,
+    ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken),
     harnessVersion: amcVersion,
     compositionDigest: compositionDigestOf(options, profile),
     policyDigest: policyDigestOf(options)

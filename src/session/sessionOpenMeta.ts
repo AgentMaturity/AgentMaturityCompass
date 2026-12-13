@@ -8,6 +8,7 @@ export function buildSessionOpenMeta(params: SessionOpenParams): Record<string, 
     harnessVersion: params.harnessVersion,
     compositionDigest: params.compositionDigest,
     policyDigest: params.policyDigest,
+    ...(params.runIdentity ? { runIdentity: params.runIdentity } : {}),
     ...(params.parent === undefined ? {} : { parentSession: { ...params.parent } }),
     ...(params.acceptedWork === undefined ? {} : { acceptedWork: { ...params.acceptedWork } })
   };
