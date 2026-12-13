@@ -1,0 +1,91 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, expect, test, vi } from "vitest";
+import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
+import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
+import { a4, a4Workspace, A4Project, aspireAnswers } from "./a4Harness.js";
+
+afterEach(() => { vi.restoreAllMocks(); cleanupGovernanceFixtures(); });
+
+const trial = () => ({ expectedHeadSeq: 1, clientRequestId: randomUUID(), provider: "stub",
+  connection: "sample", example: "Fictional support request 18. A hat has not arrived." });
+const local = { local: true };
+
+test("a review reproduces the saved task and example before any model call or change to the project", async () => {
+  const { workspace, owner, alice } = a4Workspace();
+  const project = await A4Project.create(workspace, owner);
+  const path = project.path + "/trial/review";
+  const body = trial();
+  const review = (changes: object) => a4(workspace, owner, "POST", path, { ...body, ...changes }, local);
+  expect((await review({ expectedHeadSeq: 0 })).body.code).toBe("A4_BRIEF_INCOMPLETE");
+  await project.ok(owner, "/stages/aspire/answers", { answers: aspireAnswers() });
+  body.expectedHeadSeq = project.head;
+  const result = await review({});
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const { prompt, systemPrompt, reviewDigest } = result.body.data!;
+  for (const fragment of ["Refund helper", "support staff", "issue refunds", body.example]) expect(prompt).toContain(fragment);
+  expect(systemPrompt).toContain("careful assistant");
+  expect(prompt).not.toContain("median reply under one hour");
+  expect(reviewDigest).toMatch(/^[a-f0-9]{64}$/);
+  expect((await review({})).body.data!.reviewDigest).toBe(reviewDigest);
+  expect((await review({ example: "Different fictional case." })).body.data!.reviewDigest).not.toBe(reviewDigest);
+  expect((await review({ expectedHeadSeq: 0 })).body.code).toBe("A4_STALE_HEAD");
+  expect((await a4(workspace, owner, "POST", path, body)).status).toBe(403);
+  expect((await a4(workspace, alice, "POST", path, body, local)).status).toBe(403);
+  expect((await a4(workspace, owner, "POST", path, body, { local: true, executionAllowed: false })).status).toBe(403);
+  for (const invalid of [{ tools: "workspace" }, { model: "abc" }, { endpoint: "localhost" },
+    { apiKey: "refused-in-review" }, { connection: "key" }, { provider: "anthropic", connection: "key" }]) {
+    expect((await review(invalid)).status).toBe(400);
+  }
+  const cloud = await review({ provider: "anthropic", model: "example-model", connection: "key" });
+  expect(cloud.status).toBe(200);
+  const run = (changes: object) => a4(workspace, owner, "POST", project.path + "/trial/run",
+    { ...body, reviewDigest, confirmed: true, ...changes }, local);
+  expect((await run({ example: "Changed input" })).body.code).toBe("A4_REVIEW_CHANGED");
+  expect((await run({ provider: "ollama", model: "local", connection: "local" })).body.code).toBe("A4_REVIEW_CHANGED");
+  expect((await run({ confirmed: false })).status).toBe(400);
+  expect((await run({ apiKey: "irrelevant-secret" })).status).toBe(400);
+  expect((await project.get(owner)).body.data!.headSeq).toBe(project.head);
+  expect(new NativeTaskDescriptors(workspace).list()).toEqual([]);
+});
+
+test("Industry Pack answers may strengthen the risk controls but may not downgrade them or change station", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const path = "/api/v1/a4/projects";
+  const pack = ((await a4(workspace, owner, "GET", "/api/v1/a4/starters")).body.data!.starters as
+    { id: string; riskTier: string; stationId: string }[]).find(item => item.riskTier === "high")!;
+  const made = await a4(workspace, owner, "POST", path, { clientRequestId: randomUUID(), name: "Pack trial", expertise: "novice", packId: pack.id });
+  const project = new A4Project(workspace, made.body.data!.projectId as string, owner);
+  const save = (changes: object) => project.post(owner, "/stages/aspire/answers", { answers: aspireAnswers(
+    { governance: "regulated", riskTier: "high", stations: [pack.stationId], ...changes }) });
+  for (const changes of [{ riskTier: "low", governance: "standard" }, { governance: "standard" }, { stations: [] }]) {
+    expect((await save(changes)).body.code).toBe("A4_PACK_FLOOR");
+  }
+  expect((await save({ riskTier: "critical" })).status).toBeLessThan(300);
+  const result = await a4(workspace, owner, "POST", project.path + "/trial/review", { ...trial(), expectedHeadSeq: project.head }, local);
+  expect(result.body.data!.industryPack).toMatchObject({ id: pack.id });
+  expect(result.body.data!.prompt).toContain("critical");
+  await project.ok(owner, "/hold", { reason: "Owner paused testing" });
+  expect((await a4(workspace, owner, "POST", project.path + "/trial/review",
+    { ...trial(), expectedHeadSeq: project.head }, local)).status).toBeGreaterThanOrEqual(400);
+});
+
+test("listing local models only reads the selected fixed loopback inventory without sending a key or prompt", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ data: [
+    { id: "qwen2.5-1.5b-instruct" }, { id: "qwen2.5-1.5b-instruct" }, { id: "bad value" }, { id: "http://localhost" }] }))
+    .mockResolvedValueOnce(Response.json({ models: [{ name: "llama3.2:latest" }] }));
+  const path = "/api/v1/a4/connections/local-models";
+  const list = (body: object) => a4(workspace, owner, "POST", path, body, local);
+  expect((await list({ provider: "openai" })).status).toBe(400);
+  expect((await list({ provider: "ollama", baseUrl: "https://example.com" })).status).toBe(400);
+  expect((await a4(workspace, owner, "POST", path, { provider: "ollama" })).status).toBe(403);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect((await list({ provider: "llamacpp" })).body.data).toMatchObject({ models: ["qwen2.5-1.5b-instruct"] });
+  expect((await list({ provider: "ollama" })).body.data).toMatchObject({ models: ["llama3.2:latest"] });
+  expect(fetcher.mock.calls.map(args => args[0])).toEqual(["http://127.0.0.1:9931/v1/models", "http://127.0.0.1:11434/api/tags"]);
+  for (const [, init] of fetcher.mock.calls) {
+    expect(init?.redirect).toBe("error");
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has("authorization")).toBe(false);
+  }
+});

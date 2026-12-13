@@ -2442,7 +2442,16 @@ components:
             - deepseek
             - gemini
             - gemini-audio
+            - groq
+            - mistral
+            - xai
+            - openrouter
+            - together
+            - fireworks
             - ollama
+            - lmstudio
+            - vllm
+            - llamacpp
         model:
           type: string
           minLength: 1
@@ -2828,6 +2837,47 @@ components:
         revision:
           type: integer
           minimum: 0
+        trial:
+          type: object
+          additionalProperties: false
+          required:
+            - projectId
+            - headSeq
+            - headDigest
+            - answersDigest
+            - contextDigest
+            - packDigest
+            - reviewDigest
+            - connection
+          properties:
+            projectId:
+              type: string
+            headSeq:
+              type: integer
+              minimum: 0
+            headDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            answersDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            contextDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            packDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+              nullable: true
+            reviewDigest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            connection:
+              type: string
+              enum:
+                - sample
+                - local
+                - configured
+                - key
         clientRequestId:
           type: string
           format: uuid
@@ -2844,7 +2894,16 @@ components:
             - deepseek
             - gemini
             - gemini-audio
+            - groq
+            - mistral
+            - xai
+            - openrouter
+            - together
+            - fireworks
             - ollama
+            - lmstudio
+            - vllm
+            - llamacpp
         model:
           type: string
           nullable: true
@@ -3664,7 +3723,16 @@ components:
                   - deepseek
                   - gemini
                   - gemini-audio
+                  - groq
+                  - mistral
+                  - xai
+                  - openrouter
+                  - together
+                  - fireworks
                   - ollama
+                  - lmstudio
+                  - vllm
+                  - llamacpp
               local:
                 type: boolean
               model:
@@ -4004,6 +4072,132 @@ components:
               type: string
             agentId:
               type: string
+    A4LocalModels:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+      properties:
+        provider:
+          type: string
+          enum:
+            - ollama
+            - lmstudio
+            - vllm
+            - llamacpp
+    A4TrialReview:
+      type: object
+      additionalProperties: false
+      required:
+        - clientRequestId
+        - expectedHeadSeq
+        - example
+        - connection
+        - provider
+      properties:
+        clientRequestId:
+          type: string
+          format: uuid
+        expectedHeadSeq:
+          type: integer
+          minimum: 0
+        example:
+          type: string
+          minLength: 1
+          maxLength: 6000
+        model:
+          type: string
+          maxLength: 200
+        connection:
+          type: string
+          enum:
+            - sample
+            - local
+            - configured
+            - key
+        provider:
+          type: string
+          enum:
+            - stub
+            - openai
+            - openai-responses
+            - anthropic
+            - deepseek
+            - gemini
+            - gemini-audio
+            - groq
+            - mistral
+            - xai
+            - openrouter
+            - together
+            - fireworks
+            - ollama
+            - lmstudio
+            - vllm
+            - llamacpp
+    A4TrialRun:
+      type: object
+      additionalProperties: false
+      required:
+        - clientRequestId
+        - expectedHeadSeq
+        - example
+        - connection
+        - provider
+        - confirmed
+        - reviewDigest
+      properties:
+        clientRequestId:
+          type: string
+          format: uuid
+        expectedHeadSeq:
+          type: integer
+          minimum: 0
+        example:
+          type: string
+          minLength: 1
+          maxLength: 6000
+        model:
+          type: string
+          maxLength: 200
+        connection:
+          type: string
+          enum:
+            - sample
+            - local
+            - configured
+            - key
+        provider:
+          type: string
+          enum:
+            - stub
+            - openai
+            - openai-responses
+            - anthropic
+            - deepseek
+            - gemini
+            - gemini-audio
+            - groq
+            - mistral
+            - xai
+            - openrouter
+            - together
+            - fireworks
+            - ollama
+            - lmstudio
+            - vllm
+            - llamacpp
+        confirmed:
+          type: boolean
+          enum:
+            - true
+        reviewDigest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        apiKey:
+          type: string
+          writeOnly: true
+          description: One-time key, required only for the key connection. Never part of the signed task.
     A4CreateProject:
       type: object
       additionalProperties: false
@@ -4027,6 +4221,12 @@ components:
           type: string
           minLength: 1
           maxLength: 128
+        packId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,80}$
+        packDigest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
         expertise:
           type: string
           enum:
@@ -13807,6 +14007,158 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/local-models:
+    post:
+      summary: List the selected fixed loopback server’s model IDs on the local owner’s request
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4LocalModels"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/starters:
+    get:
+      summary: Editable fictional tasks, risks and regulatory references for each Industry Pack
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters: []
+      responses:
+        "200":
+          description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
   /v1/a4/inbox:
     get:
       summary: This principal's non-READY mandatory readiness items across the projects it reads
@@ -14744,6 +15096,196 @@ paths:
       responses:
         "200":
           description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/projects/{projectId}/trial/review:
+    post:
+      summary: Preview one tool-free fictional example for the signed-in local owner. No model is called.
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^a4p_[0-9a-f]{32}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4TrialReview"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/projects/{projectId}/trial/run:
+    post:
+      summary: Run the reviewed example once as a native task. This never grants approval or deployment.
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^a4p_[0-9a-f]{32}$
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4TrialRun"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
           content:
             application/json:
               schema:

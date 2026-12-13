@@ -1,3 +1,4 @@
+import { STUDIO_NATIVE_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -8,7 +9,7 @@ const bool = { type: "boolean" };
 const strings = { type: "array", items: string };
 const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
-const provider = { type: "string", enum: ["stub", "openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama"] };
+const provider = { type: "string", enum: STUDIO_NATIVE_PROVIDERS };
 const tools = { type: "string", enum: ["none", "workspace"] };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
 const prompt = { type: "string", minLength: 1, maxLength: 16384,
@@ -126,6 +127,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
       description: "The four execution phases (P2-13, docs/sdk/EXECUTION_API.md). Each has one source and none implies another: a finished turn whose evidence nobody verified reads model-completion succeeded, evidence-verification pending." },
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
+      trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
+        packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connection: { type: "string", enum: ["sample", "local", "configured", "key"] } }),
       clientRequestId: uuid, lastClientRequestId: uuid, provider, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] },
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
@@ -144,7 +147,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage"]),
+    }, undefined, ["plans", "usage", "trial"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

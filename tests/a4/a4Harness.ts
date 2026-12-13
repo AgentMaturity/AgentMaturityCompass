@@ -55,10 +55,12 @@ function context(workspace: string, who: Who, executionAllowed: boolean): Native
 
 /** One request through the A4 HTTP entry; a body is sent as JSON bytes. */
 export async function a4(workspace: string, who: Who, method: string, path: string, body?: unknown,
-  options: { executionAllowed?: boolean; rawBody?: string } = {}): Promise<Reply> {
+  options: { executionAllowed?: boolean; rawBody?: string; local?: boolean } = {}): Promise<Reply> {
   const text = options.rawBody ?? (body === undefined ? null : JSON.stringify(body));
   const req = Object.assign(Readable.from(text === null ? [] : [Buffer.from(text, "utf8")]), {
-    headers: text === null ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, url: path, method });
+    socket: options.local ? { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 4321 } : {},
+    headers: { ...(options.local ? { host: "127.0.0.1:4321", origin: "http://127.0.0.1:4321" } : {}),
+      ...(text === null ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }) }, url: path, method });
   let status = 0, out = "";
   const res = { headersSent: false, setHeader: () => undefined, getHeader: () => undefined,
     writeHead(code: number) { status = code; this.headersSent = true; return this; },

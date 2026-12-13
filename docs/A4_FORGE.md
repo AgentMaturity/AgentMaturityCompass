@@ -18,6 +18,18 @@ human-authored content labelled as such, serves no stage now: text a member send
 outputs as their own statement. The decisions behind the design are in `docs/adr/013-a4-forge-spine.md`; the verifier
 rules are in `spec/ACCEPTANCE_RULES.md` ("A4 project record").
 
+## Try one task before asking for approval
+
+1. Sign in as the local Studio owner. On Home, select **Build an agent**. From Agent projects, select **Choose a task**.
+2. Pick a field and an example. Edit the job, who will read the reply, what the agent must avoid, and your check for a useful reply. Use fictional data. You can also start with a general task.
+3. Save the draft. Choose a sample reply to see the process without a model. For a real reply, use a local server, a configured provider or a key for this run. A provider may charge you. **Find local models** reads model names only from the selected service on this computer.
+4. Review the instructions, example, model and destination. Check the text for personal information and secrets before sending. A reply can repeat your example. AMC keeps the task record in your workspace. Enter a key only in the dedicated key field. Studio passes that key to one model process and leaves it out of the project, task descriptor and receipt.
+5. Run once. The agent receives no tools. You decide whether the answer meets your check. The record checks cover the draft, turn limits, reply and signature. Your assessment is a separate, self-reported comment. Check the answer against the original example even if all four record checks pass.
+
+The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
+
+Use **Open full A4 Forge** for the remaining stages, approvals and release. A trial grants no deployment permission. For work that can affect health, money, rights or physical safety, keep real data, consequential decisions and equipment out of these examples.
+
 ## Try it in ten minutes
 
 This walk was run against the current source build on 2026-11-14 in an empty workspace with three local users. The
@@ -65,7 +77,9 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    elevated becomes med), the governance that tier takes (regulated for high or critical), and one constraint per
    instrument in the pack's regulatory basis, worded "Check whether it applies, and meet it where it does". A panel lists
    the risks the pack names, so you can write what the agent must never do, and links to the pack's questionnaire.
-   Nothing is saved until you press **Save answers**, and every suggestion can be changed. **Use an example** never
+   AMC signs the pack ID, version and digest when you create the project. The suggested answers stay editable until you
+   press **Save answers**. Keep the chosen station first and retain at least the required risk and governance settings.
+   You can tighten these controls. Start a separate project to change packs. **Use an example** never
    fills a field the pack suggests (the sector, the risk level, the governance and the rules to check), even when it is
    pressed before the pack's suggestions arrive. Pack content is experimental
    and AI-drafted until a named expert signs it, and starting from a pack does not show the agent meets any rule. The

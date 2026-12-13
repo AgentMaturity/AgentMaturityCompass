@@ -38,10 +38,10 @@ export function bindCreateForm(createForm) {
         return;
       }
       formError("");
+      const pack = packs.packIdOf(form.get("pack"));
       const action = { label: "Start an agent project", path: `${API}/projects`,
         body: { clientRequestId: uuid(), name, expertise: form.get("expertise") || "novice", ...(agentId ? { agentId } : {}),
-          ...(form.get("practice") === "yes" ? { practice: true } : {}) } };
-      const pack = packs.packIdOf(form.get("pack"));
+          ...(pack ? { packId: pack } : {}), ...(form.get("practice") === "yes" ? { practice: true } : {}) } };
       action.after = (data) => {
         const projectId = one(data, "project").projectId;
         if (pack) storePack(projectId, pack);
@@ -100,9 +100,13 @@ export async function renderListPage(options) {
   // The Industry Pack catalog is optional here: without it the form simply has no industry choice.
   const catalog = canCreate(me, options) ? listOf(await apiGet("/industry-packs/list").catch(() => null), "packs") : [];
   const creating = params.has("new") || projects.length === 0;
-  root.innerHTML = `${start.renderIntro({ creating, canAdd: isOwner(me) })}${canCreate(me, options) ? view.renderCreateForm(creating,
+  const trialOwner = isOwner(me) && canCreate(me, options) ? "LOCAL_USER:" + me.userId : null;
+  const guide = trialOwner ? `<section class="try-entry"><div><h2>Build and try an agent</h2>
+    <p>Pick an example, set its limits and check a signed run. You can start without a key.</p></div>
+    <a class="button" href="./a4?try=1">Choose a task</a></section>` : "";
+  root.innerHTML = `${guide}${start.renderIntro({ creating, canAdd: isOwner(me) })}${canCreate(me, options) ? view.renderCreateForm(creating,
     packs.packSelectHtml(catalog, packs.packIdOf(params.get("pack")), { fold: true, cards: true }), { start: options?.workspace?.start ?? null })
-    : `<p class="muted">${view.CREATE_NEEDS}.</p>`}${view.renderProjectList(projects)}`;
+    : `<p class="muted">${view.CREATE_NEEDS}.</p>`}${view.renderProjectList(projects, new Map(), trialOwner)}`;
   if (root.querySelector("#a4CreateForm")) bindQuestions(root.querySelector("#a4CreateForm"));
   bindCreateForm(root.querySelector("#a4CreateForm"));
   bindAddPerson(root.querySelector("#a4AddPerson"), root.querySelector("[data-a4-add-person]"));
@@ -117,5 +121,5 @@ export async function renderListPage(options) {
   const read = await Promise.all(open.map((project) => apiNativeRequest(`${API}/projects/${encodeURIComponent(project.projectId)}/readiness`)
     .then((data) => [project.projectId, one(data, "readiness")], () => null)));
   const section = root.querySelector("#a4ProjectList");
-  if (section) section.outerHTML = view.renderProjectList(projects, new Map(read.filter(Boolean)));
+  if (section) section.outerHTML = view.renderProjectList(projects, new Map(read.filter(Boolean)), trialOwner);
 }

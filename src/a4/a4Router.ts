@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
+import { answersDigestOf, aspireSpecOf } from "./spec/aspire.js";
 import { approvalDecisionSchema, approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
@@ -236,10 +237,10 @@ export const headStage = (project: Pick<A4ProjectRow, "stage">): A4Stage => proj
  * evaluated head must be `expectedHeadSeq`, the head the store then commits on (it refuses any other), so the write
  * lands on exactly the rows this evaluation read.
  */
-export function precheck(route: A4Route, projectId: string, action: A4Action, expectedHeadSeq: number): A4ReadinessState {
+export function precheck(route: A4Route, projectId: string, action: A4Action, expectedHeadSeq: number, fullIntegrity = false): A4ReadinessState {
   const now = Date.now();
   const state = loadA4State(route.store, projectId, now);
-  const { readiness } = evaluateFor(route.store, state, requirePrincipal(route), callOf(route), headStage(state.project), now);
+  const { readiness } = evaluateFor(route.store, state, requirePrincipal(route), callOf(route, undefined, fullIntegrity), headStage(state.project), now);
   try {
     assertAllowed(readiness, action);
   } catch (error) {
@@ -272,6 +273,8 @@ const createSchema = z.strictObject({
   name: z.string().trim().min(1).max(200).refine((value) => !/[\x00-\x1f\x7f-\x9f]/.test(value), "The project name cannot contain control characters."),
   agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, "Choose a valid agent ID.").optional(),
   archetype: z.string().trim().min(1).max(128).optional(),
+  packId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,80}$/).optional(),
+  packDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   expertise: z.enum(["novice", "practitioner", "expert"]),
   practice: z.boolean().optional() // one person trying A4 alone (a4Schema.practiceNow); refused where self-approval could not apply
 });
@@ -291,6 +294,10 @@ async function createProject(route: A4Route): Promise<void> {
     return apiSuccess(route.res, replay);
   }
   assertNoSecrets({ name: body.name, archetype: body.archetype ?? null }, "The project name");
+  const industryPack = body.packId ? (await import("./industryStarters.js")).packBinding(body.packId) : null;
+  if ((body.packId && !industryPack) || (!industryPack && body.packDigest)) throw a4Fail(400, "A4_UNKNOWN_PACK", "Choose a listed Industry Pack.");
+  if (body.packDigest && body.packDigest !== industryPack?.digest) throw a4Fail(409, "A4_PACK_CHANGED", "This pack has changed. Review the new example and rules before creating a project.");
+  route.assertAuthority?.();
   const slug = body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "agent";
   const agentId = body.agentId ?? `${slug}-${randomBytes(3).toString("hex")}`;
   let existing = true;
@@ -308,7 +315,7 @@ async function createProject(route: A4Route): Promise<void> {
   const call = callOf(route, request), practice = body.practice === true, start = startFacts(route.workspace, principal, call.hostedRouter === true);
   if (practice) assertPracticeAllowed(start);
   const result = route.store.createProject({ actor: principal, agentId, name: body.name, hostedRouter: call.hostedRouter === true, request,
-    profile: { expertise: body.expertise, archetype: body.archetype ?? null, ...(practice ? { practice: true as const } : {}) } });
+    profile: { expertise: body.expertise, archetype: body.archetype ?? null, ...(industryPack ? { industryPack } : {}), ...(practice ? { practice: true as const } : {}) } });
   apiSuccess(route.res, mutationResult(result, { agentId, practice, approvals: approvalsNote(start, practice), deployNote: start.deployNote }), result.replay ? 200 : 201);
 }
 
@@ -555,6 +562,8 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
     const readiness = evaluatedAt(headStage(state.project)).readiness; // returns no allowed/nextGate: one build-session read (buildRefusal)
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
+      aspireAnswersDigest: answersDigestOf(aspireSpecOf(state).answers),
+      industryPack: state.chain.find(link => link.kind === "CREATED")?.body.industryPack ?? null,
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
@@ -719,6 +728,15 @@ function verifyRead(route: A4Route, projectId: string): true {
 async function dispatch(route: A4Route): Promise<void> {
   const rest = route.pathname.slice(A4_API_PREFIX.length);
   if (rest === "/options" && route.method === "GET") return options(route);
+  if (rest === "/connections/local-models" && route.method === "POST") {
+    const { localModels } = await import("./modelChoices.js");
+    return localModels(route);
+  }
+  if (rest === "/starters" && route.method === "GET") {
+    assertQuery(route.params, []);
+    const { industryStarters } = await import("./industryStarters.js");
+    return apiSuccess(route.res, { starters: industryStarters() });
+  }
   if (rest === "/inbox" && route.method === "GET") return inbox(route);
   if (rest === "/projects" && route.method === "GET") {
     assertQuery(route.params, []);
@@ -739,6 +757,10 @@ async function dispatch(route: A4Route): Promise<void> {
       if (projectRead(route, projectId, tail)) return;
     } else {
       assertQuery(route.params, []);
+      if (tail === "/trial/review" || tail === "/trial/run") {
+        const { handleTrial } = await import("./trialRouter.js");
+        return handleTrial(route, projectId, tail === "/trial/run");
+      }
       if (await handleA4StageRoute(route, projectId, tail)) return;
       if (await projectMutation(route, projectId, tail)) return;
     }

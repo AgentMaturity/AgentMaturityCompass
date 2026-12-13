@@ -1,0 +1,97 @@
+import { z } from "zod";
+import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
+import { apiSuccess } from "../api/apiHelpers.js";
+import { STUDIO_NATIVE_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
+import { matchesTrialConnection, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
+import { checkIndustryBinding } from "./industryBinding.js";
+import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
+import { headSeqSchema } from "./a4Schema.js";
+
+export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
+  .refine(id => !id.includes("://") && !id.includes(".."));
+const reviewBody = z.strictObject({
+  expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_NATIVE_PROVIDERS),
+  model: modelName.optional(),
+  connection: trialConnection, example: z.string().trim().min(1).max(6000)
+});
+const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  apiKey: z.string().regex(/^[!-~]{8,4096}$/).optional() });
+
+/** Kept narrower than ordinary A4 reads. No forwarding, remote workspace or admin token can start a trial or link an account. */
+export function localOwner(route: A4Route) {
+  route.assertAuthority?.();
+  const principal = requirePrincipal(route);
+  const { req, native } = route;
+  const { host, origin } = req.headers;
+  const socket = req.socket;
+  const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+  if (!route.assertAuthority || principal.authSource !== "LOCAL_USER" || !principal.roles.includes("OWNER") ||
+      native?.principalId !== "session:" + principal.key || native.demo || native.executionAllowed() !== true ||
+      !loopback.includes(socket?.remoteAddress ?? "") || !loopback.includes(socket?.localAddress ?? "") ||
+      !["127.0.0.1", "localhost", "[::1]"].some(name => host === name + ":" + socket.localPort) ||
+      origin !== "http://" + host || Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"))) {
+    throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
+  }
+  return { principal, native };
+}
+
+function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>) {
+  const { principal, native } = localOwner(route);
+  const state = precheck(route, projectId, "ask", body.expectedHeadSeq, true);
+  const project = state.project;
+  if (project.created_by_key !== principal.key || project.stage !== "aspire" || project.hold || project.deployed_release_id)
+    throw a4Fail(403, "A4_TRIAL_DRAFT", "Try your own active Aspire draft before taking it through the approval steps.");
+  const { answers } = aspireSpecOf(state);
+  if (Object.values(answerGaps(answers)).some(items => items.length > 0))
+    throw a4Fail(409, "A4_BRIEF_INCOMPLETE", "Finish the required Aspire answers and review any changed answers first.");
+  const values = answerValues(answers);
+  const industryPack = checkIndustryBinding(state, values);
+  const lines = (key: string) => listValue(values.get(key)).join(" • ");
+  const context = trialContext(route.workspace, project.agent_id, body.provider);
+  const prompt = [
+    "Agent and job: " + lines("agent"), "Audience: " + lines("audience"),
+    ...(!lines("agent").endsWith(lines("goals")) ? ["Goal: " + lines("goals")] : []),
+    "Constraints: " + lines("constraints"), "Prohibited actions: " + lines("forbiddenActions"),
+    "Risk: " + lines("riskTier") + ". Governance: " + lines("governance") + ".",
+    ...(industryPack ? ["Industry Pack: " + industryPack.name + "."] : []),
+    ...(lines("markets") ? ["Markets for human review: " + lines("markets")] : []),
+    "Fictional input: " + JSON.stringify(body.example)
+  ].join("\n");
+  assertNoSecrets({ prompt, systemPrompt: context.systemPrompt, model: body.model ?? null }, "The trial instructions");
+  if (Buffer.byteLength(prompt, "utf8") > 16384) throw a4Fail(413, "A4_EXAMPLE_TOO_LONG", "Shorten the example or the task instructions.");
+  const actor = { principalId: native.principalId, agentId: project.agent_id, demo: false };
+  const input: NativeTaskStart = { clientRequestId: body.clientRequestId, agentId: actor.agentId, provider: body.provider,
+    ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
+  const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
+    contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
+  return { input, actor, binding, industryPack, systemPrompt: context.systemPrompt, native };
+}
+
+function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
+  return "reviewDigest" in body && "confirmed" in body && body.confirmed === true;
+}
+
+export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
+  localOwner(route);
+  const { body } = run ? await readJson(route, runBody) : await readJson(route, reviewBody);
+  if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
+    throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
+  try {
+    const { input, actor, binding, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
+    if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt });
+    if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions or model changed. Review the task again.");
+    if ((body.connection === "key") !== (body.apiKey !== undefined))
+      throw a4Fail(400, "INPUT_INVALID", "Provide a one-time key only for a run using your own API key.");
+    const assertCurrent = () => {
+      if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
+        throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
+    };
+    assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });
+    const task = await native.service.start(actor, input, { binding, secret: body.apiKey, assertCurrent });
+    apiSuccess(route.res, { task });
+  } catch (error) {
+    if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) throw a4Fail(error.statusCode, error.code, error.message);
+    throw error;
+  }
+}

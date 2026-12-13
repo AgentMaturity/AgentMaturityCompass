@@ -81,6 +81,7 @@ describe("Home's pieces", () => {
     expect(start.indexOf("homeRunTile")).toBeLessThan(start.indexOf("homeBuildTile"));
     expect(start).toContain("Try a sample task");
     expect(start).toContain("Local stand-in");
+    expect(start).toContain('href="./a4?try=1"');
     expect(start).toContain('href="./native-tasks?agent=my%20agent&amp;sample=1"');
     for (const html of [render(1), render(0, false)]) {
       expect(html.indexOf("homeBuildTile")).toBeLessThan(html.indexOf("homeRunTile"));

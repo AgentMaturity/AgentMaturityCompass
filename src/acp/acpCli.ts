@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
-import { NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
+import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
@@ -100,6 +100,8 @@ export function registerAcpCommands(program: Command): void {
       // P2-37: the agent's verified prompt pack and A4 context plugin, as Studio composed them; unset before anything runs.
       const composedPrompt = process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];
       delete process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];
+      const trialReview = process.env[NATIVE_TRIAL_REVIEW_ENV];
+      delete process.env[NATIVE_TRIAL_REVIEW_ENV];
       const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
       delete process.env[NATIVE_SDK_LAUNCH_ENV];
       try {
@@ -117,6 +119,7 @@ export function registerAcpCommands(program: Command): void {
           workspace: process.cwd(),
           agentId: opts.agentId,
           providerId: opts.provider,
+          ...(trialReview === undefined ? {} : { trialReview }),
           systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
           tools: opts.tools as "none" | "workspace",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}),

@@ -1,0 +1,258 @@
+import { apiNativeRequest } from "./api.js";
+import { API, me, params, root, uuid } from "./a4Send.js";
+import * as view from "./a4TrialView.js";
+
+const native = "/api/v1/native-tasks";
+const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body });
+const split = value => value.split("\n").map(item => item.trim()).filter(Boolean);
+const join = value => Array.isArray(value) ? value.join("\n") : String(value ?? "");
+const el = id => document.getElementById(id);
+const draftFor = pack => ({ name: pack.name + " helper", job: pack.task, audience: "A team member who reviews each draft",
+  style: "Write in simple language. Point out missing facts and ask for help if unsure.", never: pack.never, check: pack.check, market: "" });
+const draftOf = form => Object.fromEntries([...new FormData(form)].map(([key, value]) => [key.toLowerCase(), value.trim()]));
+
+export function answersFor(pack, draft, saved, prior) {
+  const values = { agent: draft.name + ": " + draft.job, problem: draft.job, goals: [draft.job], audience: split(draft.audience),
+    constraints: split(draft.style), forbiddenActions: split(draft.never), successMetrics: split(draft.check),
+    markets: split(draft.market), stations: saved.stations || [pack.id ? pack.stationId : "technology"],
+    riskTier: saved.riskTier || pack.riskTier, governance: saved.governance || pack.governance, expertise: saved.expertise || "novice" };
+  if (!Object.keys(saved).length) return Object.entries(values).map(([questionId, value]) => ({ questionId, value }));
+  // Never silently replace the full builder’s other answers, even with derived defaults.
+  const changes = [];
+  const fields = { job: "goals", audience: "audience", style: "constraints", never: "forbiddenActions", check: "successMetrics", market: "markets" };
+  for (const [field, questionId] of Object.entries(fields)) {
+    if (prior[field] === draft[field]) continue;
+    changes.push({ questionId, value: values[questionId] });
+    if (field === "job" && saved.problem === prior.job && saved.agent === prior.name + ": " + prior.job) {
+      for (const key of ["agent", "problem"]) changes.push({ questionId: key, value: values[key] });
+    }
+  }
+  return changes;
+}
+
+export async function mountTrial() {
+  const starters = [view.general, ...(await apiNativeRequest(API + "/starters")).starters];
+  let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
+  let draft = draftFor(pack), saved = {}, project, config, previous = [], review, task;
+  let selection = { provider: "stub", example: pack.example };
+  let step = 0, busy = false, pending, pollGeneration = 0;
+  const query = () => "?agentId=" + encodeURIComponent(project.agentId);
+  const path = () => API + "/projects/" + encodeURIComponent(project.projectId);
+  const taskPath = (id, action = "") => native + "/" + encodeURIComponent(id) + action + query();
+  const updateAddress = id => {
+    const url = new URL(location.href);
+    url.search = new URLSearchParams({ try: "1", project: project.projectId, ...(id ? { task: id } : {}) });
+    history.replaceState(null, "", url);
+  };
+  function draw(next, html, focus = true) {
+    step = next;
+    root.innerHTML = html;
+    if (focus) {
+      el("tryHeading").focus({ preventScroll: true });
+      root.scrollIntoView({ block: "start" });
+    }
+  }
+  function fail(error) {
+    const alert = el("trialAlert");
+    if (!alert) throw error;
+    alert.hidden = false;
+    alert.textContent = error?.message || "Studio could not confirm this step. Reopen the saved project to check before trying again.";
+    alert.tabIndex = -1;
+    alert.focus();
+  }
+  async function perform(operation) {
+    if (busy) return;
+    busy = true;
+    root.setAttribute("aria-busy", "true");
+    const controls = [...root.querySelectorAll("form button, [data-trial], [data-trial-station]")].filter(node => !node.disabled);
+    controls.forEach(node => { node.disabled = true; });
+    try { await operation(); } catch (error) { fail(error); }
+    finally {
+      controls.forEach(node => { node.disabled = false; });
+      busy = false;
+      root.removeAttribute("aria-busy");
+    }
+  }
+  function choose(item, focus) {
+    pack = item;
+    draft = draftFor(pack);
+    selection.example = pack.example;
+    draw(0, view.choose(starters, pack), false);
+    if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
+  }
+  async function connect() {
+    ++pollGeneration;
+    updateAddress();
+    const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
+    config = setup;
+    previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
+    if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
+    draw(2, view.connect(project, config, selection, draft, previous));
+  }
+  async function loadDraft(id) {
+    project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
+    if (project.stage !== "aspire" || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
+      throw new Error("This trial needs your own active Aspire draft. Open Agent projects to review the project or start a new one.");
+    }
+    pack = starters.find(item => item.id === (project.industryPack?.id ?? ""));
+    if (!pack || (pack.id && pack.digest !== project.industryPack.digest)) throw new Error("This pack changed. Start a new example to review the current version.");
+    draft = { ...draftFor(pack), name: project.name };
+    selection.example = pack.example;
+    if (project.revisionNo) {
+      const revision = await apiNativeRequest(path() + "/revisions/" + project.revisionNo + "/resolved");
+      saved = Object.fromEntries((revision.spec?.answers || []).map(item => [item.questionId, item.value]));
+      draft = { ...draft, job: join(saved.goals) || draft.job, audience: join(saved.audience), style: join(saved.constraints),
+        check: join(saved.successMetrics), never: join(saved.forbiddenActions), market: join(saved.markets) };
+    }
+  }
+  // Only non-secret draft writes can be retained for an explicit retry. A changed body gets a new id.
+  async function saveStep(destination, fields) {
+    const bytes = JSON.stringify([destination, fields]);
+    if (!pending || pending.bytes !== bytes) pending = { bytes, id: uuid() };
+    const data = await post(destination, { clientRequestId: pending.id, ...fields });
+    pending = null;
+    return data;
+  }
+  async function save(form) {
+    const next = draftOf(form);
+    if (Object.entries(next).some(([name, value]) => name !== "market" && !value)) throw new Error("Fill in the job and limits before saving.");
+    el("trialStatus").textContent = "Saving your draft…";
+    if (!project) {
+      const created = await saveStep(API + "/projects", { name: next.name, expertise: "novice", ...(pack.id ? { packId: pack.id, packDigest: pack.digest } : {}) });
+      project = { projectId: created.projectId, name: next.name, agentId: created.agentId, headSeq: created.seq };
+      updateAddress();
+      el("trialName").readOnly = true;
+    }
+    const answers = answersFor(pack, next, saved, draft);
+    if (!answers.length) return connect();
+    const result = await saveStep(path() + "/stages/aspire/answers", { answers, expectedHeadSeq: project.headSeq });
+    project.headSeq = result.seq;
+    draft = next;
+    saved = { ...saved, ...Object.fromEntries(answers.map(item => [item.questionId, item.value])) };
+    project = await apiNativeRequest(path());
+    await connect();
+  }
+  async function preview(form) {
+    const fields = new FormData(form);
+    const provider = config.providers.find(p => p.id === fields.get("provider"));
+    const example = fields.get("Example").trim();
+    if (!example) throw new Error("Write a fictional example first.");
+    selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: fields.get("Model").trim() }),
+      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example };
+    const request = { ...selection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
+    const data = await post(path() + "/trial/review", request);
+    review = { request, digest: data.reviewDigest };
+    draw(3, view.review(project, data));
+  }
+  async function launch() {
+    const key = el("trialKey");
+    const fields = { ...review.request, reviewDigest: review.digest, confirmed: true, ...(key ? { apiKey: key.value.trim() } : {}) };
+    if (key) key.value = "";
+    el("trialStatus").textContent = "Starting your one-time run…";
+    try {
+      const data = await post(path() + "/trial/run", fields);
+      updateAddress(data.task.taskId);
+      void follow(data.task.taskId, true);
+    } finally { delete fields.apiKey; }
+  }
+  async function follow(id, verify) {
+    const generation = ++pollGeneration;
+    const current = () => generation === pollGeneration && root.isConnected;
+    draw(4, view.waiting(project, null, "Checking the recorded task…"));
+    const deadline = Date.now() + 155_000;
+    try {
+      let poll;
+      for (;;) {
+        poll = await apiNativeRequest(taskPath(id) + "&cursor=0");
+        if (!current()) return;
+        task = poll.task;
+        if (task.taskId !== id || task.agentId !== project.agentId || task.trial?.projectId !== project.projectId)
+          throw new Error("This run belongs to another project.");
+        if (!["starting", "running", "cancel-requested", "verifying"].includes(task.state)) break;
+        if (Date.now() > deadline) throw new Error("This run is taking longer than expected. Reopen the saved task to check it.");
+        if (!root.querySelector('[data-trial="cancel"]')) draw(4, view.waiting(project, task, "Waiting for a reply…"), false);
+        await new Promise(done => setTimeout(done, 800));
+      }
+      if (verify && task.sessionId && (task.state === "idle" || (task.state === "closed" && (verify === "again" || task.verification === "not-verified")))) {
+        draw(4, view.waiting(project, null, "Checking the signed record…"), false);
+        task = await post(taskPath(id, "/verify"), { expectedRevision: task.revision });
+        poll = await apiNativeRequest(taskPath(id) + "&cursor=0");
+        if (!current()) return;
+        task = poll.task;
+      }
+      const [currentProject, discussion] = await Promise.all([
+        apiNativeRequest(path()).catch(() => null),
+        apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null)
+      ]);
+      if (!current()) return;
+      const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
+      draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
+        currentProject, draft.check, assessment?.body));
+    } catch (error) {
+      if (!current()) return;
+      el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",
+        href: "./native-tasks?agent=" + encodeURIComponent(project.agentId) + "&task=" + encodeURIComponent(id) }));
+      fail(error);
+    }
+  }
+  root.addEventListener("change", event => {
+    if (busy) return;
+    if (event.target.id === "trialPack") choose(starters.find(item => item.id === event.target.value), "#trialPack");
+    if (event.target.id === "trialProvider") {
+      const selected = config.providers.find(item => item.id === event.target.value);
+      el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
+    }
+  });
+  root.addEventListener("submit", event => {
+    event.preventDefault();
+    const form = event.target;
+    void perform(() => step === 1 ? save(form) : step === 2 ? preview(form) : launch());
+  });
+  root.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || busy) return;
+    const station = button.dataset.trialStation;
+    if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
+    const action = button.dataset.trial;
+    if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
+    else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
+    else if (action === "back" || action === "again") void perform(connect);
+    else if (action === "models") void perform(async () => {
+      const provider = el("trialProvider").value;
+      el("trialAlert").hidden = true;
+      el("trialStatus").textContent = "Reading this local server’s model names…";
+      try {
+        const data = await post(API + "/connections/local-models", { provider });
+        if (el("trialProvider")?.value !== provider || data.provider !== provider) return;
+        if (!data.models?.length) throw new Error("This server listed no usable models. Load a model first.");
+        const select = Object.assign(document.createElement("select"), { name: "Model", id: "trialModel", required: true });
+        for (const id of data.models) select.add(new Option(id, id));
+        el("trialModel").replaceWith(select);
+        select.focus();
+      } finally { if (el("trialStatus")) el("trialStatus").textContent = ""; }
+    });
+    else if (action === "verify") void follow(task.taskId, "again");
+    else if (action === "accept" || action === "revise") void perform(async () => {
+      const verdict = action === "accept" ? "Meets my check" : "Needs changes";
+      const note = "My assessment of trial " + task.taskId + " — " + verdict;
+      await saveStep(path() + "/comments", { cardId: "trial-" + task.taskId, body: note });
+      await loadDraft(project.projectId);
+      await follow(task.taskId, false);
+    });
+    else if (action === "cancel") void perform(async () => {
+      await post(taskPath(task.taskId, "/cancel"), { expectedRevision: task.revision });
+      el("trialStatus").textContent = "Cancellation requested. A provider may already have received the input.";
+    });
+  });
+  const id = params.get("project");
+  if (id === null) return draw(0, view.choose(starters, pack), false);
+  draw(0, view.frame(0, "Open your draft", '<a href="./a4?try=1">Start a new example</a>'), false);
+  await perform(async () => {
+    if (!/^a4p_[0-9a-f]{32}$/.test(id)) throw new Error("This project link is incomplete. Open it from Agent projects.");
+    await loadDraft(id);
+    const existing = params.get("task");
+    if (existing && /^[0-9a-f]{64}$/.test(existing)) void follow(existing, true);
+    else if (project.revisionNo) await connect();
+    else draw(1, view.define(pack, draft, project));
+  });
+}

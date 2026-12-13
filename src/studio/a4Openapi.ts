@@ -3,6 +3,7 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
+import { STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "./nativeTaskTypes.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -59,6 +60,9 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
   const stagePath = path("stage", stage);
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
+    "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
+      "A4Response", { write: true, body: "A4LocalModels" }) },
+    "/api/v1/a4/starters": { get: operation("Editable fictional tasks, risks and regulatory references for each Industry Pack", "A4Response") },
     "/api/v1/a4/inbox": { get: operation("This principal's non-READY mandatory readiness items across the projects it reads", "A4Response") },
     "/api/v1/a4/projects": {
       get: operation("Projects this principal reads (members; workspace OWNER and AUDITOR read all)", "A4Response"),
@@ -81,6 +85,10 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       [path("revisionNo", integer)]) },
     [`${p}/transitions`]: { get: read("Transitions (amc.a4-transition/v1), at most 512 per page", [query("cursor", integer, "The first seq to return.")]) },
     [`${p}/gates`]: { get: read("Gates with their decisions and quorum (amc.a4-gate/v1)") },
+    [`${p}/trial/review`]: { post: operation("Preview one tool-free fictional example for the signed-in local owner. No model is called.", "A4Response",
+      { write: true, body: "A4TrialReview", parameters: [project] }) },
+    [`${p}/trial/run`]: { post: operation("Run the reviewed example once as a native task. This never grants approval or deployment.", "A4Response",
+      { write: true, body: "A4TrialRun", parameters: [project] }) },
     [`${p}/members`]: { get: read("Members; owners also see who can be added"), post: write("Add, change or remove a member (owner)", "A4Members") },
     [`${p}/members/invite`]: { post: write("Invite a person (workspace owner signed in): creates their account with a first password shown once (an existing ACTIVE account is added as it is) and adds them as an approver", "A4Invite", [], "201") },
     [`${p}/comments`]: { get: read("Comments (bodies read from the encrypted blob store; VAULT_LOCKED when it is locked)", [query("card", string, "Only this card.")]),
@@ -165,6 +173,10 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 }
 
 export function a4Schemas(): Record<string, unknown> {
+  const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
+    example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
+    connection: { type: "string", enum: ["sample", "local", "configured", "key"] }, provider: { type: "string", enum: STUDIO_NATIVE_PROVIDERS } };
+  const trialRequired = ["clientRequestId", "expectedHeadSeq", "example", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
     A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string, code: string,
@@ -172,8 +184,14 @@ export function a4Schemas(): Record<string, unknown> {
     A4Response: object({ ok: { type: "boolean", enum: [true] }, data }),
     A4MutationResponse: object({ ok: { type: "boolean", enum: [true] }, data: object({ projectId: string, seq: integer, kind: string, bodyDigest: digest,
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
+    A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
+    A4TrialReview: object(trial, trialRequired),
+    A4TrialRun: object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
+      apiKey: { type: "string", writeOnly: true, description: "One-time key, required only for the key connection. Never part of the signed task." } },
+      [...trialRequired, "confirmed", "reviewDigest"]),
     A4CreateProject: object({ clientRequestId: requestId, name: { type: "string", minLength: 1, maxLength: 200 },
       agentId: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,127}$" }, archetype: { type: "string", minLength: 1, maxLength: 128 },
+      packId: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,80}$" }, packDigest: digest,
       expertise: { type: "string", enum: ["novice", "practitioner", "expert"] },
       practice: { type: "boolean", description: "A practice project: one person trying A4 alone may approve their own work, each such approval recorded and shown as self-approved; refused (409 A4_PRACTICE_NOT_AVAILABLE) when more than one person can sign in or the signed policy rules it out." } },
       ["clientRequestId", "name", "expertise"]),

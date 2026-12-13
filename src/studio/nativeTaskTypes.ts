@@ -3,10 +3,16 @@ import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
+import type { TrialBinding, TrialLaunch } from "./nativeTrial.js";
 import type { SteeringResult } from "../agent/steering.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
-export type NativeTaskProvider = "stub" | "openai" | "openai-responses" | "anthropic" | "deepseek" | "gemini" | "gemini-audio" | "ollama";
+/** Studio never takes an endpoint or a credential name from the browser. */
+export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio",
+  "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
+export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
+export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] as const;
+export type NativeTaskProvider = typeof STUDIO_NATIVE_PROVIDERS[number];
 export class NativeTaskServiceError extends Error {
   readonly code: string;
   /** Fixed codes a page may show beside the message (a residency refusal's reason and detail); never raw error text. */
@@ -116,6 +122,7 @@ export interface NativeTaskHistory {
   readonly message: string;
 }
 export interface NativeTaskView {
+  readonly trial?: TrialBinding;
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
@@ -162,7 +169,7 @@ export interface NativeTaskService {
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
   list(actor: NativeTaskActor, includeArchived?: boolean): readonly NativeTaskView[];
-  start(actor: NativeTaskActor, input: NativeTaskStartRequest): Promise<NativeTaskView>;
+  start(actor: NativeTaskActor, input: NativeTaskStartRequest, trial?: TrialLaunch): Promise<NativeTaskView>;
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;

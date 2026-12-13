@@ -8,7 +8,7 @@ import { stageAction, stageCards } from "./a4Cards.js";
 import * as view from "./a4View.js";
 import * as start from "./a4Start.js";
 import * as packs from "./a4Pack.js";
-import { approvalWaiting, canCreate } from "./a4Who.js";
+import { approvalWaiting, canCreate, isOwner } from "./a4Who.js";
 import { register as registerAspire } from "./a4Aspire.js";
 import { register as registerAssemble } from "./a4Assemble.js";
 import { register as registerAdapt } from "./a4Adapt.js";
@@ -66,6 +66,8 @@ async function showHomeEntry() {
     setMe(who);
     const projects = listOf(await apiNativeRequest(`${API}/projects`), "projects");
     if (!card || (projects.length === 0 && !canCreate(who, options))) return;
+    // New owners go directly to the guided trial. Other builders can open the inline project form.
+    if (!projects.length && isOwner(who)) return;
     const catalog = projects.length === 0 ? listOf(await apiGet("/industry-packs/list").catch(() => null), "packs") : [];
     const waiting = await approvalWaiting(projects, who, apiNativeRequest, API);
     // The route and the Next line read the project's state from its head-stage readiness (a4Journey projectState): a hold,
@@ -124,7 +126,7 @@ function mountProject(projectId, options) {
   const drafts = new Map();
   // ?pack= starts Aspire from an Industry Pack: its suggestions fill empty answers once, on the page only (a4Pack.js).
   // The pack chosen at the start stays with the project in this browser (A4-09), not only in the address.
-  const startPackId = packs.packIdOf(params.get("pack")) ?? packs.packIdOf(storedPack(projectId));
+  let startPackId = packs.packIdOf(params.get("pack")) ?? packs.packIdOf(storedPack(projectId));
   if (packs.packIdOf(params.get("pack"))) storePack(projectId, packs.packIdOf(params.get("pack")));
   let startPack = null, packFilled = null, packFilledAt = null;
   // Save answers binds the head the first answer edit began on, and each edited answer remembers Studio's value then:
@@ -282,7 +284,7 @@ function mountProject(projectId, options) {
       answers: shownAnswers(), understandingCurrent: state.understandingCurrent, exampleOffered: start.FILLABLE.has(stage) && stage === state.project.stage };
     // The panel carries the project's name, notices and route; who the project is, its version and its stage links
     // sit one click away under "About this project", with the eight steps in a list.
-    root.innerHTML = `${view.holdBanner(project)}${start.renderStartHere(ctx)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0) : ""}${conflict ? view.renderConflict(conflict) : ""}
+    root.innerHTML = `${view.holdBanner(project)}${start.renderStartHere(ctx)}${startPack && stage === "aspire" ? packs.packPanelHtml(startPack, state.project.revisionNo === packFilledAt ? packFilled ?? 0 : 0, project.industryPack) : ""}${conflict ? view.renderConflict(conflict) : ""}
       <details class="card more-info a4-about" data-a4-open="about"><summary>About this project</summary><div class="more-info-body"><p class="muted">Agent <code>${view.esc(project.agentId)}</code> ·
         <span title="revision ${view.esc(project.revisionNo)}, head ${view.esc(project.headSeq)}">version ${view.esc(project.revisionNo)}</span></p>${view.stageLinks(project, stage)}${view.movedNote(project, stage)}
         <p class="muted">${view.esc(readiness.claimBoundary)}</p><h4>The eight steps of a stage</h4><div id="a4Steps"></div></div></details>
@@ -643,6 +645,7 @@ function mountProject(projectId, options) {
 
   /** Once per page load, on the project's own Aspire Ask step: the pack named in ?pack= suggests its answers. */
   async function startFromPack() {
+    startPackId = packs.packIdOf(state.project?.industryPack?.id) ?? startPackId;
     if (!startPackId || packFilled !== null || stage !== "aspire" || state.project?.stage !== "aspire" || state.project?.step !== "asked") return;
     packFilled = 0;
     try {
@@ -791,6 +794,10 @@ async function main() {
     strip?.reset();
     if (claims.length > 0) deliver?.(claims);
   });
+  if (page === "a4" && params.has("try") && canCreate(me, options) && me.roles.includes("OWNER")) {
+    const { mountTrial } = await import("./a4Trial.js");
+    return mountTrial();
+  }
   if (page === "a4") return renderListPage(options);
   if (!projectIdFromUrl) {
     root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;

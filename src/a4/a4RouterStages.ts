@@ -18,6 +18,7 @@ import { effectiveTrustTier, eventMeta, readerTrustFor } from "../claims/evidenc
 import { signArtifactFile } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { checkIndustryBinding } from "./industryBinding.js";
 import { auditA4 } from "./a4Audit.js";
 import { a4ProjectsRoot, putPrivate } from "./a4Blobs.js";
 import { compactSpec, writeDerived } from "./a4Derived.js";
@@ -297,6 +298,7 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
           if (bank.length > 0 && !bank.some((question) => question.id === answer.questionId)) throw a4Fail(400, "A4_UNKNOWN_QUESTION", `no question ${answer.questionId} at ${stage}`);
           merged.set(answer.questionId, { questionId: answer.questionId, value: answer.value ?? null, source: "user", answeredAtRevision: revisionNo, dependencyDigest: "" });
         }
+        if (stage === "aspire") checkIndustryBinding(state, new Map([...merged].map(([key, answer]) => [key, answer.value])));
         // dependencyDigest = sha256(canonical answers of dependsOn), recomputed for the answers given now (design §9.2).
         for (const answer of fields.answers!) {
           const dependsOn = bank.find((question) => question.id === answer.questionId)?.dependsOn ?? [];

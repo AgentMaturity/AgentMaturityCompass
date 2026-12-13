@@ -195,7 +195,7 @@ export function renderCreateForm(open, industryHtml = "", { home = false, start 
 }
 
 /** Each project as a row: its name, its route (projectState, from its readiness when read) and Open; codes in small print. */
-export function renderProjectList(projects, readinessOf = new Map()) {
+export function renderProjectList(projects, readinessOf = new Map(), trialOwner = null) {
   if (projects.length === 0) return "";
   const where = (project) => routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: STAGE_PLAIN[name],
     state: index < STAGES.indexOf(project.stage) ? "done" : name === project.stage ? projectState(project, readinessOf.get(project.projectId) ?? null) : "todo" })),
@@ -204,7 +204,7 @@ export function renderProjectList(projects, readinessOf = new Map()) {
     <div class="a4-project-words"><a href="./a4Project?project=${encodeURIComponent(project.projectId)}"><strong>${esc(project.name)}</strong></a>
     <span class="muted">${esc(STAGE_PLAIN[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
     <small class="a4-code">${project.readiness ? `${sayCode("readinessStatus", project.readiness.status)} · ` : ""}agent <code>${esc(project.agentId)}</code> · r${esc(project.revisionNo)}</small>${holdBanner(project)}</div>
-    ${where(project)}</li>`).join("")}</ul></section>`;
+    ${where(project)}${trialOwner && project.createdByKey === trialOwner && project.stage === "aspire" && !project.hold ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}</li>`).join("")}</ul></section>`;
 }
 
 /** The page keeps the stage it opened on (a4.js); when the project is at another stage, it says so. */

@@ -1,0 +1,204 @@
+import { esc } from "./a4View.js";
+import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
+import { icon } from "./iconSet.js";
+import { providerLabel } from "./nativeTasksView.js";
+
+export const stations = ["general", "education", "environment", "health", "wealth", "technology", "mobility", "governance"];
+export const general = {
+  id: "", stationId: "general", name: "Meeting notes", riskTier: "low", governance: "standard", references: [],
+  task: "Turn meeting notes into a short list of next steps.", example: "Jo will call the venue on Friday. Someone needs to order lunch.",
+  check: "List a person and a date for each task. Mark missing details as unknown.",
+  never: "Send messages, invent details or assign people without their agreement."
+};
+const title = value => value.charAt(0).toUpperCase() + value.slice(1);
+const option = (id, name, selected) => `<option value="${esc(id)}"${id === selected ? " selected" : ""}>${esc(name)}</option>`;
+const btn = (label, action, secondary = false) => `<button type="button" data-trial="${action}"${secondary ? ' class="secondary"' : ""}>${esc(label)}</button>`;
+const back = (label = "Back") => btn(label, "back", true);
+const actions = (label, previous = "Back") => `<div class="try-actions">${back(previous)}<button type="submit">${label}</button></div>`;
+const field = (id, label, value, rows = 0, extra = "") => `<label for="trial${id}">${label}</label>${rows
+  ? `<textarea id="trial${id}" name="${id}" rows="${rows}" maxlength="${id === "Example" ? 6000 : 1200}" required ${extra}>${esc(value)}</textarea>`
+  : `<input id="trial${id}" name="${id}" maxlength="${id === "Name" ? 100 : 200}" value="${esc(value)}" required autocomplete="off" ${extra}>`}`;
+const limit = "This run can only return text. It cannot use tools, change files or contact anyone.";
+const privacy = "Use made-up details only. AMC keeps a record of this run. Leave out passwords, real names and private data.";
+
+export function frame(step, heading, content, project) {
+  const steps = ["Choose", "Define", "Connect", "Review", "Result"];
+  return `<section class="try-forge" aria-labelledby="tryHeading">
+    <div class="try-top"><a href="./a4">Agent projects</a>${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
+    <ol class="try-progress" aria-label="Build and try">${steps.map((name, index) =>
+      `<li ${index === step ? 'aria-current="step"' : ""} class="${index < step ? "past" : ""}"><span>${index + 1}</span>${name}</li>`).join("")}</ol>
+    <h2 tabindex="-1" id="tryHeading">${esc(heading)}</h2>
+    <div id="trialAlert" role="alert" hidden></div><p id="trialStatus" role="status"></p>
+    ${content}</section>`;
+}
+
+function references(pack) {
+  if (!pack.id) return "";
+  return `<p class="try-tip">${esc(title(pack.contentStatus || "experimental"))} pack. ${esc(QUESTIONNAIRE_NOTICE)}</p>
+    <details><summary>Rules to check with your team (${pack.references.length})</summary>
+    <p>These references come with the pack. Confirm current rules and local requirements with a qualified reviewer. Selecting a pack does not establish compliance.</p>
+    <ul>${pack.references.map(ref => `<li>${esc(ref.citation || ref.text)}<br><small>${esc(ref.jurisdiction)} · ${esc(ref.status)} · Last reviewed ${esc(ref.lastReviewed || "date unknown")}</small></li>`).join("")}</ul></details>`;
+}
+export function choose(starters, pack) {
+  const matches = starters.filter(item => item.stationId === pack.stationId);
+  return frame(0, "What would you like help with?", `<p>Choose a field for a ready-made example. You can change the job and its limits next.</p>
+    <div class="try-columns"><div><div role="group" aria-label="Field" class="try-fields">${stations.map(station =>
+      `<button type="button" data-trial-station="${station}" aria-pressed="${pack.stationId === station}">
+        ${icon(station === "general" ? "agent" : station, { size: 26 })}${title(station)}</button>`).join("")}</div>
+      <label for="trialPack">${pack.id ? "Industry Pack" : "Starting point"}</label>
+      <select id="trialPack">${matches.map(item => option(item.id, item.name, pack.id)).join("")}</select>
+      ${references(pack)}</div>
+      <div class="try-note"><p class="try-kicker">${esc(pack.name)}</p><h3>${esc(pack.task)}</h3>
+        <p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p>
+        ${btn("Use this example", "choose")}</div></div>
+    <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>`);
+}
+
+export function define(pack, draft, project) {
+  return frame(1, "Give your agent one clear job", `<p>${privacy} You can edit the saved project later.</p>
+    <form id="trialBrief"><div class="try-columns"><div>
+      ${field("Name", "Agent name", draft.name, 0, project ? "readonly" : "")}
+      ${field("Job", "What should it do?", draft.job, 3)}
+      ${field("Audience", "Who will read the answer?", draft.audience, 2)}
+      ${field("Style", "How should it respond?", draft.style, 2)}
+      </div><div>
+      ${field("Never", "What must it never do?", draft.never, 3)}
+      ${field("Check", "How will you check the answer?", draft.check, 3)}
+      <label for="trialMarket">Country or region, if known</label><textarea id="trialMarket" name="Market" maxlength="1200" rows="2">${esc(draft.market)}</textarea>
+      <p class="try-tip">${pack.id ? `${esc(pack.name)} requires ${esc(pack.riskTier)} risk controls and separate approval for regulated use.` :
+        "This general example starts as a low-risk draft for a person to review. For regulated work, choose an Industry Pack."}</p>${references(pack)}</div></div>
+      ${actions("Save and choose a model", project ? "Keep saved version" : "Change example")}</form>`, project);
+}
+
+export function connectionOptions(provider, model, connection) {
+  if (provider.id === "stub") return "<p>AMC will record a fixed sample reply here. No model, API key or payment is needed.</p>";
+  const configured = provider.credential?.configured === true;
+  const label = provider.id === "anthropic" ? "Claude" : providerLabel(provider.id);
+  return `${provider.local ? btn("Find local models", "models", true) : ""}
+    <div id="trialModelChoice">${field("Model", "Model name", model || "", 0, 'spellcheck="false"')}</div>
+    <p class="muted">${provider.local ? "Use the exact name shown by your running local server." :
+      `Enter a model ID from ${esc(label)}. Access and charges depend on your account.`}</p>
+    ${provider.local ? "" : `<label for="trialConnection">How to connect</label>
+    <select id="trialConnection" name="connection">
+      ${configured ? option("configured", "Use the key already on this computer", connection) : ""}
+      ${option("key", "Use an API key once", configured ? connection : "key")}</select>
+    <p>Enter a key only after reviewing the task. A subscription password is never needed here.</p>`}`;
+}
+
+export function connect(project, config, selection, draft, previous) {
+  const provider = config.providers.find(p => p.id === selection.provider) || config.providers[0];
+  const group = (label, items) => `<optgroup label="${label}">${items.map(item => option(item.id,
+    item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
+  return frame(2, "Choose where to run it", `<form id="trialConnect"><div class="try-columns"><div>
+    <label for="trialProvider">Connection</label><select id="trialProvider" name="provider">
+      ${option("stub", "Sample reply · free", provider.id)}
+      ${group("On this computer", config.providers.filter(p => p.local && p.id !== "stub"))}
+      ${group("Cloud model with an API key", config.providers.filter(p => !p.local))}</select>
+    <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
+    <details><summary>Using a subscription?</summary><p>ChatGPT and Claude subscriptions have separate sign-in options. Your chat password cannot be used as an API key.</p></details>
+    </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
+    ${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p></div></div>
+    ${actions("Review this run", "Edit the job")}</form>
+    ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
+      `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);
+}
+
+export function review(project, data) {
+  const sample = data.connection === "sample", cloud = !sample && data.connection !== "local";
+  return frame(3, "Review exactly what will be sent", `<form id="trialRun" autocomplete="off">
+    <div class="try-columns"><div><h3>Instructions and fictional input</h3>
+    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div></div>
+    <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
+    ${data.model ? `<p>${esc(data.model)}</p>` : ""}
+    <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
+      cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
+    <p>${limit}</p><p>One turn. No automatic retries. You decide whether the answer is useful.</p>
+    ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
+      <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
+    ${actions(sample ? "Run sample" : "Send and run once")}</div></div></form>`, project);
+}
+
+export function waiting(project, task, message) {
+  return frame(4, "Recording your run", `<div class="try-note"><h3>${esc(project.name)}</h3><p role="status">${esc(message)}</p>
+    <p>${limit}</p>${task && ["running", "starting"].includes(task.state) ? btn("Cancel run", "cancel", true) : ""}
+    </div>`, project);
+}
+
+const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
+export function result(project, task, events, incomplete, latest, criterion, assessment) {
+  const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
+  const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
+  const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
+    task.trial?.answersDigest === latest.aspireAnswersDigest && task.trial?.packDigest === (latest.industryPack?.digest ?? null);
+  const tools = !!task.sessionId && task.history?.status === "authenticated" && !!task.turnEndReason &&
+    task.tools === "none" && task.revision === 1 && task.maxSteps === 1 && !incomplete &&
+    events.some(event => event.kind === "user") && !events.some(event => event.kind.startsWith("tool"));
+  const checks = [[matched, "Matches the current draft"], [tools, "One turn with no tools"], [answered && !incomplete, "Complete reply recorded"], [verified, "Signature checked"]];
+  const output = events.filter(event => event.kind === "assistant").map(event => event.text).join("");
+  const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
+    "This record checked against the trusted monitor key." : task.error?.startsWith("NOT PINNED") ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
+    "AMC could not confirm the signature. Open the record to check what happened.";
+  return frame(4, answered ? "Review the reply and its record" : "The run needs attention", `<div class="try-columns">
+    <div id="trialResult"><h3>${sample ? "Sample reply" : "Model reply"}</h3>
+    <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(task.model || providerLabel(task.provider)) + " · Review for accuracy before using this draft."}</p>
+    ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
+    ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
+      `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
+    ${!sample && output ? compareInput(events, output) : ""}
+    ${matched ? `<div class="try-assess"><h4>Your success check</h4><p>${esc(criterion)}</p>
+      ${assessment ? `<p>Saved as a personal assessment</p><small>${esc(assessment)}</small>` :
+      !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
+      "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
+      '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}
+    ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
+    <p><a href="${linked(project, task)}">Open full task record</a></p></div>
+    <div class="try-note" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 run checks passed</h3>
+      <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
+      <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
+      <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
+        "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
+        "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
+      <div class="try-actions">${matched ? btn("Try another run", "again") : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
+    <p class="try-foot">Ready to refine this draft? <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);
+}
+
+/** Literal data check. No inference about paraphrases, missing information or general truth. */
+export function inputWarnings(source, answer) {
+  const facts = text => (text.match(/https?:\/\/[^\s<>"']{1,512}|\b(?:noon|midnight|today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b\d{1,4}[-/]\d{1,2}[-/]\d{1,4}\b|\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|\b\d{1,2}:\d{2}\b|(?:[$€£₹¥]|\b(?:usd|eur|gbp|inr)\s)\s?\d[\d,]*(?:\.\d+)?/giu) || []).map(value => value.replace(/[.,;!?)]*$/, ""));
+  const key = value => {
+    if (/^https?:/i.test(value)) return value;
+    const token = value.toLowerCase().replaceAll(/\s/g, "");
+    if (token === "noon") return "12:00";
+    if (token === "midnight") return "0:00";
+    const time = /^(\d{1,2})(?::([0-5]\d))?(am|pm)?$/.exec(token);
+    if (!time || (!time[2] && !time[3])) return token;
+    let hour = Number(time[1]);
+    if (time[3]) {
+      if (hour < 1 || hour > 12) return token;
+      hour = hour % 12 + (time[3] === "pm" ? 12 : 0);
+    }
+    return String(hour) + ":" + (time[2] || "00");
+  };
+  const known = new Set(facts(source).map(key));
+  const added = [];
+  for (const fact of facts(answer)) {
+    if (!known.has(key(fact))) { added.push(fact); known.add(key(fact)); }
+    if (added.length >= 8) break;
+  }
+  return added;
+}
+
+function compareInput(events, answer) {
+  const marker = "\nFictional input: ";
+  const message = events.find(event => event.kind === "user")?.text ?? "";
+  const start = message.lastIndexOf(marker);
+  let source;
+  if (start >= 0) {
+    try { source = JSON.parse(message.slice(start + marker.length)); } catch { /* an incomplete record has no check */ }
+  }
+  if (typeof source !== "string") return '<p class="try-warn">The original example could not be read. Compare the full record by hand.</p>';
+  const added = inputWarnings(source, answer);
+  return `<div class="try-compare"><h4>Compare with the input</h4><div class="try-example">${esc(source)}</div>
+    ${added.length ? `<p class="try-warn"><strong>Check these additions before using the draft</strong></p><ul>${added.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}
+    <p class="muted">AMC highlights up to eight new times, numeric dates, English day names, currency amounts and web links. This limited comparison can miss mistakes.</p></div>`;
+}

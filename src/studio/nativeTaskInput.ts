@@ -9,7 +9,7 @@ import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudi
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
+import { STUDIO_NATIVE_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 export const NATIVE_TASK_MAX_TEXT_BYTES = 16_384;
@@ -42,7 +42,7 @@ function exactlyOne(value: { prompt?: string; input?: unknown }, context: z.Refi
 }
 export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid(),
   agentId: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/),
-  provider: z.enum(["stub", "openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama"]),
+  provider: z.enum(STUDIO_NATIVE_PROVIDERS),
   model: z.string().min(1).max(200).refine(value => !/[\x00-\x1f\x7f]/.test(value)).optional(),
   tools: z.enum(["none", "workspace"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), ...payload,
@@ -85,7 +85,7 @@ export function assertNativeTaskData(value: unknown): void {
 
 export function nativeTaskInputCapabilities(provider: NativeTaskProvider): NativeTaskInputCapabilities {
   // deepseek-chat@1 refuses signed image input at its encoder; ollama-chat@1 carries images in its separate array.
-  const images = provider !== "stub" && provider !== "deepseek", audio = provider === "gemini-audio";
+  const images = ["openai", "openai-responses", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
     imageMimeTypes: !images ? [] : provider === "gemini" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? 8 : 0, maxAudios: audio ? 8 : 0,

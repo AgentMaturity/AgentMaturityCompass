@@ -1,3 +1,5 @@
+import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
@@ -29,7 +31,7 @@ import { loadWorkloadTrustConfig } from "../identity/workload/workloadTrust.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { revokeLease, revokedLeaseIdSet } from "../leases/leaseStore.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
-import { NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
+import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -40,16 +42,16 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
+import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskState, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
-/** Credentialed providers and their references; stub and ollama (a local model server) need none. */
-const REFS = { openai: "OPENAI_API_KEY", "openai-responses": "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", deepseek: "DEEPSEEK_API_KEY",
-  gemini: "GEMINI_API_KEY", "gemini-audio": "GEMINI_API_KEY" } as const;
-const CREDENTIALED = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio"] as const;
-type CredentialedProvider = typeof CREDENTIALED[number];
-const credentialed = (provider: NativeTaskDescriptor["provider"]): provider is CredentialedProvider => (CREDENTIALED as readonly string[]).includes(provider);
+function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
+  if (!(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
+  const ref = defaultCredentialRefFor(provider, undefined);
+  if (!ref) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
+  return ref;
+}
 const SWEEP_MS = 10_000;
 /** P0-62: how long reads may keep meeting a moving store (CHANGED) before Studio fails closed and names that cause. */
 const SETTLE_MS = 30_000;
@@ -305,7 +307,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         : "No native session has been recorded yet. Admission is not task completion." };
     const recovery = !entry.client && d.sessionId && !d.closed && !p?.closed && p?.history.backend === "jsonl"
       ? inspectJsonlSessionRecovery({ workspace, sessionId: d.sessionId, agentId: d.agentId }) : null;
-    const resumeBlockedReason = !entry.client && d.sessionId && !d.closed && !p?.closed
+    const resumeBlockedReason = d.trial ? "Review a new example in A4 Forge. This run allows one turn." : !entry.client && d.sessionId && !d.closed && !p?.closed
       ? !p ? "Authenticate the original persisted history before requesting resume."
         : recovery && !recovery.eligible ? recovery.message : null : null;
     const validation = nativeTaskValidationView(d.validation, p?.validation,
@@ -317,16 +319,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
-      lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: !entry.client && p?.closed ? "closed" : entry.state,
+      lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, error: entry.projectionError ?? entry.error,
       validationSelection: d.validation ?? null, validation, plans: p?.plans ?? [], usage: p?.usage,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
       history, resumeBlockedReason, runtimeStopsAt: entry.client ? entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
-      canResume: !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
+      canResume: !d.trial && !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
       execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
         orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
     // Released task history is reconstructed on demand, not retained for every descriptor in memory.
@@ -341,7 +343,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the credentials home below.
       TRUST_WORKSPACE_ENV];
-    if (credentialed(provider)) permitted.push(REFS[provider]);
+    const ref = operatorRef(provider);
+    if (ref) permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.homeDir; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
@@ -361,16 +364,17 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
-      if (!actor.demo) for (const id of CREDENTIALED) {
+      if (!actor.demo) for (const id of STUDIO_KEY_PROVIDERS) {
+        const ref = operatorRef(id)!;
         // Describe with exactly that child's intentional reference, never resolve or expose its value.
         const providerStore = new LocalCredentialsService({ homeDir: paths.homeDir, path: paths.file, env: childEnvironment(id), projectDir: null, includeDotenv: false, watch: false });
-        try { const description = providerStore.describe(credentialRef(REFS[id]));
-          providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref: REFS[id], configured: description.configured,
+        try { const description = providerStore.describe(credentialRef(ref));
+          providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref: ref, configured: description.configured,
             source: description.source === "env" || description.source === "file" ? description.source : null } });
         } finally { await providerStore.close(); }
       }
       // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
-      if (!actor.demo) providers.push({ id: "ollama", local: true, model: "required", credential: null, input: inputCapabilities("ollama") });
+      if (!actor.demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
       return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
         scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
           tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
@@ -385,32 +389,37 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         validation: inspectNativeTaskValidation(validationConfig, actor.demo),
         boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
   }
-  async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string }, input?: PreparedNativeTaskInput): Promise<void> {
+  async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string }, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
     const resume = mode === "resume", d = entry.descriptor;
     assertToolPin(d);
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     // Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none.
     const offered = config.providers.find(p => p.id === d.provider);
-    if (offered === undefined || offered.credential?.configured === false)
+    if (offered === undefined || (offered.credential?.configured === false && !trial?.secret))
       throw new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     const previousLeases = new Set([d.leaseId, entry.leaseId].filter((id): id is string => id !== undefined));
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
-    const agentContext = loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
+    const agentContext = trial ? trialContext(workspace, d.agentId, d.provider)
+      : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: regulatedLeaseProfile(workspace).regulated });
+    if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
+      throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
     const childEnv = childEnvironment(d.provider);
+    if (trial?.secret) childEnv[operatorRef(d.provider)!] = trial.secret;
     assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioSteeringLaunch({ workspace, command, ...(lease ? { leaseToken: lease.token } : {}), env: { ...childEnv,
       ...(agentContext.systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: agentContext.systemPrompt }),
+      ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId }, provider: d.provider,
       ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
-      ...(credentialed(d.provider) ? { credential: REFS[d.provider] } : {}),
+      credential: operatorRef(d.provider) ?? undefined,
       ...(d.tools === "workspace" ? { approveTools: "WRITE_HIGH", approveRisk: "high" as const } : {}),
-      ...(unconfinedShell ? { allowUnconfinedShell: true } : {}),
+      ...(trial ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
       credentialsMode: "operator-only", credentialsHome: paths.homeDir, credentialsFile: paths.file,
@@ -454,7 +463,36 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     })();
     return entry.finishing;
   }
-  async function dispatch(entry: Entry, input: PreparedNativeTaskInput): Promise<void> {
+  async function verifyEntry(entry: Entry): Promise<NativeTaskView> {
+    if (entry.state === "verifying") return view(entry);
+    if (entry.turn || entry.finishing || entry.state === "starting") throw new NativeTaskServiceError("VERIFY_BUSY", 409, "Wait for the active operation before verifying.");
+    if (!entry.descriptor.sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to verify.");
+    entry.state = "verifying";
+    try {
+      if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
+        entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
+      entry.projectionAt = 0;
+      const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
+      // P0-51: the operator's trust (the AMC home trust list, AMC_EXPECTED_MONITOR_FINGERPRINT in Studio's environment)
+      // decides, as `amc agent-loop verify` does; with it, report.ok also needs the monitor key admitted.
+      const trust = loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) });
+      // P0-14: Studio's own gateway session stays open while it serves. The verdict may name it as unfinalized, as a
+      // separate "anchored-prefix" state; any throw or unexpected result is "failed" (nativeTaskVerdict.ts).
+      const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);
+      entry.projectionAt = 0;
+      const sameHead = refresh(entry) && verificationHead !== undefined && verificationHead === entry.projection?.storeHeadEventHash;
+      const passed = verdict.verification !== "failed";
+      // The verdict and finalization come from the verifier's one read; it counts only if the authenticated store head
+      // was the same before and after that read. A writer appending meanwhile makes it fail, never pass, and says so beside any verdict (P0-62).
+      entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
+      entry.verificationStoreHead = sameHead ? verificationHead : undefined;
+      entry.verificationScope = verdict.scope;
+      entry.error = sameHead ? verdict.error : [verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
+    } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
+    finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
+    return view(entry);
+  }
+  async function dispatch(entry: Entry, input: PreparedNativeTaskInput, assertCurrent?: () => void): Promise<void> {
     if (!entry.session) throw new NativeTaskServiceError("NOT_ACTIVE", 409, "Explicitly resume the released native session before submitting a new turn.");
     const prior = entry.state, session = entry.session, revision = entry.descriptor.revision;
     entry.state = "running"; // holds off another admission while the history settles
@@ -469,6 +507,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, entry.changedSince === undefined
         ? "The native session did not authenticate before dispatch. No provider request was submitted." : `${UNSETTLED} No provider request was submitted.`);
     }
+    // History may have taken seconds to settle. Recheck the A4 head, hold, identity and context after that await.
+    assertCurrent?.();
     const precedingEndingId = entry.projection.endingId;
     entry.validationPriorTurn = entry.projection.validation.turn;
     entry.state = "running"; entry.error = null; entry.verification = "not-verified"; entry.touchedAt = Date.now(); entry.withdrawal = undefined;
@@ -496,7 +536,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (failure) try { persist(entry, { lastFailure: failure }); } catch (kept) {
           if (!(kept instanceof NativeTaskServiceError && kept.code === "NATIVE_TASK_CHANGED")) entry.error += " These words could not be kept for after a Studio restart."; }
       }
-      finally { entry.turn = undefined; entry.touchedAt = Date.now(); entry.work = undefined; entry.projectionAt = 0; }
+      finally {
+        entry.turn = undefined; entry.touchedAt = Date.now(); entry.projectionAt = 0;
+        // A one-use connection has no follow-up. Seal even if the owner's browser closed during inference.
+        try {
+          if (entry.descriptor.trial && entry.client && !entry.finishing && !shuttingDown) await verifyEntry(entry);
+        } catch {
+          entry.state = "failed"; entry.error = "Could not close and verify this example. Check the recorded task.";
+        } finally { entry.work = undefined; }
+      }
     })();
   }
   const sweep = setInterval(() => {
@@ -510,7 +558,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     configuration,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
       && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
-    async start(actor, input) {
+    async start(actor, input, trial) {
       assertActor(actor);
       assertNativeTaskData(input);
       const parsed = nativeTaskStartSchema.safeParse(input);
@@ -520,13 +568,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (input.provider !== "stub" && (!input.model?.trim() || /[\x00-\x1f\x7f]/.test(input.model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose an accessible model ID for the selected provider.");
       if (input.provider === "stub" && input.model !== undefined) throw new NativeTaskServiceError("STUB_MODEL_UNUSED", 400, "The local stub does not accept a model override.");
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Workspace tools require the exact reviewed scope digest; no-tools tasks must omit it.");
+      if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false;
       const d = descriptors.lock(() => {
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         const existing = descriptors.read(taskId);
-        if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "That request ID already names a different task."); return existing; }
+        if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial?.reviewDigest !== trial?.binding.reviewDigest) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "That request ID already names a different task."); return existing; }
         // An exact lost-ack retry returns its signed admission even if current
         // attachment policy changed. Only genuinely new work is re-admitted.
         preparedInput = prepareNativeTaskInput(input, input.provider);
@@ -543,6 +592,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
+          ...(trial ? { trial: { ...trial.binding } } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
@@ -552,8 +602,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const entry = remember(d);
       if (!admitted) return view(entry);
       entry.state = "starting";
-      try { entry.preparation = prepare(actor, entry, "new", preparedInput!); await entry.preparation;
-        if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); await dispatch(entry, preparedInput!); }
+      try { entry.preparation = prepare(actor, entry, "new", preparedInput!, trial); await entry.preparation;
+        if (shuttingDown || entry.finishing || entry.startupCancelled) throw new Error("Studio is stopping"); await dispatch(entry, preparedInput!, trial?.assertCurrent); }
       catch (error) { entry.error = error instanceof NativeTaskServiceError ? error.message : "Native startup did not finish. No model request was automatically retried; inspect setup and task status.";
         entry.admissionRefused = error instanceof NativeTaskServiceError && !entry.descriptor.sessionId; await stop(entry); entry.state = "failed"; }
       finally { entry.preparation = undefined; }
@@ -610,6 +660,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     async turn(actor, taskId, input) {
       const entry = owned(actor, taskId);
+      assertContinuable(entry.descriptor);
       assertNativeTaskData(input);
       const parsed = nativeTaskTurnSchema.safeParse(input);
       if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid native task turn.");
@@ -641,6 +692,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     async steer(actor, taskId, { expectedRevision, text }) {
       const entry = control(actor, taskId, expectedRevision);
+      assertContinuable(entry.descriptor);
       if (entry.state !== "running" || !entry.turn) return { status: "not-consumed", turn: null, reason: "No live native turn can receive this message." };
       const answer = entry.turn.steer(text).catch((error: unknown) => {
         if (error instanceof AMCNativeRefusedError) throw new NativeTaskServiceError("STEERING_REFUSED", 409, "The native runtime refused steering for this turn.");
@@ -653,10 +705,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       else if (entry.turn) { entry.state = "cancel-requested"; entry.turn.cancel(); }
       return view(entry); },
     async release(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
+      assertContinuable(entry.descriptor);
       if (entry.state === "verifying") throw new NativeTaskServiceError("OPERATION_BUSY", 409, "Wait for native verification to finish.");
       await stop(entry); return view(entry); },
     async resume(actor, taskId, expectedRevision) {
       const entry = control(actor, taskId, expectedRevision);
+      assertContinuable(entry.descriptor);
       if (entry.state === "idle" && entry.client) return view(entry);
       if (entry.client || entry.preparation || entry.finishing || entry.state === "starting" || entry.state === "verifying") throw new NativeTaskServiceError("ALREADY_ACTIVE", 409, "This task already has an active native operation.");
       if (!entry.descriptor.sessionId || entry.descriptor.closed) throw new NativeTaskServiceError(
@@ -691,6 +745,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const parsed = nativeTaskForkSchema.safeParse(input);
       if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid native task fork.");
       const parent = control(actor, taskId, parsed.data.expectedRevision).descriptor;
+      assertContinuable(parent);
       const parentSession = parent.sessionId;
       if (!parentSession) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to fork.");
       const { clientRequestId } = parsed.data, childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
@@ -698,7 +753,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const d = descriptors.lock(() => {
         assertUniqueSubmission(actor, childId, clientRequestId);
         const existing = descriptors.read(childId);
-        if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "That request ID already names a different task."); return existing; }
+        if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial !== undefined) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "That request ID already names a different task."); return existing; }
         capacity(); assertNativeStorageAdmission(workspace);
         if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 current tasks. Close and explicitly archive a reviewed task before creating more tasks.");
         const now = Date.now();
@@ -753,34 +808,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       });
     },
     async verify(actor, taskId, expectedRevision) {
-      const entry = control(actor, taskId, expectedRevision);
-      if (entry.state === "verifying") return view(entry);
-      if (entry.turn || entry.finishing || entry.state === "starting") throw new NativeTaskServiceError("VERIFY_BUSY", 409, "Wait for the active operation before verifying.");
-      if (!entry.descriptor.sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to verify.");
-      entry.state = "verifying";
-      try {
-        if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined;
-          entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
-        entry.projectionAt = 0;
-        const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
-        // P0-51: the operator's trust (the AMC home trust list, AMC_EXPECTED_MONITOR_FINGERPRINT in Studio's environment)
-        // decides, as `amc agent-loop verify` does; with it, report.ok also needs the monitor key admitted.
-        const trust = loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) });
-        // P0-14: Studio's own gateway session stays open while it serves. The verdict may name it as unfinalized, as a
-        // separate "anchored-prefix" state; any throw or unexpected result is "failed" (nativeTaskVerdict.ts).
-        const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);
-        entry.projectionAt = 0;
-        const sameHead = refresh(entry) && verificationHead !== undefined && verificationHead === entry.projection?.storeHeadEventHash;
-        const passed = verdict.verification !== "failed";
-        // The verdict and finalization come from the verifier's one read; it counts only if the authenticated store head
-        // was the same before and after that read. A writer appending meanwhile makes it fail, never pass, and says so beside any verdict (P0-62).
-        entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
-        entry.verificationStoreHead = sameHead ? verificationHead : undefined;
-        entry.verificationScope = verdict.scope;
-        entry.error = sameHead ? verdict.error : [verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
-      } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
-      finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
-      return view(entry);
+      return verifyEntry(control(actor, taskId, expectedRevision));
     },
     close() {
       if (shutdown) return shutdown;

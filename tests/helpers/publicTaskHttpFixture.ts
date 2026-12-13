@@ -16,7 +16,7 @@ type Identity = { username: string; password: string; cookie: string; csrf: stri
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite") {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
@@ -47,10 +47,12 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
   const save = () => writeFileSync(join(root, "http-receipt.json"), JSON.stringify({
     kind: "real-built-Studio-HTTP-with-automated-fixture-identities", backend, mode, workspace,
     node: process.version, platform: process.platform, arch: process.arch, observations, closures,
-    limits: ["No human participant or real model", "Not installed-package or release acceptance", "Fixture workspaces retained privately"],
+    limits: [options.localInference ? "Opt-in loopback inference with fictional inputs and automated identities" : "No human participant or real model", "Not installed-package or release acceptance", "Fixture workspaces retained privately"],
   }, null, 2) + "\n", { mode: 0o600 });
   try {
     const operator = validationOperatorFixture(workspace, mode);
+    if (options.pinNewMonitor) process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = createHash("sha256")
+      .update(readFileSync(join(workspace, ".amc", "keys", "monitor_ed25519.pub"))).digest("hex");
     openSessionEventStore(workspace, backend).close();
     initUsersConfig({ workspace, username: identities.owner!.username, password: identities.owner!.password });
     for (const name of ["other", "viewer", "ada", "grace"] as const) {

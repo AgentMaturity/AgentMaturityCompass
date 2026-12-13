@@ -7,17 +7,19 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { STUDIO_NATIVE_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
 const id = z.string().uuid();
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
   principalId: z.string().min(1).max(256), agentId: z.string().min(1).max(128), demo: z.boolean(),
-  sessionId: z.string().min(1).max(200).nullable(), provider: z.enum(["stub", "openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama"]),
+  sessionId: z.string().min(1).max(200).nullable(), provider: z.enum(STUDIO_NATIVE_PROVIDERS),
   model: z.string().min(1).max(200).nullable(), tools: z.enum(["none", "workspace"]),
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
+  trial: trialBinding.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
   maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(1024),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
@@ -36,6 +38,7 @@ export const taskDescriptorSchema = z.object({
     || new Set(value.submissions.map(s => s.clientRequestId)).size !== value.submissions.length
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
+    || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
     || (value.validation !== undefined && (value.demo || value.tools !== "workspace"))
     || (value.archivedAt !== undefined && (!value.closed || !value.sessionId || value.pendingTurn
       || value.archivedAt < value.createdAt || value.archivedAt > value.updatedAt))

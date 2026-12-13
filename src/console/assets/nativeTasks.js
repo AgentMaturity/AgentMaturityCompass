@@ -281,7 +281,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     el("nativeTaskCancel").disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine || task?.state === "cancel-requested";
     el("nativeTaskCancel").textContent = task?.state === "cancel-requested" ? "Stop requested" : "Stop task";
     steerControls(task, stale || mutation || reconciling || !navigator.onLine);
-    el("nativeTaskRelease").hidden = !task || !["idle","failed"].includes(task.state) || !task.sessionId;
+    el("nativeTaskRelease").hidden = !task || !!task.trial || !["idle","failed"].includes(task.state) || !task.sessionId;
     el("nativeTaskResume").hidden = !task || !task.canResume;
     el("nativeTaskVerify").hidden = !task || !["idle","released","closed","failed"].includes(task.state) || !task.sessionId;
     for (const action of ["Release","Resume","Verify"]) el(`nativeTask${action}`).disabled = stale || mutation || inspecting || reconciling || Boolean(pending) || !navigator.onLine;

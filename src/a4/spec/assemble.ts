@@ -5,6 +5,7 @@
  * revision, the chain and the live facts, never a file, and nothing here computes a maturity level. The producers live in
  * src/a4/stages/assemble.ts (Understand, Explain, Propose, the apply effect) and src/a4/assembleBuild.ts (Build, Review).
  */
+import { STUDIO_NATIVE_PROVIDERS as NATIVE_PROVIDERS } from "../../studio/nativeTaskTypes.js";
 import { A4_STEPS } from "../../contracts/v1/a4Project.js";
 import { MAX_PLAN_NODES, parseWorkflowPlan, planAgentCount, type WorkflowNode } from "../../workflow/workflowPlan.js";
 import { proposeNextAction, readinessItemBuilders, type A4ReadinessItem, type A4ReadinessQuery, type A4ReadinessState } from "../a4Readiness.js";
@@ -19,7 +20,7 @@ const question = (id: string, prompt: string, kind: A4Question["kind"], required
 /** Aspire answers Assemble carries (Understand records them `source: "carried"`); they are changed only at Aspire. */
 export const CARRIED = ["riskTier", "stations"] as const;
 const AUTONOMY = ["advise", "act_with_approval"] as const;
-export const NATIVE_PROVIDERS = ["stub", "openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama"] as const;
+export { NATIVE_PROVIDERS };
 /** A validation check id as Studio's native task start takes it (src/studio/nativeTaskValidation.ts). */
 const CHECK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 

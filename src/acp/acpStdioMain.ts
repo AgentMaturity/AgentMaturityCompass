@@ -113,6 +113,8 @@ export interface AcpStdioInit {
   readonly baseUrl?: string;
   readonly credential?: string;
   readonly systemPrompt: string;
+  /** Review digest for the one-turn Studio example. Only the two reviewed messages may be model-visible. */
+  readonly trialReview?: string;
   /** `--reviewer-session-token-file`: offer `allow_once` on `session/request_permission`, decided under this tracked login (SH-UI-04). */
   readonly reviewerSessionTokenFile?: string;
   /** `--reviewer-reason`: the decision reason when the client's response carries none. */
@@ -207,6 +209,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : 8);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
+  if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
+    !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
+    maxSteps !== 1 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng)) {
+    throw new Error("A reviewed Studio example requires an isolated one-turn connection.");
+  }
   const requestParams = paramsFor(route.providerId, maxTokens, init);
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
@@ -288,8 +295,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         params: requestParams
       },
       systemPrompt: init.systemPrompt,
+      ...(init.trialReview === undefined ? {} : { fixedContext: true }),
       harnessVersion: amcVersion,
       compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools, maxTokens, maxSteps, approval, mcp: mcpIdentity,
+        ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
         ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
         ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
         ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),

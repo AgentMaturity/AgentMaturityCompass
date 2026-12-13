@@ -10,7 +10,7 @@ import { primaryActionHref, primaryActionLabel } from "./shell.js";
  */
 export function homeStartHtml({ agentId = "default", demoMode = false, activation = undefined } = {}) {
   const first = !demoMode && activation?.integrity?.valid === true && activation.progress?.completed === 0;
-  const build = pictureCard({ id: "homeBuildTile", href: "./a4", pictureName: "build", title: "Build an agent", line: "Step by step, with approvals." });
+  const build = pictureCard({ id: "homeBuildTile", href: demoMode ? "./a4" : "./a4?try=1", pictureName: "build", title: "Build an agent", line: "Choose an example, set limits and try it." });
   const run = pictureCard({ id: "homeRunTile", href: primaryActionHref(agentId), pictureName: "run",
     title: first ? "Try a sample task" : demoMode ? primaryActionLabel(true) : "Run a task",
     line: first ? "Local stand-in. No API key needed. Review the prompt before you run it." : "Ask your agent to do something." });

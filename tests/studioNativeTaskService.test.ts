@@ -18,6 +18,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../src/sdk/nativeAgentClient.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
+import { trialReview, trialContext } from "../src/studio/nativeTrial.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import type { NativeTaskActor, NativeTaskService, NativeTaskStart, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 
@@ -57,6 +58,18 @@ function input(prompt = "Record this synthetic native Studio turn."): NativeTask
   return { agentId: "default", clientRequestId: randomUUID(), provider: "stub", tools: "none", prompt, maxSteps: 2, maxTokens: 64 };
 }
 
+test("Studio offers local and hosted Chat Completions routes without sharing keys with the demo or the browser", async () => {
+  const s = service(root, { GROQ_API_KEY: "synthetic-key-for-studio" });
+  const setup = await s.configuration({ ...actor, demo: false });
+  for (const id of ["lmstudio", "vllm", "llamacpp"]) {
+    expect(setup.providers).toContainEqual(expect.objectContaining({ id, local: true, credential: null, model: "required" }));
+  }
+  expect(setup.providers).toContainEqual(expect.objectContaining({ id: "groq", local: false,
+    credential: { ref: "GROQ_API_KEY", configured: true, source: "env" } }));
+  expect(JSON.stringify(setup)).not.toContain("synthetic-key-for-studio");
+  expect((await s.configuration(actor)).providers.map(p => p.id)).toEqual(["stub"]);
+});
+
 test("Studio offers a signed read-only subset without advertising unknown or misclassified tools", async () => {
   const config = defaultToolsConfig();
   config.tools.allowedTools = config.tools.allowedTools.filter(tool => ["fs.read", "glob", "grep"].includes(tool.name));
@@ -84,10 +97,10 @@ function rows(sessionId?: string | null) {
   const ledger = openLedger(root, { readonly: true });
   try { return ledger.getAllEvents().filter(row => !sessionId || row.session_id === sessionId); } finally { ledger.close(); }
 }
-async function idle(s: NativeTaskService, id: string): Promise<NativeTaskView> {
+async function idle(s: NativeTaskService, id: string, who = actor): Promise<NativeTaskView> {
   const deadline = Date.now() + 25_000;
   for (;;) {
-    const current = s.poll(actor, id).task;
+    const current = s.poll(who, id).task;
     if (current.state === "idle" || current.state === "failed") { expect(current.error).toBeNull(); expect(current.state).toBe("idle"); return current; }
     if (Date.now() >= deadline) throw new Error("Native Studio task did not settle before the fixture deadline.");
     await new Promise(done => setTimeout(done, 50));
@@ -530,3 +543,57 @@ test("fork (P2-13): an owned child task whose session names the verified parent,
   await expect(s.fork(actor, parent.taskId, { clientRequestId: randomUUID(), expectedRevision: parent.revision }))
     .rejects.toMatchObject({ code: "NATIVE_FORK_TAMPERED" });
 }, 120_000);
+
+test("a signed A4 trial is bound to one reviewed prompt and cannot be resumed, forked, steered or extended", async () => {
+  const who = { principalId: "session:LOCAL_USER:test", agentId: "default", demo: false };
+  // Pin the freshly created fixture's monitor outside the managed workspace, as an operator would.
+  const monitor = createHash("sha256").update(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))).digest("hex");
+  const s = service(root, { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
+  const request = { ...input(), maxSteps: 1, maxTokens: 1024 };
+  const { contextDigest } = trialContext(root, who.agentId, "stub");
+  const binding = trialReview(who, request, { contextDigest, projectId: "a4p_" + "a".repeat(32),
+    headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" });
+  const trial = { binding, assertCurrent: vi.fn() };
+  await expect(s.start(who, { ...request, prompt: "Changed" }, trial)).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  await expect(s.start(who, request, { ...trial, secret: "irrelevant" })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  const started = await s.start(who, request, trial);
+  expect(started.trial).toEqual(binding);
+  expect(trial.assertCurrent.mock.calls.length).toBeGreaterThanOrEqual(2);
+  const { taskId } = started;
+  await expect.poll(() => s.poll(who, taskId).task.state, { timeout: 20000 }).toBe("closed");
+  expect(s.poll(who, taskId).task.verification).toMatch(/^(externally-anchored|anchored-prefix)$/);
+  expect((await s.start(who, request, trial)).taskId).toBe(taskId);
+  await expect(s.start(who, request)).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+  expect(new NativeTaskDescriptors(root).read(taskId)?.trial).toEqual(binding);
+  const refusal = { code: "NATIVE_TRIAL_COMPLETE" };
+  await expect(s.turn(who, taskId, { expectedRevision: 1, prompt: "Extend", clientRequestId: randomUUID() })).rejects.toMatchObject(refusal);
+  await expect(s.steer(who, taskId, { expectedRevision: 1, text: "Change" })).rejects.toMatchObject(refusal);
+  await expect(s.fork(who, taskId, { expectedRevision: 1, clientRequestId: randomUUID() })).rejects.toMatchObject(refusal);
+  await expect(s.resume(who, taskId, 1)).rejects.toMatchObject(refusal);
+  const checked = await s.verify(who, taskId, 1);
+  expect(checked.verification, checked.error ?? "sealed session").toMatch(/^(externally-anchored|anchored-prefix)$/);
+}, 60_000);
+
+test("a one-time key only reaches its selected trial child and leaves no credential in a task or the next launch", async () => {
+  const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
+  const spy = vi.spyOn(AMCNativeClient, "start").mockRejectedValue(new Error("fixture stops before network"));
+  const owner = { principalId: "session:LOCAL_USER:owner", demo: false, agentId: "default" };
+  const token = "example-ephemeral-" + randomUUID();
+  try {
+    const s = service(root, { ANTHROPIC_API_KEY: "configured-key", OPENAI_API_KEY: "unrelated-key" });
+    const request = { ...input(), provider: "anthropic" as const, model: "sample-model", maxSteps: 1, maxTokens: 1024 };
+    const binding = trialReview(owner, request, { projectId: "a4p_" + "4".repeat(32), headSeq: 1, headDigest: "4".repeat(64),
+      packDigest: null, connection: "key", answersDigest: "1".repeat(64), contextDigest: trialContext(root, owner.agentId, request.provider).contextDigest });
+    const result = await s.start(owner, request, { binding, secret: token, assertCurrent() {} });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const options = spy.mock.calls[0]![0];
+    expect(options.env?.ANTHROPIC_API_KEY).toBe(token);
+    expect(options.env?.OPENAI_API_KEY).toBeUndefined();
+    expect(options.maxRetries).toBe(0);
+    expect(JSON.stringify({ ...options, env: undefined })).not.toContain(token);
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(JSON.stringify(new NativeTaskDescriptors(root).list())).not.toContain(token);
+    await s.start(owner, { ...request, clientRequestId: randomUUID() });
+    expect(spy.mock.calls[1]![0].env?.ANTHROPIC_API_KEY).toBe("configured-key");
+  } finally { spy.mockRestore(); }
+}, 40_000);
