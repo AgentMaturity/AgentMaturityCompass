@@ -79,6 +79,23 @@ const start = () => ({ clientRequestId: requestId, agentId: "default", provider:
     { type: "text", text: "" }, { type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 }, { type: "text", text: " after  " }] } });
 
 describe("P10 native media HTTP admission", () => {
+  test("the timeline requires the task owner, refuses extra selectors and never returns unauthenticated history", async () => {
+    const f = await fixture();
+    const path = `/api/v1/native-tasks/${taskId}/timeline?agentId=default`;
+    expect((await fetch(f.origin + path + "&sessionId=other")).status).toBe(400);
+    expect(f.service.poll).not.toHaveBeenCalled();
+    const reply = await fetch(f.origin + path);
+    expect(reply.status).toBe(409);
+    expect(f.service.poll).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:p10-stable-user", agentId: "default", demo: false }, taskId);
+    f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
+    const waiting = await fetch(f.origin + path);
+    expect(waiting.status).toBe(200);
+    expect(await waiting.json()).toMatchObject({ data: { taskId, eventCount: 0, events: [], review: "not-started" } });
+    const anonymous = await fixture(null);
+    expect([401, 403]).toContain((await fetch(anonymous.origin + path)).status);
+    expect(anonymous.service.poll).not.toHaveBeenCalled();
+  });
+
   test("strict create/turn routes carry exact ordered input and the authenticated principal", async () => {
     const f = await fixture(), body = start();
     expect((await f.post("/api/v1/native-tasks", body)).status).toBe(202);

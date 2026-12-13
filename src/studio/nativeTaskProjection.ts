@@ -83,7 +83,7 @@ export interface NativeTaskProjection {
 }
 
 /** Authenticate before rendering. No summary or ACP stop code is promoted to a whole-ledger verdict. */
-export function readNativeTaskProjection(workspace: string, sessionId: string, agentId: string): NativeTaskProjection {
+function authenticatedHistory(workspace: string, sessionId: string, agentId: string) {
   const history = loadSessionEventHistory({ workspace, sessionId, agentId });
   const rows = history.events;
   if (rows.length > 100_000 || rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.meta_json), 0) > 16 * 1024 * 1024) {
@@ -93,6 +93,43 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
   if (rows[0]?.event_type !== "session/open" || JSON.parse(rows[0].meta_json).agentId !== agentId) throw new Error("Native session belongs to a different agent.");
   validateAcpOrderedHistory(workspace, rows);
+  return history;
+}
+
+const timelineTypes = new Set(["session/open", "turn/start", "request/header", "request/response", "request/failure",
+  "tool/call", "tool/result", "approval/request", "approval/answer", "session/recovery-claim", "session/recovered",
+  "tool/reconciled", "turn/end", "turn/seal", "session/close"]);
+
+/** Display only. A missing journal entry cannot establish that a write did not happen. Inspect the whole
+ * authenticated session before clipping the display, including when a second reconciliation returned nothing. */
+export function readNativeTimeline(workspace: string, sessionId: string, agentId: string) {
+  const history = authenticatedHistory(workspace, sessionId, agentId);
+  const events = [];
+  const pending = new Set<string>();
+  for (const [index, row] of history.events.entries()) {
+    if (!timelineTypes.has(row.event_type)) continue;
+    const type = row.event_type;
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    if (type === "tool/call" || type === "tool/result" || type === "tool/reconciled") {
+      const id = meta.toolCallId;
+      if (typeof id !== "string" || !id) throw new Error("Missing tool call identity");
+      if (type === "tool/call") pending.add(id);
+      else if (type === "tool/result") {
+        if (meta.outcome === "TOOL_OUTCOME_UNKNOWN") pending.add(id);
+        else pending.delete(id);
+      } else if (meta.result === "completed" || meta.result === "denied" || (meta.result === "not-found" && meta.rule === "may-repeat")) {
+        pending.delete(id);
+      } else pending.add(id);
+    }
+    events.push({ index, type, ts: row.ts, eventHash: row.event_hash });
+  }
+  return { eventCount: history.events.length, headEventHash: history.headEventHash,
+    events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged" };
+}
+
+export function readNativeTaskProjection(workspace: string, sessionId: string, agentId: string): NativeTaskProjection {
+  const history = authenticatedHistory(workspace, sessionId, agentId);
+  const rows = history.events;
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
   const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();

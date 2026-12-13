@@ -56,6 +56,8 @@ function operation(summary: string, responseSchema: string, write = false, reque
 export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const prefix = "/api/v1/native-tasks";
   const paths: Record<string, Record<string, OpenApiOperation>> = {
+    [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
+      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -206,6 +208,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),
       description: "Whether native tasks are offered bash. Show reason as a banner: the refusal, or the warning for an UNCONFINED macOS shell enabled by the operator's environment when Studio started." },
     NativeTaskResponse: envelope(ref("NativeTask")),
+    NativeTaskTimelineResponse: envelope(object({ taskId: string, eventCount: integer, headEventHash: nullableString, truncated: bool,
+      review: { type: "string", enum: ["not-started", "check-effects", "none-flagged"] },
+      events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest }) } })),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,

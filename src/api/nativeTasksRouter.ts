@@ -111,12 +111,28 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start(actor, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|timeline))?$/);
     if (!match) { apiError(res, 404, "Native task route not found."); return true; }
     const taskId = match[1]!;
     const action = match[2];
     assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
+    if (action === "timeline") {
+      if (method !== "GET") { apiError(res, 405, "Timeline is read-only."); return true; }
+      // Always authenticate the task descriptor through poll. Session IDs are never supplied by the caller.
+      const { task } = native.service.poll(actor, taskId);
+      if (task.sessionId === null) {
+        apiSuccess(res, { taskId, eventCount: 0, events: [], headEventHash: null, truncated: false, review: "not-started" });
+      } else {
+        try {
+          const { readNativeTimeline } = await import("../studio/nativeTaskProjection.js");
+          if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+          const timeline = readNativeTimeline(context.workspace, task.sessionId, actor.agentId);
+          apiSuccess(res, { taskId, ...timeline });
+        } catch { apiError(res, 409, "Cannot authenticate the task history. Refresh after restoring the original evidence."); }
+      }
+      return true;
+    }
     if (action === undefined && method === "GET") {
       if (params.has("pageCursor") || params.has("limit")) {
         const pageCursor = params.get("pageCursor"), rawLimit = params.get("limit");
