@@ -15,7 +15,7 @@ const trigger = z.strictObject({
   kind: z.enum(["studio", "human", "service", "user"]), provider: label, subjectSha256: hash
 });
 const identity = z.strictObject({
-  agentId: label, trigger: trigger.nullable(),
+  agentId: label, delegateSha256: hash.nullable(), trigger: trigger.nullable(),
   credential: z.enum(["studio-session", "lease-v1", "lease-v2", "not-recorded"]),
   delegationChainDigest: hash.nullable()
 });

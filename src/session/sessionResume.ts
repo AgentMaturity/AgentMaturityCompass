@@ -44,7 +44,7 @@ import { recoverSession, type RecoveryClaimant, type RecoveryReport } from "./se
 import { SessionService } from "./sessionService.js";
 import { recordHandoffNote } from "./handoffNote.js";
 import { startNativeSessionService } from "./nativeSessionService.js";
-import type { SessionLineage } from "./sessionApiTypes.js";
+import type { SessionLineage, SessionOpenParams } from "./sessionApiTypes.js";
 import { assertSessionOwnerAvailable, readSessionWriter, SessionWriterRefused, type WriterTakeover } from "./sessionOwnership.js";
 import { AntiRollbackError } from "../keys/highWater.js";
 import type { InterruptedCallOutcome } from "./resumeRules.js";
@@ -110,6 +110,7 @@ export interface ResumeReport {
 }
 
 export interface ForkSessionParams extends OpenIdentity {
+  readonly runIdentity?: SessionOpenParams["runIdentity"];
   readonly workspace: string;
   readonly parentSessionId: string;
   /** Inclusive sealed parent turn; omit to snapshot its latest complete conversation. */
@@ -407,7 +408,8 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
     }
   })();
   const opening = { sessionId: randomUUID(), runtime: params.runtime, agentId: params.agentId, harnessVersion: params.harnessVersion,
-    compositionDigest: params.compositionDigest, policyDigest: params.policyDigest, parent: prepared.parent };
+    compositionDigest: params.compositionDigest, policyDigest: params.policyDigest, parent: prepared.parent,
+    ...(params.runIdentity ? { runIdentity: params.runIdentity } : {}) };
   const service = params.store === undefined ? startNativeSessionService(params.workspace, opening)
     : new SessionService(params.workspace, params.store);
   try {

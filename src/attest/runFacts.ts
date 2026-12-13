@@ -38,6 +38,7 @@ export function runTrigger(monitor: string, kind: Trigger["kind"], provider: str
 export function openingIdentity(agentId: string, opening: Meta, monitor: string, studio?: StudioManifestContext): Identity {
   const lease = object(opening.runIdentity), credential = object(lease.credential);
   const recorded = object(lease.triggering);
+  const runAs = object(lease.acting).runAs;
   if (lease.schema === "amc.run-identity/v1" && object(lease.acting).agentId === agentId &&
       credential.type === "lease" && (credential.version === 1 || credential.version === 2)) {
     let trigger: Identity["trigger"] = null;
@@ -47,10 +48,12 @@ export function openingIdentity(agentId: string, opening: Meta, monitor: string,
         typeof recorded.identityProvider === "string" && typeof recorded.subject === "string") {
       trigger = runTrigger(monitor, recorded.kind, recorded.identityProvider, recorded.subject);
     }
-    return { agentId: label(agentId), credential: credential.version === 1 ? "lease-v1" : "lease-v2",
+    const delegateSha256 = typeof runAs === "string" && runAs !== agentId
+      ? digest(["amc/delegate/v1", monitor, agentId, runAs]) : null;
+    return { agentId: label(agentId), delegateSha256, credential: credential.version === 1 ? "lease-v1" : "lease-v2",
       trigger: trigger ?? studio?.trigger ?? null, delegationChainDigest: hash(credential.delegationChainDigest) };
   }
-  return { agentId: label(agentId), trigger: studio?.trigger ?? null,
+  return { agentId: label(agentId), delegateSha256: null, trigger: studio?.trigger ?? null,
     credential: studio ? "studio-session" : "not-recorded", delegationChainDigest: null };
 }
 
@@ -59,11 +62,11 @@ export function sessionRunFacts(workspace: string, rows: readonly EvidenceEvent[
   const opened = rows[0];
   const opening = opened?.event_type === "session/open" ? metaOf(opened) : {};
   const id = typeof opening.agentId === "string" ? opening.agentId : null;
-  let trigger: Identity["trigger"] = null;
+  let principal: Identity | null = null;
   if (id && opening.runIdentity) {
     try {
       const monitor = boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor");
-      trigger = openingIdentity(id, opening, sha256Hex(monitor)).trigger;
+      principal = openingIdentity(id, opening, sha256Hex(monitor));
     } catch { /* Without a public key, no comparable principal fingerprint is available. */ }
   }
   const models = new Map<string, ReturnType<typeof route>>();
@@ -73,5 +76,6 @@ export function sessionRunFacts(workspace: string, rows: readonly EvidenceEvent[
     const model = route({ providerId: meta.providerId, model: meta.model });
     models.set(JSON.stringify(model), model);
   }
-  return { verification: "not-checked" as const, agentId: id && label(id), trigger, models: [...models.values()] };
+  return { verification: "not-checked" as const, agentId: id && label(id),
+    trigger: principal?.trigger ?? null, delegateSha256: principal?.delegateSha256 ?? null, models: [...models.values()] };
 }

@@ -1,3 +1,4 @@
+import { sessionRowStamp } from "./sessionOpenMeta.js";
 import type { EvidenceEvent, EvidenceEventType, RuntimeName } from "../types.js";
 import type { SessionEventStore, SessionStoreAppendInput } from "../persistence/sessionEventStore.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -132,7 +133,7 @@ export abstract class SessionEventWriter {
   /** Stamp every row of this session. Set once, before `open()`: a stamp covering only part of a session is refused. */
   stampEveryRow(stamp: Readonly<Record<string, unknown>>): void {
     if (this.sessionIdValue !== null || this.rowStamp !== null) throw new Error("A session row stamp is set once, before the session opens.");
-    this.rowStamp = Object.freeze({ ...stamp });
+    this.rowStamp = sessionRowStamp(stamp);
   }
 
   protected recordContent(spec: {

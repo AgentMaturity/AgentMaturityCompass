@@ -17,6 +17,7 @@ import { readAgentRunSummary } from "./runReport.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
 import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import { childDefinitionLimits } from "./subagentDefinitionLimits.js";
@@ -394,6 +395,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
         composed = composeNativeAgent({
           session,
           open: { sessionId: ctx.childSessionId, agentId: ctx.toolsetAgentId,
+            ...nativeLeaseFields(init.workspace, ctx.toolsetAgentId, childLease),
             harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest, policyDigest: init.policyDigest },
           // The parent's rendered prompt and its control: a child is not a second root with its own context plugins.
           prompt: { text: init.systemPrompt, hooks },

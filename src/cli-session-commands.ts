@@ -298,8 +298,9 @@ export function registerSessionCommands(program: Command): void {
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
         const routes = runFacts.models.map(m => `${m.providerId}/${m.model}`).join(", ");
         const who = runFacts.trigger;
+        const delegate = runFacts.delegateSha256 ? ` · Delegate ${runFacts.delegateSha256}` : "";
         const source = who ? `${who.kind} ${who.provider} ${who.subjectSha256}` : "not recorded here";
-        console.log(escapeTerminalControls(`Recorded details (unchecked) · Agent ${runFacts.agentId ?? "unknown"} · Requested ${routes || "unknown"} · Trigger ${source}`));
+        console.log(escapeTerminalControls(`Recorded details (unchecked) · Agent ${runFacts.agentId ?? "unknown"}${delegate} · Requested ${routes || "unknown"} · Trigger ${source}`));
         const parentSession = (events[0]?.event_type === "session/open" ? JSON.parse(events[0].meta_json) as { parentSession?: { sessionId?: unknown } } : {}).parentSession?.sessionId;
         if (typeof parentSession === "string") console.log(escapeTerminalControls(`Parent session: ${parentSession}`)); // HL-22
         const { renderSessionTranscript } = await import("./session/sessionTranscript.js");

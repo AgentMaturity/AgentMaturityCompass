@@ -23,6 +23,7 @@ import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
 import { readAgentRunSummary } from "./runReport.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
+import { sessionRowStamp } from "../session/sessionOpenMeta.js";
 import type { SessionOpenParams } from "../session/sessionApiTypes.js";
 import type { TurnCancelCause, TurnEndReason } from "../session/sessionTypes.js";
 import type { EvidenceEvent } from "../types.js";
@@ -143,7 +144,7 @@ export interface AgentSessionInit {
   readonly untrustedFindings?: () => readonly UntrustedSourceFindings[];
   /** Bind approvals/extensions to the real owning session and its existing pipeline. */
   readonly bindTools?: (context: { readonly session: SessionService; readonly toolset: AgentToolset | null }) => AgentToolSeam;
-  /** Merged over every row of a new session (an experiment trial's case execution identity, GAP-WP04); refused on resume. */
+  /** A new experiment session can stamp its matching agentId and caseExecution on every row. Refused on resume. */
   readonly rowStamp?: Readonly<Record<string, unknown>>;
 }
 
@@ -276,19 +277,20 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
     const compaction = init.compaction;
     refuseRetired(workspace, init.agentId); // P2-23: a retired agent opens no session
+    const stamp = init.rowStamp === undefined ? undefined : sessionRowStamp(init.rowStamp, init.agentId);
+    if (stamp && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
     // P1-79: the caller's lease, or the run's (LeasePrincipalRefused before any session row or recovery).
     const lease = runLease({ workspace, agentId: init.agentId, model: init.route.model || init.route.providerId, tools: init.tools ?? "workspace",
       ...(init.leaseToken === undefined ? {} : { leaseToken: init.leaseToken }) });
     const sessionId = init.sessionId ?? randomUUID();
     // P2-02: in an opted-in workspace, messages and tool results are tokenized before any row is committed.
-    if (init.rowStamp !== undefined && claimant !== undefined) throw new Error("A row stamp covers a whole new session; a resumed session cannot take one.");
     const resumed = claimant === undefined ? null : resumeSession({
       workspace, sessionId, agentId: init.agentId,
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
     });
     const raw = resumed?.service ?? createNativeSessionService(workspace, sessionId);
-    if (init.rowStamp !== undefined) raw.stampEveryRow(init.rowStamp);
+    if (stamp) raw.stampEveryRow(stamp);
     const session = redactingSessionFor(raw);
     // The toolset writes its tool evidence into THIS session rather than into
     // `agentToolset`'s default `toolset-<agentId>`, which nothing ever starts --

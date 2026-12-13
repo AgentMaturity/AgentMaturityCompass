@@ -23,6 +23,7 @@ import type { ToolApprovalGateOptions } from "../agent/approvalGate.js";
 import { prepareAcpNativeSession } from "./acpNativeSession.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
+import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { runLease } from "../leases/runLease.js";
 import { resolveNativeValidationSelection } from "../setup/nativeValidationConfig.js";
 import { amcVersion } from "../version.js";
@@ -366,6 +367,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     const lease = sessionLease();
     const identity = sessionOptions({ ...params, sessionId: params.parentSessionId }, lease);
     const { service } = forkSession({ workspace: params.workspace, parentSessionId: params.parentSessionId, claimant, agentId: params.agentId, inheritConversation,
+      ...nativeLeaseFields(params.workspace, params.agentId, lease.leaseToken),
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, policyDigest: identity.policyDigest });
     const forked = redactingSessionFor(service);
     const { orphanSessions } = nativeStartNotice(service);
