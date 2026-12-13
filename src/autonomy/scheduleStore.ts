@@ -4,7 +4,8 @@ import { closeSync, lstatSync, openSync, unlinkSync } from "node:fs";
 import YAML from "yaml";
 import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
+import { signFileWithAuditor } from "../org/orgSigner.js";
+import { STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import { parseDelegationScope } from "../agent/delegationScope.js";
 import { getMode } from "../mode/mode.js";
 import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync, OrgPairsPublicationError } from "../org/preparedOrgPairs.js";
@@ -45,6 +46,13 @@ import { calendarScheduleSchema, nextCalendarOccurrence } from "./scheduleCalend
 /** Consecutive failures after which a schedule stops asking to run. */
 export const MAX_CONSECUTIVE_FAILURES = 3;
 const SCHEDULE_SCHEMA_VERSION = 2;
+type Runner = "foreground" | "timer" | "event";
+const dispatchSchema = z.strictObject({
+  kind: z.enum(["timer", "event"]), ownerUserId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  provider: z.enum(STUDIO_NATIVE_PROVIDERS), model: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f*]+$/).optional(),
+  maxTokens: z.number().int().positive().max(1024), maxRuns: z.number().int().positive().max(32),
+  expiresTs: z.number().int().positive().safe()
+}).refine(d => (d.provider === "stub") === (d.model === undefined), "A model is required for any external or local provider.");
 
 const scheduleIdSchema = z.string().min(1).max(128).refine(
   value => !["__proto__", "prototype", "constructor"].includes(value), "reserved schedule id"
@@ -70,10 +78,14 @@ const scheduleSchema = z.object({
     }).strict()
   }).strict().optional(),
   enabled: z.boolean().default(true),
-  scope: z.array(z.string()).optional()
+  scope: z.array(z.string()).optional(),
+  dispatch: dispatchSchema.optional()
 }).strict().refine(schedule => (schedule.everyMs === undefined) !== (schedule.calendar === undefined),
   "exactly one of everyMs or calendar is required").refine(schedule => schedule.scope === undefined || parseDelegationScope(schedule.scope).ok,
-  "scope must name a nonempty set of valid action classes");
+  "scope must name a nonempty set of valid action classes").refine(s => !s.dispatch ||
+    (s.maxRounds === 1 && !s.scope && !s.objective && s.everyMs !== undefined && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
+      && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.runAs) && s.goal.trim() && Buffer.byteLength(s.goal) <= 16384),
+    "Studio workflows require a plain task and agent ID, one text turn, an interval and no tools or file objective.");
 
 const schedulesSchema = z.array(scheduleSchema).max(256).refine(
   schedules => new Set(schedules.map(schedule => schedule.id)).size === schedules.length,
@@ -183,18 +195,10 @@ export function readSchedules(workspace: string): ReadSchedules {
   if (!pathExists(path)) return { ok: true, schedules: [], digest: "absent" };
 
   try {
-    const bytes = readUtf8(path);
-    const signature = verifySignedFileWithAuditor(workspace, path);
-    if (!signature.valid) {
-      return {
-        ok: false,
-        reason: `${path} failed signature verification (${signature.reason ?? "unknown"}); refusing to run unattended agents it may authorise`
-      };
-    }
-    if (bytes !== readUtf8(path)) throw new Error("schedule configuration changed during verification");
-    const parsed = z.object({ version: z.literal(SCHEDULE_SCHEMA_VERSION).optional(), schedules: schedulesSchema.default([]) }).strict()
-      .parse(YAML.parse(bytes) ?? {});
-    return { ok: true, schedules: parsed.schedules, digest: createHash("sha256").update(bytes).digest("hex") };
+    // Parse the exact bytes that were verified, never a second disk read.
+    const { previous, schedules, digest } = capturedSchedules(workspace);
+    assertOrgPairsCurrent(previous);
+    return { ok: true, schedules, digest };
   } catch (error) {
     return { ok: false, reason: `${path} could not be read: ${String(error)}` };
   }
@@ -258,13 +262,14 @@ function nextDue(schedule: Schedule, lastClaimedTs: number | null): number | nul
 }
 
 /** The schedules that may be claimed now. Empty when the file does not verify. */
-export function dueSchedules(workspace: string, now: number): readonly Schedule[] {
+export function dueSchedules(workspace: string, now: number, runner: Runner = "foreground"): readonly Schedule[] {
   assertClock(now);
   const read = readSchedules(workspace);
   if (!read.ok) return [];
   const state = readState(workspace);
 
   return read.schedules.filter((schedule) => {
+    if ((schedule.dispatch?.kind ?? "foreground") !== runner || (schedule.dispatch && now >= schedule.dispatch.expiresTs)) return false;
     if (!schedule.enabled || calendarClockExceeded(schedule, now)) return false;
     const entry = entryFor(state, schedule.id);
     if (entry.inFlightSince !== null) return false;
@@ -286,11 +291,11 @@ export type ClaimResult =
  * same workspace must not both run one schedule, so a claim while another is in
  * flight is refused rather than queued.
  */
-export function claimDueRun(workspace: string, scheduleId: string, now: number, expectedDigest?: string): ClaimResult {
+export function claimDueRun(workspace: string, scheduleId: string, now: number, expectedDigest?: string, runner: Runner = "foreground"): ClaimResult {
   assertClock(now);
   try {
     assertScheduleOwner(workspace);
-    return withStoreLock(workspace, () => claimLocked(workspace, scheduleId, now, expectedDigest));
+    return withStoreLock(workspace, () => claimLocked(workspace, scheduleId, now, expectedDigest, runner));
   }
   catch (error) {
     if (error instanceof ScheduleStoreBusyError) return { ok: false, reason: error.message };
@@ -300,12 +305,14 @@ export function claimDueRun(workspace: string, scheduleId: string, now: number, 
   }
 }
 
-function claimLocked(workspace: string, scheduleId: string, now: number, expectedDigest?: string): ClaimResult {
+function claimLocked(workspace: string, scheduleId: string, now: number, expectedDigest: string | undefined, runner: Runner): ClaimResult {
   const read = readSchedules(workspace);
   if (!read.ok) return { ok: false, reason: read.reason };
   if (expectedDigest !== undefined && read.digest !== expectedDigest) return { ok: false, reason: "Signed schedules changed since admission; review the new configuration and restart explicitly." };
   const schedule = read.schedules.find((one) => one.id === scheduleId);
   if (!schedule) return { ok: false, reason: `no schedule ${JSON.stringify(scheduleId)}` };
+  if ((schedule.dispatch?.kind ?? "foreground") !== runner || (schedule.dispatch && (!expectedDigest || now >= schedule.dispatch.expiresTs)))
+    return { ok: false, reason: "Only the approved runner can claim this unexpired schedule." };
   if (!schedule.enabled) return { ok: false, reason: `schedule ${scheduleId} is disabled` };
   if (calendarClockExceeded(schedule, now)) return { ok: false, reason: "Calendar clock range exceeds representable dates; no claim was created." };
   if (schedule.everyMs !== undefined && !Number.isSafeInteger(now + schedule.everyMs)) return { ok: false, reason: "Schedule cadence exceeds the representable clock range; no claim was created." };
@@ -526,7 +533,7 @@ export function scheduleStatus(workspace: string, now: number) {
         && !Number.isSafeInteger(entry.lastClaimedTs + schedule.everyMs));
       return { ...schedule, ...entry, nextDueTs,
         clockRangeExceeded,
-        due: !clockRangeExceeded && schedule.enabled && entry.inFlightSince === null && entry.consecutiveFailures < MAX_CONSECUTIVE_FAILURES
+        due: !schedule.dispatch && !clockRangeExceeded && schedule.enabled && entry.inFlightSince === null && entry.consecutiveFailures < MAX_CONSECUTIVE_FAILURES
           && entry.consecutiveExhausted < schedule.maxConsecutiveExhausted && nextDueTs !== null && now >= nextDueTs };
     }),
     interrupted: interruptedClaims(workspace),
@@ -551,7 +558,7 @@ function capturedSchedules(workspace: string) {
   const path = schedulesPath(workspace), previous = captureOrgPairs([path]), body = orgPairBytes(previous, path), signature = orgPairBytes(previous, `${path}.sig`);
   const assertAdmission = () => {
     if (body !== null && (signature === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, signature).valid))
-      throw new Error("the captured schedule configuration is not admitted for BUNDLE");
+      throw new Error("the captured schedule configuration signature is not admitted for BUNDLE");
   };
   assertAdmission();
   const schedules = body === null ? [] : z.object({ version: z.literal(SCHEDULE_SCHEMA_VERSION).optional(), schedules: schedulesSchema.default([]) }).strict().parse(YAML.parse(body.toString("utf8")) ?? {}).schedules;

@@ -1,5 +1,5 @@
 import type { Entry } from "./nativeTaskEntry.js";
-import { superviseNativeTasks } from "./nativeTaskSupervisor.js";
+import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
 import { NATIVE_DETACHED_TASK_ENV } from "../acp/acpRuntimeContracts.js";
 import { taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
@@ -500,12 +500,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
   }, SWEEP_MS);
   sweep.unref();
-  const service: NativeTaskService = {
+  const service: InternalTaskService = {
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
       && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
-    async start(actor, input, trial) {
+    async start(actor, input, trial, source) {
       assertActor(actor);
       assertNativeTaskData(input);
       const parsed = nativeTaskStartSchema.safeParse(input);
@@ -547,7 +547,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? LIMITS.maxTokens,
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
-        if (input.detached) supervisor.accept(actor.principalId, input);
+        if (input.detached) supervisor.accept(actor.principalId, input, source);
         descriptors.write(descriptor);
         if (input.detached) supervisor.published(taskId);
         admitted = true; return descriptor;

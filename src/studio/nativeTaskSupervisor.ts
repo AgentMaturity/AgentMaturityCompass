@@ -16,12 +16,17 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { authenticatedHistory, readNativeTimeline } from "./nativeTaskProjection.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
   type NativeTaskView } from "./nativeTaskTypes.js";
-import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueState } from "./taskQueueStore.js";
+import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
+import { workflowRunner } from "./nativeWorkflow.js";
+
+export interface InternalTaskService extends NativeTaskService {
+  start(...args: [...Parameters<NativeTaskService["start"]>, source?: QueueSource]): Promise<NativeTaskView>;
+}
 
 interface SupervisorHooks {
   workspace: string;
   environment: NodeJS.ProcessEnv;
-  service: NativeTaskService;
+  service: InternalTaskService;
   descriptors: NativeTaskDescriptors;
   active(id: string): Entry | undefined;
   assertToolPin(d: NativeTaskDescriptor): void;
@@ -78,6 +83,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   const store = taskQueue(workspace), held = new Map<string, string>(), pending = new Set<string>();
   const inFlight = new Map<string, Promise<void>>(), finished = new Set<string>();
   let closing = false, nextScan = 0;
+  const workflows = workflowRunner(workspace, store, service, (actor, input) => assertAdmission(actor, input, false));
   function authority(principalId: string): void {
     if (!enabled || closing || resolveSessionStoreBackend(workspace) !== "sqlite")
       no("Detached tasks need the local SQLite pilot with the confined runtime. Ask the workspace owner to enable it.");
@@ -103,6 +109,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   function admitDispatch(d: NativeTaskDescriptor, head: QueueHead): void {
     assertAdmission(actorOf(d), head.admission.input, false);
+    if (head.admission.scheduleId) workflows.authorize(head);
     hooks.assertToolPin(d);
     if (Date.now() - head.createdTs > 24 * 3600_000 || head.createdTs > Date.now() + 5000)
       no("This task is outside its dispatch window. Review a new task.");
@@ -119,7 +126,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   function finish(head: QueueHead, d: NativeTaskDescriptor, state: QueueState, reason: string | null = null) {
     const status = sessionStatus(workspace, d);
     const teardown = !status ? "not-started" : status.sealed ? "sealed" : status.writer.state === "released" ? "released" : "unconfirmed";
-    store.advance(head, state, { reason, teardown, sessionId: d.sessionId, epoch: status?.writer.epoch ?? null });
+    const terminal = store.advance(head, state, { reason, teardown, sessionId: d.sessionId, epoch: status?.writer.epoch ?? null });
+    if (terminal.admission.scheduleId) workflows.finish(terminal);
     held.delete(d.taskId);
     pending.delete(d.taskId);
     finished.add(d.taskId);
@@ -261,6 +269,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   function tick(): void {
     if (closing) return;
+    if (enabled) workflows.tick();
     if (Date.now() >= nextScan) {
       nextScan = enabled ? Date.now() + 30_000 : Infinity;
       try {
@@ -308,7 +317,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       const config = await service.configuration(actor);
       try { authority(actor.principalId); return { ...config, detachedAvailable: true }; } catch { return config; }
     },
-    async start(...args) { return shown(await service.start(...args)); },
+    async start(actor, input, trial) { return shown(await service.start(actor, input, trial)); },
     list: (actor, archived) => service.list(actor, archived).map(task => {
       try { return shown(task); } catch {
         const message = "The signed background history is unavailable. Check retention and evidence before continuing.";
@@ -341,12 +350,12 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     async close() {
       closing = true;
       clearInterval(timer);
-      await Promise.allSettled(inFlight.values());
+      await Promise.allSettled([...inFlight.values(), workflows.drained()]);
       await service.close();
     }
   };
-  return { publicService, beforeSend, assertAdmission, accept(principal: string, input: NativeTaskStartRequest) {
-    const head = store.accept(principal, input);
+  return { publicService, beforeSend, assertAdmission, accept(principal: string, input: NativeTaskStartRequest, source?: QueueSource) {
+    const head = store.accept(principal, input, source);
     // Only a never-claimed admission can predate a descriptor interrupted during publication.
     if (head.state !== "QUEUED" || head.seq !== 0)
       throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "Review the earlier task record. Studio will not replay it.");

@@ -35,7 +35,8 @@ const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.number().int().nonnegative().safe();
 const registration = z.strictObject({
   principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
-  parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable()
+  parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable(),
+  workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32) }).optional()
 });
 const body = z.strictObject({
   format: z.literal("amc/task-queue/v1"), taskId: hex, workspaceId: z.string(), seq: count, previous: hex.nullable(),
@@ -47,6 +48,7 @@ const body = z.strictObject({
 });
 type Body = z.infer<typeof body>;
 type Admission = z.infer<typeof registration>;
+export type QueueSource = Pick<Admission, "parentTaskId" | "scheduleId" | "occurrence" | "workflow">;
 export interface QueueHead extends Omit<Body, "admission"> {
   readonly admission: Admission;
   readonly acceptedId: string;
@@ -171,6 +173,18 @@ export function taskQueue(workspace: string) {
     } finally { ledger.close(); }
   }
   return {
+    series(taskIds: readonly string[]): QueueHead[] {
+      if (taskIds.length > 32) refuse();
+      return using(false, ledger => {
+        const heads: QueueHead[] = [];
+        for (const id of taskIds) {
+          const head = authenticate(ledger, id);
+          if (!head) break;
+          heads.push(head);
+        }
+        return heads;
+      });
+    },
     read(taskId: string, repair = false): QueueHead | null {
       return using(repair, ledger => {
         const head = authenticate(ledger, taskId);
@@ -178,8 +192,7 @@ export function taskQueue(workspace: string) {
         return head;
       });
     },
-    accept(principalId: string, input: NativeTaskStartRequest,
-      source?: Pick<Admission, "parentTaskId" | "scheduleId" | "occurrence">): QueueHead {
+    accept(principalId: string, input: NativeTaskStartRequest, source?: QueueSource): QueueHead {
       assertQueueText(input);
       return using(true, ledger => {
         const admission = registration.parse({ principalId, input, parentTaskId: null, scheduleId: null, occurrence: null, ...source });

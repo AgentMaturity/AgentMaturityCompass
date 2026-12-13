@@ -1,3 +1,5 @@
+import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
+export { STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -10,11 +12,6 @@ import type { SteeringResult } from "../agent/steering.js";
 /** Studio never takes an endpoint or a credential name from the browser. */
 export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
   "CANCELLING", "CANCELLED", "FAILED", "DEAD_LETTER", "VERIFIED", "NOT_VERIFIED", "NOT_CHECKABLE"] as const;
-export const STUDIO_KEY_PROVIDERS = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio",
-  "groq", "mistral", "xai", "openrouter", "together", "fireworks"] as const;
-export const STUDIO_LOCAL_PROVIDERS = ["ollama", "lmstudio", "vllm", "llamacpp"] as const;
-export const STUDIO_NATIVE_PROVIDERS = ["stub", ...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] as const;
-export const STUDIO_TRIAL_PROVIDERS = [...STUDIO_NATIVE_PROVIDERS, "chatgpt"] as const;
 export type NativeTaskProvider = typeof STUDIO_TRIAL_PROVIDERS[number];
 export class NativeTaskServiceError extends Error {
   readonly code: string;
