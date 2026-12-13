@@ -1,18 +1,14 @@
 import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { publishDiagnosticReport } from "./runReportPublication.js";
-import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
+import { diagnosticEvidenceWindow } from "./evidenceWindow.js";
 import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { evidenceForSessionVerification, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
-import { readEventPayload } from "../session/eventPayload.js";
-import { loadOpsPolicy } from "../ops/policy.js";
 import { z } from "zod";
 import { loadContextGraph, summarizeContextGraphForPrompt } from "../context/contextGraph.js";
 import { detectTrustBoundaryViolation, openLedger } from "../ledger/ledger.js";
-import { isLivenessRow } from "../ledger/sessionLiveness.js";
 import { runHarnessWithRetries } from "../runtimes/common.js";
 import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
 import {
@@ -31,7 +27,6 @@ import type {
   DiagnosticEvidenceReadiness,
   DiagnosticQuestion,
   DiagnosticReport,
-  EvidenceEvent,
   EvidenceEventType,
   LayerName,
   LayerScore,
@@ -44,7 +39,7 @@ import type {
 import { getQuestionSet } from "./questionSets.js";
 import { loadQuestionApplicability, scoredQuestions } from "./questionApplicability.js";
 import { scoreSummaryLines } from "./scoreSummary.js";
-import { parseEvidenceEventWith, type ParsedEvidenceEvent } from "./gates.js";
+import type { ParsedEvidenceEvent } from "./gates.js";
 import { fromRegisteredEmitter } from "./evidenceEmitters.js";
 import { loadHigherGateEvidence } from "./higherGateEvidence.js";
 import {
@@ -57,7 +52,7 @@ import {
   trustLabelFromIntegrity,
   UNTRUSTED_CONFIG_INTEGRITY_CAP
 } from "./levelSemantics.js";
-import { countAttestedOnce, evidenceProducer, readerTrustFor, type ReaderTrust } from "../claims/evidenceProvenance.js";
+import { readerTrustFor } from "../claims/evidenceProvenance.js";
 import { extractAuditType, buildAuditCountMap, countAuditFromMap, includeRunFindings } from "./auditCounts.js";
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
 import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
@@ -97,17 +92,6 @@ import { evaluateDiagnosticEvidenceReadiness, recordedActivityOf } from "./evide
 import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./reportMarkdown.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
-
-function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust, maxBytes: number, end: number): ParsedEvidenceEvent {
-  const parsed = parseEvidenceEventWith(event, reader, end);
-  if (!event.payload_path && !event.payload_pruned && !isEncryptedField(event.payload_inline)) return parsed;
-  // Never analyze ciphertext as an answer or follow a mutable path outside the signed blob store.
-  const payload = readEventPayload(workspace, event, { maxBytes, localReadOnly: false });
-  if (payload.status === "missing" || payload.status === "tampered") {
-    throw new Error(`Cannot assess event ${event.id}. Its payload could not be verified (${payload.reason}).`);
-  }
-  return { ...parsed, text: payload.status === "ok" ? payload.bytes.toString("utf8") : "" };
-}
 
 const claimsSchema = z.object({
   claimedLevels: z.record(z.string(), z.number().int().min(0).max(5))
@@ -333,6 +317,7 @@ function rejectedEvidenceReason(
 function missingGateReasonsFromFlags(flags: string[]): string[] {
   const reasons: Record<string, string> = {
     FLAG_UNSUPPORTED_CLAIM: "claim exceeded the supported evidence gate and was capped",
+    FLAG_PREVIEW_PAYLOAD_LOCKED: "this unsigned preview could not open all encrypted answers and uses only the available evidence",
     FLAG_LEDGER_INVALID: "ledger integrity failed, so score evidence cannot be trusted",
     FLAG_CONTRADICTION_RISK: "contradictory or hallucination audit evidence was present",
     FLAG_MISSING_LLM_EVIDENCE: "LLM request/response evidence is missing for this gate",
@@ -364,21 +349,6 @@ function computeEvidenceTrustCoverage(events: ParsedEvidenceEvent[]): {
     attested: Number((attestedCount / events.length).toFixed(4)),
     selfReported: Number((selfCount / events.length).toFixed(4))
   };
-}
-
-function filterEventsForAgent(events: ParsedEvidenceEvent[], agentId: string): ParsedEvidenceEvent[] {
-  if (agentId === "default") {
-    const tagged = events.filter((event) => event.meta.agentId === "default" && !isDiagnosticGeneratedAudit(event.event_type, event.meta));
-    if (tagged.length === 0) {
-      return events.filter((event) => !isDiagnosticGeneratedAudit(event.event_type, event.meta));
-    }
-    return tagged;
-  }
-  return events.filter(
-    (event) =>
-      !isDiagnosticGeneratedAudit(event.event_type, event.meta) &&
-      (event.meta.agentId === agentId || event.session_id === "system" || (event.event_type === "audit" && event.meta.agentId === undefined))
-  );
 }
 
 function questionIsHighRiskCritical(questionId: string): boolean {
@@ -514,13 +484,9 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
 
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
     // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
-    const maxBytes = loadOpsPolicy(workspace).opsPolicy.retention.maxBlobBytes;
-    const observations = [...(signedEvidence?.getEventsBetween(windowStartTs, windowEndTs) ?? []), ...ledger.getEventsBetween(windowStartTs, windowEndTs)]
-      .map(event => evidenceForSessionVerification(workspace, event))
-      .filter(event => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
-      .map(event => parseEventForRunner(workspace, event, reader, maxBytes, windowEndTs));
-    const events = filterEventsForAgent(countAttestedOnce(observations, event => event.trustTier,
-      { startTs: windowStartTs, endTs: windowEndTs }), agentId);
+    const { events, verifyStoredRow, lockedPayloads } = diagnosticEvidenceWindow({
+      workspace, agentId, reader, ledger, unsignedStore, signedEvidence, startTs: windowStartTs, endTs: windowEndTs
+    });
     const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
@@ -900,6 +866,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         });
       }
       if (claimsHumanPasted && typeof rawClaimedLevel === "number") flags.push("FLAG_CLAIM_HUMAN_PASTED");
+      if (lockedPayloads) flags.push("FLAG_PREVIEW_PAYLOAD_LOCKED");
       if (!verification.ok) {
         // An intact ledger whose monitor key nobody pinned is not verified, and is not tampered either: say which.
         flags.push("notClean" in verification && verification.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
@@ -1221,7 +1188,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const methodology = getPublicMethodologyManifest(selectedQuestionSet.info);
     const methodologyVersioning = buildDiagnosticMethodologyVersioningReceipt(methodology);
     const observabilityEvaluationEvidence = diagnosticObservabilityEvidence({
-      workspace, ledger, events, reader,
+      workspace, ledger, events, reader, verifyStoredRow,
       verifiedLedger: verification.ok && !unsignedStore && !trustBoundary.violated
     });
     const metricValidation = buildMetricValidationReport(

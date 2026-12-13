@@ -52,8 +52,8 @@ pre code { display: block; width: max-content; min-width: 100%; }
 
 <main id="main-content" tabindex="-1">
 <h1>🧭 AMC Methodology</h1>
-<p>How Agent Maturity Compass decides how far you can trust an AI agent.</p>
-<p><strong>Current public methodology:</strong> <code>2026.12.13-r230</code> · released <time datetime="2026-12-13">2026-12-13</time>. <code>amc methodology</code> prints it.</p>
+<p>See which actions AMC recorded and how those records affect a score.</p>
+<p><strong>Current development methodology</strong> <code>2026.12.13-r230</code> · dated <time datetime="2026-12-13">2026-12-13</time>. <code>amc methodology</code> prints it.</p>
 <p>In this version, a finding affects the assessment that found it. Running the same check again does not add the old penalty. A newer failed test replaces an older pass.</p>
 <p>You can leave out up to 20% of the questions. Keep at least one in every layer. If you leave out more, AMC shows the individual results and marks the grade incomplete. The report tells you how to restore the missing questions.</p>
 
@@ -93,7 +93,7 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p>Every record carries the source it came from. The source decides how high a question can go. It does not multiply the level.</p>
 <table>
 <tr><th>Source</th><th>How high it can take a question</th></tr>
-<tr><td>Observed by AMC</td><td>Counts toward L1 and L2 when one of AMC's own recorders wrote it. Above L1 it counts only for the agent it was recorded for, never from the workspace's own system session. Since r230, in a workspace with more than one agent, name the agent you score.</td></tr>
+<tr><td>Observed by AMC</td><td>For L2 and above, AMC checks the record against its signature and the keys this workspace trusts. The signature cannot prove the writer named the right agent. Above L1 it counts only for the agent it was recorded for, never from the workspace's own system session. Since r230, in a workspace with more than one agent, name the agent you score.</td></tr>
 <tr><td>Attack tests AMC ran</td><td>Counts the same way as observed records.</td></tr>
 <tr><td>Signed by someone else</td><td>A verified independent attestation scoped to AMC-5.29 can support L5 for that question. A signature alone does not qualify.</td></tr>
 <tr><td>Self-reported</td><td>The agent's or its makers' own claims, and imported results. L1 at most.</td></tr>

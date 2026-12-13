@@ -24,7 +24,8 @@ function row(id: string, auditType: string, ts: number, session: string, meta: R
     payload_path: null, payload_inline: "synthetic P1-07 fixture", payload_sha256: "0".repeat(64),
     meta_json: JSON.stringify({ auditType, trustTier: "OBSERVED", agentId: "default", ...meta }),
     prev_event_hash: "0".repeat(64), event_hash: "0".repeat(64), writer_sig: "unverified-unit-input" };
-  return parseEvidenceEventWith(raw, () => ({ trustList: null }));
+  // Pure gate fixture. The end-to-end control obtains this verdict from real ledger keys.
+  return { ...parseEvidenceEventWith(raw, () => ({ trustList: null })), writerSignature: "verified" };
 }
 function auditRows(options: { allowedOnly?: boolean; oneSession?: boolean; oneDay?: boolean; meta?: Record<string, unknown> } = {}): ParsedEvidenceEvent[] {
   const now = Date.now();
@@ -36,6 +37,13 @@ function auditRows(options: { allowedOnly?: boolean; oneSession?: boolean; oneDa
     now - (!options.oneDay && index < 2 ? DAY : 0),
     options.oneSession || index < 2 ? "synthetic-session-a" : "synthetic-session-b", options.meta));
 }
+test("shape-matching rows without a writer check can declare a practice but cannot pass L2", () => {
+  const rows = auditRows().map(event => ({ ...event, writerSignature: undefined }));
+  const result = evaluateLevels(question(), rows, undefined, undefined, "default");
+  expect(result.level).toBe(1);
+  expect(result.perLevel.find(level => level.level === 2)?.reason).toMatch(/4 rows refused as level evidence.*not checked/i);
+});
+
 function syntheticGraph(): Pick<DiagnosticQuestion, "id" | "gates"> {
   const canonical = question();
   // Only this artificial L3 gate passes with no rows. It proves graph traversal, not production L3 reachability.
@@ -252,10 +260,10 @@ describe("level evidence above self-declared counts only for its own agent", () 
     const settled = delegationEvidenceFor(fact).find(entry => entry.meta.auditType === "DELEGATION_SETTLED")!;
     expect(settled.meta.agentId).toBe("default");
     const now = Date.now();
-    const rows = [0, 1, 2, 3].map(index => parseEvidenceEventWith({ id: `settled-${index}`, ts: now - (index < 2 ? DAY : 0),
+    const rows = [0, 1, 2, 3].map(index => ({ ...parseEvidenceEventWith({ id: `settled-${index}`, ts: now - (index < 2 ? DAY : 0),
       session_id: index < 2 ? "parent-a" : "parent-b", runtime: "amc", event_type: "audit", payload_path: null,
       payload_inline: settled.payload, payload_sha256: "0".repeat(64), meta_json: JSON.stringify(settled.meta),
-      prev_event_hash: "0".repeat(64), event_hash: "0".repeat(64), writer_sig: "unverified-unit-input" }, () => ({ trustList: null })));
+      prev_event_hash: "0".repeat(64), event_hash: "0".repeat(64), writer_sig: "unverified-unit-input" }, () => ({ trustList: null })), writerSignature: "verified" as const }));
     expect(evaluateLevels(question("AMC-2.15"), rows, undefined, undefined, "default").level).toBe(2);
     expect(evaluateLevels(question("AMC-2.15"), rows, undefined, undefined, "foreign-agent").level).toBeLessThanOrEqual(1);
   });

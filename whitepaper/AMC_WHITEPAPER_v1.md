@@ -503,7 +503,7 @@ The +84-point inflation (89% relative inflation over the true score) demonstrate
 
 ### 6.5 Statistical Validation
 
-The r230 assessment applies its own penalties once. It withholds the grade if more than a fifth of the questions or every question in a layer is excluded. A later failed assurance measurement replaces an earlier pass. Compare scores under the same method and scope.
+The r230 assessment requires a verified ledger writer signature above L1. This verifies the signing key and the signed fields. A writer can still mislabel an agent or an action. The assessment applies its own penalties once. It withholds the grade if more than a fifth of the questions or every question in a layer is excluded. A later failed assurance measurement replaces an earlier pass. Compare scores under the same method and scope.
 
 No reliability or inter-rater study is recorded for this version; earlier figures were removed because no study record exists. Both the independent inter-rater agreement study (`P2-21`) and the matched longitudinal incident outcome study (`P3-18`) are preregistered against methodology `2026.12.13-r230` in `docs/VALIDITY_STUDY_PREREGISTRATION.md` and `spec/validity/preregistration-v1.json` (`amc-validity-prereg-v1`), alongside the provider qualification protocol in `docs/AMC_1512_EVIDENCE_PROTOCOL.md`. Independent statistician sign-off, rater recruitment, and enterprise cohort recruitment remain open; until those studies execute and report, AMC's inter-rater reliability and predictive validity are not measured.
 

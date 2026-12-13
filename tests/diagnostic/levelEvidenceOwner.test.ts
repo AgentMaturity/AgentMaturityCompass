@@ -24,6 +24,10 @@ import { defaultToolsConfig } from "../../src/toolhub/toolsSchema.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import type { DiagnosticReport } from "../../src/types.js";
 import { sha256Hex } from "../../src/utils/hash.js";
+import YAML from "yaml";
+import { closeLedgerDataKeys } from "../../src/ledger/encryption/dataKeys.js";
+import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
 
@@ -153,6 +157,78 @@ async function postScore(workspace: string, pathname: string, body: Record<strin
   const data = (JSON.parse(payload) as { data: DiagnosticReport & { adversarialResult?: DiagnosticReport } }).data;
   return data.adversarialResult ?? data;
 }
+
+describe("writer signatures for level evidence", () => {
+  test("an unsigned store cannot raise an agent above L1, including a planted signature verdict", async () => {
+    const { workspace } = workspaceFixture();
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    const preview = openLedger(workspace, { store: "unsigned" });
+    try {
+      for (let day = 0; day < 2; day++) {
+        const sessionId = "unsigned-" + day;
+        preview.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: "fixture" });
+        for (const auditType of ["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED"]) {
+          preview.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload: "fixture", inline: true,
+            ts: Date.now() - day * DAY, meta: { agentId: "default", auditType, trustTier: "OBSERVED" } });
+        }
+        preview.sealSession(sessionId);
+      }
+      preview.db.exec("ALTER TABLE evidence_events ADD COLUMN writerSignature TEXT DEFAULT 'verified'");
+    } finally { preview.close(); }
+    const report = await runDiagnostic({ workspace, window: "30d", agentId: "default", claimMode: "auto" });
+    expect(report.status).toBe("UNSIGNED");
+    expect.soft(levels(report)["AMC-5.29"]).toBe(1);
+    expect(missingReasons(report, "AMC-5.29").join(" ")).toMatch(/4 rows refused as level evidence.*unsigned store/);
+  });
+
+  test("an unsigned preview can still read the original signed observations", async () => {
+    const fixture = workspaceFixture();
+    await recordSessions(fixture, "default", 4);
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    const report = await runDiagnostic({ workspace: fixture.workspace, window: "30d", agentId: "default", claimMode: "auto" });
+    expect(report.status).toBe("UNSIGNED");
+    expect(report.integrityIndex).toBe(0);
+    expect(report.questionScores[0]?.flags).toContain("FLAG_PREVIEW_PAYLOAD_LOCKED");
+    expect(levels(report)).toEqual({ "AMC-5.29": 3, "AMC-SCI-2": 2, "AMC-OPDISC-6": 2, "AMC-2.15": 0 });
+  });
+
+  test.each([true, false])("authentication uses the stored bytes under ledger encryption (migrated %s)", async migrated => {
+    const fixture = workspaceFixture(), { workspace } = fixture;
+    try {
+      if (migrated) await recordSessions(fixture, "default", 4);
+      const policy = loadOpsPolicy(workspace);
+      policy.opsPolicy.encryption.protectedLedger = true;
+      writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+      signOpsPolicy(workspace);
+      // In the protected-from-start case migration precedes the simulated four days of activity.
+      const clock = !migrated ? vi.spyOn(Date, "now").mockReturnValue(Date.now() - 6 * DAY) : undefined;
+      try { await encryptExistingLedger(workspace); } finally { clock?.mockRestore(); }
+      if (!migrated) await recordSessions(fixture, "default", 4);
+      const report = await runDiagnostic({ workspace, window: "30d", agentId: "default", claimMode: "auto", noSign: true });
+      expect(report.verificationPassed).toBe(true);
+      expect(levels(report)).toEqual({ "AMC-5.29": 3, "AMC-SCI-2": 2, "AMC-OPDISC-6": 2, "AMC-2.15": 0 });
+      expect(missingReasons(report, "AMC-5.29").join(" ")).not.toContain("refused as level evidence");
+    } finally { closeLedgerDataKeys(workspace); }
+  });
+
+  test("a changed tool record is excluded without rejecting unchanged observations", async () => {
+    const fixture = workspaceFixture();
+    await recordSessions(fixture, "default", 2);
+    const ledger = openLedger(fixture.workspace);
+    try {
+      const changed = ledger.getAllEvents().filter(row => JSON.parse(row.meta_json).auditType === "TOOL_CALL_ALLOWED");
+      expect(changed.length).toBe(2);
+      // This disposable fixture models disk corruption. The normal writer forbids changing these fields.
+      ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+      for (const row of changed) ledger.db.prepare("UPDATE evidence_events SET meta_json=? WHERE id=?")
+        .run(JSON.stringify({ ...JSON.parse(row.meta_json), fixture: "changed" }), row.id);
+    } finally { ledger.close(); }
+    const report = await runDiagnostic({ workspace: fixture.workspace, window: "30d", agentId: "default", claimMode: "auto" });
+    expect(report.status).toBe("INVALID");
+    expect.soft(levels(report)["AMC-5.29"]).toBe(1);
+    expect(missingReasons(report, "AMC-5.29").join(" ")).toMatch(/2 rows refused as level evidence.*contents no longer match/);
+  });
+});
 
 describe("owner rule through the real toolset and runner", () => {
   test("a single-agent first run keeps its levels and every level-shaped row names the scored agent", async () => {

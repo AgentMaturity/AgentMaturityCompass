@@ -43,6 +43,8 @@ Claim kinds (`synthetic_example`, `self_reported`, `observed`, `independently_re
 
 - Only observed/attested evidence can elevate high-confidence maturity levels.
 - Owner rule for level evidence (from methodology `2026.12.13-r230`): a row counts toward a diagnostic level above L1 only for the agent it names, never from the workspace `system` session and never without a scored agent. Rows that fail the rule count at most as L1 (self-declared), and the failed gate gives their count without naming any agent. The rule checks the agent label a row carries; it does not prove that label is true. See [SCORING_METHODOLOGY.md](SCORING_METHODOLOGY.md#owner-rule-for-level-evidence).
+- **Ledger signature verified at admission.** Above L1, the scorer checks the stored record against its hash, verifies its signing key or delegated chain and requires the scored agent's name. Signed history can survive rotation. One invalid delegation can block the whole delegated chain. When AMC lacks the required key, the report distinguishes an unavailable check from a changed record. An unsigned preview can still read original signed rows. New unsigned rows support at most L1.
+- A writer with a shared signing key can choose the labels on a record. A valid signature protects those fields but cannot establish which component created them, whether the agent name is accurate or whether the action was safe.
 - Missing required evidence produces `UNKNOWN` outcomes with capped scores.
 - If evidence quality/coverage is weak, AMC returns insufficient-evidence style outputs rather than inflated certainty.
 

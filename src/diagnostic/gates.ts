@@ -6,6 +6,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EVIDENCE_STALE_AFTER_MS = 90 * DAY_MS;
 
 export interface ParsedEvidenceEvent extends EvidenceEvent {
+  writerSignature?: import("./writerSignature.js").WriterSignatureVerdict;
   meta: Record<string, unknown>;
   text: string;
   trustTier: TrustTier;
@@ -42,6 +43,7 @@ export function parseEvidenceEventWith(event: EvidenceEvent, reader: () => Reade
   const text = event.payload_inline ?? "";
   return {
     ...event,
+    writerSignature: "not-checked",
     meta,
     text,
     trustTier

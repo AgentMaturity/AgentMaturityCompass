@@ -10,6 +10,7 @@ import { lockVault } from "../../src/vault/vault.js";
 import { awsKmsProvider } from "../../src/keys/providers/awsKms.js";
 import { bindPurposeProviderKey } from "../../src/keys/purposeProviders.js";
 import { getSigningKey } from "../../src/keys/signingKeys.js";
+import { createWriterSignatureVerifier } from "../../src/diagnostic/writerSignature.js";
 import { operationalEvidenceProblems } from "../../src/keys/operationalLedgerReader.js";
 import { DELEGATION_META } from "../../src/keys/delegationScope.js";
 import { openLedger, verifyLedgerIntegrity, type Ledger, canonicalMetadataForHash } from "../../src/ledger/ledger.js";
@@ -77,6 +78,27 @@ function append(ledger: Ledger, sessionId: string): EvidenceEvent {
 }
 
 describe("public selected-row readers admit issuer and global authority before projecting bytes", () => {
+  test("diagnostics verify delegated authority for the chain and reject a raw signature after cutover", async () => {
+    const f = await fixture(), row = append(f.ledger, "verified-level");
+    const verifier = () => createWriterSignatureVerifier(f.workspace, f.ledger, false, f.trust);
+    expect(verifier()(row)).toBe("verified");
+    expect(createWriterSignatureVerifier(f.workspace, f.ledger, false, f.absent)(row)).toBe("delegation-unverified");
+    const original = append(f.ledger, "wrong-authority");
+    expect(JSON.parse(original.meta_json)[DELEGATION_META]).toBeDefined();
+    const changed = { ...original, meta_json: "{}" };
+    changed.event_hash = evidenceHash(changed);
+    const local = getSigningKey(f.workspace, "ledger-row");
+    const digest = Buffer.from(changed.event_hash, "hex");
+    changed.writer_sig = sign(null, digest, local).toString("base64");
+    expect(verify(null, digest, createPublicKey(local), Buffer.from(changed.writer_sig, "base64"))).toBe(true);
+    f.ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+    f.ledger.db.prepare("UPDATE evidence_events SET meta_json = ?, event_hash = ?, writer_sig = ? WHERE id = ?")
+      .run(changed.meta_json, changed.event_hash, changed.writer_sig, changed.id);
+    const after = verifier();
+    expect(after(changed)).toBe("delegation-unverified");
+    expect(after(row)).toBe("delegation-unverified");
+  });
+
   test("the selected helper refuses a real pinned-archive symlink without disclosing host paths", async () => {
     const f = await fixture(), row = append(f.ledger, "selected-redaction"), options = { ledger: f.ledger, trust: f.trust };
     expect(operationalEvidenceProblems(f.workspace, [row], options)).toEqual([]);

@@ -17,8 +17,8 @@ export type Level = 0 | 1 | 2 | 3 | 4 | 5;
 export const LEVEL_SEMANTICS: ReadonlyArray<{ level: Level; name: string; requires: string }> = [
   { level: 0, name: "Not evidenced", requires: "nothing" },
   { level: 1, name: "Self-declared", requires: "rows tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance; self-reported input never yields more than L1" },
-  { level: 2, name: "Configuration evidence", requires: "observed rows from every emitter the question's evidence map lists for L2, recorded for the scored agent outside the workspace system session; the map, never the row's own tag, binds them" },
-  { level: 3, name: "Runtime evidence", requires: "observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map and recorded for the scored agent outside the workspace system session; keyword matches never count" },
+  { level: 2, name: "Configuration evidence", requires: "observed rows from every emitter the question's evidence map lists for L2, recorded for the scored agent outside the workspace system session, with a verified ledger writer signature. The map, never the row's own tag, binds them" },
+  { level: 3, name: "Runtime evidence", requires: "observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map and recorded for the scored agent outside the workspace system session, with a verified ledger writer signature. Keyword matches never count" },
   { level: 4, name: "Continuity, anchoring and sampling", requires: "on supported questions, an anchored ledger range and signed sampling receipt from a pinned reviewer" },
   { level: 5, name: "Independently attested", requires: "on supported questions, a current scoped attestation verified under pinned independent issuer trust" }
 ];
@@ -253,13 +253,14 @@ export function evaluateLevels(
     agentId !== undefined && row.session_id !== "system" && row.meta.agentId === agentId;
   const l2Shape = mappedRows(map?.l2);
   const l3Shape = mappedRows(map?.l3);
-  const l2Rows = l2Shape.filter(owned);
-  const l3Rows = l3Shape.filter(owned);
+  const l2Owned = l2Shape.filter(owned), l3Owned = l3Shape.filter(owned);
+  const l2Rows = l2Owned.filter(row => row.writerSignature === "verified");
+  const l3Rows = l3Owned.filter(row => row.writerSignature === "verified");
   // L1 keeps the input it had before the owner rule: every L2 row by shape, and L3 rows owned when an agent is scored.
   const l3Declared = l3Shape.filter(row => agentId === undefined || row.meta.agentId === agentId);
   const declared = [...new Set([...tagged.filter(fromRegisteredEmitter), ...l2Shape, ...l3Declared])];
   const refusedAt = (level: number): number =>
-    level === 2 ? l2Shape.length - l2Rows.length : level === 3 ? l3Shape.length - l3Rows.length : 0;
+    level === 2 ? l2Shape.length - l2Owned.length : level === 3 ? l3Shape.length - l3Owned.length : 0;
   const perLevel: LevelEvaluation[] = [];
   for (const gate of gates) {
     const { level } = gate;
@@ -288,6 +289,10 @@ export function evaluateLevels(
       const cause = agentId === undefined ? ": no agent was scored"
         : " for this agent: recorded for another agent, the workspace system session or no agent";
       evaluation = { ...evaluation, reason: `${evaluation.reason}; ${refused} ${refused === 1 ? "row" : "rows"} refused as level evidence${cause}` };
+    }
+    if (status === "fail" && (level === 2 || level === 3)) {
+      const refusedWriters = writerRefusals(level === 2 ? l2Owned : l3Owned);
+      if (refusedWriters) evaluation = { ...evaluation, reason: evaluation.reason + refusedWriters };
     }
     perLevel.push({ ...evaluation, level, status });
   }
@@ -372,4 +377,29 @@ export function computeLayerScores(
   return [...byLayer.entries()]
     .filter(([, rows]) => rows.length > 0)
     .map(([layerName, rows]) => ({ layerName, ...layerScore(rows) }));
+}
+
+type Refusal = Exclude<ParsedEvidenceEvent["writerSignature"], "verified" | undefined>;
+const writerReason: Record<Refusal, string> = {
+  unsigned: "written with signing turned off (or read from the unsigned store), so no workspace key vouches for it",
+  "content-changed": "its contents no longer match the hash its signature covers",
+  "unverifiable-here": "it is encrypted and could not be checked on this machine (the key is unavailable here or the row changed)",
+  "key-not-admitted": "signed by a key this workspace does not admit for ledger rows",
+  "delegation-unverified": "the provider delegation chain did not verify or the row is outside it",
+  "keys-unavailable": "AMC could not read the workspace ledger keys, so the signature could not be checked",
+  "not-checked": "writer signature not checked"
+};
+
+function writerRefusals(rows: readonly ParsedEvidenceEvent[]): string {
+  const counts = new Map<Refusal, number>();
+  let refused = 0;
+  for (const row of rows) {
+    const verdict = row.writerSignature ?? "not-checked";
+    if (verdict === "verified") continue;
+    counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
+    refused++;
+  }
+  if (!refused) return "";
+  const reasons = [...counts].map(([why, count]) => `${count} ${writerReason[why]}`);
+  return `; ${refused} ${refused === 1 ? "row" : "rows"} refused as level evidence: ${reasons.join(", ")}`;
 }
