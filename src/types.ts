@@ -145,6 +145,7 @@ export type EvidenceReadinessReasonCode =
   | "ARTIFACT_INVALID"
   | "ARTIFACT_VERIFICATION_FAILED"
   | "TRUST_BOUNDARY_VIOLATION"
+  | "APPLICABILITY_OVER_LIMIT"
   | "MISSING_EVIDENCE_METADATA"
   | "OBSERVABILITY_EVALUATION_PROOF_INCOMPLETE"
   | "NO_ACCEPTED_EVIDENCE"
@@ -3309,7 +3310,10 @@ export interface DiagnosticReport {
   recordedActivity?: { events: number; sessions: number };
   /** Questions a person marked as not applying to this agent, left out of the averages (P1); absent in older reports. */
   questionApplicability?: {
-    status: "not_answered" | "answered" | "ignored";
+    status: "not_answered" | "answered" | "ignored" | "over_limit";
+    /** When a signed request exceeds the limit, no exclusion applies. */
+    requestedCount?: number;
+    incompleteReason?: string;
     notApplicable: Array<{ questionId: string; title: string; reason: string }>;
   };
   /** Import bookkeeping is not a maturity evaluation or verified source evidence. */

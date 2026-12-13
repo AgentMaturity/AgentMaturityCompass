@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { DiagnosticQuestion } from "../types.js";
+import { applicabilityLimit } from "./applicabilityLimits.js";
+import { getQuestionSet } from "./questionSets.js";
+import type { DiagnosticQuestion, DiagnosticReport } from "../types.js";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { verifyRawConfigSignature } from "../config/configSignaturePair.js";
 import { getAgentPaths } from "../fleet/paths.js";
@@ -27,10 +29,15 @@ const fileSchema = z.object({
 
 type ApplicabilityFile = z.infer<typeof fileSchema>;
 
-export interface QuestionApplicability {
-  /** not_answered: no file, every question counts. answered: the signed file is in use. ignored: a file exists but does not verify. */
-  status: "not_answered" | "answered" | "ignored";
-  notApplicable: Array<{ questionId: string; title: string; reason: string }>;
+export type QuestionApplicability = NonNullable<DiagnosticReport["questionApplicability"]>;
+
+export function gradeContext(report: Pick<DiagnosticReport, "methodology" | "questionApplicability">) {
+  const a = report.questionApplicability;
+  return {
+    excludedCount: a?.notApplicable.length ?? 0,
+    methodologyVersion: report.methodology?.version,
+    ...(a?.status === "over_limit" ? { incomplete: true as const, incompleteReason: applicabilityLine(a) } : {})
+  };
 }
 
 export function applicabilityPath(workspace: string, agentId: string): string {
@@ -62,12 +69,15 @@ function verifiedAnswers(workspace: string, agentId: string, file: Applicability
 export function loadQuestionApplicability(
   workspace: string,
   agentId: string,
-  questions: ReadonlyArray<Pick<DiagnosticQuestion, "id" | "title">>
+  questions: ReadonlyArray<Pick<DiagnosticQuestion, "id" | "title">>,
+  fullScope = getQuestionSet({ workspace }).questions
 ): QuestionApplicability {
   const file = readFile(workspace, agentId);
   if (file === null) return { status: "not_answered", notApplicable: [] };
   const answers = verifiedAnswers(workspace, agentId, file);
   if (answers === null) return { status: "ignored", notApplicable: [] };
+  const exceeded = applicabilityLimit(fullScope, answers);
+  if (exceeded) return exceeded;
   const notApplicable = questions
     .filter((question) => Object.hasOwn(answers, question.id))
     .map((question) => ({ questionId: question.id, title: question.title, reason: answers[question.id]! }));
@@ -112,6 +122,7 @@ export function applicabilityLine(applicability: QuestionApplicability | undefin
   if (!applicability || applicability.status === "not_answered") {
     return "Every question counts: nobody has marked a question as not applying to this agent (amc explain <questionId> --not-applicable \"<reason>\").";
   }
+  if (applicability.status === "over_limit") return applicability.incompleteReason ?? "Grade incomplete. Too many exclusions. AMC counts every question.";
   if (applicability.status === "ignored") {
     return "Every question counts: the list of questions marked not applicable does not verify against this workspace's signing key, so it was ignored.";
   }

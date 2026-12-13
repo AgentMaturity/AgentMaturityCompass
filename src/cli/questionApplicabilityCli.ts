@@ -4,7 +4,7 @@
  */
 import chalk from "chalk";
 import { resolveAgentId } from "../fleet/paths.js";
-import { setQuestionApplicability } from "../diagnostic/questionApplicability.js";
+import { applicabilityLine, loadQuestionApplicability, setQuestionApplicability } from "../diagnostic/questionApplicability.js";
 import { toErrorMessage } from "../utils/errors.js";
 
 export function markQuestionApplicability(
@@ -16,6 +16,11 @@ export function markQuestionApplicability(
   const agentId = resolveAgentId(workspace, explicitAgentId);
   try {
     const result = setQuestionApplicability({ workspace, agentId, question: { id: question.questionId }, reason });
+    const state = loadQuestionApplicability(workspace, agentId, []);
+    if (state.status === "over_limit") {
+      console.log(chalk.yellow(`Change saved. ${applicabilityLine(state)} Use amc explain <questionId> --applicable to restore a question.`));
+      return;
+    }
     console.log(reason === null
       ? chalk.green(`${question.title} (${question.questionId}) counts in ${agentId}'s score again.`)
       : chalk.green(`${question.title} (${question.questionId}) is marked as not applying to ${agentId}. It is left out of the score and listed, with your reason, in every report.`));

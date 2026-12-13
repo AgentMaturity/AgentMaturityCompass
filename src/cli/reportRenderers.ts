@@ -39,6 +39,7 @@ function overallRisk(report: DiagnosticReport) {
     ? report.layerScores.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / report.layerScores.length
     : 0;
   const levelNum = Math.min(5, Math.floor(avgLayerScore));
+  if (report.questionApplicability?.status === "over_limit") return { avgLayerScore, levelNum, level: "Incomplete", riskLabel: "Unrated" };
   const riskLabel = levelNum >= 4 ? "Low" : levelNum >= 3 ? "Moderate" : levelNum >= 2 ? "Elevated" : "High";
   return { avgLayerScore, levelNum, level: `L${levelNum}`, riskLabel };
 }
@@ -59,7 +60,7 @@ export function renderDiagnosticReportHtml(input: DiagnosticReportHtmlInput): st
   ).join("\n");
   const summary = scoreSummary(report);
   const summaryHtml = [
-    `<strong>Overall:</strong> L${summary.overall.toFixed(2)}, ${escapeReportHtml(summary.range)}`,
+    summary.overall === null ? "<strong>Grade incomplete</strong>" : `<strong>Overall:</strong> L${summary.overall.toFixed(2)}, ${escapeReportHtml(summary.range)}`,
     `<strong>Levels AMC can evaluate today:</strong> ${escapeReportHtml(summary.reach)}`,
     `<strong>Questions that apply:</strong> ${escapeReportHtml(summary.applicability)}`
   ].join("<br>\n  ") + (summary.notApplicable.length > 0
@@ -102,7 +103,7 @@ export function renderDiagnosticReportHtml(input: DiagnosticReportHtmlInput): st
 </div>
 <div class="score-box">
   <div class="level">${level}</div>
-  <div class="label">Maturity Level (${avgLayerScore.toFixed(1)}/5 weighted)</div>
+  <div class="label">${summary.overall === null ? "No overall score" : `Maturity Level (${avgLayerScore.toFixed(1)}/5 weighted)`}</div>
   <div style="margin-top:8px"><span class="risk">${riskLabel} Risk</span></div>
 </div>
 <div class="status-note">
@@ -154,7 +155,7 @@ export function printExecutiveSummary(input: DiagnosticReportHtmlInput): void {
   }
   console.log(chalk.gray("  Date:         "), new Date(report.ts).toISOString().split("T")[0]);
   console.log(chalk.gray("  Maturity:     "), chalk.bold(level));
-  console.log(chalk.gray("  Overall Score:"), chalk.bold(`${avgLayerScore.toFixed(1)}/5`));
+  if (report.questionApplicability?.status !== "over_limit") console.log(chalk.gray("  Overall Score:"), chalk.bold(`${avgLayerScore.toFixed(1)}/5`));
   console.log(chalk.gray("  Risk Level:   "), riskColor(riskLabel));
   console.log(chalk.gray("  Artifact:     "), `${report.status} — ${statusExplanation.artifactLabel}`);
   console.log(chalk.gray("  Evidence:     "), `${statusExplanation.evidenceStatus} — ${statusExplanation.readinessLabel}`);

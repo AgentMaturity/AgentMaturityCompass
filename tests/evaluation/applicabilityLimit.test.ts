@@ -1,0 +1,96 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { initWorkspace } from "../../src/workspace.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
+import { getQuestionSet } from "../../src/diagnostic/questionSets.js";
+import { getRapidQuestions } from "../../src/diagnostic/rapidQuickscore.js";
+import { applicabilityLine, loadQuestionApplicability, scoredQuestions, setQuestionApplicability } from "../../src/diagnostic/questionApplicability.js";
+import { generateReport, runDiagnostic } from "../../src/diagnostic/runner.js";
+import { readAgentDiagnosticScores } from "../../src/score/agentDiagnosticScores.js";
+import { deriveTrustSummaryFromRun } from "../../src/governor/actionPolicyEngine.js";
+import { markQuestionApplicability } from "../../src/cli/questionApplicabilityCli.js";
+import { unifiedRun } from "../../src/unified/unifiedRun.js";
+import { renderCIAnnotations, renderUnifiedResult } from "../../src/unified/unifiedRenderer.js";
+import { AMC_PUBLIC_METHODOLOGY_VERSION } from "../../src/methodology/publicMethodology.js";
+
+const bank = getQuestionSet().questions;
+const layer = bank.filter(q => q.layerName === "Strategic Agent Operations");
+const many = bank.filter(q => q.layerName === "Skills").slice(0, 49);
+const agentId = "default";
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+
+function seed() {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-applicability-test");
+  const workspace = mkdtempSync(join(tmpdir(), "amc-applicability-grade-"));
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  pinWorkspaceMonitor(workspace);
+  const ledger = openLedger(workspace), sessionId = "coverage";
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "test" });
+    // One covered question in the excluded set and one outside it. An ignored list must preserve both.
+    for (const eventType of ["stdout", "artifact"] as const) ledger.appendEvidence({ sessionId,
+      runtime: "unknown", eventType, payload: "fixture", inline: true,
+      meta: { questionIds: [many[0]!.id, layer[0]!.id], trustTier: "OBSERVED", agentId } });
+    ledger.sealSession(sessionId);
+  } finally { ledger.close(); }
+  const mark = (qs: typeof bank) => qs.forEach(question => setQuestionApplicability({ workspace, agentId, question, reason: "Out of scope" }));
+  return { workspace, mark, read: () => loadQuestionApplicability(workspace, agentId, bank),
+    run: () => runDiagnostic({ workspace, agentId, window: "14d", claimMode: "auto" }) };
+}
+
+test("the largest permitted share counts, one more mark restores every question and withholds the grade", async () => {
+  expect(bank).toHaveLength(244);
+  expect(many).toHaveLength(49);
+  const { workspace, read, mark, run } = seed();
+  const baseline = await run();
+  expect(baseline.evidenceCoverage).toBe(0.0082);
+  mark(many.slice(0, 48));
+  expect(read().status).toBe("answered");
+  expect(scoredQuestions(bank, read())).toHaveLength(196);
+  const visible = vi.spyOn(console, "log").mockImplementation(() => {});
+  markQuestionApplicability(workspace, agentId, { questionId: many[48]!.id, title: "Example" }, "Out of scope");
+  expect.soft(visible.mock.calls.flat().join(" ")).toMatch(/incomplete.*every question|every question.*incomplete/i);
+  visible.mockRestore();
+  const over = read();
+  expect.soft(over.status).toBe("over_limit");
+  expect.soft(scoredQuestions(bank, over)).toHaveLength(244);
+  expect.soft(applicabilityLine(over)).toMatch(/49.*20%.*every question/i);
+  const assessed = await run();
+  expect.soft(assessed.layerScores).toEqual(baseline.layerScores);
+  expect.soft(assessed.evidenceCoverage).toBe(baseline.evidenceCoverage);
+  expect.soft(assessed.evidenceReadiness?.claimEligible).toBe(false);
+  expect.soft(generateReport(assessed, "md") as string).toMatch(/incomplete.*49.*20%/i);
+  expect.soft(deriveTrustSummaryFromRun(workspace, agentId, assessed).runTrustGap).toMatch(/incomplete/i);
+  expect.soft(readAgentDiagnosticScores(workspace, agentId, [many[0]!.id], "oversight").outcome).toBe("measured");
+  const result = await unifiedRun({ workspace, agentId });
+  expect.soft(result).toMatchObject({ incomplete: true, incompleteReason: expect.stringMatching(/49.*20%/),
+    excludedCount: 0, methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION, overallGrade: null, overallScore: null });
+  for (const text of [renderUnifiedResult(result), renderCIAnnotations(result)]) {
+    expect.soft(text).toMatch(/incomplete.*49.*20%/i);
+    expect.soft(text).not.toMatch(/Overall Grade.*\/100/);
+  }
+}, 90_000);
+
+test("one remaining question keeps a layer, a single exclusion in a rapid sample does not empty its layer", async () => {
+  expect(layer).toHaveLength(19);
+  const { workspace, mark, read, run } = seed();
+  mark(layer.slice(0, -1));
+  expect(read().status).toBe("answered");
+  const rapid = getRapidQuestions();
+  expect(scoredQuestions(rapid, loadQuestionApplicability(workspace, agentId, rapid))).toHaveLength(4);
+  const result = await unifiedRun({ workspace, agentId });
+  expect.soft(result).toMatchObject({ excludedCount: 18, methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION });
+  expect.soft(result.modules.find(m => m.name === "Score")?.summary).toMatch(/226.*244.*18 excluded/);
+  for (const text of [renderUnifiedResult(result), renderCIAnnotations(result)]) {
+    expect.soft(text).toContain("18 excluded");
+    expect.soft(text).toContain(AMC_PUBLIC_METHODOLOGY_VERSION);
+  }
+  mark(layer.slice(-1));
+  expect.soft(read().status).toBe("over_limit");
+  expect.soft(applicabilityLine(read())).toMatch(/layer.*Strategic Agent Operations/i);
+  expect.soft((await run()).layerScores).toHaveLength(5);
+  expect.soft(loadQuestionApplicability(workspace, agentId, rapid).status).toBe("over_limit");
+}, 90_000);

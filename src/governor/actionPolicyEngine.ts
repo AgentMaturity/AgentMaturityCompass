@@ -490,7 +490,7 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
       : `latest trusted run ${measured.runId} has integrity ${integrity.toFixed(3)} (${measured.trustLabel})`;
     // At or below the default a HIGH TRUST label also satisfies it, as the gate before this field did
     // (`trustLabel !== "HIGH TRUST" && integrity < 0.6`); above the default the number alone decides.
-    const runSatisfied = measured !== null && findings.length === 0
+    const runSatisfied = measured !== null && measured.questionApplicability?.status !== "over_limit" && findings.length === 0
       && (integrity >= threshold || (measured.trustLabel === "HIGH TRUST" && threshold <= DEFAULT_RUN_INTEGRITY_AT_LEAST));
     const findingList = findings.join(", ");
     addCondition(decision, {
@@ -700,6 +700,7 @@ function runHardGap(run: DiagnosticReport): string | null {
       + "security.trustBoundaryMode: isolated in .amc/amc.config.yaml (only when the monitor and auditor keys are isolated from the evaluated agent), "
       + "re-sign it with amc verify --sign-config, then run a new score run (amc run --score-only)";
   }
+  if (run.questionApplicability?.status === "over_limit") return "The latest diagnostic is incomplete. Restore applicable questions and assess again.";
   if (!run.verificationPassed) return `latest trusted run ${run.runId} failed ledger verification (status ${run.status})`;
   if (run.status !== "VALID") return `latest trusted run ${run.runId} is not VALID (status ${run.status}) although its ledger verification passed`;
   if (run.trustBoundaryViolated !== false) {

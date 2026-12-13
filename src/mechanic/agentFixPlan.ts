@@ -173,6 +173,7 @@ export function buildAgentFixPlan(input: {
   now: number;
 }): AgentFixPlan {
   const { result, agentId, now } = input;
+  if (result.overallGrade === null || result.overallScore === null) throw new Error("Complete the assessment before creating a grade-based plan.");
   const weak = result.modules.filter(isWeak);
 
   const steps: FixStep[] = weak.map((mod, index) => {

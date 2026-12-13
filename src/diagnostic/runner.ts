@@ -471,7 +471,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     applyIndustryPackWeights: input.applyIndustryPackWeights
   });
   const activeQuestions = selectedQuestionSet.questions;
-  const applicability = loadQuestionApplicability(workspace, agentId, activeQuestions), countedQuestions = scoredQuestions(activeQuestions, applicability);
+  const applicability = loadQuestionApplicability(workspace, agentId, activeQuestions, activeQuestions), countedQuestions = scoredQuestions(activeQuestions, applicability);
   instant?.assertCurrent();
   const ledger = openLedger(workspace, unsignedStore ? { store: "unsigned" } : {});
   const runId = randomUUID();
@@ -1169,14 +1169,14 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         riskTier: configuredRiskTier,
         run: governorSummary.run
           ? {
-              ...governorSummary.run,
+              ...governorSummary.run, questionApplicability: applicability,
               questionScores
             }
           : ({ questionScores } as DiagnosticReport),
         targetProfile: targetProfile,
         trust: {
           ...governorSummary.trust,
-          untrustedConfig: anyUntrustedConfig || governorSummary.trust.untrustedConfig
+          untrustedConfig: applicability.status === "over_limit" || anyUntrustedConfig || governorSummary.trust.untrustedConfig
         },
         assurance: toGovernorAssuranceSummary(assuranceSummary),
         budget: evaluateBudgetStatus(workspace, agentId),

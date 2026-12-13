@@ -9,7 +9,7 @@ const scorableDiagnostic = z.object({
   questionScores: questionRows,
   importProvenance: z.object({ evaluationPerformed: z.literal(false) }).optional(),
   questionApplicability: z.object({
-    status: z.enum(["answered", "not_answered", "ignored"]), notApplicable: questionRows,
+    status: z.enum(["answered", "not_answered", "ignored", "over_limit"]), notApplicable: questionRows,
   }).optional(),
 });
 

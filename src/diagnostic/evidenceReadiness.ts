@@ -27,7 +27,7 @@ export type DiagnosticEvidenceReadinessInput = Pick<
   | "evidenceCoverage"
   | "evidenceTrustCoverage"
   | "importProvenance"
-> & Partial<Pick<DiagnosticReport, "recordedActivity" | "ledgerUnpinnedOnly" | "metricValidation">>;
+> & Partial<Pick<DiagnosticReport, "recordedActivity" | "questionApplicability" | "ledgerUnpinnedOnly" | "metricValidation">>;
 
 function readiness(
   status: DiagnosticEvidenceReadiness["status"],
@@ -134,6 +134,11 @@ export function evaluateDiagnosticEvidenceReadiness(
     );
   }
 
+  if (report.questionApplicability?.status === "over_limit") {
+    return readiness("INSUFFICIENT_EVIDENCE", "Grade incomplete", ["APPLICABILITY_OVER_LIMIT"],
+      report.questionApplicability.incompleteReason ?? "Too many questions were marked as not applicable.",
+      "Use amc explain <questionId> --applicable to restore questions and repeat the assessment.");
+  }
   if (report.evidenceCoverage <= 0 && (report.recordedActivity?.events ?? 0) > 0) {
     return readiness(
       "INSUFFICIENT_EVIDENCE",

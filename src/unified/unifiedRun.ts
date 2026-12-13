@@ -8,6 +8,7 @@ import { observabilityProofVerdict } from "../score/observabilityMetricProof.js"
  * Modules: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport
  */
 
+import { gradeContext } from "../diagnostic/questionApplicability.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
 import type { DiagnosticReport, AssuranceReport } from "../types.js";
@@ -50,8 +51,12 @@ export interface UnifiedRunResult {
   agentId: string;
   ts: number;
   modules: ModuleResult[];
-  overallGrade: LetterGrade;
-  overallScore: number;
+  overallGrade: LetterGrade | null;
+  overallScore: number | null;
+  incomplete?: boolean;
+  incompleteReason?: string;
+  excludedCount?: number;
+  methodologyVersion?: string;
   /**
    * True when AMC holds no evidence of this agent doing anything (the diagnostic's evidence coverage is 0). The grades
    * and numbers are then kept for machines but describe nothing, so text output shows no grade.
@@ -213,7 +218,8 @@ async function runScoreModule(params: {
     // Map L0-L5 → 0-100
     const normalized = Math.min(100, (avgLevel / 5) * 100);
     const totalQuestions = report.questionScores.length;
-    const belowTarget = report.questionScores.filter((q: { finalLevel: number }) => q.finalLevel < 3).length;
+    const excluded = new Set(report.questionApplicability?.notApplicable.map(q => q.questionId));
+    const belowTarget = report.questionScores.filter(q => !excluded.has(q.questionId) && q.finalLevel < 3).length;
     const issues: string[] = [];
 
     // Find weakest dimensions
@@ -231,7 +237,7 @@ async function runScoreModule(params: {
         status: "success",
         grade: scoreToGrade(normalized),
         score: Math.round(normalized),
-        summary: `${totalQuestions} questions scored, ${belowTarget} below target`,
+        summary: `${totalQuestions - excluded.size} of ${totalQuestions} questions counted, ${excluded.size} excluded, ${belowTarget} below target`,
         issues,
       },
       report
@@ -522,12 +528,14 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
     lifecycleArtifactPath = lifecycle.artifactPath;
   }
 
+  const context = scoreOutput.report ? gradeContext(scoreOutput.report) : undefined;
   const result: UnifiedRunResult = {
+    ...context,
     agentId,
     ts: Date.now(),
     modules,
-    overallGrade,
-    overallScore,
+    overallGrade: context?.incomplete ? null : overallGrade,
+    overallScore: context?.incomplete ? null : overallScore,
     surfaceCoverage,
     topFixes,
   };
