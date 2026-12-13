@@ -132,6 +132,8 @@ The graph is attributed workspace data in the signed runtime snapshot. Its SHA-2
 
 ## Enable workspace and MCP tools deliberately
 
+For recall across sessions, follow [Search reviewed lessons](adr/029-file-memory-with-fts5.md). The agent needs both an explicit memory review and a signed `memory_search` grant.
+
 Use `--tools workspace` only after reviewing the signed firewall and `.amc/tools.yaml` allowlist, including permitted paths and write scope. Missing setup is reported before a task starts. `amc firewall enable` and `amc tools init` initialize their policies; `tools init` can overwrite an existing tools file, so inspect existing policy first. After intentional edits, re-sign with `amc tools sign`, then inspect the result with `amc tools list`. Signing validates the existing YAML and preserves its bytes and grants; it does not initialize defaults. `--json` returns signature metadata or a refused result. Review `.amc/budgets.yaml` separately and use `amc budgets sign` to sign its existing limits without replacing them. See [ToolHub](TOOLHUB.md) for policy structure.
 
 For code review, grant only the tools you need. A signed native subset such as `fs.read`, `glob` and `grep`, each with `READ_ONLY`, can run without `fs.write`, `fs.edit` or `bash`. Preserve the existing path restrictions and protected-path exclusions when editing the policy, then sign the reviewed file. Native model requests show only the available signed tools; guessing an absent tool does not grant it. Empty, unverifiable or incompatible grants remain unavailable. Read-only tools still pass through the existing firewall, budgets, approval and evidence controls.

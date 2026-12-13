@@ -38,7 +38,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .command("writeback <episode>")
     .description("Write governed reasoning memory from an EpisodeRecord (held for review until accepted)")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
-    .option("--consumer <csv>", "allowed consumers", "score,recommendation,fixer,studio")
+    .option("--consumer <csv>", "allowed consumers. Add native only for summaries the agent may recall after review", "score,recommendation,fixer,studio")
     .option("--ttl-days <n>", "days until expiry", "90")
     .option("--review-days <n>", "days until review", "30")
     .option("--summary <text>", "override generated summary")
@@ -143,7 +143,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .description("Show one reasoning memory item, or accept or reject one held for review")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
     .option("--accept <digest>", "accept the pending item with this exact ID and the digest show printed: it loads from now on (signed record)")
-    .option("--reject <digest>", "reject the pending item with this exact ID and the digest show printed: its text is removed (signed record)")
+    .option("--reject <digest>", "remove the text of a pending or active item using the digest show printed and record the signed decision")
     .option("--json", "print JSON")
     .option("--session-token-file <file>", "with --accept or --reject: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .action(async (selector: string, opts: { agent?: string; accept?: string; reject?: string; json?: boolean; sessionTokenFile?: string }) => {
@@ -177,6 +177,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
       }
       console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} ${text(item.status, 64)}`);
       console.log(`Digest: ${digest(item.itemSha256)}`);
+      if (item.allowedConsumers.includes("native")) console.log("Accepting this item permits recall by this agent and its model until expiry or rejection.");
       console.log(quoted(item.summary));
       console.log(`Evidence: ${Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((ref) => text(ref?.ref, 512)).join(", ") : INVALID}`);
     });

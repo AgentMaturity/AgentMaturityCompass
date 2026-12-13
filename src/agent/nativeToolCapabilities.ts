@@ -22,6 +22,7 @@ export const NATIVE_BUILTIN_CAPABILITIES: readonly NativeToolCapability[] = Obje
   { name: "glob", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "grep", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "tool_search", actionClass: "READ_ONLY" },
+  { name: "memory_search", actionClass: "READ_ONLY", readsWorkspace: true },
   { name: "session.spill_read", actionClass: "READ_ONLY" },
   // HL-21: describe and query retained output, under session.spill_read's gates.
   { name: "session.spill_inspect", actionClass: "READ_ONLY" },

@@ -52,12 +52,14 @@ function reasoningMemoryDigest(item: ReasoningMemoryItem): string {
  * reject. Rows are applied in ledger order, so a later reject, or a later accept or baseline entry naming another
  * digest, cancels every earlier approval of that memory ID.
  */
-type Approvals = { approved: Map<string, string | null>; reviewed: Set<string>; baselineAgents: Set<string> };
+export const NATIVE_MEMORY_LIMIT = 32;
+type Approvals = { approved: Map<string, string | null>; reviewed: Set<string>; baselineAgents: Set<string>;
+  nativeReviews: Map<string, Map<string, string>> };
 export const approvalKey = (agentId: string, memoryId: string) => `${agentId}\0${memoryId}`;
 
 /** Signed memory rows, verified through the ledger chain up to the newest one. Throws when they cannot be verified. */
 export function readMemoryApprovals(workspace: string): Approvals {
-  const out: Approvals = { approved: new Map(), reviewed: new Set(), baselineAgents: new Set() };
+  const out: Approvals = { approved: new Map(), reviewed: new Set(), baselineAgents: new Set(), nativeReviews: new Map() };
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return out; // no ledger: nothing was ever approved
   const ledger = openLedger(workspace, { readonly: true });
   try {
@@ -83,6 +85,15 @@ export function readMemoryApprovals(workspace: string): Approvals {
         if (typeof meta.subjectId !== "string" || (meta.decision !== "accept" && meta.decision !== "reject")) throw new Error("a memory review record is malformed");
         // The newest decision wins: a reject cancels, an accept replaces any earlier digest.
         out.reviewed.add(approvalKey(meta.agentId, meta.subjectId));
+        // Replay in ledger order. A deletion must never bring an older evicted item back into recall.
+        const window = out.nativeReviews.get(meta.agentId);
+        window?.delete(meta.subjectId);
+        if (meta.decision === "accept" && meta.nativeRecall === true) {
+          const recent = window ?? new Map<string, string>();
+          recent.set(meta.subjectId, row.id);
+          if (recent.size > NATIVE_MEMORY_LIMIT) recent.delete(recent.keys().next().value!);
+          out.nativeReviews.set(meta.agentId, recent);
+        }
         out.approved.set(approvalKey(meta.agentId, meta.subjectId), meta.decision === "accept" && typeof meta.itemSha256 === "string" ? meta.itemSha256 : null);
       } else if (meta.auditType === BASELINE_AUDIT_TYPE && row.session_id.startsWith(BASELINE_SESSION_PREFIX) && Array.isArray(meta.items)) {
         out.baselineAgents.add(meta.agentId);

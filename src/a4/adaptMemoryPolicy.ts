@@ -23,7 +23,8 @@ import { listValue, textValue } from "./spec/aspire.js";
 const MEMORY_POLICY_SCHEMA = "amc.a4-memory-policy/v1";
 export const MEMORY_ENFORCEMENT_NOTE = "advisory: the reasoning-memory writer does not read this policy yet, so it limits nothing AMC stores";
 const PRIVACY: readonly ReasoningMemoryPrivacyClass[] = ["public", "internal", "restricted"];
-const CONSUMERS: readonly ReasoningMemoryConsumer[] = ["score", "recommendation", "fixer", "studio"];
+// A4 v1 has four consumers. Native recall requires an explicit, individually reviewed writeback.
+const CONSUMERS = ["score", "recommendation", "fixer", "studio"] as const satisfies readonly ReasoningMemoryConsumer[];
 /** reasoningMemory's own defaults (buildCandidate: 90-day expiry, 30-day review, every consumer); privacy defaults to the most restrictive class. */
 const DEFAULTS = { privacyClass: "restricted", expiresAfterDays: 90, reviewAfterDays: 30, allowedConsumers: CONSUMERS } as const;
 const MAX_DAYS = 3650;
@@ -86,7 +87,7 @@ export function memoryPolicyFields(values: ReadonlyMap<string, unknown>): { fiel
   if (reviewAfterDays > expiresAfterDays && !invalid.includes("memoryReviewDays")) invalid.push("memoryReviewDays");
   const consumersText = listValue(values.get("memoryConsumers")).map((entry) => entry.toLowerCase());
   const allowedConsumers = consumersText.length === 0 ? [...DEFAULTS.allowedConsumers]
-    : [...new Set(consumersText)].filter((entry): entry is ReasoningMemoryConsumer => (CONSUMERS as readonly string[]).includes(entry));
+    : [...new Set(consumersText)].filter((entry): entry is typeof CONSUMERS[number] => (CONSUMERS as readonly string[]).includes(entry));
   if (consumersText.some((entry) => !(CONSUMERS as readonly string[]).includes(entry))) invalid.push("memoryConsumers");
   sources.allowedConsumers = consumersText.length === 0 ? "default" : "answer";
   const privacy = privacyClass ?? DEFAULTS.privacyClass;

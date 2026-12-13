@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { refreshNativeMemory } from "./nativeMemory.js";
 import { openLedger } from "../ledger/ledger.js";
 import { claimMemoryReviewSessionCapability, MEMORY_REVIEW_BINARY, runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -49,10 +50,17 @@ export function reviewReasoningMemory(input: { workspace: string; agentId?: stri
   const problem = itemIntegrityProblem(input.workspace, file, item);
   if (problem) throw new Error(`Memory item ${item.memoryId} cannot be reviewed: ${problem}.`);
   const updated = reviewedReasoningMemoryItem(item, input.decision);
+  const native = item.allowedConsumers.includes("native");
   const auditEventId = signRow(input.workspace, REVIEW_SESSION_PREFIX, { auditType: REVIEW_AUDIT_TYPE, subjectId: item.memoryId, agentId,
+    ...(native ? { nativeRecall: input.decision === "accept" } : {}),
     decision: input.decision, reviewedSha256: item.itemSha256, itemSha256: updated.itemSha256, fingerprint: item.fingerprint, summarySha256: sha256Hex(item.summary),
     actor: input.factor });
-  return { item: saveReviewedReasoningMemoryItem(input.workspace, item.itemSha256, updated), auditEventId };
+  const saved = saveReviewedReasoningMemoryItem(input.workspace, item.itemSha256, updated);
+  if (native) {
+    try { refreshNativeMemory(input.workspace, agentId); }
+    catch (cause) { throw new Error(`Review recorded as ${auditEventId}, but the native memory file could not be refreshed.`, { cause }); }
+  }
+  return { item: saved, auditEventId };
 }
 
 export interface ExistingMemoryList {

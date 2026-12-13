@@ -18,7 +18,7 @@ import { gateReasoningMemory, itemBelongsTo, itemIntegrityProblem, MAX_ITEM_BYTE
 
 export type ReasoningMemoryLessonType = "success_pattern" | "failure_lesson";
 export type ReasoningMemoryPrivacyClass = "public" | "internal" | "restricted";
-export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio";
+export type ReasoningMemoryConsumer = "score" | "recommendation" | "fixer" | "studio" | "native";
 /** HP-18: "pending" items wait for a person's review and are never retrieved; items written before the gate stay "active". */
 export type ReasoningMemoryStatus = "active" | "pending" | "merged" | "expired" | "rejected";
 
@@ -119,7 +119,8 @@ export interface ReasoningMemoryRetrievalResult {
   }>;
 }
 
-const VALID_CONSUMERS: ReasoningMemoryConsumer[] = ["score", "recommendation", "fixer", "studio"];
+const DEFAULT_CONSUMERS: ReasoningMemoryConsumer[] = ["score", "recommendation", "fixer", "studio"];
+const VALID_CONSUMERS: ReasoningMemoryConsumer[] = [...DEFAULT_CONSUMERS, "native"];
 
 function reasoningMemoryRoot(workspace: string, agentId: string): string {
   return join(getAgentPaths(workspace, agentId).rootDir, "memory", "reasoning");
@@ -154,11 +155,11 @@ function unique<T>(values: T[]): T[] {
 }
 
 function normalizeConsumers(values?: string[] | ReasoningMemoryConsumer[]): ReasoningMemoryConsumer[] {
-  const requested = values && values.length > 0 ? values : VALID_CONSUMERS;
+  const requested = values && values.length > 0 ? values : DEFAULT_CONSUMERS;
   const out = requested
     .map((value) => String(value).trim() as ReasoningMemoryConsumer)
     .filter((value): value is ReasoningMemoryConsumer => VALID_CONSUMERS.includes(value));
-  return unique(out).length > 0 ? unique(out) : [...VALID_CONSUMERS];
+  return unique(out).length > 0 ? unique(out) : [...DEFAULT_CONSUMERS];
 }
 
 function sanitizeSummary(input: string): string {
@@ -646,6 +647,8 @@ export function retrieveReasoningMemory(input: {
   limit?: number;
   now?: string;
 }): ReasoningMemoryRetrievalResult {
+  // Native recall requires the scoped projection, an individual review and a signed tool grant.
+  if (input.consumer === "native") throw new Error("Use the memory_search tool for native recall.");
   const agentId = resolveAgentId(input.workspace, input.agentId ?? "default");
   expireReasoningMemory({ workspace: input.workspace, agentId, now: input.now });
   const query = input.query?.trim().toLowerCase() ?? "";
