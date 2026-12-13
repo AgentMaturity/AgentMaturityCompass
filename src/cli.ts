@@ -23479,7 +23479,7 @@ dashboard
     const handle = reuse ? null : await startStudioApiServer({ workspace, host: "127.0.0.1", port, token: randomUUID() });
     const url = `http://127.0.0.1:${handle?.port ?? current.state!.apiPort}/console/home?agent=${encodeURIComponent(agentId)}`;
     console.log(`Compass Console: ${url}`);
-    printConsoleSignInStep(workspace, url);
+    (await import("./studio/oneCommandUp.js")).printConsoleSignInStep(workspace, url);
     if (opts.open !== false) {
       console.log(openExternalUrl(url) ? "Opening Compass Console in browser." : "Open the Compass Console URL above.");
     } else console.log("Auto-open disabled (--no-open).");
