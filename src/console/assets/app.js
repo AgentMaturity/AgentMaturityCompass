@@ -1606,7 +1606,7 @@ async function renderAgent() {
       <a href="./fleet">All agents</a>
     </div>
     <section class="card agent-card">
-      ${report ? '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' : emptyState({ pictureName: "check", line: "No score yet.",
+      ${report ? "" : emptyState({ pictureName: "check", line: "No score yet.",
         // The button sends --agent, so it scores this agent, and the page reads the run from this agent's records.
         action: '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>' })}
       ${runStateWarning(row.latestRun)}
@@ -1617,6 +1617,11 @@ async function renderAgent() {
   document.getElementById("agentPicker")?.addEventListener("change", event => {
     window.location.assign(`./agent?agent=${encodeURIComponent(event.currentTarget.value)}`);
   });
+  // The first-run card already includes this action, including when the last run has no usable score.
+  if (!document.getElementById("agentRunScore")) {
+    root.querySelector(".agent-card")?.insertAdjacentHTML("beforeend",
+      '<button id="agentRunScore" data-roles="OWNER,OPERATOR">Run the full score</button>');
+  }
   bindFullScore("agentRunScore", renderAgent, agentId);
 }
 
