@@ -4,6 +4,14 @@
 that follows the execution contract ([Execution API](sdk/EXECUTION_API.md)). Everything below is true of the current
 source build. The stub provider runs no model; its output is a synthetic demonstration, never a real-model result.
 
+## Who approves tool calls
+
+`amc agent-loop run` reports the effective approval setting on stderr before dispatch. If you
+omit `--approval-mode` and neither you nor a signed preset sets `--approve-tools`, the run
+adds no human approval gate. A permitted call can run without asking. Signed policies
+still apply and may block a call or require approval. The word `none` in the notice
+describes an unset option. To ask before calls outside `READ_ONLY`, use `--approval-mode default`.
+
 ## The prompt
 
 - Positional text opens the turn, as before: `amc agent-loop run "Summarise the README"`.

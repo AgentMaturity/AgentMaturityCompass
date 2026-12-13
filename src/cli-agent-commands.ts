@@ -495,6 +495,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       let workspaceToolset: AgentToolset | null = null;
       const mcpMounts: MountedNativeMcpServer[] = [];
       const progress = opts.json ? io.error : io.log;
+      if (approvalMode === undefined) {
+        io.error(gate === undefined
+          ? chalk.yellow("Approval mode none (unset). This run adds no human approval gate. Signed policies still apply.")
+          : chalk.dim(`Approval gate set by --approve-tools ${gate.actionClass} (risk ${gate.riskTier}).`));
+      }
       let bindToolSession: ((session: ComposedToolSession) => void) | undefined;
       let grantDelegation: ((capability: SubagentCapability) => void) | null = null;
       let foreignRunner: SubagentRunner | null = null;

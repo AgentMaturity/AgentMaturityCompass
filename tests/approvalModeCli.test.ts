@@ -90,13 +90,26 @@ describe("amc agent-loop run --approval-mode", () => {
     const call = toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write");
     expect(call).toMatchObject({ effectiveMode: "SIMULATE" });
     expect(captured.errors.join("\n")).toContain("approval mode plan");
+    expect(captured.errors.join("\n")).not.toMatch(/approval mode none/i);
   });
 
   it("without a mode the same call executes (the control for the plan case)", async () => {
     const { captured, summary } = await runCli(scripted("fs.write", { path: "workspace/output/written.txt", content: "hello" }), ["--tools", "workspace"]);
     expect(captured.failed, captured.errors.join("\n")).toBe(false);
+    expect(captured.errors.filter(line => /approval mode none.*no human approval gate/i.test(line))).toHaveLength(1);
+    expect(captured.out).toHaveLength(1);
     expect(existsSync(join(workspace, "workspace", "output", "written.txt"))).toBe(true);
     expect(toolOutcomeAudits(summary!.sessionId).find(meta => meta["toolName"] === "fs.write")).toMatchObject({ effectiveMode: "EXECUTE" });
+  });
+
+  it("reports the effective approval class when a signed preset supplies the gate", async () => {
+    initPresets(workspace);
+    savePresets(workspace, [{ id: "gated", description: "ask before tools", model: STUB_PROVIDER_MODEL,
+      providerId: STUB_PROVIDER_ID, tools: "none", approveTools: "WRITE_HIGH" }]);
+    const { captured } = await runCli("hello", ["--preset", "gated"]);
+    expect(captured.failed, captured.errors.join("\n")).toBe(false);
+    expect(captured.errors.join("\n")).toContain("--approve-tools WRITE_HIGH");
+    expect(captured.errors.join("\n")).not.toMatch(/approval mode none/i);
   });
 
   it("plan reaches a delegated child: the child's fs.write is simulated too", async () => {
