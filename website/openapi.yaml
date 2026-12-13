@@ -3801,6 +3801,67 @@ components:
             - true
         data:
           $ref: "#/components/schemas/NativeTask"
+    NativeTaskTimelineResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - taskId
+            - eventCount
+            - headEventHash
+            - truncated
+            - review
+            - events
+          properties:
+            taskId:
+              type: string
+            eventCount:
+              type: integer
+              minimum: 0
+            headEventHash:
+              type: string
+              nullable: true
+            truncated:
+              type: boolean
+            review:
+              type: string
+              enum:
+                - not-started
+                - check-effects
+                - none-flagged
+            events:
+              type: array
+              maxItems: 256
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - index
+                  - type
+                  - ts
+                  - eventHash
+                properties:
+                  index:
+                    type: integer
+                    minimum: 0
+                  type:
+                    type: string
+                  ts:
+                    type: integer
+                    minimum: 0
+                  eventHash:
+                    type: string
+                    pattern: ^[a-f0-9]{64}$
     NativeTaskOptionsResponse:
       type: object
       additionalProperties: false
@@ -12273,6 +12334,93 @@ paths:
         '200':
           description: Observe anomalies payload
   # BEGIN GENERATED NATIVE TASK PATHS
+  /v1/native-tasks/{taskId}/timeline:
+    get:
+      summary: Read the latest 256 authenticated task milestones and check for interrupted effects
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskTimelineResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/options:
     get:
       summary: Inspect native task setup without executing a model or tool

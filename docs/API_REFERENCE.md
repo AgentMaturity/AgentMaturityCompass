@@ -11352,6 +11352,8 @@ Export a session for offline verification as an HTML viewer or a sealed JSON bun
 | `--include-content` | - |
 | `--decrypt-content` | - |
 | `--json-out <path>` | - |
+| `--portable` | - |
+| `--expect-monitor <sha256>` | - |
 
 #### `amc session latest`
 

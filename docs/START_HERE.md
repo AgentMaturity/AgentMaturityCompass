@@ -14,7 +14,7 @@ npm install --prefix "$AMC_INSTALL" --no-audit --no-fund --omit=dev "$AMC_ARCHIV
 export PATH="$AMC_INSTALL/node_modules/.bin:$PATH"
 amc init --minimal
 amc firewall enable
-pin=$(shasum -a 256 .amc/keys/monitor_ed25519.pub | cut -d " " -f 1)
+pin=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(".amc/keys/monitor_ed25519.pub")).digest("hex")')
 amc agent-loop run "Check recording" --provider stub --tools echo --max-steps 2 --max-tokens 512 --json > "$AMC_INSTALL/run.json"
 session=$(node -p 'require(process.argv[1]).sessionId' "$AMC_INSTALL/run.json")
 amc session verify --json --expect-monitor "$pin"
