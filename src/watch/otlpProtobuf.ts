@@ -145,7 +145,7 @@ function message(reader: Reader, type: MessageType, start: number, end: number, 
       const items = (out[known.name] ??= []) as unknown[];
       items.push(value);
     } else if (Object.hasOwn(out, known.name)) {
-      throw malformed(`field ${known.name} occurs twice`);
+      throw malformed(`field ${known.name} may occur only once but occurs twice`);
     } else {
       out[known.name] = value;
     }

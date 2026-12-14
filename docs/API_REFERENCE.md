@@ -699,7 +699,7 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 680 | `amc host workspace create` | - |
 | 681 | `amc host workspace delete` | - |
 | 682 | `amc host workspace purge` | - |
-| 683 | `amc identity` | Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0) |
+| 683 | `amc identity` | Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0) |
 | 684 | `amc identity init` | Create and sign host-level identity.yaml |
 | 685 | `amc identity mapping` | Signed group-to-role mapping rules |
 | 686 | `amc identity mapping add` | Add a group mapping rule |
@@ -1305,8 +1305,8 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 1286 | `amc spill export` | Export authenticated ciphertext to a new directory, retaining explicit gaps |
 | 1287 | `amc spill inventory` | Read all selected session evidence and inventory ciphertext without decrypting |
 | 1288 | `amc spill restore` | Restore ciphertext against this destination's existing signed evidence |
-| 1289 | `amc sso` | SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) |
-| 1290 | `amc sso configure` | Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0) |
+| 1289 | `amc sso` | SSO setup shortcuts: OIDC, the standards-based single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) |
+| 1290 | `amc sso configure` | Configure an OIDC provider (the standards-based single sign-on path) or AMC's compact sign-in (not SAML 2.0) |
 | 1291 | `amc standard` | Open Compass Standard schema bundle and validation |
 | 1292 | `amc standard generate` | Generate signed Open Compass schema bundle under .amc/standard/ |
 | 1293 | `amc standard print` | Print one generated schema |
@@ -12083,7 +12083,7 @@ Restore ciphertext against this destination's existing signed evidence
 
 #### `amc sso configure`
 
-Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0)
+Configure an OIDC provider (the standards-based single sign-on path) or AMC's compact sign-in (not SAML 2.0)
 
 
 | Option | Description |

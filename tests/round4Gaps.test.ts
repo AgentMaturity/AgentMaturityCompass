@@ -216,7 +216,7 @@ describe("R4-05 FedRAMP Cloud Integration", () => {
     expect(FEDRAMP_MODERATE_FAMILIES).toHaveLength(5);
   });
 
-  test("every control but IA-2 has implemented status; IA-2 says AMC has no second factor of its own", () => {
+  test("IA-2 stays planned pending deployment checks for all sign-in paths", () => {
     for (const family of FEDRAMP_MODERATE_FAMILIES) {
       for (const ctrl of family.controls) {
         expect(ctrl.status).toBe(ctrl.controlId === "IA-2" ? "planned" : "implemented");
@@ -224,7 +224,9 @@ describe("R4-05 FedRAMP Cloud Integration", () => {
       }
     }
     const ia2 = FEDRAMP_MODERATE_FAMILIES.flatMap((family) => family.controls).find((ctrl) => ctrl.controlId === "IA-2");
-    expect(ia2?.evidence).toContain("no second factor of its own");
+    expect(ia2?.evidence).toContain("authenticator code for password-based OWNER");
+    expect(ia2?.evidence).toContain("every relevant account and access path");
+    expect(ia2?.evidence).not.toContain("no second factor of its own");
     expect(ia2?.evidence).toContain("provider that enforces a second factor");
     expect(ia2?.evidence).not.toMatch(/MFA support/);
   });

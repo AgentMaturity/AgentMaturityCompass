@@ -177,6 +177,58 @@ describe("a value nested past the limit is still refused", () => {
     expect(rowsOf(agentId)).toHaveLength(3);
   });
 
+  // Each shape the documentation names, with the level of its deepest value: counted as the receiver counts, the
+  // request is level 0 and each object and each list adds one. A request is read exactly when that level is at most 16.
+  const deepest = (value: unknown): number => (value !== null && typeof value === "object" ? 1 + Math.max(-1, ...Object.values(value).map(deepest)) : 0);
+  const x = str("x");
+  const onResource = (value: Record<string, unknown>) => ({ resourceSpans: [{ resource: { attributes: [attr("k", value)] }, scopeSpans: traces({}).resourceSpans[0]!.scopeSpans }] });
+  const onScope = (value: Record<string, unknown>) => ({ resourceSpans: [{ scopeSpans: [{ scope: { name: "s", attributes: [attr("k", value)] }, spans: traces({}).resourceSpans[0]!.scopeSpans[0]!.spans }] }] });
+  const onSpan = (value: Record<string, unknown>) => traces({ attributes: [attr("k", value)] });
+  const onEvent = (value: Record<string, unknown>) => traces({ events: [{ name: "event", attributes: [attr("k", value)] }] });
+  const onLink = (value: Record<string, unknown>) => traces({ links: [{ traceId: "f".repeat(32), spanId: "e".repeat(16), attributes: [attr("k", value)] }] });
+  const onExemplar = (value: Record<string, unknown>) => ({ resourceMetrics: [{ scopeMetrics: [{ metrics: [{ name: "latency", histogram: { dataPoints: [{ count: "1", timeUnixNano: "1",
+    exemplars: [{ timeUnixNano: "1", asDouble: 1, filteredAttributes: [attr("k", value)] }] }] } }] }] }] });
+  const levels: Array<[string, string, () => unknown, number]> = [
+    ["a scalar on a span", "/v1/traces", () => onSpan(x), 10],
+    ["a list of scalars on a span", "/v1/traces", () => onSpan(list(x)), 13],
+    ["a key-value list of scalars on a span", "/v1/traces", () => onSpan(kvlist(attr("a", x))), 14],
+    ["a list of lists of scalars on a span", "/v1/traces", () => onSpan(list(list(x))), 16],
+    ["a list of key-value lists on a span", "/v1/traces", () => onSpan(list(kvlist(attr("a", x)))), 17],
+    ["a list inside a key-value list on a span", "/v1/traces", () => onSpan(kvlist(attr("a", list(x)))), 17],
+    ["a scalar on a log record", "/v1/logs", () => logs({ attributes: [attr("k", x)] }), 10],
+    ["a list of scalars on a log record", "/v1/logs", () => logs({ attributes: [attr("k", list(x))] }), 13],
+    ["a key-value list of scalars on a log record", "/v1/logs", () => logs({ attributes: [attr("k", kvlist(attr("a", x)))] }), 14],
+    ["a list of lists of scalars on a log record", "/v1/logs", () => logs({ attributes: [attr("k", list(list(x)))] }), 16],
+    ["a list of key-value lists on a log record", "/v1/logs", () => logs({ attributes: [attr("k", list(kvlist(attr("a", x))))] }), 17],
+    ["a list inside a key-value list on a log record", "/v1/logs", () => logs({ attributes: [attr("k", kvlist(attr("a", list(x))))] }), 17],
+    ["a list of scalars on a span event", "/v1/traces", () => onEvent(list(x)), 15],
+    ["a key-value list of scalars on a span event", "/v1/traces", () => onEvent(kvlist(attr("a", x))), 16],
+    ["a list of lists on a span event", "/v1/traces", () => onEvent(list(list(x))), 18],
+    ["a list of scalars on a link", "/v1/traces", () => onLink(list(x)), 15],
+    ["a key-value list of scalars on a link", "/v1/traces", () => onLink(kvlist(attr("a", x))), 16],
+    ["a list of lists on a link", "/v1/traces", () => onLink(list(list(x))), 18],
+    ["a scalar on a metric data point", "/v1/metrics", () => metrics([attr("k", x)]), 13],
+    ["a list of scalars on a metric data point", "/v1/metrics", () => metrics([attr("k", list(x))]), 16],
+    ["a key-value list on a metric data point", "/v1/metrics", () => metrics([attr("k", kvlist(attr("a", x)))]), 17],
+    ["a list of scalars on an exemplar", "/v1/metrics", () => onExemplar(list(x)), 18],
+    ["a list of scalars on a resource", "/v1/traces", () => onResource(list(x)), 10],
+    ["a list of key-value lists on a resource", "/v1/traces", () => onResource(list(kvlist(attr("a", x)))), 14],
+    ["a list of scalars on a scope", "/v1/traces", () => onScope(list(x)), 12],
+    ["a key-value list of scalars on a scope", "/v1/traces", () => onScope(kvlist(attr("a", x))), 13],
+    ["a list of key-value lists in a log body", "/v1/logs", () => logs({ body: list(kvlist(attr("a", x))) }), 15],
+  ];
+  for (const [name, path, build, level] of levels) {
+    test(`${name} reaches level ${level} and is ${level <= 16 ? "read" : "refused with 413"}`, async () => {
+      const body = build();
+      expect(deepest(body)).toBe(level);
+      const { token, agentId } = routeLease();
+      const answer = await post(path, token, body);
+      if (level <= 16) expect(answer).toEqual({ status: 200, text: "{}" });
+      else expect(answer.text).toMatch(NESTING_413);
+      expect(rowsOf(agentId)).toHaveLength(level <= 16 ? 1 : 0);
+    });
+  }
+
   test("how deep a value may nest depends on where it sits: shallower places read some two-level values", async () => {
     const { token, agentId } = routeLease();
     // A list of lists on a span stays within the limit; the same value on an event does not (pinned above).

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -176,6 +176,25 @@ describe("coverage totals check", () => {
       expect(run.stderr.trim()).toBe(`No coverage summary at ${missing}; the coverage run wrote no report.`);
       expect(run.stdout).toBe("");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("exits 1 and names the metric below its floor, and exits 0 at the floors, when run as a command", () => {
+    const dir = mkdtempSync(join(tmpdir(), "amc-coverage-totals-"));
+    try {
+      const below = join(dir, "below.json");
+      writeFileSync(below, JSON.stringify({ total: total({ ...floors, lines: 64 }) }));
+      const failed = spawnSync(process.execPath, ["scripts/per-file-coverage.mjs", "--totals", below], { encoding: "utf8" });
+      expect(failed.status).toBe(1);
+      expect(JSON.parse(failed.stdout)).toMatchObject({ status: "failed", mode: "totals", failures: [{ metric: "lines", actual: 64, minimum: 65 }] });
+      const at = join(dir, "at.json");
+      writeFileSync(at, JSON.stringify({ total: total(floors) }));
+      const passed = spawnSync(process.execPath, ["scripts/per-file-coverage.mjs", "--totals", at], { encoding: "utf8" });
+      expect(passed.status).toBe(0);
+      expect(JSON.parse(passed.stdout)).toMatchObject({ status: "passed", mode: "totals", failures: [] });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("runs the totals mode from the npm script that CI calls", () => {
+    const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+    expect(pkg.scripts["check:coverage-totals"]).toBe("node scripts/per-file-coverage.mjs --totals");
   });
   it("refuses an unknown option instead of reading it as the summary path", () => {
     const run = spawnSync(process.execPath, ["scripts/per-file-coverage.mjs", "--total"], { encoding: "utf8" });

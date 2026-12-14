@@ -6918,9 +6918,9 @@ const proof = program.command("proof").description("Domain Proof Lane source-to-
 const mode = program.command("mode").description("Switch CLI role mode");
 const loop = program.command("loop").description("Continuous self-serve maturity loop");
 registerUserCommands(program);
-const identity = program.command("identity").description("Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0)");
+const identity = program.command("identity").description("Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0)");
 registerWorkloadTrustCommands(identity);
-const sso = program.command("sso").description("SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0)");
+const sso = program.command("sso").description("SSO setup shortcuts: OIDC, the standards-based single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0)");
 const scim = program.command("scim").description("SCIM token management");
 const pair = program.command("pair").description("LAN pairing code operations");
 const transparency = program.command("transparency").description("Append-only transparency log operations");
@@ -12041,7 +12041,7 @@ identityProvider
 
 sso
   .command("configure")
-  .description("Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0)")
+  .description("Configure an OIDC provider (the standards-based single sign-on path) or AMC's compact sign-in (not SAML 2.0)")
   .argument("<type>", "oidc|saml (saml is AMC's compact signed-JSON sign-in, not SAML 2.0)")
   .requiredOption("--host-dir <path>", "host directory")
   .requiredOption("--id <providerId>", "provider ID")

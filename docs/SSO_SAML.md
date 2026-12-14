@@ -1,8 +1,8 @@
 # Compact signed-JSON sign-in (not SAML 2.0)
 
-AMC currently accepts only its own compact JSON assertion. Standard SAML 2.0 responses with XML signatures are not supported yet, so identity providers such as Azure AD cannot sign in through these endpoints until real SAML lands (P2-07).
+AMC currently accepts only its own compact JSON assertion. Standard SAML 2.0 responses with XML signatures are not supported yet, so identity providers such as Azure AD cannot sign in through these endpoints until real SAML lands.
 
-This document calls the feature the compact sign-in. OIDC is the supported single sign-on path; see [OIDC login](SSO_OIDC.md).
+This document calls the feature the compact sign-in. OIDC is the standards-based single sign-on path; no identity-provider interoperability has been recorded for it yet. See [OIDC login](SSO_OIDC.md).
 
 The endpoints below run at host scope. Like [OIDC login](SSO_OIDC.md), this login is unqualified: no interoperability with any identity provider has been recorded.
 
@@ -37,8 +37,8 @@ The Assertion Consumer Service base64-decodes the posted `SAMLResponse` as a JSO
 
 - a signature over AMC's compact JSON assertion, checked with the configured IdP certificate (not a SAML XML signature)
 - issuer equals the configured IdP issuer, and audience equals the SP entity ID
-- `InResponseTo` equals the pending login request, whose relay state is single-use and expires after 10 minutes
-- `notBefore` and `notOnOrAfter`, both required as numbers, with `notOnOrAfter` after `notBefore` and a lifetime of at most 10 minutes, and the current time inside that window within the configured clock skew, which is capped at 5 minutes
+- `inResponseTo` equals the pending login request, whose relay state is single-use and expires after 10 minutes
+- `notBefore` and `notOnOrAfter`, both required as numbers in milliseconds since the Unix epoch, with `notOnOrAfter` after `notBefore` and a lifetime of at most 10 minutes, and the current time inside that window within the configured clock skew (`saml.security.acceptedClockSkewMs`, default 120000), which is honoured up to 5 minutes: a larger value still loads and is treated as 5 minutes
 - a non-empty subject and email
 
 After validation, AMC maps groups/claims through signed role mapping rules and issues the host session cookie.
@@ -53,8 +53,8 @@ After validation, AMC maps groups/claims through signed role mapping rules and i
 
 These names still say SAML so that existing configurations, identity-provider registrations and API clients keep working; they name the compact sign-in, not SAML 2.0:
 
-- the `saml` provider type argument of `amc identity provider add` and `amc sso configure`, and the provider options `--entry-point`, `--idp-cert-file`, `--sp-entity-id` and `--acs-url`
+- the `saml` provider type argument of `amc identity provider add` and `amc sso configure`
 - `type: "SAML"` and the `saml:` block in the signed `identity.yaml`, and its settings
-- the `/host/api/auth/saml/:providerId/...` endpoints, `POST /api/v1/identity/provider/add-saml`, and the form fields `SAMLRequest`, `SAMLResponse` and `RelayState`
+- the `/host/api/auth/saml/:providerId/...` endpoints, `POST /api/v1/identity/provider/add-saml`, and the form fields `SAMLRequest` and `SAMLResponse`
 - the HTTP error text `invalid SAML response`, `unknown or expired SAML relay state`, `SAML request expired`, `SAML assertion missing required subject/email`, `SAML provider not enabled` and `SAML provider add failed`, which API clients and the router match
 - the `SAML` account type, the audit events `SAML_LOGIN_STARTED` and `SAML_LOGIN_COMPLETED`, and the `urn:oasis:names:tc:SAML:2.0:*` names in the service-provider metadata

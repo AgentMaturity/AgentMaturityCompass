@@ -10,6 +10,7 @@ import { writeStudioState } from "../src/studio/studioState.js";
 import { lockVault } from "../src/vault/vault.js";
 import { printObservedDriftCheck } from "../src/watch/observedChangeCli.js";
 import { otlpConnectEnvLines, printOtlpConnect } from "../src/watch/otlpConnect.js";
+import { OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const NOW = Date.UTC(2026, 10, 10, 12, 0, 0);
@@ -162,14 +163,18 @@ describe("printOtlpConnect and otlpConnectEnvLines", () => {
     expect(otel.some((line) => line.includes("CLAUDE_CODE"))).toBe(false);
   });
 
-  test("otel prints traces-only lines a default protobuf exporter works with; claude-code's lines are unchanged; no line says JSON only", () => {
+  test("otel prints traces-only lines for an exporter set to http/protobuf, with a batch size below the per-request limit; claude-code's lines are unchanged; no line says JSON only", () => {
     const masked = (lines: string[]) => lines.map((line) => line.replace(/x-amc-lease=[^']+/, "x-amc-lease=TOKEN"));
     const endpoint = "export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3212", header = "export OTEL_EXPORTER_OTLP_HEADERS='x-amc-lease=TOKEN'";
-    expect(masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" }))).toEqual([
+    const otel = masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" }));
+    expect(otel).toEqual([
       "export OTEL_TRACES_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "export OTEL_METRICS_EXPORTER=none", "export OTEL_LOGS_EXPORTER=none",
       endpoint, header,
+      `# AMC refuses a request that holds more than ${OTLP_LIMITS.records} spans, and a batch span processor's default batch is larger than that, so this keeps each export within it.`,
+      "export OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100",
       "# An exporter that can send JSON may also send logs and metrics to AMC: set OTEL_EXPORTER_OTLP_PROTOCOL=http/json, OTEL_LOGS_EXPORTER=otlp and OTEL_METRICS_EXPORTER=otlp.",
     ]);
+    expect(Number(/^export OTEL_BSP_MAX_EXPORT_BATCH_SIZE=(\d+)$/m.exec(otel.join("\n"))![1])).toBeLessThanOrEqual(OTLP_LIMITS.records);
     expect(masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "claude-code" }))).toEqual([
       "# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
       "export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json", endpoint, header,

@@ -6,4 +6,4 @@ Coverage thresholds can now be checked as their own step. The four global covera
 
 `npm run check:coverage` and `npm run check:coverage-totals` now report a missing coverage summary in one sentence that names the file, instead of a stack trace.
 
-Tests that come close to their time limit are now listed. A vitest reporter, `scripts/lib/near-timeout-reporter.ts`, writes every test that used 80 percent or more of its limit to `tmp/ci-coverage/near-timeout.json`, and `npm run report:near-timeout` prints the list and adds it to the GitHub job summary. The report never fails a build.
+Tests that come close to their time limit can now be listed. A run with the vitest reporter `scripts/lib/near-timeout-reporter.ts` writes every test that used 80 percent or more of its limit to `tmp/ci-coverage/near-timeout.json`, and `npm run report:near-timeout` prints the list and adds it to the GitHub job summary. The report never fails a build.

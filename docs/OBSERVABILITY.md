@@ -66,16 +66,18 @@ To inspect an application stack, connect a local collector and verify a retained
 
 Studio also receives telemetry that an agent runtime sends: `POST /v1/traces`, `/v1/logs` and `/v1/metrics` on Studio's
 own address (loopback only), over OTLP/HTTP (OTLP 1.11.1, https://opentelemetry.io/docs/specs/otlp/, read
-2026-11-16). AMC's receiver reads JSON on all three paths, and protobuf (`application/x-protobuf`, the default of most
-SDK exporters) on `/v1/traces`, plain or gzip; no protobuf library is involved. The receiver answers a protobuf
+2026-11-16). AMC's receiver reads JSON on all three paths, and protobuf (`application/x-protobuf`) on `/v1/traces`, plain or
+gzip; no protobuf library is involved. That is OTLP over HTTP with protobuf encoding, the value `http/protobuf` of
+`OTEL_EXPORTER_OTLP_PROTOCOL`: an exporter set that way sends its traces to AMC without a Collector. The receiver answers a protobuf
 request in protobuf: an empty export response on success, a `google.rpc.Status` carrying the message when it refuses
 the request. Answers that Studio gives before a request reaches the receiver (for example while it shuts down, for a
 host or client address it does not allow, or over its write limit, below) are JSON. Malformed or
-ambiguous protobuf (a truncated value, a field sent twice, a value with two members) is refused with 400 and nothing is
+ambiguous protobuf (a truncated value, a field that may occur only once occurring twice, a value with two members) is refused with 400 and nothing is
 recorded; a field AMC does not know is skipped. Rows that arrived as protobuf carry `receiver: "otlp-http-protobuf"`. `amc connect --print-env --runtime claude-code` (or `gemini-cli`, `otel`) prints the variables to set, with a
 new 8-hour observe lease in `OTEL_EXPORTER_OTLP_HEADERS`; it writes nothing to the agent's own settings. For `otel` it
-prints traces-only lines that an SDK's default exporter works with (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, logs
-and metrics off) and a comment naming the three variables that turn logs and metrics on for an exporter that can send
+prints traces-only lines for an exporter set to protobuf (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, logs and
+metrics off), then `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100` with a comment that says why (a request that holds more than
+120 spans is refused whole with 413, and a batch span processor's default batch is larger than that), and a comment naming the three variables that turn logs and metrics on for an exporter that can send
 JSON. For Codex it prints nothing: Codex's telemetry is set in `~/.codex/config.toml`, which AMC does not edit, and
 observe hooks (`amc connect hooks install --provider codex --mode observe`) are the supported way to record a Codex
 session.
@@ -88,13 +90,20 @@ session.
   an `amc connect` lease, and over it Studio answers 429 in JSON, without `retry-after`. Protobuf on `/v1/logs` and `/v1/metrics` is answered 415, and so are protobuf traces
   under a project lease that reads structured retrieval ranks or error categories: send those through the Collector
   recipe, which delivers JSON. gRPC is not received.
-- Attribute values are always read when they are scalars, lists of scalars (except on an exemplar) or key-value lists
-  of scalars (except on a metric data point or an exemplar). A value nested more deeply is read only while the request
-  stays within 16 levels of nesting, counted in its JSON form (the request is level 0 and each object and list adds
-  one), so how deep a value may go depends on where it sits: a list of lists is read on a span but not on a span event,
-  a list of key-value lists is read on a resource or in a log body but not on a span, and a list inside a key-value
-  list on a span is refused. A request with a value past the limit is refused whole with 413 and a sentence that says
-  so. Whatever a list holds is stored as its SHA-256 and length, never its text.
+- Nesting is limited to 16 levels, counted in the request's OTLP/JSON form whichever encoding it arrived in: the
+  request is level 0, and each object and each list inside it adds one. A request with any value past level 16 is
+  refused whole with 413 and a sentence that says so. Where a value sits decides how deep it may go:
+  - On a span or log record attribute, a scalar reaches level 10, a list of scalars 13, a key-value list of scalars 14
+    and a list of lists of scalars 16: all are read. A list of key-value lists reaches 17, and so does a list inside a
+    key-value list: both are refused.
+  - On a span event or link attribute, a list of scalars reaches 15 and a key-value list of scalars 16: both are read.
+    A list of lists reaches 18 and is refused.
+  - On a metric data point, a scalar attribute reaches 13 and a list of scalars 16: both are read. A key-value list
+    reaches 17 and is refused, and so is a list of scalars on an exemplar (18).
+  - Resource attributes, scope attributes and log bodies sit shallower: a list of key-value lists reaches 14 on a
+    resource and 15 in a log body, and is read there.
+
+  Whatever a list holds is stored as its SHA-256 and length, never its text.
 - Each record also counts against the same per-minute limits as hook observations: 120 for one agent's telemetry, 360
   per lease and 1,200 per workspace. Over one of them the answer is 429 and nothing of the request is recorded. The
   records of the request before the one that crossed the limit still count for that minute, and a signed summary row

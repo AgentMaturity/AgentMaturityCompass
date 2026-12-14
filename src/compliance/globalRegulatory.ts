@@ -63,7 +63,7 @@ export const FEDRAMP_MODERATE_FAMILIES: FedRampControlFamily[] = [
     { controlId: "CM-8", title: "System Component Inventory", status: "implemented", evidence: "Agent registry with fleet discovery" },
   ]},
   { familyId: "IA", name: "Identification and Authentication", controls: [
-    { controlId: "IA-2", title: "Identification and Authentication", status: "planned", evidence: "Named accounts sign in with a password, or with SSO (OIDC or AMC compact sign-in, which is not SAML 2.0) in host mode. AMC has no second factor of its own, so it does not meet the multi-factor part of this control by itself. Use an identity provider that enforces a second factor and check coverage for every sign-in path" },
+    { controlId: "IA-2", title: "Identification and Authentication", status: "planned", evidence: "AMC supports an authenticator code for password-based OWNER sign-in. Confirm enrollment, recovery and enforcement for every relevant account and access path. For host OIDC sign-in, configure an identity provider that enforces a second factor and check the required authentication claim. The compact sign-in accepts only AMC signed JSON. The operator must verify the deployment before claiming coverage." },
     { controlId: "IA-5", title: "Authenticator Management", status: "implemented", evidence: "Token-based session management with TTL" },
     { controlId: "IA-8", title: "Identification and Authentication (Non-Org)", status: "implemented", evidence: "External IdP federation via SSO" },
   ]},

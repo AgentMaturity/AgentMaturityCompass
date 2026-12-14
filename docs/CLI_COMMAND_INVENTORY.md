@@ -686,7 +686,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc host workspace create` | - | `--dir <path>`<br>`--id <workspaceId>`<br>`--name <name>` | - |
 | `amc host workspace delete` | - | `--dir <path>`<br>`--id <workspaceId>` | - |
 | `amc host workspace purge` | - | `--dir <path>`<br>`--id <workspaceId>`<br>`--confirm <workspaceId>` | - |
-| `amc identity` | Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0) | - | - |
+| `amc identity` | Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0) | - | - |
 | `amc identity init` | Create and sign host-level identity.yaml | `--host-dir <path>` | - |
 | `amc identity mapping` | Signed group-to-role mapping rules | - | - |
 | `amc identity mapping add` | Add a group mapping rule | `--host-dir <path>`<br>`--group <name>`<br>`--provider-id <id>`<br>`--workspace <id>`<br>`--roles <roles>`<br>`--host-admin` | - |
@@ -1292,8 +1292,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc spill export` | Export authenticated ciphertext to a new directory, retaining explicit gaps | `--workspace <path>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--out <new-directory>` | - |
 | `amc spill inventory` | Read all selected session evidence and inventory ciphertext without decrypting | `--workspace <path>`<br>`--json`<br>`--expect-monitor <sha256>` | - |
 | `amc spill restore` | Restore ciphertext against this destination's existing signed evidence | `--workspace <path>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--from <directory>` | - |
-| `amc sso` | SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) | - | - |
-| `amc sso configure` | Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0) | `--host-dir <path>`<br>`--id <providerId>`<br>`--display-name <name>`<br>`--issuer <issuer>`<br>`--client-id <id>`<br>`--client-secret-file <path>`<br>`--redirect-uri <uri>`<br>`--scopes <scopes>`<br>`--use-well-known <bool>`<br>`--authorization-endpoint <url>`<br>`--token-endpoint <url>`<br>`--jwks-uri <url>`<br>`--entry-point <url>`<br>`--idp-cert-file <path>`<br>`--sp-entity-id <id>`<br>`--acs-url <url>` | - |
+| `amc sso` | SSO setup shortcuts: OIDC, the standards-based single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) | - | - |
+| `amc sso configure` | Configure an OIDC provider (the standards-based single sign-on path) or AMC's compact sign-in (not SAML 2.0) | `--host-dir <path>`<br>`--id <providerId>`<br>`--display-name <name>`<br>`--issuer <issuer>`<br>`--client-id <id>`<br>`--client-secret-file <path>`<br>`--redirect-uri <uri>`<br>`--scopes <scopes>`<br>`--use-well-known <bool>`<br>`--authorization-endpoint <url>`<br>`--token-endpoint <url>`<br>`--jwks-uri <url>`<br>`--entry-point <url>`<br>`--idp-cert-file <path>`<br>`--sp-entity-id <id>`<br>`--acs-url <url>` | - |
 | `amc standard` | Open Compass Standard schema bundle and validation | - | - |
 | `amc standard generate` | Generate signed Open Compass schema bundle under .amc/standard/ | - | - |
 | `amc standard print` | Print one generated schema | `--id <id>` | - |

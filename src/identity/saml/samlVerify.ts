@@ -15,8 +15,8 @@ export interface CompactSamlAssertion {
 }
 
 /**
- * Longest validity window a compact assertion may declare. It equals the pending sign-in request window, so an
- * assertion can never outlive the login it answers.
+ * Longest validity window a compact assertion may declare. It equals the pending sign-in request window: a login may
+ * take that long, so no assertion needs a longer one.
  */
 export const MAX_COMPACT_ASSERTION_LIFETIME_MS = 10 * 60_000;
 

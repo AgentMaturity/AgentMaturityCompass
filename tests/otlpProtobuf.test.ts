@@ -247,9 +247,9 @@ describe("the decoder is strict", () => {
     // Read as a string, the varint 1 would be a length and the next byte a one-letter name: only the wire-type check refuses it.
     ["a known string field sent as a varint", inSpan(...ids, Buffer.from([...tag(5, 0), 0x01, 0x41])), /field name has the wrong wire type/],
     ["a span name that is not UTF-8", inSpan(...ids, bytes(5, Buffer.from([0xc3, 0x28]))), /not valid UTF-8/],
-    ["a singular field twice", inSpan(...ids, str(5, "a"), str(5, "b")), /field name occurs twice/],
+    ["a singular field twice", inSpan(...ids, str(5, "a"), str(5, "b")), /field name may occur only once but occurs twice/],
     ["an AnyValue with two members", inSpan(...ids, msg(9, str(1, "k"), msg(2, str(1, "x"), vint(3, 1)))), /AnyValue has more than one member/],
-    ["an AnyValue member twice", inSpan(...ids, msg(9, str(1, "k"), msg(2, str(1, "x"), str(1, "y")))), /field stringValue occurs twice/],
+    ["an AnyValue member twice", inSpan(...ids, msg(9, str(1, "k"), msg(2, str(1, "x"), str(1, "y")))), /field stringValue may occur only once but occurs twice/],
     ["an unknown field past the end of its message", inSpan(...ids, Buffer.from([...tag(99, 2), 0x05, 0x00])), /length runs past the end/],
     ["a span kind wider than 32 bits", inSpan(...ids, vint(6, 2n ** 32n + 3n)), /enum is wider than 32 bits/],
     ["a status code wider than 32 bits", inSpan(...ids, msg(15, vint(3, 2n ** 32n + 2n))), /enum is wider than 32 bits/],

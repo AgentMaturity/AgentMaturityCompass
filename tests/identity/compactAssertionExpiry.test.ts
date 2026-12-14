@@ -98,6 +98,27 @@ describe("compact sign-in assertion validity times", () => {
     expect(check(sixMinutesAgo, 31 * DAY)).toEqual({ ok: false, error: "assertion expired" });
   });
 
+  test("the current time exactly at notBefore is accepted", () => {
+    expect(check(signed({ notBefore: NOW, notOnOrAfter: NOW + 5 * MINUTE })).ok).toBe(true);
+  });
+
+  test("the current time exactly at notOnOrAfter is refused", () => {
+    expect(check(signed({ notBefore: NOW - 5 * MINUTE, notOnOrAfter: NOW }))).toEqual({ ok: false, error: "assertion expired" });
+  });
+
+  test("a configured clock skew that is not a number is treated as no skew", () => {
+    const expiredOneMinuteAgo = signed({ notBefore: NOW - 6 * MINUTE, notOnOrAfter: NOW - MINUTE });
+    expect(check(expiredOneMinuteAgo, Number.NaN)).toEqual({ ok: false, error: "assertion expired" });
+    expect(check(expiredOneMinuteAgo, "300000" as unknown as number)).toEqual({ ok: false, error: "assertion expired" });
+    const expiringNow = signed({ notBefore: NOW - 5 * MINUTE, notOnOrAfter: NOW });
+    expect(check(expiringNow, Number.NaN)).toEqual({ ok: false, error: "assertion expired" });
+    expect(check(expiringNow, "300000" as unknown as number)).toEqual({ ok: false, error: "assertion expired" });
+  });
+
+  test("notBefore sent as a numeric string is refused", () => {
+    expect(check(signed({ notBefore: String(window6.notBefore), notOnOrAfter: window6.notOnOrAfter }))).toEqual({ ok: false, error: "assertion validity times missing or not finite" });
+  });
+
   test("the lifetime cap is 10 minutes", () => {
     expect(MAX_COMPACT_ASSERTION_LIFETIME_MS).toBe(10 * MINUTE);
   });

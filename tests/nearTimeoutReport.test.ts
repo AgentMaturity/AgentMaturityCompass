@@ -58,6 +58,20 @@ describe("near-timeout reporter", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^The near-timeout report could not be written: /);
   });
+  it("logs one line and does not throw when a test object cannot be read, and writes no report", () => {
+    const root = scratch();
+    const reporter = new NearTimeoutReporter();
+    reporter.onInit({ config: { root, testTimeout: 30_000 } } as never);
+    const unreadable = { get fullName(): string { throw new Error("unreadable test"); }, options: {}, diagnostic: () => undefined };
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((line: string) => { lines.push(line); });
+    try {
+      expect(() => reporter.onTestRunEnd([{ moduleId: join(root, "tests/a.test.ts"), children: { allTests: () => [unreadable] } }] as never))
+        .not.toThrow();
+    } finally { spy.mockRestore(); }
+    expect(lines).toEqual(["The near-timeout report could not be written: unreadable test"]);
+    expect(existsSync(join(root, NEAR_TIMEOUT_REPORT))).toBe(false);
+  });
 });
 
 describe("near-timeout report script", () => {

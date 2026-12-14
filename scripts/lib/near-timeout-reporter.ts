@@ -29,17 +29,17 @@ export default class NearTimeoutReporter implements Reporter {
   }
 
   onTestRunEnd(testModules: ReadonlyArray<TestModule>): void {
-    const { root, testTimeout } = this.vitest!.config;
-    const tests = testModules.flatMap(module => [...module.children.allTests()].map(test => ({
-      file: relative(root, module.moduleId).replaceAll("\\", "/"),
-      name: test.fullName,
-      duration: test.diagnostic()?.duration,
-      timeout: test.options.timeout,
-    })));
-    const out = resolve(root, NEAR_TIMEOUT_REPORT);
-    const report = { margin: NEAR_TIMEOUT_MARGIN, configuredTimeoutMs: testTimeout, tests: nearTimeoutTests(tests, testTimeout) };
-    // Vitest fails the run when a reporter throws, so a write error is logged and the run keeps its own result.
+    // Vitest fails the run when a reporter throws, so any error here is logged and the run keeps its own result.
     try {
+      const { root, testTimeout } = this.vitest!.config;
+      const tests = testModules.flatMap(module => [...module.children.allTests()].map(test => ({
+        file: relative(root, module.moduleId).replaceAll("\\", "/"),
+        name: test.fullName,
+        duration: test.diagnostic()?.duration,
+        timeout: test.options.timeout,
+      })));
+      const out = resolve(root, NEAR_TIMEOUT_REPORT);
+      const report = { margin: NEAR_TIMEOUT_MARGIN, configuredTimeoutMs: testTimeout, tests: nearTimeoutTests(tests, testTimeout) };
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
     } catch (error) {

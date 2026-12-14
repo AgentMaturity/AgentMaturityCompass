@@ -323,10 +323,10 @@ describe("truthful public distribution and brand contract", () => {
     expect(named("docs/FIXTURE.md", 'Never write "Enterprise SAML SSO" here.')).toEqual([]);
   });
 
-  test("CLI help and error text does not call the compact sign-in SAML", () => {
+  test("CLI help, error text and regulatory control text do not call the compact sign-in SAML", () => {
     const literal = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
     const found: string[] = [];
-    for (const file of ["src/cli.ts", "src/identity/identityCli.ts"]) {
+    for (const file of ["src/cli.ts", "src/identity/identityCli.ts", "src/compliance/globalRegulatory.ts"]) {
       read(file).split("\n").forEach((line, index) => {
         for (const match of line.matchAll(literal)) {
           // The stored provider type literal is an identifier existing signed configurations depend on, not prose.
