@@ -732,27 +732,30 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     identityInitCli(hostDir);
     const clientSecretFile = join(hostDir, "oidc-secret.txt");
     const configure = (command: string[], ...options: string[]) => spawnSync(process.execPath, [
-      resolve("dist/cli.js"), ...command, "oidc", "--host-dir", hostDir, "--id", "methods",
+      resolve("dist/cli.js"), ...command, "--host-dir", hostDir, "--id", "methods",
       "--issuer", "https://idp.example", "--client-id", "app", "--client-secret-file", clientSecretFile,
       "--redirect-uri", "https://amc.example/host/api/auth/oidc/methods/callback", ...options
     ], { encoding: "utf8", cwd: hostDir, timeout: 60_000 });
     const level = { requiredAcr: "urn:example:mfa", requiredAmr: ["pwd", "otp"] };
     const provider = () => loadIdentityConfig(hostDir).identity.providers.find(row => row.id === "methods");
     writeFileSync(clientSecretFile, "initial-fixture-secret");
-    const added = configure(["identity", "provider", "add"], "--required-acr", level.requiredAcr, "--required-amr", "pwd, otp");
+    const added = configure(["identity", "provider", "add", "oidc"], "--required-acr", level.requiredAcr, "--required-amr", "pwd, otp");
     expect(added.status, added.stderr).toBe(0);
     expect(provider()).toMatchObject({ oidc: level });
 
     writeFileSync(clientSecretFile, "rotated-fixture-secret");
-    const rotated = configure(["sso", "configure"]);
+    const rotated = configure(["sso", "configure", "oidc"]);
     expect(rotated.status, rotated.stderr).toBe(0);
     expect(provider()).toMatchObject({ oidc: level });
 
     writeFileSync(clientSecretFile, "rejected-fixture-secret");
-    const refused = configure(["sso", "configure"], "--required-amr", "pwd,,otp");
+    const refused = configure(["sso", "configure", "oidc"], "--required-amr", "pwd,,otp");
     expect(refused.status).toBe(1);
     expect(refused.stdout + refused.stderr).toContain("requiredAmr");
     expect(refused.stdout + refused.stderr).not.toContain("rejected-fixture-secret");
+    const compact = configure(["sso", "configure", "saml"], "--required-amr", "otp");
+    expect(compact.status).toBe(1);
+    expect(compact.stdout + compact.stderr).toContain("require an OIDC provider");
     expect(provider()).toMatchObject({ oidc: level });
     expect(getHostVaultSecret(hostDir, "identity/methods/oidc/clientSecret")).toBe("rotated-fixture-secret");
   }, 200_000);
