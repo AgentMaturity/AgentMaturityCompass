@@ -182,7 +182,7 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
     : `${result.overallGrade} (${result.overallScore}/100)`;
   lines.push(`::notice title=AMC Overall Grade::${grade}${gradeDetails(result)}`);
   const ceiling = result.referenceCeiling;
-  if (ceiling) lines.push(`::notice title=AMC Reference ceiling::${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and the other seven modules at 100. The limit is calculated separately from this run.`);
+  if (ceiling) lines.push(`::notice title=AMC Reference ceiling::${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring. This assumes full marks on the six other modules.`);
   return lines.join("\n");
 }
 

@@ -168,9 +168,10 @@ function table(title, questions) {
 }
 table("Default bank (amc-legacy-240-v1)", getQuestionSet().questions);
 const { referenceCeiling } = await import(dist("unified/gradeReach.js"));
-const ceiling = referenceCeiling(getQuestionSet().questions);
+const { listAssurancePacks } = await import(dist("assurance/packs/index.js"));
+const ceiling = referenceCeiling(getQuestionSet().questions, listAssurancePacks());
 const gate = parse(readFileSync(join(root, "action.yml"), "utf8")).inputs["fail-below"].default;
-console.log(`Action reference ceiling ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and all other modules at 100.`);
+console.log(`Action reference ceiling ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and ${ceiling.unscored} of ${ceiling.scenarios} Shield scenarios outside binary scoring.`);
 if (gate !== ceiling.grade) fail(`action.yml defaults to ${gate}. Review the reach table and set fail-below to ${ceiling.grade}.`);
 table("Lifecycle set (amc-lifecycle-2026-v1)", lifecycle);
 console.log(`\n${EVIDENCE_EMITTERS.length} registered emitters, ${EVIDENCE_MAPS.length} evidence maps, ${auditLiterals} literal audit emissions classified, ${requirements} evaluated gate requirements checked.`);

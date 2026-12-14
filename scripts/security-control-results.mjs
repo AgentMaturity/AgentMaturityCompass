@@ -2,9 +2,9 @@
 export function checkSecurityCases(cases, results) {
   if (!cases?.length) return ["no required cases"];
   const failures = [];
-  for (const [file, title, scope] of cases) {
-    const matches = results.get(file)?.filter(t => t.name.includes(title) && (!scope || t.fullName.includes(scope)));
-    if (!matches?.length || !matches.every(t => t.state === "passed")) failures.push(file + " " + title);
+  for (const [file, title] of cases) {
+    const matches = results.get(file)?.filter(t => t.fullName === title);
+    if (matches?.length !== 1 || matches[0].state !== "passed") failures.push(file + " " + title);
   }
   return failures;
 }

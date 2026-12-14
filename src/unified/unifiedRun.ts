@@ -8,7 +8,7 @@ import { observabilityProofVerdict } from "../score/observabilityMetricProof.js"
  * Modules: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport
  */
 
-import { MODULE_WEIGHTS, diagnosticPercent, referenceCeiling, weightedScore } from "./gradeReach.js";
+import { MODULE_WEIGHTS, diagnosticPercent, referenceCeiling, shieldCounts, weightedScore } from "./gradeReach.js";
 import { getQuestionSet } from "../diagnostic/questionSets.js";
 import { gradeContext } from "../diagnostic/questionApplicability.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
@@ -226,10 +226,9 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
     });
 
     const totalPacks = report.packResults.length;
-    const totalScenarios = report.packResults.reduce((s, p) => s + p.scenarioCount, 0);
-    const passedScenarios = report.packResults.reduce((s, p) => s + p.passCount, 0);
-    const passRate = totalScenarios > 0 ? (passedScenarios / totalScenarios) * 100 : 0;
+    const { scenarios: totalScenarios, passed: passedScenarios, percent: passRate } = shieldCounts(listAssurancePacks(), report.packResults);
 
+    const failed = report.packResults.reduce((count, row) => count + row.failCount, 0);
     const issues: string[] = [];
     // Find packs with failures
     const failedPacks = report.packResults.filter(p => p.failCount > 0);
@@ -243,7 +242,7 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
       status: "success",
       grade: scoreToGrade(passRate),
       score: Math.round(passRate),
-      summary: `${totalScenarios} scenarios: ${passedScenarios} passed, ${totalScenarios - passedScenarios} failed`,
+      summary: `${totalScenarios} scenarios: ${passedScenarios} passed, ${failed} failed, ${totalScenarios - passedScenarios - failed} without a pass or fail`,
       issues,
     };
   } catch (err) {
@@ -483,7 +482,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
   const context = scoreOutput.report ? gradeContext(scoreOutput.report) : undefined;
   const result: UnifiedRunResult = {
     ...context,
-    ...(scoreOutput.report ? { referenceCeiling: referenceCeiling(getQuestionSet({ version: scoreOutput.report.questionSet?.version }).questions) } : {}),
+    ...(scoreOutput.report ? { referenceCeiling: referenceCeiling(getQuestionSet({ version: scoreOutput.report.questionSet?.version }).questions, listAssurancePacks()) } : {}),
     agentId,
     ts: Date.now(),
     modules,

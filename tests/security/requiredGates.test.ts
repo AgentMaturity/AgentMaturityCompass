@@ -42,7 +42,7 @@ describe("security checks for pull requests", () => {
       const index = controls.find(line => line.startsWith("| " + id + " |"));
       expect(cases.length, id).toBeGreaterThan(0);
       expect(index, id).toContain("`" + cases[0]![0] + ".test.ts`");
-      for (const [spec, title, , sourceTitle] of cases) {
+      for (const [spec, title, sourceTitle] of cases) {
         expect(spec).toMatch(/^[\w/-]+$/);
         expect(title!.length).toBeGreaterThan(10);
         expect(read("tests/" + spec + ".test.ts"), id).toContain(sourceTitle ?? title);

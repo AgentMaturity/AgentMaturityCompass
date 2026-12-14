@@ -7,7 +7,7 @@ inputs:
   fail-below:
     description: "Minimum overall grade. The default matches the calculated ceiling for the full question bank. Higher grades block even at that ceiling."
     required: false
-    default: "B-"
+    default: "C+"
   fix:
     description: "Also generate a signed fix plan for any gaps (true/false)."
     required: false

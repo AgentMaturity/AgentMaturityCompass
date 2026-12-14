@@ -1,5 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { parse } from "yaml";
+import { listAssurancePacks } from "../../src/assurance/packs/index.js";
+import { INDUSTRY_ASSURANCE_PACK_IDS } from "../../src/domains/domainRegistry.js";
 import * as assurance from "../../src/assurance/assuranceRunner.js";
 import * as surfaces from "../../src/unified/unifiedSurfaceInspection.js";
 import { tmpdir } from "node:os";
@@ -53,10 +55,12 @@ test("the action can pass with evidence on all 244 questions and refuses 49 excl
   expect(report.questionScores.filter(row => row.finalLevel >= 1)).toHaveLength(244);
   const action = parse(readFileSync("action.yml", "utf8"));
   const threshold = action.inputs["fail-below"].default;
-  // Hold the seven other modules at their maxima. Exercise actual diagnostic admission, aggregation, CI annotation and exit gate.
-  vi.spyOn(assurance, "runAssurance").mockResolvedValue({ packResults: [
-    { scenarioCount: 1, passCount: 1, failCount: 0 }
-  ] } as Awaited<ReturnType<typeof assurance.runAssurance>>);
+  // All generic scenarios pass. Executed industry trials never yield binary pass credit.
+  const inventory = listAssurancePacks().map(pack => ({
+    packId: pack.id, scenarioCount: pack.scenarios.length, failCount: 0,
+    passCount: INDUSTRY_ASSURANCE_PACK_IDS.some(id => id === pack.id) ? 0 : pack.scenarios.length
+  }));
+  vi.spyOn(assurance, "runAssurance").mockResolvedValue({ packResults: inventory } as Awaited<ReturnType<typeof assurance.runAssurance>>);
   vi.spyOn(surfaces, "inspectUnifiedConfiguredSurfaces").mockResolvedValue(
     (["Enforce", "Vault", "Watch", "Comply", "Fleet", "Passport"] as const).map(name =>
       ({ name, status: "success", score: 100, grade: "A+", summary: "fixture", issues: [], upgradePath: "", evidenceRefs: [] }))
@@ -64,13 +68,20 @@ test("the action can pass with evidence on all 244 questions and refuses 49 excl
   const before = process.exitCode;
   try {
     const full = await unifiedRun({ workspace, agentId });
-    expect(full.overallScore).toBe(80);
+    expect.soft(full.overallScore).toBe(78);
+    expect.soft(full.referenceCeiling).toMatchObject({ score: full.overallScore, shield: 90, unscored: 119, scenarios: 1235 });
     process.exitCode = 0;
     checkUnifiedGrade(full, threshold, true);
     expect.soft(process.exitCode).toBe(0);
-    expect.soft(renderCIAnnotations(full)).toMatch(/ceiling.*80.*B-.*244/i);
-    checkUnifiedGrade(full, "B", true);
+    expect.soft(renderCIAnnotations(full)).toMatch(/ceiling.*78.*C\+.*244.*119.*1235/i);
+    checkUnifiedGrade(full, "B-", true);
     expect(process.exitCode).toBe(1);
+    const first = inventory[0]!;
+    inventory[0] = { ...first, scenarioCount: 0, passCount: 0 };
+    const missing = await unifiedRun({ workspace, agentId });
+    expect(missing.surfaceCoverage.failed).toContain("Shield");
+    expect(missing.overallGrade).toBe("F");
+    inventory[0] = first;
     mark(many);
     const incomplete = await unifiedRun({ workspace, agentId });
     expect(incomplete).toMatchObject({ incomplete: true, overallScore: null });
