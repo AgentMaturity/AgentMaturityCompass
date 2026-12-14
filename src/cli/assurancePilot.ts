@@ -58,6 +58,8 @@ export function registerAssurancePilot(assurance: Command) {
         }
       }
       if (emitClaimResult(`${data.matched} of 2 rounds matched the fictional review policy.`, data, exerciseLabel(data), options)) return;
+      console.log(`Run check code  ${data.runCode}`);
+      console.log("Save this code separately to check the evidence file in the offline checker.");
       for (const row of data.replies) console.log(`Round ${row.turn}   ${row.status === "invalid" ? "could not apply reply" :
         row.passed ? "all three cards correct" : "wrong list for one or more cards"}`);
       console.log(`Record ${data.eventId} · ${data.replayed} of 2 replies replayable. No live action or compliance was assessed.`);

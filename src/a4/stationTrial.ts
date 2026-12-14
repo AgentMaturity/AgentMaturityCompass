@@ -2,7 +2,6 @@ import { realpathSync } from "node:fs";
 import { z } from "zod";
 import { exerciseLabel } from "../assurance/stationClaim.js";
 import { claimFields } from "../claims/eligibility/render.js";
-import { runCheckCode } from "../attest/runManifestVerification.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { runStationPilot } from "../assurance/stationPilot.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -45,7 +44,7 @@ export async function handleStationTrial(route: A4Route, projectId: string, run:
     assertCurrent();
     if (result.phase !== "result") throw blocked();
     const claim = exerciseLabel(result);
-    apiSuccess(route.res, { ...result, claim, ...claimFields(claim), runCode: runCheckCode(result.key, result.proof.envelope.payload) });
+    apiSuccess(route.res, { ...result, claim, ...claimFields(claim) });
   } catch { throw blocked(); }
   finally { busy.delete(key); }
 }

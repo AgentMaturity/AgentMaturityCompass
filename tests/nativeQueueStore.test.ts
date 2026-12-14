@@ -13,9 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { openLedger } from "../src/ledger/ledger.js";
+import { Ledger, openLedger, type AppendEvidenceInput } from "../src/ledger/ledger.js";
 import { lockVault } from "../src/vault/vault.js";
-import { queueView, taskQueue } from "../src/studio/taskQueueStore.js";
+import { queueView, taskQueue, type DraftDelivery } from "../src/studio/taskQueueStore.js";
 import { nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 
 let workspace: string;
@@ -188,3 +188,51 @@ test("failed pairs wait for both workers and retain a recorded sibling when the 
   expect(queue.read(first!.taskId)).toMatchObject({ state: "NOT_CHECKABLE", reason: "DRAFT_RECORDED", teardown: "sealed", sessionId });
   expect(queue.read(second!.taskId)).toMatchObject({ state: "FAILED", reason: "DRAFT_NOT_STARTED", teardown: "not-started", sessionId: null });
 }, 60_000);
+
+test.each(["COMBINED", "SEPARATE", "MERGE_CONFLICT", "DRAFT_FAILED", "PENDING"])(
+  "a signed first-preview draft survives an upgrade (%s)", async outcome => {
+    const { recoverDrafts, reviewWindow } = await import("../src/studio/draftRecovery.js");
+    const queue = taskQueue(workspace);
+    // Fixed request IDs from the bdaa239c0 writer. Recreate the earlier wire format before the real
+    // append, signature and seal. The reader and the recovery path always run without the fixture.
+    const ids = ["ef24c07a-5279-404e-8a05-7ff653decb43", "0df9fdd6-f8a5-4440-be11-de5f31a111d5", "96206691-ec44-47aa-b49e-97c18bd59f7f"];
+    const [parent, first, second] = ids.map(key => nativeTaskId(owner, key));
+    const digest = sha256Hex("first-preview");
+    const delivery: DraftDelivery = { children: [first!, second!], mergeDigest: digest, replies: [digest, digest],
+      ...(outcome === "COMBINED" ? { combined: { archiveSha256: digest, parentCommit: digest, commits: [digest, digest] } } : {}) };
+    const failed = outcome === "DRAFT_FAILED" || outcome === "MERGE_CONFLICT";
+    const append = Ledger.prototype.appendEvidence;
+    const writer = vi.spyOn(Ledger.prototype, "appendEvidence").mockImplementation(function (this: Ledger, event: AppendEvidenceInput) {
+      if (event.meta?.auditType !== "NATIVE_TASK_QUEUE") return append.call(this, event);
+      const row = JSON.parse(String(event.payload));
+      const root = row.taskId === parent;
+      if (root && row.seq === 0) delete row.admission.draft.children;
+      if (row.seq === 2) {
+        row.state = failed ? "FAILED" : "NOT_CHECKABLE";
+        row.reason = failed ? outcome : (root ? "DRAFTS_" : "DRAFT_") + outcome;
+        row.teardown = outcome === "DRAFT_FAILED" ? "unconfirmed" : "sealed";
+        if (outcome !== "DRAFT_FAILED") Object.assign(row, root ? { delivery } : { sessionId: randomUUID() });
+      }
+      return append.call(this, { ...event, payload: jcs(row)! });
+    });
+    const none = () => ({ sessionId: null, teardown: "not-started" as const });
+    try {
+      const heads = queue.claimDrafts(owner, ids.map(clientRequestId =>
+        ({ ...input(), detached: undefined, clientRequestId, maxSteps: 1, maxTokens: 1024 })),
+        { level: "review-merge", reviewDigest: digest, policyDigest: digest });
+      if (outcome !== "PENDING") queue.stopDrafts(heads, "DRAFT_FAILED", [none(), none()]);
+    } finally { writer.mockRestore(); }
+    const heads = queue.series([parent!, first!, second!]);
+    expect(heads).toHaveLength(3);
+    expect(heads[0]!.admission.draft?.children).toBeUndefined();
+    if (outcome === "PENDING") {
+      expect(() => queue.finishDrafts(heads, "SEPARATE", { sessionIds: [randomUUID(), randomUUID()], delivery })).toThrow();
+      await recoverDrafts(workspace, async () => none(), Date.now() + reviewWindow + 1);
+      expect(queue.read(parent!)?.reason).toBe("REVIEW_EXPIRED");
+      expect(queue.series([first!, second!]).map(h => h.reason)).toEqual(["DRAFT_NOT_STARTED", "DRAFT_NOT_STARTED"]);
+    } else {
+      expect(heads[0]!.reason).toBe(failed ? outcome : "DRAFTS_" + outcome);
+      expect(heads[0]!.delivery).toEqual(outcome === "DRAFT_FAILED" ? undefined : delivery);
+      expect(heads.every(head => head.state === (failed ? "FAILED" : "NOT_CHECKABLE"))).toBe(true);
+    }
+  }, 60_000);

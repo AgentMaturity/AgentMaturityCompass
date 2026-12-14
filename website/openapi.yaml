@@ -4190,6 +4190,27 @@ components:
           type: object
           description: The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its
             claim fields.
+    A4ResultResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+        - claimKind
+        - statusDimensions
+        - claimLabel
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          description: The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its
+            claim fields.
+        claimKind: {}
+        statusDimensions: {}
+        claimLabel: {}
     A4MutationResponse:
       type: object
       additionalProperties: false
@@ -15349,7 +15370,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -15431,7 +15452,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -16338,7 +16359,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -17667,7 +17688,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -17740,7 +17761,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -17827,7 +17848,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
@@ -17898,7 +17919,7 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/A4ResultResponse"
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or

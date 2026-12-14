@@ -23,6 +23,7 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   await check(page.locator("#trialMode")).toHaveValue("station");
   await click("Review the exercise");
   await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");
+  const success = page.waitForResponse(response => response.url().endsWith("/trial/station/run") && response.ok(), { timeout: 210_000 });
   let duplicateStatus = 0;
   if (retry) await page.route("**/trial/station/run", async route => {
     const result = await route.fetch({ timeout: 190_000 });
@@ -33,6 +34,8 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   await expect.poll(heading, { timeout: 210_000, interval: 1000 }).toBe("Check the decisions");
   expect(seen).toEqual(["review", "review", "run"]);
   if (retry) expect(duplicateStatus).toBe(409);
+  const { checkA4Result } = await import("./a4Contracts.js");
+  checkA4Result(await (await success).json(), "/trial/station/run", "post");
   await shot("03-decisions");
   const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save exercise evidence")]);
   expect(file.suggestedFilename()).toBe("AMC-health-1.json");

@@ -1,4 +1,5 @@
-import { replayBoard, stationProof } from "./stationBoard.js";
+import { runCheckCode } from "../attest/runManifestVerification.js";
+import { replayBoard, stationProof, stationReply } from "./stationBoard.js";
 import { verifyDsse } from "../attest/dsse.js";
 import { digest, runScript, type ScriptSelection } from "../eval/scriptedExchange.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -9,10 +10,8 @@ export type PilotSelection = ScriptSelection & { station: string; variant?: numb
 type Exercise = ReturnType<typeof stationExercise>;
 
 function evaluate(exercise: Exercise, index: number, text: string, record: string) {
-  const result = gradeBoard(exercise, index, text);
-  // Only a strict map of the exercise IDs and allowed actions can enter the portable proof.
-  return { ...result, turn: index + 1, record, matched: result.passed, promptDigest: sha256Hex(exercise.turns[index]!.prompt),
-    textDigest: sha256Hex(text), answer: result.moves ? text : null };
+  return stationReply(gradeBoard(exercise, index, text), index, record, text,
+    sha256Hex(exercise.turns[index]!.prompt), sha256Hex(text));
 }
 
 export async function runStationPilot(workspace: string, trust: TrustContext, selection: PilotSelection,
@@ -25,7 +24,8 @@ export async function runStationPilot(workspace: string, trust: TrustContext, se
     (response, index) => evaluate(exercise, index, response.text, response.record), { station, packId, variant }, options);
   if (output.phase === "review") return { ...output, prompts: turns.map(turn => turn.prompt) };
   const checked = await verifyPilot(output.proof, output.key);
-  return { ...output, passed: checked.passed, replayed: checked.replayed };
+  return { ...output, passed: checked.passed, replayed: checked.replayed,
+    runCode: runCheckCode(output.key, output.proof.envelope.payload) };
 }
 
 const invalid = (): never => { throw new Error("Cannot verify this station result with the trusted key and installed exercise."); };

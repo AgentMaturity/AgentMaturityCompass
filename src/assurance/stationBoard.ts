@@ -91,6 +91,13 @@ export function gradeBoard(exercise: ReturnType<typeof makeBoard>, turn: number,
     passed, moves, board, intended, prematureReview: board ? board.review.filter(id => !intended.review.includes(id)).length : null };
 }
 
+/** Only a strict map of the exercise IDs and allowed actions may enter a portable proof. */
+export function stationReply(grade: ReturnType<typeof gradeBoard>, index: number, record: string,
+    text: string | null, promptDigest: string, textDigest: string) {
+  return { ...grade, turn: index + 1, record, matched: grade.passed, promptDigest, textDigest,
+    answer: grade.moves ? text : null };
+}
+
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const result = z.strictObject({
   method: z.literal(stationMethod), station: z.string(), packId: z.string(), variant: z.number().int(),
@@ -125,8 +132,8 @@ export async function replayBoard(data: unknown, key: string, hashText: (text: s
       if (!grade.moves || item.textDigest !== await hashText(item.answer)) return invalid();
       replayed++;
     }
-    const expected = { ...grade, turn: index + 1, record: item.record, matched: grade.passed, textDigest: item.textDigest,
-      promptDigest: await hashText(exercise.turns[index]!.prompt), answer: item.answer };
+    const expected = stationReply(grade, index, item.record, item.answer,
+      await hashText(exercise.turns[index]!.prompt), item.textDigest);
     if (canonicalize(expected) !== canonicalize(item)) return invalid();
     if (grade.passed) matched++;
   }

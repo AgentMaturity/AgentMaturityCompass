@@ -1,3 +1,4 @@
+import { checkA4Result } from "../helpers/a4Contracts.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
@@ -16,6 +17,10 @@ test("a reviewed station exercise uses the signed pack and never takes a prompt,
     const saved = await f.request(path + "/stages/aspire/answers", { body: { clientRequestId: randomUUID(), expectedHeadSeq: seq,
       answers: aspireAnswers({ stations: [pack.stationId], riskTier: pack.riskTier, governance: pack.governance }) } });
     expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    const project = await f.request(path, { method: "GET" });
+    expect(project.status).toBe(200);
+    for (const suffix of ["", "/monitor", "/verify", "/readiness", "/conformance", "/value"])
+      checkA4Result(project.body, suffix, "get");
     const body = { clientRequestId: randomUUID(), expectedHeadSeq: saved.body.data.seq, provider: "llamacpp", model: "demo-test", variant: 2 };
     const review = (changes = {}) => f.request(path + "/trial/station/review", { body: { ...body, ...changes } });
     const first = await review();

@@ -93,6 +93,8 @@ test("seven station pilots separate two real gateway agents, verify a portable r
         edit.envelope.payload = Buffer.from("forged").toString("base64");
         await expect(verifyPilot(edit, cliReview.key)).rejects.toThrow();
         if (target === good && station === "education") {
+          const { runCheckCode } = await import("../../src/attest/runManifestVerification.js");
+          expect(result.runCode).toBe(runCheckCode(cliReview.key, result.proof.envelope.payload));
           const file = join(root, "station-proof.json");
           writeFileSync(file, JSON.stringify(result.proof));
           const offline = await command("verify-pilot", file, "--key", cliReview.key);
@@ -101,11 +103,10 @@ test("seven station pilots separate two real gateway agents, verify a portable r
           if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
             const { chromium, webkit } = await import("@playwright/test");
             const { checkOfflinePilot } = await import("../helpers/offlinePilot.js");
-            const { runCheckCode } = await import("../../src/attest/runManifestVerification.js");
             const engine = process.env.AMC_DRAFT_WEBKIT === "1" ? webkit : chromium;
             const browser = await engine.launch({ headless: true });
             try { await checkOfflinePilot(browser, resolve("dist/console/assets/check-evidence.html"), file,
-              runCheckCode(cliReview.key, result.proof.envelope.payload), 2); }
+              result.runCode, 2); }
             finally { await browser.close(); }
           }
         }

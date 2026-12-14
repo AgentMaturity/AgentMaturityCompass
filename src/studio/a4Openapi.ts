@@ -53,6 +53,8 @@ function operation(summary: string, response: string, options: { write?: boolean
 }
 
 const read = (summary: string, parameters: Array<Record<string, unknown>> = []) => operation(summary, "A4Response", { parameters: [project, ...parameters] });
+const readResult = (summary: string, parameters: Array<Record<string, unknown>> = []) =>
+  operation(summary, "A4ResultResponse", { parameters: [project, ...parameters] });
 const write = (summary: string, body: string, parameters: Array<Record<string, unknown>> = [], status = "200") =>
   operation(summary, "A4MutationResponse", { write: true, body, status, parameters: [project, ...parameters] });
 
@@ -76,8 +78,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       post: operation("Add a person to the workspace (workspace owner signed in): their account, with a first password shown once; an existing ACTIVE account is left as it is", "A4Response",
         { write: true, body: "A4People", status: "201" })
     },
-    [p]: { get: read("Project head, members, current revision summary, gates and readiness (amc.a4-project/v1)") },
-    [`${p}/readiness`]: { get: read("The one readiness evaluation for this principal (amc.a4-readiness/v1)", [query("stage", stage, "Defaults to the head stage.")]) },
+    [p]: { get: readResult("Project head, members, current revision summary, gates and readiness (amc.a4-project/v1)") },
+    [`${p}/readiness`]: { get: readResult("The one readiness evaluation for this principal (amc.a4-readiness/v1)", [query("stage", stage, "Defaults to the head stage.")]) },
     [`${p}/events`]: { get: read("Poll: events folded from the chain, the head and presence", [
       query("cursor", integer, "The next seq to read (0 for all)."), query("card", string, "Only events on this card.")]) },
     [`${p}/revisions`]: { get: read("Revision summaries") },
@@ -94,7 +96,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Local owner only. The requested task and its initial status.", body: "A4TrialRun", parameters: [project] }) },
     [`${p}/trial/station/review`]: { post: operation("Review two fictional handoffs for the project’s signed industry pack.", "A4Response",
       { write: true, localOwnerResponse: "Both prompts, model, recorder fingerprint and review digest.", body: "A4StationReview", parameters: [project] }) },
-    [`${p}/trial/station/run`]: { post: operation("Check both decisions on a disposable local board once.", "A4Response",
+    [`${p}/trial/station/run`]: { post: operation("Check both decisions on a disposable local board once.", "A4ResultResponse",
       { write: true, localOwnerResponse: "Signed exercise outcome and portable replay evidence.", body: "A4StationRun", parameters: [project] }) },
     [`${p}/trial/drafts/review`]: { post: operation("Review two separate fictional examples for one draft agent.", "A4Response",
       { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair.", body: "A4DraftReview", parameters: [project] }) },
@@ -116,10 +118,10 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     [`${p}/presence`]: { post: operation("Show presence on a card for 30 s (never journaled)", "A4Response", { write: true, body: "A4Presence", parameters: [project] }) },
     [`${p}/evidence`]: { get: read("Evidence refs of a revision, resolved now (tier recomputed, lane re-derived)", [query("revision", integer, "Defaults to the head revision.")]),
       post: write("Attach an evidence ref (builder or owner; self_reported unless a runtime-written ledger row earns observed)", "A4Evidence", [], "201") },
-    [`${p}/value`]: { get: read("The current release's value claims (amc.a4-value-claim/v1, one per value-contract KPI, recorded once per Activate Review) in four lanes never merged: recommended, implemented, observed (re-resolved now; null while a ref dangles) and independently reviewed (not_evaluated without an admitted record naming the KPI); the members' other objectives, the ROI worksheet (not evaluated) and the hypotheses predicted vs observed vs verdict. Reads only: never runs the value report or appends a value event") },
-    [`${p}/monitor`]: { get: read("The current release's newest monitor record (Activate Review; lane implementation, self_reported): one claim envelope per source, every field { value, source, trustTier, window }, a missing source source_unavailable with value null; read only while its signed file resolves") },
-    [`${p}/conformance`]: { get: read("The stage's conformance statement (amc.a4-conformance-statement/v1): Adapt's from its Review's signed control results, checked again now (a results file edited, deleted or no longer verifying reads not_evaluated with its reason), with the owner's out-of-scope settlements, the sources acknowledgement and the deferred-activation acknowledgement on that Adapt revision as readiness counts them (once its completion gate is consumed, the ones in force then); every other stage carries no plan and says not_evaluated", [query("stage", stage, "Defaults to the head stage.")]) },
-    [`${p}/verify`]: { get: read("verifyA4Chain over this project under the server operator's trust list (no query parameters)") },
+    [`${p}/value`]: { get: readResult("The current release's value claims (amc.a4-value-claim/v1, one per value-contract KPI, recorded once per Activate Review) in four lanes never merged: recommended, implemented, observed (re-resolved now; null while a ref dangles) and independently reviewed (not_evaluated without an admitted record naming the KPI); the members' other objectives, the ROI worksheet (not evaluated) and the hypotheses predicted vs observed vs verdict. Reads only: never runs the value report or appends a value event") },
+    [`${p}/monitor`]: { get: readResult("The current release's newest monitor record (Activate Review; lane implementation, self_reported): one claim envelope per source, every field { value, source, trustTier, window }, a missing source source_unavailable with value null; read only while its signed file resolves") },
+    [`${p}/conformance`]: { get: readResult("The stage's conformance statement (amc.a4-conformance-statement/v1): Adapt's from its Review's signed control results, checked again now (a results file edited, deleted or no longer verifying reads not_evaluated with its reason), with the owner's out-of-scope settlements, the sources acknowledgement and the deferred-activation acknowledgement on that Adapt revision as readiness counts them (once its completion gate is consumed, the ones in force then); every other stage carries no plan and says not_evaluated", [query("stage", stage, "Defaults to the head stage.")]) },
+    [`${p}/verify`]: { get: readResult("verifyA4Chain over this project under the server operator's trust list (no query parameters)") },
     [`${p}/gate-policy`]: { post: write("Open a policy gate with a proposed gate policy, or apply a decided one (owner)", "A4GatePolicyChange") },
     [`${p}/acknowledge`]: { post: write("Owner acknowledgement of a WAITING item (stays WAITING, OWNER_ACKNOWLEDGED, 90 days); 409 A4_NOT_ACKNOWLEDGEABLE for one that would not count (Activate's regulatory_sources_status and deployment.amc_check before Review, the check before it names a receipt)", "A4Acknowledge") },
     [`${p}/stages/{stage}/gates/{gate}/request`]: { post: write("Open the stage's direction or completion gate", "A4Control",
@@ -221,6 +223,8 @@ export function a4Schemas(): Record<string, unknown> {
     A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string, code: string,
       detail: {}, head: { type: "object" }, diff: string } },
     A4Response: object({ ok: { type: "boolean", enum: [true] }, data }),
+    // Keep the envelope closed. withClaimResponses supplies the field schemas through ClaimResult.
+    A4ResultResponse: object({ ok: { type: "boolean", enum: [true] }, data, claimKind: {}, statusDimensions: {}, claimLabel: {} }),
     A4MutationResponse: object({ ok: { type: "boolean", enum: [true] }, data: object({ projectId: string, seq: integer, kind: string, bodyDigest: digest,
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
