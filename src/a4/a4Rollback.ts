@@ -223,11 +223,13 @@ export function rollbackRelease(store: A4Store, projectId: string, releaseId: st
   // plan rule 9). A grant another execution consumed is refused; only an unconsumed one is verified now.
   const consumed = loadApprovalConsumed({ workspace: store.workspace, agentId: state.project.agent_id, approvalRequestId });
   if (consumed !== null && consumed.executionId !== executionId) throw fail(409, "GRANT_ALREADY_USED", "The rollback's engine grant was consumed by another execution.");
-  const counted = state.chain.filter((link) => link.kind === "EFFECT_STARTED" && link.body.executionId === executionId).map((link) => link.body.effectApproverKeys);
   if (consumed !== null) {
-    const keys = counted.some(Array.isArray) ? counted.flatMap(keys => Array.isArray(keys) ? keys : []) : null;
-    assertCallerNotCounted(keys, principal);
-    assertDeploymentVoters(store.workspace, state, keys, { approvalRequestId });
+    // The execution follows the release. Each approved preview has a different grant and its own voters.
+    const attempts = state.chain.filter(link => link.kind === "EFFECT_STARTED" && link.body.executionId === executionId);
+    const allVoters = attempts.flatMap(({ body }) => Array.isArray(body.effectApproverKeys) ? body.effectApproverKeys : []);
+    assertCallerNotCounted(allVoters, principal);
+    const approved = attempts.find(({ body }) => body.approvalRequestId === approvalRequestId && Array.isArray(body.effectApproverKeys));
+    assertDeploymentVoters(store.workspace, state, approved?.body.effectApproverKeys, { approvalRequestId });
   }
   const effectApproverKeys = consumed !== null ? null
     : verifyAndConsumeEffect(store, state, { def: effectDef(intent), gate, approvalRequestId, callerKey: principal.key, regulated: isRegulated(state, signedA4Floor(store.workspace)) });

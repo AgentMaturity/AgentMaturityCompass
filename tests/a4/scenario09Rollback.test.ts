@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { userRoleSetCli } from "../../src/auth/authCli.js";
+import { addUser } from "../../src/auth/authApi.js";
 import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
 import * as leases from "../../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
@@ -17,6 +18,33 @@ vi.setConfig({ testTimeout: 300_000 });
 afterEach(() => cleanupGovernanceFixtures());
 
 describe("scenario: rollback", () => {
+  test("a fresh rollback approval after a failed attempt can retry with its own voters", async () => {
+    const j = await Journey.start();
+    const { workspace, alice, owner, bob } = j.t;
+    const carol = addUser({ workspace, username: "carol", roles: ["OWNER"], password: "fixture-carol-rollback" });
+    await j.p.addMember(alice, { userId: carol.userId }, ["approver", "reviewer"]);
+    await j.toActivate();
+    const prod = await j.production(), endpoint = "/releases/" + prod.releaseId + "/rollback";
+    const body = { environment: "production", reason: "Two interrupted attempts", toReleaseId: null, confirmManifestId: null };
+    const approvalIds = new Set();
+    for (const approver of [bob, { userId: carol.userId }]) {
+      expect((await j.p.post(alice, endpoint + "/preview", { environment: "production" })).status).toBe(201);
+      const opened = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!;
+      approvalIds.add(opened.body.approvalRequestId);
+      for (const who of [approver, owner]) expect((await j.engineDecide(who, opened.body)).status).toBe(201);
+      const interrupt = vi.spyOn(leases, "revokeLease").mockImplementationOnce(() => { throw new Error("interrupted"); });
+      try {
+        expect(refusal(await j.p.post(alice, endpoint, body))).toEqual([409, "LEASE_REVOKE_FAILED"]);
+      } finally { interrupt.mockRestore(); }
+      await j.p.sync();
+    }
+    expect(approvalIds.size).toBe(2);
+    userRoleSetCli({ workspace, username: "bob", roles: ["VIEWER"] });
+    const retry = await j.p.post(alice, endpoint, body);
+    expect(retry.status, String(retry.body.code)).toBe(201);
+    expect(retry.body.data).toMatchObject({ kind: "EFFECT_FINISHED" });
+  });
+
   test("a production rollback runs through its effect gate, revokes the leases and moves the release only on the operator's row", async () => {
     const j = await Journey.start();
     await j.toActivate();

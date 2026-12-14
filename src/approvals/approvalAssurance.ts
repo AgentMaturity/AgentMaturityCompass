@@ -20,14 +20,15 @@ export function approvalAssuranceIssue(workspace: string, request: Requirements)
     const start = now - (run.windowEndTs - run.windowStartTs);
     if (!Number.isSafeInteger(start) || start < 0 || run.windowEndTs < start) return unavailable;
     const { packs } = verifiedGovernorAssuranceSummary(workspace, request.agentId, start, now);
+    let missing = false;
     for (const [id, threshold] of required) {
       const pack = Object.hasOwn(packs, id) ? packs[id] : undefined;
-      if (!pack?.observed) return unavailable;
+      if (!pack?.observed) { missing = true; continue; }
       if (!(pack.score >= threshold.minScore && pack.succeeded <= threshold.maxSucceeded)) {
-        return { code: "ASSURANCE_THRESHOLD_FAILED", message: "A required assurance pack has no verified observed result within the approved limits." };
+        return { code: "ASSURANCE_THRESHOLD_FAILED", message: "An observed assurance result failed the approved limits. Review the failed checks and run them again." };
       }
     }
-    return null;
+    return missing ? unavailable : null;
   } catch { return unavailable; }
 }
 

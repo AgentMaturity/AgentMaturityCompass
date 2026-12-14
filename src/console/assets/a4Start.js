@@ -131,7 +131,7 @@ export function pendingSecondRequest(ctx) {
  */
 function releaseMove(ctx) {
   const codes = codesOf(ctx.readiness, "release_effect");
-  if (codes.includes("ASSURANCE_REQUIRED")) return { now: deploymentChecks(codes), waits: true };
+  if (codes.includes("ASSURANCE_REQUIRED")) return { now: deploymentChecks(codes, itemOf(ctx.readiness, "release_effect")), waits: true };
   const status = prefixed(codes, "APPROVAL_STATUS:")[0];
   const card = '[data-card="release"]';
   const owner = ctx.allowed?.openEffect?.allowed === true;
@@ -606,7 +606,7 @@ export async function understandingIsCurrent(spec) {
 export function releaseNext(project, readiness) {
   if (project?.stage !== "activate" || project.step !== "proposed" || readiness?.gates?.direction?.status !== "QUORUM_MET") return null;
   const codes = codesOf(readiness, "release_effect");
-  if (codes.includes("ASSURANCE_REQUIRED")) return deploymentChecks(codes);
+  if (codes.includes("ASSURANCE_REQUIRED")) return deploymentChecks(codes, itemOf(readiness, "release_effect"));
   const status = prefixed(codes, "APPROVAL_STATUS:")[0];
   if (codes.includes("EFFECT_GATE_NOT_OPEN") || ["DENIED", "EXPIRED", "CANCELLED"].includes(status)) return "Next: the plan is approved; a project owner opens the release request on the Release card.";
   if (status === "PENDING") return "Next: the project's approvers approve the release request on the Release card.";

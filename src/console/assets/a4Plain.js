@@ -5,7 +5,8 @@
 // own time with UTC in the title, and long hashes shortened with the whole value in the title.
 import { esc } from "./a4Html.js";
 
-export function deploymentChecks(codes) {
+export function deploymentChecks(codes, item) {
+  if (item?.nextAction?.label && item.reasonCodes?.includes("ASSURANCE_REQUIRED")) return item.nextAction.label;
   if (codes.includes("ASSURANCE_POLICY_UNAVAILABLE")) return "Ask an owner to verify the deployment policy and its signature.";
   if (codes.includes("ASSURANCE_THRESHOLD_FAILED")) return "Review the failed safety checks. Fix the cause and run them again.";
   return "Run the required safety checks and a signed diagnostic for this agent.";

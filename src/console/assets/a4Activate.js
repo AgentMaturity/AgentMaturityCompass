@@ -157,7 +157,7 @@ function renderRelease(ctx) {
   const notMet = released ? view.held("Done: this release is recorded; the deployment approval below comes next")
     : view.held("The release approval does not have enough approvals yet");
   const releaseOffer = !quorumMet(direction) ? notMet : !request ? view.held("Open the release request first; the project's approvers then approve it on this card")
-    : list(releaseItem?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(releaseItem?.reasonCodes)))
+    : list(releaseItem?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(releaseItem?.reasonCodes), releaseItem))
     : requestStatus !== "QUORUM_MET" ? view.held(`The release request needs its approvals on this card first (now ${requestStatus})`) : ctx.allowed.release;
   return `<p class="muted">AMC builds a signed package and prepares the files an operator runs; it never deploys. Recorded: what the operator stated.
       Checked: what AMC's own probe found. v1 deploys by restarting the hosted Studio that built this agent.</p>
@@ -274,7 +274,7 @@ function renderRollback(ctx) {
     <label>Release rolled back to (empty for none) <input name="rollback-to" maxlength="36"></label>
     <label>Enforce manifest id (empty for none) <input name="rollback-manifest" maxlength="40"></label>
     <label>Reason <textarea name="rollback-reason" rows="2" maxlength="2000"></textarea></label>
-    <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(itemOf(ctx, "rollback_effect")?.reasonCodes))) : ctx.allowed.rollback, attrs)}</div>
+    <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(itemOf(ctx, "rollback_effect")?.reasonCodes), itemOf(ctx, "rollback_effect"))) : ctx.allowed.rollback, attrs)}</div>
     ${table(["Rollback", "To", "Environment", "Leases revoked", "Lifecycle"], list(release.rollbacks).map((row) => [`<code>${esc(row.rollbackId)}</code>`,
       esc(row.toReleaseId ?? "none"), esc(row.environment), codes(row.leaseIdsRevoked), esc(row.lifecycle)]), "No rollback recorded.")}`;
 }

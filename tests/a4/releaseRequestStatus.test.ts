@@ -5,6 +5,9 @@
  * (APPROVAL_STATUS, as Assemble's and Adapt's second requests do); who may approve, and how many, are unchanged.
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { addUser } from "../../src/auth/authApi.js";
+import { userRoleSetCli } from "../../src/auth/authCli.js";
+import { approvalAssuranceIssue } from "../../src/approvals/approvalAssurance.js";
 import * as start from "../../src/console/assets/a4Start.js";
 import { approvalWaiting } from "../../src/console/assets/a4Who.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -15,6 +18,23 @@ vi.setConfig({ testTimeout: 300_000 });
 afterEach(() => { vi.unstubAllEnvs(); cleanupGovernanceFixtures(); });
 
 describe("Activate's release request, as readiness reads it", () => {
+  test("losing a plan approver blocks a release even when separate effect approvers retain access", async () => {
+    const j = await Journey.start();
+    const { workspace, alice, owner } = j.t;
+    const carol = addUser({ workspace, username: "carol", roles: ["OWNER"], password: "fixture-carol-release" });
+    await j.p.addMember(alice, { userId: carol.userId }, ["approver", "reviewer"]);
+    await j.toActivate();
+    await j.propose("activate", ACTIVATE_ANSWERS);
+    const gate = await j.approve("activate", "direction");
+    await j.openEffect("activate", "direction", gate, [{ userId: carol.userId }, owner]);
+    await j.recordDeployChecks();
+    expect((await j.item("release_effect", "activate"))?.status).toBe("READY");
+    userRoleSetCli({ workspace, username: "bob", roles: ["VIEWER"] });
+    const denied = await j.p.post(alice, "/releases", { gateId: gate.gateId });
+    expect(denied.status).toBe(409);
+    expect(denied.body.code).toBe("APPROVER_NO_LONGER_ELIGIBLE");
+    expect((await j.transitions()).some(link => link.kind === "RELEASE")).toBe(false);
+  });
   test("not opened, waiting for its approvers, approved, then released", async () => {
     const j = await Journey.start();
     await j.toActivate();
@@ -51,8 +71,13 @@ describe("Activate's release request, as readiness reads it", () => {
     expect(await home(j.t.bob, "bob")).toBeNull();
 
     await j.recordDeployChecks(false);
+    const agentId = String((await j.p.get(j.t.alice)).body.data!.agentId);
+    const limits = { minScore: 85, maxSucceeded: 0 };
+    for (const requiredAssurancePacks of [{ injection: limits, unsafe_tooling: limits }, { unsafe_tooling: limits, injection: limits }]) {
+      expect(approvalAssuranceIssue(j.t.workspace, { agentId, requiredAssurancePacks })?.code).toBe("ASSURANCE_THRESHOLD_FAILED");
+    }
     const failed = await release();
-    expect(failed?.status).toBe("BLOCKED");
+    expect(failed).toMatchObject({ status: "BLOCKED", kind: "evidence_contradictory" });
     expect(failed?.reasonCodes).toContain("ASSURANCE_THRESHOLD_FAILED");
     await j.recordDeployChecks();
     const approved = await release();

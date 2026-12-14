@@ -458,6 +458,13 @@ export function assertDeploymentVoters(workspace: string, state: A4ReadinessStat
   }
   if (pending.size) throw invalid();
 }
+
+/** A release can have two disjoint groups of voters. Recheck both, even on a grant consumed by an earlier attempt. */
+function checkDeploymentGrant(workspace: string, state: A4ReadinessState, gate: A4GateRow, approvalRequestId: string | null): void {
+  const body = state.chain.find(link => link.kind === "GATE_CONSUMED" && link.body.gateId === gate.gate_id)?.body;
+  assertDeploymentVoters(workspace, state, body?.approverKeys, { gate });
+  if (approvalRequestId !== null) assertDeploymentVoters(workspace, state, body?.effectApproverKeys, { approvalRequestId });
+}
 /**
  * Plan rule 9 where the quorum was counted before this caller came (a gate-quorum effect at `complete`, a retry or re-run
  * on a grant already consumed): a caller among the keys the quorum counted (`keys`, as GATE_CONSUMED or EFFECT_STARTED
@@ -484,10 +491,10 @@ function completeWithEffect(store: A4Store, projectId: string, input: A4Call & {
   const result = consumeGate(store, projectId, { ...input, response: { attemptId } }, ({ state, row, principal, regulated, ts, approverKeys }) => {
     def.preflight?.(store.workspace, principal, state.project.agent_id);
     const executionId = def.executionId(state, row);
+    if (def.actionClass === "DEPLOY") assertDeploymentVoters(store.workspace, state, approverKeys, { gate: row });
     // A gate-quorum effect is authorized by the GATE_CONSUMED this transaction writes; it has no engine request.
     if (def.consumes === "gate") {
       if (callerExcluded(def)) assertCallerNotCounted(approverKeys, principal);
-      if (def.actionClass === "DEPLOY") assertDeploymentVoters(store.workspace, state, approverKeys, { gate: row });
       return { payload: { effect: def.id }, specs: [{ kind: "EFFECT_STARTED", stage: row.stage, revisionNo: row.revision_no,
         payload: { effectId: attemptId, effect: def.id, gateId: row.gate_id, executionId, approvalRequestId: null, ownerPid: process.pid, ownerHost: hostname(), heartbeatTs: ts },
         startEffect: { effectId: attemptId, gateId: row.gate_id, executionId, approvalRequestId: null } }] };
@@ -615,9 +622,7 @@ export async function runA4Effect(store: A4Store, projectId: string, attemptId: 
     if (def === undefined) return failWith("EFFECT_UNKNOWN");
     if (def.actionClass === "DEPLOY") {
       const gate = gateRowOf(state, String(started.body.gateId));
-      const consumed = state.chain.find(link => link.kind === "GATE_CONSUMED" && link.body.gateId === gate.gate_id)?.body;
-      if (def.consumes === "gate") assertDeploymentVoters(workspace, state, consumed?.approverKeys, { gate });
-      else assertDeploymentVoters(workspace, state, consumed?.effectApproverKeys, { approvalRequestId });
+      checkDeploymentGrant(workspace, state, gate, def.consumes === "gate" ? null : approvalRequestId);
     }
     if (def.consumes === "A4") {
       const grant = consumeApprovedExecution({ workspace, approvalId: approvalRequestId, expectedAgentId: state.project.agent_id, executionId });
@@ -737,11 +742,8 @@ export function retryEffect(store: A4Store, projectId: string, input: A4Call & {
     if ((consumed !== null || def.consumes === "gate") && callerExcluded(def)) {
       const body = state.chain.find((link) => link.kind === "GATE_CONSUMED" && link.body.gateId === row.gate_id)?.body;
       assertCallerNotCounted(def.consumes === "gate" ? body?.approverKeys : body?.effectApproverKeys, principal);
-      if (def.actionClass === "DEPLOY") {
-        if (def.consumes === "gate") assertDeploymentVoters(store.workspace, state, body?.approverKeys, { gate: row });
-        else assertDeploymentVoters(store.workspace, state, body?.effectApproverKeys, { approvalRequestId });
-      }
     }
+    if (def.actionClass === "DEPLOY") checkDeploymentGrant(store.workspace, state, row, def.consumes === "gate" ? null : approvalRequestId);
     const { readiness, query } = evaluateFor(store, state, principal, input, row.stage, now);
     assertAllowed(readiness, "retryEffect");
     // Lost before step 0, the grant is still unconsumed and step 0 will consume it (markApprovalConsumed checks no status

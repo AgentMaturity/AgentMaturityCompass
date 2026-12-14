@@ -545,7 +545,7 @@ function effectRequestItem(id: string, opened: A4ChainLink | undefined, done: bo
     const failed = issue === "ASSURANCE_THRESHOLD_FAILED";
     const label = issue === "ASSURANCE_POLICY_UNAVAILABLE" ? "Ask an owner to verify the deployment policy and its signature."
       : failed ? "Review the failed safety checks. Fix the cause and run them again." : "Run the required safety checks and a signed diagnostic for this agent.";
-    return item(id, failed ? "BLOCKED" : "NOT_EVALUATED", { ...fields, kind: failed ? "evidence_missing" : "not_evaluated",
+    return item(id, failed ? "BLOCKED" : "NOT_EVALUATED", { ...fields, kind: failed ? "evidence_contradictory" : "not_evaluated",
       reasonCodes: [...codes, "ASSURANCE_REQUIRED", issue], nextAction: { label } });
   }
   return item(id, "READY", { ...fields, reasonCodes: codes });
