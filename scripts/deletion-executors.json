@@ -1714,6 +1714,15 @@
       "reason": "The nativeUpdatePolicy.ts entry uses its caller-selected path, store, or DB handle. The effect (removeContained(workspace, SIGNATURE);) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/llm/providers/onDevice.ts:rmdirSync:9a6ab05a9ca6a8b0:1",
+      "path": "src/llm/providers/onDevice.ts",
+      "line": 84,
+      "call": "rmdirSync",
+      "source": "try { rmdirSync(dir); } catch { /* Never recursively remove an unexpected file in a private socket directory. */ }",
+      "status": "non-data-exempt",
+      "reason": "Only the empty private IPC directory created for this call. Nonrecursive rmdir after child exit cannot remove records or unexpected files."
+    },
+    {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:1",
       "path": "src/mcp/mcpScopes.ts",
       "line": 196,

@@ -40,7 +40,7 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
+import { isTrialOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 120_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
@@ -340,8 +340,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     // Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none.
     const offered = config.providers.find(p => p.id === d.provider);
-    const plan = d.provider === "chatgpt" && trial?.binding.connection === "chatgpt" && mode === "new";
-    if (!plan && (offered === undefined || (offered.credential?.configured === false && !trial?.secret)))
+    const reviewed = !!trial && isTrialOnlyProvider(d.provider) && mode === "new";
+    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret)))
       throw new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     const previousLeases = new Set([d.leaseId, entry.leaseId].filter((id): id is string => id !== undefined));
@@ -520,8 +520,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (input.provider !== "stub" && (!input.model?.trim() || /[\x00-\x1f\x7f]/.test(input.model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose an accessible model ID for the selected provider.");
       if (input.provider === "stub" && input.model !== undefined) throw new NativeTaskServiceError("STUB_MODEL_UNUSED", 400, "The local stub does not accept a model override.");
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Workspace tools require the exact reviewed scope digest; no-tools tasks must omit it.");
-      if (!trial && input.provider === "chatgpt")
-        throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Use ChatGPT from a reviewed A4 draft.");
+      if (!trial && isTrialOnlyProvider(input.provider))
+        throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Use this connection from a reviewed A4 draft.");
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);

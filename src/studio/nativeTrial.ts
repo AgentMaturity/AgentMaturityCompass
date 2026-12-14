@@ -21,6 +21,7 @@ export interface TrialLaunch {
 }
 
 export function matchesTrialConnection(provider: NativeTaskProvider, connection: TrialBinding["connection"]): boolean {
+  if (provider === "ondevice") return connection === "local";
   if (provider === "chatgpt") return connection === "chatgpt";
   if (provider === "stub") return connection === "sample";
   if ((STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider)) return connection === "local";

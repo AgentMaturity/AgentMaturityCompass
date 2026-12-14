@@ -1,5 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -42,6 +44,31 @@ test.skipIf(process.platform === "win32")("the preview launcher separates its ru
 });
 
 const app = process.env.AMC_PREVIEW_TEST_APP;
+if (app && process.platform === "darwin" && process.env.AMC_PREVIEW_TRY_BUNDLED) {
+  test("the local worker listens only on its private socket and shuts down on loss of the calling process", async () => {
+    const dir = mkdtempSync("/tmp/amc-local-"), socket = join(dir, "amc.sock");
+    const resources = join(app, "Contents/Resources");
+    const guard = spawn(join(resources, "runtime/bin/node"), [join(resources, "inference/serve.mjs"), "test-local"],
+      { cwd: dir, env: envFor(dir), stdio: ["pipe", "ignore", "ignore"] });
+    const done = once(guard, "close");
+    const children = () => spawnSync("/usr/bin/pgrep", ["-P", String(guard.pid)], { encoding: "utf8" }).stdout.trim();
+    try {
+      await expect.poll(() => existsSync(socket), { timeout: 35_000 }).toBe(true);
+      const worker = children();
+      expect(worker).toMatch(/^\d+$/);
+      const files = execFileSync("/usr/sbin/lsof", ["-Pan", "-p", worker], { encoding: "utf8" });
+      expect(files).toContain(socket);
+      expect(files).not.toMatch(/\bIPv[46]\b/);
+      guard.stdin.end();
+      expect((await done)[0]).toBe(0);
+      expect(existsSync(socket)).toBe(false);
+      expect(spawnSync("/bin/ps", ["-p", worker]).status).toBe(1);
+    } finally {
+      if (!guard.stdin.destroyed) guard.stdin.end();
+      await done;
+    }
+  }, 50_000);
+}
 if (app && process.platform === "darwin") test("bundled AMC can start, sign, restart and refuse a different recorder on a fresh Mac profile", async () => {
   const home = testHome(), vault = join(home, "test-credentials");
   mkdirSync(vault, { mode: 0o700 });
@@ -101,6 +128,10 @@ fi
     await page.locator("#trialPack").selectOption("digital-health-record");
     await click("Use this example");
     await click("Save and choose a model");
+    if (process.env.AMC_PREVIEW_TRY_BUNDLED) {
+      await check(page.locator("#trialProvider")).toHaveValue("ondevice", { timeout: 6000 });
+      await check(page.locator("#trialKey")).toHaveCount(0);
+    }
     await page.locator("#trialProvider").selectOption("stub", { timeout: 25_000 });
     await click("Review this run");
     await click("Run sample");
@@ -122,6 +153,25 @@ fi
       }));
     };
     await download();
+    if (process.env.AMC_PREVIEW_TRY_BUNDLED) {
+      await click("Try another run");
+      const chooser = page.locator("#trialProvider");
+      await check(chooser).toContainText("Built into this Mac app", { timeout: 5000 });
+      await chooser.selectOption("ondevice");
+      await check(page.locator("#trialKey")).toHaveCount(0);
+      await snap("connect");
+      await click("Review this run");
+      await check(page.locator("#trialRun")).toContainText("stays on this Mac");
+      await snap("review");
+      await click("Run on this Mac");
+      await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 110_000 });
+      await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
+      await snap("on-device");
+      const saved = await download();
+      expect(saved.requests).toMatchObject([{ providerId: "ondevice", model: "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c", offeredTools: [] }]);
+      expect(saved.trial.connection).toBe("local");
+      expect(saved.endings).toEqual(["complete"]);
+    }
     if (process.env.AMC_A4_LLAMA_MODEL) {
       await click("Try another run");
       await page.locator("#trialProvider").selectOption("llamacpp");

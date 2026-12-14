@@ -77,6 +77,7 @@ const examples = new Map([
 ]);
 
 export function connectionOptions(provider, model, connection) {
+  if (provider.id === "ondevice") return "<p><strong>Qwen3 4B</strong> runs on this Mac. No account, API key or download is needed. The model opens for this example and closes afterward.</p>";
   if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "handoff") return "<p>Use your subscription in Claude or another chat app. Copy the prompt yourself and bring a reply back to compare. AMC cannot enforce rules or verify a run in another app.</p>";
   if (provider.id === "stub") return "<p>AMC will record a fixed sample reply here. No model, API key or payment is needed.</p>";
@@ -96,6 +97,7 @@ export function connectionOptions(provider, model, connection) {
 }
 
 export const reviewLabel = provider => provider.id === "handoff" ? "Prepare a prompt" : "Review this run";
+const modelName = task => task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
 
 export function connect(project, config, selection, draft, previous) {
   const provider = config.providers.find(p => p.id === selection.provider) || config.providers[0];
@@ -103,10 +105,11 @@ export function connect(project, config, selection, draft, previous) {
     item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
   return frame(2, "Choose where to run it", `<form id="trialConnect"><div class="try-columns"><div>
     <label for="trialProvider">Connection</label><select id="trialProvider" name="provider">
+      ${config.providers.some(p => p.id === "ondevice") ? option("ondevice", "Built into this Mac app · Qwen3 4B", provider.id) : ""}
       ${option("stub", "Sample reply · free", provider.id)}
       ${option("chatgpt", "Sign in with ChatGPT", provider.id)}
       ${option("handoff", "Claude or another chat app · copy by hand", provider.id)}
-      ${group("On this computer", config.providers.filter(p => p.local && p.id !== "stub"))}
+      ${group("On this computer", config.providers.filter(p => p.local && !["ondevice", "stub"].includes(p.id)))}
       ${group("API key · model name suggested", config.providers.filter(p => examples.has(p.id)))}
       ${group("API key · enter a model name", config.providers.filter(p => !p.local && !examples.has(p.id) && !["stub", "chatgpt", "handoff", "gemini-audio"].includes(p.id)))}</select>
     <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
@@ -147,14 +150,15 @@ export function review(project, data) {
     <div class="try-columns"><div><h3>Instructions and fictional input</h3>
     <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div></div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
-    ${data.model ? `<p>${esc(data.model)}</p>` : ""}
+    ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
+      data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
     <p>${limit}</p><p>One turn. No automatic retries. You decide whether the answer is useful.</p>
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
       <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
-    ${actions(sample ? "Run sample" : "Send and run once")}</div></div></form>`, project);
+    ${actions(sample ? "Run sample" : data.provider === "ondevice" ? "Run on this Mac" : "Send and run once")}</div></div></form>`, project);
 }
 
 export function waiting(project, task, message) {
@@ -179,7 +183,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     "AMC could not confirm the signature. Open the record to check what happened.";
   return frame(4, answered ? "Review the reply and its record" : "The run needs attention", `<div class="try-columns">
     <div id="trialResult"><h3>${sample ? "Sample reply" : "Model reply"}</h3>
-    <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(task.model || providerLabel(task.provider)) + " · Review for accuracy before using this draft."}</p>
+    <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
       `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
@@ -207,7 +211,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
         </div>
       </div>` : ""}
       <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
-        "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
+        "Model": task.model || "Sample reply", "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
         "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
       <div class="try-actions">${matched ? btn("Try another run", "again") : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
     <p class="try-foot">Ready to refine this draft? <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);

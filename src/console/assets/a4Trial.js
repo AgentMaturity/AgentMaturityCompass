@@ -32,10 +32,11 @@ export function answersFor(pack, draft, saved, prior) {
 }
 
 export async function mountTrial() {
-  const starters = [view.general, ...(await apiNativeRequest(API + "/starters")).starters];
+  const catalog = await apiNativeRequest(API + "/starters");
+  const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = draftFor(pack), saved = {}, project, config, previous = [], review, task;
-  let selection = { provider: "stub", example: pack.example };
+  let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
   window.addEventListener("pagehide", () => {
@@ -93,7 +94,8 @@ export async function mountTrial() {
     ++pollGeneration;
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
-    config = { ...setup, providers: [...setup.providers, { id: "chatgpt" }, { id: "handoff" }] };
+    const builtIn = catalog.onDevice ? [{ id: "ondevice", local: true, model: catalog.onDevice }] : [];
+    config = { ...setup, providers: [...setup.providers, ...builtIn, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     draw(2, view.connect(project, config, selection, draft, previous));
@@ -157,7 +159,7 @@ export async function mountTrial() {
       draw(3, view.handoff(project, data.prompt));
       return;
     }
-    selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: fields.get("Model").trim() }),
+    selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example };
     const request = { ...selection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
     const data = await post(path() + "/trial/review", request);

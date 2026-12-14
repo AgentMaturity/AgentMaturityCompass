@@ -21,6 +21,17 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect(save.status, JSON.stringify(save.body)).toBe(201);
     const body = { expectedHeadSeq: save.body.data.seq, clientRequestId: randomUUID(), provider: "stub",
       connection: "sample", example: "A fictional invoice is missing a date." };
+    const local = await f.request(path + "/trial/review", { body: { ...body, provider: "ondevice", connection: "local",
+      model: "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c" } });
+    expect(local.status).toBe(409);
+    expect(local.body.code).toBe("A4_MODEL_UNAVAILABLE");
+    for (const provider of ["ondevice", "chatgpt"]) {
+      const input = { agentId, clientRequestId: randomUUID(), provider, tools: "none", prompt: "Fictional example", model: "example" };
+      const direct = await f.request("/api/v1/native-tasks", { body: input });
+      expect(direct.status, JSON.stringify(direct.body)).toBe(403);
+      expect(direct.body.code).toBe("NATIVE_REVIEW_REQUIRED");
+      expect((await f.request("/api/v1/native-tasks", { body: { ...input, detached: true } })).status).toBe(400);
+    }
     for (const headers of [{ "x-amc-native-csrf": undefined }, { "x-forwarded-for": "127.0.0.1" }]) {
       expect((await f.request(path + "/trial/review", { body, headers })).status).toBe(403);
     }

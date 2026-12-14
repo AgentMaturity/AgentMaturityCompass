@@ -14,7 +14,7 @@ import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { authenticatedHistory, readNativeTimeline } from "./nativeTaskProjection.js";
-import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
+import { isTrialOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
   type NativeTaskView } from "./nativeTaskTypes.js";
 import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
 import { workflowRunner } from "./nativeWorkflow.js";
@@ -94,7 +94,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     assertNativeStorageAdmission(workspace);
   }
   function assertAdmission(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: boolean): void {
-    if (actor.demo || trial || input.input || input.provider === "chatgpt") no("Use a text task with an operator connection.");
+    if (actor.demo || trial || input.input || isTrialOnlyProvider(input.provider)) no("Use a text task with an operator connection.");
     authority(actor.principalId);
     assertQueueText(input);
     if (killSwitchDenial(workspace, { kind: "model", agentId: actor.agentId, providerId: input.provider }))

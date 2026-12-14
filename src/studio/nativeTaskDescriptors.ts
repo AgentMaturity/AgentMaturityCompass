@@ -7,7 +7,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
@@ -40,7 +40,7 @@ export const taskDescriptorSchema = z.object({
     || value.taskId !== nativeTaskId(value.principalId, value.submissions[0]!.clientRequestId)
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
-    || (value.detached && (value.demo || value.trial || value.forkedFrom || value.provider === "chatgpt"))
+    || (value.detached && (value.demo || value.trial || value.forkedFrom || isTrialOnlyProvider(value.provider)))
     || (value.validation !== undefined && (value.demo || value.tools !== "workspace"))
     || (value.archivedAt !== undefined && (!value.closed || !value.sessionId || value.pendingTurn
       || value.archivedAt < value.createdAt || value.archivedAt > value.updatedAt))

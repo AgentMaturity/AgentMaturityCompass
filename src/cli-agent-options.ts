@@ -389,7 +389,7 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
   const reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
-  if (openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens };
+  if (providerId === "ondevice" || openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens };
   switch (providerId) {
     case "ollama":
       // The native contract validates the bound and maps it to options.num_predict.

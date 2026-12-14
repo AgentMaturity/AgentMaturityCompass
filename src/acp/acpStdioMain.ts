@@ -1,4 +1,6 @@
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
+import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
+import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
@@ -193,6 +195,14 @@ export interface AcpStdioHandle {
  * Studio give up after 120 s), and 5 retries of the CLI's 60 s ceiling outlive it.
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
+  if (init.providerId === "ondevice") {
+    if (!init.trialReview || !init.model || init.model !== onDeviceModel() || init.baseUrl !== undefined ||
+        init.credentialsMode !== "operator-only" || init.credential !== undefined || init.maxRetries !== "0" ||
+        init.cacheRetention !== undefined || init.maxSteps !== 1 || init.tools !== "none" || init.maxTokens !== 1024)
+      return { error: "Use the built-in model for a reviewed one-time A4 trial in AMC Preview." };
+    return { providerId: init.providerId, adapter: openaiCompatibleAdapter, baseUrl: ON_DEVICE_ORIGIN,
+      credentialRef: null, models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
+  }
   if (init.providerId === "chatgpt") {
     if (!init.trialReview || !init.model || init.baseUrl !== undefined || init.credentialsMode !== "operator-only" ||
         (init.credential !== undefined && init.credential !== CHATGPT_ACCESS_REF) || init.maxRetries !== "0" ||
@@ -288,7 +298,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // reach a fake host, every request fails, and a turn "succeeds" having said
   // nothing -- which is how this was first shipped and what an end-to-end test
   // caught: the conversation completed and the agent produced no text at all.
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({}) : undefined;
+  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({})
+    : route.providerId === "ondevice" ? onDeviceTransport : undefined;
 
   // P1-79: each session's lease, minted at session/new, load or fork before the session opens; PRINCIPAL_UNRESOLVED is coded.
   const sessionLease = (): ReturnType<typeof runLease> => {

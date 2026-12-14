@@ -4,7 +4,7 @@ import { routeTrack, noticeChip } from "./pageKit.js";
 
 const esc = value => String(value ?? "unknown").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 const labels = { starting: "Starting", idle: "Ready for another turn", running: "Running", "cancel-requested": "Stop requested", releasing: "Releasing writer…", released: "Released", failed: "Task failed", verifying: "Verifying recorded evidence…", closed: "Closed" };
-export const providerLabel = id => ({ chatgpt: "ChatGPT plan", stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server",
+export const providerLabel = id => ({ ondevice: "Built-in Qwen3 4B", chatgpt: "ChatGPT plan", stub: "Stand-in model (canned replies)", openai: "OpenAI · Chat", "openai-responses": "OpenAI · Responses", anthropic: "Anthropic", deepseek: "DeepSeek · Chat", gemini: "Gemini", "gemini-audio": "Gemini · Audio", ollama: "Ollama · local model server",
   lmstudio: "LM Studio · local", vllm: "vLLM · local", llamacpp: "llama.cpp · local", groq: "Groq", mistral: "Mistral",
   xai: "xAI", openrouter: "OpenRouter", together: "Together", fireworks: "Fireworks" })[id] || id;
 const time = value => Number.isFinite(value) ? new Date(value).toLocaleString() : "unknown";

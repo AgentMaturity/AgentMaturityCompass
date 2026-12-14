@@ -1,5 +1,5 @@
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
-export { STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
+export { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";

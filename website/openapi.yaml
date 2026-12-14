@@ -2978,6 +2978,7 @@ components:
             - vllm
             - llamacpp
             - chatgpt
+            - ondevice
         model:
           type: string
           nullable: true
@@ -4227,6 +4228,7 @@ components:
             - vllm
             - llamacpp
             - chatgpt
+            - ondevice
     A4SignedTrial:
       type: object
       additionalProperties: false
@@ -4362,6 +4364,7 @@ components:
             - vllm
             - llamacpp
             - chatgpt
+            - ondevice
         confirmed:
           type: boolean
           enum:

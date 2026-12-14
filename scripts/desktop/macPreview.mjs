@@ -1,6 +1,6 @@
 // Build a local, ad hoc signed Apple Silicon preview from the independently installed consumer tested by packed-install-check.
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +17,33 @@ function inspect(dir) {
     }
     if (/^(\.amc|\.npmrc|\.env(?:\..*)?)$|\.(?:sqlite|pem|p12|key|amcvault|log)$/i.test(item.name)) throw new Error(`Unexpected runtime file ${file}`);
   }
+}
+
+// Optional. Never download a model implicitly or package an arbitrary local inference executable.
+function includeLocalModel(resources, run) {
+  if (!process.env.AMC_PREVIEW_INFERENCE) return undefined;
+  const input = realpathSync(process.env.AMC_PREVIEW_INFERENCE);
+  const engine = join(input, "server.tgz"), model = join(input, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"), license = join(input, "QWEN-LICENSE");
+  const inference = join(resources, "inference");
+  const modelSha256 = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597";
+  const engineSha256 = "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b";
+  if (hash(engine) !== engineSha256 || hash(license) !== "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e")
+    throw new Error("Wrong llama.cpp build or model license.");
+  mkdirSync(inference);
+  const file = join(inference, "model.gguf");
+  copyFileSync(model, file, constants.COPYFILE_FICLONE);
+  const digest = run("/usr/bin/shasum", ["-a", "256", file]).stdout.split(/\s/)[0];
+  if (digest !== modelSha256) throw new Error("The supplied model did not match the pinned Q4_K_M file.");
+  const entries = run("/usr/bin/tar", ["tf", engine]).stdout.split("\n").filter(name =>
+    /^llama-b13171\/(LICENSE|llama-server|libllama-server-impl\.dylib|lib(?:llama(?:-common)?|ggml(?:-cpu|-rpc|-base|-metal|-blas)?|mtmd)(?:[.0-9]+)?\.dylib)$/.test(name));
+  run("/usr/bin/tar", ["xf", engine, "--strip-components", "1", "-C", inference, ...entries]);
+  run(join(inference, "llama-server"), ["--version"]);
+  cpSync(license, join(inference, "QWEN-LICENSE"));
+  cpSync(join(here, "serve.mjs"), join(inference, "serve.mjs"));
+  inspect(realpathSync(inference));
+  return { model: "Qwen3-4B-Instruct-2507-Q4_K_M", modelSha256, license: "Apache-2.0",
+    source: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9",
+    engine: "https://github.com/ggml-org/llama.cpp/releases/tag/b13171", engineSha256, engineLicense: "MIT" };
 }
 
 export function installPreviewRuntime(resources, tarball, run, pkg) {
@@ -50,7 +77,7 @@ export function installPreviewRuntime(resources, tarball, run, pkg) {
     name: key.split("node_modules/").pop(), version, integrity, license
   })).sort((a, b) => a.name.localeCompare(b.name));
   const record = { release: "local preview", packageSha256: hash(tarball), node: process.version, nodeSha256: hash(executable),
-    platform: process.platform, arch: process.arch, components };
+    platform: process.platform, arch: process.arch, components, inference: includeLocalModel(resources, run) };
   writeFileSync(join(runtime, "components.json"), JSON.stringify(record, null, 2) + "\n");
   // Some subprocesses deliberately inherit no flags. Prevent optional caches and ABI stamps in the sealed bundle.
   for (const item of readdirSync(runtime, { withFileTypes: true, recursive: true })) {

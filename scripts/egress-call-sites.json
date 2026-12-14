@@ -771,6 +771,16 @@
       "reason": "The model-list caller passes workspace and provider ID; enumeration resolves the provider endpoint and checks the exact URL before a GET carrying the provider bearer secret, with redirects disabled."
     },
     {
+      "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
+      "path": "src/llm/providers/onDevice.ts",
+      "line": 45,
+      "call": "request",
+      "source": "const call = request({ socketPath, agent: false, signal, method: body ? \"POST\" : \"GET\", path: body ? endpoint : \"/health\",",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "LlmRuntime checks managed provider policy and residency before dispatch to the injected on-device transport. Health and reviewed text use a fresh private Unix socket with no IP host, DNS, credentials or redirects."
+    },
+    {
       "siteId": "src/mcp/nativeMcpHttpTransport.ts:residencyFetch:3993ca04b2d7fde6:1",
       "path": "src/mcp/nativeMcpHttpTransport.ts",
       "line": 385,

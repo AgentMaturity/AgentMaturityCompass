@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
 import { apiSuccess } from "../api/apiHelpers.js";
@@ -61,6 +62,8 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
     throw a4Fail(409, "A4_BRIEF_INCOMPLETE", "Finish the required Aspire answers and review any changed answers first.");
   const values = answerValues(answers);
   const industryPack = checkIndustryBinding(state, values);
+  if (body.provider === "ondevice" && body.model !== onDeviceModel())
+    throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Choose the model included with this app or a different connection.");
   const lines = (key: string) => listValue(values.get(key)).join(" • ");
   const context = trialContext(route.workspace, project.agent_id, body.provider);
   const prompt = [
@@ -72,6 +75,8 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
     ...(lines("markets") ? ["Markets for human review: " + lines("markets")] : []),
     "Fictional input: " + JSON.stringify(body.example)
   ].join("\n");
+  if (body.provider === "ondevice" && (prompt.includes("<|") || context.systemPrompt.includes("<|")))
+    throw a4Fail(400, "INPUT_INVALID", "Remove model control markers from the example and instructions.");
   assertNoSecrets({ prompt, systemPrompt: context.systemPrompt, model: body.model ?? null }, "The trial instructions");
   if (Buffer.byteLength(prompt, "utf8") > 16384) throw a4Fail(413, "A4_EXAMPLE_TOO_LONG", "Shorten the example or the task instructions.");
   const actor = { principalId: native.principalId, agentId: project.agent_id, demo: false };
