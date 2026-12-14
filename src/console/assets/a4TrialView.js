@@ -34,9 +34,12 @@ export function frame(step, heading, content, project) {
     ${content}</section>`;
 }
 
-function references(pack) {
+function packWarning(pack) {
+  return `<p class="try-tip">${esc(title(pack.contentStatus || "experimental"))} pack. ${esc(QUESTIONNAIRE_NOTICE)}</p>`;
+}
+function references(pack, warning = true) {
   if (!pack.id) return "";
-  return `<p class="try-tip">${esc(title(pack.contentStatus || "experimental"))} pack. ${esc(QUESTIONNAIRE_NOTICE)}</p>
+  return `${warning ? packWarning(pack) : ""}
     <details id="trialSources" hidden></details>
     <details><summary>Rules to check with your team (${pack.references.length})</summary>
     <p>These references come with the pack. Confirm current rules and local requirements with a qualified reviewer. Selecting a pack does not establish compliance.</p>
@@ -45,16 +48,21 @@ function references(pack) {
 export function choose(starters, pack) {
   const matches = starters.filter(item => item.stationId === pack.stationId);
   return frame(0, "What would you like help with?", `<details id="trialDrafts"><summary>Open a saved task or draft</summary><div aria-live="polite"></div></details>
-    <p>Choose a field for a ready-made example. You can change the job and its limits next.</p>
-    <div class="try-columns"><div><div role="group" aria-label="Field" class="try-fields">${stations.map(station =>
-      `<button type="button" data-trial-station="${station}" aria-pressed="${pack.stationId === station}">
-        ${icon(station === "general" ? "agent" : station, { size: 26 })}${title(station)}</button>`).join("")}</div>
+    <p class="try-intro">Pick a field, then edit an example or write your own task.</p>
+    <div class="try-columns try-start"><div>
+      <div class="try-compact-field"><label for="trialStation">Field</label>
+        <select id="trialStation">${stations.map(station => option(station, title(station), pack.stationId)).join("")}</select></div>
+      <div role="group" aria-label="Field" class="try-fields">${stations.map(station =>
+        `<button type="button" data-trial-station="${station}" aria-pressed="${pack.stationId === station}">
+          ${icon(station === "general" ? "agent" : station, { size: 26 })}${title(station)}</button>`).join("")}</div>
       <label for="trialPack">${pack.id ? "Industry Pack" : "Starting point"}</label>
       <select id="trialPack">${matches.map(item => option(item.id, item.name, pack.id)).join("")}</select>
-      ${references(pack)}</div>
+      ${pack.id ? packWarning(pack) : ""}</div>
       <div class="try-note"><p class="try-kicker">${esc(pack.name)}</p><h3>${esc(pack.task)}</h3>
-        <p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p>
-        ${btn("Use this example", "choose")}</div></div>
+        <div class="try-choices">${btn("Use this example", "choose")}${btn("Write my own task", "custom", true)}</div>
+        <strong>Example input</strong><p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p></div>
+      ${pack.id ? `<div class="try-refs">${references(pack, false)}</div>` : ""}</div>
+
     <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
     <details id="existingAgent" class="try-existing"><summary>Test an existing gateway agent</summary>
       <div role="alert" hidden></div><div data-agent-content></div></details>`);
@@ -63,13 +71,13 @@ export function choose(starters, pack) {
 export function define(pack, draft, project) {
   return frame(1, "Give your agent one clear job", `<p>${privacy} You can edit the saved project later.</p>
     <form id="trialBrief"><div class="try-columns"><div>
-      ${field("Name", "Agent name", draft.name, 0, project ? "readonly" : "")}
-      ${field("Job", "What should it do?", draft.job, 3)}
+      ${field("Name", "Agent name", draft.name, 0, project ? "readonly" : `placeholder="For example, Review helper"`)}
+      ${field("Job", "What should it do?", draft.job, 3, `placeholder="Describe the input and the answer you want."`)}
       ${field("Audience", "Who will read the answer?", draft.audience, 2)}
       ${field("Style", "How should it respond?", draft.style, 2)}
       </div><div>
       ${field("Never", "What must it never do?", draft.never, 3)}
-      ${field("Check", "How will you check the answer?", draft.check, 3)}
+      ${field("Check", "How will you check the answer?", draft.check, 3, `placeholder="What must a good answer include or leave out?"`)}
       <label for="trialMarket">Country or region, if known</label><textarea id="trialMarket" name="Market" maxlength="1200" rows="2">${esc(draft.market)}</textarea>
       <p class="try-tip">${pack.id ? `${esc(pack.name)} requires ${esc(pack.riskTier)} risk controls and separate approval for regulated use.` :
         "This general example starts as a low-risk draft for a person to review. For regulated work, choose an Industry Pack."}</p>${references(pack)}</div></div>

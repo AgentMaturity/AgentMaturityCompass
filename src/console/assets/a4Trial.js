@@ -307,6 +307,7 @@ export async function mountTrial() {
   root.addEventListener("change", event => {
     if (busy) return;
     if (event.target.id === "trialMode" || event.target.id === "trialProvider") practiceFields();
+    if (event.target.id === "trialStation") choose(starters.find(item => item.stationId === event.target.value), "#trialStation");
     if (event.target.id === "trialPack") choose(starters.find(item => item.id === event.target.value), "#trialPack");
     if (event.target.id === "trialProvider") {
       const selected = config.providers.find(item => item.id === event.target.value);
@@ -333,7 +334,11 @@ export async function mountTrial() {
     const station = button.dataset.trialStation;
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
-    if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
+    if (action === "custom") {
+      draft = { ...draftFor(pack), name: "", job: "", check: "" };
+      selection.example = "";
+      draw(1, view.define(pack, draft, project));
+    } else if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
     else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
     else if (action === "save-setup" || action === "remove-setup") void perform(async () => {
       const save = action === "save-setup";

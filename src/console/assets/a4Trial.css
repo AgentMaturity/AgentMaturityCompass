@@ -22,6 +22,17 @@
 .try-progress .past::before, .try-progress [aria-current] span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .try-progress [aria-current] { color: var(--accent); font-weight: 700; }
 .try-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(22px, 3.5vw, 44px); align-items: start; margin-top: 22px; }
+.try-compact-field { display: none; }
+.try-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.try-choices button { flex: 1 0 auto; }
+.try-start { row-gap: 0; }
+.try-start .try-example { margin: 8px 0 16px; }
+.try-start .try-note p:last-child { margin: 0; }
+.try-refs details:first-child { margin-top: 0; }
+@media (min-width: 1061px) {
+  .try-start { grid-template-rows: auto 1fr; }
+  .try-start .try-note { grid-area: 1 / 2 / 3 / 3; }
+}
 .try-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
 .try-fields button { display: flex; justify-content: flex-start; font-weight: 540; gap: 10px; align-items: center; text-align: start; min-height: 56px; padding-inline: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
 .try-fields button:is(:hover, [aria-pressed=true]) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
@@ -57,10 +68,21 @@
 @media (max-width: 1060px) {
   .try-columns { grid-template-columns: minmax(0,1fr); }
   .try-text { max-height: none; }
+  .try-start { row-gap: 16px; margin-top: 12px; }
+  .try-start .try-fields, .try-start .try-kicker { display: none; }
+  .try-compact-field { display: block; }
+  .try-start select + p.try-tip { margin-bottom: 0; }
+  .try-start label { margin: 10px 0 4px; }
+  .try-choices { margin-bottom: 16px; }
 }
 @media (max-width: 540px) {
   .try-progress li { font-size: .75rem; }
-  .try-fields button { flex-direction: column; align-items: center; justify-content: center; padding: 8px 4px; gap: 4px; font-size: .9rem; }
+  .try-progress { margin-top: 14px; }
+  .try-forge h2 { margin-top: 16px; }
+  .try-intro { display: none; }
+  .try-forge #trialDrafts { margin: 0; }
+  .try-choices { display: grid; grid-template-columns: minmax(0,1fr); }
+  .try-start .try-note h3 { font-size: 1.1rem; }
   .try-actions, .try-actions button, .try-note > button { width: 100%; }
   .try-actions { flex-direction: column-reverse; }
 }

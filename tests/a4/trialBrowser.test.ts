@@ -390,7 +390,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     }
     await page.goto(f.base + "/console/a4?try=1");
     await check(page.locator("#trialPack")).toBeVisible();
+    const useExample = page.getByRole("button", { name: "Use this example", exact: true });
+    const reachable = async () => {
+      await check(useExample).toBeInViewport({ ratio: 1 });
+      expect(await useExample.evaluate(button => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2));
+      })).toBe(true);
+    };
+    await reachable();
     await see("mobile-first");
+    await check(page.locator("#trialStation option")).toHaveCount(8);
+    await page.locator("#trialStation").selectOption("health");
+    await page.locator("#trialPack").selectOption("digital-health-record");
+    await reachable();
+    await check(page.locator("#trialSources > summary")).toBeVisible();
+    await see("mobile-health");
+    await click("Write my own task");
+    await check(page.locator("#trialName")).toHaveValue("");
+    await check(page.locator("#trialJob")).toHaveValue("");
+    await check(page.locator("#trialCheck")).toHaveValue("");
+    await check(page.locator("#trialNever")).not.toHaveValue("");
+    await check(page.locator("#trialBrief")).toContainText("separate approval");
+    await click("Change example");
+    await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await see("small-phone");
+    await page.setViewportSize({ width: 390, height: 840 });
     await page.goto(f.base + "/console/a4");
     await page.getByRole("link", { name: "Try this draft" }).first().click();
     await check(page.locator("#trialProvider")).toBeVisible();
@@ -404,7 +430,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), userId: "another-account" } });
     }, { times: 1 });
-    await page.locator('[data-trial-station="health"]').click();
+    await page.locator("#trialStation").selectOption("health");
     await click("Use this example");
     await page.locator("#trialName").fill("Unsaved on the previous account");
     const fresh = page.waitForEvent("domcontentloaded", { timeout: 15_000 });
