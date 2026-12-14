@@ -1,16 +1,16 @@
 # ACP delegates and cross-vendor review
 
-On 13 December 2026 the AMC delegate client completed a local session with the built Agent Maturity Compass 1.2.0 ACP agent over standard input and output. The agent used a separate workspace and the stub model. The prompt was delivered, a reply arrived and the agent returned `end_turn`. This checks the two AMC processes together. Other vendors and live models remain unverified.
+Use an ACP delegate when you want another agent program to answer one question. AMC launches a program you reviewed and signed, hands it one task, and presents the reply as untrusted text. To use AMC as the agent an editor starts, see [ACP](ACP.md).
 
-Reproduce this check after building with `pnpm exec vitest run tests/acpDelegateClient.test.ts -t "built AMC ACP agent"`. Set `AMC_ACP_RECEIPT` to a new file to save the version, time and result without the prompt or response.
+## What we ran
 
-AMC can also be the *client* side of the Agent Client Protocol (ACP). It starts another agent program that speaks ACP
-(a "delegate"), gives it one task, reads its reply, and stops it. This page covers how to set that up, what AMC
-controls and what it does not, and the cross-vendor review that can use a delegate or a model from another vendor.
+On 14 December 2026 UTC, the installed Agent Maturity Compass 1.2.0 client at `20e478fd5` completed one local task with **OpenCode 1.19.6** over standard input and output. OpenCode used Qwen3 4B Instruct 2507 through llama.cpp b13171. It answered a fictional library question correctly and returned `end_turn`.
 
-For AMC as an ACP *agent* that an editor starts, see [ACP](ACP.md).
+We ran `amc acp sign-hosts --json` and `amc acp delegate independent-local --prompt … --json` with the OpenCode binary pinned directly. The two apps ran in an isolated local test with no cloud credentials. We disabled tools in the other app and restricted network access separately. A delegation can still involve more than one model request. AMC recorded the signed host review, start and stop. We verified the local ledger. AMC cannot verify the other program’s internal actions from these records.
 
-**Status.** This is new and has not been run against any real external ACP agent. It was checked only by compiling it.
+The summary is in `qualification/2026-12-14-acp-opencode/receipt.json`. It records one configuration on Apple Silicon. This run did not test remote providers, delegated tools, or the cross-vendor review workflow. For program-specific behavior, consult [OpenCode’s ACP guide](https://opencode.ai/docs/acp/) and its [1.19.6 startup code](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts).
+
+For a repeatable check without another vendor, build AMC and run `pnpm exec vitest run tests/acpDelegateClient.test.ts -t "built AMC ACP agent"`. This runs the Agent Maturity Compass 1.2.0 ACP agent in a separate workspace with a stub model. Set `AMC_ACP_RECEIPT` to a new file to save the version, time and result without the prompt or response.
 
 ## What AMC controls, and what it does not
 
