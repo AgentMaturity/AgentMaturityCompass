@@ -16,6 +16,12 @@ export const economicSignificanceSchema = z.object({
 });
 
 export const valueSnapshotSchema = z.object({
+  /** Digests bind the signed result to its rules and selected window inputs. Older snapshots predate this field. */
+  inputs: z.object({
+    contractSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    policySha256: z.string().regex(/^[a-f0-9]{64}$/),
+    eventsSha256: z.string().regex(/^[a-f0-9]{64}$/)
+  }).optional(),
   v: z.literal(1),
   generatedTs: z.number().int(),
   scope: z.object({

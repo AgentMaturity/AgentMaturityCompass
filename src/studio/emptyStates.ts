@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { outcomeContractPath } from "../outcomes/outcomeContractEngine.js";
 import { listStandardSchemas } from "../standard/standardGenerator.js";
-import { valueAgentContractPath, valuePolicyPath, valueWorkspaceContractPath } from "../value/valueStore.js";
+import { valueContractPath, valueAgentContractPath, valuePolicyPath, valueWorkspaceContractPath } from "../value/valueStore.js";
 
 /**
  * Configuration a fresh workspace legitimately lacks (live-readiness console audit, coordinator section 9). Each route
@@ -26,6 +26,12 @@ export function optionalRead(url: URL, state: EmptyState): EmptyState {
 export function missingValueInput(workspace: string, scopeType: string, scopeId: string, needsPolicy: boolean): EmptyState | null {
   if (scopeType === "AGENT" && (!AGENT_ID.test(scopeId) || scopeId.includes(".."))) return { status: 400, body: { error: "invalid agent id" } };
   if (needsPolicy && !existsSync(valuePolicyPath(workspace))) return { status: 404, body: { error: "value policy missing", code: "VALUE_POLICY_MISSING" } };
+  if (scopeType === "NODE") {
+    try {
+      const node = valueContractPath(workspace, { type: "NODE", id: scopeId });
+      if (existsSync(node) || existsSync(node + ".sig")) return null;
+    } catch { return { status: 400, body: { code: "BAD_INPUT" } }; }
+  }
   const contract = scopeType === "AGENT" ? valueAgentContractPath(workspace, scopeId) : valueWorkspaceContractPath(workspace);
   return existsSync(contract) ? null : { status: 404, body: { error: "value contract missing", code: "VALUE_CONTRACT_MISSING" } };
 }

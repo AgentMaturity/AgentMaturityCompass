@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import YAML from "yaml";
-import { join } from "node:path";
 import { captureOrgPairsAuthority, assertOrgPairsCurrent, orgPairBytes, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
 import { valuePolicySchema } from "./valuePolicySchema.js";
-import { valueContractSchema } from "./valueContracts.js";
 import { appendTransparencyEntryAsync } from "../transparency/asyncWorkspaceAppend.js";
 import { dispatchIntegrationEventWithAuthority } from "../integrations/integrationDispatcher.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -14,13 +12,12 @@ import { latestAssuranceRun } from "../assurance/assuranceStore.js";
 import { collectForecastSignals } from "../forecast/forecastSignals.js";
 import { evaluateValueEvidenceGates } from "./valueEvidenceGates.js";
 import { attributeValue } from "./valueAttribution.js";
-import { collectObservedValueEvents } from "./valueCollector.js";
+import { observedValueWindows } from "./valueCollector.js";
 import { scoreValueDimensions, trustKindShares } from "./valueScoring.js";
 import { computeEconomicSignificance, detectValueRegression } from "./valueRisk.js";
 import {
-  appendValueEvents,
   listValueReports,
-  loadValuePolicyAttemptAsync, valueEventsDir, valuePolicyPath, valueWorkspaceContractPath, valueAgentContractPath, captureValuePairs, captureValueSnapshot,
+  loadValuePolicyAttemptAsync, valuePolicyPath, captureValueContract, captureValueSnapshot,
   readValueEvents,
   prepareValueSnapshotAsync, prepareValueReportAsync
 } from "./valueStore.js";
@@ -56,7 +53,7 @@ function previousWindow(days: number, nowTs: number): {
   const duration = Math.max(1, days) * 24 * 60 * 60 * 1000;
   return {
     startTs: nowTs - duration * 2,
-    endTs: nowTs - duration
+    endTs: nowTs - duration - 1
   };
 }
 
@@ -99,52 +96,39 @@ async function createValueSnapshotRun(params: {
     id: params.scopeType === "WORKSPACE" ? "workspace" : params.scopeId
   } as const;
 
-  const policyPath = valuePolicyPath(params.workspace), contractPath = scope.type === "AGENT" ? valueAgentContractPath(params.workspace, scope.id) : valueWorkspaceContractPath(params.workspace);
-  const sourcePairs = captureValuePairs(params.workspace, [policyPath, contractPath]);
-  const policyBytes = orgPairBytes(sourcePairs, policyPath), contractBytes = orgPairBytes(sourcePairs, contractPath);
-  if (policyBytes === null || contractBytes === null) throw new Error("value policy or contract missing");
-  const policy = valuePolicySchema.parse(YAML.parse(policyBytes.toString("utf8"))), contract = valueContractSchema.parse(YAML.parse(contractBytes.toString("utf8")));
-  const policySignature = orgPairBytes(sourcePairs, `${policyPath}.sig`);
-  if (policy.valuePolicy.enforceSignedInputs && (policySignature === null || !verifyAuditorSignatureBytes(params.workspace, "BUNDLE", policyBytes, policySignature).valid))
+  const policyPath = valuePolicyPath(params.workspace);
+  const { captured: sourcePairs, contract, signature, digest: contractSha256 } =
+    captureValueContract({ workspace: params.workspace, scope }, [policyPath]);
+  if (!signature.valid) throw new Error("VALUE_CONTRACT_UNTRUSTED:invalid captured contract signature");
+  const policyBytes = orgPairBytes(sourcePairs, policyPath);
+  const policySignature = orgPairBytes(sourcePairs, policyPath + ".sig");
+  if (!policyBytes || !policySignature || !verifyAuditorSignatureBytes(params.workspace, "BUNDLE", policyBytes, policySignature).valid)
     throw new Error("VALUE_POLICY_UNTRUSTED:invalid captured policy signature");
-  const { captured: snapshotPrevious, snapshot: previousSnapshot } = captureValueSnapshot(params.workspace, scope);
+  const policy = valuePolicySchema.parse(YAML.parse(policyBytes.toString("utf8")));
+  const policySha256 = sha256Hex(policyBytes);
+
+  const { captured: snapshotPrevious, snapshot: prior } = captureValueSnapshot(params.workspace, scope);
 
   const windowDays = Math.max(1, params.windowDays ?? contract.valueContract.baselines.baselineWindowDays);
   const currentWindow = nowWindow(windowDays, nowTs);
   const baselineWindow = previousWindow(windowDays, nowTs);
+  const previousSnapshot = prior?.status === "OK" && prior.generatedTs === prior.baselines.endTs &&
+    prior.generatedTs < nowTs && prior.baselines.windowDays === windowDays &&
+    prior.inputs?.contractSha256 === contractSha256 && prior.inputs.policySha256 === policySha256 &&
+    prior.baselines.endTs - prior.baselines.startTs === windowDays * 86400000 ? prior : null;
 
-  const observed = collectObservedValueEvents({
-    workspace: params.workspace,
-    scopeType: scope.type,
-    scopeId: scope.id,
-    contract,
-    startTs: currentWindow.startTs,
-    endTs: currentWindow.endTs
-  });
-  const observedPaths: string[] = [];
-  if (observed.length > 0) {
-    beforePublish?.();
-    appendValueEvents(params.workspace, observed);
-    for (const month of [...new Set(observed.map(event => new Date(event.ts).toISOString().slice(0, 7)))].sort()) {
-      const path = join(valueEventsDir(params.workspace), month, "events.ndjson"); observedPaths.push(path, `${path}.sha256`);
-    }
-  }
-  try {
-  const idHash = scopeIdHash(scope);
-  const currentEvents = readValueEvents({
-    workspace: params.workspace,
-    scope,
-    startTs: currentWindow.startTs,
-    endTs: currentWindow.endTs,
-    idHash
-  });
-  const baselineEvents = readValueEvents({
-    workspace: params.workspace,
-    scope,
-    startTs: baselineWindow.startTs,
-    endTs: baselineWindow.endTs,
-    idHash
-  });
+  const selectEvents = () => {
+    const events = readValueEvents({ workspace: params.workspace, scope, idHash: scopeIdHash(scope),
+      startTs: baselineWindow.startTs, endTs: currentWindow.endTs });
+    const observed = observedValueWindows({ workspace: params.workspace, scopeType: scope.type, scopeId: scope.id,
+      contract, ...currentWindow }, baselineWindow);
+    return {
+      currentEvents: [...events.filter(row => row.ts >= currentWindow.startTs), ...observed.current],
+      baselineEvents: [...events.filter(row => row.ts <= baselineWindow.endTs), ...observed.baseline]
+    };
+  };
+  const { currentEvents, baselineEvents } = selectEvents();
+  const inputs = { contractSha256, policySha256, eventsSha256: sha256Hex(canonicalize({ currentEvents, baselineEvents })) };
 
   const scoring = scoreValueDimensions({
     contract,
@@ -201,6 +185,7 @@ async function createValueSnapshotRun(params: {
   );
 
   const snapshotBase = valueSnapshotSchema.parse({
+    inputs,
     v: 1,
     generatedTs: nowTs,
     scope,
@@ -238,7 +223,7 @@ async function createValueSnapshotRun(params: {
     notes: scoring.notes
   });
 
-  const regression = detectValueRegression({
+  const regression = !gates.ok ? { regressed: false, reasons: [] } : detectValueRegression({
     previousValueScore: previousSnapshot?.valueDimensions.valueScore ?? null,
     nextValueScore: snapshotBase.valueDimensions.valueScore,
     previousEconomicValue: previousSnapshot?.valueDimensions.economic ?? null,
@@ -254,8 +239,7 @@ async function createValueSnapshotRun(params: {
     options.assertInputsCurrent?.(); assertOrgPairsCurrent(sourcePairs);
     if (canonicalize(loadTrustConfig(params.workspace)) !== trustPolicy) throw new Error("value trust inputs changed while signing");
     const signals = collectForecastSignals({ workspace: params.workspace, scope, lookbackDays: Math.max(30, windowDays) });
-    const current = canonicalize({ currentEvents: readValueEvents({ workspace: params.workspace, scope, startTs: currentWindow.startTs, endTs: currentWindow.endTs, idHash }),
-      baselineEvents: readValueEvents({ workspace: params.workspace, scope, startTs: baselineWindow.startTs, endTs: baselineWindow.endTs, idHash }),
+    const current = canonicalize({ ...selectEvents(),
       integrityIndex: signals.evidence.latestIntegrityIndex, correlationRatio: signals.evidence.latestCorrelationRatio,
       assuranceScore: latestAssuranceRun(params.workspace)?.score.riskAssuranceScore ?? null });
     if (current !== selected) throw new Error("selected value calculation inputs changed while signing");
@@ -326,14 +310,8 @@ async function createValueSnapshotRun(params: {
     }, prepared.assertCurrent);
   }
 
-  return { result: { snapshot: finalized, saved, transparencyHash: created.hash, regressionDetected: regression.regressed }, assertCurrent: prepared.assertCurrent };
+  return { currentEvents, result: { snapshot: finalized, saved, transparencyHash: created.hash, regressionDetected: regression.regressed }, assertCurrent: prepared.assertCurrent };
   } catch (error) { throw new ValueOutputsPartialError([saved.path, saved.sigPath], phase, error, transparencyHashes); }
-  } catch (error) {
-    if (observedPaths.length === 0) throw error;
-    throw new ValueOutputsPartialError([...observedPaths, ...(error instanceof ValueOutputsPartialError ? error.publishedPaths : [])],
-      error instanceof ValueOutputsPartialError ? error.phase : "snapshot-after-value-events", error,
-      error instanceof ValueOutputsPartialError ? error.transparencyHashes : []);
-  }
 }
 
 export async function createValueReportRun(params: {
@@ -346,15 +324,18 @@ export async function createValueReportRun(params: {
   options = { ...options }; params = { ...params };
   const original = captureOrgPairsAuthority(params.workspace, options.beforePublish); options = { ...options, beforePublish: original };
   const nowTs = params.nowTs ?? Date.now();
-  const snapshotAttempt = await createValueSnapshotRun(params, options), snapshotRun = snapshotAttempt.result;
+  const snapshotAttempt = await createValueSnapshotRun({ ...params, nowTs }, options), snapshotRun = snapshotAttempt.result;
   try {
   const scope = {
     type: params.scopeType,
     id: params.scopeType === "WORKSPACE" ? "workspace" : params.scopeId
   } as const;
-  const reports = listValueReports(params.workspace, scope);
+  const selectedReports = () => listValueReports(params.workspace, scope).filter(row =>
+    row.generatedTs < nowTs && row.snapshot.status === "OK" && row.windowDays === snapshotRun.snapshot.baselines.windowDays &&
+    row.snapshot.inputs?.policySha256 === snapshotRun.snapshot.inputs?.policySha256 &&
+    row.snapshot.inputs?.contractSha256 === snapshotRun.snapshot.inputs?.contractSha256).slice(-29);
+  const reports = selectedReports();
   const history = reports
-    .slice(-29)
     .map((row) => ({
       ts: row.generatedTs,
       value: row.snapshot.valueDimensions.valueScore
@@ -372,14 +353,12 @@ export async function createValueReportRun(params: {
       valueScore: [...history, ...(typeof snapshotRun.snapshot.valueDimensions.valueScore === "number" ? [{ ts: nowTs, value: snapshotRun.snapshot.valueDimensions.valueScore }] : [])],
       economic: [
         ...reports
-          .slice(-29)
           .map((row) => ({ ts: row.generatedTs, value: row.snapshot.valueDimensions.economic }))
           .filter((row): row is { ts: number; value: number } => typeof row.value === "number"),
         ...(typeof snapshotRun.snapshot.valueDimensions.economic === "number" ? [{ ts: nowTs, value: snapshotRun.snapshot.valueDimensions.economic }] : [])
       ],
       risk: [
         ...reports
-          .slice(-29)
           .map((row) => ({ ts: row.generatedTs, value: row.snapshot.economicSignificance.risk }))
           .filter((row): row is { ts: number; value: number } => typeof row.value === "number"),
         ...(typeof snapshotRun.snapshot.economicSignificance.risk === "number" ? [{ ts: nowTs, value: snapshotRun.snapshot.economicSignificance.risk }] : [])
@@ -387,10 +366,10 @@ export async function createValueReportRun(params: {
     }
   });
 
-  const historyInput = canonicalize(reports.slice(-29));
+  const historyInput = canonicalize(reports);
   const prepared = await prepareValueReportAsync(params.workspace, report, {
     beforePublish: () => { options.beforePublish?.(); snapshotAttempt.assertCurrent(); },
-    assertInputsCurrent: () => { options.assertInputsCurrent?.(); if (canonicalize(listValueReports(params.workspace, scope).slice(-29)) !== historyInput) throw new Error("selected value report history changed while signing"); }
+    assertInputsCurrent: () => { options.assertInputsCurrent?.(); if (canonicalize(selectedReports()) !== historyInput) throw new Error("selected value report history changed while signing"); }
   });
   const saved = prepared.publish();
   try {
@@ -404,7 +383,7 @@ export async function createValueReportRun(params: {
       id: report.reportId
     }
   }, { beforeCommit: prepared.assertCurrent });
-  return { result: { report, saved, snapshot: snapshotRun.snapshot, transparencyHash: entry.hash }, assertCurrent: prepared.assertCurrent };
+  return { currentEvents: snapshotAttempt.currentEvents, result: { report, saved, snapshot: snapshotRun.snapshot, transparencyHash: entry.hash }, assertCurrent: prepared.assertCurrent };
   } catch (error) { throw new ValueOutputsPartialError([snapshotRun.saved.path, snapshotRun.saved.sigPath, saved.path, saved.sigPath], "report-transparency", error, [snapshotRun.transparencyHash]); }
   } catch (error) { if (error instanceof ValueOutputsPartialError) throw error;
     throw new ValueOutputsPartialError([snapshotRun.saved.path, snapshotRun.saved.sigPath], "report-after-snapshot", error, [snapshotRun.transparencyHash]); }

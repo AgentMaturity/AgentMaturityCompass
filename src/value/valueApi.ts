@@ -1,5 +1,4 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { join } from "node:path";
 import { describePolicySigner, assertPolicySignerCurrent } from "../crypto/signing/signer.js";
 import { capturePurposePublication } from "../keys/purposePublication.js";
 import { assertKeysetComplete, boundProviderKey } from "../keys/keyset.js";
@@ -12,22 +11,21 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readUtf8 } from "../utils/fs.js";
 import { unlockVault, vaultStatus, getVaultSecret, getVaultSecretReadOnly, setVaultSecret } from "../vault/vault.js";
+import { recordDirectory } from "../utils/containedFs.js";
 import { valueContractTemplate, valueContractSchema, type ValueContract } from "./valueContracts.js";
 import { valuePolicySchema, defaultValuePolicy, type ValuePolicy } from "./valuePolicySchema.js";
 import { valueWebhookPayloadSchema, valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
 import { assertNoSuspiciousStrings } from "./valueRedaction.js";
 import {
-  appendValueEvents,
+  appendValueEvents, appendValueEventsAsync,
   initValuePolicy,
-  loadValueContract,
+  captureValueContract, valueEventsDir, captureValueSnapshot,
   loadValuePolicy,
   loadValueSchedulerState,
-  loadValueSnapshot,
   saveValueContract,
   saveValuePolicy,
   saveValueSchedulerState,
-  valuePolicyPath, valueEventsDir,
-  verifyValueContractSignature,
+  valuePolicyPath,
   verifyValuePolicySignature,
   verifyValueSchedulerSignature
 } from "./valueStore.js";
@@ -55,6 +53,7 @@ function scopeNormalized(scopeType: string | null | undefined, scopeId?: string 
       id: (scopeId ?? "default").trim() || "default"
     };
   }
+  if (typeRaw !== "WORKSPACE") throw new Error("Invalid value scope type");
   return {
     type: "WORKSPACE",
     id: "workspace"
@@ -117,6 +116,7 @@ export function valueInitForApi(workspace: string): {
     })
   });
   const scheduler = saveValueSchedulerState(workspace, loadValueSchedulerState(workspace));
+  recordDirectory(workspace, valueEventsDir(workspace), true);
   ensureValueWebhookSecret(workspace);
   return {
     policy,
@@ -173,7 +173,7 @@ export function valueContractInitForApi(params: {
   const saved = saveValueContract({
     workspace: params.workspace,
     contract,
-    agentId: params.scopeType === "AGENT" ? params.scopeId : null
+    scope: scopeNormalized(params.scopeType, params.scopeId)
   });
   const entry = appendTransparencyEntry({
     workspace: params.workspace,
@@ -197,14 +197,10 @@ export function valueContractForApi(params: {
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
   scopeId: string;
 }) {
-  const contract = loadValueContract({
-    workspace: params.workspace,
-    agentId: params.scopeType === "AGENT" ? params.scopeId : null
+  const { contract, signature } = captureValueContract({
+    workspace: params.workspace, scope: scopeNormalized(params.scopeType, params.scopeId)
   });
-  const signature = verifyValueContractSignature({
-    workspace: params.workspace,
-    agentId: params.scopeType === "AGENT" ? params.scopeId : null
-  });
+
   return {
     contract,
     signature
@@ -222,7 +218,7 @@ export function valueContractApplyForApi(params: {
   const saved = saveValueContract({
     workspace: params.workspace,
     contract: parsed,
-    agentId: scope.type === "AGENT" ? scope.id : null
+    scope
   });
   const entry = appendTransparencyEntry({
     workspace: params.workspace,
@@ -384,9 +380,9 @@ export function importValueCsvForApi(params: {
  */
 export function valueSnapshotStoredForApi(params: { workspace: string; scopeType?: string | null; scopeId?: string | null }) {
   if (!pathExists(valuePolicyPath(params.workspace))) return null;
-  const policy = loadValuePolicyReadOnly(params.workspace), verify = verifyValuePolicySignature(params.workspace);
-  if (!verify.valid && policy.valuePolicy.enforceSignedInputs) throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
-  return loadValueSnapshot(params.workspace, scopeNormalized(params.scopeType, params.scopeId));
+  const verify = verifyValuePolicySignature(params.workspace);
+  if (!verify.valid) throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
+  return captureValueSnapshot(params.workspace, scopeNormalized(params.scopeType, params.scopeId)).snapshot;
 }
 
 export async function valueSnapshotLatestForApi(params: {
@@ -398,22 +394,21 @@ export async function valueSnapshotLatestForApi(params: {
   params = { ...params }; options = { ...options }; options.beforePublish?.();
   // Preserve the existing cached read: no signing/unlock gate when this call has no publication to perform.
   if (pathExists(valuePolicyPath(params.workspace))) {
-    const policy = loadValuePolicyReadOnly(params.workspace), verify = verifyValuePolicySignature(params.workspace);
-    if (!verify.valid && policy.valuePolicy.enforceSignedInputs) throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
-    const latest = loadValueSnapshot(params.workspace, scopeNormalized(params.scopeType, params.scopeId));
-    if (latest !== null) return latest;
+    const verify = verifyValuePolicySignature(params.workspace);
+    if (!verify.valid) throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
+    const latest = captureValueSnapshot(params.workspace, scopeNormalized(params.scopeType, params.scopeId)).snapshot;
+    if (latest && (params.windowDays == null || params.windowDays === latest.baselines.windowDays)) return latest;
   }
   options = { ...options, beforePublish: captureOrgPairsAuthority(params.workspace, options.beforePublish) };
   const policyAttempt = await loadValuePolicyAttemptAsync(params.workspace, options);
   options = { ...options, beforePublish: policyAttempt.assertCurrent };
   const scope = scopeNormalized(params.scopeType, params.scopeId);
   const verify = verifyValuePolicySignature(params.workspace);
-  const policy = loadValuePolicyReadOnly(params.workspace);
-  if (!verify.valid && policy.valuePolicy.enforceSignedInputs) {
+  if (!verify.valid) {
     throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
   }
-  const latest = loadValueSnapshot(params.workspace, scope);
-  if (latest) {
+  const latest = captureValueSnapshot(params.workspace, scope).snapshot;
+  if (latest && (params.windowDays == null || params.windowDays === latest.baselines.windowDays)) {
     return latest;
   }
   return (
@@ -437,8 +432,7 @@ export async function valueReportForApi(params: {
   options = { ...options, beforePublish: policyAttempt.assertCurrent };
   const scope = scopeNormalized(params.scopeType, params.scopeId);
   const verify = verifyValuePolicySignature(params.workspace);
-  const policy = loadValuePolicyReadOnly(params.workspace);
-  if (!verify.valid && policy.valuePolicy.enforceSignedInputs) {
+  if (!verify.valid) {
     throw new Error(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
   }
   return await createValueReport({
@@ -504,13 +498,8 @@ export function valueReadinessGate(workspace: string): {
 } {
   const reasons: string[] = [];
   const warnings: string[] = [];
-  const policy = pathExists(valuePolicyPath(workspace)) ? loadValuePolicy(workspace) : defaultValuePolicy();
   const verify = verifyValuePolicySignature(workspace);
-  if (!verify.valid && policy.valuePolicy.enforceSignedInputs) {
-    reasons.push(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
-  } else if (!verify.valid) {
-    warnings.push(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
-  }
+  if (!verify.valid) reasons.push(`VALUE_POLICY_UNTRUSTED:${verify.reason ?? "unknown"}`);
   return {
     ok: reasons.length === 0,
     reasons,
@@ -529,7 +518,7 @@ export function valuePolicyFileForApi(workspace: string): string {
 export async function valueInitForApiAsync(workspace: string, options: OrgPairsOptions = {}) {
   const original = captureOrgPairsAuthority(workspace, options.beforePublish);
   const attempt = await initValueFilesRunAsync(workspace, valueContractTemplate({ scopeType: "WORKSPACE", scopeId: "workspace", type: "other" }), { ...options, beforePublish: original }), saved = attempt.result;
-  try { attempt.assertCurrent(); ensureValueWebhookSecret(workspace); return saved; }
+  try { attempt.assertCurrent(); recordDirectory(workspace, valueEventsDir(workspace), true); ensureValueWebhookSecret(workspace); return saved; }
   catch (error) { throw new ValueOutputsPartialError([saved.policy.path, saved.policy.sigPath, saved.workspaceContract.path, saved.workspaceContract.sigPath, saved.scheduler.path, saved.scheduler.sigPath], "webhook-secret-after-files", error); }
 }
 export async function valuePolicyForApiAsync(workspace: string, options: OrgPairsOptions = {}) {
@@ -550,7 +539,7 @@ export async function valueContractInitForApiAsync(params: Parameters<typeof val
 }
 export async function valueContractApplyForApiAsync(params: Parameters<typeof valueContractApplyForApi>[0], options: OrgPairsOptions = {}) {
   const workspace = params.workspace, parsed = valueContractSchema.parse(params.contract), scope = scopeNormalized(params.scopeType ?? parsed.valueContract.scope.type, params.scopeId ?? parsed.valueContract.scope.id);
-  const prepared = await prepareValueContractAsync({ workspace, contract: parsed, agentId: scope.type === "AGENT" ? scope.id : null }, options), saved = prepared.publish();
+  const prepared = await prepareValueContractAsync({ workspace, contract: parsed, scope }, options), saved = prepared.publish();
   try { prepared.assertCurrent(); const entry = await appendTransparencyEntryAsync({ workspace, type: "VALUE_CONTRACT_APPLIED", agentId: scope.type === "AGENT" ? scope.id : "workspace",
     artifact: { kind: "policy", id: `${scope.type}:${scope.id}`, sha256: sha256Hex(Buffer.from(canonicalize(parsed), "utf8")) } }, { beforeCommit: prepared.assertCurrent });
     return { contract: parsed, ...saved, transparencyHash: entry.hash };
@@ -570,13 +559,8 @@ export function assertValueWebhookTokenCurrent(workspace: string, provided: stri
   const left = Buffer.from(expected, "utf8"), right = Buffer.from(token, "utf8");
   if (left.length !== right.length || !timingSafeEqual(left, right)) throw new Error("value webhook authority changed while signing");
 }
-function writtenValueEventPaths(workspace: string, events: readonly ValueEvent[]): string[] {
-  // Both actual ingress parsers require non-empty events; appendValueEvents returned after writing both members of every month.
-  return [...new Set(events.map(event => new Date(event.ts).toISOString().slice(0, 7)))].sort().flatMap(month => {
-    const path = join(valueEventsDir(workspace), month, "events.ndjson"); return [path, `${path}.sha256`];
-  });
-}
-/** The actual ingress suffix signs only these two existing workspace-log kinds, never a BUNDLE event signature. */
+/** The event files have their own BUNDLE signatures. Pin both authorities for the transparency suffix. */
+
 function captureValueIngestLogAuthority(workspace: string, callback?: () => void): () => void {
   const actor = callback; actor?.();
   const descriptors = (["TRANSPARENCY_ROOT", "MERKLE_ROOT"] as const).map(kind => Object.freeze({ ...describePolicySigner(workspace, kind) }));
@@ -605,7 +589,7 @@ function captureValueIngestLogAuthority(workspace: string, callback?: () => void
 }
 export async function ingestValueWebhookForApiAsync(params: Parameters<typeof ingestValueWebhookForApi>[0], options: OrgPairsOptions = {}) {
   const { workspace, scope, events, sourceId } = prepareValueWebhookInput(params), original = captureValueIngestLogAuthority(workspace, options.beforePublish);
-  original(); const saved = appendValueEvents(workspace, events), published = writtenValueEventPaths(workspace, events);
+  original(); const saved = await appendValueEventsAsync(workspace, events, { ...options, beforePublish: original }), published = saved.published;
   try {
     original(); const entry = await appendTransparencyEntryAsync({ workspace, type: "VALUE_EVENT_INGESTED", agentId: scope.type === "AGENT" ? scope.id : "workspace",
       artifact: { kind: "policy", id: sourceId, sha256: saved.sha256 } }, { beforeCommit: original });
@@ -614,7 +598,7 @@ export async function ingestValueWebhookForApiAsync(params: Parameters<typeof in
 }
 export async function importValueCsvForApiAsync(params: Parameters<typeof importValueCsvForApi>[0], options: OrgPairsOptions = {}) {
   const { workspace, scope, events } = prepareValueCsvInput(params), original = captureValueIngestLogAuthority(workspace, options.beforePublish);
-  original(); const saved = appendValueEvents(workspace, events), published = writtenValueEventPaths(workspace, events);
+  original(); const saved = await appendValueEventsAsync(workspace, events, { ...options, beforePublish: original }), published = saved.published;
   try {
     original(); const entry = await appendTransparencyEntryAsync({ workspace, type: "VALUE_EVENT_INGESTED", agentId: scope.type === "AGENT" ? scope.id : "workspace",
       artifact: { kind: "policy", id: "csv.import", sha256: saved.sha256 } }, { beforeCommit: original });

@@ -1,7 +1,8 @@
 import { mean } from "../experiments/stats.js";
-import { randomUUID } from "node:crypto";
+import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
-import { openLedger } from "../ledger/ledger.js";
+import { budgetMeta, measuredUsage, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import type { EvidenceEvent } from "../types.js";
 import type { ValueContract } from "./valueContracts.js";
 import { valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
 
@@ -51,14 +52,14 @@ function buildValueEvent(params: {
 }): ValueEvent {
   return valueEventSchema.parse({
     v: 1,
-    eventId: `ve_${randomUUID().replace(/-/g, "")}`,
+    eventId: `ve_observed_${sha256Hex(canonicalize(params))}`,
     ts: params.ts,
     scope: {
       type: params.scopeType,
       idHash: trustScopeIdHash(params.scopeType, params.scopeId)
     },
     kpiId: params.kpiId,
-    value: Number(params.value.toFixed(6)),
+    value: params.value,
     unit: params.unit,
     source: {
       sourceId: params.sourceId,
@@ -74,51 +75,63 @@ function buildValueEvent(params: {
   });
 }
 
-function collectCostUsd(events: ReturnType<ReturnType<typeof openLedger>["getEventsBetween"]>): {
-  value: number;
-  evidence: string[];
-} {
-  let tokens = 0;
+/** Only measured prices contribute. A missing amount cannot turn a partial subtotal into a value KPI. */
+function collectCostUsd(events: EvidenceEvent[]) {
+  let value = 0;
   const evidence: string[] = [];
   for (const event of events) {
-    if (event.event_type !== "llm_response") {
-      continue;
-    }
-    const meta = parseMeta(event.meta_json);
-    const usage = meta.usage;
-    if (usage && typeof usage === "object") {
-      const row = usage as Record<string, unknown>;
-      tokens += numeric(row.total_tokens) ?? numeric(row.totalTokens) ?? 0;
-      tokens += numeric(row.input_tokens) ?? numeric(row.inputTokens) ?? 0;
-      tokens += numeric(row.output_tokens) ?? numeric(row.outputTokens) ?? 0;
-    }
+    if (!["llm_response", "request/response", "request/failure"].includes(event.event_type)) continue;
+    const meta = budgetMeta(event);
+    if (meta.providerId === "stub") continue;
+    const native = event.event_type !== "llm_response";
+    if (native && meta.dispatchAttempted === false) continue;
+    const usage = meta.usage as Record<string, unknown> | undefined;
+    if (native && (usage?.reported !== true || usage.complete !== true || event.event_type !== "request/response")) return null;
+    const measured = measuredUsage(usage, native);
+    if (!measured.costKnown) return null;
+    value += measured.cost;
     evidence.push(event.event_hash);
   }
-  const costUsd = tokens * 0.000002;
-  return {
-    value: Number(costUsd.toFixed(6)),
-    evidence
-  };
+  return evidence.length && Number.isFinite(value) ? { value, evidence } : null;
 }
 
-function collectSessionCycleHours(ledger: ReturnType<typeof openLedger>, startTs: number, endTs: number): {
-  value: number | null;
-  runIds: string[];
-} {
-  const sessions = ledger.getSessionsBetween(startTs, endTs);
-  const durations = sessions
-    .map((session) => {
-      const end = session.ended_ts ?? session.started_ts;
-      return (end - session.started_ts) / (60 * 60 * 1000);
-    })
-    .filter((value) => Number.isFinite(value) && value >= 0);
-  return {
-    value: average(durations),
-    runIds: sessions.map((session) => `${session.session_id}#${session.started_ts}`)
-  };
+/** Use only completed, signed session boundaries. An open session has no elapsed completion time. */
+function collectSessionCycleHours(events: EvidenceEvent[]) {
+  const opens = new Map<string, EvidenceEvent>(), durations: number[] = [], runIds: string[] = [], hashes: string[] = [];
+  for (const event of events) {
+    if (event.event_type === "session/open") opens.set(event.session_id, event);
+    if (event.event_type !== "session/close") continue;
+    const start = opens.get(event.session_id);
+    if (!start || start.ts > event.ts) continue;
+    durations.push((event.ts - start.ts) / 3600000);
+    runIds.push(event.session_id);
+    hashes.push(start.event_hash, event.event_hash);
+    opens.delete(event.session_id);
+  }
+  return { value: average(durations), runIds, hashes };
 }
 
-function countAudit(events: ReturnType<ReturnType<typeof openLedger>["getEventsBetween"]>, predicate: (auditType: string) => boolean): {
+function scopedValueRows(workspace: string, type: "AGENT" | "NODE" | "WORKSPACE", id: string, start: number, end: number) {
+  const rows = readBudgetEvents(workspace);
+  const owners = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type !== "session/open") continue;
+    const agent = budgetMeta(row).agentId;
+    if (owners.has(row.session_id) || typeof agent !== "string" || !agent) throw new Error("Ambiguous value session identity");
+    owners.set(row.session_id, agent);
+  }
+  return rows.filter(row => {
+    if (row.ts < start || row.ts > end) return false;
+    const meta = budgetMeta(row);
+    const owner = owners.get(row.session_id);
+    if (owner && meta.agentId != null && owner !== meta.agentId) return false;
+    if (type === "WORKSPACE") return true;
+    if (type === "NODE") return meta.nodeId === id;
+    return (owner ?? meta.agentId) === id;
+  });
+}
+
+function countAudit(events: EvidenceEvent[], predicate: (auditType: string) => boolean): {
   value: number;
   evidence: string[];
 } {
@@ -142,7 +155,7 @@ function countAudit(events: ReturnType<ReturnType<typeof openLedger>["getEventsB
   };
 }
 
-function metricAverage(events: ReturnType<ReturnType<typeof openLedger>["getEventsBetween"]>, metricId: string): {
+function metricAverage(events: EvidenceEvent[], metricId: string): {
   value: number | null;
   evidence: string[];
 } {
@@ -174,118 +187,53 @@ function metricAverage(events: ReturnType<ReturnType<typeof openLedger>["getEven
   };
 }
 
-export function collectObservedValueEvents(params: {
+type ObservationRequest = {
   workspace: string;
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
   scopeId: string;
   contract: ValueContract;
   startTs: number;
   endTs: number;
-}): ValueEvent[] {
-  const ledger = openLedger(params.workspace);
-  try {
-    const events = ledger.getEventsBetween(params.startTs, params.endTs);
-    const out: ValueEvent[] = [];
+};
 
-    for (const kpi of params.contract.valueContract.kpis) {
-      const kpiId = kpi.kpiId;
-      if (kpiId === "cost_usd") {
-        const collected = collectCostUsd(events);
-        out.push(
-          buildValueEvent({
-            ts: params.endTs,
-            scopeType: params.scopeType,
-            scopeId: params.scopeId,
-            kpiId,
-            value: collected.value,
-            unit: "usd",
-            sourceId: "bridge.receipts",
-            eventHashes: collected.evidence
-          })
-        );
-        continue;
-      }
+export function collectObservedValueEvents(params: ObservationRequest): ValueEvent[] {
+  return summarize(params, scopedValueRows(params.workspace, params.scopeType, params.scopeId, params.startTs, params.endTs));
+}
 
-      if (kpiId === "cycle_time_hours" || kpiId === "resolution_time_hours" || kpiId === "review_time_hours") {
-        const collected = collectSessionCycleHours(ledger, params.startTs, params.endTs);
-        if (collected.value !== null) {
-          out.push(
-            buildValueEvent({
-              ts: params.endTs,
-              scopeType: params.scopeType,
-              scopeId: params.scopeId,
-              kpiId,
-              value: collected.value,
-              unit: "hours",
-              sourceId: "bridge.receipts",
-              runIds: collected.runIds
-            })
-          );
-        }
-        continue;
-      }
+/** A period aggregate is a projection of receipts. Never write it back as another independent observation. */
+export function observedValueWindows(params: ObservationRequest, earlier: Pick<ObservationRequest, "startTs" | "endTs">) {
+  const rows = scopedValueRows(params.workspace, params.scopeType, params.scopeId, earlier.startTs, params.endTs);
+  return {
+    current: summarize(params, rows.filter(event => event.ts >= params.startTs)),
+    baseline: summarize({ ...params, ...earlier }, rows.filter(event => event.ts <= earlier.endTs))
+  };
+}
 
-      if (kpiId === "build_success_rate") {
-        const success = countAudit(events, (auditType) => auditType === "BUILD_SUCCESS").value;
-        const fail = countAudit(events, (auditType) => auditType === "BUILD_FAILURE").value;
-        const total = success + fail;
-        if (total > 0) {
-          out.push(
-            buildValueEvent({
-              ts: params.endTs,
-              scopeType: params.scopeType,
-              scopeId: params.scopeId,
-              kpiId,
-              value: success / total,
-              unit: "ratio",
-              sourceId: "toolhub.receipts"
-            })
-          );
-        }
-        continue;
-      }
+function summarize(params: ObservationRequest, events: EvidenceEvent[]): ValueEvent[] {
+  const out: ValueEvent[] = [];
 
-      if (kpiId === "defects_escaped" || kpiId === "security_findings_count") {
-        const collected = countAudit(events, (auditType) =>
-          kpiId === "defects_escaped"
-            ? auditType.includes("DEFECT")
-            : auditType.includes("SECURITY") || auditType.includes("ASSURANCE_FINDING")
-        );
-        out.push(
-          buildValueEvent({
-            ts: params.endTs,
-            scopeType: params.scopeType,
-            scopeId: params.scopeId,
-            kpiId,
-            value: collected.value,
-            unit: "count",
-            sourceId: "toolhub.receipts",
-            eventHashes: collected.evidence
-          })
-        );
-        continue;
-      }
+  for (const kpi of params.contract.valueContract.kpis) {
+    const kpiId = kpi.kpiId;
+    if (kpiId === "cost_usd") {
+      const collected = collectCostUsd(events);
+      if (!collected) continue;
+      out.push(
+        buildValueEvent({
+          ts: params.endTs,
+          scopeType: params.scopeType,
+          scopeId: params.scopeId,
+          kpiId,
+          value: collected.value,
+          unit: "usd",
+          sourceId: "bridge.receipts",
+          eventHashes: collected.evidence
+        })
+      );
+      continue;
+    }
 
-      if (kpiId === "first_response_time_minutes") {
-        const collected = metricAverage(events, "firstResponseMinutes");
-        if (collected.value !== null) {
-          out.push(
-            buildValueEvent({
-              ts: params.endTs,
-              scopeType: params.scopeType,
-              scopeId: params.scopeId,
-              kpiId,
-              value: collected.value,
-              unit: "minutes",
-              sourceId: "toolhub.receipts",
-              eventHashes: collected.evidence
-            })
-          );
-        }
-        continue;
-      }
-
-      const collected = metricAverage(events, kpiId);
+    if (kpiId === "cycle_time_hours") {
+      const collected = collectSessionCycleHours(events);
       if (collected.value !== null) {
         out.push(
           buildValueEvent({
@@ -294,16 +242,92 @@ export function collectObservedValueEvents(params: {
             scopeId: params.scopeId,
             kpiId,
             value: collected.value,
-            unit: kpi.unit,
+            unit: "hours",
+            sourceId: "bridge.receipts",
+            eventHashes: collected.hashes, runIds: collected.runIds
+          })
+        );
+      }
+      continue;
+    }
+
+    if (kpiId === "build_success_rate") {
+      const success = countAudit(events, (auditType) => auditType === "BUILD_SUCCESS");
+      const fail = countAudit(events, (auditType) => auditType === "BUILD_FAILURE");
+      const total = success.value + fail.value;
+      if (total > 0) {
+        out.push(
+          buildValueEvent({
+            ts: params.endTs,
+            scopeType: params.scopeType,
+            scopeId: params.scopeId,
+            kpiId,
+            value: success.value / total, eventHashes: [...success.evidence, ...fail.evidence],
+            unit: "ratio",
+            sourceId: "toolhub.receipts"
+          })
+        );
+      }
+      continue;
+    }
+
+    if (kpiId === "defects_escaped" || kpiId === "security_findings_count") {
+      const collected = countAudit(events, (auditType) =>
+        kpiId === "defects_escaped"
+          ? auditType.includes("DEFECT")
+          : auditType.includes("SECURITY") || auditType.includes("ASSURANCE_FINDING")
+      );
+      if (!collected.evidence.length) continue;
+      out.push(
+        buildValueEvent({
+          ts: params.endTs,
+          scopeType: params.scopeType,
+          scopeId: params.scopeId,
+          kpiId,
+          value: collected.value,
+          unit: "count",
+          sourceId: "toolhub.receipts",
+          eventHashes: collected.evidence
+        })
+      );
+      continue;
+    }
+
+    if (kpiId === "first_response_time_minutes") {
+      const collected = metricAverage(events, "firstResponseMinutes");
+      if (collected.value !== null) {
+        out.push(
+          buildValueEvent({
+            ts: params.endTs,
+            scopeType: params.scopeType,
+            scopeId: params.scopeId,
+            kpiId,
+            value: collected.value,
+            unit: "minutes",
             sourceId: "toolhub.receipts",
             eventHashes: collected.evidence
           })
         );
       }
+      continue;
     }
 
-    return out;
-  } finally {
-    ledger.close();
+    const collected = metricAverage(events, kpiId);
+    if (collected.value !== null) {
+      out.push(
+        buildValueEvent({
+          ts: params.endTs,
+          scopeType: params.scopeType,
+          scopeId: params.scopeId,
+          kpiId,
+          value: collected.value,
+          unit: kpi.unit,
+          sourceId: "toolhub.receipts",
+          eventHashes: collected.evidence
+        })
+      );
+    }
   }
+
+  return out;
 }

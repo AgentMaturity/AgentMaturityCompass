@@ -42,7 +42,7 @@ function clamp100(value: number): number {
 }
 
 function average(values: number[]): number | null {
-  return values.length === 0 ? null : Number(mean(values).toFixed(6));
+  return values.length === 0 ? null : mean(values);
 }
 
 function normalizeScore(params: {
@@ -122,7 +122,7 @@ export function scoreValueDimensions(params: {
 
     const delta =
       currentValue !== null && baselineValue !== null
-        ? Number((currentValue - baselineValue).toFixed(6))
+        ? currentValue - baselineValue
         : null;
 
     kpis.push({

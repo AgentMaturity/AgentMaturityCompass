@@ -4,9 +4,9 @@ import { readdirSync, readSync } from "node:fs";
 import { readContained, readContainedStream, recordDirectory } from "../utils/containedFs.js";
 import {
   valueContractsDir,
-  valueEventsDir,
+  valueEventsDir, readValueEvents,
   valuePolicyPath,
-  valueSnapshotsDir,
+  valueSnapshotsDir, valueReportsDir, listValueReports,
   verifyValueContractSignature,
   verifyValuePolicySignature,
   verifyValueSchedulerSignature,
@@ -40,14 +40,16 @@ export function verifyValueWorkspace(workspace: string): { ok: boolean; errors: 
   check("policy", verifyValuePolicySignature(workspace));
   check("scheduler", verifyValueSchedulerSignature(workspace));
   check("workspace contract", verifyValueContractSignature({ workspace }), true);
-  const contracts = entries("agent contracts", join(valueContractsDir(workspace), "agents"));
-  const agents = new Set(contracts.map(entry => entry.name.replace(/\.sig$/, "")).filter(name => name.endsWith(".yaml")));
-  for (const name of agents) {
-    try {
-      const agentId = name.slice(0, -5);
-      if (!agentId) throw new Error("missing agent id");
-      check("agent contract " + agentId, verifyValueContractSignature({ workspace, agentId }));
-    } catch { errors.push("agent contract: invalid name or unreadable file"); }
+  for (const [group, type] of [["agents", "AGENT"], ["nodes", "NODE"]] as const) {
+    const label = type.toLowerCase() + " contract";
+    const contracts = entries(label, join(valueContractsDir(workspace), group));
+    const names = new Set(contracts.map(entry => entry.name.replace(/\.sig$/, "")).filter(name => name.endsWith(".yaml")));
+    for (const name of names) {
+      try {
+        const id = name.slice(0, -5);
+        check(label + " " + id, verifyValueContractSignature({ workspace, scope: { type, id } }));
+      } catch { errors.push(label + ": invalid name or unreadable file"); }
+    }
   }
 
   check("workspace snapshot", verifyValueSnapshotSignature(workspace, { type: "WORKSPACE", id: "workspace" }), true);
@@ -60,6 +62,14 @@ export function verifyValueWorkspace(workspace: string): { ok: boolean; errors: 
     }
   }
 
+  try { listValueReports(workspace, { type: "WORKSPACE", id: "workspace" }); }
+  catch { errors.push("invalid workspace value report"); }
+  for (const [group, type] of [["agents", "AGENT"], ["nodes", "NODE"]] as const) {
+    for (const entry of entries("reports", join(valueReportsDir(workspace), group))) {
+      try { listValueReports(workspace, { type, id: entry.name }); }
+      catch { errors.push("invalid value report for " + type + " " + entry.name); }
+    }
+  }
   for (const entry of entries("events", valueEventsDir(workspace))) {
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
     try {
@@ -68,6 +78,9 @@ export function verifyValueWorkspace(workspace: string): { ok: boolean; errors: 
         errors.push("events hash mismatch for " + entry.name);
     } catch { errors.push("events or hash unreadable for " + entry.name); }
   }
+  // The streaming checksum is a diagnostic. Only verified event bytes and the signed inventory establish custody.
+  try { readValueEvents({ workspace, scope: { type: "WORKSPACE" } }); }
+  catch { errors.push("value event signatures, inventory or contents invalid"); }
   return { ok: errors.length === 0, errors };
 }
 
