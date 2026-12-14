@@ -8,7 +8,7 @@ On 14 December 2026 UTC, the installed Agent Maturity Compass 1.2.0 client at `2
 
 We ran `amc acp sign-hosts --json` and `amc acp delegate independent-local --prompt … --json` with the OpenCode binary pinned directly. The two apps ran in an isolated local test with no cloud credentials. We disabled tools in the other app and restricted network access separately. A delegation can still involve more than one model request. AMC recorded the signed host review, start and stop. We verified the local ledger. AMC cannot verify the other program’s internal actions from these records.
 
-The summary is in `qualification/2026-12-14-acp-opencode/receipt.json`. It records one configuration on Apple Silicon. This run did not test remote providers, delegated tools, or the cross-vendor review workflow. For program-specific behavior, consult [OpenCode’s ACP guide](https://opencode.ai/docs/acp/) and its [1.19.6 startup code](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts).
+The summary is in `docs/checks/acp-opencode-2026-12-14.json`. It records one configuration on Apple Silicon. This run did not test remote providers, delegated tools, or the cross-vendor review workflow. For program-specific behavior, consult [OpenCode’s ACP guide](https://opencode.ai/docs/acp/) and its [1.19.6 startup code](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts).
 
 For a repeatable check without another vendor, build AMC and run `pnpm exec vitest run tests/acpDelegateClient.test.ts -t "built AMC ACP agent"`. This runs the Agent Maturity Compass 1.2.0 ACP agent in a separate workspace with a stub model. Set `AMC_ACP_RECEIPT` to a new file to save the version, time and result without the prompt or response.
 

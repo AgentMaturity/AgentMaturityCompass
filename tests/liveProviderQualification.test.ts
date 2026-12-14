@@ -89,7 +89,7 @@ describe("live route qualification boundaries", () => {
     expect(doc).toContain("Agent Maturity Compass 1.2.0 ACP agent");
     expect(doc).toContain("stub model");
     expect(doc).toContain("end_turn");
-    const record = JSON.parse(readFileSync("qualification/2026-12-14-acp-opencode/receipt.json", "utf8"));
+    const record = JSON.parse(readFileSync("docs/checks/acp-opencode-2026-12-14.json", "utf8"));
     expect(record).toMatchObject({ agent: "opencode", result: "pass", promptSent: true, stopReason: "end_turn",
       answerCorrect: true, protocolError: false, auditOK: true, displayOK: true, verified: true, pin: "files",
       rows: ["ACP_HOSTS_SIGNED", "ACP_DELEGATE_STARTED", "ACP_DELEGATE_STOPPED"] });
