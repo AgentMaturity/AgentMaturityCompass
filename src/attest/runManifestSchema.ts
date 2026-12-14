@@ -1,13 +1,20 @@
 import { z } from "zod";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 
+export class UnsupportedRunSummary extends Error {
+  readonly code = "UNSUPPORTED_RUN_SUMMARY";
+  constructor() {
+    super("This early preview record lacks run controls. Export a new summary from the original signed session.");
+  }
+}
+
 export function readRunSummary(bytes: Uint8Array): unknown {
   if (!bytes.byteLength || bytes.byteLength > 4_010_000) throw new Error("Choose an AMC signed run file.");
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   assertNoDuplicateJsonKeys(text);
   const data: unknown = JSON.parse(text);
   if ((data as { kind?: unknown } | null)?.kind === "amc.signed-run/v1") {
-    throw new Error("This early preview record lacks run controls. Export a new summary from the original signed session.");
+    throw new UnsupportedRunSummary();
   }
   return data;
 }

@@ -140,6 +140,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await verify();
       await check(match).toContainText("record and code do not match");
       await offline.getByLabel("Run check code").fill(checkCode);
+      await select(Buffer.from(JSON.stringify({ kind: "amc.signed-run/v1" })));
+      await verify();
+      await check(match).toContainText("Export a new summary");
+      await check(offline.locator("#report")).toBeHidden();
       const changed = JSON.parse(json.toString());
       for (const text of [JSON.stringify({ ...changed, status: "approved" }),
         json.toString().replace("{", '{"kind":"example",')]) {

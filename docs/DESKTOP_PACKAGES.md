@@ -19,6 +19,10 @@ This small model can miss facts, change figures or invent instructions. Compare 
 
 This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault`, `amc-console` and `amc-monitor` entries scoped to the workspace path. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
 
+### Save files
+
+The native save panel supports Studio exports with simple filenames ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml` or `.zip`. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.
+
 ### Build and verify the local preview
 
 On an Apple Silicon Mac, run `pnpm run build` and `pnpm run check:pack-contents`. Use `npm pack --ignore-scripts --pack-destination "$pack"` in the checkout with an empty pack directory. This deliberately skips the separate publication gate. Keep temporary directories outside any checkout. Run `node scripts/packed-install-check.mjs --no-build --keep --tarball "$archive"` with the full tarball path. Use the kept `consumer` directory only after all required checks pass.

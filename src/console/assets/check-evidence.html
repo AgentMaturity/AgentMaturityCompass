@@ -151,7 +151,7 @@ el("check").addEventListener("click", async () => {
       el("report").hidden = true;
       el("facts").replaceChildren();
       el("full").textContent = "";
-      el("status").textContent = error.name === "NotSupportedError" ?
+      el("status").textContent = error instanceof AMCManifest.UnsupportedRunSummary ? error.message : error.name === "NotSupportedError" ?
       "This browser cannot verify Ed25519 signatures. Use a current browser." : invalid;
     }
   } finally {

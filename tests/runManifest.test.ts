@@ -110,6 +110,11 @@ test("the session CLI issues an exclusive file and checks it with a separate cod
   const incomplete = verify(runCode, "--require-seal-check");
   expect(incomplete.status).toBe(3);
   expect(JSON.parse(incomplete.stdout)).toMatchObject({ ok: false, incomplete: expect.any(String), report: { integrity: { status: "pass" } } });
+  writeFileSync(path, JSON.stringify({ kind: "amc.signed-run/v1" }));
+  const early = verify(runCode);
+  expect(early.status).toBe(1);
+  expect(JSON.parse(early.stdout)).toMatchObject({ ok: false, code: "UNSUPPORTED_RUN_SUMMARY", report: { trusted: false } });
+  expect(early.stdout).toContain("Export a new summary");
   const untrusted = JSON.parse(before.toString("utf8"));
   untrusted.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
   writeFileSync(path, JSON.stringify(untrusted));

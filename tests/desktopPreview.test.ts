@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdi
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
@@ -13,7 +14,8 @@ test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and J
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"
 int main(void) { @autoreleasepool {
-  for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt"]) {
+  for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"report.pdf",
+      @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml"]) {
     if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
   }
   for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
@@ -24,6 +26,44 @@ int main(void) { @autoreleasepool {
   execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-framework", "Foundation", "-o", program], { input: source });
   execFileSync(program);
 }, 45_000);
+
+test.skipIf(process.platform !== "darwin")("native Preview refuses changed resources before even info or stop", () => {
+  const home = testHome(), bundle = join(home, "Test.app"), contents = join(bundle, "Contents");
+  const executable = join(contents, "MacOS/Test"), script = join(contents, "Resources/launch-studio.sh");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  mkdirSync(join(contents, "Resources"));
+  writeFileSync(join(contents, "Info.plist"), `<plist version="1.0"><dict>
+    <key>CFBundleIdentifier</key><string>co.agentmaturity.preview-test</string>
+    <key>CFBundleExecutable</key><string>Test</string>
+    <key>CFBundlePackageType</key><string>APPL</string></dict></plist>`);
+  // Compile the app delegate with a headless main. The disposable shell fixture cannot start or stop a real service.
+  const source = `#define main AMCAppMain
+#import "scripts/desktop/StudioApp.m"
+#undef main
+int main(int argc, const char *argv[]) { @autoreleasepool {
+  AMCStudioDelegate *app = [[AMCStudioDelegate alloc] init];
+  [app runLauncher:[NSString stringWithUTF8String:argv[1]] onLine:^(NSString *key, NSString *value) {
+    printf("%s=%s\\\\n", key.UTF8String, value.UTF8String);
+  } done:^(int status) { exit(status); }];
+  dispatch_main();
+} }`;
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", "-framework", "Cocoa",
+    "-framework", "WebKit", "-framework", "Security", "-o", executable], { input: source });
+  writeFileSync(script, 'printf "AMC_STATUS=called-%s\\n" "$1"\n');
+  execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", bundle], { stdio: "pipe" });
+  for (const mode of ["info", "stop"]) {
+    const result = spawnSync(executable, [mode], { encoding: "utf8", timeout: 10_000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("AMC_STATUS=called-" + mode);
+  }
+  writeFileSync(script, 'echo "AMC_STATUS=called-changed"\n');
+  for (const mode of ["info", "stop"]) {
+    const result = spawnSync(executable, [mode], { encoding: "utf8", timeout: 10_000 });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("AMC_ERROR=AMC Preview has changed");
+    expect(result.stdout).not.toContain("called-");
+  }
+}, 60_000);
 
 test.skipIf(process.platform === "win32")("the preview launcher separates its runtime, workspace and user state from an existing Studio install", () => {
   const home = testHome();
@@ -189,7 +229,11 @@ fi
     const support = join(home, "Library/Application Support/Agent Maturity Compass Preview");
     const state = () => (JSON.parse(readFileSync(join(support, "workspace/.amc/studio/state.json"), "utf8")) as { pid: number }).pid;
     const previous = state();
-    writeFileSync(join(support, "preview.sha256"), "f".repeat(64));
+    const identity = createHash("sha256").update(readFileSync(join(app, "Contents/MacOS/AMC Preview"))).digest("hex");
+    const marker = join(support, "preview.sha256");
+    expect(readFileSync(marker, "utf8").trim()).toBe(identity);
+    const metadata = JSON.parse(readFileSync(join(app, "Contents/Resources/runtime/components.json"), "utf8"));
+    writeFileSync(marker, metadata.packageSha256);
     expect(start().pin).toBe(pin);
     expect(state()).not.toBe(previous);
     expect(run("stop").status).toBe(0);

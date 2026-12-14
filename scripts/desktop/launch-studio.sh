@@ -180,8 +180,12 @@ ensure_runtime() {
     /usr/bin/codesign --verify --strict --deep "$APP_RESOURCES_DIR/../.." >/dev/null 2>&1 \
       || fail "The files inside AMC Preview have changed. Open an intact copy to continue."
     check_node
+    # The signed executable seals the resource directory, including the runtime and any optional inference assets.
+    # Two builds can legitimately have identical npm packages and different model choices.
+    PREVIEW_DIGEST=$(sha256_of "$APP_RESOURCES_DIR/../MacOS/AMC Preview")
+    printf '%s\n' "$PREVIEW_DIGEST" | grep -Eq '^[a-f0-9]{64}$' || fail "Cannot verify this preview's identity."
     PREVIEW_DIGEST_FILE="$SUPPORT_DIR/preview.sha256"
-    if [ "$(cat "$PREVIEW_DIGEST_FILE" 2>/dev/null || true)" != "$PACKAGE_DIGEST" ]; then
+    if [ "$(cat "$PREVIEW_DIGEST_FILE" 2>/dev/null || true)" != "$PREVIEW_DIGEST" ]; then
       for DIR in "$WORKSPACE_DIR" "$DEMO_DIR"; do
         if live_daemon "$DIR"; then
           say "AMC_STATUS=Switching to the new preview."
@@ -189,10 +193,9 @@ ensure_runtime() {
           if live_daemon "$DIR"; then fail "The previous preview is still running. Stop it before opening this copy."; fi
         fi
       done
-      printf '%s
-' "$PACKAGE_DIGEST" > "$PREVIEW_DIGEST_FILE"
+      printf '%s\n' "$PREVIEW_DIGEST" > "$PREVIEW_DIGEST_FILE" || fail "Cannot save this preview's identity."
     fi
-    say "AMC_PACKAGE_DIGEST=$PACKAGE_DIGEST"
+    say "AMC_PACKAGE_DIGEST=$PREVIEW_DIGEST"
     return
   fi
   [ -f "$PACKAGE" ] || fail "This app is missing its AMC package ($PACKAGE). Download the app again."

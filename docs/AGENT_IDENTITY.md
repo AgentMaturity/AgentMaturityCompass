@@ -229,6 +229,8 @@ is evidence of conformity, never proof of compliance.
 
 ## Check a saved run
 
+The current checker accepts `amc.signed-run/v2`. Early `v1` preview files lack the run controls required for verification. If you see `UNSUPPORTED_RUN_SUMMARY`, return to the original signed session and use **Save evidence** again or repeat the export below with a new filename. Keep the new code separately. Without the original session, this checker cannot verify an early file. Renaming or editing it cannot add the missing evidence.
+
 Use **Save evidence** on a checked [guided task](A4_FORGE.md#try-one-task-before-asking-for-approval). The Studio owner can save the signed summary of a completed example even after the draft changes. Keep the check code somewhere you trust. A recipient needs a trusted copy of the offline checker and an independent copy of the code. The checker uses Web Crypto with Ed25519 and sends no requests. Keep the file in its original format.
 
 For native sessions, `amc session show SESSION_ID` displays the recorded agent, requested models and available trigger. This is an unchecked history read. To make a signed summary, use a signed SQLite workspace, the monitor fingerprint you recorded at setup and a new filename.

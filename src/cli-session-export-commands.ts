@@ -161,12 +161,12 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
   const invalidFlags = opts.expectMonitor !== undefined || opts.acceptUnverifiableContent || opts.allowUnanchored;
   const refusal = invalidFlags ? "A summary cannot check monitor pins, ledger content or anchoring. Use a full session export."
     : "The run summary could not be verified. Check the file, code and trusted keys.";
+  const { readRunSummary, UnsupportedRunSummary } = await import("./attest/runManifestSchema.js");
   try {
     if (invalidFlags) throw new Error(refusal);
     const { verifyRunCode } = await import("./attest/runManifestVerification.js");
     const bytes = boundedFile(path, 4_010_000);
     artifact.sha256 = sha256Hex(bytes);
-    const { readRunSummary } = await import("./attest/runManifestSchema.js");
     const { run, publicKeyPem, key } = verifyRunCode(readRunSummary(bytes), String(opts.runCode).trim());
     context = withPins(trustFromFlags(opts, ["artifact-seal"]),
       [{ keyId: key, purposes: ["artifact-seal"], origin: "--run-code" }]);
@@ -178,9 +178,10 @@ async function checkRunCode(path: string, opts: TrustFlags & { runCode: string; 
     finishVerify("Run summary", report, { json: opts.json, incomplete,
       result: { ok, report: { ...report, trusted: ok }, ...(ok ? { run } : {}), incomplete }, claim,
       passedHeadline: "Signature and run match your code.", details: [report.warnings[0]!] });
-  } catch {
-    const report = buildVerifierReport({ artifact, context, integrityErrors: [refusal], anchoring, signatures: [] });
-    finishVerify("Run summary", report, { json: opts.json, result: { ok: false, report }, claim });
+  } catch (error) {
+    const unsupported = error instanceof UnsupportedRunSummary ? error : null;
+    const report = buildVerifierReport({ artifact, context, integrityErrors: [unsupported?.message ?? refusal], anchoring, signatures: [] });
+    finishVerify("Run summary", report, { json: opts.json, result: { ok: false, report, ...(unsupported ? { code: unsupported.code } : {}) }, claim });
   }
 }
 
