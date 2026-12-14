@@ -124,6 +124,9 @@ if (args.slice(0, 3).join(" ") === "eval suite run") writeFileSync(${JSON.string
     const receipt = JSON.parse(artifactFiles.find((bytes) => bytes.includes("EVAL_SUITE_RUN"))!);
     expect(runRecord.agentId).toBe("default");
     expect(runRecord.fixtures.answer["sub/note.txt"]).toBe(sha256("fixture bytes"));
+    const inputsSha256 = sha256(JSON.stringify({ fixtures: { answer: { "sub/note.txt": sha256("fixture bytes") } },
+      graderFixtures: { answer: {} }, suiteSha256: runRecord.suiteSha256 }));
+    expect(JSON.parse(receipt.preimage.meta_json).inputsSha256).toBe(inputsSha256);
     expect(JSON.parse(receipt.preimage.meta_json).resultsSha256).toBe(sha256(runBytes));
     expect(sha256(receipt.prevEventHash + JSON.stringify(receipt.preimage) + receipt.payloadSha256)).toBe(receipt.eventHash);
     expect(verify(null, Buffer.from(receipt.eventHash, "hex"), receipt.monitorPublicKeyPem,
@@ -175,6 +178,22 @@ if (args[0] === "agent-loop" && args[1] === "verify") {
     expect(result.artifact).toBeUndefined();
     expect(result.log + result.summary).toMatch(/secret|credential/i);
     expect(result.log + result.summary).not.toContain(secret);
+  });
+
+  test("rejects changed starting files before creating an attempt or publishing evidence", () => {
+    const run = job("42", "suite.yaml", "fixture");
+    mkdirSync(join(run.workspace, "fixture"));
+    const initial = join(run.workspace, "fixture", "note.txt");
+    writeFileSync(initial, "selected");
+    const wrapper = wrapCli(run.root, { before: `
+if (args.slice(0, 3).join(" ") === "eval suite run") writeFileSync(${JSON.stringify(initial)}, "changed");
+` });
+    const result = run.run({ AMC_CI_CLI: wrapper, AMC_CI_FAIL_ON: "verification" });
+    expect(readFileSync(initial, "utf8")).toBe("changed");
+    expect(result.status, result.log).toBe(1);
+    expect(result.artifact).toBeUndefined();
+    expect(result.summary).toContain("AMC could not run the suite");
+    expect(existsSync(join(run.workspace, "workspace", "output", "amc-eval"))).toBe(false);
   });
 
   test("rejects edited result bytes even when pass scores and signed sessions are intact", () => {

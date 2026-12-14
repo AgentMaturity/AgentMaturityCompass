@@ -54,6 +54,8 @@ Use `pull_request` for forks, a fresh workspace, and the default stand-in model 
 
 For regression, prepare a baseline in the same signed workspace with `amc eval suite baseline`. Keep the baseline's source run in that workspace's ledger. Supply the workspace pin, opted-in vault passphrase, and `trust-existing-workspace: 'true'` after review. AMC checks both files against the ledger. A regression or an inconclusive comparison fails the job. See the [suite guide](../docs/EVAL_SUITES.md) for the sample counts and comparison rules.
 
+Before asking the model to do any work, the Action records the suite file and the names and contents of the starting files for each task and its graders. It passes this fingerprint to AMC. The run stops if those inputs have changed. The Action checks the same fingerprint in the signed run record before publishing results. Use a CLI with `eval suite run --expect-inputs` support.
+
 The summary lists every case and attempt, grader verdicts, evidence status, and recorded harness digests when available. The artifact includes the byte-exact results JSON, the signed ledger row binding its digest, and one sealed session JSON per verified attempt. The job withholds the artifact when evidence fails verification or a supplied secret appears in the artifact bytes. A criterion or baseline gate can fail and still publish verified evidence. A fresh job's monitor fingerprint anchors the run inside that job. For independent review of an existing workspace, use the monitor fingerprint recorded before the job.
 
 The suite artifact supports the default unencrypted SQLite ledger with an Ed25519 monitor key.

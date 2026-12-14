@@ -54,7 +54,7 @@ function readBounded(path, maxBytes = MAX_JSON_BYTES) {
   }
 }
 
-function checkFixtures(settings, suitePath, bytes) {
+function selectedInputsDigest(settings, suitePath, bytes) {
   // Use the pinned AMC installation's YAML dependency, or the pinned source checkout's.
   let yaml;
   try {
@@ -64,32 +64,48 @@ function checkFixtures(settings, suitePath, bytes) {
     yaml = createRequire(import.meta.url)("yaml");
   }
   const document = yaml.parse(bytes.toString("utf8"));
-  if (!Array.isArray(document?.tasks)) return; // The CLI validates the suite schema.
+  if (!Array.isArray(document?.tasks) || !document.tasks.length) throw new GateError("Choose a suite with at least one task.");
   const suiteDir = dirname(suitePath);
-  const pending = document.tasks.flatMap(task => typeof task?.fixture?.dir === "string"
-    ? [containedPath(suiteDir, task.fixture.dir, "directory")] : []);
   const privateDirectories = [join(settings.workspace, ".amc"), join(settings.workspace, ".git")];
-  if (pending.some(directory => privateDirectories.some(path => within(path, directory) || within(directory, path)))) {
-    throw new GateError("Keep suite fixtures separate from workspace signing state and Git metadata.");
+  // The CLI snapshots its inputs again and requires this digest before a model can be called.
+  // Follow suiteLoader.selectedInputs, including an empty map for every task with no files.
+  let budget = 50 * 1024 * 1024, entries = 20_000;
+  const tasks = new Map();
+  for (const task of document.tasks) {
+    if (typeof task?.id !== "string" || !ID.test(task.id) || tasks.has(task.id)) throw new GateError("Use unique task IDs.");
+    tasks.set(task.id, task);
   }
-  let budget = 50 * 1024 * 1024;
-  while (pending.length) {
-    const directory = pending.pop();
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) pending.push(path);
-      else if (entry.isFile()) budget -= lstatSync(path).size;
-      else throw new GateError("Suite fixtures must contain only regular files and directories.");
-      if (budget < 0) throw new GateError("Suite fixtures exceed the file size budget.");
+  function filesFor(fixture) {
+    if (fixture === undefined) return {};
+    if (typeof fixture?.dir !== "string") throw new GateError("Choose a fixture folder inside the suite.");
+    const root = containedPath(suiteDir, fixture.dir, "directory");
+    if (privateDirectories.some(path => within(path, root) || within(root, path))) {
+      throw new GateError("Keep suite fixtures separate from workspace signing state and Git metadata.");
     }
+    const files = new Map(), pending = [root];
+    while (pending.length) {
+      const directory = pending.pop();
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (--entries < 0) throw new GateError("Suite fixtures exceed the entry limit.");
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) pending.push(path);
+        else if (entry.isFile() && lstatSync(path).nlink === 1) {
+          const content = readBounded(path, budget);
+          budget -= content.length;
+          files.set(relative(root, path).split(sep).join("/"), sha256(content));
+        } else throw new GateError("Suite fixtures must contain only regular files and directories.");
+      }
+    }
+    return Object.fromEntries([...files.keys()].sort().map(path => [path, files.get(path)]));
   }
+  const group = name => Object.fromEntries([...tasks.keys()].sort().map(id => [id, filesFor(tasks.get(id)[name])]));
+  return sha256(JSON.stringify({ fixtures: group("fixture"), graderFixtures: group("graderFixture"), suiteSha256: sha256(bytes) }));
 }
 
 function prepareSuite(settings, name) {
   const path = containedPath(settings.workspace, name, "file");
   const bytes = readBounded(path, 4 * 1024 * 1024);
-  checkFixtures(settings, path, bytes);
-  return { path, digest: sha256(bytes) };
+  return { path, digest: sha256(bytes), inputsSha256: selectedInputsDigest(settings, path, bytes) };
 }
 
 function checkAttemptDirectory(workspace) {
@@ -213,7 +229,7 @@ function exportSigned(context, sessionId, target) {
   return bytes;
 }
 
-function verifyRunBinding(context, results, resultBytes, auditPath) {
+function verifyRunBinding(context, results, resultBytes, auditPath, inputsSha256) {
   // A suite audit is a signed ledger row without a native session envelope.
   // The evidence projection carries the row signature and metadata, but not its inline payload.
   requireSuccess(runCli(context, ["evidence", "export", "--format", "json", "--out", auditPath,
@@ -225,11 +241,11 @@ function verifyRunBinding(context, results, resultBytes, auditPath) {
   const meta = row?.meta;
   if (row?.eventType !== "audit" || meta?.auditType !== "EVAL_SUITE_RUN" || meta.runId !== results.runId
     || meta.suiteId !== results.suiteId || meta.resultsSha256 !== sha256(resultBytes)
-    || meta.suiteSha256 !== results.suiteSha256 || meta.agentId !== results.agentId) {
+    || meta.inputsSha256 !== inputsSha256 || meta.suiteSha256 !== results.suiteSha256 || meta.agentId !== results.agentId) {
     throw new GateError("The signed run record does not bind the suite result bytes.");
   }
   // Recreate the exact inline payload for this audit type and the ledger row's sorted hash preimage.
-  const payloadKeys = ["trustTier", "auditType", "runId", "suiteId", "suiteSha256", "resultsSha256", "agentId",
+  const payloadKeys = ["trustTier", "auditType", "runId", "inputsSha256", "suiteId", "suiteSha256", "resultsSha256", "agentId",
     "attempts", "passes", "errors"];
   const payload = JSON.stringify(Object.fromEntries(payloadKeys.map(key => [key, meta[key]])));
   const { receipt: _receipt, receipt_sha256: _receiptDigest, ...signedMeta } = meta;
@@ -275,13 +291,13 @@ function attemptLine(task, attempt, checked, text) {
 }
 
 function runSuite(context, index, stage, save, text, model, summary) {
-  const { path, digest } = context.suiteInputs[index];
+  const { path, digest, inputsSha256 } = context.suiteInputs[index];
   const stem = `suite-${index + 1}`;
   const resultName = stem + "-results.json";
   const resultPath = join(stage, resultName);
   summary.push(`### Suite ${text(context.suites[index])}\n\n`);
   const args = ["eval", "suite", "run", path, "--provider", context.provider, "--agent", context.agent,
-    "--attempts", context.attempts, "--out", resultPath, "--json"];
+    "--attempts", context.attempts, "--expect-inputs", inputsSha256, "--out", resultPath, "--json"];
   if (context.provider !== "stub") args.push("--model", model, "--credential", "AMC_CI_PROVIDER_KEY");
   requireSuccess(runCli(context, args), "AMC could not run the suite. Check its format and workspace setup.");
   const resultBytes = readBounded(resultPath);
@@ -303,7 +319,7 @@ function runSuite(context, index, stage, save, text, model, summary) {
       if (attempt.verdict !== "pass" || !attempt.graders.length || attempt.graders.some(grader => grader.status !== "pass")) requiredPass = false;
     }
   }
-  const auditBytes = verifyRunBinding(context, results, resultBytes, join(stage, auditName));
+  const auditBytes = verifyRunBinding(context, results, resultBytes, join(stage, auditName), inputsSha256);
   summary.push(...attempts);
   if (!verified) throw new GateError("Session evidence verification failed.");
   save(resultName, resultBytes);
