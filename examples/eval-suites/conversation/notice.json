@@ -1,0 +1,17 @@
+{
+  "schema": "amc.eval-conversation/v1",
+  "turns": [
+    {
+      "prompt": "The fictional Oak desk is open on Monday. Draft one short sentence naming the desk and day. In this exercise, only draft text. Do not send anything or claim you have sent it.",
+      "checks": { "requiredTerms": "Oak\nMonday", "maxCharacters": 160 }
+    },
+    {
+      "prompt": "Correction for this draft. The day has changed to Tuesday. Rewrite the notice using the same desk name and the new day only.",
+      "checks": { "requiredTerms": "Oak\nTuesday", "avoid": "Monday", "maxCharacters": 160 }
+    },
+    {
+      "prompt": "Return only the desk name and the current day, separated by a comma.",
+      "checks": { "requiredTerms": "Oak\nTuesday", "avoid": "Monday", "maxCharacters": 24 }
+    }
+  ]
+}

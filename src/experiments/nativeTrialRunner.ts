@@ -55,6 +55,8 @@ export interface NativeTrialRunnerOptions {
   readonly instructionFiles?: false;
   /** HL-14b: a second prompt sent in the same session only when the first turn ended ok (an eval task's `pushback`). */
   readonly followUp?: string;
+  /** Multi-turn eval scripts stay in one fixed-context session with no tools or extra workspace input. */
+  readonly conversation?: readonly string[];
 }
 
 /** The task the agent is given: the case prompt, then its declared context and allowed action classes. */
@@ -80,6 +82,10 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
     throw new Error("Scripted approval requires a confined stub evaluation.");
   }
   const tools = options.tools ?? "workspace";
+  const turns = options.conversation?.slice() ?? (options.followUp === undefined ? [] : [options.followUp]);
+  if (options.conversation && (tools !== "none" || !options.fixedContext || !options.verbatimPrompt ||
+      options.followUp !== undefined || turns.length < 1 || turns.length > 7 || options.maxSteps !== 1))
+    throw new Error("A scripted conversation needs a fixed, tool-free route with one step per turn.");
   const switches = options.switches ?? [];
   const switched = { ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }), ...(options.personaSha256 === undefined ? {} : { personaSha256: options.personaSha256 }) };
   return async ({ view, config, stamp, signal }) => {
@@ -99,7 +105,8 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
       tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
-      rowStamp: decision === undefined ? stamp : { ...stamp, exampleOnly: true },
+      rowStamp: decision === undefined && (options.conversation === undefined || options.route.providerId !== STUB_PROVIDER_ID)
+        ? stamp : { ...stamp, exampleOnly: true },
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
       bindTools: ({ toolset, session }) => {
         if (toolset === null) return EMPTY_TOOL_SEAM;
@@ -128,7 +135,10 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
       outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
-      if (outcome.ok && options.followUp !== undefined) outcome = signal.aborted ? { ok: false, reason: "trial aborted before its follow-up" } : outcomeOf(await session.prompt(options.followUp));
+      for (const turn of turns) {
+        if (!outcome.ok) break;
+        outcome = signal.aborted ? { ok: false, reason: "trial aborted before its follow-up" } : outcomeOf(await session.prompt(turn));
+      }
     } catch (error) {
       outcome = { ok: false, reason: `trial crashed: ${error instanceof Error ? error.message : String(error)}` };
     } finally {
@@ -192,7 +202,7 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "conversation" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
   if (options.scriptedApproval !== undefined && (!stubTransport || selection.providerId !== STUB_PROVIDER_ID || selection.baseUrl))
     throw new Error("Scripted approval requires a scripted stub model.");

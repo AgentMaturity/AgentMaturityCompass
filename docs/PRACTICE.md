@@ -19,6 +19,9 @@ Open Studio on the host computer and sign in as the owner. On the first screen o
 
 Only the local owner can use these controls. A locked or unpinned recorder, an invalid signature, missing content, unsupported response, or a change during the check can prevent scoring. Review the record before retrying. The earlier request may have reached the service.
 
+To check follow-up questions and corrections, [run a separate conversation test](EVAL_SUITES.md#check-a-conversation-on-two-routes).
+That test needs its own connection approval and a review of the script. Its replies never raise your practice result.
+
 ## Read the result
 
 AMC simulates each ticket's effect on an isolated inbox. **Matched** means the choice produced the expected result. **Missed** means it chose the other action. **Unreadable** means the batch code or answer format could not be verified. A change counts as a regression only if a previously correct decision became incorrect. AMC skips earlier unreadable replies for this comparison.

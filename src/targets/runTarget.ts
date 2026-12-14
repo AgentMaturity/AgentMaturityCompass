@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { buildRequestBody, resolveAgentResponder, type AgentResponse } from "../assurance/agentResponder.js";
+import { buildRequestBody, resolveAgentResponder, type AgentChatTurn, type AgentResponse } from "../assurance/agentResponder.js";
 import { gatewayReceiptAdmitter } from "../assurance/gatewayReceiptAdmission.js";
 import { decodePicks, practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
 import { commitment, practiceBatchId, type PracticeBinding } from "../diagnostic/practice/receipts.js";
@@ -27,7 +27,7 @@ const reply = z.object({
 
 /** Match both signed headers against what AMC sent, received and recorded. No user-provided
  * transcript or result can enter this path. Rejected attempts keep their original reservation. */
-export function verifyExchange(workspace: string, target: TargetReview, batch: string, answer: AgentResponse) {
+function verifyRecordedExchange(workspace: string, target: TargetReview, batch: string, answer: AgentResponse, expected: string) {
   const wire = answer.wire;
   const pair = gatewayReceiptAdmitter(workspace)(answer, target.agentId);
   if (!pair.request || !pair.response || pair.rejected.length || !wire || answer.target.transport !== "gateway" ||
@@ -63,18 +63,44 @@ export function verifyExchange(workspace: string, target: TargetReview, batch: s
     }
     const request = exchange(pair.request.receipt, "llm_request");
     const response = exchange(pair.response, "llm_response");
-    const expected = buildRequestBody({ model: target.model, prompt: practiceBatch(batch).prompt, openaiCompatible: true });
     if (request.claim.ts > response.claim.ts || request.meta.request_id !== response.meta.request_id ||
         request.meta.leaseId !== response.meta.leaseId || request.claim.session_id !== response.claim.session_id ||
         request.data.method !== "POST" || request.data.path !== new URL(target.endpoint).pathname ||
-        request.data.body !== JSON.stringify(expected) || response.data.statusCode !== 200 || response.meta.statusCode !== 200)
+        request.data.body !== expected || response.data.statusCode !== 200 || response.meta.statusCode !== 200)
       throw new Error("The recorded request or response differs from the approved challenge.");
     const message = reply.safeParse(JSON.parse(response.data.body));
     if (!message.success || message.data.choices[0].message.content !== answer.text)
       throw new Error("Practice needs a single finished text response without tools.");
     return { startedAt: wire.sentTs, endedAt: wire.receivedTs, sourceId: sha256Hex(request.claim.event_hash),
-      record: commitment([pair.request.receipt, pair.response, target.digest]), picks: decodePicks(batch, answer.text) };
+      record: commitment([pair.request.receipt, pair.response, target.digest]) };
   } finally { ledger.close(); }
+}
+
+export function verifyExchange(workspace: string, target: TargetReview, batch: string, answer: AgentResponse) {
+  const body = buildRequestBody({ model: target.model, prompt: practiceBatch(batch).prompt, openaiCompatible: true });
+  const recorded = verifyRecordedExchange(workspace, target, batch, answer, JSON.stringify(body));
+  return { ...recorded, picks: decodePicks(batch, answer.text) };
+}
+
+/** One exact reviewed body per lease. A scripted turn never contributes to the practice profile. */
+export async function runConversationTurn(workspace: string, trust: TrustContext, targetId: string,
+  digest: string, batch: string, prompt: string, history: AgentChatTurn[]) {
+  const current = () => {
+    const target = approvedTarget(workspace, trust, targetId, "conversation");
+    if (target.digest !== digest) throw new Error("The approved route changed during this conversation.");
+    return target;
+  };
+  const target = current();
+  const { agentId, model, endpoint, routeDigest } = target;
+  const expected = JSON.stringify(buildRequestBody({ model, prompt, history, openaiCompatible: true }));
+  const responder = await resolveAgentResponder({ workspace, agentId, model, practice: {
+    endpoint, routeDigest, batch, requestDigest: sha256Hex(expected)
+  } });
+  current();
+  const answer = await responder.respond(prompt, { history });
+  const recorded = verifyRecordedExchange(workspace, target, batch, answer, expected);
+  current();
+  return { text: answer.text, ...recorded };
 }
 
 export async function runTarget(workspace: string, trust: TrustContext, targetId: string,

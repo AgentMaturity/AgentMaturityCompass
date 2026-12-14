@@ -4,6 +4,7 @@ import jcs from "canonicalize";
 import { z } from "zod";
 import { ed25519Signer, signDsse, verifyDsse } from "../attest/dsse.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
+import { conversationMethod, maxConversationTurns } from "../eval/conversationScript.js";
 import { method, profileDigest } from "../diagnostic/practice/profile.js";
 import { commitment, practiceWindow } from "../diagnostic/practice/receipts.js";
 import { practiceMonitor } from "../diagnostic/practice/recorder.js";
@@ -17,13 +18,16 @@ import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 
+export type TargetPurpose = "practice" | "conversation";
+const conversationProfile = { purpose: "conversation" as const, method: conversationMethod,
+  profileDigest: sha256Hex(JSON.stringify([conversationMethod, maxConversationTurns, "same-route", "text-only"])) };
 const mediaType = "application/vnd.amc.practice-target.v1+json";
 const id = z.string().uuid();
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const modelName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/);
 const registration = z.strictObject({
   targetId: id, agentId: z.string().min(1).max(128), model: modelName, review: hash,
-  at: z.number().int().safe().nonnegative(), monitor: hash, phase: z.enum(["approved", "revoked"])
+  at: z.number().int().safe().nonnegative(), monitor: hash, phase: z.enum(["approved", "revoked"]), purpose: z.literal("conversation").optional()
 });
 type Registration = z.infer<typeof registration>;
 const session = (targetId: string, phase: Registration["phase"]) => `external-target-v1-${phase}-${targetId}`;
@@ -36,7 +40,7 @@ function snapshot(workspace: string, agentId: string) {
 }
 
 /** The caller can only select an existing signed route. Never take an endpoint or credential from a request. */
-export function reviewTarget(workspace: string, trust: TrustContext, agentId: string, model: string) {
+export function reviewTarget(workspace: string, trust: TrustContext, agentId: string, model: string, purpose: TargetPurpose = "practice") {
   if (agentId.length > 128 || normalizeAgentId(agentId) !== agentId || !modelName.safeParse(model).success)
     throw new Error("Use a registered agent ID and the model's exact name.");
   if (process.env.AMC_AGENT_BASE_URL?.trim()) throw new Error("Remove the direct agent override before using the gateway.");
@@ -61,7 +65,8 @@ export function reviewTarget(workspace: string, trust: TrustContext, agentId: st
     throw new Error("The agent and gateway must agree on one HTTPS or approved loopback destination without credentials.");
   const target = { agentId, model, upstreamId, providerId: upstream.providerId ?? upstreamId,
     destination: upstream.baseUrl, endpoint: `http://127.0.0.1:${gateway.listen.port}${routePrefix}/v1/chat/completions`,
-    routeDigest: practiceRoute(gateway, route), monitor, config, method, profileDigest };
+    routeDigest: practiceRoute(gateway, route), monitor, config,
+    ...(purpose === "conversation" ? conversationProfile : { method, profileDigest }) };
   return { ...target, digest: commitment(target) };
 }
 export type TargetReview = ReturnType<typeof reviewTarget>;
@@ -74,7 +79,9 @@ function write(workspace: string, input: Registration) {
   const sessionId = session(item.targetId, item.phase);
   const ledger = openLedger(workspace);
   try {
-    ledger.startSession({ sessionId, runtime: "amc", binaryPath: "amc-practice-target", binarySha256: profileDigest });
+    const conversation = item.purpose === "conversation";
+    ledger.startSession({ sessionId, runtime: "amc", binaryPath: conversation ? "amc-conversation-target" : "amc-practice-target",
+      binarySha256: conversation ? conversationProfile.profileDigest : profileDigest });
     let eventId: string;
     try {
       eventId = ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload, payloadExt: "json",
@@ -86,11 +93,13 @@ function write(workspace: string, input: Registration) {
   } finally { ledger.close(); }
 }
 
-export function registerTarget(workspace: string, trust: TrustContext, agentId: string, model: string, digest: string) {
-  const review = reviewTarget(workspace, trust, agentId, model);
+export function registerTarget(workspace: string, trust: TrustContext, agentId: string, model: string, digest: string,
+  purpose: TargetPurpose = "practice") {
+  const review = reviewTarget(workspace, trust, agentId, model, purpose);
   if (digest !== review.digest) throw new Error("Review the current model and gateway before approving.");
   const at = Date.now(), targetId = randomUUID();
-  write(workspace, { targetId, agentId, model, review: digest, monitor: review.monitor, at, phase: "approved" });
+  write(workspace, { targetId, agentId, model, review: digest, monitor: review.monitor, at, phase: "approved",
+    ...(purpose === "conversation" ? { purpose } : {}) });
   return { targetId, agentId, model, expiresAt: at + practiceWindow };
 }
 
@@ -131,10 +140,12 @@ function readTarget(workspace: string, trust: TrustContext, targetId: string, re
   } finally { ledger.close(); }
 }
 
-export function approvedTarget(workspace: string, trust: TrustContext, targetId: string) {
+export function approvedTarget(workspace: string, trust: TrustContext, targetId: string, purpose: TargetPurpose = "practice") {
   const item = readTarget(workspace, trust, targetId, true);
   if (Date.now() >= item.at + practiceWindow) throw new Error("This approval expired. Review the current target.");
-  const review = reviewTarget(workspace, trust, item.agentId, item.model);
+  if ((item.purpose ?? "practice") !== purpose)
+    throw new Error(`That connection is not approved for ${purpose}. Review a separate --${purpose}-target.`);
+  const review = reviewTarget(workspace, trust, item.agentId, item.model, purpose);
   if (review.digest !== item.review) throw new Error("The target changed. Review it again before running.");
   return review;
 }
@@ -155,13 +166,14 @@ export function targetChoices(workspace: string, trust: TrustContext) {
   try {
     const prefix = session("", "approved");
     const rows = ledger.db.prepare(
-      "SELECT session_id FROM sessions WHERE session_id GLOB ? AND started_ts>=? AND NOT EXISTS " +
+      "SELECT session_id FROM sessions WHERE session_id GLOB ? AND started_ts>=? AND binary_path!='amc-conversation-target' AND NOT EXISTS " +
       "(SELECT 1 FROM sessions r WHERE r.session_id=? || substr(sessions.session_id,?)) ORDER BY started_ts DESC LIMIT 51"
     ).all(prefix + "*", Date.now() - practiceWindow, session("", "revoked"), prefix.length + 1) as { session_id: string }[];
     let unavailable = 0;
     const targets = rows.slice(0, 50).flatMap(row => {
       try {
         const item = approval(ledger, row.session_id.slice(prefix.length), monitor, false);
+        if (item.purpose === "conversation") return [];
         return [{ targetId: item.targetId, agentId: item.agentId, model: item.model, expiresAt: item.at + practiceWindow }];
       } catch {
         // Do not let an old key or an unreadable approval hide other signed connections.

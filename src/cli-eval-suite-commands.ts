@@ -19,7 +19,7 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
+export interface RunOptions { conversation?: boolean; approveConversation?: string; target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
@@ -132,8 +132,10 @@ function registerRun(suite: Command): void {
   suite
     .command("run")
     .description("Run every task of a suite N times through the governed native agent and grade each attempt")
-    .argument("<suite>", "suite YAML (amc.eval-suite/v1) or @amc/practice")
-    .option("--target <id>", "approved gateway target for one @amc/practice rehearsal")
+    .argument("<suite>", "suite YAML, conversation JSON with --conversation, or @amc/practice")
+    .option("--target <id>", "approved gateway target for @amc/practice or a separately reviewed conversation")
+    .option("--conversation", "review a 2–8 turn JSON script with one text check or more per reply")
+    .option("--approve-conversation <digest>", "run the reviewed script on the reviewed route and record its text results")
     .option("--provider <id>", "provider route: stub, or a configured provider id", "stub")
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
@@ -154,6 +156,33 @@ function registerRun(suite: Command): void {
     .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")
     .action(async (suitePath: string, opts: RunOptions, command: Command) => {
+      if (opts.conversation || opts.approveConversation !== undefined) {
+        const allowed = ["conversation", "approveConversation", "json", ...(opts.target === undefined ? ["provider", "model"] : ["target"])];
+        if (!opts.conversation || suitePath === "@amc/practice" || Object.keys(opts).some(key =>
+            !allowed.includes(key) && command.getOptionValueSource(key) !== "default"))
+          throw new Error("Use --conversation on a JSON file, with either a native provider and model or one registered --target. Remove other overrides.");
+        const { runConversation } = await import("./eval/conversation.js");
+        const { loadTrustContext } = await import("./trust/trustContext.js");
+        const data = await runConversation(process.cwd(), loadTrustContext(), suitePath, opts);
+        if (data.phase === "review") {
+          const label = envelopeForUnboundResult({ producer: "eval-conversation:review", method: "executed_test", now: Date.now() });
+          if (!emitClaimResult(`Review ${data.turns} scripted turns for ${t(data.model)} via ${t(data.destination)}. No messages sent.`, data, label, opts)) {
+            console.log(`File SHA-256  ${data.suiteDigest}`);
+            console.log("The same route receives the earlier messages. AMC offers no tools. Your workspace records the conversation.");
+            console.log("Check the file for private data. Your provider may charge for every turn. A remote agent may act on what you send.");
+            console.log(`To run it, repeat this command with --approve-conversation ${data.reviewDigest}`);
+          }
+          return;
+        }
+        const { envelopeForExecutedTest } = await import("./claims/eligibility/adapters/results.js");
+        const producer = "eval-conversation";
+        const claim = data.tier === "SELF_REPORTED" ? envelopeForSyntheticExample({ producer, now: data.at }) :
+          envelopeForExecutedTest({ producer, now: data.at, measured: data.turns, result: data.turns === data.matched ? "pass" : "fail",
+            sealVerified: true, evidenceRefs: [data.eventId] });
+        emitClaimResult(`${data.matched} of ${data.turns} replies matched the text rules. Check the facts separately. Record ${data.eventId}`,
+          data, claim, opts);
+        return;
+      }
       if (suitePath === "@amc/practice" || opts.target !== undefined) {
         if (suitePath !== "@amc/practice" || !opts.target || Object.keys(opts).some(key =>
             !["target", "json"].includes(key) && command.getOptionValueSource(key) !== "default"))

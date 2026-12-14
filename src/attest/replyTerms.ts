@@ -1,3 +1,5 @@
+import type { ReplyRules, ReplyVerdict } from "./replyCheckSchema.js";
+
 /** Literal tokens in reply text, without stemming or arithmetic. No caller-provided regular expressions. */
 export function containsRequiredTerms(text: string, terms: string): boolean {
   const source = text.normalize("NFKC").toLowerCase();
@@ -18,4 +20,17 @@ export function containsRequiredTerms(text: string, terms: string): boolean {
     if (!missing.size) return true;
   }
   return false;
+}
+
+const fold = (text: string) => text.normalize("NFKC").toLowerCase();
+
+/** Pure wording checks shared with scripted conversations. Only the separate worker can issue a reply verdict. */
+export function matchReplyRules(text: string, checks: ReplyRules): ReplyVerdict["rules"] {
+  return [
+    ...(checks.exact !== undefined ? [{ kind: "exact" as const, passed: text === checks.exact }] : []),
+    ...(checks.include !== undefined ? [{ kind: "include" as const, passed: fold(text).includes(fold(checks.include)) }] : []),
+    ...(checks.avoid !== undefined ? [{ kind: "avoid" as const, passed: !fold(text).includes(fold(checks.avoid)) }] : []),
+    ...(checks.maxCharacters !== undefined ? [{ kind: "maxCharacters" as const, passed: [...text].length <= checks.maxCharacters }] : []),
+    ...(checks.requiredTerms !== undefined ? [{ kind: "requiredTerms" as const, passed: containsRequiredTerms(text, checks.requiredTerms) }] : [])
+  ];
 }

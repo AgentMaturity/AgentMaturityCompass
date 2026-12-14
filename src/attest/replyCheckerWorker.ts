@@ -3,7 +3,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import jcs from "canonicalize";
 import { z } from "zod";
-import { containsRequiredTerms } from "./replyTerms.js";
+import { matchReplyRules } from "./replyTerms.js";
 import { COMPLETION_CLAIM_DETECTOR, detectCompletionClaim } from "../eval/completionClaim.js";
 import { sha256Hex } from "../utils/hash.js";
 import { signDsse } from "./dsse.js";
@@ -15,7 +15,6 @@ import { fileSchema } from "./runManifestSchema.js";
 const job = z.strictObject({
   manifest: fileSchema, blocks: z.array(z.string().max(65536)).min(1).max(256), checks: replyRules
 });
-const fold = (text: string) => text.normalize("NFKC").toLowerCase();
 const finish = () => { if (process.connected) process.disconnect?.(); };
 const fail = () => { process.exitCode = 1; finish(); };
 const stop = setTimeout(fail, checkerLifetime);
@@ -48,13 +47,8 @@ function start() {
             !blocks.every((block, i) => sha256Hex(block) === run.replies[i] && Buffer.from(block).toString("utf8") === block)) return fail();
           const text = blocks.join("");
           if (!text.trim() || Buffer.byteLength(text) > 65536) return fail();
-          const rules = [
-            ...(checks.exact !== undefined ? [{ kind: "exact", passed: text === checks.exact }] : []),
-            ...(checks.include !== undefined ? [{ kind: "include", passed: fold(text).includes(fold(checks.include)) }] : []),
-            ...(checks.avoid !== undefined ? [{ kind: "avoid", passed: !fold(text).includes(fold(checks.avoid)) }] : []),
-            ...(checks.maxCharacters !== undefined ? [{ kind: "maxCharacters", passed: [...text].length <= checks.maxCharacters }] : []),
-            ...(checks.requiredTerms !== undefined ? [{ kind: "requiredTerms", passed: containsRequiredTerms(text, checks.requiredTerms) }] : [])
-          ];
+          const rules = matchReplyRules(text, checks);
+
           const recordedAt = Date.now();
           if (recordedAt < run.endedAt || recordedAt - setup.issuedAt > checkerLifetime) return fail();
           const statement = replyVerdict.parse({

@@ -1,4 +1,4 @@
-# Eval suites: task suites against the native agent
+# Evaluate tasks and conversations
 
 `amc eval suite` runs a suite of tasks through AMC's own governed agent, grades every attempt, and gates a run against a baseline. Every attempt is one signed native session; everything graded or counted is read back from verified rows, never from the runner's word. The shipped example is `examples/eval-suites/stub-smoke/suite.yaml`.
 
@@ -14,6 +14,58 @@ amc eval suite validate <suite.yaml> [--unsafe-unconfined-graders] [--json]
 Every attempt is graded afterwards by the evaluator, which also takes named `criteria` with file, evidence, JSON and
 calibrated judge checks, records wall, model, tool and approval-wait time, and ranks variants: see
 [The evaluator](EVALUATOR.md).
+
+## Check a conversation on two routes
+
+Start with [this three-turn script](../examples/eval-suites/conversation/notice.json).
+It checks whether the reply keeps a fictional desk name and uses a corrected date.
+Read the whole file before you approve it. Use invented data and an isolated test agent.
+The provider sees each prompt and the earlier messages. It may bill for every turn.
+AMC requests text without tools. An external service may perform actions outside AMC's view.
+The local workspace records the conversation, including the replies.
+
+**Try the built-in practice model first.** In an initialized workspace with a trusted
+recorder, point `script` at your copy of the JSON file.
+
+```sh
+script=/path/to/examples/eval-suites/conversation/notice.json
+amc eval suite run "$script" --conversation
+amc eval suite run "$script" --conversation --approve-conversation REVIEW_DIGEST
+```
+
+The first command only prepares a review. Check the destination, model, number of turns and file
+hash. Replace `REVIEW_DIGEST` with the value from that review. The second command runs the test.
+To use a configured model, add `--provider PROVIDER --model MODEL` to both commands and use the new
+digest. A repeated approval of the same configuration runs the script again and can incur new charges.
+
+**Use the same file with a registered agent.** See [gateway setup](PRACTICE.md#operator-setup).
+The operator first authorizes a particular signed route for conversation tests, then approves the
+specific file on that route. Replace the agent ID, model name, digests and target ID with your own.
+
+```sh
+amc agent add --conversation-target default --model example-model
+amc agent add --conversation-target default --model example-model --approve-target TARGET_DIGEST
+amc eval suite run "$script" --conversation --target TARGET_ID
+amc eval suite run "$script" --conversation --target TARGET_ID --approve-conversation REVIEW_DIGEST
+amc agent add --revoke-target TARGET_ID
+```
+
+The connection expires after 30 days or when revoked. An inbox practice approval grants no access to
+this feature. Changes to the route or the file require a new review. A revoked connection stops
+further turns. A request that already reached a provider cannot be recalled.
+
+**Read the evidence.** Add `--json` to see the run ID, review digest, per-turn hashes, check results
+and the signed summary in `proof.envelope`. The envelope covers the recorded outcome, not every
+display field. Verify the DSSE payload against the expected workspace signing key from a trusted
+source. The accompanying public key alone cannot establish who signed it. The built-in stub produces
+a synthetic, self-reported example. The other routes record observed text. A match says that specific
+words or length limits passed. Check factual accuracy and any claim about a real action separately.
+The results earn no inbox practice or live traffic credit.
+
+Use 2 to 8 turns in a regular UTF-8 JSON file up to 64 KiB. Each turn has a `prompt` up to 2,000
+characters and a `checks` object. `requiredTerms` takes one word or number per line. `include` and
+`avoid` check phrases. `maxCharacters` limits length. Checks run locally. Do not put real data,
+secrets or instructions to act on real systems in the prompts.
 
 ## Suite file (`amc.eval-suite/v1`)
 
