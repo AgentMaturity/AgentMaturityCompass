@@ -2572,7 +2572,7 @@ button.station-tile[aria-pressed="true"] { border-color: var(--accent); box-shad
 #ownerBackup code { width: fit-content; white-space: normal; font-size: 14px; line-height: 1.45; margin: 0 auto; }
 .owner-check .kept { display: flex; gap: 10px; align-items: center; margin: 10px 0; line-height: 1.4; }
 #ownerKept { width: 20px; height: 20px; flex: 0 0 auto; }
-#ownerError { color: var(--danger, #ec806c); }
+#ownerError { color: var(--danger); }
 @media (max-width: 540px) {
   .owner-check { padding: 20px 14px; margin-top: 0; }
   .owner-check h2 { font-size: 21px; }

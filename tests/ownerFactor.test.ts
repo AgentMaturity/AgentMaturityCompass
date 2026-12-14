@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -102,3 +102,23 @@ test("a second host process keeps both the paired authenticator and a newly save
   expect(Boolean(factorGeneration(account))).toBe(true);
   lockHostVault(root);
 }, 30000);
+
+test("host setup creates a private parent before locking and refuses redirected directories", () => {
+  const base = mkdtempSync(join(tmpdir(), "amc-host-parent-"));
+  const root = join(base, "new", "host");
+  initHostVault(root, password);
+  lockHostVault(root);
+  expect(existsSync(join(root, "host-vault", "vault.amcvault"))).toBe(true);
+  if (process.platform === "win32") return;
+  expect(statSync(root).mode & 0o077).toBe(0);
+  const destination = join(base, "destination"), redirected = join(base, "redirected");
+  mkdirSync(destination);
+  symlinkSync(destination, redirected);
+  expect(() => initHostVault(redirected, password)).toThrow(/real host directory/);
+  expect(existsSync(join(destination, "host-vault"))).toBe(false);
+  const next = join(base, "next");
+  mkdirSync(next);
+  symlinkSync(destination, join(next, "host-vault"));
+  expect(() => initHostVault(next, password)).toThrow(/symlink/);
+  expect(existsSync(join(destination, "vault.amcvault"))).toBe(false);
+});

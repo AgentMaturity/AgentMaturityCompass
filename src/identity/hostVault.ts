@@ -1,5 +1,5 @@
 import { createSecretKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
-import { chmodSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { decryptVaultPayload, encryptVaultPayload, storedVaultIterations, VAULT_ITERATIONS, type VaultEnvelope } from "../vault/vaultCrypto.js";
@@ -170,6 +170,9 @@ export function initHostVault(hostDir: string, passphrase?: string): {
     sessionPrivateKeyPem,
     secrets: Object.create(null) as Record<string, string>
   };
+  // First setup can start with a missing host root. The contained lock directory needs a real parent.
+  mkdirSync(hostDir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(hostDir).isDirectory()) throw new Error("Host vault setup requires a real host directory.");
   vaultWrite(hostDir, () => {
     if (hostVaultExists(hostDir)) throw new Error("Host vault already exists. Unlock it with the existing passphrase.");
     writePayload(hostDir, payload, phrase, auditorPublicKeyPem, sessionPublicKeyPem);
