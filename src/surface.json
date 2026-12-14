@@ -252,6 +252,7 @@
       "native-schedule remove",
       "native-schedule reset-failures",
       "native-schedule run-due",
+      "native-schedule trigger-key",
       "native-schedule watch",
       "observe",
       "observe anomalies",
