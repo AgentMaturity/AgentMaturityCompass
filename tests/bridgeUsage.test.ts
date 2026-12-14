@@ -1,6 +1,10 @@
 import { gatewayConfig } from "./helpers/loopbackGateway.js";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import YAML from "yaml";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
+import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
+import { closeLedgerDataKeys } from "../src/ledger/encryption/dataKeys.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +23,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
-test("Bridge copies consume no lease requests and one Gateway reply counts once in Watch and Outcomes", async () => {
+test.each([false, true])("Bridge copies consume no lease requests and one Gateway reply counts once in Watch and Outcomes (protected %s)", async protectedLedger => {
   const root = mkdtempSync(join(tmpdir(), "amc-bridge-usage-"));
   const workspace = join(root, "workspace");
   const agentId = "default", model = "gpt-fixture-small";
@@ -40,6 +44,13 @@ test("Bridge copies consume no lease requests and one Gateway reply counts once 
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     pinWorkspaceMonitor(workspace);
     initOutcomeContract(workspace, agentId);
+    if (protectedLedger) {
+      const policy = loadOpsPolicy(workspace);
+      policy.opsPolicy.encryption.protectedLedger = true;
+      writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
+      signOpsPolicy(workspace);
+      await encryptExistingLedger(workspace);
+    }
     provider.listen(0, "127.0.0.1");
     await once(provider, "listening");
     const address = provider.address();
@@ -69,13 +80,15 @@ test("Bridge copies consume no lease requests and one Gateway reply counts once 
       expect(observed.events.filter(row => row.event_type === "llm_request")).toHaveLength(1);
       expect(observed.events.filter(row => row.event_type === "llm_response")).toHaveLength(1);
       expect(ledger.getAllEvents().filter(event => event.event_type === "llm_request")).toHaveLength(3);
-      ledger.appendOutcomeEvent({ agentId, workOrderId: null, category: "Functional", metricId: "workorder.completed",
+      const success = () => ledger.appendOutcomeEvent({ agentId, workOrderId: null, category: "Functional", metricId: "workorder.completed",
         value: true, unit: null, trustTier: "SELF_REPORTED", source: "manual", meta: { fixture: true } });
+      if (protectedLedger) expect(success).toThrow("protected ledger does not support outcome events");
+      else success();
     } finally { ledger.close(); }
     const { rows } = readObservedRows(workspace, { agentId, sinceTs: 0, untilTs: Date.now() });
     expect(rows.filter(row => row.kind === "model-reply").map(row => row.tokens)).toEqual([43]);
     const { report } = runOutcomeReport({ workspace, agentId, window: "1d" });
-    expect(report.metrics.find(item => item.metricId === "economic.cost_per_success")?.measuredValue).toBe(43);
+    expect(report.metrics.find(item => item.metricId === "economic.cost_per_success")?.measuredValue).toBe(protectedLedger ? null : 43);
     expect((await post(10, 43)).status).toBe(429);
     expect((await post(10, 44)).status).toBe(200);
     expect(calls).toBe(2);
@@ -83,6 +96,7 @@ test("Bridge copies consume no lease requests and one Gateway reply counts once 
     await bridge?.close();
     await gateway?.close();
     provider.close();
+    closeLedgerDataKeys();
     vi.unstubAllEnvs();
   }
 }, 120_000);

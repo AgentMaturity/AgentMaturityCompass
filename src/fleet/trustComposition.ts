@@ -1,4 +1,3 @@
-import { isBridgeReceipt } from "../budgets/measuredUsage.js";
 /**
  * Multi-Agent Trust Composition Engine
  *
@@ -14,8 +13,7 @@ import { readFileSync } from "node:fs";
 import * as YAML from "yaml";
 import { listAgents, loadAgentConfig } from "./registry.js";
 import { fleetRoot } from "./paths.js";
-import { openLedger } from "../ledger/ledger.js";
-import { parseEvidenceEvent } from "../diagnostic/gates.js";
+import { fleetActivity } from "./liveActivity.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
@@ -525,10 +523,7 @@ export function verifyCrossAgentReceipts(
   windowStartTs: number,
   windowEndTs: number,
 ): CrossAgentReceiptChain[] {
-  const ledger = openLedger(workspace);
-  const events = ledger.getEventsBetween(windowStartTs, windowEndTs).map(parseEvidenceEvent)
-    .filter(event => !isBridgeReceipt(event, event.meta));
-  ledger.close();
+  const events = fleetActivity(workspace, windowStartTs, windowEndTs);
 
   const chains: CrossAgentReceiptChain[] = [];
 

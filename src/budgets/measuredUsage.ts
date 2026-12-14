@@ -6,6 +6,13 @@ export function isBridgeReceipt(row: { runtime: string; event_type: string }, me
     meta.billingRole === BRIDGE_COPY;
 }
 
+/** Rehearsals consume their real provider budget but never count as ordinary operational activity. */
+export function excludeFromLiveTraffic(row: { runtime: string; event_type: string }, meta: Record<string, unknown>): boolean {
+  return isBridgeReceipt(row, meta) || (row.runtime === "gateway" && meta.practiceBatch !== undefined) ||
+    meta.auditType === "VOICE_LIVEKIT_V1" || meta.auditType === "EVAL_CONVERSATION_V1" ||
+    (meta.caseExecution as { casebookId?: unknown } | undefined)?.casebookId === "eval-conversation:v1";
+}
+
 export const usageNumber = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const first = (row: Record<string, unknown>, keys: readonly string[]): number | null => {
   for (const key of keys) if (row[key] !== undefined && row[key] !== null) return usageNumber(row[key]);

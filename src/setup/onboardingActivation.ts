@@ -1,4 +1,5 @@
-import { isBridgeReceipt } from "../budgets/measuredUsage.js";
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { join } from "node:path";
 import { z } from "zod";
 import { refineControlMapping, providerSchema } from "../bridge/hookProviders.js";
@@ -448,8 +449,8 @@ export function projectOnboardingActivation(input: {
         reasons.add("EVIDENCE_RECEIPT_INVALID");
         continue;
       }
-      if (!isBridgeReceipt(row.event, row.meta) && !(row.source === "gateway" && row.meta.practiceBatch !== undefined))
-        verifiedRows.push(row);
+      // The receipt is projected on the original row. Only authenticated metadata says whether this was a rehearsal.
+      if (!excludeFromLiveTraffic(row.event, JSON.parse(openedMetadataJson(input.workspace, row.event)))) verifiedRows.push(row);
     }
     if (reasons.size > 0) return blockedProjection(input.agentId, reasons);
 

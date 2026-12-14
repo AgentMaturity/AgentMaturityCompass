@@ -1,3 +1,4 @@
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { randomUUID } from "node:crypto";
 import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
@@ -207,7 +208,7 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
   let llmTokens = 0;
   let blockedAudits: string[] = [];
   {
-    const evidence = data.evidence;
+    const evidence = data.evidence.map(row => evidenceForSessionVerification(input.workspace, row, snapshot));
     const scopedEvidence = evidence.filter((event) => {
       try {
         const meta = JSON.parse(event.meta_json) as Record<string, unknown>;

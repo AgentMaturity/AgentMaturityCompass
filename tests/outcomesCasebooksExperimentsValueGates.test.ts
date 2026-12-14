@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import {
   initOutcomeContract,
@@ -47,6 +47,8 @@ function newWorkspace(): string {
   roots.push(dir);
   const _savedVaultPass = process.env.AMC_VAULT_PASSPHRASE;
   process.env.AMC_VAULT_PASSPHRASE = "outcome-tests-passphrase";
+  // A new fixture cannot inherit the recorder pin of a different workspace.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   writeRuntimeFirewallPolicy({ workspace: dir, mode: "observe" }); // AXR-01: ToolHub and hook control apply the runtime firewall as the native pipeline does; unsigned, it blocks every call.
@@ -181,6 +183,7 @@ function writeSimpleContract(params: {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const dir = roots.pop();
     if (dir) {

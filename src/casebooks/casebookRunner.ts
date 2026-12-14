@@ -4,6 +4,7 @@ import { openLedger, verifyEvidenceEventIntegrity, type Ledger } from "../ledger
 import { readdirSync } from "node:fs";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
 import { finalAssistantText } from "../eval/evaluatorChecks.js";
@@ -230,6 +231,7 @@ function runCasebookAtWindow(params: {
   const ledger = actualLedger ?? openLedger(params.workspace);
   try {
     const evidence = ledger.getEventsBetween(start, end)
+      .map(row => evidenceForSessionVerification(params.workspace, row))
       .map((event) => ({ event, meta: parseMeta(event) }))
       .filter((row): row is { event: EvidenceEvent; meta: Record<string, unknown> } => row.meta !== null && (row.meta.agentId ?? "default") === agentId);
 

@@ -21,6 +21,7 @@ import {
   type ComplianceReportJson
 } from "./mappingSchema.js";
 import { coverageScore } from "./coverageScorer.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { countAttestedOnce, effectiveTrustTier, eventMeta, evidenceProducer, readerTrustFor } from "../claims/evidenceProvenance.js";
 import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isDiagnosticGeneratedAudit } from "../diagnostic/runVerdictReceipt.js";
@@ -249,7 +250,7 @@ export function generateComplianceReport(params: {
     // A diagnostic run's own audit rows are AMC bookkeeping, left out exactly as the diagnostic leaves them out.
     const subjectRows = source.rows.map(row => evidenceForSessionVerification(workspace, row))
       .filter((row) => subjectRole(row, agentId, "agent") === "positive" && evidenceProducer(row) !== "synthetic"
-      && !isDiagnosticGeneratedAudit(row.event_type, eventMeta(row)));
+      && !excludeFromLiveTraffic(row, eventMeta(row)) && !isDiagnosticGeneratedAudit(row.event_type, eventMeta(row)));
     const tiers = new Map(subjectRows.map((row) => [row, source.chainError ? "SELF_REPORTED" : effectiveTrustTier(row, reader)]));
     for (const event of countAttestedOnce(subjectRows, (row) => tiers.get(row), { startTs: windowStartTs, endTs: windowEndTs })) {
       const tier = tiers.get(event);

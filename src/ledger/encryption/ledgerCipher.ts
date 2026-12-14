@@ -145,16 +145,19 @@ export class MalformedStoredMetadata extends Error {
   }
 }
 
-export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
+export function openedMetadataJson(workspace: string, row: Pick<EvidenceEvent, "id" | "meta_json">, localReadOnly = false): string {
   let sealed: boolean;
   try {
     sealed = hasSealedMetadata(row.meta_json);
   } catch (cause) {
     throw new MalformedStoredMetadata(cause);
   }
-  return sealed
-    ? { ...row, meta_json: openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) }
-    : row;
+  return sealed ? openSealedMetadata(workspace, row.id, row.meta_json, localReadOnly) : row.meta_json;
+}
+
+export function evidenceWithOpenedMetadata(workspace: string, row: EvidenceEvent, localReadOnly = false): EvidenceEvent {
+  const metadata = openedMetadataJson(workspace, row, localReadOnly);
+  return metadata === row.meta_json ? row : { ...row, meta_json: metadata };
 }
 
 /** Keep malformed outer bytes for the verifier to reject with its per-event diagnostic. Authentication errors propagate. */

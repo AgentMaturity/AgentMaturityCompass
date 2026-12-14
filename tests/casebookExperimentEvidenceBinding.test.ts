@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -31,6 +31,7 @@ import { meanDifference, pairedBootstrapCI, pairedStandardizedEffect, bootstrapD
 const roots: string[] = [];
 const savedPass = process.env.AMC_VAULT_PASSPHRASE;
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true });
   if (savedPass === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = savedPass;
 });
@@ -39,6 +40,8 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-case-binding-"));
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "case-binding-tests-passphrase";
+  // A new fixture cannot inherit the recorder pin of a different workspace.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   initBudgets(dir, "default");

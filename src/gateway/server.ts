@@ -1,3 +1,4 @@
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { randomUUID } from "node:crypto";
@@ -477,12 +478,9 @@ function usageCountersLastMinute(ledger: ReturnType<typeof openLedger>, agentId:
   let tokens = 0;
 
   for (const event of events) {
-    let meta: Record<string, unknown> = {};
-    try {
-      meta = JSON.parse(event.meta_json) as Record<string, unknown>;
-    } catch {
-      meta = {};
-    }
+    if (event.event_type !== "llm_request" && event.event_type !== "llm_response") continue;
+    // Keep the stored row intact. An unavailable key cannot turn billed tokens into zero.
+    const meta = JSON.parse(openedMetadataJson(ledger.workspace, event)) as Record<string, unknown>;
     if ((meta.agentId ?? "default") !== agentId || isBridgeReceipt(event, meta)) {
       continue;
     }

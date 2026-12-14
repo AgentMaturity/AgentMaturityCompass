@@ -1,3 +1,5 @@
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
+import { eventMeta } from "../claims/evidenceProvenance.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { storeKey } from "../evidence/sessionAudit.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
@@ -67,7 +69,7 @@ function readFirstSealedNativeTurn(workspace: string, agentId: string): NativeSe
     openTurn.delete(row.session_id);
     const completed = rows.some((turnRow) => turnRow.event_type === "turn/end" && readTurnEndMeta(turnRow.meta_json)?.reason === "complete");
     const stepped = rows.some((turnRow) => turnRow.event_type === "step/start" || turnRow.event_type === "request/header");
-    if (!completed || !stepped) continue;
+    if (!completed || !stepped || rows.some(event => excludeFromLiveTraffic(event, eventMeta(event)))) continue;
     return { sessionId: row.session_id, sealEventId: row.id, sealEventHash: row.event_hash, observedAt: row.ts,
       standIn: rows.some((turnRow) => turnRow.event_type === "request/header" && providerOf(turnRow) === STUB_PROVIDER_ID) };
   }
