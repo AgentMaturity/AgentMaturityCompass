@@ -100,12 +100,12 @@ export function dummyProviderKeyEnv(): Record<string, string> {
  * and its PIN) and reads AMC's credential store. The child is AMC, not a model command; its shells get an allow-listed
  * environment without these.
  */
-const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
   "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE",
   "AMC_POSTGRES_URL_FILE", "AMC_PRIVACY_HASH_SALT"]; // its evidence store, and the salt its own trace hashes use
 
 /** Dropped from a Studio CLI-bridge child: the vault unlock variables, the credential-store pointer and the HSM PIN. */
-const BRIDGED_CLI_CHILD_DROPS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+const BRIDGED_CLI_CHILD_DROPS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
   "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE"];
 
 /**

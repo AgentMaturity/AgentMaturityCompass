@@ -155,12 +155,12 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     const upstream = await startUpstream(seen);
     initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
 
-    // `env: {}` removes the inherited environment from the layering, so the
+    // The isolated vault environment removes the inherited environment from the layering, so the
     // file layer is both the answer and writable — which is the situation an
     // operator rotating a key with `amc credentials set` is actually in.
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false,
       projectDir: workspace
     });
@@ -222,7 +222,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
 
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({}),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false,
       projectDir: workspace
     });
@@ -288,7 +288,7 @@ describe("upstream credential resolution rules", () => {
   it("does not report a file-supplied reference as a missing env var at start-up", () => {
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false
     });
     cleanups.push(() => credentials.close());
@@ -303,7 +303,7 @@ describe("upstream credential resolution rules", () => {
   it("closes only a store it created", async () => {
     const supplied = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false
     });
     cleanups.push(() => supplied.close());

@@ -14,10 +14,9 @@
  * purpose: half-applied layers would let a reload that failed on the second
  * file leave the first one's values live.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { assertOwnerOnly } from "./credentialsFilePermissions.js";
-import { parseCredentialsFile } from "./credentialsFileFormat.js";
+import { openCredentialDocument } from "./credentialsVault.js";
 import type { CredentialsPaths } from "./credentialsPaths.js";
 import { readDotenvLayer } from "./dotenvLayer.js";
 import type { CredentialLayer } from "./credentialResolution.js";
@@ -48,44 +47,6 @@ function emptyMap(): ReadonlyMap<string, string> {
   return new Map<string, string>();
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
-}
-
-/**
- * Reads the AMC-owned file, asserting permissions on it and on its directory.
- *
- * Both assertions run on every call, not only the first, because this is the
- * function every reload goes through — which is what makes "asserted at boot
- * and on every reload" true rather than aspirational.
- */
-function readOwnedFile(paths: CredentialsPaths): {
-  readonly entries: ReadonlyMap<string, string>;
-  readonly present: boolean;
-} {
-  let directoryStats;
-  try {
-    directoryStats = statSync(paths.homeDir);
-  } catch (error) {
-    // No directory means no store yet; a store that does not exist cannot leak.
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-  assertOwnerOnly({ path: paths.homeDir, kind: "directory", stats: directoryStats });
-
-  let raw: string;
-  try {
-    const fileStats = statSync(paths.file);
-    assertOwnerOnly({ path: paths.file, kind: "file", stats: fileStats });
-    raw = readFileSync(paths.file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-
-  return { entries: parseCredentialsFile(paths.file, raw), present: true };
-}
-
 /**
  * Takes a fresh reading of every file-backed layer.
  *
@@ -97,15 +58,15 @@ function readOwnedFile(paths: CredentialsPaths): {
  * empty".
  */
 export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true,
-  projectEnvAdmitted?: ProjectEnvAdmitted): CredentialsSnapshot {
-  const owned = readOwnedFile(paths);
+  projectEnvAdmitted?: ProjectEnvAdmitted, env: NodeJS.ProcessEnv = process.env): CredentialsSnapshot {
+  const owned = openCredentialDocument(paths, env);
   const project = readProjectLayer(paths.projectEnvFile, includeDotenv, projectEnvAdmitted);
   return Object.freeze({
     file: owned.entries,
     projectEnv: project.entries,
     userEnv: includeDotenv ? readDotenvLayer(paths.userEnvFile) : new Map(),
     loadedAt: new Date().toISOString(),
-    filePresent: owned.present,
+    filePresent: owned.digest !== null,
     projectEnvSkipped: project.skipped
   });
 }
@@ -143,6 +104,7 @@ export function credentialLayersFor(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly name: string;
 }): readonly CredentialLayer[] {
+  if (/^AMC_(?:CREDENTIALS_PASSPHRASE_FILE|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(input.name)) return [];
   return [
     { source: "env", raw: input.env[input.name] },
     { source: "file", raw: input.snapshot.file.get(input.name) },

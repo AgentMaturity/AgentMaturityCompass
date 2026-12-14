@@ -34,7 +34,8 @@ describe("chat setup's terminal side", () => {
     const file = join(root, "credentials.yaml");
     const stored = await deps.storeCredential({ ref: "ANTHROPIC_API_KEY", value: "sk-fixture-not-printed", options: { workspace: root, credentialsFile: file } });
     expect(stored).toBe(file);
-    expect(readFileSync(file, "utf8")).toContain("ANTHROPIC_API_KEY");
+    expect(readFileSync(file, "utf8")).toContain("aes-256-gcm");
+    expect(readFileSync(file, "utf8").includes("sk-fixture-not-printed")).toBe(false);
     expect(statSync(file).mode & 0o077).toBe(0);
   });
 });

@@ -115,6 +115,12 @@ describe("DXB-14: the unconfined shell gets an allow-listed environment", () => 
 });
 
 describe("secrets the WP36 name pattern missed (secsweep 2026-10-31)", () => {
+  test("only the trusted runtime child keeps the operator credential vault mount", () => {
+    const parent = { AMC_CREDENTIALS_PASSPHRASE_FILE: "/run/secrets/credentials", PATH: "/bin" };
+    for (const child of [stripProviderKeys(parent), stripAmcSecrets(parent), bridgedCliChildEnv(parent)])
+      expect(child.AMC_CREDENTIALS_PASSPHRASE_FILE).toBeUndefined();
+    expect(runtimeChildEnv(parent, true)).toMatchObject(parent);
+  });
   test("the Postgres URL file and the privacy hash salt reach no launched agent; the AMC runtime child keeps them", () => {
     const parent = { AMC_POSTGRES_URL_FILE: "/run/secrets/pg-url", AMC_PRIVACY_HASH_SALT: "wp36-salt-value", PATH: "/bin" };
     expect(Object.keys(stripProviderKeys(parent))).toEqual(["PATH"]);

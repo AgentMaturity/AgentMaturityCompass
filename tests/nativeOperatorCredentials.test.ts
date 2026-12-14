@@ -41,7 +41,7 @@ test("layered mode ignores the .env of a folder this machine has not trusted", (
 });
 
 test("operator exclusion survives explicit reload and credential writes/unsets", async () => {
-  const f = fixture(false);
+  const f = fixture(false, { AMC_VAULT_PASSPHRASE: "operator-store-disposable" });
   await f.store.set(ref, "synthetic-operator-file-value");
   expect(f.store.resolve(ref)).toBe("synthetic-operator-file-value");
   expect(f.store.describe(ref).source).toBe("file");

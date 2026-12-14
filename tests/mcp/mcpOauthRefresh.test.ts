@@ -40,7 +40,7 @@ async function authority(): Promise<Authority> {
   const home = join(root, "credentials"); mkdirSync(home, { mode: 0o700 });
   const file = join(home, ".credentials.yaml");
   const a: Authority = { origin: "", endpoint: new URL("http://127.0.0.1/"), issuer: "", root, home, file,
-    store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null, userEnvPath: join(root, "unused-env"), includeDotenv: false, env: {} }),
+    store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null, userEnvPath: join(root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } }),
     refreshRequests: 0, reuseRejected: 0, bearers: [], nextExpiresIn: 3600, tokenDelayMs: 150, validAccess: new Set(["access-0"]), refresh: "refresh-0" };
   let generation = 0;
   const json = (res: import("node:http").ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -97,7 +97,7 @@ function grant(a: Authority, expiresAt: Date): NativeMcpOAuthGrant {
 }
 const config = { kind: "oauth2" as const, clientId: "synthetic-client" };
 const otherStore = (a: Authority) => new NativeMcpOAuthTokenStore({ homeDir: a.home, path: a.file, projectDir: null,
-  userEnvPath: join(a.root, "unused-env"), includeDotenv: false, env: {} });
+  userEnvPath: join(a.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } });
 
 describe("WP41 MCP OAuth refresh coordination", () => {
   test("PXA-18: two concurrent refreshes in one process redeem one rotating refresh token", async () => {
@@ -119,7 +119,7 @@ describe("WP41 MCP OAuth refresh coordination", () => {
     const script = `
       const { resolveNativeMcpOAuth } = await import(${JSON.stringify(join(CHECKOUT, "dist/mcp/oauth/authorize.js"))});
       const { NativeMcpOAuthTokenStore } = await import(${JSON.stringify(join(CHECKOUT, "dist/mcp/oauth/tokenStore.js"))});
-      const store = new NativeMcpOAuthTokenStore(${JSON.stringify({ homeDir: a.home, path: a.file, projectDir: null, userEnvPath: join(a.root, "unused-env"), includeDotenv: false, env: {} })});
+      const store = new NativeMcpOAuthTokenStore(${JSON.stringify({ homeDir: a.home, path: a.file, projectDir: null, userEnvPath: join(a.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } })});
       const resolved = await resolveNativeMcpOAuth({ endpoint: new URL(${JSON.stringify(a.endpoint.href)}), config: ${JSON.stringify(config)}, store, timeoutMs: ${TIMEOUT} });
       process.stdout.write(resolved.accessToken);`;
     const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });

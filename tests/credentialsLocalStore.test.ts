@@ -3,6 +3,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openCredentialDocument } from "../src/credentials/credentialsVault.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credentials/credentialsErrors.js";
 import { CredentialsFileParseError } from "../src/credentials/credentialsStoreErrors.js";
@@ -69,7 +70,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
     open = (env = {}, overrides = {}) => {
       const service = new LocalCredentialsService({
         path: file,
-        env,
+        env: Object.assign(env, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }),
         watch: overrides.watch ?? false,
         debounceMs: 10,
         lockTimeoutMs: overrides.lockTimeoutMs,
@@ -407,7 +408,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(credentialRef("_THIRD_KEY"), "third-value");
 
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).toContain("# Managed by AMC. Every value below is a credential.");
       expect(text).toContain("# rotated 2026-01-04");
       expect(text).toContain("# The provider for the staging tenant.");
@@ -422,7 +423,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(credentialRef("_SECOND_KEY"), "rotated-value");
 
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).toContain("# Managed by AMC. Every value below is a credential.");
       expect(text).toContain("# rotated 2026-01-04");
       expect(text).toContain('_FIRST_KEY: "first-value"');
@@ -449,7 +450,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       // scalar instead, so "one line holds at most one secret" stays true —
       // which is what every position-only parse error in this store relies on
       // to be safe to print.
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).not.toContain("|-");
       expect(text.split("\n").filter((line) => line.includes("BEGIN KEY"))).toHaveLength(1);
     });
@@ -466,15 +467,10 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(KEY, "mine");
 
-      // Another process adds a key while this store is holding an older copy —
-      // it is not watching, so it has no idea. A write that re-serialised its
-      // in-memory view here would silently delete the other process's entry.
-      writeFileSync(
-        file,
-        `${readFileSync(file, "utf8")}AMC_TEST_EXTERNAL_KEY: "theirs"\n`,
-        { mode: 0o600 }
-      );
-
+      // A second writer must be preserved when the first writer has an older snapshot.
+      const second = open();
+      await second.set(credentialRef("AMC_TEST_EXTERNAL_KEY"), "theirs");
+      expect(readFileSync(file, "utf8").includes("theirs")).toBe(false);
       await service.set(OTHER, "also-mine");
 
       const reopened = open();
@@ -487,7 +483,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const nestedHome = join(home, "nested", "amc");
       const service = new LocalCredentialsService({
         path: join(nestedHome, ".credentials.yaml"),
-        env: {},
+        env: { AMC_VAULT_PASSPHRASE: "store-disposable-secret" },
         watch: false,
         projectDir,
         userEnvPath: userEnvFile,

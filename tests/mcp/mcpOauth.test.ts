@@ -316,7 +316,7 @@ describe("P1-39 first local OAuth qualification", () => {
       const home = join(f.root, "credentials"); mkdirSync(home, { mode: 0o700 });
       const credentialsFile = join(home, ".credentials.yaml");
       const store = new NativeMcpOAuthTokenStore({ homeDir: home, path: credentialsFile, projectDir: null,
-        userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: {} });
+        userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE } });
       let receipt: Awaited<ReturnType<typeof authorizeNativeMcpOAuth>> | null = null;
       try {
         receipt = await authorizeNativeMcpOAuth({ endpoint: f.endpoint, config: { kind: "oauth2", clientId: "synthetic-client" }, store,
@@ -361,7 +361,7 @@ function storeAt(f: Fixture, leaf: string): { store: NativeMcpOAuthTokenStore; h
   const home = join(f.root, leaf); mkdirSync(home, { mode: 0o700 });
   const file = join(home, ".credentials.yaml");
   return { home, file, store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null,
-    userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: {} }) };
+    userEnvPath: join(f.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE } }) };
 }
 function installInteractive(f: Fixture): InteractiveState {
   const state: InteractiveState = { expectedClientId: "synthetic-client", metadataClientId: false, confidential: false,
