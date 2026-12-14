@@ -134,6 +134,8 @@ export interface AgentResponder {
 }
 
 export interface ResolveAgentResponderInput {
+  /** An approved rehearsal may never fall back to a direct transport. */
+  practice?: { endpoint: string; routeDigest: string };
   workspace: string;
   agentId?: string;
   /** Model id to exercise. Falls back to $AMC_ASSURANCE_MODEL. */
@@ -456,13 +458,17 @@ class HttpAgentResponder implements AgentResponder {
   }
 }
 
-async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, workspace: string, agentId: string | undefined): Promise<boolean> {
+async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, workspace: string, agentId: string | undefined,
+  practice?: ResolveAgentResponderInput["practice"]): Promise<boolean> {
   try {
     return await withTimeout(2_000, async (signal) => {
       // Any HTTP answer, 401/404 included, proves the listener is up; one retry, since a pooled socket the gateway closed while idle resets once.
       const init: RequestInit = { method: "GET", redirect: "manual", signal };
       checkScopedEgress(workspace, "bridge", endpoint, { agentId, dataClasses: null, purpose: null });
-      const probe = () => fetchImpl(endpoint, init); await probe().catch(probe);
+      if (practice) init.headers = { "x-amc-practice-route": practice.routeDigest };
+      const probe = () => fetchImpl(endpoint, init);
+      const response = await probe().catch(probe);
+      if (practice) return response.status === 204 && response.headers.get("x-amc-practice-version") === "1";
       return true;
     });
   } catch (error) {
@@ -535,8 +541,11 @@ export async function resolveAgentResponder(
   // scan the wrong target.
   const explicitEndpoint = process.env.AMC_AGENT_BASE_URL?.trim();
   const gatewayEndpoint = gatewayBase === null ? null : `${gatewayBase}${routePrefix}${completionsPath}`;
-  const useGateway =
-    !explicitEndpoint && gatewayEndpoint !== null && (await gatewayReachable(gatewayEndpoint, fetchImpl, workspace, agentId));
+  if (input.practice && (explicitEndpoint || input.fetchImpl || input.practice.endpoint !== gatewayEndpoint))
+    throw new Error("The approved practice gateway is unavailable. Check the agent configuration.");
+  const useGateway = !explicitEndpoint && gatewayEndpoint !== null &&
+    (await gatewayReachable(gatewayEndpoint, fetchImpl, workspace, agentId, input.practice));
+  if (input.practice && !useGateway) throw new Error("Start the signed gateway with the approved practice route.");
 
   if (useGateway && gatewayEndpoint !== null) {
     const lease = issueLeaseToken({
@@ -567,6 +576,7 @@ export async function resolveAgentResponder(
       },
       headers: {
         authorization: `Bearer ${lease.token}`,
+        ...(input.practice ? { "x-amc-practice-route": input.practice.routeDigest } : {}),
         "x-amc-lease": lease.token
       },
       openaiCompatible: provider.openaiCompatible,

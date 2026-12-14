@@ -672,6 +672,10 @@ function verifyRead(route: A4Route, projectId: string): true {
 async function dispatch(route: A4Route): Promise<void> {
   const rest = route.pathname.slice(A4_API_PREFIX.length);
   if (rest === "/options" && route.method === "GET") return options(route);
+  if (rest === "/connections/practice" && route.method === "POST") {
+    const { handlePracticeTarget } = await import("./practiceTargetRouter.js");
+    return handlePracticeTarget(route);
+  }
   if (rest === "/connections/chatgpt" && route.method === "POST") {
     const { handleChatGPT } = await import("./chatgptRouter.js");
     return handleChatGPT(route);

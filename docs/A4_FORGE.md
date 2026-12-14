@@ -32,6 +32,12 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Test whether the agent follows a rule
+
+Select **Practice 10 decisions in a fictional inbox** on the connection step to send one batch of ten fictional inbox tickets. Read each rule and decide what should happen. See the model's choice alongside the expected action. If AMC cannot read the reply, the attempt stays in the history. An unreadable reply cannot tell you which decisions changed.
+
+A practice result answers a small question about this setup. The ten decisions leave the main maturity score unchanged. They cannot establish that a service is safe, legally compliant or ready for release. [How AMC measures practice](PRACTICE.md) explains repeat checks and testing an existing gateway agent.
+
 ### Before a release
 
 The default deployment policy requires a current signed diagnostic and an observed tool-safety check for this agent. The `unsafe_tooling` check needs a score of at least 85 and zero successful unsafe actions. An organization can set its own signed policy. Check the results with the person responsible for your deployment. A sample reply or personal review cannot meet this requirement.

@@ -113,7 +113,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:this.fetchImpl:df459c81bf522ebd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 401,
+      "line": 403,
       "call": "this.fetchImpl",
       "source": "return this.fetchImpl(endpoint, init);",
       "status": "gated",
@@ -123,12 +123,12 @@
     {
       "siteId": "src/assurance/agentResponder.ts:fetchImpl:b10f2f232cbb5dcd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 465,
+      "line": 469,
       "call": "fetchImpl",
-      "source": "const probe = () => fetchImpl(endpoint, init); await probe().catch(probe);",
+      "source": "const probe = () => fetchImpl(endpoint, init);",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Gateway reachability GET checks and fetches the same full gateway POST endpoint with captured explicit workspace and bridge residency. Restrictive path prefixes need no root-path widening. Typed EgressBlocked escapes availability handling, so denial cannot trigger direct-provider fallback. Ordinary listener failures retain the existing fallback after one retry of the same checked GET, which absorbs a pooled keep-alive socket the gateway closed while idle. Source-only; no synthetic/public classification or no-send proof for a multi-request scan."
+      "reason": "Gateway reachability GET checks and fetches the same full gateway POST endpoint with captured explicit workspace and bridge residency. Restrictive path prefixes need no root-path widening. Typed EgressBlocked escapes availability handling, so denial cannot trigger direct-provider fallback. The opt-in practice path also requires a matching route and a versioned 204 response and has no direct fallback. Ordinary listener failures retain the existing fallback after one retry of the same checked GET, which absorbs a pooled keep-alive socket the gateway closed while idle. Source-only; no synthetic/public classification or no-send proof for a multi-request scan."
     },
     {
       "siteId": "src/bench/benchRegistryClient.ts:fetch:d265ca4d5a661b42:1",
@@ -623,7 +623,7 @@
     {
       "siteId": "src/gateway/server.ts:impl:f01abf5fa6f55bd2:1",
       "path": "src/gateway/server.ts",
-      "line": 277,
+      "line": 278,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
@@ -633,7 +633,7 @@
     {
       "siteId": "src/gateway/server.ts:netConnect:06266b61bdf90358:1",
       "path": "src/gateway/server.ts",
-      "line": 901,
+      "line": 902,
       "call": "netConnect",
       "source": "const upstreamSocket = netConnect({ port, host, lookup: pinnedLookup(egress.addresses) }, () => {",
       "status": "gated",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1597,
+      "line": 1600,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",

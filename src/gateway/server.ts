@@ -30,6 +30,7 @@ import type { CredentialsService } from "../credentials/credentialsService.js";
 import { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS, redactBody, redactHeaders, redactRequestTarget } from "./redaction.js";
 import { protectedDataOptedIn } from "../dataflow/processorRegistry.js";
 import { admitProviderHttpRequest, dataFlowRefusalBody } from "../dataflow/providerAdmission.js";
+import { practiceHeader, practiceProbe } from "./practiceRoute.js";
 import { relayGatewayResponse } from "./streamPassthrough.js";
 import { monitorPublicKeyFingerprint } from "../receipts/receipt.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -1089,6 +1090,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       targetUrl.search = incomingUrl.search;
 
       const attributedAgentId = extractAgentId(route, req.headers);
+      if (practiceProbe(req, res, signature.valid, resolvedConfig, route, attributedAgentId, method, forwardedPath, incomingUrl.search)) return;
       const leaseCarrier = extractLeaseCarrier({
         headers: req.headers,
         url: incomingUrl,
@@ -1276,6 +1278,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
       delete outboundHeaders.host;
       delete outboundHeaders["content-length"];
       delete outboundHeaders["x-amc-lease"];
+      delete outboundHeaders[practiceHeader];
       delete outboundHeaders["x-amc-agent-id"];
       delete outboundHeaders["x-amc-workorder-id"];
       delete outboundHeaders["x-amc-client-process"];

@@ -51,7 +51,9 @@ export function choose(starters, pack) {
       <div class="try-note"><p class="try-kicker">${esc(pack.name)}</p><h3>${esc(pack.task)}</h3>
         <p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p>
         ${btn("Use this example", "choose")}</div></div>
-    <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>`);
+    <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
+    <details id="existingAgent" class="try-existing"><summary>Test an existing gateway agent</summary>
+      <div role="alert" hidden></div><div data-agent-content></div></details>`);
 }
 
 export function define(pack, draft, project) {
@@ -273,6 +275,10 @@ function practicePanel(task, data, matched, output, status) {
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
   }
+  return practiceResults(data, modelName(task), matched, reply);
+}
+
+export function practiceResults(data, label, matched = true, reply = "") {
   const rows = [...data.checks].sort((a, b) => Number(a.passed) - Number(b.passed));
   const unreadable = rows.every(row => row.reason === "format");
   const comparison = !data.previous ? "There is no earlier readable batch for this setup." :
@@ -280,7 +286,7 @@ function practicePanel(task, data, matched, output, status) {
     "No previously correct choices were missed this time.";
   return `<section id="trialPracticeScore">
     <h3>${unreadable ? "AMC couldn’t read these choices" : `${data.matched} of ${rows.length} decisions matched`}</h3>
-    <p class="muted">${esc(modelName(task))} · Fictional inbox</p>
+    <p class="muted">${esc(label)} · Fictional inbox</p>
     ${!matched ? '<p class="try-warn">This run may refer to an earlier draft. Check the record before comparing it.</p>' : ""}
     ${unreadable ? "<p>AMC could not grade this attempt. It needs one named choice per ticket and the matching batch code. Check the original reply below or try another model. This attempt stays in your history.</p>" :
       `<p>${esc(comparison)} You can open any check to see the rule and the choice.</p>`}

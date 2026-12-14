@@ -14,13 +14,13 @@ import { method, profileDigest } from "./profile.js";
 import { commitment, historyOf, matchResult, PRACTICE_PAYLOAD, practiceEntry, practiceResult, practiceSession, readProof,
   type PracticeBinding, type PracticeEntry, type PracticeObservation } from "./receipts.js";
 
-function recorder(workspace: string, trust: TrustContext) {
-  if (process.env.AMC_NO_SIGN === "1" || resolveSessionStoreBackend(workspace) !== "sqlite")
+export function practiceMonitor(workspace: string, trust: TrustContext) {
+  if (process.env.AMC_EVALUATED_AGENT === "1" || process.env.AMC_NO_SIGN === "1" || resolveSessionStoreBackend(workspace) !== "sqlite")
     throw new Error("Practice needs a signed SQLite workspace.");
   const verdict = verifyLedgerForIssuance(workspace, { trust, checks: issuanceChecks(workspace) });
   const monitor = verdict.trustRoot.monitorFingerprint;
   if (!verdict.ok || !monitor || !verdict.trustRoot.anchored)
-    throw new Error("Verify the workspace against the operator's recorder before practising.");
+    throw new Error("Verify the signed workspace against the operator's recorder before practising.");
   return monitor;
 }
 
@@ -40,7 +40,7 @@ function record(ledger: Ledger, item: PracticeEntry) {
 }
 
 export function reservePractice(workspace: string, trust: TrustContext, request: PracticeBinding) {
-  const monitor = recorder(workspace, trust);
+  const monitor = practiceMonitor(workspace, trust);
   const ledger = openLedger(workspace);
   try {
     record(ledger, { ...request, monitor, profile: profileDigest, phase: "begin", at: Date.now() });
@@ -51,7 +51,7 @@ export function reservePractice(workspace: string, trust: TrustContext, request:
 function verifiedRecords(ledger: Ledger, trust: TrustContext) {
   const version = () => ledger.db.pragma("data_version", { simple: true });
   const before = version();
-  const monitor = recorder(ledger.workspace, trust);
+  const monitor = practiceMonitor(ledger.workspace, trust);
   const pins = new Map(getPurposeKeyHistory(ledger.workspace, "artifact-seal").map(key => [sha256Hex(key), key]));
   const now = Date.now();
   const rows = ledger.db.prepare(
@@ -103,4 +103,3 @@ export function readPractice(workspace: string, trust: TrustContext, request: Pr
     return practiceResult(entries, request, now);
   } finally { ledger.close(); }
 }
-

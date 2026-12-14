@@ -73,3 +73,10 @@
 #trialPracticeScore .try-missed summary span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .try-ticket-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; background: var(--surface); margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; }
 .try-ticket-pair strong { display: block; padding-top: 4px; }
+
+.try-existing { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+.try-existing > summary { padding-block: 10px; cursor: pointer; font-weight: 600; }
+.try-existing [role=alert] { margin-block: 12px; color: var(--danger, var(--ink)); }
+.try-existing-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 12px 0; }
+.try-existing-row > * { max-width: 100%; }
+.try-existing input { margin-bottom: 16px; }

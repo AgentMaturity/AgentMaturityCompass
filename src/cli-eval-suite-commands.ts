@@ -19,7 +19,7 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
+export interface RunOptions { target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
@@ -132,7 +132,8 @@ function registerRun(suite: Command): void {
   suite
     .command("run")
     .description("Run every task of a suite N times through the governed native agent and grade each attempt")
-    .argument("<suite>", "suite YAML (amc.eval-suite/v1)")
+    .argument("<suite>", "suite YAML (amc.eval-suite/v1) or @amc/practice")
+    .option("--target <id>", "approved gateway target for one @amc/practice rehearsal")
     .option("--provider <id>", "provider route: stub, or a configured provider id", "stub")
     .option("--model <model>", "model for the provider route")
     .option("--base-url <url>", "provider base URL override")
@@ -152,7 +153,18 @@ function registerRun(suite: Command): void {
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
     .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")
-    .action(async (suitePath: string, opts: RunOptions) => {
+    .action(async (suitePath: string, opts: RunOptions, command: Command) => {
+      if (suitePath === "@amc/practice" || opts.target !== undefined) {
+        if (suitePath !== "@amc/practice" || !opts.target || Object.keys(opts).some(key =>
+            !["target", "json"].includes(key) && command.getOptionValueSource(key) !== "default"))
+          throw new Error("Use amc eval suite run @amc/practice --target <id> with optional --json and no overrides.");
+        const { runTarget } = await import("./targets/runTarget.js");
+        const { loadTrustContext } = await import("./trust/trustContext.js");
+        const result = await runTarget(process.cwd(), loadTrustContext(), opts.target);
+        const title = `${result.matched}/10 practice decisions matched. ${result.drift} changed from correct to incorrect. This measures only the fictional inbox exercise.`;
+        emitClaimResult(title, result, suiteClaim("eval-suite:practice", "gateway"), opts);
+        return;
+      }
       try { await runAction(suitePath, opts); } catch (error) {
         const stop = interruptionReport(error, suitePath, opts);
         if (stop !== null) { for (const line of stop.lines) console.error(line); process.exitCode = stop.exitCode; return; }

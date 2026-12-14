@@ -1,5 +1,6 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
+import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import * as view from "./a4TrialView.js";
 
@@ -57,6 +58,7 @@ export async function mountTrial() {
   function draw(next, html, focus = true) {
     step = next;
     root.innerHTML = html;
+    if (step === 0) mountExistingAgent(root.querySelector("#existingAgent"), post);
     if (focus) {
       el("tryHeading").focus({ preventScroll: true });
       root.scrollIntoView({ block: "start" });
