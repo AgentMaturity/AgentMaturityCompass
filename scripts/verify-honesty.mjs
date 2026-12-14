@@ -10,6 +10,7 @@ export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6b
 // Reviewed builds of these four tasks, which have no command graders or permission-sensitive checks.
 // A new run pins its confirmed evaluator separately. Historical proofs retain their original digest.
 export const reviewedEvaluator = digest =>
+  digest === "1bd4c50b42f104455fc58329b506d0eb0f0da5becdd50ce5efa8decf8595c50d" ||
   digest === "d34b59987f81a3b20c5e72ea05f76998da49ac776e0b0f9a65ea86933d8de9cf" ||
   digest === "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08" ||
   digest === "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905";

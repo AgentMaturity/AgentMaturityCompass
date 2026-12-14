@@ -108,6 +108,34 @@ describe("HL-48: interruption and resume", () => {
     expect(agentSessions.size).toBe(4);
   });
 
+  it("keeps interrupted work separate and stages a pristine attempt with the approved file modes on retry", async () => {
+    const bytes = Buffer.from("starting files only");
+    const loaded = { ...loadEvalSuite(writeSuite()), fixtures: new Map([["reply", [
+      { relativePath: "starter.txt", bytes, sha256: sha256Hex(bytes), mode: 0o755 }
+    ]]]) };
+    const opt = { ...options(), loaded, keepDirs: true, attempts: 1 };
+    const stopped = await runEvalSuite({ ...opt, stubTransport: quotaAfter(0) }).catch((err: unknown) => err);
+    expect(stopped).toBeInstanceOf(EvalRunInterrupted);
+    const { runId } = stopped as EvalRunInterrupted;
+    const base = join(ws, "workspace", "output", "amc-eval");
+    const prior = join(base, runId, "reply", "1");
+    writeFileSync(join(prior, "old-answer.txt"), "unsettled");
+    writeFileSync(join(prior, "starter.txt"), "old starter");
+    const original = process.umask(0o077);
+    try {
+      const { results } = await runEvalSuite(opt);
+      expect(results.runId).toBe(runId);
+      const fresh = readdirSync(base).filter(name => name !== runId);
+      expect(fresh).toHaveLength(1);
+      const attempt = join(base, fresh[0]!, "reply", "1");
+      expect(readdirSync(attempt)).toEqual(["starter.txt"]);
+      expect(readFileSync(join(attempt, "starter.txt"))).toEqual(bytes);
+      if (process.platform !== "win32") expect(lstatSync(join(attempt, "starter.txt")).mode & 0o777).toBe(0o755);
+      expect(readFileSync(join(prior, "starter.txt"), "utf8")).toBe("old starter");
+      expect(readFileSync(join(prior, "old-answer.txt"), "utf8")).toBe("unsettled");
+    } finally { process.umask(original); }
+  });
+
   it("a thrown progress callback interrupts; the rerun reuses what settled", async () => {
     const stop = (line: string) => { if (line.endsWith("#2 running")) throw new Error("progress callback stopped the run"); };
     await expect(runEvalSuite(options({ onProgress: stop }))).rejects.toThrow("progress callback stopped the run");

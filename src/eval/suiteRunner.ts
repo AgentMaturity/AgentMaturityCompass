@@ -7,7 +7,7 @@
  * `EVAL_SUITE_RUN` audit row, so a later gate can refuse an edited file.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
@@ -38,7 +38,8 @@ import { findCalibration, judgeKey } from "./suiteJudgeCalibration.js";
 import { assertJudgeRoute } from "./judgeGrader.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
-import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
+import { gradeCommand, gradeText, writeSnapshot, type GraderResult } from "./suiteGraders.js";
+import { ensureContainedDir } from "../utils/containedFs.js";
 import { fixtureDigests, fixtureManifest, resultInputsDigest, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
@@ -223,16 +224,26 @@ interface AttemptPlan { readonly options: RunEvalSuiteOptions; readonly task: Ev
 const attemptName = (plan: AttemptPlan): string => plan.options.opaqueAttemptDirs === true
   ? sha256Hex(`${plan.runId}\0${plan.task.id}\0${plan.attempt}`).slice(0, 16) : join(plan.task.id, String(plan.attempt));
 
+/** Settled records survive resume. A partial attempt's files are never inputs to its retry. */
+function freshRunDirectory(workspace: string, runId: string): string {
+  const base = ensureContainedDir(workspace, "workspace/output/amc-eval");
+  const path = join(base, runId);
+  try {
+    mkdirSync(path, { mode: 0o700 });
+    return path;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return mkdtempSync(path + "-retry-");
+  }
+}
+
 /** Copies the agent-visible fixture into a fresh attempt directory (grader-only files never go there); returns it with its identity. */
 function prepareAttemptDir(plan: AttemptPlan): { attemptDir: string; attemptRoot: { dev: bigint; ino: bigint } } {
   const attemptDir = join(plan.runRoot, attemptName(plan));
-  mkdirSync(attemptDir, { recursive: true });
+  if (plan.options.opaqueAttemptDirs !== true) ensureContainedDir(plan.runRoot, plan.task.id);
+  mkdirSync(attemptDir, { mode: 0o700 });
   const made = statSync(attemptDir, { bigint: true });
-  for (const file of plan.options.loaded.fixtures.get(plan.task.id) ?? []) {
-    const target = join(attemptDir, ...file.relativePath.split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.bytes, { mode: file.mode });
-  }
+  writeSnapshot(attemptDir, plan.options.loaded.fixtures.get(plan.task.id) ?? []);
   return { attemptDir, attemptRoot: { dev: made.dev, ino: made.ino } };
 }
 
@@ -483,7 +494,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
   // Attempts live inside `workspace/output/`, the only area the shipped `fs.write` / `fs.edit` allowlist permits; the
   // attempt-scope guard then confines each attempt to its own directory. Anywhere else, every governed write is denied
   // by the allowlist before the eval guard is reached, and no task could ever write its answer.
-  const runRoot = join(options.workspace, "workspace", "output", "amc-eval", runId);
+  const runRoot = freshRunDirectory(options.workspace, runId);
   const startedAt = store?.createdAt ?? Date.now();
   const tasks: Array<{ taskId: string; attempts: EvalAttemptRecord[]; score: TaskScore; tags?: readonly string[] }> = [];
   const evaluations: AttemptEvaluation[] = [];
