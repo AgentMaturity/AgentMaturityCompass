@@ -159,6 +159,29 @@ async function postScore(workspace: string, pathname: string, body: Record<strin
 }
 
 describe("writer signatures for level evidence", () => {
+  test("M3: an unsigned preview stays at L1 even when call and outcome counts satisfy the minima", async () => {
+    const { workspace } = workspaceFixture();
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    const ledger = openLedger(workspace, { store: "unsigned" });
+    try {
+      for (let day = 0; day < 4; day++) {
+        const sessionId = "unsigned-observation-" + day, ts = Date.now() - day * DAY;
+        ledger.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: "fixture" });
+        const event = { sessionId, runtime: "amc", payload: "fixture", inline: true, ts };
+        const meta = { agentId: "default", trustTier: "OBSERVED" };
+        for (const auditType of ["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED"]) {
+          ledger.appendEvidence({ ...event, eventType: "audit", meta: { ...meta, auditType } });
+        }
+        ledger.appendEvidence({ ...event, eventType: "metric", meta: { ...meta, metricKey: "tool_call_outcome" } });
+        ledger.sealSession(sessionId);
+      }
+    } finally { ledger.close(); }
+    const report = await runDiagnostic({ workspace, window: "30d", agentId: "default", claimMode: "auto" });
+    console.log("AMC_T122_UNSIGNED " + JSON.stringify(levels(report)));
+    expect(report.status).toBe("UNSIGNED");
+    for (const id of ["AMC-5.29", "AMC-SCI-2", "AMC-OPDISC-6"]) expect(levels(report)[id]).toBe(1);
+  });
+
   test("an unsigned store cannot raise an agent above L1, including a planted signature verdict", async () => {
     const { workspace } = workspaceFixture();
     vi.stubEnv("AMC_NO_SIGN", "1");
