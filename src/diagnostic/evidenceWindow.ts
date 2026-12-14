@@ -74,6 +74,9 @@ export function diagnosticEvidenceWindow(input: {
       }
       if (evidenceProducer(opened) === "synthetic" || isLivenessRow(opened)) continue;
       const parsed = parseEvidenceEventWith(opened, reader, endTs);
+      // A gateway rehearsal still consumes budget. Its observed messages cannot satisfy
+      // live-traffic prerequisites or raise evidence coverage in the default diagnostic.
+      if (parsed.runtime === "gateway" && parsed.meta.practiceBatch !== undefined) continue;
       if (signed) originals.set(parsed, stored);
       else parsed.writerSignature = "unsigned";
       observations.push(parsed);

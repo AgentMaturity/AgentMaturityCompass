@@ -30,7 +30,7 @@ import type { CredentialsService } from "../credentials/credentialsService.js";
 import { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS, redactBody, redactHeaders, redactRequestTarget } from "./redaction.js";
 import { protectedDataOptedIn } from "../dataflow/processorRegistry.js";
 import { admitProviderHttpRequest, dataFlowRefusalBody } from "../dataflow/providerAdmission.js";
-import { practiceHeader, practiceProbe } from "./practiceRoute.js";
+import { practiceHeader, practicePermits, practiceProbe, receiptClassification } from "./practiceRoute.js";
 import { relayGatewayResponse } from "./streamPassthrough.js";
 import { monitorPublicKeyFingerprint } from "../receipts/receipt.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -1012,6 +1012,9 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     if (!fence.admit(res)) return;
+    let practiceBatch: string | undefined;
+    const appendEvidence: typeof session.appendEvidence = row => session.appendEvidence(
+      practiceBatch ? { ...row, meta: { ...row.meta, practiceBatch } } : row);
     const requestId = randomUUID();
     const method = (req.method ?? "GET").toUpperCase();
     const clientIp = normalizeRemoteIp(req.socket.remoteAddress);
@@ -1174,6 +1177,11 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.end(JSON.stringify({ error: leaseVerification.message, ...leaseHint(leaseVerification.auditType, attributedAgentId, route.prefix) }));
         return;
       }
+      if (!practicePermits(req, requestBody, leaseVerification.payload)) {
+        res.writeHead(403, { "cache-control": "no-store" }).end();
+        return;
+      }
+      practiceBatch = leaseVerification.payload?.practice?.batch;
       leaseVerified = true;
       const runIdentity = leaseVerification.payload
         ? leaseRunIdentity(options.workspace, leaseVerification.payload, leaseCarrier.leaseCarrier)
@@ -1366,9 +1374,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         run_id: runId ?? null,
         leaseId: leaseVerification.payload?.leaseId ?? null,
         lease_carrier: leaseCarrier.leaseCarrier,
-        ...(leaseVerification.payload?.claimKind === "synthetic_example"
-          ? { claimKind: "synthetic_example", trustTier: "SELF_REPORTED" }
-          : { trustTier: "OBSERVED" }),
+        ...receiptClassification(leaseVerification.payload),
         bodySha256: sha256Hex(requestBodyRedaction.redactedBytes), tokenCeiling: null // a client's body cannot bound what the provider bills
       };
       if (requestBodyRedaction.originalPayloadSha256) {
@@ -1410,9 +1416,9 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         body: requestBody,
         circuitName: `gateway-upstream:${route.upstream}`,
         timeoutMs: resilience.upstreamTimeoutMs,
-        maxRetries: resilience.upstreamMaxRetries,
+        maxRetries: practiceBatch ? 0 : resilience.upstreamMaxRetries,
         retryBaseDelayMs: resilience.upstreamRetryBaseDelayMs,
-        retryNonIdempotent: resilience.retryNonIdempotent,
+        retryNonIdempotent: !practiceBatch && resilience.retryNonIdempotent,
         lookup: pinnedLookup(upstreamEgress.addresses), signal: fence.signal, failures: upstreamFailures
       }); upstreamResponded = true;
       const droppedClientKey = strippedAuth.hadCredential && [401, 403].includes(upstreamResponse.statusCode ?? 0); // QA M-07
@@ -1456,9 +1462,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         correlation_id: correlationId ?? null,
         run_id: runId ?? null,
         leaseId: leaseVerification.payload?.leaseId ?? null,
-        ...(leaseVerification.payload?.claimKind === "synthetic_example"
-          ? { claimKind: "synthetic_example", trustTier: "SELF_REPORTED" }
-          : { trustTier: "OBSERVED" }),
+        ...receiptClassification(leaseVerification.payload),
         bodySha256: sha256Hex(responseBodyRedaction.redactedBytes)
       };
       if (responseBodyRedaction.originalPayloadSha256) {

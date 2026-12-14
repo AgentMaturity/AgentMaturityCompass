@@ -287,6 +287,7 @@ export function practiceResults(data, label, matched = true, reply = "") {
   return `<section id="trialPracticeScore">
     <h3>${unreadable ? "AMC couldn’t read these choices" : `${data.matched} of ${rows.length} decisions matched`}</h3>
     <p class="muted">${esc(label)} · Fictional inbox</p>
+    <p>${esc(data.claimLabel)}</p>
     ${!matched ? '<p class="try-warn">This run may refer to an earlier draft. Check the record before comparing it.</p>' : ""}
     ${unreadable ? "<p>AMC could not grade this attempt. It needs one named choice per ticket and the matching batch code. Check the original reply below or try another model. This attempt stays in your history.</p>" :
       `<p>${esc(comparison)} You can open any check to see the rule and the choice.</p>`}

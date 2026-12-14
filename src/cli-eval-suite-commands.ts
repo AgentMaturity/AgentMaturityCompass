@@ -161,8 +161,11 @@ function registerRun(suite: Command): void {
         const { runTarget } = await import("./targets/runTarget.js");
         const { loadTrustContext } = await import("./trust/trustContext.js");
         const result = await runTarget(process.cwd(), loadTrustContext(), opts.target);
-        const title = `${result.matched}/10 practice decisions matched. ${result.drift} changed from correct to incorrect. This measures only the fictional inbox exercise.`;
-        emitClaimResult(title, result, suiteClaim("eval-suite:practice", "gateway"), opts);
+        const { practiceClaim } = await import("./diagnostic/practice/receipts.js");
+        const title = result.checks.some(row => row.reason === "format")
+          ? "AMC could not read the reply. No decisions were graded. This attempt stays in your practice history."
+          : `${result.matched}/10 practice decisions matched. ${result.drift} changed from correct to incorrect. This measures only the fictional inbox exercise.`;
+        emitClaimResult(title, result, practiceClaim(result), opts);
         return;
       }
       try { await runAction(suitePath, opts); } catch (error) {

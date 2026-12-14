@@ -23,6 +23,7 @@ export interface IssueLeaseInput {
   workspaceId?: string;
   agentId: string;
   claimKind?: "synthetic_example";
+  practice?: LeasePayload["practice"];
   ttlMs: number;
   scopes: LeaseScope[];
   routeAllowlist: string[];
@@ -57,6 +58,7 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
     workspaceId: input.workspaceId ?? "default",
     agentId: input.agentId,
     ...(input.claimKind === undefined ? {} : { claimKind: input.claimKind }),
+    ...(input.practice ? { practice: input.practice } : {}),
     workOrderId: input.workOrderId ?? null,
     scopes: input.scopes,
     ...(input.executeActionClasses === undefined ? {} : { executeActionClasses: input.executeActionClasses }),

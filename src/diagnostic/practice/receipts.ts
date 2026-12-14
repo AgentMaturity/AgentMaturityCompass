@@ -1,5 +1,7 @@
 import jcs from "canonicalize";
 import { z } from "zod";
+import { evaluateClaimEligibility } from "../../claims/eligibility/evaluate.js";
+import { claimFields } from "../../claims/eligibility/render.js";
 import { verifyDsse } from "../../attest/dsse.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { admission, method, practiceMaps, practiceReach, profileDigest, replayChoices } from "./profile.js";
@@ -67,6 +69,19 @@ export function historyOf(entries: readonly PracticeEntry[], now: number) {
   return history;
 }
 
+/** Only invoked on matched signed observations. One batch says nothing about general maturity. */
+export function practiceClaim(result: { source: PracticeBinding["source"]; record: string; recordedAt: number; asOf: number;
+  checks: ReadonlyArray<{ reason: string; passed: boolean }> }) {
+  const readable = result.checks.length === practiceMaps.length && !result.checks.some(row => row.reason === "format");
+  return evaluateClaimEligibility({
+    producer: `practice:${result.source}`, method: "executed_test", regulated: false, now: result.asOf,
+    proposed: { result: !readable ? "not_evaluated" : result.checks.every(row => row.passed) ? "pass" : "fail", level: null },
+    evidenceRefs: [result.record],
+    evidence: { eventCount: 1, tiers: ["OBSERVED"], newestTs: result.recordedAt, maxAgeMs: practiceWindow,
+      boundToControl: true, sameScope: true, contradictory: false, signatureValid: true, issuerPinned: true }
+  });
+}
+
 // Every admitted observation has passed all three preconditions in the appropriate producer. A missing
 // precondition leaves its reservation incomplete. Always recompute outcomes, never consume a stored grade.
 function outcomes(row: Result) {
@@ -98,10 +113,11 @@ export function practiceResult(entries: readonly PracticeEntry[], selected: Prac
     return { ...q, level: Math.min(level, admission[selected.source]), passedRuns: passed.length, variants: new Set(passed).size,
       regressed: q.reason === "wrong-choice" && before?.get(q.questionId)?.passed === true };
   });
-  return {
+  const report = {
     method, profileDigest, ...selected, reach: practiceReach, attempts: window.length, days, incomplete: window.length - completed.length,
     previous: previous?.intent.at ?? null, asOf: now, recordedAt: found.result.at, record: found.result.observation.record,
     matched: checks.filter(q => q.passed).length, drift: checks.filter(q => q.regressed).length, checks
   };
+  return { ...report, ...claimFields(practiceClaim(report)) };
 }
 export type PracticeResult = ReturnType<typeof practiceResult>;

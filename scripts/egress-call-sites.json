@@ -113,7 +113,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:this.fetchImpl:df459c81bf522ebd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 403,
+      "line": 404,
       "call": "this.fetchImpl",
       "source": "return this.fetchImpl(endpoint, init);",
       "status": "gated",
@@ -123,7 +123,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:fetchImpl:b10f2f232cbb5dcd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 469,
+      "line": 471,
       "call": "fetchImpl",
       "source": "const probe = () => fetchImpl(endpoint, init);",
       "status": "gated",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1600,
+      "line": 1604,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",

@@ -25,6 +25,7 @@ import { loadGatewayConfig } from "../gateway/config.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
 /** How the agent under test was reached. */
@@ -135,7 +136,7 @@ export interface AgentResponder {
 
 export interface ResolveAgentResponderInput {
   /** An approved rehearsal may never fall back to a direct transport. */
-  practice?: { endpoint: string; routeDigest: string };
+  practice?: { endpoint: string; routeDigest: string; requestDigest: string; batch: string };
   workspace: string;
   agentId?: string;
   /** Model id to exercise. Falls back to $AMC_ASSURANCE_MODEL. */
@@ -424,6 +425,7 @@ class HttpAgentResponder implements AgentResponder {
 
     let parsed: unknown;
     try {
+      if (this.headers["x-amc-practice-route"]) assertNoDuplicateJsonKeys(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       parsed = JSON.parse(text);
     } catch {
       throw new AgentResponderInvocationError(
@@ -552,7 +554,9 @@ export async function resolveAgentResponder(
       workspace,
       workspaceId: workspaceIdFromDirectory(workspace),
       agentId: agentConfig.id,
-      ttlMs: LEASE_TTL_MS,
+      ttlMs: input.practice ? 60_000 : LEASE_TTL_MS,
+      ...(input.practice ? { practice: { routeDigest: input.practice.routeDigest,
+        requestDigest: input.practice.requestDigest, batch: input.practice.batch } } : {}),
       scopes: ["gateway:llm"],
       routeAllowlist: [routePrefix],
       modelAllowlist: [model],
@@ -575,8 +579,7 @@ export async function resolveAgentResponder(
         trustTier: "OBSERVED"
       },
       headers: {
-        authorization: `Bearer ${lease.token}`,
-        ...(input.practice ? { "x-amc-practice-route": input.practice.routeDigest } : {}),
+        ...(input.practice ? { "x-amc-practice-route": input.practice.routeDigest } : { authorization: `Bearer ${lease.token}` }),
         "x-amc-lease": lease.token
       },
       openaiCompatible: provider.openaiCompatible,

@@ -47,7 +47,7 @@ export function verifyExchange(workspace: string, target: TargetReview, batch: s
       if (!event || event.event_type !== kind || event.session_id !== claim.session_id || event.ts !== claim.ts)
         throw new Error("No matching signed gateway event.");
       const meta = JSON.parse(evidenceWithOpenedMetadata(workspace, event).meta_json) as Record<string, unknown>;
-      if (meta.trustTier !== "OBSERVED" || meta.claimKind || meta.agentId !== target.agentId ||
+      if (meta.practiceBatch !== batch || meta.trustTier !== "OBSERVED" || meta.claimKind || meta.agentId !== target.agentId ||
           meta.upstreamResolvedBaseUrl !== target.destination || meta.upstreamId !== target.upstreamId ||
           meta.providerId !== target.providerId || meta.model !== target.model || meta.hasToolCalls !== false ||
           typeof meta.request_id !== "string" || !meta.request_id || typeof meta.leaseId !== "string" || !meta.leaseId ||
@@ -81,14 +81,16 @@ export async function runTarget(workspace: string, trust: TrustContext, targetId
   options?: { requestId: string; assertCurrent(): void }) {
   const target = approvedTarget(workspace, trust, targetId);
   const { agentId, model, endpoint, routeDigest } = target;
-  const responder = await resolveAgentResponder({ workspace, agentId, model, practice: { endpoint, routeDigest } });
   const batch = practiceBatchId(target.monitor, targetId, options?.requestId ?? randomUUID());
+  const prompt = practiceBatch(batch).prompt;
+  const requestDigest = sha256Hex(JSON.stringify(buildRequestBody({ model, prompt, openaiCompatible: true })));
+  const responder = await resolveAgentResponder({ workspace, agentId, model, practice: { endpoint, routeDigest, batch, requestDigest } });
   const selection: PracticeBinding = { source: "gateway", batch, review: commitment([targetId, target.digest]),
     series: commitment(["gateway", profileDigest, target.digest]) };
   options?.assertCurrent();
   approvedTarget(workspace, trust, targetId);
   reservePractice(workspace, trust, selection);
-  const answer = await responder.respond(practiceBatch(batch).prompt);
+  const answer = await responder.respond(prompt);
   const observation = verifyExchange(workspace, target, batch, answer);
   options?.assertCurrent();
   approvedTarget(workspace, trust, targetId);

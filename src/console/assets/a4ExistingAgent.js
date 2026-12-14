@@ -48,6 +48,7 @@ export function mountExistingAgent(panel, post) {
       <div data-index="${i}">${button("inspect", "Open")} ${revoke}</div></div>`);
     show(`<h3>${esc(message || "Test a connected agent")}</h3>
       ${rows.join("")}${available.more ? "<p>Showing the 50 most recent approvals.</p>" : ""}
+      ${available.unavailable ? "<p>Some earlier approvals no longer verify. Review each connection you still need.</p>" : ""}
       ${!available.agents.length ? "<p>No signed gateway agents here yet. Choose an example above to start with a model directly.</p>" :
         `<p>Use an agent already connected to this workspace’s gateway. This sends nothing until you choose to run a test.</p>
          <form><label for="existingId">Connected agent</label><select id="existingId" name="agentId">

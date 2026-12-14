@@ -29,10 +29,10 @@ type Registration = z.infer<typeof registration>;
 const session = (targetId: string, phase: Registration["phase"]) => `external-target-v1-${phase}-${targetId}`;
 
 function snapshot(workspace: string, agentId: string) {
-  const a = verifyAgentConfigSignature(workspace, agentId);
-  const g = verifyGatewayConfigSignature(workspace);
-  if (!a.valid || !g.valid) throw new Error("Sign the agent and gateway configurations before using practice.");
-  return commitment([sha256Hex(readFileSync(a.configPath)), sha256Hex(readFileSync(g.configPath))]);
+  const agent = verifyAgentConfigSignature(workspace, agentId);
+  const gateway = verifyGatewayConfigSignature(workspace);
+  if (!agent.valid || !gateway.valid) throw new Error("Sign the agent and gateway configurations before using practice.");
+  return commitment([sha256Hex(readFileSync(agent.configPath)), sha256Hex(readFileSync(gateway.configPath))]);
 }
 
 /** The caller can only select an existing signed route. Never take an endpoint or credential from a request. */
@@ -158,10 +158,17 @@ export function targetChoices(workspace: string, trust: TrustContext) {
       "SELECT session_id FROM sessions WHERE session_id GLOB ? AND started_ts>=? AND NOT EXISTS " +
       "(SELECT 1 FROM sessions r WHERE r.session_id=? || substr(sessions.session_id,?)) ORDER BY started_ts DESC LIMIT 51"
     ).all(prefix + "*", Date.now() - practiceWindow, session("", "revoked"), prefix.length + 1) as { session_id: string }[];
-    const targets = rows.slice(0, 50).map(row => {
-      const item = approval(ledger, row.session_id.slice(prefix.length), monitor, false);
-      return { targetId: item.targetId, agentId: item.agentId, model: item.model, expiresAt: item.at + practiceWindow };
+    let unavailable = 0;
+    const targets = rows.slice(0, 50).flatMap(row => {
+      try {
+        const item = approval(ledger, row.session_id.slice(prefix.length), monitor, false);
+        return [{ targetId: item.targetId, agentId: item.agentId, model: item.model, expiresAt: item.at + practiceWindow }];
+      } catch {
+        // Do not let an old key or an unreadable approval hide other signed connections.
+        unavailable++;
+        return [];
+      }
     });
-    return { agents: [...agents], targets, more: rows.length > 50 };
+    return { agents: [...agents], targets, unavailable, more: rows.length > 50 };
   } finally { ledger.close(); }
 }

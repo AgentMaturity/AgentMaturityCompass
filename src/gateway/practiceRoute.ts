@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import jcs from "canonicalize";
 import { sha256Hex } from "../utils/hash.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import type { GatewayConfig } from "./config.js";
 
 export const practiceHeader = "x-amc-practice-route";
@@ -25,4 +26,16 @@ export function practiceProbe(req: IncomingMessage, res: ServerResponse, signed:
   if (method === "POST") return false;
   res.writeHead(204, { "cache-control": "no-store", "x-amc-practice-version": "1" }).end();
   return true;
+}
+
+/** A header cannot turn production evidence into practice. A practice lease is only usable for its reviewed body. */
+export function practicePermits(req: IncomingMessage, body: Buffer, lease: LeasePayload | undefined) {
+  const proof = lease?.practice;
+  return proof ? !lease?.claimKind && req.headers[practiceHeader] === proof.routeDigest &&
+    proof.requestDigest === sha256Hex(body) : req.headers[practiceHeader] === undefined;
+}
+
+export function receiptClassification(lease: LeasePayload | undefined) {
+  if (lease?.claimKind === "synthetic_example") return { claimKind: "synthetic_example", trustTier: "SELF_REPORTED" };
+  return { trustTier: "OBSERVED", ...(lease?.practice ? { practiceBatch: lease.practice.batch } : {}) };
 }

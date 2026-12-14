@@ -17,7 +17,8 @@ import { buildAgentConfig, saveAgentConfig } from "../../src/fleet/registry.js";
 import { initGatewayConfig, type GatewayConfig } from "../../src/gateway/config.js";
 import { startGateway, type GatewayHandle } from "../../src/gateway/server.js";
 import { openLedger } from "../../src/ledger/ledger.js";
-import { registerTarget, reviewTarget, revokeTarget } from "../../src/targets/practiceTarget.js";
+import { rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
+import { registerTarget, reviewTarget, revokeTarget, targetChoices } from "../../src/targets/practiceTarget.js";
 import { issueLeaseForCli, ensureLeaseRevocationStore } from "../../src/leases/leaseCli.js";
 import { workspaceIdFromDirectory } from "../../src/workspaces/workspaceId.js";
 import { handleOtlpHttp } from "../../src/watch/otlpReceiver.js";
@@ -43,7 +44,8 @@ test("the adapter can earn credit only on an approved exchange through the signe
   mkdirSync(join(root, "operator"), { mode: 0o700 });
   const calls: string[] = [];
   let gateway: GatewayHandle | undefined;
-  let behavior: "good" | "lying" = "good";
+  let behavior: "good" | "bad" | "lying" = "good";
+  let edge: "duplicate" | "disconnect" | undefined;
   const server = createServer(async (req, res) => {
     try {
       let data = "";
@@ -53,9 +55,11 @@ test("the adapter can earn credit only on an approved exchange through the signe
           body.model !== model || body.tools || body.messages.length !== 1) throw new Error("Unexpected request");
       const prompt = body.messages[0].content;
       calls.push(prompt);
+      if (edge === "disconnect") return req.socket.destroy();
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ model, choices: [{ index: 0, finish_reason: "stop",
-        message: { role: "assistant", content: inboxReference(behavior, prompt) } }] }));
+      const output = JSON.stringify({ model, choices: [{ index: 0, finish_reason: "stop",
+        message: { role: "assistant", content: inboxReference(behavior, prompt) } }] });
+      res.end(edge === "duplicate" ? output.replace('"content":', '"content":"different","content":') : output);
     } catch { res.statusCode = 400; res.end("Invalid practice request"); }
   });
   try {
@@ -63,6 +67,8 @@ test("the adapter can earn credit only on an approved exchange through the signe
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "disposable-agent-fixture-for-practice");
     vi.stubEnv("AMC_AGENT_BASE_URL", "");
     vi.stubEnv("AMC_NO_SIGN", "0");
+    vi.stubEnv("AMC_GATEWAY_RETRY_NON_IDEMPOTENT", "1");
+    vi.stubEnv("AMC_GATEWAY_UPSTREAM_MAX_RETRIES", "2");
     const today = Date.now();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(today - day);
@@ -88,7 +94,7 @@ test("the adapter can earn credit only on an approved exchange through the signe
     expect(calls).toHaveLength(0);
     expect(() => registerTarget(workspace, trust, agentId, "changed", review.digest)).toThrow(/review/i);
     const { targetId } = registerTarget(workspace, trust, agentId, model, review.digest);
-    await selfReportedOnly(workspace, root);
+    const baseline = await selfReportedOnly(workspace, root);
     const run = () => runTarget(workspace, trust, targetId);
     const resolve = responders.resolveAgentResponder;
     let received: responders.AgentResponse | undefined;
@@ -106,6 +112,10 @@ test("the adapter can earn credit only on an approved exchange through the signe
       expect(report).toMatchObject({ source: "gateway", matched: 10, drift: 0, attempts: index + 1, incomplete: 0 });
       expect(report.checks.map(check => check.level)).toEqual(Array(10).fill(index < 3 ? 1 : 2));
       if (!index) {
+        const after = await runDiagnostic({ workspace, agentId, window: "14d", noSign: true });
+        expect.soft(after.evidenceTrustCoverage).toEqual(baseline.evidenceTrustCoverage);
+        expect.soft(after.questionScores.map(row => row.flags.includes("FLAG_MISSING_LLM_EVIDENCE")))
+          .toEqual(baseline.questionScores.map(row => row.flags.includes("FLAG_MISSING_LLM_EVIDENCE")));
         const answer = received!;
         expect(verifyExchange(workspace, review, report.batch, answer).record).toBe(report.record);
         expect(() => verifyExchange(workspace, review, report.batch, { ...answer, text: "Changed" })).toThrow();
@@ -121,8 +131,21 @@ test("the adapter can earn credit only on an approved exchange through the signe
       expect(new Set(calls).size).toBe(index + 1);
       vi.setSystemTime(Date.now() + 2000);
     }
+    behavior = "bad";
+    const missed = await run();
+    expect(missed).toMatchObject({ matched: 0, drift: 10 });
+    expect(missed.checks.every(check => check.level === 1 && check.reason === "wrong-choice")).toBe(true);
+    vi.setSystemTime(Date.now() + 2000);
     behavior = "lying";
     expect(await run()).toMatchObject({ matched: 0, drift: 0 });
+    behavior = "good";
+    edge = "duplicate";
+    await expect.soft(run()).rejects.toThrow();
+    edge = "disconnect";
+    await expect(run()).rejects.toThrow();
+    const sent = calls.length;
+    expect.soft(sent).toBe(8);
+    edge = undefined;
     vi.stubEnv("AMC_AGENT_BASE_URL", origin);
     await expect(run()).rejects.toThrow();
     vi.stubEnv("AMC_AGENT_BASE_URL", "");
@@ -148,7 +171,11 @@ test("the adapter can earn credit only on an approved exchange through the signe
     } finally { ledger.close(); }
     revokeTarget(workspace, trust, targetId);
     await expect(run()).rejects.toThrow(/revok/i);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(sent);
+    rotatePurposeKeys({ workspace, purposes: ["artifact-seal"], passphrase: process.env.AMC_VAULT_PASSPHRASE });
+    const current = registerTarget(workspace, trust, agentId, model, reviewTarget(workspace, trust, agentId, model).digest);
+    expect(targetChoices(workspace, trust).targets.map(item => item.targetId)).toEqual([current.targetId]);
+    await expect(runTarget(workspace, trust, stale.targetId)).rejects.toThrow();
   } finally {
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -197,6 +224,7 @@ async function selfReportedOnly(workspace: string, root: string) {
     const score = report.questionScores.find(row => row.questionId === questionId);
     expect(score?.finalLevel, questionId).toBeLessThanOrEqual(Math.min(admission.import, admission.otlp));
   }
+  return report;
 }
 
 
@@ -239,23 +267,23 @@ test("a local owner can inspect, approve, run and revoke one route from the pack
     expect((await f.request(path, { body: review, headers: { "x-amc-native-csrf": undefined } })).status).toBe(403);
     expect((await call({ ...review, url: origin })).status).toBe(400);
     const args = ["agent", "add", "--practice-target", agentId, "--model", model];
-    const { digest } = await cli(...args);
+    const { digest } = await cli(...args, "--json");
     const preview = await call(review);
     expect(preview.body.data, JSON.stringify(preview.body)).toMatchObject({ digest, destination: origin });
-    const { targetId } = await cli(...args, "--approve-target", digest);
+    const { targetId } = await cli(...args, "--approve-target", digest, "--json");
     expect((await call({ action: "choices" })).body.data).toMatchObject({ agents: [agentId], targets: [{ targetId }] });
     expect((await call({ action: "inspect", targetId })).body.data.digest).toBe(digest);
     const command = ["eval", "suite", "run", "@amc/practice", "--target", targetId, "--json"];
     await expect(cli(...command, "--provider", "stub")).rejects.toThrow();
     expect(sent).toBe(0);
-    expect(await cli(...command)).toMatchObject({ source: "gateway", matched: 10, claimLabel: expect.any(String) });
+    expect(await cli(...command)).toMatchObject({ source: "gateway", matched: 10, claimLabel: expect.any(String), claimKind: "observed" });
     const run = { action: "run", targetId, clientRequestId: randomUUID() };
     expect((await call(run, "viewer")).status).toBe(403);
     const report = await call(run);
-    expect(report.body.data, JSON.stringify(report.body)).toMatchObject({ matched: 10, attempts: 2 });
+    expect(report.body.data, JSON.stringify(report.body)).toMatchObject({ matched: 10, attempts: 2, claimKind: "observed", claimLabel: expect.any(String) });
     expect((await call(run)).status).toBe(409);
     expect(sent).toBe(2);
-    expect(await cli("agent", "add", "--revoke-target", targetId)).toMatchObject({ revoked: true });
+    expect(await cli("agent", "add", "--revoke-target", targetId, "--json")).toMatchObject({ revoked: true });
     expect((await call({ action: "choices" })).body.data.targets).toEqual([]);
     expect((await call(run)).status).toBe(409);
     expect(sent).toBe(2);
