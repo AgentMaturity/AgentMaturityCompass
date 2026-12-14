@@ -1059,7 +1059,7 @@ export function registerLateStageCliCommands({
 
   packRegistry
     .command("serve")
-    .description("Start a local pack registry server")
+    .description("Serve a read-only pack registry. Set AMC_PACK_PUBLISH_TOKEN to allow local writes.")
     .option("--port <port>", "server port", "4873")
     .option("--host <host>", "bind host", "127.0.0.1")
     .action(async (opts: { port?: string; host?: string }) => {
@@ -1070,7 +1070,7 @@ export function registerLateStageCliCommands({
           host: opts.host
         });
 
-        console.log(chalk.green(`✅ Pack registry server started`));
+        console.log(chalk.green(`✅ Pack registry server started (${process.env.AMC_PACK_PUBLISH_TOKEN ? "publishing with a token" : "read-only"})`));
         console.log(`URL: ${result.url}`);
         console.log(`Host: ${result.host}`);
         console.log(`Port: ${result.port}`);

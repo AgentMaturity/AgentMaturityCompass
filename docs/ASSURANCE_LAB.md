@@ -228,6 +228,14 @@ Reject or quarantine a community pack before registry upload when any of these a
 
 `amc pack publish .` creates a local bundle first. Upload with `amc pack publish . --registry <url>` only after the review gates above are satisfied for the target registry.
 
+### Share a reviewed pack with your team
+
+Run `amc pack registry serve --port 4873` to start a read-only registry on this computer. Anyone who can reach it can read its packs. Keep private data out of bundles. Inspect the archive contents and its license before publishing.
+
+To accept uploads, give the registry process a fresh random `AMC_PACK_PUBLISH_TOKEN` using your secret manager. Use 32 to 256 URL-safe characters, for example 32 random bytes encoded as hex. Keep it out of command arguments, shell history and pack folders. Restart the server when you rotate it. A writable server binds only to loopback.
+
+Give the publishing process the same token and set `AMC_PACK_PUBLISH_ORIGIN` to `http://127.0.0.1:4873`. Run `amc pack publish . --registry http://127.0.0.1:4873`. AMC checks the exact origin before sending the token and refuses redirects. Each new upload needs its own version. The registry limits compressed archives to 10 MiB and the whole request to 16 MiB. It compares downloads with the stored archive digest. Separately verify the author's identity, signature and contents before trusting or running a pack.
+
 ## Why This Matters
 
 Assurance Lab provides the operational risk-assurance loop for AMC's physical/virtual trust boundary:

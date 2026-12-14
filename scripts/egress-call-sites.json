@@ -1243,7 +1243,7 @@
     {
       "siteId": "src/packs/packCli.ts:fetch:522c8fb24bf62dc9:1",
       "path": "src/packs/packCli.ts",
-      "line": 302,
+      "line": 303,
       "call": "fetch",
       "source": "const response = await fetch(publishUrl, publishOptions);",
       "status": "gated",
