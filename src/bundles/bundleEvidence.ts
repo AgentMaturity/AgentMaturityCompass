@@ -35,7 +35,8 @@ export function restoreBundleSpills(root: string, workspace: string): string[] {
 export function trustTierByEventIdFromBundle(root: string): Map<string, string> {
   const db = new Database(join(root, "evidence", "evidence.sqlite"), { readonly: true });
   try {
-    return trustTierByEventId(db.prepare("SELECT id, meta_json FROM evidence_events").all() as Array<{ id: string; meta_json: string }>);
+    return trustTierByEventId(db.prepare("SELECT id, runtime, event_type, meta_json FROM evidence_events")
+      .all() as Array<Pick<EvidenceEvent, "id" | "runtime" | "event_type" | "meta_json">>);
   } finally {
     db.close();
   }

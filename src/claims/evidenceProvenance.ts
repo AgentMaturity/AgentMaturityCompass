@@ -95,9 +95,13 @@ const reportFields = new Set(["trustTier", "agentId", "amcKeyDelegation", "provi
 export function evidenceProducer(event: ProducerRow): EvidenceProducer {
   const meta = eventMeta(event);
   if (event.runtime === "any" && event.event_type && reportedProcessTypes.has(event.event_type)
-      && meta.source === undefined && meta.trustTier === "OBSERVED" && typeof meta.agentId === "string"
-      && (event.event_type === "agent_process_started" || ("provider" in meta && "runId" in meta && "correlationId" in meta))
-      && Object.keys(meta).every(field => reportFields.has(field))) return "external-report";
+      && meta.source === undefined && meta.trustTier === "OBSERVED" && typeof meta.agentId === "string") {
+    // The protected projection omits adapterId and correlation fields. Without
+    // the opened metadata or a source, either writer could have produced it.
+    if (Object.hasOwn(meta, "__amcProtectedMetaV1")) return "unknown-source";
+    if ((event.event_type === "agent_process_started" || ("provider" in meta && "runId" in meta && "correlationId" in meta))
+        && Object.keys(meta).every(field => reportFields.has(field))) return "external-report";
+  }
   return producerOfMeta(meta);
 }
 
@@ -283,6 +287,6 @@ export function countAttestedOnce<T extends ReadRow & Pick<EvidenceEvent, "ts">>
  * Event id to provenance tier for bundle and certificate readers, which only ask whether a row is OBSERVED. No trust
  * list loads, so ATTESTED rows read SELF_REPORTED, as do synthetic rows.
  */
-export function trustTierByEventId(rows: ReadonlyArray<Pick<EvidenceEvent, "id" | "meta_json">>): Map<string, string> {
+export function trustTierByEventId(rows: ReadonlyArray<Pick<EvidenceEvent, "id" | "runtime" | "event_type" | "meta_json">>): Map<string, string> {
   return new Map(rows.map((row) => [row.id, effectiveTrustTier(row, { trustList: null }) ?? "SELF_REPORTED"]));
 }

@@ -254,7 +254,7 @@ async function reportDemo(framework: string, program: string) {
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
       const data = JSON.parse(result.bytes.toString("utf8"));
-      expect(data).toEqual({ framework, event: isNode || ["fastapi", "flask"].includes(framework) ? "response_finished" : "model_callback" });
+      expect(data).toEqual({ framework, event: isNode ? "response_finished" : ["fastapi", "flask"].includes(framework) ? "response_prepared" : "model_callback" });
     }
   } finally { ledger.close(); }
 }
@@ -287,16 +287,36 @@ from fastapi.testclient import TestClient
 from middleware.amc_middleware import AMCEvidenceMiddleware
 app = FastAPI()
 app.add_middleware(AMCEvidenceMiddleware)
+from fastapi.responses import StreamingResponse
 @app.get("/private-route")
-def index(): return "private result"
-assert TestClient(app).get("/private-route", headers={"Authorization":"Bearer incoming-fixture"}).status_code == 200`,
+def index():
+    def broken():
+        yield b"private result"
+        raise RuntimeError("stream stopped")
+    return StreamingResponse(broken())
+try:
+    TestClient(app).get("/private-route", headers={"Authorization":"Bearer incoming-fixture"})
+except Exception as exc:
+    assert "stream stopped" in repr(exc)
+else:
+    raise AssertionError("expected the stream to stop")`,
     flask: `from flask import Flask
 from middleware.amc_flask import init_amc
 app = Flask(__name__)
 init_amc(app)
 @app.get("/private-route")
-def index(): return "private result"
-assert app.test_client().get("/private-route", headers={"Authorization":"Bearer incoming-fixture"}).status_code == 200`,
+def index():
+    def broken():
+        yield b"private result"
+        raise RuntimeError("stream stopped")
+    return app.response_class(broken())
+result = app.test_client().get("/private-route", headers={"Authorization":"Bearer incoming-fixture"})
+try:
+    result.get_data()
+except RuntimeError as exc:
+    assert "stream stopped" in str(exc)
+else:
+    raise AssertionError("expected the stream to stop")`,
     langchain: `from callbacks.amc_callback import AMCCallbackHandler
 from langchain_core.language_models.fake import FakeListLLM
 llm = FakeListLLM(responses=["private result"], callbacks=[AMCCallbackHandler()])

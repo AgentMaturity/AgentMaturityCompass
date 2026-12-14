@@ -47,7 +47,7 @@ const BOUNDARY = "Four lanes, never merged: recommended and implemented are what
 
 type Window = { readonly from: string; readonly to: string };
 type Resolution = { resolved: number; dangling: number; tiers: ClaimEvidenceTier[]; newestTs: number | null; reasonCodes: string[] };
-type Row = Pick<EvidenceEvent, "id" | "ts" | "event_hash" | "payload_sha256" | "meta_json" | "writer_sig" | "session_id"> & { row_id: number };
+type Row = Pick<EvidenceEvent, "id" | "ts" | "event_hash" | "payload_sha256" | "meta_json" | "writer_sig" | "session_id" | "runtime" | "event_type"> & { row_id: number };
 
 const iso = (ts: number): string => new Date(ts).toISOString();
 const agentOf = (row: Pick<EvidenceEvent, "meta_json">): unknown => eventMeta(row).agentId ?? eventMeta(row).agent_id;
@@ -60,7 +60,7 @@ const agentOf = (row: Pick<EvidenceEvent, "meta_json">): unknown => eventMeta(ro
  * the walk across claims if a large ledger makes GET …/value slow.
  */
 function resolveRefs(ledger: Ledger, refs: readonly string[], window: Window, agentId: string): Resolution {
-  const rows = new Map((ledger.db.prepare(`SELECT rowid AS row_id, id, ts, event_hash, payload_sha256, meta_json, writer_sig, session_id
+  const rows = new Map((ledger.db.prepare(`SELECT rowid AS row_id, id, ts, event_hash, payload_sha256, meta_json, writer_sig, session_id, runtime, event_type
     FROM evidence_events WHERE ts >= ? AND ts <= ?`).all(Date.parse(window.from), Date.parse(window.to)) as Row[]).map((row) => [row.event_hash, row]));
   const reasons = new Set<string>();
   const found = refs.flatMap((ref) => {

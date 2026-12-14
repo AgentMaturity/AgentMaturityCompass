@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { openLedger } from "../ledger/ledger.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
 import { bridgeEvidenceRedactor, bridgeSha256 } from "./bridgeRedaction.js";
 
@@ -44,31 +45,33 @@ function appendReport(params: Report, event: BridgeTelemetryEvent | {
   const binaryPath = `amc-bridge-report/${owner}`;
   const ledger = openLedger(params.workspace, writerStore());
   try {
-    // A valid lease authenticates the sender. It cannot add to or close another
-    // sender's report, an old unbound session or a recording owned by AMC.
-    const existing = ledger.getSessionById(sessionId);
-    if (!existing) {
-      ledger.startSession({ sessionId, runtime: "any", binaryPath, binarySha256: bridgeSha256(binaryPath) });
-    } else if (existing.binary_path !== binaryPath || existing.ended_ts !== null) {
-      throw Error("This session is unavailable. Start a new report with a fresh session identifier.");
-    }
-    const output = event.eventType === "agent_stdout" || event.eventType === "agent_stderr";
-    const payload = typeof event.payload === "string"
-      ? output ? redact.text(event.payload) : JSON.stringify({ message: redact.text(event.payload) })
-      : JSON.stringify(redact.json(event.payload));
-    const eventId = ledger.appendEvidence({
-      sessionId, runtime: "any", eventType: event.eventType, payload, payloadExt: output ? "txt" : "json", inline: false,
-      meta: {
-        source: "bridge-report", trustTier: "SELF_REPORTED", agentId: params.agentId,
-        ...(event.eventType === "artifact" ? {} : {
-          correlationId: event.correlationId ? redact.text(event.correlationId) : null,
-          runId: event.runId ? redact.text(event.runId) : null,
-          provider: event.provider ? redact.text(event.provider) : null
-        })
+    return runImmediateTransaction(ledger.db, () => {
+      // A valid lease authenticates the sender. It cannot add to or close another
+      // sender's report, an old unbound session or a recording owned by AMC.
+      const existing = ledger.getSessionById(sessionId);
+      if (!existing) {
+        ledger.startSession({ sessionId, runtime: "any", binaryPath, binarySha256: bridgeSha256(binaryPath) });
+      } else if (existing.binary_path !== binaryPath || existing.ended_ts !== null) {
+        throw Error("This session is unavailable. Start a new report with a fresh session identifier.");
       }
+      const output = event.eventType === "agent_stdout" || event.eventType === "agent_stderr";
+      const payload = typeof event.payload === "string"
+        ? output ? redact.text(event.payload) : JSON.stringify({ message: redact.text(event.payload) })
+        : JSON.stringify(redact.json(event.payload));
+      const eventId = ledger.appendEvidence({
+        sessionId, runtime: "any", eventType: event.eventType, payload, payloadExt: output ? "txt" : "json", inline: false,
+        meta: {
+          source: "bridge-report", trustTier: "SELF_REPORTED", agentId: params.agentId,
+          ...(event.eventType === "artifact" ? {} : {
+            correlationId: event.correlationId ? redact.text(event.correlationId) : null,
+            runId: event.runId ? redact.text(event.runId) : null,
+            provider: event.provider ? redact.text(event.provider) : null
+          })
+        }
+      });
+      if (event.eventType === "agent_process_exited" || (event.eventType !== "artifact" && event.complete)) ledger.sealSession(sessionId);
+      return { eventId, sessionId };
     });
-    if (event.eventType === "agent_process_exited" || (event.eventType !== "artifact" && event.complete)) ledger.sealSession(sessionId);
-    return { eventId, sessionId };
   } finally {
     ledger.close();
   }

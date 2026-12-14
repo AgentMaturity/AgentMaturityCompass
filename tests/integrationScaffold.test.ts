@@ -83,6 +83,15 @@ describe("scaffold generation", () => {
     }
   });
 
+  test("a scaffold for one agent never runs as another", () => {
+    for (const framework of ["express", "flask", "langchain", "fastapi", "llamaindex"] as const) {
+      const instructions = generateScaffold(framework, "finance-desk").instructions.join("\n");
+      expect(instructions).toContain("--agent finance-desk");
+      expect(instructions).not.toContain("--agent default");
+    }
+    expect(() => generateScaffold("express", "agent name")).toThrow();
+  });
+
   test("generic-http scaffold is generic language", () => {
     const s = generateScaffold("generic-http");
     expect(s.language).toBe("generic");

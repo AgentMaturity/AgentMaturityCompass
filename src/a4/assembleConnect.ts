@@ -125,7 +125,7 @@ function scaffoldDirectory(workspace: string, input: string): { rel: string; seg
  * signed target profile `default`, which Aspire's Build writes.
  */
 function scaffoldFiles(workspace: string, agentId: string, framework: IntegrationFramework): { files: FileOut[]; instructions: string[] } {
-  const scaffold = generateScaffold(framework);
+  const scaffold = generateScaffold(framework, agentId);
   const files: FileOut[] = scaffold.files.map((file) => ({ path: `scaffold/${segmentsOf(file.path, "scaffold file").join("/")}`, bytes: Buffer.from(file.content, "utf8") }));
   files.push({ path: "contract-tests.json", bytes: Buffer.from(`${JSON.stringify(generateContractTests(), null, 2)}\n`, "utf8") });
   const temp = mkdtempSync(join(tmpdir(), "amc-a4-policy-"));

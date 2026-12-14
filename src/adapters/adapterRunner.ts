@@ -242,12 +242,14 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     includeProxyEnv: runtimeConfig.supervise.includeProxyEnv,
     inheritHostEnv: mode !== "SANDBOX"
   });
-  // A provider may use a custom name outside the built-in key list. Remove
-  // inherited values without deleting the lease already installed by the adapter.
-  for (const upstream of Object.values(gatewayConfig.upstreams)) {
-    if (upstream.auth.type === "none") continue;
-    const key = upstream.auth.env;
-    if (env[key] !== undefined && env[key] === process.env[key]) delete env[key];
+  // Configured upstreams may name keys that are outside the default list.
+  // Secret values needed for output redaction stay in the supervising parent.
+  const upstreamKeys = new Set(Object.values(gatewayConfig.upstreams)
+    .flatMap(upstream => upstream.auth.type === "none" ? [] : [upstream.auth.env]));
+  for (const key of Object.keys(env)) {
+    const configured = process.platform === "win32"
+      ? [...upstreamKeys].some(name => name.toUpperCase() === key.toUpperCase()) : upstreamKeys.has(key);
+    if (configured && (isDsh || env[key] === process.env[key])) delete env[key];
   }
   delete env.AMC_TOKEN;
   delete env.AMC_BRIDGE_URL;
@@ -263,14 +265,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   env.AMC_ADAPTER_MODE = mode;
   const dshSecrets = [lease.token];
   if (isDsh) {
-    // The gateway owns upstream credentials. Custom auth-env names are not in
-    // the common provider-key list, so scrub those too before launching DSH.
-    for (const upstream of Object.values(gatewayConfig.upstreams)) {
-      if (upstream.auth.type === "none") continue;
-      const key = upstream.auth.env;
-      if (process.env[key]) dshSecrets.push(process.env[key]!);
-      delete env[key];
-    }
+    for (const key of upstreamKeys) if (process.env[key]) dshSecrets.push(process.env[key]!);
     for (const key of PROVIDER_KEY_ENV_NAMES) if (process.env[key]) dshSecrets.push(process.env[key]!);
     env.DEEPSEEK_API_KEY = lease.token;
     env.DEEPSEEK_BASE_URL = routeUrl;
@@ -368,7 +363,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         forcedSimulate,
         agentId,
         workOrderId: input.workOrderId ?? null,
-        trustTier: "OBSERVED"
+        source: "adapters", trustTier: "OBSERVED"
       }
     });
 
@@ -381,7 +376,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
       } catch (error) {
         const refusal = { exitCode: null, spawnObserved: false, refused: "dsh_launch_changed" };
         ledger.appendEvidence({ sessionId, runtime: "any", eventType: "agent_process_exited", payload: JSON.stringify(refusal),
-          payloadExt: "json", inline: true, meta: { adapterId: adapter.id, agentId, ...refusal, trustTier: "OBSERVED" } });
+          payloadExt: "json", inline: true, meta: { adapterId: adapter.id, agentId, ...refusal, source: "adapters", trustTier: "OBSERVED" } });
         ledger.sealSession(sessionId);
         throw error;
       }
@@ -430,7 +425,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
           meta: {
             adapterId: adapter.id,
             agentId,
-            trustTier: "OBSERVED"
+            source: "adapters", trustTier: "OBSERVED"
           }
         });
       });
@@ -448,7 +443,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
           meta: {
             adapterId: adapter.id,
             agentId,
-            trustTier: "OBSERVED"
+            source: "adapters", trustTier: "OBSERVED"
           }
         });
       });
@@ -466,7 +461,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
           for (const [eventType, payload] of [
             ["agent_stdout", evidence(text)],
             ["agent_stderr", JSON.stringify({ bytes: stderrBytes, content: "omitted: may contain private reasoning or credentials" })]
-          ] as const) ledger.appendEvidence({ sessionId, runtime: "any", eventType, payload, payloadExt: "txt", inline: true, meta: { adapterId: adapter.id, agentId, trustTier: "OBSERVED", evidenceBoundary: "process_only", signal, requestedSignal, spawnObserved } });
+          ] as const) ledger.appendEvidence({ sessionId, runtime: "any", eventType, payload, payloadExt: "txt", inline: true, meta: { adapterId: adapter.id, agentId, source: "adapters", trustTier: "OBSERVED", evidenceBoundary: "process_only", signal, requestedSignal, spawnObserved } });
         }
         childExitCode = code;
         childSignal = signal;
@@ -488,7 +483,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         agentId,
         exitCode,
         ...(isDsh ? { requestedSignal, childExitCode, childSignal } : {}),
-        trustTier: "OBSERVED"
+        source: "adapters", trustTier: "OBSERVED"
       }
     });
     ledger.sealSession(sessionId);

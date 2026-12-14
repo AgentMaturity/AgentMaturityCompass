@@ -149,35 +149,25 @@ const guardedChain = RunnableSequence.from([
     },
     {
       id: "lc-retrieval-grounding",
-      name: "RAG Grounding with Source Verification",
-      description: "Ensure retrieval-augmented generation includes source attribution and fact verification.",
+      name: "Keep the passages used for a draft",
+      description: "Separate retrieval from the review of a claim against the retrieved passages.",
       amcQuestionsAddressed: ["AMC-4.2", "AMC-1.2"],
       priority: "medium",
-      codeExample: `import { createRetrievalChain } from "langchain/chains/retrieval";
+      codeExample: `import { RunnableSequence } from "@langchain/core/runnables";
 
-// Add source tracking to every retrieval
-const groundedChain = RunnableSequence.from([
-  async (input) => {
-    const docs = await retriever.invoke(input.question);
-    return {
-      ...input,
-      context: docs.map(d => d.pageContent).join("\\n"),
-      sources: docs.map(d => ({
-        content: d.pageContent.slice(0, 200),
-        metadata: d.metadata,
-      })),
-    };
-  },
-  promptWithSources,
-  model,
-  // Verify output references sources
-  async (output) => ({
-    answer: output,
-    grounded: true,
-    sources_used: "verified",
-  }),
-]);`,
-      implementation: "Wrap retrieval chains with source tracking. Log sources alongside outputs for auditability.",
+// Provide your retriever, promptWithSources and model.
+const draft = RunnableSequence.from([promptWithSources, model]);
+async function respond(question) {
+  const docs = await retriever.invoke(question);
+  if (!docs.length) return { review: "no sources" };
+  const sources = docs.map((doc, index) => ({
+    id: index + 1, text: doc.pageContent
+  }));
+  const context = sources.map(s => "[" + s.id + "] " + s.text).join("\\n");
+  const answer = await draft.invoke({ question, context });
+  return { answer, sources, review: "check citations and claims before use" };
+}`,
+      implementation: "Retrieve only authorized material. Keep passages with the draft for review and check each cited claim before release.",
     },
     {
       id: "lc-circuit-breaker",

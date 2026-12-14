@@ -1,9 +1,10 @@
+import { normalizeAgentId } from "../fleet/paths.js";
 import { randomUUID } from "node:crypto";
 import type { IntegrationFramework, IntegrationScaffold } from "./integrationScaffold.js";
 
 // One small, dependency-free reporter in each generated Python file. No request
 // values, user headers, prompts, responses or exception text go to Studio.
-function pythonReport(framework: IntegrationFramework, event: "model_callback" | "response_finished") {
+function pythonReport(framework: IntegrationFramework, event: "model_callback" | "response_prepared") {
   return String.raw`import http.client
 import json
 import os
@@ -113,14 +114,14 @@ function python(framework: IntegrationFramework): { path: string; description: s
   switch (framework) {
     case "fastapi":
       return {
-        path: "middleware/amc_middleware.py", description: "Report when FastAPI returns a response",
+        path: "middleware/amc_middleware.py", description: "Report when FastAPI prepares a response",
         install: [
           "from middleware.amc_middleware import AMCEvidenceMiddleware",
           "app.add_middleware(AMCEvidenceMiddleware)"
         ],
         content: `import asyncio
 from starlette.middleware.base import BaseHTTPMiddleware
-${pythonReport(framework, "response_finished")}
+${pythonReport(framework, "response_prepared")}
 class AMCEvidenceMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         response = await call_next(request)
@@ -130,10 +131,10 @@ class AMCEvidenceMiddleware(BaseHTTPMiddleware):
       };
     case "flask":
       return {
-        path: "middleware/amc_flask.py", description: "Report each Flask response",
+        path: "middleware/amc_flask.py", description: "Report when Flask prepares a response",
         install: ["from middleware.amc_flask import init_amc", "init_amc(app)"],
         content: `from flask import Flask
-${pythonReport(framework, "response_finished")}
+${pythonReport(framework, "response_prepared")}
 def init_amc(app: Flask):
     @app.after_request
     def amc_after_request(response):
@@ -184,7 +185,8 @@ class AMCLlamaIndexHandler(BaseCallbackHandler):
   }
 }
 
-export function bridgeTemplate(framework: IntegrationFramework): IntegrationScaffold {
+export function bridgeTemplate(framework: IntegrationFramework, agentId: string): IntegrationScaffold {
+  if (normalizeAgentId(agentId) !== agentId) throw Error("Choose an existing agent identifier.");
   const base = { scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`, createdTs: Date.now(), framework };
   if (framework === "express") {
     return {
@@ -196,14 +198,14 @@ export function bridgeTemplate(framework: IntegrationFramework): IntegrationScaf
       instructions: [
         "In an Express app using Node 22.23.1 or newer with TypeScript support, import amcEvidenceMiddleware from ./src/middleware/amcMiddleware.ts.",
         "After authentication and before your routes, add app.use(amcEvidenceMiddleware()).",
-        ...reports, "Replace app.ts in amc adapters run --agent default --adapter generic-cli -- node app.ts."
+        ...reports, `Replace app.ts in amc adapters run --agent ${agentId} --adapter generic-cli -- node app.ts.`
       ]
     };
   }
   if (framework === "generic-http" || framework === "custom") {
     const guide = `# Send an application report
 
-Run your program under AMC in the workspace where you started Studio.
+Start Studio in your workspace. Replace app.py in amc adapters run --agent ${agentId} --adapter generic-cli -- python3 app.py.
 Use the local Studio origin in AMC_BRIDGE_URL. Never forward a visitor's token, use a proxy or follow a redirect.
 Send a POST to /bridge/telemetry with Content-Type application/json.
 Set the x-amc-lease header to AMC_LEASE in memory. Keep this credential out of logs.
@@ -223,5 +225,5 @@ This records a self-reported event. Model requests must pass through the AMC gat
   return { ...base, language: "python",
     files: [{ path: example.path, content: example.content, description: example.description }],
     instructions: ["In your existing Python app, use the following imports and settings.", ...example.install,
-      ...reports, "Replace app.py in amc adapters run --agent default --adapter generic-cli -- python3 app.py."] };
+      ...reports, `Replace app.py in amc adapters run --agent ${agentId} --adapter generic-cli -- python3 app.py.`] };
 }

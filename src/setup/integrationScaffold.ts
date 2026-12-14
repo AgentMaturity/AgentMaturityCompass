@@ -128,8 +128,8 @@ export interface OpenApiSpec {
 /**
  * Generate an integration scaffold for a specific framework.
  */
-export function generateScaffold(framework: IntegrationFramework): IntegrationScaffold {
-  return bridgeTemplate(framework);
+export function generateScaffold(framework: IntegrationFramework, agentId = "default"): IntegrationScaffold {
+  return bridgeTemplate(framework, agentId);
 }
 
 // ---------------------------------------------------------------------------

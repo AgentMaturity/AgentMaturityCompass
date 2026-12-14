@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
-import { openLedger } from "../src/ledger/ledger.js";
+import { Ledger, openLedger } from "../src/ledger/ledger.js";
 import { effectiveTrustTier, evidenceProducer, readerTrustFor } from "../src/claims/evidenceProvenance.js";
 import { parseEvidenceEvent } from "../src/diagnostic/gates.js";
 import { issueLeaseToken } from "../src/leases/leaseSigner.js";
@@ -135,4 +135,13 @@ test("the TypeScript SDK closes a one-event report without trusting a redirect",
   });
   expect(sessionsNamed(sessionId)).toEqual([{ n: 1 }, { n: 1 }]);
   expect((await post("telemetry", sessionId)).status).toBe(400);
+});
+
+test("a failed first append cannot leave an empty session", async () => {
+  const spy = vi.spyOn(Ledger.prototype, "appendEvidence").mockImplementationOnce(() => { throw Error("fixture write refusal"); });
+  try {
+    expect((await post("evidence", "failed-report")).status).toBe(400);
+    expect(spy).toHaveBeenCalledOnce();
+    expect(sessionsNamed("failed-report")).toEqual([{ n: 0 }, { n: 0 }]);
+  } finally { spy.mockRestore(); }
 });
