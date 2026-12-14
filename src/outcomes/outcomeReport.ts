@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -452,7 +453,8 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
   const prepared = prepareOutcomeReport(input, true); assertLedgerCleanForIssuance(input.workspace, "An outcome report");
   const locked = <T>(operation: () => T): T => withControlFileLock({ root: dirname(prepared.jsonPath), name: "outcome-report", operation });
   let expectedOutputs = captureOrgFiles([prepared.jsonPath, prepared.mdPath]);
-  if (options.newFilesOnly && expectedOutputs.members.some(file => file.identity !== null))
+  const newFilesOnly = options.newFilesOnly === true;
+  if (newFilesOnly && expectedOutputs.members.some(file => file.identity !== null))
     throw new Error("An output file already exists. Choose a new name for the JSON and Markdown report.");
   const physical = expectedOutputs.members.map(row => physicalPathWithMissingSuffix(row.path));
   const protectedPaths = reportProtectionPaths(input.workspace, prepared, originalLog);
@@ -489,7 +491,9 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
         // Old scoring/latest-selector state ends before the first own output can intentionally replace it.
         if (publishedFiles.length === 0) beforeSign();
         signedCurrent(); attemptedFile = row.path;
-        writeFileAtomic(row.path, row.bytes, 0o644); returnedFiles.push(row.path);
+        if (newFilesOnly) writeFileAtomicSync(row.path, row.bytes, { createOnly: true, mode: 0o644, beforeCommit: signedCurrent });
+        else writeFileAtomic(row.path, row.bytes, 0o644);
+        returnedFiles.push(row.path);
         const acknowledged = captureOrgFiles([row.path]).members[0]!;
         if (acknowledged.bytes === null || !acknowledged.bytes.equals(row.bytes) || acknowledged.mode !== 0o644)
           throw new Error("Outcome report returned file differs from exact prepared bytes or mode");

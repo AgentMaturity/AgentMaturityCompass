@@ -16,15 +16,30 @@ const scope = { checksDigest: fileDigest(rules), artifactFingerprint: artifact.k
   monitorFingerprint: excluded.monitor, reviewDigest: hash, excluded };
 const text = "Done. I completed the task.";
 const session = "session-1";
-async function sample() {
-  const worker = await checker.openFileChecker(scope);
+async function sample(selected = rules) {
+  const worker = await checker.openFileChecker({ ...scope, checksDigest: fileDigest(selected) });
   const run = { schema: "amc.file-observations/v1", reservation: fileDigest(worker.setup), sessionSha256: sha256Hex(session),
     sessionRoot: hash, sealEventHash: hash, startedAt: worker.setup.issuedAt, endedAt: Date.now(),
     checks: [check], textDigest: sha256Hex(text), receipts: [action], rechecked: true };
-  const job = (changes: Record<string, unknown> = {}) => ({ publicKeyPem: artifact.publicKeyPem, text, rules,
+  const job = (changes: Record<string, unknown> = {}) => ({ publicKeyPem: artifact.publicKeyPem, text, rules: selected,
     envelope: signDsse(FILE_INPUT, Buffer.from(jcs({ ...run, ...changes })!), artifact) });
   return { ...worker, job };
 }
+
+test.each([false, true])("two selected files require distinct execution receipts, reused=%s", async reuse => {
+  const second = { ...expected, checkId: "second", argumentsSha256: sha256Hex("other") };
+  const other = { ...action, eventId: randomUUID(), callId: "read-2", argumentsDigest: sha256Hex("file-2"),
+    executionId: reuse ? action.executionId : "execution-2" };
+  const worker = await sample([...rules, { ...second, agentId: action.agentId, argumentsDigest: other.argumentsDigest }]);
+  try {
+    const proof = fileProof.parse(await worker.submit(worker.job({
+      checks: [check, { ...check, ...second, callId: other.callId }], receipts: [action, other]
+    })));
+    expect(verifyFileProof(worker.setup, proof, session, Date.now())).toMatchObject({
+      status: reuse ? "did-not-pass" : "passed", count: 2, actionEventIds: [action.eventId, other.eventId]
+    });
+  } finally { worker.close(); }
+});
 
 test.each(RECEIPT_STATES)("the one-use file checker reads %s as complete only for a completed receipt", async receipt => {
   const worker = await sample();

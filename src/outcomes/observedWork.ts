@@ -3,12 +3,13 @@ import { verifyFileProof } from "../attest/fileCheck.js";
 import { readReplyCheck, signedResult } from "../attest/replyLedger.js";
 import { verifyReplyCheck, verifyRunManifest } from "../attest/runManifestVerification.js";
 import { readVerifiedSessionSlice } from "../evidence/sessionExport.js";
+import { receiptStateForDisplay } from "../execution/executionContract.js";
 import { assertKeyUsableNow, getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { issuanceContext } from "../ledger/issuanceVerification.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { taskQueue } from "../studio/taskQueueStore.js";
+import { queueForReport } from "../studio/taskQueueStore.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent, OutcomeEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -32,6 +33,7 @@ interface ActionRow {
 export interface ReportEvidence {
   observedWork: {
     status: "none" | "checked" | "unavailable";
+    unlinkedEventIds?: string[];
     model: { passed: number; didNotPass: number } | null;
     sample: { passed: number; didNotPass: number } | null;
     verdicts: CheckedWork[];
@@ -73,9 +75,10 @@ function checkedReply({ ledger, trust, agentId }: Reader, event: EvidenceEvent) 
 function checkedFiles({ ledger, trust, agentId }: Reader, event: EvidenceEvent) {
   const id = /^task-queue-([a-f0-9]{64})-\d+$/u.exec(event.session_id)?.[1];
   if (!id) return invalid();
-  const head = taskQueue(ledger.workspace).read(id);
-  if (!head?.proof || !head.sessionId || !head.verifier || head.eventId !== event.id) return invalid();
-  if (head.admission.input.agentId !== agentId) return null;
+  const head = queueForReport(ledger, id, agentId);
+  if (!head) return null;
+  if (!head.proof || !head.sessionId || !head.verifier || head.eventId !== event.id) return invalid();
+  if (head.unlinked) return "unlinked" as const;
   const pin = head.verifier.artifactFingerprint;
   if (!getPurposeKeyHistory(ledger.workspace, "artifact-seal").some(key => sha256Hex(key) === pin)) return invalid();
   assertKeyUsableNow(ledger.workspace, "artifact-seal", pin, "file");
@@ -103,6 +106,8 @@ export function observedWork(ledger: Ledger, agentId: string, events: EvidenceEv
   const verdicts: CheckedWork[] = [];
   const actions: ActionRow[] = [];
   const latest = new Map<string, EvidenceEvent>();
+  const unlinkedEventIds: string[] = [];
+  const unavailable = { status: "unavailable" as const, model: null, sample: null, verdicts: [], actionCounts: null, actions: [] };
   try {
     const { trust } = issuanceContext(ledger.workspace);
     const reader = { ledger, agentId, trust };
@@ -113,8 +118,10 @@ export function observedWork(ledger: Ledger, agentId: string, events: EvidenceEv
         latest.set(meta.executionId, event);
       if (meta.auditType !== "COMPLETION_VERDICT") continue;
       const row = event.session_id.startsWith("reply-check-") ? checkedReply(reader, event) : checkedFiles(reader, event);
-      if (row) verdicts.push(row);
+      if (row === "unlinked") unlinkedEventIds.push(event.id);
+      else if (row) verdicts.push(row);
     }
+    if (unlinkedEventIds.length) return { ...unavailable, unlinkedEventIds };
     const actionCounts: Record<string, number> = {};
     for (const [executionId, event] of latest) {
       const chain = verifyChainIn(ledger, executionId, { trust });
@@ -125,9 +132,10 @@ export function observedWork(ledger: Ledger, agentId: string, events: EvidenceEv
         .get(executionId, receipt.seq) as { evidence_event_id: string } | undefined;
       if (row?.evidence_event_id !== event.id) return invalid();
       const typed = chain.receipts.some(r => r.seq <= receipt.seq && r.resolution === "operator");
-      const state = typed ? "self_reported" : receipt.state === "completed" && !receipt.evidenceComplete ? "evidence_incomplete" : receipt.state;
+      const state = receiptStateForDisplay(receipt);
       actions.push({ eventId: event.id, state, trust: typed ? "SELF_REPORTED" : "OBSERVED" });
-      actionCounts[state] = (actionCounts[state] ?? 0) + 1;
+      const group = typed ? "self_reported" : state;
+      actionCounts[group] = (actionCounts[group] ?? 0) + 1;
     }
     const totals = (source: CheckedWork["source"]) => ({
       passed: verdicts.filter(v => v.source === source && v.status === "passed").length,
@@ -137,7 +145,7 @@ export function observedWork(ledger: Ledger, agentId: string, events: EvidenceEv
       model: totals("model"), sample: totals("sample"), verdicts, actionCounts, actions };
   } catch {
     // Never turn a missing signature, unreadable record or a stale report into a count of zero.
-    return { status: "unavailable", model: null, sample: null, verdicts: [], actionCounts: null, actions: [] };
+    return unavailable;
   }
 }
 
@@ -150,6 +158,7 @@ export function renderWork(report: Partial<ReportEvidence>): string[] {
   const work = report.observedWork;
   if (!work) return [];
   const lines = ["## Checked work", ""];
+  for (const id of work.unlinkedEventIds ?? []) lines.push(`Earlier file check without linked reads · record \`${id}\``);
   if (!work.model || !work.sample || !work.actionCounts)
     lines.push("AMC could not verify all the selected records. Counts are unavailable.");
   else if (work.status === "none") lines.push("No signed checker decisions or action receipts were recorded in this period.");

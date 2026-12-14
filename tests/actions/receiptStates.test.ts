@@ -25,6 +25,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { actionEvidenceCoverage } from "../../src/actions/actionEvidenceCoverage.js";
+import { observedWork, renderWork } from "../../src/outcomes/observedWork.js";
 import { openActionJournal, verifyChainIn, type ActionJournal, type ActionRequest, type Settlement } from "../../src/actions/actionJournal.js";
 import { bindAuthorization } from "../../src/actions/authorize.js";
 import { ALLOWED_TRANSITIONS, JournalUnavailable, receiptDigest, transitionAllowed, TransitionRefused,
@@ -206,6 +207,29 @@ describe("P1-03 public receipt transitions", () => {
     expect(f.journal.get(a.id)).toMatchObject({ state: "completed", evidenceComplete: true, effect: "applied" });
     expect(f.journal.verifyReceiptChain(a.id).ok).toBe(true);
     expect(actionEvidenceCoverage(f.workspace, f.sessionId)).toMatchObject({ status: "evaluated", calls: 1, linked: 0, operatorResolved: 1 });
+  });
+
+  test("work reports separate operator resolutions, incomplete evidence and missing records", () => {
+    const f = fixture(), manual = action(f), incomplete = action(f);
+    toState(f, manual, "outcome_unknown");
+    f.journal.settle(manual.id, settlement(f.journal.get(manual.id)!.receipts.at(-1)!, "operator"));
+    toState(f, incomplete, "completed");
+    f.journal.markEvidenceIncomplete(incomplete.id, "owned_recorder_failure");
+    const read = () => observedWork(f.ledger, "default", f.ledger.getEventsBetween(0, Date.now()));
+    const work = read();
+    expect(work.status).toBe("checked");
+    expect(work.actions).toEqual(expect.arrayContaining([
+      { eventId: expect.any(String), state: "completed", trust: "SELF_REPORTED" },
+      { eventId: expect.any(String), state: "evidence_incomplete", trust: "OBSERVED" }
+    ]));
+    expect(work.actionCounts).toEqual({ self_reported: 1, evidence_incomplete: 1 });
+    expect(renderWork({ observedWork: work }).join("\n")).toContain("completed · SELF_REPORTED");
+    const receipt = work.actions.find(item => item.state === "evidence_incomplete")!;
+    const mismatched = f.ledger.getEventsBetween(0, Date.now()).map(event =>
+      event.id === receipt.eventId ? { ...event, id: randomUUID() } : event);
+    const unavailable = observedWork(f.ledger, "default", mismatched);
+    expect(unavailable).toMatchObject({ status: "unavailable", actions: [], actionCounts: null, model: null, sample: null });
+    expect(renderWork({ observedWork: unavailable }).join("\n")).toContain("Counts are unavailable");
   });
 
   test("one incomplete repeat preserves the result; only settlement restores it and stale settlement writes nothing", () => {

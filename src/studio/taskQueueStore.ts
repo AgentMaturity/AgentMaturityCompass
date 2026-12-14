@@ -6,7 +6,7 @@ import { MAX_REQUEST_SCAN_CHARS, protectedWalk } from "../dataflow/detectors.js"
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
-import { fileSetup, fileProof, fileReview, verifyFileProof, type FileVerdict } from "../attest/fileCheck.js";
+import { fileSetup, fileProof, fileReview, verifyFileProof, inspectStoredFileProof, type FileVerdict } from "../attest/fileCheck.js";
 import { checkReservation } from "../attest/replyCheckSchema.js";
 import { checkKeys } from "../attest/replyLedger.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
@@ -56,6 +56,7 @@ const queueAudit = (row: Body) => row.proof ? { auditType: "COMPLETION_VERDICT" 
 type Admission = z.infer<typeof registration>;
 export type QueueSource = Pick<Admission, "parentTaskId" | "scheduleId" | "occurrence" | "workflow">;
 export interface QueueHead extends Omit<Body, "admission"> {
+  readonly unlinked?: true;
   readonly admission: Admission;
   readonly acceptedId: string;
   readonly createdTs: number;
@@ -66,16 +67,16 @@ type Update = Partial<Pick<Body, "reason" | "sessionId" | "epoch" | "nextTs" | "
 type VerdictView = Pick<FileVerdict, "role" | "scope" | "claimed" | "status" | "count"> & { fingerprint: string };
 export type QueueView = Pick<Body, "state" | "attempt" | "reason" | "teardown" | "ts" | "epoch"> &
   { readonly eventId: string; readonly verdict?: VerdictView };
-export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId, verifier, proof, sessionId }: QueueHead): QueueView {
+export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId, verifier, proof, sessionId, unlinked }: QueueHead): QueueView {
   const view = { state, attempt, reason, teardown, ts, epoch, eventId };
-  if (!verifier || !proof || !sessionId) return view;
+  if (unlinked || !verifier || !proof || !sessionId) return view;
   const { role, scope, claimed, status, count } = verifyFileProof(verifier, proof, sessionId, ts);
   return { ...view, verdict: { role, scope, claimed, status, count, fingerprint: sha256Hex(verifier.verifierKeyPem) } };
 }
 function refuse(): never {
   throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "Could not authenticate the task queue. Inspect the signed evidence before continuing.");
 }
-function assertFileCheck(workspace: string, old: QueueHead | null, row: Body): void {
+function assertFileCheck(workspace: string, old: QueueHead | null, row: Body, archived: boolean): boolean {
   if (row.verifier) {
     const setup = row.verifier;
     if (!old || old.state !== "CLAIMED" || old.verifier || !old.admission.input.validation || old.attempt !== 1 ||
@@ -85,15 +86,17 @@ function assertFileCheck(workspace: string, old: QueueHead | null, row: Body): v
       fileReview(row.taskId, old.acceptedId, row.claimId, old.admission.input.validation), row.ts);
   }
   if (row.state === "VERIFIED" && !row.proof) refuse();
-  if (!row.proof) return;
+  if (!row.proof) return false;
   if (!old?.verifier || !row.sessionId || row.attempt !== 1 || old.epoch !== row.epoch ||
       !["RUNNING", "WAITING_APPROVAL"].includes(old.state) || !["VERIFIED", "NOT_VERIFIED"].includes(row.state)) refuse();
-  const report = verifyFileProof(old.verifier, row.proof, row.sessionId, row.ts);
+  const check = archived ? inspectStoredFileProof : verifyFileProof;
+  const report = check(old.verifier, row.proof, row.sessionId, row.ts);
   if (report.recordedAt < old.ts || (row.state === "VERIFIED") !== (report.status === "passed") ||
       report.count !== old.admission.input.validation?.checkIds.length) refuse();
+  return !("actionEventIds" in report);
 }
 
-function assertChange(workspace: string, old: QueueHead | null, row: Body): void {
+function assertChange(workspace: string, old: QueueHead | null, row: Body, archived = false): boolean {
   if (old === null) {
     if (!row.admission?.input.detached || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
       nativeTaskId(row.admission.principalId, row.admission.input.clientRequestId) !== row.taskId) refuse();
@@ -111,10 +114,11 @@ function assertChange(workspace: string, old: QueueHead | null, row: Body): void
       row.attempt !== old.attempt + Number(claim) || (claim ? !row.claimId || row.claimId === old.claimId : row.claimId !== old.claimId) ||
       (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
   }
-  assertFileCheck(workspace, old, row);
+  const unlinked = assertFileCheck(workspace, old, row, archived);
   if (queueTerminal(row.state) !== (row.teardown !== null))
     throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
   if (row.state === "RUNNING" && (!row.sessionId || !row.epoch) || outcomes.includes(row.state) && row.teardown !== "sealed") refuse();
+  return unlinked;
 }
 
 function project(ledger: Ledger, head: QueueHead): void {
@@ -128,14 +132,14 @@ function project(ledger: Ledger, head: QueueHead): void {
 }
 
 const session = (taskId: string, seq: number | "*") => `task-queue-${taskId}-${seq}`;
-function authenticate(ledger: Ledger, taskId: string): QueueHead | null {
+function authenticate(ledger: Ledger, taskId: string, forAgent?: string): QueueHead | null {
   if (!hex.safeParse(taskId).success) refuse();
   const { workspace, db } = ledger, pattern = session(taskId, "*");
   // Count sessions too. Losing only an event (or only the index) must never rewind a task.
   const events = db.prepare("SELECT * FROM evidence_events WHERE session_id GLOB ? ORDER BY rowid LIMIT 257").all(pattern) as EvidenceEvent[];
   const count = db.prepare("SELECT count(*) n FROM sessions WHERE session_id GLOB ?").get(pattern) as { n: number };
   if (events.length !== count.n || events.length > 256) refuse();
-  if (!events.length) return null;
+  if (!events.length) return forAgent === undefined ? null : refuse();
   const keys = legacyLedgerRowKeys(workspace);
   if (operationalEvidenceProblems(workspace, events, { ledger }).length) refuse();
   let head: QueueHead | null = null;
@@ -154,10 +158,18 @@ function authenticate(ledger: Ledger, taskId: string): QueueHead | null {
     if (row.taskId !== taskId || row.workspaceId !== workspaceIdFromDirectory(workspace) || row.seq !== seq || row.ts !== event.ts ||
       meta.auditType !== queueAudit(row).auditType || meta.taskId !== taskId || meta.seq !== seq || meta.source !== TASK_QUEUE_BINARY ||
       meta.trustTier !== "SELF_REPORTED" || canonicalize(row) !== bytes) refuse();
-    assertChange(workspace, head, row);
+    const unlinked = assertChange(workspace, head, row, true);
+    // Scope a report by the signed admission, never by the mutable queue index.
+    if (seq === 0 && forAgent !== undefined && row.admission?.input.agentId !== forAgent) return null;
     head = mergeHead(head, row, event);
+    if (unlinked) head = { ...head, unlinked: true, state: "NOT_VERIFIED", reason: "UNLINKED_VERDICT" };
   }
   return head;
+}
+
+/** A null result here means the authenticated request was for a different agent. */
+export function queueForReport(ledger: Ledger, taskId: string, agentId: string): QueueHead | null {
+  return authenticate(ledger, taskId, agentId);
 }
 
 function mergeHead(prior: QueueHead | null, row: Body, event: EvidenceEvent): QueueHead {

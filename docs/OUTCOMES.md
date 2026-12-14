@@ -6,9 +6,13 @@ Use this report to review what AMC checked, what the agent did and which values 
 
 Run `amc outcomes report --agent default --window 7d --out checked-work.json` after setting up the agent’s signed contract. Use the monitor fingerprint recorded when the workspace was created. Choose a new name ending in `.json` or `.md`. The command prints paths to both the signed JSON and its Markdown summary. It stops if either file already exists.
 
+If another program saves a file during export, AMC preserves that file and stops. If the JSON was already saved, AMC leaves it in place and reports that the pair is incomplete. Choose a new name and export again.
+
 **Checked work** counts one separate checker decision per recorded run. Model requests and built-in samples have separate totals. An agent asking for more time can trigger the optional completion wording detector. That signal never decides whether the work passed.
 
 Each decision lists its signed event ID. A file decision also links the approved read receipts. The journal lists the last recorded state for each action in this period. A successful read of the wrong file is one completed action and one failed comparison. Actions can include test runs. An operator’s resolution is self-reported. If AMC cannot verify a source, the report withholds the counts or refuses to sign.
+
+If a file check from an earlier preview lacks read receipts, AMC lists its ID under `observedWork.unlinkedEventIds` and withholds counts for that agent and period. Other agents keep their own results. A manually resolved action keeps its journal state. It counts under `self_reported` instead of observed completions.
 
 **Self-reported values** lists the source records behind manual entries, imports and webhook data. The value score can include those entries under the contract’s rules. A trusted contract confirms who signed the metric definitions. A signature on the report protects the record. Neither establishes business value, safety or regulatory compliance.
 

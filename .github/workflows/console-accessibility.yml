@@ -20,6 +20,10 @@ jobs:
       - run: pnpm run build
       - name: Install the development package and verify the first recorded action
         run: node scripts/first-run-check.mjs
-      - run: pnpm exec vitest run --maxWorkers=1 tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts
+      - run: >-
+          pnpm exec vitest run --maxWorkers=1
+          tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts
+          tests/selfReportSurfaces.test.ts tests/firstOwnerSetup.test.ts
+          tests/nativeQueueWords.test.ts tests/a4/trialBrowser.test.ts
         env:
           AMC_PUBLIC_TASK_BROWSER: "1"

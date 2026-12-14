@@ -11,7 +11,7 @@ import { readAgentRunSummary } from "../agent/runReport.js";
 import { openSealedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
-import { deriveExecutionStatus, EVIDENCE_INCOMPLETE, INTEGRITY_FAILED, type ExecutionFacts, type ExecutionStatus } from "./executionContract.js";
+import { deriveExecutionStatus, receiptStateForDisplay, INTEGRITY_FAILED, type ExecutionFacts, type ExecutionStatus } from "./executionContract.js";
 
 /** The pipeline's authorization denials: the binding at admission and the pre-dispatch recheck (src/tools/toolPipeline.ts). */
 const AUTHORIZATION_DENIALS = ["authorization_denied:", "recheck_failed:"];
@@ -69,7 +69,7 @@ export function sessionJournal(workspace: string, sessionId: string, trust?: Tru
       const chain = verifyChainIn(ledger, id, trust ? { trust } : {});
       const head = chain.receipts.at(-1);
       if (!chain.ok || !head) { states.push(INTEGRITY_FAILED); continue; }
-      const state = head.state === "completed" && !head.evidenceComplete ? EVIDENCE_INCOMPLETE : head.state;
+      const state = receiptStateForDisplay(head);
       states.push(state);
       if (trust) {
         // verifyChainIn matched this index's session and call to the signed request in this same transaction.

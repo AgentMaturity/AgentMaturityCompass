@@ -7,14 +7,15 @@ import { sha256Hex } from "../utils/hash.js";
 import { verifyDsse } from "./dsse.js";
 import { checkerLifetime, checkReservation, replyProof, replySetup } from "./replyCheckSchema.js";
 
-export const FILE_PROOF = "application/vnd.amc.file-verdict.v1+json";
+const EARLY_PROOF = "application/vnd.amc.file-verdict.v1+json";
+export const FILE_PROOF = "application/vnd.amc.file-verdict.v2+json";
 export const FILE_INPUT = "application/vnd.amc.file-observations.v1+json";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const time = z.number().int().positive();
 const checkId = z.string().min(1).max(128);
 export const fileSetup = replySetup.extend({ schema: z.literal("amc.file-reservation/v1") });
 export type FileSetup = z.infer<typeof fileSetup>;
-export const fileProof = replyProof.extend({ payloadType: z.literal(FILE_PROOF) });
+export const fileProof = replyProof.extend({ payloadType: z.enum([FILE_PROOF, EARLY_PROOF]) });
 export type FileProof = z.infer<typeof fileProof>;
 const expected = z.strictObject({ checkId, argumentsSha256: hash, expectedSha256: hash });
 const id = z.string().min(1).max(256);
@@ -32,12 +33,14 @@ export const fileSnapshot = z.strictObject({
 });
 const fileJob = z.strictObject({ publicKeyPem: z.string().max(512), text: z.string().max(65536), rules: fileRules,
   envelope: replyProof.extend({ payloadType: z.literal(FILE_INPUT), payload: z.string().min(1).max(1_000_000) }) });
-const verdict = z.strictObject({
+const early = z.strictObject({
   schema: z.literal("amc.file-verdict/v1"), role: z.literal("verifier"), scope: z.literal("file-digests"),
   reservation: hash, runDigest: hash, sessionSha256: hash, recordedAt: time, textDigest: hash,
   detector: z.literal("amc-claim/1"), claimed: z.boolean(), status: z.enum(["passed", "did-not-pass"]),
-  count: z.number().int().min(1).max(8), actionEventIds: z.array(z.uuid()).max(8)
-}).refine(row => new Set(row.actionEventIds).size === row.actionEventIds.length &&
+  count: z.number().int().min(1).max(8)
+});
+const verdict = early.extend({ schema: z.enum(["amc.file-verdict/v1", "amc.file-verdict/v2"]),
+  actionEventIds: z.array(z.uuid()).max(8) }).refine(row => new Set(row.actionEventIds).size === row.actionEventIds.length &&
   (row.status !== "passed" || row.actionEventIds.length === row.count));
 export type FileVerdict = z.infer<typeof verdict>;
 export const fileDigest = (value: object) => sha256Hex(jcs(value)!);
@@ -79,15 +82,24 @@ export function checkRecordedFiles(setup: FileSetup, input: unknown) {
         row?.completed && row.checkId === rule.checkId && row.argumentsSha256 === rule.argumentsSha256 &&
         row.expectedSha256 === rule.expectedSha256 && compareFileObservation(rule.expectedSha256, row.observedSha256) === "passed";
     });
-  return verdict.parse({ schema: "amc.file-verdict/v1", role: "verifier", scope: "file-digests", count: rules.length, actionEventIds,
+  return verdict.parse({ schema: "amc.file-verdict/v2", role: "verifier", scope: "file-digests", count: rules.length, actionEventIds,
     reservation: run.reservation, runDigest: fileDigest(run), sessionSha256: run.sessionSha256, recordedAt, textDigest: run.textDigest,
     claimed: detectCompletionClaim(text), detector: COMPLETION_CLAIM_DETECTOR, status: passed ? "passed" : "did-not-pass" });
 }
 
-export function verifyFileProof(setup: FileSetup, proof: FileProof, sessionId: string, by: number) {
-  const report = signed(fileProof.parse(proof), FILE_PROOF, setup.verifierKeyPem, verdict);
+/** Read earlier signed records without upgrading an unlinked claim into a verified result. */
+export function inspectStoredFileProof(setup: FileSetup, proof: FileProof, sessionId: string, by: number) {
+  const envelope = fileProof.parse(proof);
+  const report = signed(envelope, envelope.payloadType, setup.verifierKeyPem, z.union([verdict, early]));
+  if ((envelope.payloadType === FILE_PROOF) !== (report.schema === "amc.file-verdict/v2")) return invalid();
   checkReservation(setup, sha256Hex(setup.verifierKeyPem), setup.artifactFingerprint, setup.monitorFingerprint,
     setup.reviewDigest, report.recordedAt);
   if (report.reservation !== fileDigest(setup) || report.sessionSha256 !== sha256Hex(sessionId) || report.recordedAt > by) return invalid();
+  return report;
+}
+
+export function verifyFileProof(setup: FileSetup, proof: FileProof, sessionId: string, by: number): FileVerdict {
+  const report = inspectStoredFileProof(setup, proof, sessionId, by);
+  if (!("actionEventIds" in report)) return invalid();
   return report;
 }

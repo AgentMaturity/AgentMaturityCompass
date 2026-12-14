@@ -30,7 +30,20 @@ import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { spawnOwnedNode } from "../helpers/ownedNodeGroup.js";
 
-const boundary = vi.hoisted(() => ({ nonce: "" }));
+const boundary = vi.hoisted(() => ({ nonce: "", competingPath: "" }));
+// Simulate a second writer at the last filesystem operation, after the publisher's final recheck.
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const compete = (path: unknown) => {
+    if (boundary.competingPath && path === boundary.competingPath) {
+      boundary.competingPath = "";
+      fs.writeFileSync(String(path), "created by another program", { flag: "wx" });
+    }
+  };
+  return { ...fs,
+    linkSync: (from: string, to: string) => { compete(to); return fs.linkSync(from, to); },
+    renameSync: (from: string, to: string) => { compete(to); return fs.renameSync(from, to); } };
+});
 vi.mock("node:crypto", async importOriginal => {
   const actual = await importOriginal<typeof import("node:crypto")>();
   const randomUUID = () => boundary.nonce ? boundary.nonce as ReturnType<typeof actual.randomUUID> : actual.randomUUID();
@@ -40,7 +53,7 @@ const PASS = "owned-outcome-report-passphrase", SENTINEL = "owned previous outpu
 const roots: Array<{ root: string; workspace: string }> = [], servers: Array<Awaited<ReturnType<typeof startStudioApiServer>>> = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  boundary.nonce = ""; vi.restoreAllMocks();
+  boundary.nonce = ""; boundary.competingPath = ""; vi.restoreAllMocks();
   for (const f of roots.splice(0)) { lockVault(f.workspace); rmSync(f.root, { recursive: true, force: true }); }
   vi.unstubAllEnvs();
 });
@@ -293,6 +306,17 @@ test("a new CLI export preserves an existing partner and keeps supplied labels o
   const md = reports.renderOutcomeReportMarkdown(report);
   expect(md).toContain("unconfirmed");
   expect(md).not.toMatch(/\n## Fake result|!\[open|<b>/u);
+});
+
+test.each(["jsonPath", "mdPath"] as const)("an external writer at publication keeps its %s file", async key => {
+  const f = fixture();
+  boundary.competingPath = f[key];
+  const result = await outcomesReportCliAsync(f.params, { newFilesOnly: true }).catch(error => error);
+  expect(boundary.competingPath).toBe("");
+  expect(readFileSync(f[key], "utf8")).toBe("created by another program");
+  expect(result).toBeInstanceOf(Error);
+  if (key === "jsonPath") expect(existsSync(f.mdPath)).toBe(false);
+  else verified(f);
 });
 
 function pauseReportLog(f: ReturnType<typeof fixture>) {
