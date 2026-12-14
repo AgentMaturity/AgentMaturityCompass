@@ -1,3 +1,4 @@
+import { hostFixtureLogin } from "../helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -292,8 +293,8 @@ async function hostWithMembers(): Promise<{ hostDir: string; port: number; close
   return { hostDir, port, close: () => host.close() };
 }
 
-async function signIn(port: number, username: string, password: string): Promise<string> {
-  const login = await httpCall({ url: `http://127.0.0.1:${port}/w/ws-a/api/login`, method: "POST", body: { username, password } });
+async function signIn(hostDir: string, port: number, username: string, password: string): Promise<string> {
+  const login = await httpCall({ url: `http://127.0.0.1:${port}/w/ws-a/api/login`, method: "POST", body: { username, password, ...hostFixtureLogin(hostDir, username) } });
   expect(login.status, `${username} signs in to ws-a`).toBe(200);
   return cookieOf(login);
 }
@@ -317,7 +318,7 @@ describe("host mode has no workspace CLI routes", () => {
     const host = await hostWithMembers();
     try {
       for (const signer of SIGNERS) {
-        const cookie = await signIn(host.port, signer.username, signer.password);
+        const cookie = await signIn(host.hostDir, host.port, signer.username, signer.password);
         for (const prefix of ["/w/ws-a/api/", "/w/ws-a/"]) {
           const unknown = await httpCall({ url: `http://127.0.0.1:${host.port}${prefix}made-up-route`, method: "POST", body: {}, cookie });
           expect(unknown.status).toBe(404);
@@ -339,7 +340,7 @@ describe("host mode has no workspace CLI routes", () => {
   test("other spellings of the bridge paths reach no bridge handler and spawn nothing", async () => {
     const host = await hostWithMembers();
     try {
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       const base = `http://127.0.0.1:${host.port}`;
       const unknown = await httpCall({ url: `${base}/w/ws-a/api/made-up-route`, method: "POST", body: {}, cookie });
       const spellings = [
@@ -366,7 +367,7 @@ describe("host mode has no workspace CLI routes", () => {
   test("an OWNER of ws-a cannot grant itself ws-b or add a host user through the bridge; the host database is unchanged", async () => {
     const host = await hostWithMembers();
     try {
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       const owner = listHostUsers(host.hostDir).find((user) => user.username === "owna")!;
       const usersBefore = listHostUsers(host.hostDir);
       const rolesBefore = rolesForUserIdInWorkspace({ hostDir: host.hostDir, userId: owner.userId, workspaceId: "ws-b" });
@@ -397,7 +398,7 @@ describe("host mode has no workspace CLI routes", () => {
     const host = await hostWithMembers();
     try {
       for (const signer of SIGNERS.slice(0, 2)) {
-        const cookie = await signIn(host.port, signer.username, signer.password);
+        const cookie = await signIn(host.hostDir, host.port, signer.username, signer.password);
         for (const path of ["/w/ws-a/api/onboarding/run", "/w/ws-a/api/agents/default/full-score", "/w/ws-a/agents/default/full-score"]) {
           const answer = await httpCall({ url: `http://127.0.0.1:${host.port}${path}`, method: "POST", body: {}, cookie });
           expect(answer.status, `${signer.label}: ${path}`).toBe(404);

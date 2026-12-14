@@ -993,11 +993,11 @@ function parseComplianceFramework(raw: string | null): ComplianceFramework | nul
   return (match ?? null) as ComplianceFramework | null;
 }
 
-function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, workspace: string, token: string,
+function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, workspace: string, token: () => string,
   initial: NonNullable<ReturnType<typeof authenticate>>, requested: UserRole[]) {
   const roles = [...requested], expected = { isAdmin: initial.isAdmin, userId: initial.userId, agentId: initial.agentId };
   return () => {
-    const current = authenticate(req, workspace, token);
+    const current = authenticate(req, workspace, token());
     if (!current || current.isAdmin !== expected.isAdmin || current.userId !== expected.userId || current.agentId !== expected.agentId) {
       if (!res.headersSent) json(res, 401, { error: "authenticated authority changed while signing" });
       throw new Error("authenticated authority changed while signing");
@@ -1006,11 +1006,11 @@ function currentSigningAuthority(req: IncomingMessage, res: ServerResponse, work
   };
 }
 
-function currentOrgRunActor(req: IncomingMessage, workspace: string, token: string, initial: NonNullable<ReturnType<typeof authenticate>>) {
+function currentOrgRunActor(req: IncomingMessage, workspace: string, token: () => string, initial: NonNullable<ReturnType<typeof authenticate>>) {
   workspace = resolve(workspace);
   const expected = { isAdmin: initial.isAdmin, userId: initial.userId, agentId: initial.agentId };
   return () => {
-    const current = authenticate(req, workspace, token);
+    const current = authenticate(req, workspace, token());
     if (!current || current.isAdmin !== expected.isAdmin || current.userId !== expected.userId || current.agentId !== expected.agentId)
       throw new Error("authenticated authority changed while preparing optional org recompute");
     const usersSig = verifyUsersConfigSignature(workspace);
@@ -1421,7 +1421,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         try {
-          const snapshot = await writeConsoleSnapshot(options.workspace, currentSigningAuthority(req, res, options.workspace, options.token, auth,
+          const snapshot = await writeConsoleSnapshot(options.workspace, currentSigningAuthority(req, res, options.workspace, () => options.token, auth,
             ["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]));
           json(res, 200, { ...snapshot.payload, snapshotPath: snapshot.path, signaturePath: snapshot.sigPath });
         } catch (error) {
@@ -1824,7 +1824,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, status, body);
         return true;
       };
-      const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, options.token, auth, roles);
+      const signingAuthority = (roles: UserRole[]) => currentSigningAuthority(req, res, options.workspace, () => options.token, auth, roles);
       const assurancePublication = (roles: UserRole[], readOnly = false, vault = false) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (readOnly && requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; };
       const auditPublication = (roles: UserRole[], vault = true) => { const actor = signingAuthority(roles); return { beforePublish() { actor(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (vault && !requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }; }; let policyMapReadiness: ReturnType<typeof captureAuditPolicyMapReadiness> | null = null;
       const refreshConsole = async () => {
@@ -4824,7 +4824,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const exportSourceWorkspace = options.workspace, exportWorkspace = resolve(exportSourceWorkspace), exportToken = options.token;
-        const exportActor = currentSigningAuthority(req, res, exportWorkspace, exportToken, auth, ["OWNER"]);
+        const exportActor = currentSigningAuthority(req, res, exportWorkspace, () => options.token, auth, ["OWNER"]);
         const exportFixed = () => {
           if (shuttingDown || options.workspace !== exportSourceWorkspace || resolve(exportSourceWorkspace) !== exportWorkspace || options.token !== exportToken)
             throw new Error("original passport export workspace, token or server state changed");
@@ -5527,7 +5527,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(runMatch[1] ?? ""));
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const run = await runDiagnostic({
           workspace: options.workspace,
           agentId,
@@ -5572,7 +5572,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined);
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const out = await runAutoAnswer({
           workspace: options.workspace,
           agentId,
@@ -5771,7 +5771,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(assuranceMatch[1] ?? ""));
-        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const assurance = await runAssurance({
           workspace: options.workspace,
           agentId,
@@ -5805,7 +5805,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const agentId = resolveAgentId(options.workspace, decodeURIComponent(driftCheckMatch[1] ?? ""));
-        const orgWorkspace = resolve(options.workspace), orgToken = options.token, orgActor = currentOrgRunActor(req, orgWorkspace, orgToken, auth); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (resolve(options.workspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original Studio workspace or token changed while preparing optional org recompute"); orgActor(); }, emitOrgEvent); const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const orgWorkspace = resolve(options.workspace), orgToken = options.token, orgActor = currentOrgRunActor(req, orgWorkspace, () => options.token, auth); const orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (resolve(options.workspace) !== orgWorkspace || options.token !== orgToken) throw new Error("original Studio workspace or token changed while preparing optional org recompute"); orgActor(); }, emitOrgEvent); const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { against?: "previous" }) : {};
         try {
           const result = await driftCheckForStudio({ workspace: options.workspace, agentId, against: parsed.against ?? "previous",
@@ -7649,7 +7649,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OWNER", "OPERATOR"])) {
           return;
         }
-        const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, options.token, auth), emitOrgEvent);
+        const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { path?: string }) : {};
         if (!parsed.path) {

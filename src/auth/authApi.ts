@@ -1,4 +1,4 @@
-import { factorGeneration } from "./ownerFactor.js";
+import { matchesSignedEnrollment } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -610,8 +610,8 @@ function localSessionAssurance(workspace: string, payload: SessionPayload) {
   if (!payload.roles.includes("OWNER") || payload.authentication === "operator") return true;
   if (payload.authentication !== "totp" || !payload.ownerGeneration) return false;
   try {
-    return factorGeneration({ kind: "workspace", root: workspace, username: payload.username,
-      userId: payload.userId }) === payload.ownerGeneration;
+    return matchesSignedEnrollment({ kind: "workspace", root: workspace, username: payload.username,
+      userId: payload.userId }, payload.ownerGeneration, !vaultStatus(workspace).unlocked);
   } catch { return false; }
 }
 

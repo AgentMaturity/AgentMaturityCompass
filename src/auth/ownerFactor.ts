@@ -37,10 +37,11 @@ function manualKey(account: FactorAccount, generation: string) {
   return toBase32(mac(rootKey(account, true), account, "totp", generation).subarray(0, 20)).toUpperCase();
 }
 
-function load(account: FactorAccount): State | null {
+function load(account: FactorAccount, readOnly = false): State | null {
   const bytes = readContainedOrNull(account.root, file(account), 8192);
   if (!bytes) return null;
   const { state, tag } = JSON.parse(bytes.toString("utf8"));
+  if (readOnly) return stateSchema.parse(state);
   const expected = mac(rootKey(account, false), account, "state", canonicalize(state)).toString("hex");
   if (!secretEquals(expected, tag)) throw new Error("Authenticator record cannot be verified.");
   return stateSchema.parse(state);
@@ -56,9 +57,20 @@ function locked<T>(account: FactorAccount, operation: () => T): T {
   return withControlFileLock({ root: ensureContainedDir(account.root, directory(account)), name: "operator", operation });
 }
 
+// The signed session commits to the current random generation. It never carries the preimage.
+// A locked reader can compare this one fact without asking for the operator key. Only unlocked,
+// MAC-verified state is used to enroll, recover, or check any authenticator code.
+const commitment = (account: FactorAccount, generation: string) =>
+  sha256Hex(canonicalize(["amc/active-factor/v1", subject(account), generation])).slice(0, 32);
+
+export function matchesSignedEnrollment(account: FactorAccount, signed: string, vaultLocked: boolean): boolean {
+  const current = load(account, vaultLocked);
+  return !!current && !current.recovering && secretEquals(commitment(account, current.generation), signed);
+}
+
 export function factorGeneration(account: FactorAccount): string | null {
   const current = load(account);
-  return current && !current.recovering ? current.generation : null;
+  return current && !current.recovering ? commitment(account, current.generation) : null;
 }
 
 export function factorConfigured(account: FactorAccount): boolean {
@@ -80,7 +92,7 @@ export function checkOwnerCode(account: FactorAccount, input: string): string | 
     const previous = acceptedStep(manualKey(account, current.generation), input, current.previous, now);
     if (previous === null) return fail(account, current);
     store(account, { ...current, previous, attempts: 0, until: 0 });
-    return current.generation;
+    return commitment(account, current.generation);
   });
 }
 
@@ -102,7 +114,7 @@ export function beginEnrollment(account: FactorAccount, recovery?: string) {
   const prepared = locked(account, () => {
     const current = load(account);
     const previous = current ? replace(account, current, recovery) : null;
-    if ((current && !previous) || (!current && recovery)) throw new Error("Use a current recovery code.");
+    if ((current && !previous) || (!current && recovery !== undefined)) throw new Error("Use a current recovery code.");
     return { previous, key: manualKey(account, generation) };
   });
   const label = encodeURIComponent(account.username).replaceAll("%3A", "-");
@@ -127,7 +139,7 @@ export function beginEnrollment(account: FactorAccount, recovery?: string) {
         if (!secretEquals(manualKey(account, generation), prepared.key)) return null;
         store(account, { v: 1, generation, previous, recovery: recoveryHashes, recovering: false, attempts: 0, until: 0 });
         remaining = 0;
-        return generation;
+        return commitment(account, generation);
       });
     }
   };

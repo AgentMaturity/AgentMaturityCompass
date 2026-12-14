@@ -1323,7 +1323,7 @@ async function renderAuthScreen() {
   const pending = demoMode ? null : await checkOwner().catch(() => null);
   if (pending?.step) {
     setStatus("");
-    showOwnerCheck(root, pending, afterSignIn);
+    showOwnerCheck(root, pending, afterSignIn, { checkOwner, logout, whoami });
     return;
   }
   const setup = demoMode || hostMode ? "closed" : await firstOwnerStatus().catch(() => "closed");

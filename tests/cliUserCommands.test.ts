@@ -62,8 +62,9 @@ describe("amc user without a terminal", () => {
     expect(readFileSync(usersConfigPath(workspace))).toEqual(created);
     const file = join(workspace, "pair.code");
     expect(amc("user", "protect", "owner").status).not.toBe(0);
-    const link = amc("user", "protect", "owner", "--out", file);
+    const link = amc("user", "protect", "owner", "--out", file, "--json");
     expect(link.status, link.out).toBe(0);
+    expect(JSON.parse(link.out)).toMatchObject({ ok: true, ttlSeconds: 600 });
     const setup = readFileSync(file, "utf8").trim();
     expect(setup).toMatch(/^[a-f0-9]{40}$/);
     expect(link.out).not.toContain(setup);

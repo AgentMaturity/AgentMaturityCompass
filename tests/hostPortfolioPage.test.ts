@@ -1,3 +1,4 @@
+import { hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +41,7 @@ describe("host portfolio page", () => {
     expect(source).toContain("encodeURIComponent");
 
     const login = await fetch(`${base}/host/api/login`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "admin", password: "admin-pass-123" }) });
+      body: JSON.stringify({ username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) }) });
     const cookie = String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!;
     const list = await (await fetch(`${base}/host/api/workspaces`, { headers: { cookie } })).json() as { workspaces: Array<{ workspaceId: string; name: string }> };
     expect(list.workspaces.find((row) => row.workspaceId === "ws-x")?.name).toBe("<img src=x onerror=1>");

@@ -1,4 +1,4 @@
-import { fixtureLogin } from "./helpers/ownerFactor.js";
+import { fixtureLogin, hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -155,7 +155,7 @@ describe("failed logins reach the throttle with their address trust", () => {
     for (const headers of [forwarded("10.5.9.1"), {}]) {
       expect((await post(`${host.url}/host/api/login`, { username: "admin", password: "wrong" }, headers)).status).toBe(401);
     }
-    for (const headers of [forwarded("10.5.9.2"), {}]) { // the legacy fallback, taken when identity sessions are unavailable
+    for (const headers of [forwarded("10.5.9.2"), {}]) { // a local password service failure cannot skip the throttle
       spies.localPasswordLogin.mockImplementationOnce(() => { throw new Error("identity sessions not initialised"); });
       expect((await post(`${host.url}/host/api/login`, { username: "member", password: "wrong" }, headers)).status).toBe(401);
     }
@@ -180,12 +180,12 @@ describe("failed logins reach the throttle with their address trust", () => {
 describe("host router login throttle", () => {
   // SR-2, both modes: a named proxy's clients are told apart; without one, every client shares loopback's own window.
   test("behind a named proxy the throttled pair is refused and another forwarded client signs in", async () => {
-    const { url } = await hostRouter(1, ["127.0.0.1/32"]);
+    const { url, hostDir } = await hostRouter(1, ["127.0.0.1/32"]);
     for (let i = 0; i < 10; i += 1) {
       expect((await post(`${url}/host/api/login`, { username: "admin", password: "wrong" }, { "x-forwarded-for": "10.5.0.1" })).status).toBe(401);
     }
     expect((await post(`${url}/host/api/login`, { username: "admin", password: "admin-pass-123" }, { "x-forwarded-for": "10.5.0.1" })).status).toBe(429);
-    expect((await post(`${url}/host/api/login`, { username: "admin", password: "admin-pass-123" }, { "x-forwarded-for": "10.5.0.2" })).status).toBe(200);
+    expect((await post(`${url}/host/api/login`, { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) }, { "x-forwarded-for": "10.5.0.2" })).status).toBe(200);
   }, 60_000);
 
   // SR-11, coordinator correction: the peer is loopback (its X-Forwarded-For counts for nothing), which keeps a refusing window.

@@ -1,5 +1,3 @@
-import { checkOwner, logout, whoami } from "./api.js";
-
 function screen(root, step, title, lead) {
   root.innerHTML = `<section class="card auth-card owner-check" aria-labelledby="ownerTitle">
     <header><img src="./assets/icons/compass.svg" alt="" width="32" height="32">
@@ -33,7 +31,8 @@ function backup(root, values, done) {
   });
 }
 
-export function showOwnerCheck(root, prompt, done, recovery = false) {
+export function showOwnerCheck(root, prompt, done, io, recovery = false) {
+  const { checkOwner, logout, whoami } = io;
   const setup = prompt.step === "enroll", link = prompt.step === "link";
   const fields = setup
     ? screen(root, "Account setup · 1 of 2", "Protect your workspace",
@@ -72,7 +71,7 @@ export function showOwnerCheck(root, prompt, done, recovery = false) {
     fields.querySelector("#ownerManualKey").textContent = prompt.manualKey.match(/.{4}/g).join(" ");
   }
   if (link) {
-    const host = window.location.pathname.startsWith("/w/");
+    const host = window.location.pathname.startsWith("/w/") || window.location.pathname.startsWith("/host/");
     const name = /^[\p{L}\p{N}._-]+$/u.test(prompt.username) ? prompt.username : "<username>";
     fields.querySelector("#ownerLinkCommand").textContent = host ?
       "amc host user protect --dir <host-folder> --username " + name : "amc user protect " + name;
@@ -83,7 +82,7 @@ export function showOwnerCheck(root, prompt, done, recovery = false) {
     await logout().catch(() => {});
     window.location.reload();
   });
-  fields.querySelector("#ownerSwitch")?.addEventListener("click", () => showOwnerCheck(root, prompt, done, !recovery));
+  fields.querySelector("#ownerSwitch")?.addEventListener("click", () => showOwnerCheck(root, prompt, done, io, !recovery));
   fields.querySelector("#ownerForm").addEventListener("submit", async event => {
     event.preventDefault();
     if (button.disabled) return;
@@ -97,7 +96,7 @@ export function showOwnerCheck(root, prompt, done, recovery = false) {
       if (response?.check) {
         const next = await checkOwner();
         if (!next?.step) throw new Error("Setup expired.");
-        return showOwnerCheck(root, next, done);
+        return showOwnerCheck(root, next, done, io);
       }
       if (!response?.ok || !await whoami()) throw new Error("Sign-in expired.");
       if (setup) backup(root, prompt.recoveryCodes, done);

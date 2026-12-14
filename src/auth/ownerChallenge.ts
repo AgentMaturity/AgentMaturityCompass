@@ -32,7 +32,7 @@ export function ownerChecks<T>(cookiePath = "/") {
     return { step: factorConfigured(account) ? "code" : "link", username: account.username };
   };
   const start = (req: IncomingMessage, res: ServerResponse, secure: boolean, account: FactorAccount,
-    identity: T, input: CodeInput, trustedSetup = false) => {
+    identity: T, input: CodeInput, trustedSetup = false, path = cookiePath) => {
     clear(req);
     const now = Date.now();
     for (const [id, value] of entries) if (value.expires <= now || value.attempts >= 5) entries.delete(id);
@@ -42,7 +42,7 @@ export function ownerChecks<T>(cookiePath = "/") {
       task.enrollment = beginEnrollment(account);
     const token = "mfa1_" + randomBytes(32).toString("base64url");
     entries.set(sha256Hex(token), task);
-    res.setHeader("set-cookie", `${cookieName}=${token}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict; Path=${cookiePath}; Max-Age=600`);
+    res.setHeader("set-cookie", `${cookieName}=${token}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict; Path=${path}; Max-Age=600`);
   };
   const finish = (req: IncomingMessage, input: CodeInput) => {
     const task = pending(req);
@@ -56,11 +56,13 @@ export function ownerChecks<T>(cookiePath = "/") {
       clear(req);
       return { generation, method: "enrollment" };
     }
-    if (input.recoveryCode || input.ownerSetup) {
+    if (input.recoveryCode !== undefined || input.ownerSetup !== undefined) {
+      const recovery = text(input.recoveryCode);
+      if (input.recoveryCode !== undefined && (!recovery || input.ownerSetup !== undefined)) return null;
       try {
-        if (input.recoveryCode) task.enrollment = beginEnrollment(account, text(input.recoveryCode));
+        if (recovery) task.enrollment = beginEnrollment(account, recovery);
         else if (acceptOwnerLink(account, text(input.ownerSetup))) task.enrollment = beginEnrollment(account);
-        if (task.enrollment) { task.attempts = 0; return { generation: null, method: "pairing" }; }
+        if (task.enrollment) { task.attempts = 0; return { generation: null, method: recovery ? "recovery" : "pairing" }; }
       } catch { return null; }
       return null;
     }

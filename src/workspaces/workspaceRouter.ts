@@ -12,7 +12,9 @@ import {
 } from "../studio/nativeAdmission.js";
 import { ensureAdminToken } from "../studio/studioState.js";
 import { createStreamCap, makeRateLimiter } from "../studio/rateLimiter.js";
-import { admitLoginAttempt, createLoginThrottle } from "../studio/loginThrottle.js";
+import { hostPasswordFlow } from "./hostLogin.js";
+import { currentHostProof, hostProof, type HostProof } from "./hostOwner.js";
+import { createIdentitySession } from "../identity/sessionStore.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress, withLoopbackCidrs } from "../studio/clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "../studio/hostAllow.js";
 import { applySecurityHeaders, SECURITY_HEADER_NAMES } from "../studio/securityHeaders.js";
@@ -25,7 +27,6 @@ import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./worksp
 import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
 import {
   appendHostAudit,
-  authenticateHostUser,
   createHostUser,
   createWorkspaceRecord,
   disableHostUser,
@@ -54,7 +55,6 @@ import {
 import {
   clearIdentityCookieHeader,
   logoutIdentitySession,
-  localPasswordLogin,
   resolveIdentityRequestContext,
   setIdentityCookieHeader
 } from "../identity/identityApi.js";
@@ -273,6 +273,7 @@ interface ResolvedHostAccess {
   isHostAdmin?: boolean;
   csrfToken?: string | null;
   usingIdentitySession?: boolean;
+  proof?: HostProof;
   error?: string;
 }
 
@@ -293,10 +294,13 @@ function resolveHostAccess(req: IncomingMessage, hostDir: string): ResolvedHostA
         userId: resolved.user.userId,
         isHostAdmin: resolved.user.isHostAdmin,
         csrfToken: resolved.user.csrfToken,
+        proof: resolved.user.proof,
         usingIdentitySession: true
       };
     }
+    return { ok: false, status: 401, error: "unauthorized" };
   }
+  if (identitySig.reason !== "identity config missing") return { ok: false, status: 503, error: "IDENTITY_CONFIG_UNTRUSTED" };
   const legacy = mustHostSession(req, hostDir);
   if (!legacy.ok || !legacy.payload) {
     return {
@@ -311,7 +315,8 @@ function resolveHostAccess(req: IncomingMessage, hostDir: string): ResolvedHostA
   if (
     !currentUser ||
     currentUser.disabled ||
-    currentUser.username !== legacy.payload.username
+    currentUser.username !== legacy.payload.username ||
+    !currentHostProof(hostDir, currentUser, legacy.payload.ownerGeneration)
   ) {
     return {
       ok: false,
@@ -326,6 +331,7 @@ function resolveHostAccess(req: IncomingMessage, hostDir: string): ResolvedHostA
     userId: legacy.payload.userId ?? null,
     isHostAdmin: currentUser.isHostAdmin,
     csrfToken: null,
+    proof: hostProof(legacy.payload.ownerGeneration),
     usingIdentitySession: false
   };
 }
@@ -383,6 +389,8 @@ function resolveWorkspaceRolesForHostAccess(hostDir: string, workspaceId: string
 function workspaceSessionAuthorityCurrent(hostDir: string, workspaceId: string, payload: SessionPayload): boolean {
   const currentUser = findHostUserById(hostDir, payload.userId);
   if (!currentUser || currentUser.disabled || currentUser.username !== payload.username) return false;
+  if (payload.authSource !== "WORKSPACE_ROUTER") return false;
+  if (payload.authentication !== "federated" && !currentHostProof(hostDir, currentUser, payload.ownerGeneration)) return false;
   const currentRoles = resolveWorkspaceRolesForHostAccess(hostDir, workspaceId, {
     ok: true, status: 200, username: currentUser.username, userId: currentUser.userId, isHostAdmin: currentUser.isHostAdmin
   }).sort();
@@ -503,13 +511,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
   const hostStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and host user; host admins always admitted
   const hostLoginLimiter = makeRateLimiter(20, 60_000);
   const workspaceLoginLimiter = makeRateLimiter(20, 60_000);
-  const loginThrottle = createLoginThrottle(); // host accounts: one throttle for the host and workspace login routes
+  const passwords = hostPasswordFlow(options.hostDir);
   const routerCidrs = withLoopbackCidrs(options.allowedCidrs); // LIVE-RUNTIME-20: loopback always admitted
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
-  // SR-2: the address the router resolved, and whether it stands for one client; a shared proxy address never hard-refuses a pair.
-  const admitHostLogin = (res: ServerResponse, route: string, username: string, clientIp: string, addressTrusted: boolean): Promise<boolean> => admitLoginAttempt(loginThrottle,
-    { username, clientIp, addressTrusted, refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); writeControlError(res, 429, error); },
-    audit: () => appendHostAudit(options.hostDir, "HUMAN_LOGIN_THROTTLED", username || null, { route, clientIp }) });
   const publicNativeOrigins = (): readonly string[] => {
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : options.port;
@@ -557,9 +561,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
 
   /** A host user's workspace session and its cookie; refused (401, revoked) when the host authority changed while it was signed. */
   const mintHostUserWorkspaceSession = async (res: ServerResponse, workspaceId: string, user: { userId: string; username: string },
-    roles: SessionPayload["roles"], trustedHttps: boolean): Promise<boolean> => {
+    roles: SessionPayload["roles"], trustedHttps: boolean, proof: HostProof | undefined): Promise<boolean> => {
+    if (!proof) { writeControlError(res, 401, "sign in again"); return false; }
     const workspaceDir = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
-    const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
+    const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
     if (!workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, issued.payload)) {
       revokeSessionByToken({ workspace: workspaceDir, token: issued.token });
       writeControlError(res, 401, "workspace session authority changed");
@@ -660,125 +665,33 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         return;
       }
 
-      if ((pathname === "/host/api/login" || pathname === "/host/api/auth/login") && req.method === "POST") {
+      const passwordContext = {
+        req, res, config: identityConfig, policy: identitySig, clientIp, addressTrusted, trustedHttps,
+        read: () => readBody(req, Math.min(options.maxRequestBytes ?? 16_384, 16_384))
+      };
+      const hostCheck = pathname === "/host/api/owner-check" && (req.method === "GET" || req.method === "POST");
+      if (hostCheck || ((pathname === "/host/api/login" || pathname === "/host/api/auth/login") && req.method === "POST")) {
         if (!hostLoginLimiter(`host-login:${clientIp}`)) {
           writeControlError(res, 429, "too many login attempts");
           return;
         }
-        const body = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576)) as {
-          username?: unknown;
-          password?: unknown;
-        };
-        const username = typeof body.username === "string" ? body.username : "";
-        const password = typeof body.password === "string" ? body.password : "";
-        if (!await admitHostLogin(res, "/host/api/login", username, clientIp, addressTrusted)) return;
-        let local:
-          | ReturnType<typeof localPasswordLogin>
-          | {
-              ok: false;
-              status: number;
-              error: string;
-              runtimeError: true;
-            };
-        try {
-          local = localPasswordLogin({
-            hostDir: options.hostDir,
-            config: identityConfig,
-            username,
-            password,
-            setCookie: (token, maxAgeSeconds) => {
-              setIdentityCookieHeader({
-                config: identityConfig,
-                token,
-                maxAgeSeconds,
-                setHeader: (name, value) => res.setHeader(name, value)
-              });
-            }
-          });
-        } catch (error) {
-          local = {
-            ok: false,
-            status: 500,
-            error: error instanceof Error ? error.message : String(error),
-            runtimeError: true
-          };
+        const login = await passwords.verify({ ...passwordContext, route: "/host/api/login", check: hostCheck,
+          path: "/host", origins: publicNativeOrigins() });
+        if (!login) return;
+        const { user, proof } = login;
+        if (identitySig.valid) {
+          const issued = createIdentitySession({ hostDir: options.hostDir, userId: user.userId, authType: "LOCAL",
+            ownerGeneration: proof.ownerGeneration, ttlMinutes: identityConfig.identity.session.ttlMinutes });
+          setIdentityCookieHeader({ config: identityConfig, token: issued.token,
+            maxAgeSeconds: Math.floor((issued.payload.expTs - issued.payload.issuedTs) / 1000),
+            setHeader: (name, value) => res.setHeader(name, value) });
+        } else {
+          // Only hosts with no identity configuration use the legacy host cookie.
+          const issued = issueHostSessionToken({ hostDir: options.hostDir, ...user, ownerGeneration: proof.ownerGeneration });
+          setHostSessionCookie(res, issued.token, Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000), trustedHttps);
         }
-        if (local.ok && local.user) {
-          loginThrottle.succeed(username, clientIp);
-          // Backward-compatible host-only session cookie for legacy clients/tests.
-          const issued = issueHostSessionToken({
-            hostDir: options.hostDir,
-            userId: local.user.userId,
-            username: local.user.username,
-            isHostAdmin: local.user.isHostAdmin
-          });
-          const existingSetCookie = res.getHeader("set-cookie");
-          const legacy = `${hostSessionCookieName()}=${encodeURIComponent(issued.token)}; HttpOnly${trustedHttps ? "; Secure" : ""}; SameSite=Strict; Path=${hostSessionCookiePath()}; Max-Age=${Math.max(
-            60,
-            Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000)
-          )}`;
-          if (Array.isArray(existingSetCookie)) {
-            res.setHeader("set-cookie", [...existingSetCookie, legacy]);
-          } else if (typeof existingSetCookie === "string") {
-            res.setHeader("set-cookie", [existingSetCookie, legacy]);
-          } else {
-            res.setHeader("set-cookie", legacy);
-          }
-          json(res, 200, {
-            ok: true,
-            user: local.user
-          });
-          return;
-        }
-        if ("runtimeError" in local && local.runtimeError) {
-          // Compatibility path for host deployments that still rely on legacy host sessions
-          // without identity-session storage initialized.
-          const legacyAuth = authenticateHostUser({
-            hostDir: options.hostDir,
-            username,
-            password
-          });
-          if (legacyAuth.ok && legacyAuth.user) {
-            loginThrottle.succeed(username, clientIp);
-            const issued = issueHostSessionToken({
-              hostDir: options.hostDir,
-              userId: legacyAuth.user.userId,
-              username: legacyAuth.user.username,
-              isHostAdmin: legacyAuth.user.isHostAdmin
-            });
-            setHostSessionCookie(
-              res,
-              issued.token,
-              Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000),
-              trustedHttps
-            );
-            appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", legacyAuth.user.username, {
-              route: "/host/api/login",
-              mode: "legacy_fallback"
-            });
-            json(res, 200, {
-              ok: true,
-              user: {
-                userId: legacyAuth.user.userId,
-                username: legacyAuth.user.username,
-                isHostAdmin: legacyAuth.user.isHostAdmin
-              },
-              authMode: "LEGACY"
-            });
-            return;
-          }
-          loginThrottle.fail(username, clientIp, addressTrusted);
-          appendHostAudit(options.hostDir, "HUMAN_LOGIN_FAILED", username || null, {
-            route: "/host/api/login",
-            mode: "legacy_fallback",
-            reason: legacyAuth.error ?? "invalid credentials"
-          });
-          writeControlError(res, 401, "invalid credentials");
-          return;
-        }
-        // LIVE-RUNTIME-06: a disabled account answers like a wrong password; a policy refusal (403) keeps its text.
-        if (local.status === 401) loginThrottle.fail(username, clientIp, addressTrusted);
-        writeControlError(res, local.status, local.status === 401 ? "invalid credentials" : local.error ?? "login failed");
+        appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", user.username, { route: "/host/api/login", method: proof.authentication });
+        json(res, 200, { ok: true, user, ...(identitySig.valid ? {} : { authMode: "LEGACY" }) });
         return;
       }
 
@@ -819,6 +732,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       }
 
       if ((pathname === "/host/api/auth/logout" || pathname === "/host/api/logout") && req.method === "POST") {
+        passwords.clear(req);
         clearHostSessionCookie(res, trustedHttps);
         logoutIdentitySession({
           hostDir: options.hostDir,
@@ -1036,7 +950,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           writeControlError(res, 404, "workspace not found");
           return;
         }
-        if (!await mintHostUserWorkspaceSession(res, workspaceId, { userId: auth.userId, username: auth.username }, roles, trustedHttps)) return;
+        if (!await mintHostUserWorkspaceSession(res, workspaceId, { userId: auth.userId, username: auth.username }, roles, trustedHttps, auth.proof)) return;
         res.writeHead(302, { location: `/w/${workspaceId}/console/` }).end();
         return;
       }
@@ -1337,64 +1251,39 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         return;
       }
 
-      if ((workspacePath === "/login" || workspacePath === "/api/login" || workspacePath === "/auth/login") && req.method === "POST") {
+      const tenantCheck = workspacePath === "/auth/owner-check" && (req.method === "GET" || req.method === "POST");
+      if (tenantCheck || ((workspacePath === "/login" || workspacePath === "/api/login" || workspacePath === "/auth/login") && req.method === "POST")) {
         if (!workspaceLoginLimiter(`workspace-login:${urlWorkspaceId}:${clientIp}`)) {
           writeControlError(res, 429, "too many login attempts");
           return;
         }
         const hostAccess = resolveHostAccess(req, options.hostDir);
-        let userId = "";
-        let username = "";
-        let roles: SessionPayload["roles"] = [];
-
-        if (hostAccess.ok && hostAccess.username) {
-          userId = hostAccess.userId ?? "";
-          username = hostAccess.username;
-          roles = resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, hostAccess);
+        let principal: { userId: string; username: string; isHostAdmin: boolean }, proof: HostProof;
+        if (!tenantCheck && hostAccess.ok && hostAccess.username && hostAccess.userId && hostAccess.proof) {
+          principal = { userId: hostAccess.userId, username: hostAccess.username, isHostAdmin: hostAccess.isHostAdmin === true };
+          proof = hostAccess.proof;
         } else {
-          const body = JSON.parse(await readBody(req, options.maxRequestBytes ?? 1_048_576)) as { username?: unknown; password?: unknown };
-          const inputUsername = typeof body.username === "string" ? body.username : "";
-          const inputPassword = typeof body.password === "string" ? body.password : "";
-          if (!await admitHostLogin(res, `/w/${urlWorkspaceId}/login`, inputUsername, clientIp, addressTrusted)) return;
-          const auth = authenticateHostUser({
-            hostDir: options.hostDir,
-            username: inputUsername,
-            password: inputPassword
-          });
-          if (!auth.ok || !auth.user) {
-            loginThrottle.fail(inputUsername, clientIp, addressTrusted);
-            appendHostAudit(options.hostDir, "HUMAN_LOGIN_FAILED", inputUsername || null, { route: `/w/${urlWorkspaceId}/login`, reason: auth.error ?? "invalid credentials" });
-            writeControlError(res, 401, "invalid credentials");
-            return;
-          }
-          loginThrottle.succeed(inputUsername, clientIp);
-          userId = auth.user.userId;
-          username = auth.user.username;
-          roles = auth.user.isHostAdmin
-            ? ["OWNER", "OPERATOR", "AUDITOR", "APPROVER", "VIEWER"]
-            : hostRoleToUserRoles(
-                listAccessibleWorkspaces(options.hostDir, auth.user.username).find((row) => row.workspaceId === urlWorkspaceId)?.roles ?? []
-              );
+          const login = await passwords.verify({ ...passwordContext, route: `/w/${urlWorkspaceId}/login`,
+            path: `/w/${urlWorkspaceId}/`, check: tenantCheck, origins: publicNativeOrigins() });
+          if (!login) return;
+          principal = login.user;
+          proof = login.proof;
         }
+        const { userId, username } = principal;
+        const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, { ...principal, ok: true, status: 200 });
         if (roles.length === 0) {
           writeControlError(res, 403, "membership required");
           return;
         }
-        const runtime = await ensureWorkspaceApi(urlWorkspaceId).catch(() => null);
-        if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId, username }, roles, trustedHttps)) return;
-        json(res, 200, {
-          ok: true,
-          workspaceId: urlWorkspaceId,
-          user: {
-            userId,
-            username,
-            roles
-          }
-        });
+        await ensureWorkspaceApi(urlWorkspaceId).catch(() => null);
+        if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId, username }, roles, trustedHttps, proof)) return;
+        appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", username, { route: `/w/${urlWorkspaceId}/login`, method: proof.authentication });
+        json(res, 200, { ok: true, workspaceId: urlWorkspaceId, user: { userId, username, roles } });
         return;
       }
 
       if ((workspacePath === "/logout" || workspacePath === "/api/logout" || workspacePath === "/auth/logout") && req.method === "POST") {
+        passwords.clear(req);
         const token = parseCookieHeader(req.headers.cookie, "amc_session");
         if (token) {
           const workspace = manager.withWorkspace(urlWorkspaceId, (context) => context.workspaceDir);
@@ -1517,7 +1406,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
           }
           const canMintWorkspaceSession = hostAccess.username && hostAccess.userId;
           if (!workspaceSessionValid && canMintWorkspaceSession && (workspacePath === "/" || workspacePath.startsWith("/console"))) {
-            if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId: hostAccess.userId!, username: hostAccess.username! }, roles, trustedHttps)) return;
+            if (!await mintHostUserWorkspaceSession(res, urlWorkspaceId, { userId: hostAccess.userId!, username: hostAccess.username! }, roles, trustedHttps, hostAccess.proof)) return;
             res.statusCode = 302;
             res.setHeader("location", workspacePath === "/console" ? `${pathname}/${url.search}` : pathname + url.search);
             res.end();

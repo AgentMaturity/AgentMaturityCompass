@@ -2,6 +2,7 @@ import { closeSync, constants, fchmodSync, fstatSync, openSync, writeFileSync } 
 import { resolve } from "node:path";
 import { Command } from "commander";
 import { maskedPrompt } from "../cli/initPassphrase.js";
+import { hostVaultExists, initHostVault } from "../identity/hostVault.js";
 import { getMode } from "../mode/mode.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -20,9 +21,11 @@ export function ownerCodeReader(file?: string) {
   return undefined;
 }
 
-function provide(account: FactorAccount, output?: string) {
+function provide(account: FactorAccount, output?: string, json = false) {
+  if (json && !output) throw new Error("Use --out with --json. A setup code cannot be printed in machine output.");
   if (agentMarker() || getMode(account.root) !== "owner" || getMode(process.cwd()) !== "owner")
     throw new Error("Use an operator terminal outside an agent session.");
+  if (account.kind === "host" && !hostVaultExists(account.root)) initHostVault(account.root);
   if (account.kind === "workspace" && !vaultStatus(account.root).unlocked) unlockVault(account.root);
   if (output === undefined) {
     if (!process.stdout.isTTY) throw new Error("Use a terminal or choose a new private file with --out.");
@@ -39,25 +42,27 @@ function provide(account: FactorAccount, output?: string) {
       throw new Error("A private output file is required.");
     writeFileSync(fd, issueOwnerLink(account) + "\n");
   } finally { closeSync(fd); }
-  console.log("Saved a private setup code. Use it in Studio within ten minutes.");
+  if (json) console.log(JSON.stringify({ ok: true, file: resolve(output), ttlSeconds: 600 }));
+  else console.log("Saved a private setup code. Use it in Studio within ten minutes.");
 }
 
 export function protectCommand(host = false) {
   const command = new Command("protect").description("Pair an owner's first authenticator with a private setup code")
+    .option("--json", "return file metadata only with --out")
     .option("--out <file>", "save to a new private file instead of showing the code in this terminal");
   if (host) return command.requiredOption("--dir <path>", "host folder")
     .requiredOption("--username <name>", "host owner or administrator")
-    .action((opts: { dir: string; username: string; out?: string }) => {
+    .action((opts: { dir: string; username: string; out?: string; json?: boolean }) => {
       const root = resolve(opts.dir);
       const user = listHostUsers(root).find(u => u.username === opts.username && !u.disabled);
       if (!user || (!user.isHostAdmin && !listAccessibleWorkspaces(root, user.username).some(ws => ws.roles.includes("OWNER"))))
         throw new Error("Choose an active host administrator or workspace owner.");
-      provide({ kind: "host", root, userId: user.userId, username: user.username }, opts.out);
+      provide({ kind: "host", root, userId: user.userId, username: user.username }, opts.out, opts.json);
     });
-  return command.argument("<username>").action((username: string, opts: { out?: string }) => {
+  return command.argument("<username>").action((username: string, opts: { out?: string; json?: boolean }) => {
     const root = process.cwd();
     const user = listVerifiedUsers(root).users.find(u => u.username === username);
     if (!user || user.status !== "ACTIVE" || !user.roles.includes("OWNER")) throw new Error("Choose an active workspace owner.");
-    provide({ kind: "workspace", root, userId: user.userId, username: user.username }, opts.out);
+    provide({ kind: "workspace", root, userId: user.userId, username: user.username }, opts.out, opts.json);
   });
 }

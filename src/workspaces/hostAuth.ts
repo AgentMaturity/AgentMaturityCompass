@@ -103,6 +103,7 @@ export interface HostSessionPayload {
   userId: string;
   username: string;
   isHostAdmin: boolean;
+  ownerGeneration?: string;
   issuedTs: number;
   expiresTs: number;
   nonce: string;
@@ -133,6 +134,7 @@ export function issueHostSessionToken(input: {
   userId: string;
   username: string;
   isHostAdmin: boolean;
+  ownerGeneration?: string;
   ttlMs?: number;
 }): { token: string; payload: HostSessionPayload } {
   const now = Date.now();
@@ -141,6 +143,7 @@ export function issueHostSessionToken(input: {
     userId: input.userId,
     username: input.username,
     isHostAdmin: input.isHostAdmin,
+    ...(input.ownerGeneration ? { ownerGeneration: input.ownerGeneration } : {}),
     issuedTs: now,
     expiresTs: now + Math.max(5 * 60_000, input.ttlMs ?? 8 * 60 * 60_000),
     nonce: randomBytes(16).toString("hex")

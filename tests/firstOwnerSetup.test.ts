@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initUsersConfig, usersConfigSigPath, listUsers, verifyUsersConfigSignature } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
@@ -191,6 +192,10 @@ test("a password alone grants no owner access. Pairing uses the first setup code
     expect(pending.status).toBe(202);
     expect((await me(cookies(pending, "amc_owner_check"))).status).toBe(401);
     expect(await (await check(cookies(pending, "amc_owner_check"))).json()).toEqual({ step: "link", username: "first" });
+    for (const recoveryCode of [" ", true, [], "x".repeat(300)]) {
+      const denied = await post("/auth/owner-check", { recoveryCode }, cookies(pending, "amc_owner_check"));
+      expect(denied.status).toBe(401);
+    }
     const start = await login({ ownerSetup: code });
     const pairing = cookies(start, "amc_owner_check");
     expect(pairing).toBeTruthy();
@@ -216,6 +221,12 @@ test("a password alone grants no owner access. Pairing uses the first setup code
     expect(recovery.status).toBe(202);
     expect(cookies(recovery, "amc_session")).toBe("");
     expect((await me(session)).status).toBe(401);
+    const ledger = openLedger(workspace);
+    try {
+      const events = ledger.getAllEvents().map(event => event.meta_json ?? "");
+      expect(events.some(meta => JSON.parse(meta).auditType === "OWNER_RECOVERY_STARTED")).toBe(true);
+      expect(events.some(meta => meta.includes(data.recoveryCodes[0]) || meta.includes(data.manualKey))).toBe(false);
+    } finally { ledger.close(); }
     const replacement = await (await check(again)).json();
     expect(replacement.manualKey).not.toBe(data.manualKey);
     const reset = await confirm(again, { oneTimeCode: authenticatorCode(replacement.manualKey, Date.now()) });

@@ -43,7 +43,11 @@ export function studioPasswordLogin(workspace: string) {
       }
       const proof = pending.finish(req, data);
       if (!proof) return fail("second factor refused");
-      if (!proof.generation) return send(202, { check: true });
+      if (!proof.generation) {
+        await writeStudioAuditEventAsync({ workspace, auditType: proof.method === "recovery" ? "OWNER_RECOVERY_STARTED" : "OWNER_PAIRING_STARTED",
+          severity: "MEDIUM", payload: { userId: current.userId, username } });
+        return send(202, { check: true });
+      }
       ownerGeneration = proof.generation;
       method = proof.method;
       user = current;

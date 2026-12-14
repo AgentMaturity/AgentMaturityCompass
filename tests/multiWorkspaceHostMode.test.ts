@@ -1,3 +1,4 @@
+import { hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -165,7 +166,7 @@ describe("multi-workspace host mode", () => {
       const hostLogin = await httpRaw({
         url: `http://127.0.0.1:${port}/host/api/login`,
         method: "POST",
-        body: { username: "admin", password: "admin-pass-123" },
+        body: { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) },
         headers: { "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1" }
       });
       expect(hostLogin.status).toBe(200);
@@ -471,7 +472,7 @@ describe("multi-workspace host mode", () => {
       const hostLogin = await httpRaw({
         url: `http://127.0.0.1:${port}/host/api/login`,
         method: "POST",
-        body: { username: "admin", password: "admin-pass-123" }
+        body: { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) }
       });
       const setCookie = hostLogin.headers["set-cookie"];
       const cookie = String(Array.isArray(setCookie) ? setCookie[0] : setCookie ?? "").split(";", 1)[0];
@@ -529,7 +530,7 @@ describe("multi-workspace host mode", () => {
         method: "POST",
         body: {
           username: "admin",
-          password: "admin-pass-123"
+          password: "admin-pass-123", ...hostFixtureLogin(hostDir)
         }
       });
       expect(hostLogin.status).toBe(200);
@@ -588,7 +589,7 @@ describe("multi-workspace host mode", () => {
         ["ownerb", "owner-pass-123", "OWNER"],
         ["viewerb", "viewer-pass-123", "VIEWER"]
       ] as const) {
-        const login = await httpRaw({ url: base + "/host/api/login", method: "POST", body: { username, password } });
+        const login = await httpRaw({ url: base + "/host/api/login", method: "POST", body: { username, password, ...hostFixtureLogin(hostDir, username) } });
         expect(login.status).toBe(200);
         const hostSession = (login.headers["set-cookie"] as string[]).find((cookie) => cookie.startsWith("amc_host_session="))!;
         expect(hostSession).toContain("Path=/host;");

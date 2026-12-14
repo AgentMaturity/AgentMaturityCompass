@@ -89,7 +89,7 @@ export function registerUserCommands(program: Command): void {
       console.log(chalk.green(`Users config created: ${created.path}`));
       console.log(`Signature: ${created.sigPath}`);
       console.log(`Owner: ${created.username} roles=${created.roles.join(",")}`);
-      console.log(`Next: sign in to the console as ${created.username} (amc up prints its address).`);
+      console.log("Run amc user protect <username> to pair an authenticator, then sign in at the address printed by amc up.");
     });
 
   user

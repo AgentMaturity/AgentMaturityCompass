@@ -1,3 +1,6 @@
+import { initHostVault, hostVaultExists } from "../../src/identity/hostVault.js";
+import { listHostUsers } from "../../src/workspaces/hostDb.js";
+import { privilegedHostUser } from "../../src/workspaces/hostOwner.js";
 import { unlockVault, vaultStatus } from "../../src/vault/vault.js";
 import { listVerifiedUsers } from "../../src/auth/authApi.js";
 import { beginEnrollment, type FactorAccount } from "../../src/auth/ownerFactor.js";
@@ -27,4 +30,11 @@ export function fixtureLogin(workspace: string, username = "owner"): { oneTimeCo
   if (!user?.roles.includes("OWNER")) return {};
   if (!vaultStatus(workspace).unlocked) unlockVault(workspace);
   return { oneTimeCode: nextFixtureCode({ kind: "workspace", root: workspace, username, userId: user.userId }) };
+}
+
+export function hostFixtureLogin(root: string, username = "admin"): { oneTimeCode?: string } {
+  const user = listHostUsers(root).find(u => u.username === username);
+  if (!user || !privilegedHostUser(root, user)) return {};
+  if (!hostVaultExists(root)) initHostVault(root);
+  return { oneTimeCode: nextFixtureCode({ kind: "host", root, username, userId: user.userId }) };
 }

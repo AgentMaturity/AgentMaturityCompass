@@ -1,10 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { getVaultSecret, lockVault, unlockVault } from "../src/vault/vault.js";
-import { initHostVault, lockHostVault, unlockHostVault, listHostVaultSecrets } from "../src/identity/hostVault.js";
+import { initHostVault, lockHostVault, unlockHostVault, setHostVaultSecret, getHostVaultSecret, listHostVaultSecrets } from "../src/identity/hostVault.js";
 import { authenticatorCode } from "../src/auth/totp.js";
 import { beginEnrollment, factorGeneration, ownerFactorPath, checkOwnerCode, type FactorAccount } from "../src/auth/ownerFactor.js";
 
@@ -28,6 +29,7 @@ test.each(["workspace", "host"] as const)("%s owner enrollment requires the app,
   else initHostVault(root, password);
   const account: FactorAccount = { root, kind, userId: "user_1", username: "Ada" };
   expect(factorGeneration(account)).toBeNull();
+  for (const bad of ["", "   ", "invalid"]) expect(() => beginEnrollment(account, bad)).toThrow();
   const setup = beginEnrollment(account);
   expect(setup.view.manualKey).toMatch(/^[A-Z2-7]{32}$/);
   expect(setup.view.qr.length).toBeGreaterThan(20);
@@ -36,12 +38,14 @@ test.each(["workspace", "host"] as const)("%s owner enrollment requires the app,
   const otp = authenticatorCode(setup.view.manualKey, now);
   expect(setup.confirm("invalid")).toBeNull();
   expect(factorGeneration(account)).toBeNull();
+  for (const bad of ["", "   ", "invalid"]) expect(() => beginEnrollment(account, bad)).toThrow();
   const generation = setup.confirm(otp)!;
   expect(generation).toMatch(/^[0-9a-f]{32}$/);
   expect(factorGeneration(account)).toBe(generation);
   expect(checkOwnerCode(account, otp)).toBeNull();
   expect(() => beginEnrollment(account)).toThrow();
   const stored = readFileSync(ownerFactorPath(account), "utf8");
+  expect(stored).not.toContain(generation);
   expect(stored).not.toContain(setup.view.manualKey);
   for (const value of setup.view.recoveryCodes) expect(stored).not.toContain(value);
   if (kind === "workspace") {
@@ -76,3 +80,25 @@ test.each(["workspace", "host"] as const)("%s owner enrollment requires the app,
   if (kind === "workspace") lockVault(root);
   else lockHostVault(root);
 });
+test("a second host process keeps both the paired authenticator and a newly saved secret", () => {
+  const root = mkdtempSync(join(tmpdir(), "amc-operator-process-"));
+  initHostVault(root, password);
+  const account: FactorAccount = { kind: "host", root, userId: "user_1", username: "Ada" };
+  const second = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+    import { beginEnrollment } from "./dist/auth/ownerFactor.js";
+    import { authenticatorCode } from "./dist/auth/totp.js";
+    import { setHostVaultSecret } from "./dist/identity/hostVault.js";
+    const account = JSON.parse(process.argv[1]);
+    setHostVaultSecret(account.root, "other", "other-value");
+    const setup = beginEnrollment(account);
+    if (!setup.confirm(authenticatorCode(setup.view.manualKey, Date.now()))) throw new Error("confirmation failed");
+  `, JSON.stringify(account)], { env: { ...process.env, AMC_HOST_VAULT_PASSPHRASE: password } });
+  expect(second.status).toBe(0);
+  setHostVaultSecret(root, "primary", "primary-value");
+  lockHostVault(root);
+  unlockHostVault(root, password);
+  expect(getHostVaultSecret(root, "other")).toBe("other-value");
+  expect(getHostVaultSecret(root, "primary")).toBe("primary-value");
+  expect(Boolean(factorGeneration(account))).toBe(true);
+  lockHostVault(root);
+}, 30000);

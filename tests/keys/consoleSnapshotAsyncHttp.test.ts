@@ -13,6 +13,7 @@ import { initPluginRegistry, publishPluginToRegistry } from "../../src/plugins/p
 import { savePluginRegistriesConfig, verifyInstalledPluginsLock } from "../../src/plugins/pluginStore.js";
 import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import { sha256Hex } from "../../src/utils/hash.js";
+import { ensureAdminToken, rotateAdminToken } from "../../src/studio/adminToken.js";
 import { fixture, cleanupFixtures, deferred } from "../helpers/consoleOversightFixture.js";
 const control=vi.hoisted(()=>({afterSign:undefined as (()=>Promise<void>)|undefined,messages:[] as Buffer[]}));
 vi.mock("../../src/keys/providers/file.js",async original=>{const actual=await original<typeof import("../../src/keys/providers/file.js")>();return{...actual,fileKeyProvider:(workspace:string)=>{
@@ -53,6 +54,22 @@ describe("actual Studio console snapshot and completed-primary semantics",()=>{
     const f=await studio(),res=await f.request("/console/snapshot"),body=await res.json();expect(res.status).toBe(200);const saved=JSON.parse(readFileSync(body.snapshotPath,"utf8")),sig=JSON.parse(readFileSync(body.signaturePath,"utf8"));
     expect(sig.digestSha256).toBe(sha256Hex(Buffer.from(JSON.stringify(saved))));expect(verify(null,Buffer.from(sig.digestSha256,"hex"),getSigningPublicKeyPem(f.workspace,"artifact-seal"),Buffer.from(sig.signature,"base64"))).toBe(true);
     expect(control.messages).toEqual([Buffer.from(sig.digestSha256,"hex")]);
+  });
+  test("rotating the bootstrap token while signing a snapshot refuses publication", async () => {
+    const { workspace } = fixture();
+    const token = ensureAdminToken(workspace);
+    const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token });
+    servers.push(api);
+    const p = pause(), pending = fetch(api.url + "/console/snapshot", { headers: { "x-amc-admin-token": token } });
+    try {
+      await entered(p, pending);
+      rotateAdminToken(workspace);
+      p.gate.resolve();
+      const response = await pending;
+      expect(response.status).toBe(401);
+      expect(await response.text()).toContain("authenticated authority changed");
+      expect(existsSync(join(workspace, ".amc/studio/console-snapshot.json"))).toBe(false);
+    } finally { p.gate.resolve(); await Promise.allSettled([pending]); }
   });
   test.each(["revoke","roles"] as const)("actual GET refuses current %s loss after real Sign without publication or a second response",async change=>{
     const f=await studio(),p=pause(),pending=f.request("/console/snapshot");try{await entered(p,pending);

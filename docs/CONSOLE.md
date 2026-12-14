@@ -4,7 +4,7 @@ Use Compass Console to work with AMC. Run `amc dashboard open` to open it locall
 
 - URL: `http://127.0.0.1:3212/console` (default; the macOS app runs its own console on `http://127.0.0.1:3232/console`, see [Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md))
 - Host binding: localhost only by default
-- Auth: username/password login (`/auth/login`) with HttpOnly `amc_session` cookie
+- Password sign-in starts at `/auth/login`. Owners also confirm a code from an authenticator before Studio gives them the `HttpOnly` session cookie.
 - Fallback auth: bootstrap admin token for CLI/emergency ops
 
 ## Start
@@ -22,7 +22,7 @@ The menu runs down the left side (on a phone it is a tab bar at the bottom, with
 
 When you start a new Studio with `amc up` in a local operator terminal, the terminal prints a private setup code. Enter it on the local sign-in page, choose a username and a password of at least 12 characters, and select **Create owner and sign in**. The code expires after ten minutes. Never paste it in a chat, ticket or URL.
 
-This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. An existing account file or signature closes setup. If there is no code, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Sign in with the password you chose. Ask an existing owner to add other people.
+This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. An existing account file or signature closes setup. If there is no code, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Use the pairing instructions below. Ask an existing owner to add other people.
 
 ```bash
 amc user init --username <owner> [--password-file <path>] [--force]
@@ -32,7 +32,24 @@ amc user password <name> [--password-file <path>]
 
 Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
 
-For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, also supply `--current-password-file` for a temporary password-only session, or `--session-file` with the current local session token. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
+For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
+
+### Protect an owner account
+
+Have a phone or password manager that can generate time-based codes ready. Your team may require its own sign-in service.
+
+1. On first setup, select **Continue** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
+2. Open your authenticator, add an account and scan the square code on the screen. On the same device, choose **Can’t scan?** and enter the setup key in your authenticator.
+3. Type the six digits shown for AMC. Save your eight recovery codes separately from your password, check the box and open the workspace.
+4. Next time, enter a fresh code. Each code works once. If a code just changed, try the new one. After five wrong attempts, wait at least a minute before trying again. Check that your device sets the time automatically.
+
+Lost your phone? Enter your password and choose **Use a recovery code**. A valid saved code retires your old authenticator and password sessions immediately. Finish linking the replacement and save the new codes. If interrupted, start again with a different unused recovery code. The pairing command only works for an account that has never enrolled. Keep your recovery codes private. AMC cannot show them again.
+
+For an owner at a terminal, `amc approvals login` and `amc user password` prompt for a code after checking your password. A non-interactive operator can supply `--authenticator-file`. Never automate with the permanent setup key. Use scoped service credentials for unattended agent work. The pairing command accepts `--out <new-private-file> --json` on systems with file permissions. JSON contains only file metadata. The private setup code lasts ten minutes.
+
+Clients using the HTTP API must handle `202` with `check: true`. The temporary `amc_owner_check` cookie only completes sign-in. On the same origin, GET `/auth/owner-check` and follow its `link`, `enroll` or `code` step. POST a JSON object there with `ownerSetup`, `oneTimeCode` or `recoveryCode` as appropriate. Treat the pairing response and all cookies as secrets. An enrolled owner can submit a fresh `oneTimeCode` with the original username and password. The host portfolio uses `/host/api/owner-check` and an individual hosted workspace uses `/w/<id>/auth/owner-check`. Each challenge works only on the route that started it. Use HTTPS for remote access.
+
+Authenticator codes help when a password leaks. They can still be phished. An administrator who controls local storage, the process and the signing keys can change the trust boundary. Separate those privileges in production. A signature alone cannot prove who held a device.
 
 ## Security Model
 
@@ -43,7 +60,7 @@ For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or
 - The admin token cannot approve: on the approvals and evidence request pages an admin-token session sees a sentence that says to sign in as a user, in place of the approve controls. It can still deny.
 - RBAC enforced per endpoint (`OWNER`, `AUDITOR`, `APPROVER`, `OPERATOR`, `VIEWER`, `AGENT`).
 - Console never displays provider keys, vault passphrases, or full lease tokens after initial issue.
-- All write actions generate observed audit evidence in the ledger.
+- Studio records sign-in outcomes and recovery starts in the audit log. Check the actual record before reporting that an action was observed. A missing event leaves an evidence gap.
 
 ## Main Views
 

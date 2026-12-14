@@ -114,7 +114,7 @@ export const DANGEROUS_COMMANDS = [
   "host workspace delete", "host workspace purge", "spill erase", "vault dsar erase", "vault forget",
   "backup restore", "enforce resources restore", "resource restore", "spill restore",
   "blobs key rotate", "keys rotate", "vault rotate-keys", "vault passphrase",
-  "firewall disable", "guardrails disable", "host user disable", "native-schedule disable", "studio lan disable",
+  "firewall disable", "guardrails disable", "host user disable", "native-schedule disable", "studio rotate-admin-token", "studio lan disable",
   "assurance scheduler disable", "audit scheduler disable", "forecast scheduler disable", "prompt scheduler disable",
   "value scheduler disable", "budgets reset",
   "a4 rollback", "audit monitoring canary rollback", "dataset rollback", "enforce resources rollback", "imports rollback",
@@ -208,6 +208,7 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
     let from = 0;
     return phrase.split(" ").every(word => { const i = words.indexOf(word, from); from = i + 1; return i >= 0; });
   };
+  if (inOrder("user protect")) return malformed("Issue a pairing code from the operator terminal.");
   const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
   if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
 

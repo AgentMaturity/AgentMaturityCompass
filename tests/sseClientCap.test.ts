@@ -1,4 +1,4 @@
-import { fixtureLogin } from "./helpers/ownerFactor.js";
+import { fixtureLogin, hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, type ClientRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -101,6 +101,6 @@ describe("event stream caps", () => {
     closers.push(() => router.close());
     const url = `http://127.0.0.1:${router.port}`;
     await expectPerPrincipalLimit(router.port, "/host/events", await login(url, "/host/api/login", "member", "member-pass-123"),
-      await login(url, "/host/api/login", "admin", "admin-pass-123"));
+      await login(url, "/host/api/login", "admin", "admin-pass-123", hostFixtureLogin(hostDir)));
   }, 120_000);
 });

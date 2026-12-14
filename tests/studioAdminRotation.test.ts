@@ -32,10 +32,12 @@ test("amc studio rotate-admin-token takes effect immediately. Expiry closes the 
     expect((await (await me(old)).json()).expiresTs).toBe(expiresTs);
     const env = { ...process.env };
     for (const name of AGENT_ENV_MARKERS) delete env[name];
-    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "studio", "rotate-admin-token"], {
+    const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "studio", "rotate-admin-token", "--json"], {
       cwd: workspace, env, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8"
     });
     expect(result.status, result.stderr).toBe(0);
+    const info = JSON.parse(result.stdout);
+    expect(info.expiresTs - info.issuedTs).toBe(3600000);
     const fresh = readAdminToken(workspace);
     expect(result.stdout + result.stderr).not.toContain(fresh);
     expect(result.stdout + result.stderr).not.toContain(old);

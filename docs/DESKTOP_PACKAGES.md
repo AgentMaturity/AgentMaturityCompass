@@ -75,7 +75,7 @@ The native macOS build renders the Compass Console in a native WebKit window. Ea
 
 1. The window opens and asks how to start, in plain words: AMC keeps its records on this Mac, in `~/Library/Application Support/Agent Maturity Compass/workspace`. Setting up creates your own workspace there, a signing vault whose passphrase AMC keeps in your macOS Keychain, and an owner account named after your macOS user that the app signs in with for you. The choices are Set Up My Workspace, Try the Demo, and Quit.
 2. While it works, the window shows what it is doing: "Installing AMC (first launch only)", then "Creating your workspace (first launch only)" and "Creating your owner account", with a Quit button. Installing runs npm and needs network access for AMC's public dependencies; it takes a minute or two, and at most 15 minutes before the app stops it and offers Retry and Quit.
-3. The Compass Console opens, signed in as the owner, so every control works: run tasks, score your own agent, connect Claude Code or Codex. The first start also runs AMC's first baseline score.
+3. The app asks you to link an authenticator. Scan the code, enter six digits and save the recovery codes. The Mac preview opens the starter picker after first setup. On later visits, enter a fresh authenticator code to open Home.
 
 Later launches go straight to the console, signed in. Studio > Try the Demo switches to the view-only sample workspace, and Studio > Open My Workspace switches back; the two never run at the same time.
 
@@ -84,9 +84,9 @@ Later launches go straight to the console, signed in. Studio > Try the Demo swit
 - The launcher generates a vault passphrase and writes it to the macOS Keychain entry that `amc up` already reads (service `amc-vault`, one account per workspace). It reaches `security` on stdin and `amc` in its environment; it is never shown, written to a file, or passed as a command argument.
 - It creates the owner account with `amc user init --username <you> --password-file /dev/stdin`, using a generated password that it keeps in the Keychain (service `amc-console`). Look it up in Keychain Access if you want to sign in from a browser.
 - If the console refuses the password, the launcher leaves the account and Keychain unchanged. Open Keychain Access and update `amc-console` for that workspace with the current password, then click **Retry**.
-- Each launch signs in through the console's own `POST /auth/login`, with the password piped from the Keychain, and hands the app only the session cookie. The app sets it as a session-only cookie in its WebKit profile (it is not written to disk), and keeps only the console's own address in the window: `http://127.0.0.1` on the exact port Studio bound. Links to other sites, and to any other port on this Mac, open in your default browser. The session cookie is removed when you choose Stop AMC and before each start or switch.
+- Each launch sends the owner password from Keychain to the local sign-in endpoint through the launcher. WebKit receives a temporary cookie for the authenticator step. On first launch, the local launcher can authorize initial pairing without displaying the setup credential. Pairing still requires a valid code. Only the local Studio address opens inside the app. Other sites open in the default browser.
 
-Nothing about sign-in changed on the server: there is no new endpoint and no passwordless access. Anyone who wants an owner session still needs the password, and only processes running as you can read your Keychain, the same boundary as the remembered vault passphrase `amc up` already uses.
+See [Protect an owner account](CONSOLE.md#protect-an-owner-account) for manual pairing and recovery. Never send the QR image, setup key or backup codes to support.
 
 ### Menus, quitting and errors
 

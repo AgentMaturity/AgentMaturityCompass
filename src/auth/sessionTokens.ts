@@ -17,7 +17,7 @@ const sessionPayloadSchema = z.object({
   /** A narrowed credential (P1-64 follow-up): verifyTrackedSessionToken refuses it except where a caller accepts this scope. */
   scope: z.enum(["a4_comment", "user_password"]).optional(),
   authSource: z.enum(["LOCAL_USER", "WORKSPACE_ROUTER"]).optional(),
-  authentication: z.enum(["operator", "password", "totp"]).optional(),
+  authentication: z.enum(["operator", "password", "totp", "federated"]).optional(),
   ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   /** The user's passwordChangedTs when the password that minted it was checked; verifyTrackedSessionToken compares it. */
   passwordChangedTs: z.number().int().optional()
