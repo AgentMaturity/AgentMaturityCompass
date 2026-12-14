@@ -58,6 +58,7 @@ const m = vi.hoisted(() => ({
   getSafetyResearchLaneQuestionIds: vi.fn(() => ["sr1", "sr2"]),
 
   getAgentPaths: vi.fn((workspace: string, agentId = "default") => ({
+    rootDir: `${workspace}/.amc/agents/${agentId}`,
     runsDir: `${workspace}/.amc/agents/${agentId}/runs`,
     bundlesDir: `${workspace}/.amc/agents/${agentId}/bundles`
   })),
@@ -486,7 +487,8 @@ vi.mock("../src/diagnostic/quickScore.js", () => ({
   computeQuickScore: m.computeQuickScore
 }));
 
-vi.mock("../src/diagnostic/questionBank.js", () => ({
+vi.mock("../src/diagnostic/questionBank.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/diagnostic/questionBank.js")>(),
   questionBank: [{ id: "q1", title: "Question 1" }, { id: "q2", title: "Question 2" }]
 }));
 

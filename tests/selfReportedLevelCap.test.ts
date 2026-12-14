@@ -10,7 +10,7 @@ const BASE = Date.now() - 5 * DAY;
 const QUESTION = "AMC-5.29";
 
 /** Hand-shaped parsed events: the tier is the fixture's subject, so it is set directly. */
-function evidence(tier: TrustTier): ParsedEvidenceEvent[] {
+function evidence(tier: TrustTier, signed = true): ParsedEvidenceEvent[] {
   const events: ParsedEvidenceEvent[] = [];
   const kinds: Array<[ParsedEvidenceEvent["event_type"], Record<string, unknown>]> = [
     ["stdout", {}], ["stdout", {}],
@@ -23,7 +23,7 @@ function evidence(tier: TrustTier): ParsedEvidenceEvent[] {
         id: `e-${day}-${index}`, ts: BASE + day * DAY, session_id: `s-${day}`, runtime: "unknown",
         event_type: type, payload_path: null, payload_inline: "evidence", payload_sha256: `sha-${day}-${index}`,
         meta_json: JSON.stringify(fullMeta), prev_event_hash: "prev", event_hash: `hash-${day}-${index}`, writer_sig: "sig",
-        meta: fullMeta, text: "evidence", trustTier: tier
+        meta: fullMeta, text: "evidence", trustTier: tier, ...(signed ? { writerSignature: "verified" as const } : {})
       });
     });
   }
@@ -59,6 +59,7 @@ describe("self-reported evidence caps at L1 (P0-21)", () => {
 
   test("the same counts with OBSERVED events support level 2, the highest its evidence map evaluates (P1-07)", () => {
     // Was level 3 on AMC-1.1 with an ALIGNMENT_CHECK_PASS row only the dogfood seeder wrote.
+    expect(supportedLevel(evidence("OBSERVED", false))).toBeLessThanOrEqual(1);
     expect(supportedLevel(evidence("OBSERVED"))).toBe(2);
   });
 
