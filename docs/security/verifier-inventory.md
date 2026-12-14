@@ -27,6 +27,7 @@ Use the class and pinning column to choose a check that matches the claim you ne
 | `amc alerts verify` | (no description registered) | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc assurance cert-verify` | Verify assurance certificate bundle offline | portable artifact | Pin an external public key or trust list before relying on the certificate. |
 | `amc assurance verify` | Verify assurance run determinism and signatures | workspace self-check | Keys come from the workspace under test; internal consistency only |
+| `amc assurance verify-pilot` | Check a signed station exercise and replay its valid board decisions offline | pinned export | Pass the recorder fingerprint obtained separately with `--key`. Replay checks the fictional exercise only. |
 | `amc assurance verify-policy` | Verify assurance policy signature | workspace self-check | Keys come from the workspace under test; internal consistency only |
 | `amc audit binder validation verify` | Check an evidence package offline | pinned export | Use the auditor key, expected monitor or signed trust list for the exported package. |
 | `amc audit binder verify` | Verify an .amcaudit binder or a signed industry-pack audit (.json) | portable artifact | Wired (PR 3): `verifyAuditBinderFile`; signer and signed Merkle root need `artifact-seal`, and inclusion proofs must resolve to that signed root. A `.json` industry-pack audit goes to `verifyIndustryPackAuditSignature` (P0-20), whose auditor signer needs `artifact-seal` |
