@@ -87,14 +87,15 @@ describe("Home 'Waiting for you' tile", () => {
 });
 
 describe("a page restored from the back-forward cache", () => {
-  type Me = { userId: string } | null;
+  type Me = { userId: string; roles?: string[] } | null;
   /** A window and a session check; `signedIn` answers as Studio would, and every step is logged in order. */
   function restore(page: string, drawnFor: string | null, now: { session: boolean | "fails"; me: Me }) {
     const log: string[] = [];
     const listeners: Array<(event: { persisted: boolean }) => Promise<void> | void> = [];
     const style = { display: "" };
+    const hidden: typeof listeners = [];
     const win = {
-      addEventListener: (_type: string, fn: (event: { persisted: boolean }) => Promise<void> | void) => listeners.push(fn),
+      addEventListener: (type: string, fn: (event: { persisted: boolean }) => Promise<void> | void) => (type === "pagehide" ? hidden : listeners).push(fn),
       location: { reload: vi.fn(() => log.push("reload")) },
       document: { body: { style: new Proxy(style, { set: (target, key, value) => { log.push(`display=${value}`); return Reflect.set(target, key, value); } }) } }
     };
@@ -108,7 +109,7 @@ describe("a page restored from the back-forward cache", () => {
     const watch = () => reloadWhenRestored({ page, userId: drawnFor, signedIn, currentUser: () => me }, win as unknown as Window & typeof globalThis);
     watch();
     const fire = async (persisted: boolean) => { for (const fn of listeners) await fn({ persisted }); };
-    return { log, listeners, watch, fire, style, reload: win.location.reload };
+    return { log, listeners, watch, fire, style, reload: win.location.reload, hide: () => hidden.forEach(fn => fn({ persisted: true })) };
   }
 
   test("with no session, a restored page reloads, even one that keeps unsent input", async () => {
@@ -136,6 +137,26 @@ describe("a page restored from the back-forward cache", () => {
     const view = restore("home", "owner-1", { session: true, me: { userId: "owner-1" } });
     await view.fire(true);
     expect(view.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("a cached draft is hidden before navigation away and shown only after authentication", async () => {
+    const view = restore("a4", "owner-1", { session: true, me: { userId: "owner-1" } });
+    view.hide();
+    expect(view.style.display).toBe("none");
+    await view.fire(true);
+    expect(view.style.display).toBe("");
+    expect(view.reload).not.toHaveBeenCalled();
+  });
+
+  test("a missing identity or changed roles cannot recover the old draft", async () => {
+    for (const view of [
+      restore("a4", null, { session: true, me: null }),
+      restore("a4Project", "owner-1", { session: true, me: { userId: "owner-1", roles: ["VIEWER"] } })
+    ]) {
+      await view.fire(true);
+      expect(view.reload).toHaveBeenCalledTimes(1);
+      expect(view.style.display).toBe("none");
+    }
   });
 
   test("a different person signed in reloads a page that keeps input", async () => {

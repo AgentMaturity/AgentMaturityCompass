@@ -3,6 +3,7 @@
 import "./shell.js";
 import { renderNavSession, renderTopbar, reportNoAnswer, setNavBadge, showShellNotice } from "./shell.js";
 import "./focusableScroll.js";
+import { reloadWhenRestored } from "./consoleRefresh.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainErrorText } from "./plainError.js";
 
@@ -243,6 +244,7 @@ export async function logout() {
   if (result.data?.chatGPTRevoked === false) window.alert("Signed out of Studio. OpenAI did not confirm revocation. Disconnect AMC in your ChatGPT settings.");
 }
 
+let restoreBound = false;
 export async function whoami() {
   const result = await request("/auth/me", {
     allowAuthErrors: true
@@ -251,6 +253,12 @@ export async function whoami() {
   state.me = result.ok ? result.data : null;
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
+  // Standalone pages such as A4 use the shared session client without loading app.js.
+  // Pin the first reader. A later session lookup must never reassign an existing draft.
+  if (!restoreBound && body && state.me?.userId && typeof globalThis.window?.addEventListener === "function") {
+    restoreBound = true;
+    reloadWhenRestored({ page: body.dataset.page, userId: state.me.userId, signedIn: whoami, currentUser: getCurrentUser });
+  }
   if (typeof document !== "undefined") {
     const signOut = () => logout().then(() => window.location.assign("./login"), () => window.location.assign("./login"));
     renderNavSession(document, state.me, signOut);

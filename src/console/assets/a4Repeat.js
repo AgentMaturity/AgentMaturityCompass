@@ -7,7 +7,7 @@ import { providerLabel } from "./nativeTasksView.js";
 export const shortcutCard = "trial-shortcut-v1";
 export const assessmentNote = (id, accepted) => `My assessment of trial ${id} — ${accepted ? "Meets my check" : "Needs changes"}`;
 export function shortcutNote(task, checks, fromStarter = false) {
-  const body = task ? JSON.stringify({ taskId: task.taskId, checks, ...(fromStarter && checks?.include ? { fromStarter: true } : {}) }) : "Shortcut removed";
+  const body = task ? JSON.stringify({ taskId: task.taskId, checks, ...(checks?.include ? { fromStarter } : {}) }) : "Shortcut removed";
   return { cardId: shortcutCard, body };
 }
 
@@ -59,8 +59,9 @@ export function savedSetup(project, previous, providers, notes) {
       task.provider === "stub" || !task.model || !providers.some(p => p.id === task.provider) || task.archived) return blocked;
   const checks = parseRules(saved.checks);
   if (Boolean(task.trial.checksDigest) !== !!checks || (saved.checks !== undefined && !checks)) return blocked;
-  if (saved.fromStarter !== undefined && (saved.fromStarter !== true || !checks?.include)) return blocked;
-  return { ...(saved.fromStarter ? { fromStarter: true } : {}), repeatOf: task.taskId, provider: task.provider, model: task.model, connection: task.trial.connection,
+  if (saved.fromStarter !== undefined && (typeof saved.fromStarter !== "boolean" || !checks?.include)) return blocked;
+  // Earlier shortcuts did not record who chose the phrase. Ask again for those too.
+  return { ...(checks?.include && saved.fromStarter !== false ? { fromStarter: true } : {}), repeatOf: task.taskId, provider: task.provider, model: task.model, connection: task.trial.connection,
     ...(checks ? { checks } : {}) };
 }
 
@@ -75,7 +76,7 @@ export function repeatForm(project, draft, choice, example, plan) {
     ${choice.fromStarter ? `<label class="try-phrase">
       <input type="checkbox" id="trialConfirmPhrase" name="confirmPhrase" required>
       <span>Look for “${esc(choice.checks.include)}” in the new reply too</span></label>
-      <p>The original example suggested this phrase. Choose Change setup to leave it out.</p>` : ""}
+      <p>This phrase was saved with the previous input. Choose Change setup to leave it out.</p>` : ""}
     ${plan}
     <div class="try-actions"><button type="submit">Review this run</button>
       <button type="button" data-trial="edit-setup" class="secondary">Change setup</button></div></div>

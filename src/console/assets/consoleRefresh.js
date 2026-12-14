@@ -19,23 +19,37 @@ export function reloadsWhenRestored(page) {
  * they were, so unsent input survives.
  */
 export function reloadWhenRestored(watch, win = window) {
-  const registered = restoreWatch.has(win);
-  restoreWatch.set(win, watch);
-  if (registered) return;
+  const previous = restoreWatch.get(win);
+  const identity = permissions(watch.currentUser());
+  restoreWatch.set(win, { ...watch, identity, generation: previous?.generation ?? 0 });
+  if (previous) return;
+  win.addEventListener("pagehide", (event) => {
+    if (!event.persisted) return;
+    restoreWatch.get(win).generation++;
+    win.document.body.style.display = "none";
+  });
   win.addEventListener("pageshow", (event) => { if (event.persisted) return checkRestored(win); });
+}
+
+function permissions(user) {
+  return JSON.stringify([user?.workspaceId, [...(user?.roles ?? [])].sort()]);
 }
 
 async function checkRestored(win) {
   const body = win.document.body;
-  // display, not visibility: no descendant can show itself again while the session is checked.
   body.style.display = "none";
-  const { page, userId, signedIn, currentUser } = restoreWatch.get(win);
+  const watch = restoreWatch.get(win);
+  const generation = ++watch.generation;
+  const { page, userId, signedIn, currentUser, identity } = watch;
   let samePerson = false;
   try {
-    samePerson = Boolean(await signedIn()) && (currentUser()?.userId ?? null) === userId;
+    const active = await signedIn();
+    const user = currentUser();
+    samePerson = Boolean(active && userId && user?.userId === userId && permissions(user) === identity);
   } catch {
     samePerson = false;
   }
+  if (generation !== restoreWatch.get(win).generation) return;
   if (!samePerson || reloadsWhenRestored(page)) {
     win.location.reload();
     return;

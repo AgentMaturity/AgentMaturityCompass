@@ -74,6 +74,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPack")).toHaveValue("digital-health-record");
     await click("Use this example");
     await page.locator("#trialName").fill("Health records desk");
+    const restore = () => page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      return document.body.style.display;
+    });
+    expect(await restore()).toBe("none");
+    await check(page.locator("#trialName")).toBeVisible({ timeout: 10_000 });
+    await check(page.locator("#trialName")).toHaveValue("Health records desk");
     await page.locator("#trialJob").fill("List missing permission fields. Flag anything unclear for review.");
     await see("brief");
     await click("Save and choose a model");
@@ -392,6 +399,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPack")).toHaveCount(0);
     await page.getByRole("link", { name: "Start a new example" }).click();
     await check(page.locator("#trialPack")).toBeVisible();
+    // A page restored under a different account must discard all old edits before becoming visible.
+    await page.route("**/auth/me", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), userId: "another-account" } });
+    }, { times: 1 });
+    await page.locator('[data-trial-station="health"]').click();
+    await click("Use this example");
+    await page.locator("#trialName").fill("Unsaved on the previous account");
+    const fresh = page.waitForEvent("domcontentloaded", { timeout: 15_000 });
+    expect(await restore()).toBe("none");
+    await fresh;
+    await check(page.locator("#trialPack")).toBeVisible();
+    await check(page.locator("#trialName")).toHaveCount(0);
     const notices: string[] = [];
     page.on("dialog", async dialog => { notices.push(dialog.message()); await dialog.dismiss(); });
     await page.route("**/auth/logout", route => route.fulfill({ json: { ok: true, chatGPTRevoked: false } }));

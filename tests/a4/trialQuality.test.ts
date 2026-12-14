@@ -44,8 +44,10 @@ test("a saved starter phrase needs a new choice and a custom rule with identical
     projectId: "p", answersDigest: "draft", packDigest: "pack", checksDigest: "rules", connection: "local"
   }};
   const checks = { include: "Record B" };
-  for (const suggested of [true, false]) {
-    const note = shortcutNote(task, checks, suggested);
+  for (const origin of ["starter", "authored", "older"] as const) {
+    const suggested = origin !== "authored";
+    const note = shortcutNote(task, checks, origin === "starter");
+    if (origin === "older") note.body = JSON.stringify({ taskId: task.taskId, checks });
     const choice = savedSetup(project, [task], [{ id: task.provider }], {
       comments: [{ ...note, authorKey: project.createdByKey, via: "studio" }]
     });
