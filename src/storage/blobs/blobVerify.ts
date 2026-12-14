@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathExists } from "../../utils/fs.js";
 import { openLedger } from "../../ledger/ledger.js";
-import { loadBlobMetadata, loadBlobPlaintext, verifyBlobIndexChain } from "./blobStore.js";
+import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex } from "./blobStore.js";
 
 import type { TrustContext } from "../../trust/trustContext.js";
 
@@ -25,7 +25,8 @@ export function verifyBlobStore(
   const decrypt = options.decrypt ?? true;
   const verifyLedgerRefs = options.verifyLedgerReferences ?? true;
   const errors: string[] = [];
-  const chain = verifyBlobIndexChain(workspace, options.trust);
+  const chain = inspectBlobIndex(workspace, options.trust);
+  const indexed = new Map(chain.rows.map(row => [row.blobId, row.payloadSha256]));
   errors.push(...chain.errors);
 
   let checkedBlobRefs = 0;
@@ -37,6 +38,10 @@ export function verifyBlobStore(
       for (const event of events) {
         checkedRows += 1;
         const payloadPath = event.payload_path!;
+        // A rolled-back index and its matching sidecar can still be internally valid.
+        // The ledger independently records the id and payload hash the later event needs.
+        if (event.blob_ref && indexed.get(event.blob_ref) !== event.payload_sha256)
+          errors.push(`blob missing from the signed index or changed for event ${event.id}`);
         const full = join(workspace, payloadPath);
         if (!pathExists(full)) {
           const meta = (() => {

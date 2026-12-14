@@ -8,7 +8,7 @@ import { loadOpsPolicy } from "../../ops/policy.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { readContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { lastBlobIndexHash, publishDefaultBlob } from "./blobIndexTail.js";
+import { lastBlobIndexHash, publishDefaultBlob, unsignedBlobIndex } from "./blobIndexTail.js";
 import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
@@ -311,13 +311,15 @@ export function listStoredBlobs(workspace: string): Array<{ blobId: string; path
     .sort((a, b) => a.blobId.localeCompare(b.blobId));
 }
 
-export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext): {
+interface BlobSignatureCheck {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
   path: string;
   sigPath: string;
-} {
+}
+
+export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext): BlobSignatureCheck {
   const path = blobIndexPath(workspace);
   const sigPath = blobIndexSigPath(workspace);
   try {
@@ -327,8 +329,17 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
       return { valid: true, signatureExists: snapshot.signature !== null, reason: null, path, sigPath };
     }
   } catch { return { valid: false, signatureExists: pathExists(sigPath), reason: "blob-index authority verification failed", path, sigPath }; }
+  return defaultIndexSignature(workspace);
+}
+
+function defaultIndexSignature(workspace: string, inspectedHead?: string): BlobSignatureCheck {
+  const path = blobIndexPath(workspace);
+  const sigPath = blobIndexSigPath(workspace);
   if (!pathExists(path)) {
     if (pathExists(sigPath)) return { valid: false, signatureExists: true, reason: "blob index missing", path, sigPath };
+    if (inspectedHead) return { valid: false, signatureExists: false, reason: "blob index disappeared during verification", path, sigPath };
+    if (pathExists(join(workspace, unsignedBlobIndex)))
+      return { valid: false, signatureExists: false, reason: "unsigned development captures have no signed index", path, sigPath };
     return { valid: true, signatureExists: false, reason: null, path, sigPath };
   }
   if (!pathExists(sigPath)) {
@@ -343,7 +354,7 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
     // per-row linkage itself is verified by verifyBlobIndexChain; here we only
     // need the head, read in O(1).
     const lastHash = lastBlobIndexHash(workspace);
-    if (sig.lastHash !== lastHash) {
+    if (sig.lastHash !== lastHash || (inspectedHead !== undefined && sig.lastHash !== inspectedHead)) {
       return { valid: false, signatureExists: true, reason: "blob index last hash mismatch", path, sigPath };
     }
     const valid = verifyHexDigestAny(sig.lastHash, sig.signature, getPublicKeyHistory(workspace, "auditor"));
@@ -359,14 +370,18 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
   }
 }
 
-export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): { ok: boolean; errors: string[]; rows: number } {
+/** Inspect the rows and their signature in one check. Callers can match signed ledger references
+ * against the very same rows without a second read of a potentially different index. */
+export function inspectBlobIndex(workspace: string, trust?: TrustContext): { errors: string[]; rows: BlobIndexRow[] } {
   const errors: string[] = [];
   try {
     const state = readBlobAuthorityState(workspace);
     if (state !== null) { const snapshot = snapshotBlobIndex(workspace); verifyBlobAuthorityIndex(workspace, state, snapshot); admitBlobAuthorityIndex(state, snapshot, trust ?? loadTrustContext());
-      return { ok: true, errors: [], rows: snapshot.rows.length }; }
-  } catch { return { ok: false, errors: ["blob-index authority verification failed"], rows: 0 }; }
-  const rows = readBlobIndexRows(workspace);
+      return { errors: [], rows: snapshot.rows }; }
+  } catch { return { errors: ["blob-index authority verification failed"], rows: [] }; }
+  let rows: BlobIndexRow[];
+  try { rows = readBlobIndexRows(workspace); }
+  catch { return { errors: ["invalid blob index rows"], rows: [] }; }
   let prev = "";
   for (const row of rows) {
     if (row.v !== 1) errors.push(`unbound blob index has a provider row at ${row.blobId}`);
@@ -378,15 +393,16 @@ export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): {
     }
     prev = row.hash;
   }
-  const sig = verifyBlobIndexSignature(workspace, trust);
+  const sig = defaultIndexSignature(workspace, prev);
   if (!sig.valid) {
     errors.push(`blob index signature invalid: ${sig.reason ?? "unknown reason"}`);
   }
-  return {
-    ok: errors.length === 0,
-    errors,
-    rows: rows.length
-  };
+  return { errors, rows };
+}
+
+export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): { ok: boolean; errors: string[]; rows: number } {
+  const { errors, rows } = inspectBlobIndex(workspace, trust);
+  return { ok: errors.length === 0, errors, rows: rows.length };
 }
 
 export function blobPathFromId(blobId: string): string {

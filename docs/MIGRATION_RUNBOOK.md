@@ -9,9 +9,30 @@ Use this checklist when upgrading AMC versions that may impact data, signatures,
 The first writable open builds a session index for recording and checking events in the order they arrived.
 It preserves the original events, timestamps and signatures. SQLite serializes writers during the build.
 Schedule a maintenance window, pause writers and measure build time and free space on a restored copy of
-your largest ledger first. Keep the backup from step 2. Older AMC builds refuse an upgraded ledger.
+your largest ledger first. Keep the backup from step 2. Older builds with the downgrade guard refuse writable opens of a newer ledger.
 To roll back, restore that backup into a separate workspace with the earlier build. Preserve the newer
 workspace and reconcile any later activity before switching traffic.
+
+## Signed captures and development captures
+
+Before upgrading, pause writers, back up the whole workspace and run `amc blobs verify` in the signed workspace.
+Keep a separately protected copy of your last verified receipts and public keys. Repeat the check on the
+restored workspace after upgrading. AMC checks that each retained ledger reference belongs to the signed
+content index. This can detect an older index and signature when the newer ledger survives. If someone
+rolls back both together, or the file has no ledger reference, you need independent evidence of the last
+accepted state. A signature by itself cannot establish freshness.
+
+Locked development runs with `AMC_NO_SIGN=1` now use `.amc/unsigned/blobs/index.jsonl`. Their encrypted
+files stay under `.amc/blobs/`. They have no durable signature and do not become signed evidence when
+you unlock the vault. A signed check covers the signed records only. It reports an unsigned-only workspace
+as unverified.
+
+If a previous build left an unsigned entry in the signed index, or a write stopped between the row and
+its signature, preserve the failed workspace. Do not truncate the index or sign it again to clear the
+error. Compare the ledger and receipts with a separately retained checkpoint. Restore the last verified
+backup into a separate workspace, or start a fresh signed workspace and retain the old material for review.
+An old role key can still verify a historical record. To extend the index, AMC requires a key authorized
+for artifact signing.
 
 ## 1) Pre-migration checks
 

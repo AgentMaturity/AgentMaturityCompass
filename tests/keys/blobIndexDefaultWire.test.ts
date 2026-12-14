@@ -1,6 +1,6 @@
 // Proposed supporting default compatibility whole file; no provider binding or artifact authority is constructed.
 import { sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -33,12 +33,33 @@ test("default blob index retains independent literal v1 bytes, raw32 Ed signatur
 });
 test("retained unbound no-sign blob branch uses keyVersion0 and recoverable owned random material without a certificate", () => {
   const workspace = fixture(); vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined); lockVault(workspace); vi.stubEnv("AMC_NO_SIGN", "1");
-  const payload = Buffer.from("owned unvaulted blob"), out = storeEncryptedBlob(workspace, payload), row = JSON.parse(readFileSync(join(workspace, ".amc/blobs/index.jsonl"), "utf8"));
+  const payload = Buffer.from("owned unvaulted blob"), out = storeEncryptedBlob(workspace, payload), row = JSON.parse(readFileSync(join(workspace, ".amc/unsigned/blobs/index.jsonl"), "utf8"));
+  expect(existsSync(join(workspace, ".amc/blobs/index.jsonl.sig"))).toBe(false);
   expect(out.keyVersion).toBe(0); expect(row).toMatchObject({ v: 1, keyVersion: 0 }); expect(row.authoritySha256).toBeUndefined();
   expect(loadBlobPlaintext(workspace, out.path).bytes).toEqual(payload); expect(statSync(join(workspace, ".amc/blobs/unvaulted.key")).mode & 0o777).toBe(0o600);
   expect(verifyBlobIndexChain(workspace).ok).toBe(false); // ephemeral head is not the committed auditor: no fake signature qualification
 });
 
+
+test.each([false, true])("a locked development capture leaves the signed index intact (already signed %s)", signedFirst => {
+  const workspace = fixture();
+  const root = join(workspace, ".amc/blobs");
+  const index = join(root, "index.jsonl");
+  const prior = () => [index, index + ".sig"].map(path => existsSync(path) ? readFileSync(path) : null);
+  if (signedFirst) storeEncryptedBlob(workspace, Buffer.from("signed before"));
+  const before = prior();
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  lockVault(workspace);
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  const captures = [1, 2].map(n => storeEncryptedBlob(workspace, Buffer.from("capture " + n)));
+  expect(prior()).toEqual(before);
+  vi.stubEnv("AMC_NO_SIGN", "0");
+  unlockVault(workspace, "owned-blob-wire-passphrase");
+  storeEncryptedBlob(workspace, Buffer.from("signed after"));
+  expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: true, rows: signedFirst ? 2 : 1 });
+  expect(captures.map(row => loadBlobPlaintext(workspace, row.path).bytes.toString("utf8"))).toEqual(["capture 1", "capture 2"]);
+  for (const capture of captures) expect(readFileSync(index, "utf8")).not.toContain(capture.blobId);
+});
 
 test("unbound intrinsic blob verification does not newly load an unrelated malformed operator trust list", () => {
   const workspace = fixture(); storeEncryptedBlob(workspace, Buffer.from("ordinary intrinsic legacy blob"));

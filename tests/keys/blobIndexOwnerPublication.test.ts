@@ -339,6 +339,23 @@ test("the owner cutover uses the actual final clock after a real certificate Sig
 });
 
 
+test("the file writer with a separate artifact key refuses a head signed for the auditor role alone", () => {
+  const f = fixture(1, true), configPath = f.target(".amc/amc.config.yaml");
+  const config = YAML.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+  delete config.keys; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(f.workspace);
+  addPublicKeyToHistory(f.workspace, "auditor", publicPem(f.b), "imported");
+  const path = f.target(".amc/blobs/index.jsonl.sig"), original = readFileSync(path);
+  const sidecar = JSON.parse(original.toString());
+  const signature = sign(null, Buffer.from(sidecar.lastHash, "hex"), f.b.privateKey).toString("base64");
+  expect(getPurposeKeyHistory(f.workspace, "artifact-seal")).not.toContain(publicPem(f.b));
+  writeFileSync(path, JSON.stringify({ ...sidecar, signature }));
+  expect(verifyBlobIndexSignature(f.workspace).valid).toBe(true);
+  expect(() => storeEncryptedBlob(f.workspace, Buffer.from("refuse role-only prefix"))).toThrow("artifact-seal purpose");
+  writeFileSync(path, original);
+  storeEncryptedBlob(f.workspace, Buffer.from("continue exact purpose"));
+  expect(verifyBlobIndexChain(f.workspace).ok).toBe(true);
+});
+
 test("a genuinely owner-imported role-only blob head remains legacy-valid but refuses implicit provider purpose promotion", async () => {
   const f = fixture(1), configPath = f.target(".amc/amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
   delete config.keys; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(f.workspace);

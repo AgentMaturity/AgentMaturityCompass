@@ -2,30 +2,32 @@
  * v2 publication separately verifies its complete authority and index. */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, writeSync, type Stats } from "node:fs";
 import { join } from "node:path";
-import { getPublicKeyHistory, signHexDigest, verifyHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
+import { getPurposeKeyHistory } from "../../keys/signingKeys.js";
+import { signHexDigest, verifyHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
 import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
 import { blobRowHash } from "../../keys/blobIndexState.js";
-import { readContainedOrNull, readContainedStream } from "../../utils/containedFs.js";
+import { ensureContainedDir, readContainedOrNull, readContainedStream } from "../../utils/containedFs.js";
 import { writeFileAtomic } from "../../utils/fs.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
 
 const index = ".amc/blobs/index.jsonl";
 const sidecar = index + ".sig";
+export const unsignedBlobIndex = ".amc/unsigned/blobs/index.jsonl";
 // AMC writes fixed-length ids, relative paths and hashes. Refuse an oversized or torn tail.
 const maximumRow = 4096;
-function damaged(): never {
+function mismatchedHead(): never {
   throw new Error("The blob index and its last signature do not match. Check the workspace before appending.");
 }
 
 function tail(fd: number, opened: Stats) {
   const count = Math.min(opened.size, maximumRow);
   const bytes = Buffer.alloc(count);
-  if (!count || readSync(fd, bytes, 0, count, opened.size - count) !== count || bytes[count - 1] !== 10) return damaged();
+  if (!count || readSync(fd, bytes, 0, count, opened.size - count) !== count || bytes[count - 1] !== 10) return mismatchedHead();
   const start = count > 1 ? bytes.lastIndexOf(10, count - 2) + 1 : count;
-  if (!start && opened.size > count) return damaged();
+  if (!start && opened.size > count) return mismatchedHead();
   const parsed = blobIndexRowSchema.safeParse(JSON.parse(bytes.toString("utf8", start, count - 1)));
-  if (!parsed.success || parsed.data.v !== 1 || blobRowHash(parsed.data) !== parsed.data.hash) return damaged();
-  return { hash: parsed.data.hash, opened };
+  if (!parsed.success || parsed.data.v !== 1 || blobRowHash(parsed.data) !== parsed.data.hash) return mismatchedHead();
+  return { hash: parsed.data.hash, keyVersion: parsed.data.keyVersion, opened };
 }
 
 export function lastBlobIndexHash(workspace: string): string {
@@ -41,10 +43,10 @@ function appendExisting(path: string, before: Stats, bytes: Buffer) {
       const file = fstatSync(fd);
       const current = lstatSync(path);
       if (!file.isFile() || file.nlink !== 1 || file.ino !== before.ino || file.dev !== before.dev ||
-          current.ino !== file.ino || current.dev !== file.dev || file.size !== size) return damaged();
+          current.ino !== file.ino || current.dev !== file.dev || file.size !== size) throw new Error("The blob index changed during publication.");
     };
     same(before.size);
-    if (writeSync(fd, bytes) !== bytes.length) return damaged();
+    if (writeSync(fd, bytes) !== bytes.length) throw new Error("The blob index write was incomplete. Check storage and restore its last intact record.");
     same(before.size + bytes.length);
   } finally { closeSync(fd); }
 }
@@ -52,25 +54,36 @@ function appendExisting(path: string, before: Stats, bytes: Buffer) {
 type RowInput = Pick<BlobIndexRow, "ts" | "blobId" | "keyVersion" | "path" | "payloadSha256" | "encryptedBytes">;
 
 export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyPem: string, payload: () => void) {
-  const prior = readContainedStream(workspace, index, tail);
-  const sigBytes = readContainedOrNull(workspace, sidecar, maximumRow);
-  if (prior) {
-    if (!sigBytes) return damaged();
-    const sig = blobIndexSignatureSchema.parse(JSON.parse(sigBytes.toString("utf8")));
-    if (sig.v !== 1 || sig.lastHash !== prior.hash ||
-        (!verifyHexDigest(prior.hash, sig.signature, publicKeyFromPrivate(privateKeyPem)) &&
-         !verifyHexDigestAny(prior.hash, sig.signature, getPublicKeyHistory(workspace, "auditor")))) return damaged();
-  } else if (sigBytes) return damaged();
+  // A locked development process has no durable signing key. Keep those captures in
+  // the unsigned store even on a fresh workspace so a later real key never attests to them.
+  const unsigned = row.keyVersion === 0;
+  const location = unsigned ? unsignedBlobIndex : index;
+  const prior = readContainedStream(workspace, location, tail);
+  if (unsigned) {
+    if (process.env.AMC_NO_SIGN !== "1" || (prior && prior.keyVersion !== 0)) return mismatchedHead();
+    ensureContainedDir(workspace, ".amc/unsigned/blobs");
+  } else {
+    const sigBytes = readContainedOrNull(workspace, sidecar, maximumRow);
+    if (prior) {
+      if (!sigBytes) return mismatchedHead();
+      const sig = blobIndexSignatureSchema.parse(JSON.parse(sigBytes.toString("utf8")));
+      if (sig.v !== 1 || sig.lastHash !== prior.hash) return mismatchedHead();
+      if (!verifyHexDigest(prior.hash, sig.signature, publicKeyFromPrivate(privateKeyPem)) &&
+          !verifyHexDigestAny(prior.hash, sig.signature, getPurposeKeyHistory(workspace, "artifact-seal")))
+        throw new Error("The previous blob index signature does not verify for the artifact-seal purpose.");
+    } else if (sigBytes) return mismatchedHead();
+  }
+
   const pending = { v: 1 as const, ...row, prev: prior?.hash ?? "" };
   const full = blobIndexRowSchema.parse({ ...pending, hash: blobRowHash({ ...pending, hash: "" }) });
   const bytes = Buffer.from(JSON.stringify(full) + "\n");
-  if (bytes.length >= maximumRow) return damaged();
-  const signature = blobIndexSignatureSchema.parse({
+  if (bytes.length >= maximumRow) return mismatchedHead();
+  const signature = unsigned ? null : blobIndexSignatureSchema.parse({
     v: 1, ts: Date.now(), lastHash: full.hash, signature: signHexDigest(full.hash, privateKeyPem), signer: "auditor"
   });
   payload();
-  const path = join(workspace, index);
+  const path = join(workspace, location);
   if (prior) appendExisting(path, prior.opened, bytes);
-  else writeFileAtomic(path, bytes, 0o644);
-  writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);
+  else writeFileAtomic(path, bytes, unsigned ? 0o600 : 0o644);
+  if (signature) writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);
 }

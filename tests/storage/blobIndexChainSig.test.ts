@@ -2,7 +2,10 @@ import { linkSync, renameSync, mkdtempSync, rmSync, readFileSync, writeFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as files from "../../src/utils/fs.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { verifyBlobStore } from "../../src/storage/blobs/blobVerify.js";
 import { initWorkspace } from "../../src/workspace.js";
 import {
   storeEncryptedBlob,
@@ -129,6 +132,65 @@ describe("blob index chain-head signature", () => {
       renameSync(path + ".sig", path + ".sig.saved");
       expect(() => storeN(workspace, 1)).toThrow();
       expect(readFileSync(path, "utf8")).toBe(bytes);
+    });
+  });
+
+  it("refuses an invalid signature on a matching head and preserves an orphaned sidecar", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const path = indexPath(workspace), sig = path + ".sig";
+      const before = readFileSync(path), sidecar = readFileSync(sig);
+      const invalid = JSON.stringify({ ...JSON.parse(sidecar.toString("utf8")), signature: Buffer.alloc(64).toString("base64") });
+      writeFileSync(sig, invalid);
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path)).toEqual(before);
+      expect(readFileSync(sig, "utf8")).toBe(invalid);
+      writeFileSync(sig, sidecar);
+      renameSync(path, path + ".saved");
+      expect(verifyBlobIndexSignature(workspace).valid).toBe(false);
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(sig)).toEqual(sidecar);
+    });
+  });
+
+  it("detects an older valid index pair against the signed ledger, even when every payload still exists", () => {
+    withWorkspace(workspace => {
+      const path = indexPath(workspace);
+      const ledger = openLedger(workspace);
+      const record = (sessionId: string) => {
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: sessionId, inline: false, meta: {} });
+        ledger.sealSession(sessionId);
+      };
+      try {
+        record("first-blob");
+        const index = readFileSync(path), head = readFileSync(path + ".sig");
+        record("second-blob");
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: true });
+        writeFileSync(path, index);
+        writeFileSync(path + ".sig", head);
+        // The older pair is internally authentic. Only a separate record can reveal that it was rolled back.
+        expect(verifyBlobIndexSignature(workspace).valid).toBe(true);
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: false, errors: [expect.stringMatching(/signed index/)] });
+        renameSync(path, path + ".before");
+        renameSync(path + ".sig", path + ".sig.before");
+        expect(verifyBlobStore(workspace).ok).toBe(false);
+      } finally { ledger.close(); }
+    });
+  });
+
+  it("binds the exact row snapshot inspected to the signed head even during a concurrent replacement", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const index = indexPath(workspace);
+      const earlier = readFileSync(index, "utf8");
+      storeN(workspace, 1);
+      const read = files.readUtf8;
+      const spy = vi.spyOn(files, "readUtf8").mockImplementation(path => path === index ? earlier : read(path));
+      try {
+        expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: false, rows: 1 });
+      } finally { spy.mockRestore(); }
+      expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: true, rows: 2 });
     });
   });
 
