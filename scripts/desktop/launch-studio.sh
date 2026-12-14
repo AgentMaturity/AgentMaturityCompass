@@ -399,19 +399,35 @@ create_console_owner() {
 }
 
 # Signs the owner in through the console's own POST /auth/login (15 s at most). The password goes from the Keychain to
-# node on a pipe; only the session cookie comes back. Exit 3: the console refused the password; 1: anything else.
+# node on a pipe. Only a temporary pairing cookie or a signed session comes back. Exit 3: the console refused the password; 1: anything else.
 console_session() {
   keychain_read amc-console "$KEY" | node -e '
 let password = "";
 process.stdin.on("data", (chunk) => { password += chunk; }).on("end", async () => {
   try {
+    const username = process.argv[2];
+    password = password.trim();
+    const { readFileSync, openSync, fstatSync, closeSync, constants } = require("node:fs");
+    let deviceProof;
+    try {
+      const fd = openSync(process.argv[3] + "/.amc/studio/admin.token", constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const st = fstatSync(fd);
+        if (st.isFile() && st.nlink === 1 && st.uid === process.getuid() && !(st.mode & 0o077) && st.size <= 128) {
+          const bootstrap = readFileSync(fd, "utf8").trim();
+          if (/^[a-f0-9]{64}$/.test(bootstrap)) deviceProof = require("node:crypto").createHmac("sha256", bootstrap)
+            .update(JSON.stringify(["amc-device-enrollment/v1", username, password])).digest("hex");
+        }
+      } finally { closeSync(fd); }
+    } catch { /* The owner may still use a separate setup code. */ }
     const response = await fetch(process.argv[1] + "/auth/login", { method: "POST", redirect: "error", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: process.argv[2], password: password.trim() }), signal: AbortSignal.timeout(15000) });
-    const cookie = response.headers.getSetCookie().map((line) => /^amc_session=([A-Za-z0-9%._~-]+)/.exec(line)?.[1]).find(Boolean);
+      body: JSON.stringify({ username, password, deviceProof }), signal: AbortSignal.timeout(15000) });
+    const pattern = response.status === 202 ? /^amc_owner_check=(mfa1_[A-Za-z0-9_-]{43});/ : /^amc_session=([A-Za-z0-9%._~-]+);/;
+    const cookie = response.ok && response.headers.getSetCookie().map((line) => pattern.exec(line)?.[1]).find(Boolean);
     if (!cookie) { console.error("Console sign-in refused: HTTP " + response.status); process.exit(response.status === 401 || response.status === 403 ? 3 : 1); }
     console.log(cookie);
   } catch (error) { console.error("Console sign-in did not answer: " + error.message); process.exit(1); }
-});' "$1" "$CONSOLE_USER" 2>>"$LOG_FILE"
+});' "$1" "$CONSOLE_USER" "$WORKSPACE_DIR" 2>>"$LOG_FILE"
 }
 
 # A missing Keychain item never grants permission to replace an existing account.

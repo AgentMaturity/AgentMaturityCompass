@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { authenticatorCode } from "../src/auth/totp.js";
 import { expect, test } from "vitest";
 
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
@@ -159,8 +160,27 @@ fi
       const out = process.env.AMC_PREVIEW_SCREENSHOTS;
       if (out) await page.screenshot({ path: join(out, step + ".png"), fullPage: true });
     };
-    await page.context().addCookies([{ url: base, name: "amc_session", value: session, httpOnly: true }]);
-    await page.goto(base + "/console/a4?try=1");
+    expect(session.startsWith("mfa1_")).toBe(true);
+    await page.context().addCookies([{ url: base, name: "amc_owner_check", value: session, httpOnly: true, sameSite: "Strict" }]);
+    expect((await page.request.get(base + "/auth/me")).status()).toBe(401);
+    const challenge = await page.request.get(base + "/auth/owner-check");
+    expect(challenge.status()).toBe(200);
+    expect((await challenge.json()).step).toBe("enroll");
+    const browserErrors: string[] = [];
+    page.on("pageerror", error => browserErrors.push(error.name));
+    page.on("response", response => {
+      if (response.status() >= 400) browserErrors.push(response.status() + " " + new URL(response.url()).pathname);
+    });
+    await page.goto(base + "/console/login?next=a4%3Ftry%3D1");
+    await page.locator("#ownerManual").click({ timeout: 14000 }).catch(async () => {
+      const ids = await page.locator("form, main h2, #app > section").evaluateAll(nodes => nodes.map(n => n.id || n.className));
+      throw new Error("Pairing page unavailable. " + JSON.stringify({ ids, browserErrors }));
+    });
+    const manualKey = (await page.locator("#ownerManualKey").innerText()).replaceAll(" ", "");
+    await page.locator("#ownerCode").fill(authenticatorCode(manualKey, Date.now()));
+    await page.locator("#ownerContinue").click();
+    await page.locator("#ownerKept").check({ timeout: 12000 });
+    await page.locator("#ownerConfirm").click();
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 15_000 });
     await check(page.locator("[data-trial-station]")).toHaveCount(8, { timeout: 20_000 });
     await snap("welcome");
@@ -225,7 +245,18 @@ fi
       expect((await download()).trial?.connection).toBe("local");
     }
     await page.close();
-    expect(start().pin).toBe(pin);
+    const returning = start();
+    expect(returning.pin).toBe(pin);
+    expect(returning.session.startsWith("mfa1_")).toBe(true);
+    const again = await browser.newPage();
+    await again.context().addCookies([{ url: base, name: "amc_owner_check", value: returning.session, httpOnly: true, sameSite: "Strict" }]);
+    await again.goto(base + "/console/login?next=home");
+    await again.locator("#ownerSwitch").waitFor({ timeout: 14000 });
+    expect(await again.locator("#ownerQr").count()).toBe(0);
+    await again.locator("#ownerCode").fill(authenticatorCode(manualKey, Date.now() + 30000));
+    await again.locator("#ownerContinue").click();
+    await check(again.locator("#homeRunTile")).toBeVisible({ timeout: 20000 });
+    await again.close();
     const support = join(home, "Library/Application Support/Agent Maturity Compass Preview");
     const state = () => (JSON.parse(readFileSync(join(support, "workspace/.amc/studio/state.json"), "utf8")) as { pid: number }).pid;
     const previous = state();

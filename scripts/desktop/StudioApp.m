@@ -197,7 +197,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self clearStaleWebData:out[@"AMC_PACKAGE_DIGEST"] then:^{
       [self forgetSessionCookieThen:^{
         [self setSessionCookie:out[@"AMC_SESSION"] forURL:url then:^{
-          NSURL *startURL = firstWorkspace && self.recorder.length == 64 ? [NSURL URLWithString:@"a4?try=1" relativeToURL:url].absoluteURL : url;
+          BOOL startTask = firstWorkspace && self.recorder.length == 64;
+          BOOL pairing = [out[@"AMC_SESSION"] hasPrefix:@"mfa1_"];
+          NSString *page = pairing ? (startTask ? @"login?next=a4%3Ftry%3D1" : @"login?next=home") : (startTask ? @"a4?try=1" : @"");
+          NSURL *startURL = page.length ? [NSURL URLWithString:page relativeToURL:url].absoluteURL : url;
           [weakSelf.webView loadRequest:[NSURLRequest requestWithURL:startURL]];
           if (out[@"AMC_NOTICE"].length > 0) [weakSelf showNotice:out[@"AMC_NOTICE"]];
         }];
@@ -260,7 +263,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)setSessionCookie:(NSString *)session forURL:(NSURL *)url then:(void (^)(void))next {
   NSPredicate *token = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"[A-Za-z0-9%._~-]{16,4096}"];
   NSHTTPCookie *cookie = session != nil && [token evaluateWithObject:session] ? [NSHTTPCookie cookieWithProperties:@{
-    NSHTTPCookieName: @"amc_session", NSHTTPCookieValue: session, NSHTTPCookieDomain: url.host, NSHTTPCookiePath: @"/",
+    NSHTTPCookieName: ([session hasPrefix:@"mfa1_"] ? @"amc_owner_check" : @"amc_session"), NSHTTPCookieValue: session, NSHTTPCookieDomain: url.host, NSHTTPCookiePath: @"/",
     @"HttpOnly": @"TRUE", NSHTTPCookieSameSitePolicy: NSHTTPCookieSameSiteStrict }] : nil;
   if (cookie == nil) { next(); return; }
   [self.webView.configuration.websiteDataStore.httpCookieStore setCookie:cookie completionHandler:next];
@@ -282,7 +285,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   [store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
     dispatch_group_t group = dispatch_group_create();
     for (NSHTTPCookie *cookie in cookies) {
-      if (![cookie.name isEqualToString:@"amc_session"]) continue;
+      if (![cookie.name isEqualToString:@"amc_session"] && ![cookie.name isEqualToString:@"amc_owner_check"]) continue;
       dispatch_group_enter(group);
       [store deleteCookie:cookie completionHandler:^{ dispatch_group_leave(group); }];
     }
