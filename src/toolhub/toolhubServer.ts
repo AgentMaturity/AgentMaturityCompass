@@ -883,7 +883,7 @@ export class ToolHubService {
 
   private async runTool(toolName: string, args: Record<string, unknown>, simulate: boolean,
     checked: CheckedFile | undefined, key?: { idempotencyKey: string; header: string | null }): Promise<Record<string, unknown>> {
-    const cwd = resolve(this.workspace, String(args.cwd ?? this.workspace));
+    const cwd = resolve(this.workspace, typeof args.cwd === "string" ? args.cwd : this.workspace);
     if (toolName === "fs.read" || toolName === "fs.write") {
       const path = resolve(this.workspace, String(args.path ?? ""));
       if (!simulate && !checked) throw new Error("Missing checked ToolHub file path.");

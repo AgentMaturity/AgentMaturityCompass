@@ -539,6 +539,10 @@ export function validateToolRequest(input: {
   // applied a hardcoded glob list to `git.*` alone — protection three tools
   // happened to get because of how they were named.
   const cwdValue = input.args.cwd;
+  // Only a string is checked below, so any other present value is refused rather than left for a caller to coerce.
+  if (cwdValue !== undefined && cwdValue !== null && typeof cwdValue !== "string") {
+    return { ok: false, reason: "working directory must be a string" };
+  }
   if (typeof cwdValue === "string" && cwdValue.length > 0) {
     const cwdResult = pathAllowedByPatterns(
       input.workspace,
