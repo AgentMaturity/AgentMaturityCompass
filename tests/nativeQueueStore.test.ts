@@ -31,6 +31,7 @@ test("only a signed queue head can change the pending task, even after a stale i
   expect(() => first.accept(owner, { ...body, prompt: "a changed purpose" })).toThrow(/different/i);
   expect(() => first.advance(queued, "VERIFIED", { teardown: "sealed" })).toThrow(/transition/i);
   const claimed = first.advance(queued, "CLAIMED");
+  expect(() => first.advance(claimed, "VERIFIED", { teardown: "sealed" })).toThrow(/authenticate/i);
   expect(claimed.attempt).toBe(1);
   expect(() => second.advance(retry, "CLAIMED")).toThrow(/changed/i);
   const ledger = openLedger(workspace);

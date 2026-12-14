@@ -782,7 +782,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return shutdown;
     }
   };
-  const supervisor = superviseNativeTasks({ workspace, service, descriptors, environment, assertToolPin, capacity, stop,
+  const supervisor = superviseNativeTasks({ workspace, validationConfig, operatorTrust, service, descriptors, environment, assertToolPin, capacity, stop,
     active: id => entries.get(id), start: async (actor, d, input) => {
       const entry = remember(d), prompt = prepareNativeTaskInput(input, d.provider);
       assertQueuedInputWithinCap(prompt, queuedInputCap());

@@ -614,7 +614,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
         const execution = executionOf(request.sessionId, "cancelled");
         const committedTurn = entry.committedTurn && entry.committedTurn.seq >= promptFrom ? entry.committedTurn : null;
         return { stopReason: "cancelled", ...(init.nativeExecution?.taskValidation || execution || committedTurn ? {
-          _meta: { "dev.agentmaturity.amc": { ...(init.nativeExecution?.taskValidation ? { validation: projectNativeValidation(init.workspace, entry.session.readEvents()) } : {}),
+          _meta: { "dev.agentmaturity.amc": { ...(init.nativeExecution?.taskValidation ? { validation: projectNativeValidation(init.workspace, entry.session.readStoredEvents?.() ?? entry.session.readEvents()) } : {}),
             ...(committedTurn ? { committedTurn } : {}), ...execution } }
         } : {}) };
       }

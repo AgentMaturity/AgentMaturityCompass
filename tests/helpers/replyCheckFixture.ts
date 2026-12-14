@@ -7,7 +7,7 @@ import { MANIFEST_PAYLOAD, type RunManifest } from "../../src/attest/runManifest
 import { type ReplyRules, type ReplySetup } from "../../src/attest/replyCheckSchema.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 
-const checker = await import(pathToFileURL(resolve("dist/attest/replyChecker.js")).href) as typeof import("../../src/attest/replyChecker.js");
+export const checker = await import(pathToFileURL(resolve("dist/attest/replyChecker.js")).href) as typeof import("../../src/attest/replyChecker.js");
 export const seed = "amc-reply-completion/2026-12-14/v1";
 export const hash = sha256Hex(seed);
 function key() {
@@ -15,7 +15,7 @@ function key() {
 }
 export const roles = { auditor: key(), monitor: key(), session: key(), lease: key() };
 export const artifact = roles.auditor;
-const excluded = { monitor: roles.monitor.keyid, session: roles.session.keyid, lease: roles.lease.keyid, auditor: roles.auditor.keyid };
+export const excluded = { monitor: roles.monitor.keyid, session: roles.session.keyid, lease: roles.lease.keyid, auditor: roles.auditor.keyid };
 export function reserve(checks: ReplyRules) {
   return checker.openReplyChecker({ checksDigest: sha256Hex(jcs(checks)!), artifactFingerprint: artifact.keyid,
     monitorFingerprint: excluded.monitor, reviewDigest: hash, excluded }, checks);

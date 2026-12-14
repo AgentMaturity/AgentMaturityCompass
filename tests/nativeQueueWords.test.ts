@@ -26,6 +26,13 @@ test("the opt-in is explicit, and the queue status never invites a manual resume
   expect(taskStateLabel(check)).toBe("Selected checks passed");
   expect(renderTaskRecovery(check)).toContain("Session sealed");
   expect(renderTaskRecovery(check)).toContain("proof");
+  const declared = { role: "verifier", status: "passed", scope: "file-digests", claimed: true, count: 2 };
+  const report = renderTaskRecovery({ ...check, queue: { ...check.queue, verdict: declared } });
+  expect(report).toContain("The agent said the work was done");
+  expect(report).toContain("A separate checker matched 2 files");
+  const failed = renderTaskRecovery({ ...check, queue: { ...check.queue, state: "NOT_VERIFIED",
+    verdict: { ...declared, status: "did-not-pass" } } });
+  expect(failed).toContain("could not confirm every file");
   expect(renderTaskRecovery({ ...check, queue: { ...check.queue, state: "FAILED", reason: "APPROVAL_DENIED" } })).toContain("reviewer said no");
   expect(renderTaskRecovery({ ...check, queue: { ...check.queue, state: "FAILED", reason: "APPROVAL_EXPIRED" } })).toContain("approval window closed");
   expect(taskStateLabel({ ...task, queue: { state: "NOT_CHECKABLE" } })).toBe("Finished without checks");

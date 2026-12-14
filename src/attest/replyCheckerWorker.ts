@@ -7,6 +7,7 @@ import { COMPLETION_CLAIM_DETECTOR, detectCompletionClaim } from "../eval/comple
 import { sha256Hex } from "../utils/hash.js";
 import { signDsse } from "./dsse.js";
 import { checkerLifetime, REPLY_TYPE, replyRules, replySetup, replyVerdict } from "./replyCheckSchema.js";
+import { checkRecordedFiles, FILE_PROOF, fileSetup } from "./fileCheck.js";
 import { verifyRunManifest } from "./runManifestVerification.js";
 import { fileSchema } from "./runManifestSchema.js";
 
@@ -28,11 +29,16 @@ function start() {
   const signer = { publicKeyPem, keyid: sha256Hex(publicKeyPem), sign: (message: Buffer) => sign(null, message, keys.privateKey) };
   process.once("message", first => {
     try {
-      const setup = replySetup.parse(first);
+      const setup = z.discriminatedUnion("schema", [replySetup, fileSetup]).parse(first);
       if (setup.verifierKeyPem !== publicKeyPem || setup.issuedAt > Date.now() || Date.now() - setup.issuedAt > checkerLifetime)
         return fail();
       process.once("message", message => {
         try {
+          if (setup.schema === "amc.file-reservation/v1") {
+            const verdict = checkRecordedFiles(setup, message);
+            process.send!(signDsse(FILE_PROOF, Buffer.from(jcs(verdict)!), signer), finish);
+            return;
+          }
           const { manifest, blocks, checks } = job.parse(message);
           const run = verifyRunManifest(manifest, setup.artifactFingerprint);
           if (run.trial?.check?.proof || jcs(run.trial?.check?.setup) !== jcs(setup) ||

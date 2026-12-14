@@ -2850,6 +2850,37 @@ components:
           nullable: true
         eventId:
           type: string
+        verdict:
+          type: object
+          additionalProperties: false
+          required:
+            - role
+            - scope
+            - claimed
+            - fingerprint
+            - status
+            - count
+          properties:
+            role:
+              enum:
+                - verifier
+            scope:
+              enum:
+                - file-digests
+            claimed:
+              type: boolean
+            fingerprint:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            status:
+              type: string
+              enum:
+                - passed
+                - did-not-pass
+            count:
+              type: integer
+              minimum: 1
+              maximum: 8
     NativeTask:
       type: object
       additionalProperties: false

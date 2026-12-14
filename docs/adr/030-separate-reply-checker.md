@@ -20,6 +20,16 @@ The signature establishes the identity of a separate checker within the local in
 
 The result covers only selected text comparisons. A substring can occur in a negated phrase. It cannot prove factual accuracy, completeness, delivery, clinical safety or legal compliance. The score does not increase for reserving or signing a check. The check never authorizes a real action. A successful file comparison in a native task has its own evidence path.
 
+## Files in background tasks
+
+Studio reserves a fresh key before a queued task can send the first request. This applies when every selected check pins a file digest. The signed queue history binds the reservation to the original request, the check list and the first dispatch. The operator still has to approve each governed read. The checker has no file browser, shell or model connection.
+
+Studio verifies the sealed session against the operator's recorder. It signs a bounded snapshot of file observations, the journal outcome, the seal, the reply digest and the reservation. It sends that snapshot, the approved rules and the recorded reply text over local IPC. The other process checks the signature and recomputes each comparison. The agent's words do not count toward a pass. A missing, denied, cancelled or uncertain effect cannot earn one. A changed file can earn a signed negative result. Rechecking a digest says what was observed at the approved read. It cannot catch later changes to a file.
+
+Studio records the checker’s signature in a sealed `COMPLETION_VERDICT` queue event. The response includes `queue.verdict` with the result, claim indicator, check count and public key fingerprint. A reader verifies the signature against the earlier reservation. A checker lost to a crash or timeout cannot be replaced after the work. In that case the task has no signed pass. A recovery summary or an arbitrary shell command also cannot qualify. Older preview histories that declare success without this proof fail authentication. Preserve them for inspection with the build that made them.
+
+The snapshot and result rely on the same recorder and host. An administrator who controls the host can interfere with those processes. The protection here applies to the normal worker and editing interfaces. Use a separate trust domain and your own acceptance testing for higher assurance.
+
 ## Reproduction
 
 With Node 22.23.1 and a built checkout, run the following locally.
@@ -27,6 +37,7 @@ With Node 22.23.1 and a built checkout, run the following locally.
 ```sh
 AMC_REPLY_BENCH=1 pnpm exec vitest run --maxWorkers=1 tests/a4/replyChecker.test.ts --reporter=verbose
 pnpm exec vitest run --maxWorkers=1 tests/a4/trialHttp.test.ts
+pnpm exec vitest run --maxWorkers=1 tests/fileChecker.test.ts tests/nativeQueueStore.test.ts tests/nativeDetachedHttp.test.ts
 AMC_PUBLIC_TASK_BROWSER=1 pnpm exec vitest run --maxWorkers=1 tests/a4/trialBrowser.test.ts
 ```
 

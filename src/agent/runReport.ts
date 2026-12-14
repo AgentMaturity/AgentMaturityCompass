@@ -107,11 +107,6 @@ export interface AgentRunSummary {
   readonly turnChecks?: readonly TurnCheckRow[];
 }
 
-/** Read one session's committed rows in commit order. */
-function sessionEvents(workspace: string, sessionId: string): EvidenceEvent[] {
-  return readNativeSessionEvents(workspace, sessionId).map(row => evidenceWithOpenedMetadata(workspace, row));
-}
-
 /**
  * Assistant text blocks, read from their payloads. Pruned or missing bytes are named, not skipped.
  * An automatic compaction summary is excluded: it is a self-reported context aid, not an answer.
@@ -155,7 +150,8 @@ export function readAgentRunSummary(
   sessionId: string,
   driverStatus: AgentStatus
 ): AgentRunSummary {
-  const events = sessionEvents(workspace, sessionId);
+  const stored = readNativeSessionEvents(workspace, sessionId);
+  const events = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
   const endings: TurnEndingRow[] = [];
   let retried = 0;
   let retriesAbandoned = 0;
@@ -194,7 +190,7 @@ export function readAgentRunSummary(
     endings,
     assistantText: assistantTextOf(workspace, events),
     unsignedRows: events.filter((event) => event.writer_sig === UNSIGNED).length,
-    validation: projectNativeValidation(workspace, events),
+    validation: projectNativeValidation(workspace, stored),
     usage: projectNativeRunUsage(events, sessionId),
     diagnostics: projectNativeRunDiagnostics(events, sessionId),
     turnChecks: projectTurnChecks(events)

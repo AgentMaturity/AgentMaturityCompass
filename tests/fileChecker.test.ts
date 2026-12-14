@@ -1,0 +1,62 @@
+import jcs from "canonicalize";
+import { expect, test } from "vitest";
+import { RECEIPT_STATES } from "../src/actions/receiptStates.js";
+import { signDsse } from "../src/attest/dsse.js";
+import { FILE_INPUT, FILE_PROOF, fileDigest, fileProof, verifyFileProof } from "../src/attest/fileCheck.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { artifact, checker, excluded, hash, roles } from "./helpers/replyCheckFixture.js";
+
+const rules = [{ checkId: "first", argumentsSha256: hash, expectedSha256: hash }];
+const check = { ...rules[0]!, observedSha256: hash, completed: true };
+const scope = { checksDigest: fileDigest(rules), artifactFingerprint: artifact.keyid,
+  monitorFingerprint: excluded.monitor, reviewDigest: hash, excluded };
+const text = "Done. I completed the task.";
+const session = "session-1";
+async function sample() {
+  const worker = await checker.openFileChecker(scope);
+  const run = { schema: "amc.file-observations/v1", reservation: fileDigest(worker.setup), sessionSha256: sha256Hex(session),
+    sessionRoot: hash, sealEventHash: hash, startedAt: worker.setup.issuedAt, endedAt: Date.now(),
+    checks: [check], textDigest: sha256Hex(text), receipts: ["completed"], rechecked: true };
+  const job = (changes: Record<string, unknown> = {}) => ({ publicKeyPem: artifact.publicKeyPem, text, rules,
+    envelope: signDsse(FILE_INPUT, Buffer.from(jcs({ ...run, ...changes })!), artifact) });
+  return { ...worker, job };
+}
+
+test.each(RECEIPT_STATES)("the one-use file checker reads %s as complete only for a completed receipt", async receipt => {
+  const worker = await sample();
+  try {
+    const proof = fileProof.parse(await worker.submit(worker.job({ receipts: ["completed", receipt] })));
+    expect(verifyFileProof(worker.setup, proof, session, Date.now())).toMatchObject({
+      claimed: true, status: receipt === "completed" ? "passed" : "did-not-pass", scope: "file-digests", role: "verifier"
+    });
+    await expect(worker.submit(worker.job())).rejects.toThrow();
+    expect(() => verifyFileProof(worker.setup, proof, "session-2", Date.now())).toThrow();
+    const statement = Buffer.from(proof.payload, "base64");
+    for (const key of Object.values(roles)) {
+      const substitute = fileProof.parse(signDsse(FILE_PROOF, statement, key));
+      expect(() => verifyFileProof(worker.setup, substitute, session, Date.now())).toThrow();
+    }
+  } finally { worker.close(); }
+});
+
+test.each([
+  { checks: [] }, { checks: [{ ...check, observedSha256: null }] },
+  { checks: [{ ...check, observedSha256: sha256Hex("changed") }] },
+  { checks: [{ ...check, argumentsSha256: sha256Hex("different") }] },
+  { checks: [{ ...check, completed: false }] }, { rechecked: false }
+])("a missing or changed observation cannot pass %#", async change => {
+  const worker = await sample();
+  try {
+    const proof = fileProof.parse(await worker.submit(worker.job(change)));
+    expect(verifyFileProof(worker.setup, proof, session, Date.now()).status).toBe("did-not-pass");
+  } finally { worker.close(); }
+});
+test("a changed claim, reservation or rule cannot acquire the verifier's signature", async () => {
+  for (const replacement of [{ text: "new" }, { rules: [{ ...rules[0], checkId: "other" }] }, {}]) {
+    const worker = await sample();
+    try {
+      const job = worker.job(Object.keys(replacement).length ? {} : { reservation: hash });
+      await expect(worker.submit({ ...job, ...replacement })).rejects.toThrow();
+    } finally { worker.close(); }
+  }
+});

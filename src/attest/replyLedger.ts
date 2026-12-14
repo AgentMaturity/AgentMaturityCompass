@@ -29,7 +29,7 @@ export function recorderScope(workspace: string, trust: TrustContext, reviewDige
 }
 
 /** Also reject a role's prior key. Key identity uses the canonical SPKI, never the spelling of a PEM. */
-function checkKeys(workspace: string, setup: ReplySetup) {
+export function checkKeys(workspace: string, setup: Omit<ReplySetup, "schema">) {
   const verifier = signingKeyId(setup.verifierKeyPem);
   if (!verifier || verifier !== sha256Hex(setup.verifierKeyPem) || verifier === setup.artifactFingerprint) throw unavailable();
   for (const role of roles) {

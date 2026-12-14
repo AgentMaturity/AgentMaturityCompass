@@ -144,7 +144,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "The four execution phases (P2-13, docs/sdk/EXECUTION_API.md). Each has one source and none implies another: a finished turn whose evidence nobody verified reads model-completion succeeded, evidence-verification pending." },
     NativeTaskQueue: object({ state: { type: "string", enum: STUDIO_QUEUE_STATES }, attempt: { ...integer, maximum: 3 },
       teardown: { type: ["string", "null"], enum: ["sealed", "released", "not-started", "unconfirmed", null] },
-      reason: nullableString, ts: integer, epoch: { type: ["integer", "null"], minimum: 0 }, eventId: string }),
+      reason: nullableString, ts: integer, epoch: { type: ["integer", "null"], minimum: 0 }, eventId: string,
+      verdict: object({ role: { const: "verifier" }, scope: { const: "file-digests" }, claimed: bool, fingerprint: digest,
+        status: { type: "string", enum: ["passed", "did-not-pass"] }, count: { type: "integer", minimum: 1, maximum: 8 } })
+    }, undefined, ["verdict"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,

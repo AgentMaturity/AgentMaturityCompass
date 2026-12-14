@@ -43,7 +43,7 @@ export function withoutReplyProof<T extends { trial: { check?: z.infer<typeof re
   return { ...run, trial: { ...run.trial, check: { setup: run.trial.check.setup } } };
 }
 
-export function checkReservation(setup: ReplySetup, keyId: string, artifact: string, monitor: string,
+export function checkReservation(setup: Omit<ReplySetup, "schema">, keyId: string, artifact: string, monitor: string,
   review: string, startedAt: number): void {
   if (setup.reviewDigest !== review || setup.monitorFingerprint !== monitor || setup.artifactFingerprint !== artifact ||
       setup.issuedAt > startedAt || startedAt - setup.issuedAt > checkerLifetime ||

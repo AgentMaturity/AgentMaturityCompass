@@ -3,6 +3,9 @@
  * Process memory only identifies handles we can close; execution needs both original signed records each time.
  */
 import { randomUUID } from "node:crypto";
+import type { FileProof } from "../attest/fileCheck.js";
+import type { TrustContext } from "../trust/trustContext.js";
+import { reserveFiles, type FileChecker } from "./nativeFileCheck.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
@@ -26,6 +29,8 @@ export interface InternalTaskService extends NativeTaskService {
 interface SupervisorHooks {
   workspace: string;
   environment: NodeJS.ProcessEnv;
+  validationConfig: string | undefined;
+  operatorTrust(): TrustContext;
   service: InternalTaskService;
   descriptors: NativeTaskDescriptors;
   active(id: string): Entry | undefined;
@@ -83,6 +88,11 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   const enabled = environment.AMC_DETACHED_TASKS === "1" && !service.shellOptIn;
   const store = taskQueue(workspace), held = new Map<string, string>(), pending = new Set<string>();
   const inFlight = new Map<string, Promise<void>>(), finished = new Set<string>();
+  const checkers = new Map<string, FileChecker>();
+  function discard(id: string) {
+    checkers.get(id)?.close();
+    checkers.delete(id);
+  }
   let closing = false, nextScan = 0;
   const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input) => assertAdmission(actor, input, false));
   function authority(principalId: string): void {
@@ -122,18 +132,21 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     if (!status || status.refusal || status.sealed || status.writer.state !== "active" || status.writer.epoch <= (head.epoch ?? 0) ||
       status.last.ts + status.writer.leaseMs <= Date.now() || unresolved(workspace, d)) return no("Check session ownership and prior effects.");
     admitDispatch(d, head);
-    store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch });
+    const verifier = checkers.get(d.taskId)?.setup;
+    store.advance(head, "RUNNING", { sessionId: d.sessionId, epoch: status.writer.epoch, ...(verifier ? { verifier } : {}) });
   }
-  function finish(head: QueueHead, d: NativeTaskDescriptor, state: QueueState, reason: string | null = null) {
+  function finish(head: QueueHead, d: NativeTaskDescriptor, state: QueueState, reason: string | null = null, proof?: FileProof) {
+    discard(d.taskId);
     const status = sessionStatus(workspace, d);
     const teardown = !status ? "not-started" : status.sealed ? "sealed" : status.writer.state === "released" ? "released" : "unconfirmed";
-    const terminal = store.advance(head, state, { reason, teardown, sessionId: d.sessionId, epoch: status?.writer.epoch ?? null });
+    const terminal = store.advance(head, state, { reason, teardown, ...(proof ? { proof } : {}), sessionId: d.sessionId, epoch: status?.writer.epoch ?? null });
     if (terminal.admission.scheduleId) workflows.finish(terminal);
     held.delete(d.taskId);
     pending.delete(d.taskId);
     finished.add(d.taskId);
   }
   function interrupt(head: QueueHead, d: NativeTaskDescriptor, reason: string) {
+    discard(d.taskId);
     const status = sessionStatus(workspace, d);
     const nextTs = Math.max(Date.now() + 1000, status && status.writer.state === "active" ? status.last.ts + status.writer.leaseMs + 1 : 0);
     store.advance(head, "INTERRUPTED", { sessionId: d.sessionId, epoch: status?.writer.epoch ?? null, nextTs, reason });
@@ -171,8 +184,17 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       finish(head, latest, "NOT_VERIFIED", "EVIDENCE_UNCONFIRMED");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
     else {
-      const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed" && result.completion?.status === "checks-passed";
-      finish(head, latest, verified ? "VERIFIED" : "NOT_VERIFIED", verified ? null : "CHECKS_UNCONFIRMED");
+      const checker = checkers.get(d.taskId);
+      if (!checker || !head.verifier || head.attempt !== 1 || !["externally-anchored", "anchored-prefix"].includes(result.verification))
+        return finish(head, latest, "NOT_VERIFIED", "CHECKS_UNCONFIRMED");
+      const signed = await checker.finish(head, hooks.operatorTrust()).catch(() => null).finally(() => discard(d.taskId));
+      if (checked(latest).digest !== head.digest) return;
+      if (!signed || unresolved(workspace, latest)) return finish(head, latest, "NOT_VERIFIED", "CHECKS_UNCONFIRMED");
+      admitDispatch(latest, head);
+      const verified = signed.verdict.status === "passed";
+      if (verified && (result.validation.status !== "passed" || result.completion?.status !== "checks-passed"))
+        return finish(head, latest, "NOT_VERIFIED", "CHECKS_UNCONFIRMED");
+      finish(head, latest, verified ? "VERIFIED" : "NOT_VERIFIED", verified ? null : "CHECKS_UNCONFIRMED", signed.proof);
     }
   }
   async function launch(head: QueueHead, d: NativeTaskDescriptor, cleanup = false): Promise<void> {
@@ -183,8 +205,17 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     held.set(d.taskId, claimed.claimId!);
     try {
       admitDispatch(d, claimed);
-      if (!d.sessionId) await hooks.start(actor, d, claimed.admission.input);
-      else {
+      if (!d.sessionId) {
+        if (d.validation) {
+          const checker = await reserveFiles(workspace, hooks.operatorTrust(), hooks.validationConfig, claimed);
+          if (checker) {
+            checkers.set(d.taskId, checker);
+            if (checked(d).digest !== claimed.digest) { discard(d.taskId); return; }
+            admitDispatch(d, claimed);
+          }
+        }
+        await hooks.start(actor, d, claimed.admission.input);
+      } else {
         const followUp = head.admission.workflow?.followUpMs && head.state === "QUEUED" && head.reason === "FOLLOW_UP_AT"
           ? workflows.authorize(claimed) : undefined;
         if (followUp) {
@@ -220,10 +251,11 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   async function tickOne(d: NativeTaskDescriptor): Promise<void> {
     const id = d.taskId, actor = actorOf(d);
     const head = checked(d);
-    if (queueTerminal(head.state)) { pending.delete(id); held.delete(id); finished.add(id); return; }
-    if (head.state === "NEEDS_RECONCILE") return;
+    if (queueTerminal(head.state)) { discard(id); pending.delete(id); held.delete(id); finished.add(id); return; }
+    if (head.state === "NEEDS_RECONCILE") { discard(id); return; }
     const mine = held.get(id) === head.claimId;
     if (head.state === "CANCELLING") {
+      discard(id);
       if (mine && hooks.active(id)?.client) {
         service.cancel(actor, id, d.revision);
         await service.release(actor, id, d.revision);
@@ -287,6 +319,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       await tickOne(d);
       notified.delete(id);
     } catch {
+      discard(id);
       // Do not rely on a damaged descriptor to release an already-owned worker.
       const entry = hooks.active(id);
       if (entry && held.has(id) && (entry.client || entry.preparation || entry.work)) await hooks.stop(entry);
@@ -381,6 +414,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       closing = true;
       clearInterval(timer);
       await Promise.allSettled([...inFlight.values(), workflows.drained()]);
+      for (const id of checkers.keys()) discard(id);
       await service.close();
     }
   };

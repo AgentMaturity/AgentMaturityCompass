@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { evidenceWithOpenedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import type { EvidenceEvent } from "../types.js";
@@ -13,8 +14,17 @@ function metaOf(row: EvidenceEvent): Record<string, unknown> | null {
   catch { return null; }
 }
 
-/** Latest turn only. Authentication failure is never promoted into a check pass. */
-export function projectNativeValidation(workspace: string, rows: readonly EvidenceEvent[]): NativeValidationResult {
+/** Verify the original bytes. An opened copy of an encrypted row is only for reading the check fields. */
+export function projectNativeValidation(workspace: string, stored: readonly EvidenceEvent[]): NativeValidationResult {
+  let rows: readonly EvidenceEvent[];
+  try {
+    const possible = stored.some(row => row.event_type === "audit" &&
+      (hasSealedMetadata(row.meta_json) || metaOf(row)?.kind === "native-validation"));
+    if (possible) validateAcpCommittedTail(workspace, stored[0]!.session_id, stored, 0, null);
+    rows = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
+  } catch {
+    return { status: "unavailable", turn: null, configSha256: null, checks: [] };
+  }
   let turn: number | null = null;
   // HL-10: a goal run's check turns (native-goal-check rows) are not model turns, so they are left out here.
   const goalCheckTurns = new Set(rows.filter(row => row.event_type === "audit" && metaOf(row)?.kind === "native-goal-check").map(row => metaOf(row)?.turn));
@@ -31,9 +41,6 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
   const unavailable = (): NativeValidationResult => ({ status: "unavailable", turn, configSha256,
     checks: checks.map(check => ({ ...check, status: "unavailable", reason: "validation-evidence-incomplete" })) });
   try {
-    const sessionId = rows[0]?.session_id;
-    if (!sessionId) return unavailable();
-    validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
     let requested = false, finished = false, round = 0, finishedAt = -1;
     const argumentsByCheck = new Map<string, string>();
     // A repair round, or verify-on-stop's one continuation (HP-04), opens the turn's next check run.

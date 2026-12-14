@@ -133,6 +133,8 @@ AMC needs the signed `fs.read` permission for that path. Normal approvals and li
 
 Existing exit codes describe execution. Software that depends on a checked outcome should also require `completion.status === "checks-passed"` and verify the receipt against the expected monitor.
 
+In Studio, a background task with these file checks also needs a [separate signed verdict](adr/030-separate-reply-checker.md#files-in-background-tasks) to show that the files matched. Keep the referenced files unchanged after the check or compare them again. A command you supply to a shell cannot earn this background verdict.
+
 ## Exit codes
 
 Derived from the execution phases in `src/execution/executionContract.ts`, never restated beside them

@@ -645,7 +645,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         Object.assign(runNative, { hookControl: runner.hookControl });
       }
       const passOutcome = (result: Pick<ComposedTurnOutcome, "scheduleResults" | "workflow" | "goalRounds">): ComposedTurnOutcome => ({
-        sessionId, status: "idle", ...result, ...orphanNotice, validation: projectNativeValidation(options.workspace, session.readEvents()),
+        sessionId, status: "idle", ...result, ...orphanNotice, validation: projectNativeValidation(options.workspace, session.readStoredEvents()),
         systemPromptEventId: systemPromptRef.eventId, promptSections: prompt.assemble().sections.map(section => section.name)
       });
       if (options.schedulePass !== undefined) {
@@ -763,7 +763,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     return {
       sessionId,
       status: loop.status,
-      validation: projectNativeValidation(options.workspace, session.readEvents()),
+      validation: projectNativeValidation(options.workspace, session.readStoredEvents()),
       systemPromptEventId: systemPromptRef.eventId,
       // From the ASSEMBLY, not from `sectionNames()`: a `complete` section
       // replaces the section list, and reporting the registered names there

@@ -6,6 +6,9 @@ import { MAX_REQUEST_SCAN_CHARS, protectedWalk } from "../dataflow/detectors.js"
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { fileSetup, fileProof, fileReview, verifyFileProof, type FileVerdict } from "../attest/fileCheck.js";
+import { checkReservation } from "../attest/replyCheckSchema.js";
+import { checkKeys } from "../attest/replyLedger.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { claimTaskQueueSessionCapability, runImmediateTransaction, TASK_QUEUE_BINARY } from "../ledger/ledgerSessionTransactions.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
@@ -46,9 +49,10 @@ const body = z.strictObject({
   sessionId: z.string().min(1).max(200).nullable(), epoch: count.nullable(),
   reason: z.string().regex(/^[A-Z0-9_]{2,80}$/).nullable(),
   teardown: z.enum(["sealed", "released", "not-started", "unconfirmed"]).nullable(),
-  admission: registration.optional()
+  admission: registration.optional(), verifier: fileSetup.optional(), proof: fileProof.optional()
 });
 type Body = z.infer<typeof body>;
+const queueAudit = (row: Body) => row.proof ? { auditType: "COMPLETION_VERDICT" } : { auditType: "NATIVE_TASK_QUEUE" };
 type Admission = z.infer<typeof registration>;
 export type QueueSource = Pick<Admission, "parentTaskId" | "scheduleId" | "occurrence" | "workflow">;
 export interface QueueHead extends Omit<Body, "admission"> {
@@ -58,15 +62,38 @@ export interface QueueHead extends Omit<Body, "admission"> {
   readonly eventId: string;
   readonly digest: string;
 }
-type Update = Partial<Pick<Body, "reason" | "sessionId" | "epoch" | "nextTs" | "teardown">>;
-export type QueueView = Pick<Body, "state" | "attempt" | "reason" | "teardown" | "ts" | "epoch"> & { readonly eventId: string };
-export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId }: QueueHead): QueueView {
-  return { state, attempt, reason, teardown, ts, epoch, eventId };
+type Update = Partial<Pick<Body, "reason" | "sessionId" | "epoch" | "nextTs" | "teardown" | "verifier" | "proof">>;
+type VerdictView = Pick<FileVerdict, "role" | "scope" | "claimed" | "status" | "count"> & { fingerprint: string };
+export type QueueView = Pick<Body, "state" | "attempt" | "reason" | "teardown" | "ts" | "epoch"> &
+  { readonly eventId: string; readonly verdict?: VerdictView };
+export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId, verifier, proof, sessionId }: QueueHead): QueueView {
+  const view = { state, attempt, reason, teardown, ts, epoch, eventId };
+  if (!verifier || !proof || !sessionId) return view;
+  const { role, scope, claimed, status, count } = verifyFileProof(verifier, proof, sessionId, ts);
+  return { ...view, verdict: { role, scope, claimed, status, count, fingerprint: sha256Hex(verifier.verifierKeyPem) } };
 }
 function refuse(): never {
   throw new NativeTaskServiceError("QUEUE_EVIDENCE", 409, "Could not authenticate the task queue. Inspect the signed evidence before continuing.");
 }
-function assertChange(old: QueueHead | null, row: Body): void {
+function assertFileCheck(workspace: string, old: QueueHead | null, row: Body): void {
+  if (row.verifier) {
+    const setup = row.verifier;
+    if (!old || old.state !== "CLAIMED" || old.verifier || !old.admission.input.validation || old.attempt !== 1 ||
+        row.state !== "RUNNING" || setup.issuedAt < old.ts) refuse();
+    checkKeys(workspace, setup);
+    checkReservation(setup, sha256Hex(setup.verifierKeyPem), setup.artifactFingerprint, setup.monitorFingerprint,
+      fileReview(row.taskId, old.acceptedId, row.claimId, old.admission.input.validation), row.ts);
+  }
+  if (row.state === "VERIFIED" && !row.proof) refuse();
+  if (!row.proof) return;
+  if (!old?.verifier || !row.sessionId || row.attempt !== 1 || old.epoch !== row.epoch ||
+      !["RUNNING", "WAITING_APPROVAL"].includes(old.state) || !["VERIFIED", "NOT_VERIFIED"].includes(row.state)) refuse();
+  const report = verifyFileProof(old.verifier, row.proof, row.sessionId, row.ts);
+  if (report.recordedAt < old.ts || (row.state === "VERIFIED") !== (report.status === "passed") ||
+      report.count !== old.admission.input.validation?.checkIds.length) refuse();
+}
+
+function assertChange(workspace: string, old: QueueHead | null, row: Body): void {
   if (old === null) {
     if (!row.admission?.input.detached || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
       nativeTaskId(row.admission.principalId, row.admission.input.clientRequestId) !== row.taskId) refuse();
@@ -84,6 +111,7 @@ function assertChange(old: QueueHead | null, row: Body): void {
       row.attempt !== old.attempt + Number(claim) || (claim ? !row.claimId || row.claimId === old.claimId : row.claimId !== old.claimId) ||
       (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
   }
+  assertFileCheck(workspace, old, row);
   if (queueTerminal(row.state) !== (row.teardown !== null))
     throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
   if (row.state === "RUNNING" && (!row.sessionId || !row.epoch) || outcomes.includes(row.state) && row.teardown !== "sealed") refuse();
@@ -124,25 +152,25 @@ function authenticate(ledger: Ledger, taskId: string): QueueHead | null {
     const bytes = payload.bytes.toString("utf8"), row = body.parse(JSON.parse(bytes));
     const meta = JSON.parse(evidenceWithOpenedMetadata(workspace, event).meta_json) as Record<string, unknown>;
     if (row.taskId !== taskId || row.workspaceId !== workspaceIdFromDirectory(workspace) || row.seq !== seq || row.ts !== event.ts ||
-      meta.auditType !== "NATIVE_TASK_QUEUE" || meta.taskId !== taskId || meta.seq !== seq || meta.source !== TASK_QUEUE_BINARY ||
+      meta.auditType !== queueAudit(row).auditType || meta.taskId !== taskId || meta.seq !== seq || meta.source !== TASK_QUEUE_BINARY ||
       meta.trustTier !== "SELF_REPORTED" || canonicalize(row) !== bytes) refuse();
-    assertChange(head, row);
+    assertChange(workspace, head, row);
     head = mergeHead(head, row, event);
   }
   return head;
 }
 
 function mergeHead(prior: QueueHead | null, row: Body, event: EvidenceEvent): QueueHead {
-  return { ...row, admission: row.admission ?? prior!.admission, eventId: event.id, digest: event.payload_sha256,
+  return { ...row, ...(prior?.verifier ? { verifier: prior.verifier } : {}), admission: row.admission ?? prior!.admission, eventId: event.id, digest: event.payload_sha256,
     acceptedId: prior?.acceptedId ?? event.id, createdTs: prior?.createdTs ?? row.ts };
 }
 
 function append(ledger: Ledger, old: QueueHead | null, row: Body): QueueHead {
-  assertChange(old, row);
+  assertChange(ledger.workspace, old, row);
   const id = session(row.taskId, row.seq);
   ledger.startSession({ sessionId: id, runtime: "unknown", binaryPath: TASK_QUEUE_BINARY, binarySha256: TASK_QUEUE_BINARY, capability });
   ledger.appendEvidence({ sessionId: id, runtime: "unknown", eventType: "audit", ts: row.ts, payload: canonicalize(row), inline: true,
-    meta: { source: TASK_QUEUE_BINARY, auditType: "NATIVE_TASK_QUEUE", taskId: row.taskId, seq: row.seq,
+    meta: { source: TASK_QUEUE_BINARY, ...queueAudit(row), taskId: row.taskId, seq: row.seq,
       trustTier: "SELF_REPORTED", claimKind: "self_reported" } });
   ledger.sealSession(id);
   const current = authenticate(ledger, row.taskId);

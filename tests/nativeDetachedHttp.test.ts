@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -60,8 +62,32 @@ test("a single governed read qualifies a pinned file only after detached verific
     await f.settle(start.taskId);
     await expect.poll(async () => (await inspect()).queue?.state, { timeout: 15_000, interval: 500 }).toBe("VERIFIED");
     expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
+    const verdict = (await inspect()).queue?.verdict;
+    expect(verdict).toMatchObject({ role: "verifier", scope: "file-digests", status: "passed",
+      count: 1, claimed: expect.any(Boolean), fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
     await f.restart();
+    expect((await inspect()).queue?.verdict).toEqual(verdict);
     expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
+    expect(f.operator.effect()).toBeNull();
+  } finally { await f.close(); }
+}, 120_000);
+
+test("a different file gets a signed negative verdict even after approval on a protected ledger", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true, fileCheck: true, protectedLedger: true });
+  try {
+    writeFileSync(join(f.workspace, "workspace", "receipt.txt"), "different\n");
+    const body = { ...f.input("Review the test receipt.", true), detached: true };
+    const response = await f.request(API, { body });
+    expect(response.status, JSON.stringify(response.body)).toBe(202);
+    const { taskId } = response.body.data;
+    const inspect = async () => (await f.poll(taskId)).task;
+    await f.settle(taskId);
+    await expect.poll(async () => (await inspect()).queue?.state, { timeout: 15_000, interval: 500 }).toBe("NOT_VERIFIED");
+    const result = await inspect();
+    expect({ reason: result.queue?.reason, validation: result.validation.status, verification: result.verification,
+      error: result.error, completion: result.completion?.reason }).toMatchObject({ validation: "failed", reason: "CHECKS_UNCONFIRMED" });
+    expect(result.queue?.verdict).toMatchObject({ role: "verifier", status: "did-not-pass", count: 1 });
+    expect(result.completion?.status).not.toBe("checks-passed");
     expect(f.operator.effect()).toBeNull();
   } finally { await f.close(); }
 }, 120_000);

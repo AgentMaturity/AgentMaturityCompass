@@ -100,7 +100,7 @@ export function authenticatedHistory(workspace: string, sessionId: string, agent
   const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));
   if (opened[0]?.event_type !== "session/open" || JSON.parse(opened[0].meta_json).agentId !== agentId) throw new Error("Native session belongs to a different agent.");
   validateAcpOrderedHistory(workspace, rows);
-  return { ...history, events: opened };
+  return { ...history, events: opened, stored: rows };
 }
 
 const timelineTypes = new Set(["session/open", "turn/start", "request/header", "request/response", "request/failure",
@@ -189,7 +189,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
       }
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }
-  const validation = projectNativeValidation(workspace, rows);
+  const validation = projectNativeValidation(workspace, history.stored);
   const { requestReports: _reports, cost: _cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
   return { history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },

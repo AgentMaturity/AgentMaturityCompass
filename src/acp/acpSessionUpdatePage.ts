@@ -41,7 +41,7 @@ export function readAcpSessionUpdatePage(options: Parameters<typeof readSessionE
       throw new AcpFailure(ACP_ERROR.internal, "Committed session page contains unprojectable evidence; no prefix was delivered.");
     }
     const { events: _events, ...metadata } = page;
-    const result = { ...metadata, updates: projected.entries, state: projectAcpSessionPageState(options.workspace, options.sessionId, snapshot) };
+    const result = { ...metadata, updates: projected.entries, state: projectAcpSessionPageState(options.workspace, options.sessionId, stored) };
     if (Buffer.byteLength(JSON.stringify(result), "utf8") <= MAX_RENDERED_PAGE_BYTES) return result;
     limit = smallerPage(page);
   }
