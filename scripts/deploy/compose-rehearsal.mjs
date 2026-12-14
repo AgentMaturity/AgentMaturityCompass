@@ -5,7 +5,7 @@
 //
 //   node scripts/deploy/compose-rehearsal.mjs --file deploy/compose/docker-compose.yml [--file <override>] \
 //     --image-a <ref> --image-b <ref> --env-file <operator .env> --project <name> --base-url http://127.0.0.1:3212 \
-//     --username-file <file> --password-file <file> --out receipt.json [--ready-timeout-ms 300000] [--cleanup]
+//     [--username-file <operator> --password-file <file>] --out receipt.json [--ready-timeout-ms 300000] [--cleanup]
 //
 // Each phase runs `up -d --no-build` with AMC_STUDIO_IMAGE=<image id>, waits for READY (the image HEALTHCHECK script,
 // run inside the container), mints a pairing code inside the container and runs one governed turn
@@ -29,7 +29,7 @@ import { arch, platform, release } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { governedTurnProbe } from "./governed-turn-probe.mjs";
-import { inspectId, mintPairingCode } from "./rollback-drill.mjs";
+import { inspectId, mintPairingCode, withProbeOperator } from "./rollback-drill.mjs";
 import { STUDIO_HTTP_PROBE } from "../lib/studio-http-probe.mjs";
 
 export const PHASES = [["deploy-a", "a"], ["upgrade-b", "b"], ["rollback-a", "a"]];
@@ -175,7 +175,7 @@ function parseArgs(argv) {
     i += 1;
   }
   if (args.file.length === 0) throw new Error("--file is required");
-  for (const key of ["image-a", "image-b", "env-file", "project", "base-url", "username-file", "password-file", "out"]) {
+  for (const key of ["image-a", "image-b", "env-file", "project", "base-url", "out"]) {
     if (!args[key]) throw new Error(`--${key} is required`);
   }
   return args;
@@ -192,8 +192,14 @@ if (invokedDirectly) {
   }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const secret = (path) => readFileSync(path, "utf8").replace(/\r?\n$/, "");
-  const probe = ({ container }) => governedTurnProbe({ baseUrl: args["base-url"], username: secret(args["username-file"]),
-    password: secret(args["password-file"]), pairingCode: () => mintPairingCode(dockerCli, container), readyTimeoutMs: 60_000 });
+  if (!!args["username-file"] !== !!args["password-file"]) throw new Error("Supply both operator files or omit both.");
+  const probe = ({ container }) => {
+    const run = credentials => governedTurnProbe({ baseUrl: args["base-url"], ...credentials,
+      pairingCode: () => mintPairingCode(dockerCli, container), readyTimeoutMs: 60_000 });
+    return args["username-file"]
+      ? run({ username: secret(args["username-file"]), password: secret(args["password-file"]) })
+      : withProbeOperator(dockerCli, container, run);
+  };
   let sourceCommit = null;
   try { sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(); } catch { /* not a checkout */ }
   try {

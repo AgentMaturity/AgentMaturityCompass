@@ -203,9 +203,19 @@ Keep that revision as your rollback target: rolling back to the install revision
 
 This pin is trust on first use: you read the key from the same deployment you are about to verify. It detects a later key swap (any later verdict signed with another key fails), but it does not detect a deployment whose first bootstrap was already compromised, because a compromised deployment can hand you its own key. For an independent pin, take the fingerprint from your own record made through a channel that does not depend on this deployment (for example the key you provisioned, or a fingerprint recorded at first bootstrap by someone else), set it at install time with `--set env.AMC_EXPECTED_MONITOR_FINGERPRINT=<sha256 from your own record>`, and give the matching public key to `scripts/deploy-verify.mjs` with `--monitor-pubkey`. The kind job in `.github/workflows/deploy-pack.yml` and the rollback drill create a fresh workspace each run, so they can only pin on first use, and their receipts say so (`monitorPinSource`).
 
+Create a separate account in this workspace for the governed-turn check. Give it only the `OPERATOR` role. Use `amc user add --username <name> --role OPERATOR --password-file <private-file>` from the workspace with the vault unlocked. Keep the name and password in separate private files off the repository.
+
+```bash
+kubectl -n amc-system create secret generic amc-amc-test-operator \
+  --from-file=username=./check-username.txt --from-file=password=./check-password.txt
+```
+
+The test pod mounts the read-only `<release>-amc-test-operator` Secret. It has no access to the bootstrap or vault credentials. If you supplied the wrong role, the probe stops before requesting a task. After the final check, run `amc user revoke <name>` in the workspace and retire the test Secret and private files.
+
 Then run the governed-turn check. The chart runs Studio in LAN mode (`env.AMC_LAN_MODE: "true"`), which refuses login until the client claims a one-time pairing code, so mint one inside the Studio pod and hand it to the test as the Secret `<release>-amc-test-pairing` (key `code`). The vault passphrase is read inside the pod and the code goes to a file, not your terminal:
 
 ```bash
+umask 077
 kubectl -n amc-system exec deploy/amc-amc -- sh -c \
   'cd /data/amc && AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc pair create --ttl 10m' \
   | sed -n 's/.*Pairing code: \([0-9][0-9]*\).*/\1/p' > ./pairing-code.txt
@@ -216,7 +226,7 @@ helm test amc --namespace amc-system --logs
 
 A code is spent by one test run; mint a new one for each `helm test`. Without the Secret the probe fails at `login` (`pairing required before login`).
 
-The test pod claims the pairing code, logs in as the bootstrap owner (credentials mounted read-only from the bootstrap Secret, never printed), submits one native task with provider `stub` and tools `none` through `/api/v1/native-tasks`, waits for the turn to finish and calls `/verify`. The probe is `scripts/deploy/governed-turn-probe.mjs`, shipped in the chart as `files/governed-turn-probe.mjs` and run from the ConfigMap mount. It exits 0 on two verdicts, and its JSON log says which:
+The test pod claims the pairing code, logs in as that operator and confirms the role, submits one native task with provider `stub` and tools `none` through `/api/v1/native-tasks`, waits for the turn to finish and calls `/verify`. The probe is `scripts/deploy/governed-turn-probe.mjs`, shipped in the chart as `files/governed-turn-probe.mjs` and run from the ConfigMap mount. It exits 0 on two verdicts, and its JSON log says which:
 
 - `externally-anchored` gives probe status `verified`: the complete workspace ledger verified and the monitor key is the pinned one.
 - `anchored-prefix` gives probe status `verified-prefix`. The gateway that Studio runs keeps its own ledger session open while it serves. The ledger verifies while Studio runs; the running gateway's own session is named as open; a container replaced without a graceful stop leaves an interrupted session that the next start seals with a marker within about 10 minutes. Studio's task verdict then verifies a prefix: the task's own session must be closed and sealed, every recorded row and every sealed session must verify, and each unended, unsealed legacy session (the gateway's) is named in `verificationScope.unfinalizedSessions` instead of failing. Nothing is claimed about how those sessions end, and the state is never reported as `externally-anchored`.
@@ -231,7 +241,7 @@ Two post-deploy checks exist, and they prove different things:
 
 | Check | Drives | Proves |
 |---|---|---|
-| `helm test` (`governed-turn-probe.mjs`) | a pairing claim, then one native task, provider `stub`, tools `none`, as the bootstrap owner | Studio runs a governed native turn and anchors its evidence to the pinned monitor key: `verified` over the complete ledger, or `verified-prefix` while the gateway's session is open (see above) |
+| `helm test` (`governed-turn-probe.mjs`) | a pairing claim, then one native task, provider `stub`, tools `none`, as the dedicated operator | Studio runs a governed native turn and anchors its evidence to the pinned monitor key: `verified` over the complete ledger, or `verified-prefix` while the gateway's session is open (see above) |
 | `scripts/deploy-verify.mjs` | one leased gateway chat completion | the gateway returns an `llm_response` receipt that verifies against a monitor key you pinned and commits to the response bytes ([`DEPLOYMENT_CONFIRMATION_RUNBOOK.md`](./DEPLOYMENT_CONFIRMATION_RUNBOOK.md)) |
 
 Neither proves a real-model result: the Helm test uses the stub provider and the verifier spends one completion on whatever upstream the gateway route names. Keep both receipts.

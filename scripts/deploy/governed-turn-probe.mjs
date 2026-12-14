@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Post-deploy governed-turn probe. Liveness and readiness are necessary but not
-// sufficient: this logs in as the bootstrap owner, runs one stub-provider native
+// sufficient: this logs in as a dedicated operator, runs one stub-provider native
 // task with tools "none" through /api/v1/native-tasks, waits for the turn to
 // finish and asks Studio to verify the recorded evidence. Only a closed task
 // whose verification is externally-anchored (the pinned monitor key admitted it) counts as "verified". Studio's
@@ -8,7 +8,7 @@
 // as the separate status "verified-prefix", never as "verified".
 //
 //   node governed-turn-probe.mjs --base-url http://amc-amc:3212 \
-//     --username-file /run/secrets/amc_owner_username --password-file /run/secrets/amc_owner_password \
+//     --username-file /run/secrets/amc_probe_username --password-file /run/secrets/amc_probe_password \
 //     [--pairing-code-file <path>] [--agent-id default] [--ready-timeout-ms 0] [--timeout-ms 120000] [--out receipt.json]
 //
 // A workspace in LAN mode (the image and chart default) refuses login until the
@@ -48,7 +48,7 @@ export async function governedTurnProbe(options) {
     if (cookie) headers.cookie = cookie;
     if (body !== undefined) headers["content-type"] = "application/json";
     if (method !== "GET" && path.startsWith(API)) Object.assign(headers, { origin, "x-amc-native-intent": INTENT, "x-amc-native-csrf": csrf });
-    const response = await fetchImpl(origin + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    const response = await fetchImpl(origin + path, { method, headers, redirect: "error", body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(Math.max(1_000, Math.min(30_000, deadline - Date.now()))) });
     const text = await response.text();
     let json = null;
@@ -98,6 +98,7 @@ export async function governedTurnProbe(options) {
     });
     await step("login", async () => {
       const { status, headers } = await call("/auth/login", { method: "POST", body: { username, password } });
+      expect(status !== 202, "Use a separate OPERATOR account for the deployment check. Keep the owner authenticator private.");
       expect(status === 200, `POST /auth/login answered ${status}`);
       const session = (headers.getSetCookie?.() ?? []).find((value) => value.startsWith("amc_session="));
       expect(session, "login set no amc_session cookie");
@@ -107,6 +108,8 @@ export async function governedTurnProbe(options) {
     await step("csrf", async () => {
       const { status, json } = await call("/auth/me");
       expect(status === 200 && /^[a-f0-9]{64}$/.test(json?.nativeCsrfToken ?? ""), `GET /auth/me answered ${status} without a native CSRF token`);
+      expect(Array.isArray(json.roles) && json.roles.length === 1 && json.roles[0] === "OPERATOR",
+        "The deployment check requires an account with only the OPERATOR role.");
       csrf = json.nativeCsrfToken;
       return { httpStatus: status };
     });

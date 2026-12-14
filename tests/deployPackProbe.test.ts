@@ -41,7 +41,7 @@ const csrf = "a".repeat(64);
 const authRoutes: Record<string, Handler> = {
   "/healthz": ok, "/readyz": ok,
   "/auth/login": () => ({ status: 200, body: { ok: true }, headers: { "set-cookie": "amc_session=s1; HttpOnly" } }),
-  "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf } })
+  "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf, roles: ["OPERATOR"] } })
 };
 const options: Handler = () => ({ status: 200, body: { ok: true, data: { agentId: "default", executionBlocked: false, providers: [{ id: "stub" }] } } });
 
@@ -145,6 +145,17 @@ describe("governed-turn probe", () => {
     expect(JSON.parse(cli.stdout).status).toBe("verified");
   });
 
+  it("requires only the operator role and never submits a task with an owner session", async () => {
+    for (const roles of [["OWNER"], ["OPERATOR", "OWNER"], ["VIEWER"], []]) {
+      const seen: string[] = [];
+      const base = await stub({ ...governedServer("externally-anchored", seen),
+        "/auth/me": () => ({ status: 200, body: { nativeCsrfToken: csrf, roles } }) });
+      const result = await governedTurnProbe({ baseUrl: base, username: "u", password: "p", timeoutMs: 5000, pollMs: 10 });
+      expect(result.status).toBe("failed");
+      expect(seen).toEqual([]);
+    }
+  });
+
   it("fails when Studio's verification verdict is not a verified scope", async () => {
     // "workspace-key-consistency" is unanchored: since P0-51 an unpinned key never verifies.
     for (const verdict of ["failed", "not-verified", "workspace-key-consistency"]) {
@@ -158,6 +169,8 @@ describe("governed-turn probe", () => {
   it("the Helm test pod ships a byte-identical copy and the compose verify profile mounts the script and is admitted", () => {
     expect(read("deploy/helm/amc/files/governed-turn-probe.mjs")).toBe(read("scripts/deploy/governed-turn-probe.mjs"));
     const hook = read("deploy/helm/amc/templates/tests/governed-turn.yaml");
+    expect(hook).not.toMatch(/owner(?:Username|Password)Secret|amc_owner_/);
+    expect(hook).toContain("amc_probe_password");
     expect(hook.match(/helm\.sh\/hook: test/g)).toHaveLength(2);
     expect(hook).toContain('.Files.Get "files/governed-turn-probe.mjs"');
     expect(hook).toContain('command: ["node", "/probe/governed-turn-probe.mjs"]');
@@ -167,6 +180,9 @@ describe("governed-turn probe", () => {
     expect(read("deploy/helm/amc/templates/networkpolicy.yaml")).toContain("app.kubernetes.io/component: governed-turn-test");
     const compose = read("docker/docker-compose.yml");
     expect(compose).toMatch(/amc-verify:\n\s+profiles: \["verify"\]/);
+    const profile = compose.split("  amc-verify:")[1]!.split("\nvolumes:")[0]!;
+    expect(profile).not.toContain("amc_owner_");
+    expect(profile).toContain("amc_probe_password");
     expect(compose).toContain("../scripts/deploy/governed-turn-probe.mjs:/probe/governed-turn-probe.mjs:ro");
     // Studio admits native requests only from hosts in AMC_CORS_ALLOWED_ORIGINS plus the bind host.
     const verifyBaseUrl = /amc-verify:[\s\S]*?- --base-url\n\s+- (\S+)\n/.exec(compose)?.[1];

@@ -99,6 +99,10 @@ The TLS/notary stack has an additional pre-existing listen-address qualification
 
 The convenience `docker/docker-compose.yml` also builds locally. Registry publication remains a separate verification; these commands do not require an unverified public image.
 
+### Check a deployed task
+
+For the optional `verify` profile, create a separate user with only `OPERATOR` in the running workspace. Use `amc user add --username <name> --role OPERATOR --password-file <private-file>`. Put that name and password in `deploy/compose/secrets/amc_probe_username.txt` and `amc_probe_password.txt`. Use `amc pair create --ttl 10m` inside Studio and save only the new digits in `amc_pairing_code.txt` in the same directory. Restrict access to these files to the operator and the container user. Pin the monitor key before testing. Run `docker compose -f docker/docker-compose.yml --profile verify run --rm amc-verify`. Each run needs a fresh code. Run `amc user revoke <name>` after the last check and retire the credentials.
+
 ## Qualification
 
 After building both local targets on a Linux Docker engine:

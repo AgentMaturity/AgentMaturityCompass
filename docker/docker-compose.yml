@@ -69,9 +69,11 @@ services:
       - --base-url
       - http://amc-studio:3212
       - --username-file
-      - /run/secrets/amc_owner_username
+      - /run/secrets/amc_probe_username
       - --password-file
-      - /run/secrets/amc_owner_password
+      - /run/secrets/amc_probe_password
+      - --pairing-code-file
+      - /run/secrets/amc_pairing_code
       - --ready-timeout-ms
       - "60000"
     volumes:
@@ -80,8 +82,9 @@ services:
     security_opt:
       - no-new-privileges:true
     secrets:
-      - amc_owner_username
-      - amc_owner_password
+      - amc_probe_username
+      - amc_probe_password
+      - amc_pairing_code
 
 volumes:
   amc-data:
@@ -92,6 +95,12 @@ volumes:
     driver: local
 
 secrets:
+  amc_probe_username:
+    file: ../deploy/compose/secrets/amc_probe_username.txt
+  amc_probe_password:
+    file: ../deploy/compose/secrets/amc_probe_password.txt
+  amc_pairing_code:
+    file: ../deploy/compose/secrets/amc_pairing_code.txt
   amc_vault_passphrase:
     file: ../deploy/compose/secrets/amc_vault_passphrase.txt
   amc_owner_username:
