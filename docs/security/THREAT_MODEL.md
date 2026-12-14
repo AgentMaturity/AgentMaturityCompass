@@ -287,6 +287,8 @@ The titles below come from the program's research (published 9 December 2025) an
 
 ## Control status index
 
+The [pull-request checks](PULL_REQUEST_CHECKS.md) exercise these controls. Run `node scripts/security-control-tests.mjs` after building AMC to see the result for each identifier.
+
 Each identifier names one review item. **Checked locally** means a source-level control has a repeatable local check. The test names below are relative to `tests/`. They do not qualify a hosted deployment. **By design** identifies an explicit product boundary. **Partial** and **operational** items require a deployment decision or additional evidence. An owner must record any exceptions and a review date before production use.
 
 | ID | Control and local check | Status | Accountable role | Boundary or follow-up |
@@ -306,10 +308,10 @@ Each identifier names one review item. **Checked locally** means a source-level 
 | S13 | Public badge response • `standaloneApi.test.ts` | by design | API owner | A missing result conveys no grade. |
 | S14 | Expiry of compact assertions • `identity/compactAssertionExpiry.test.ts` | checked locally | Identity owner | Confirm provider format, audience and clock policy. |
 | S15 | Detector health • `incidents/detectorWiring.test.ts` | checked locally | Incident lead | Follow up on warnings even when the audit store fails. |
-| S16 | Request limits • `cliBridge.test.ts` | checked locally | Studio owner | Apply upstream concurrency limits too. |
+| S16 | Request limits • `cliBridgeLeastPrivilege.test.ts` | checked locally | Studio owner | Apply upstream concurrency limits too. |
 | S17 | Agent lookup • `studioAgentTokenIndex.test.ts` | checked locally | Credential owner | Rebuild using trusted operator tools when changing credentials. |
 | S18 | Ingestion order • `outcomeIngestTrust.test.ts` | checked locally | Ingestion owner | Signed webhooks require bounded bytes before signature verification. |
-| S19 | Approval defaults • `approvalModes.test.ts` | by design | Policy owner | Confirm the selected profile and actual gates before each release. |
+| S19 | Approval defaults • `approvalModeCli.test.ts` | by design | Policy owner | Confirm the selected profile and actual gates before each release. |
 | S20 | Login and write limits • `loginThrottle.test.ts`, `rateLimiter.test.ts` | operational | Deployment owner | Counters are process-local. Enforce a shared limit across replicas. |
 
 ## Proposed follow-ups
