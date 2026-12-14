@@ -47,7 +47,7 @@ test("model receipts bind the verified principal on both sides of a request with
     req.resume();
     calls++;
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ model: "fixture", choices: [], usage: { total_tokens: 7 } }));
+    res.end(JSON.stringify({ model: "fixture", choices: [], ...(calls !== 3 ? { usage: { total_tokens: 7 } } : {}) }));
   });
   const baseUrl = await listen(upstream);
   try {
@@ -60,7 +60,7 @@ test("model receipts bind the verified principal on both sides of a request with
     const request = async (lease: string, labels = {}) => {
       const reply = await fetch(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, {
         method: "POST", headers: { "content-type": "application/json", "x-amc-agent-id": "default", "x-amc-lease": lease, ...labels },
-        body: JSON.stringify({ model: "fixture", messages: [{ role: "user", content: "format one word" }] })
+        body: JSON.stringify({ model: "fixture", usage: { cost_usd: 23 }, messages: [{ role: "user", content: "format one word" }] })
       });
       await reply.text();
       return reply;
@@ -93,6 +93,11 @@ test("model receipts bind the verified principal on both sides of a request with
       for (const type of ["llm_request", "llm_response"]) {
         const rows = records.filter(r => r.type === type);
         expect(rows).toHaveLength(3);
+        if (type === "llm_response") {
+          expect(rows[0]!.meta).toMatchObject({ usageSource: "upstream-response", usage: { total_tokens: 7 } });
+          expect(rows[2]!.meta.usage).toBeUndefined();
+          expect(rows[2]!.meta.usageSource).toBe("unreported");
+        }
         for (const { meta } of rows.slice(0, 2)) {
           expect(meta).toMatchObject({ agentId: "default", leaseId: identity.credential.leaseId, providerId: "test", model: "fixture", trustTier: "OBSERVED" });
           expect.soft(meta.runIdentity).toEqual(identity);

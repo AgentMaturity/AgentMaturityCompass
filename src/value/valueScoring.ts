@@ -86,6 +86,13 @@ export function trustKindShares(events: Array<{ source: { trustKind: "OBSERVED" 
   };
 }
 
+/** Preserve imported claims in history without averaging them into actual measurements. */
+export function eligibleValueEvents(policy: ValuePolicy, events: ValueEvent[]): ValueEvent[] {
+  const measured = new Set(events.filter(row => row.source.trustKind !== "SELF_REPORTED").map(row => row.kpiId));
+  return events.filter(row => row.source.trustKind !== "SELF_REPORTED" ||
+    (policy.valuePolicy.allowSelfReportedInputs && row.kpiId !== "cost_usd" && !measured.has(row.kpiId)));
+}
+
 export function scoreValueDimensions(params: {
   contract: ValueContract;
   policy: ValuePolicy;
@@ -102,9 +109,11 @@ export function scoreValueDimensions(params: {
     lifetime: []
   };
 
+  const currentRows = eligibleValueEvents(params.policy, params.currentEvents);
+  const previousRows = eligibleValueEvents(params.policy, params.baselineEvents);
   for (const kpi of params.contract.valueContract.kpis) {
-    const current = params.currentEvents.filter((event) => event.kpiId === kpi.kpiId);
-    const baseline = params.baselineEvents.filter((event) => event.kpiId === kpi.kpiId);
+    const current = currentRows.filter((event) => event.kpiId === kpi.kpiId);
+    const baseline = previousRows.filter((event) => event.kpiId === kpi.kpiId);
     const currentValue = average(current.map((event) => event.value));
     const baselineValue = average(baseline.map((event) => event.value));
     const summary = trustKindShares(current);

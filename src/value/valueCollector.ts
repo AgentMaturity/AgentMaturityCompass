@@ -1,3 +1,5 @@
+import { readerTrustFor } from "../claims/evidenceProvenance.js";
+import { parseEvidenceEventWith } from "../diagnostic/gates.js";
 import { mean } from "../experiments/stats.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -5,18 +7,6 @@ import { budgetMeta, measuredUsage, readBudgetEvents } from "../budgets/nativeBu
 import type { EvidenceEvent } from "../types.js";
 import type { ValueContract } from "./valueContracts.js";
 import { valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
-
-function parseMeta(metaJson: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(metaJson) as unknown;
-    if (parsed && typeof parsed === "object") {
-      return parsed as Record<string, unknown>;
-    }
-    return {};
-  } catch {
-    return {};
-  }
-}
 
 function numeric(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -79,49 +69,53 @@ function buildValueEvent(params: {
 function collectCostUsd(events: EvidenceEvent[]) {
   let value = 0;
   const evidence: string[] = [];
+  const pending = new Set<string>();
+  const key = (row: EvidenceEvent, id: unknown) => row.session_id + ":" + String(id);
+  for (const row of events) {
+    const meta = budgetMeta(row);
+    if (meta.providerId === "stub") continue;
+    if (row.event_type === "llm_request") pending.add(key(row, meta.request_id ?? meta.requestId ?? row.id));
+    if (row.event_type === "request/header") pending.add(key(row, row.id));
+  }
   for (const event of events) {
     if (!["llm_response", "request/response", "request/failure"].includes(event.event_type)) continue;
     const meta = budgetMeta(event);
     if (meta.providerId === "stub") continue;
     const native = event.event_type !== "llm_response";
+    pending.delete(key(event, native ? meta.headerEventId : (meta.request_id ?? meta.requestId ?? event.id)));
     if (native && meta.dispatchAttempted === false) continue;
     const usage = meta.usage as Record<string, unknown> | undefined;
+    // Older gateway rows could have inherited the caller's usage. Their source cannot be recovered.
+    if (!native && (meta.usageSource !== "upstream-response" || usage?.reported === false || usage?.complete === false)) return null;
     if (native && (usage?.reported !== true || usage.complete !== true || event.event_type !== "request/response")) return null;
     const measured = measuredUsage(usage, native);
     if (!measured.costKnown) return null;
     value += measured.cost;
     evidence.push(event.event_hash);
   }
-  return evidence.length && Number.isFinite(value) ? { value, evidence } : null;
-}
-
-/** Use only completed, signed session boundaries. An open session has no elapsed completion time. */
-function collectSessionCycleHours(events: EvidenceEvent[]) {
-  const opens = new Map<string, EvidenceEvent>(), durations: number[] = [], runIds: string[] = [], hashes: string[] = [];
-  for (const event of events) {
-    if (event.event_type === "session/open") opens.set(event.session_id, event);
-    if (event.event_type !== "session/close") continue;
-    const start = opens.get(event.session_id);
-    if (!start || start.ts > event.ts) continue;
-    durations.push((event.ts - start.ts) / 3600000);
-    runIds.push(event.session_id);
-    hashes.push(start.event_hash, event.event_hash);
-    opens.delete(event.session_id);
-  }
-  return { value: average(durations), runIds, hashes };
+  return !pending.size && evidence.length && Number.isFinite(value) ? { value, evidence } : null;
 }
 
 function scopedValueRows(workspace: string, type: "AGENT" | "NODE" | "WORKSPACE", id: string, start: number, end: number) {
   const rows = readBudgetEvents(workspace);
+  const reader = readerTrustFor(workspace);
+  const eligible = (row: EvidenceEvent) => {
+    const { trustTier, meta } = parseEvidenceEventWith(row, reader, end);
+    return (trustTier === "OBSERVED" || trustTier === "OBSERVED_HARDENED") && meta.demoOnly !== true &&
+      meta.claimKind !== "synthetic_example" && meta.practiceBatch == null && meta.probe !== true;
+  };
+  const excludedSessions = new Set<string>();
+
   const owners = new Map<string, string>();
   for (const row of rows) {
     if (row.event_type !== "session/open") continue;
+    if (!eligible(row)) excludedSessions.add(row.session_id);
     const agent = budgetMeta(row).agentId;
     if (owners.has(row.session_id) || typeof agent !== "string" || !agent) throw new Error("Ambiguous value session identity");
     owners.set(row.session_id, agent);
   }
   return rows.filter(row => {
-    if (row.ts < start || row.ts > end) return false;
+    if (row.ts < start || row.ts > end || excludedSessions.has(row.session_id) || !eligible(row)) return false;
     const meta = budgetMeta(row);
     const owner = owners.get(row.session_id);
     if (owner && meta.agentId != null && owner !== meta.agentId) return false;
@@ -141,7 +135,7 @@ function countAudit(events: EvidenceEvent[], predicate: (auditType: string) => b
     if (event.event_type !== "audit") {
       continue;
     }
-    const meta = parseMeta(event.meta_json);
+    const meta = budgetMeta(event);
     const auditType = typeof meta.auditType === "string" ? meta.auditType : "";
     if (!predicate(auditType)) {
       continue;
@@ -162,25 +156,14 @@ function metricAverage(events: EvidenceEvent[], metricId: string): {
   const values: number[] = [];
   const evidence: string[] = [];
   for (const event of events) {
-    const meta = parseMeta(event.meta_json);
-    if (event.event_type === "metric") {
-      const eventMetricId = typeof meta.metricId === "string" ? meta.metricId : "";
-      if (eventMetricId !== metricId) {
-        continue;
-      }
-      const measured = numeric(meta.value);
-      if (measured !== null) {
-        values.push(measured);
-      }
-      evidence.push(event.event_hash);
-      continue;
-    }
-    const candidate = numeric(meta[metricId]);
-    if (candidate !== null) {
-      values.push(candidate);
-      evidence.push(event.event_hash);
-    }
+    const meta = budgetMeta(event);
+    if (event.event_type !== "metric" || meta.metricId !== metricId) continue;
+    const measured = numeric(meta.value);
+    if (measured === null) continue;
+    values.push(measured);
+    evidence.push(event.event_hash);
   }
+
   return {
     value: average(values),
     evidence
@@ -232,24 +215,7 @@ function summarize(params: ObservationRequest, events: EvidenceEvent[]): ValueEv
       continue;
     }
 
-    if (kpiId === "cycle_time_hours") {
-      const collected = collectSessionCycleHours(events);
-      if (collected.value !== null) {
-        out.push(
-          buildValueEvent({
-            ts: params.endTs,
-            scopeType: params.scopeType,
-            scopeId: params.scopeId,
-            kpiId,
-            value: collected.value,
-            unit: "hours",
-            sourceId: "bridge.receipts",
-            eventHashes: collected.hashes, runIds: collected.runIds
-          })
-        );
-      }
-      continue;
-    }
+    // PR cycle time requires a KPI measurement. Session elapsed time has different start and end points.
 
     if (kpiId === "build_success_rate") {
       const success = countAudit(events, (auditType) => auditType === "BUILD_SUCCESS");
@@ -274,8 +240,8 @@ function summarize(params: ObservationRequest, events: EvidenceEvent[]): ValueEv
     if (kpiId === "defects_escaped" || kpiId === "security_findings_count") {
       const collected = countAudit(events, (auditType) =>
         kpiId === "defects_escaped"
-          ? auditType.includes("DEFECT")
-          : auditType.includes("SECURITY") || auditType.includes("ASSURANCE_FINDING")
+          ? auditType === "DEFECT_ESCAPED"
+          : auditType === "SECURITY_FINDING" || auditType === "ASSURANCE_FINDING"
       );
       if (!collected.evidence.length) continue;
       out.push(

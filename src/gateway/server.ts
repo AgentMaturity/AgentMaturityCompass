@@ -1450,7 +1450,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         upstreamResolvedBaseUrl: upstreamResolved.baseUrl,
         statusCode: upstreamResponse.statusCode ?? 0,
         model: responseInfo.model ?? requestInfo.model,
-        usage: responseInfo.usage ?? requestInfo.usage, stopReason: responseInfo.stopReason ?? null, refusal: responseInfo.refusal ?? null,
+        usage: responseInfo.usage, usageSource: responseInfo.usage ? "upstream-response" : "unreported", stopReason: responseInfo.stopReason ?? null, refusal: responseInfo.refusal ?? null,
         request_kind: requestInfo.requestKind ?? responseInfo.requestKind ?? "other",
         openaiCompatible: route.openaiCompatible,
         hasToolCalls: responseInfo.hasToolCalls === true || requestInfo.hasToolCalls === true,

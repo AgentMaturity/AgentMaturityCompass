@@ -7,16 +7,18 @@ Use made-up values while setting up a workspace. A value report can help you com
 AMC checks the ledger before using events as observations. An agent report uses the identity from the session opening or an explicit agent tag on a signed event. A node report uses its own node tag. Untagged activity cannot be credited to a particular agent.
 
 * **Cost** uses reported USD amounts. Token estimates and spending limits are separate. When a response lacks a charge, the collector leaves the total unknown.
-* **Cycle time** uses recorded session opening and closing times. An unfinished session has no completed duration. Review and resolution times require their own measurements.
+* **Cycle time** requires a recorded measure of the work, such as the time taken to review a pull request. Starting and closing a model session cannot establish it.
 * **Build outcomes and findings** need matching events. No records means there is no measurement.
 
 An `OBSERVED` record describes what AMC saw. A provider's usage report may still differ from the final invoice.
 
 ## Compare two periods
 
-AMC reads the original receipts for each period. Refreshing a report does not create another purchase or another completed task. One event at a period boundary belongs to the newer period. If any applicable response has no measured cost, AMC leaves the observed cost for that period unknown. Numbers you imported separately can still appear as self-reported.
+AMC reads the original receipts for each period. Refreshing a report does not create another purchase or another completed task. One event at a period boundary belongs to the newer period. If any applicable response has no measured cost, AMC leaves the observed cost for that period unknown. Imported cost figures remain separate self-reports in the history. An older gateway response with no record of where its usage came from cannot establish a cost. When a provider only reports tokens, a price estimate can help plan spending. It cannot establish the charge.
 
-The signed snapshot includes fingerprints of the policy, contract and selected events. A regression alert requires an earlier successful snapshot of the same duration for that scope under the same rules, plus enough evidence for the current result. A result from before these fingerprints were recorded cannot start a comparison.
+For other metrics the policy can accept self-reports when there are no direct measurements for that metric in the period. The default contract excludes self-reports from economic value. A demo or a signed import never becomes an observed measurement just because the recorder signed it.
+
+The signed snapshot includes fingerprints of the policy, contract and selected events. A regression alert requires an earlier successful snapshot of the same duration for that scope under the same rules with matching metric and evidence coverage, plus enough evidence for the current result. A result from before these fingerprints were recorded cannot start a comparison.
 
 ## Numbers supplied by your system
 

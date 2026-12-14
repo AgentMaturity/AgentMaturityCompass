@@ -27,6 +27,7 @@ import {
 } from "../src/value/valueStore.js";
 import { valueEventSchema, type ValueEvent } from "../src/value/valueEventSchema.js";
 import { loadValueContract } from "../src/value/valueStore.js";
+import { scoreValueDimensions } from "../src/value/valueScoring.js";
 import { attributeValue } from "../src/value/valueAttribution.js";
 import { tailTransparencyEntries } from "../src/transparency/logCli.js";
 
@@ -376,7 +377,7 @@ describe("value realization engine", () => {
     expect(bad.status).toBe("INSUFFICIENT_EVIDENCE");
   });
 
-  test.each(["compatible", "future", "other-duration", "insufficient"])("value regression uses comparable signed periods (%s)", async variant => {
+  test.each(["compatible", "future", "other-duration", "insufficient", "changed-coverage"])("value regression uses comparable signed periods (%s)", async variant => {
     const workspace = newWorkspace();
     const t1 = Date.UTC(2026, 1, 1, 12, 0, 0);
     const t2 = Date.UTC(2026, 1, 3, 12, 0, 0);
@@ -434,6 +435,7 @@ describe("value realization engine", () => {
         endTs: priorTs
       },
       kpis: [
+        ...initial.kpis.filter(row => row.kpiId === "cycle_time_hours" && variant !== "changed-coverage"),
         {
           kpiId: "cost_usd",
           normalizedScore: 99,
@@ -595,6 +597,55 @@ describe("value event custody and scope", () => {
     await expect(snapshot(workspace)).rejects.toThrow(/untrusted|signature/i);
   });
 
+  test("an import cannot lower observed spend or change restricted economic results", () => {
+    const workspace = newWorkspace();
+    const policy = loadValuePolicy(workspace);
+    const contract = loadValueContract({ workspace, agentId: "default" });
+    const actual = [sample(), observedEvent({ ts, kpiId: "build_success_rate", value: 0.6, trust: "OBSERVED" })];
+    const claimed = [observedEvent({ ts: ts - 100, kpiId: "cost_usd", value: 0, trust: "SELF_REPORTED" }),
+      observedEvent({ ts: ts - 100, kpiId: "build_success_rate", value: 1, trust: "SELF_REPORTED" })];
+    const score = (currentEvents: ValueEvent[]) => scoreValueDimensions({ policy, contract, currentEvents, baselineEvents: claimed });
+    const clean = score(actual), mixed = score([...actual, ...claimed]);
+    expect(mixed.kpis.find(row => row.kpiId === "cost_usd")).toMatchObject({ currentValue: 23, baselineValue: null });
+    expect(mixed.dimensions.economic).toBe(clean.dimensions.economic);
+    policy.valuePolicy.allowSelfReportedInputs = false;
+    expect(score(claimed).kpis.every(row => row.currentValue === null && row.baselineValue === null)).toBe(true);
+  });
+
+  test("a session duration, demo build and imported metric cannot become observed business results", () => {
+    const workspace = newWorkspace(), ledger = openLedger(workspace);
+    const contract = loadValueContract({ workspace, agentId: "default" });
+    const run = () => collectObservedValueEvents({ workspace, scopeType: "AGENT", scopeId: "default",
+      contract, startTs: ts - 5000, endTs: ts });
+    try {
+      const header = { agentId: "default", trustTier: "OBSERVED" };
+      const row = { runtime: "gateway" as const, sessionId: "system", payload: "fictional" };
+      ledger.appendEvidence({ ...row, ts: ts - 400, eventType: "metric",
+        meta: { ...header, source: "eval_import", trustTier: "SELF_REPORTED", metricId: "cycle_time_hours", value: 99 } });
+      ledger.appendEvidence({ ...row, ts: ts - 390, eventType: "audit",
+        meta: { ...header, claimKind: "synthetic_example", trustTier: "SELF_REPORTED", auditType: "BUILD_SUCCESS" } });
+      ledger.appendEvidence({ ...row, ts: ts - 380, eventType: "audit", meta: { ...header, auditType: "SECURITY_SCAN_STARTED" } });
+      ledger.appendEvidence({ ...row, ts: ts - 370, eventType: "audit", meta: { ...header, cycle_time_hours: 60 } });
+      expect(run()).toEqual([]);
+      ledger.appendEvidence({ ...row, ts: ts - 350, eventType: "metric",
+        meta: { ...header, metricId: "cycle_time_hours", value: 7 } });
+      expect(run().map(event => [event.kpiId, event.value])).toEqual([["cycle_time_hours", 7]]);
+    } finally { ledger.close(); }
+  });
+
+  test.each(["legacy", "incomplete", "unreported", "self-reported"])("a %s usage record cannot establish measured cost", kind => {
+    const workspace = newWorkspace(), ledger = openLedger(workspace);
+    try {
+      ledger.appendEvidence({ ts: ts - 500, runtime: "gateway", sessionId: "system", eventType: "llm_response", payload: "fixture",
+        meta: { agentId: "default", trustTier: kind === "self-reported" ? "SELF_REPORTED" : "OBSERVED",
+          ...(kind === "legacy" ? {} : { usageSource: "upstream-response" }),
+          usage: { reported: kind !== "unreported", complete: kind !== "incomplete", total_tokens: 4, costUsd: 9 } } });
+    } finally { ledger.close(); }
+    const values = collectObservedValueEvents({ workspace, scopeType: "AGENT", scopeId: "default",
+      contract: loadValueContract({ workspace, agentId: "default" }), startTs: ts - 5000, endTs: ts });
+    expect(values.filter(event => event.kpiId === "cost_usd")).toEqual([]);
+  });
+
   test("a changed report cannot be signed into the next trend", async () => {
     const workspace = newWorkspace();
     const request = { workspace, scopeType: "AGENT" as const, scopeId: "default", nowTs: ts, windowDays: 1 };
@@ -641,7 +692,7 @@ describe("value event custody and scope", () => {
       const ledger = openLedger(workspace);
       try {
         ledger.appendEvidence({ ts: at, runtime: "gateway", sessionId: "system", eventType: "llm_response",
-          meta: { agentId: "default", usage: { total_tokens: 1, costUsd } }, payload: "fictional" });
+          meta: { trustTier: "OBSERVED", usageSource: "upstream-response", agentId: "default", usage: { total_tokens: 1, costUsd } }, payload: "fictional" });
       } finally { ledger.close(); }
     };
     add(ts - 1000, 0.0000003);
@@ -663,7 +714,7 @@ describe("value event custody and scope", () => {
       const ledger = openLedger(workspace);
       try {
         ledger.appendEvidence({ ts: ts - 500, runtime: "gateway", sessionId: "system", eventType: "llm_response",
-          meta: { agentId, usage: { total_tokens: 42, input_tokens: 40, output_tokens: 2, ...(cost == null ? {} : { costUsd: cost }) } },
+          meta: { trustTier: "OBSERVED", usageSource: "upstream-response", agentId, usage: { total_tokens: 42, input_tokens: 40, output_tokens: 2, ...(cost == null ? {} : { costUsd: cost }) } },
           payload: "fictional" });
       } finally { ledger.close(); }
     };

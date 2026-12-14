@@ -13,7 +13,7 @@ import { collectForecastSignals } from "../forecast/forecastSignals.js";
 import { evaluateValueEvidenceGates } from "./valueEvidenceGates.js";
 import { attributeValue } from "./valueAttribution.js";
 import { observedValueWindows } from "./valueCollector.js";
-import { scoreValueDimensions, trustKindShares } from "./valueScoring.js";
+import { eligibleValueEvents, scoreValueDimensions, trustKindShares } from "./valueScoring.js";
 import { computeEconomicSignificance, detectValueRegression } from "./valueRisk.js";
 import {
   listValueReports,
@@ -81,6 +81,19 @@ function nullifySnapshotNumbers(snapshot: ValueSnapshot): ValueSnapshot {
   });
 }
 
+/** Losing a measurement can change a weighted score even when no measured result has changed. */
+function comparableEarlier(prior: ValueSnapshot, current: ValueSnapshot): boolean {
+  const measured = (snapshot: ValueSnapshot) => canonicalize(snapshot.kpis.filter(row => row.currentValue !== null).map(row =>
+    [row.kpiId, (row.trustKindSummary.observed ?? 0) > 0, (row.trustKindSummary.attested ?? 0) > 0,
+      (row.trustKindSummary.selfReported ?? 0) > 0]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+  return prior.status === "OK" && current.status === "OK" && prior.generatedTs === prior.baselines.endTs &&
+    prior.generatedTs < current.generatedTs && prior.baselines.windowDays === current.baselines.windowDays &&
+    !!prior.inputs && prior.inputs.contractSha256 === current.inputs?.contractSha256 &&
+    prior.inputs.policySha256 === current.inputs.policySha256 &&
+    prior.baselines.endTs - prior.baselines.startTs === current.baselines.windowDays * 86400000 &&
+    measured(prior) === measured(current);
+}
+
 async function createValueSnapshotRun(params: {
   workspace: string;
   scopeType: "WORKSPACE" | "NODE" | "AGENT";
@@ -112,10 +125,7 @@ async function createValueSnapshotRun(params: {
   const windowDays = Math.max(1, params.windowDays ?? contract.valueContract.baselines.baselineWindowDays);
   const currentWindow = nowWindow(windowDays, nowTs);
   const baselineWindow = previousWindow(windowDays, nowTs);
-  const previousSnapshot = prior?.status === "OK" && prior.generatedTs === prior.baselines.endTs &&
-    prior.generatedTs < nowTs && prior.baselines.windowDays === windowDays &&
-    prior.inputs?.contractSha256 === contractSha256 && prior.inputs.policySha256 === policySha256 &&
-    prior.baselines.endTs - prior.baselines.startTs === windowDays * 86400000 ? prior : null;
+
 
   const selectEvents = () => {
     const events = readValueEvents({ workspace: params.workspace, scope, idHash: scopeIdHash(scope),
@@ -123,8 +133,8 @@ async function createValueSnapshotRun(params: {
     const observed = observedValueWindows({ workspace: params.workspace, scopeType: scope.type, scopeId: scope.id,
       contract, ...currentWindow }, baselineWindow);
     return {
-      currentEvents: [...events.filter(row => row.ts >= currentWindow.startTs), ...observed.current],
-      baselineEvents: [...events.filter(row => row.ts <= baselineWindow.endTs), ...observed.baseline]
+      currentEvents: eligibleValueEvents(policy, [...events.filter(row => row.ts >= currentWindow.startTs), ...observed.current]),
+      baselineEvents: eligibleValueEvents(policy, [...events.filter(row => row.ts <= baselineWindow.endTs), ...observed.baseline])
     };
   };
   const { currentEvents, baselineEvents } = selectEvents();
@@ -223,7 +233,8 @@ async function createValueSnapshotRun(params: {
     notes: scoring.notes
   });
 
-  const regression = !gates.ok ? { regressed: false, reasons: [] } : detectValueRegression({
+  const previousSnapshot = prior && comparableEarlier(prior, snapshotBase) ? prior : null;
+  const regression = !previousSnapshot ? { regressed: false, reasons: [] } : detectValueRegression({
     previousValueScore: previousSnapshot?.valueDimensions.valueScore ?? null,
     nextValueScore: snapshotBase.valueDimensions.valueScore,
     previousEconomicValue: previousSnapshot?.valueDimensions.economic ?? null,
@@ -330,10 +341,9 @@ export async function createValueReportRun(params: {
     type: params.scopeType,
     id: params.scopeType === "WORKSPACE" ? "workspace" : params.scopeId
   } as const;
-  const selectedReports = () => listValueReports(params.workspace, scope).filter(row =>
-    row.generatedTs < nowTs && row.snapshot.status === "OK" && row.windowDays === snapshotRun.snapshot.baselines.windowDays &&
-    row.snapshot.inputs?.policySha256 === snapshotRun.snapshot.inputs?.policySha256 &&
-    row.snapshot.inputs?.contractSha256 === snapshotRun.snapshot.inputs?.contractSha256).slice(-29);
+  const selectedReports = () => listValueReports(params.workspace, scope)
+    .filter(row => row.generatedTs < nowTs && comparableEarlier(row.snapshot, snapshotRun.snapshot)).slice(-29);
+
   const reports = selectedReports();
   const history = reports
     .map((row) => ({
