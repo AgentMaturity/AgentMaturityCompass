@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { warningType } from "./helpers/warningType.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as startMark from "../src/session/sessionStartMark.js";
@@ -48,6 +49,23 @@ function start(sessionId: string) {
 }
 
 function audit(sessionId: string) { return { sessionId, runtime: "unknown" as const, eventType: "audit" as const, meta: {} }; }
+
+it("finishing a committed checkpoint never warns if the workspace moves before the queued callback", async () => {
+  const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const ledger = openLedger(workspace);
+  try {
+    ledger.startSession(start("moved"));
+    ledger.appendEvidence(audit("moved"));
+    ledger.sealSession("moved");
+    expect(boundary("sqlite", ledger.getAllEvents()).status).toBe("checked");
+  } finally { ledger.close(); }
+  const next = join(root, "moved");
+  renameSync(workspace, next);
+  try {
+    await Promise.resolve();
+    expect(warnings.mock.calls.map(warningType)).not.toContain("AmcSessionSealWarning");
+  } finally { renameSync(next, workspace); }
+});
 
 it("refuses a new generic SQLite session when the shared prefix verifier detects a seal downgrade", () => {
   const store = openSessionEventStore(workspace, "sqlite");

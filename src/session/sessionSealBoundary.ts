@@ -361,8 +361,11 @@ export function stageSqliteSessionSealBoundary(workspace: string, writer: Databa
     const pending = pendingSqlite.get(key);
     const candidate = { writer, written, eventCount };
     if (pending) { pending.push(candidate); return; }
-    pendingSqlite.set(key, [candidate]);
+    const batch = [candidate];
+    pendingSqlite.set(key, batch);
     queueMicrotask(() => {
+      // A standalone commit may have already published this batch and closed the workspace.
+      if (pendingSqlite.get(key) !== batch) return;
       try {
         if (pendingKey(workspace) === key) completeSqliteSessionSealBoundary(workspace);
         else pendingSqlite.delete(key);
