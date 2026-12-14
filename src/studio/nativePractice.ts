@@ -1,7 +1,7 @@
 import type { RunManifest } from "../attest/runManifestVerification.js";
 import { decodePicks, practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
-import { commitment, type PracticeBinding } from "../diagnostic/practice/receipts.js";
-import { completePractice, reservePractice } from "../diagnostic/practice/recorder.js";
+import { commitment, practiceBatchId, type PracticeBinding } from "../diagnostic/practice/receipts.js";
+import { reservePractice } from "../diagnostic/practice/recorder.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -17,7 +17,7 @@ function scope(task: NativeTaskDescriptor): PracticeBinding {
   if (!trial?.practice || task.provider === "stub" || !task.model || trial.connection === "sample" || task.demo ||
       task.tools !== "none" || task.submissions.length !== 1 || !task.principalId.startsWith("session:LOCAL_USER:"))
     throw new Error("This is not a reviewed practice run.");
-  const batch = commitment([profileDigest, task.principalId, trial.projectId, task.submissions[0]!.clientRequestId]).slice(0, 24);
+  const batch = practiceBatchId(task.principalId, trial.projectId, task.submissions[0]!.clientRequestId);
   if (batch !== trial.practice) throw new Error("Practice has changed. Review the new rehearsal.");
   const series = commitment(["studio", profileDigest, task.principalId, task.agentId, task.provider, task.model,
     trial.projectId, trial.headDigest, trial.answersDigest, trial.packDigest, trial.connection, trial.contextDigest]);
@@ -30,7 +30,7 @@ export function commitStudioPractice(workspace: string, task: NativeTaskDescript
 
 /** signedTrial has verified the task and its one complete, tool-free request. Join the exact prompt and
  * assistant blocks to that sealed session. Never grade a browser event, cached display string or upload. */
-export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest, trust: TrustContext) {
+export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
   const selection = scope(task);
   const { sessionId, agentId, principalId, provider, model } = task;
   const { reviewDigest, ...binding } = task.trial!;
@@ -58,8 +58,8 @@ export function observeStudioPractice(workspace: string, task: NativeTaskDescrip
       trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest)
     throw new Error("The recorded challenge differs from the reviewed one.");
   const reply = blocks.filter(row => (JSON.parse(row.meta_json) as { blockKind?: string }).blockKind === "text").map(text).join("");
-  return completePractice(workspace, trust, selection, {
+  return { selection, head: history.storeHeadEventHash, observation: {
     startedAt: run.startedAt, endedAt: run.endedAt, sourceId: run.sessionSha256,
     record: commitment(run), picks: decodePicks(selection.batch, reply)
-  });
+  } };
 }

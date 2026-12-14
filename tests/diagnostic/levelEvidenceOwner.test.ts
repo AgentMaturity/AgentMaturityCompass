@@ -347,6 +347,25 @@ describe("owner rule through the real toolset and runner", () => {
     expect(seen["AMC-OPDISC-6"]).toBe(2);
   }, 120_000);
 
+  test("practice and registration records leave another agent's diagnostic coverage unchanged", async () => {
+    const fixture = workspaceFixture(["foreign-agent"]);
+    await recordSessions(fixture, "foreign-agent", 1);
+    const inspect = () => runDiagnostic({ workspace: fixture.workspace, agentId: "foreign-agent", window: "14d", noSign: true });
+    const before = await inspect();
+    const ledger = openLedger(fixture.workspace);
+    try {
+      const sessionId = "practice-v1-test-coverage";
+      ledger.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: "fixture" });
+      for (const auditType of ["PRACTICE_V1", "EXTERNAL_TARGET_V1"]) {
+        ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload: "fixture", inline: true, meta: { auditType } });
+      }
+      ledger.sealSession(sessionId);
+    } finally { ledger.close(); }
+    const after = await inspect();
+    expect(after.evidenceTrustCoverage).toEqual(before.evidenceTrustCoverage);
+    expect(levels(after)).toEqual(levels(before));
+  }, 120_000);
+
   test("M2: another agent's rows do not lift `default`, and that agent keeps its own levels", async () => {
     const fixture = workspaceFixture(["foreign-agent"]);
     await recordSessions(fixture, "foreign-agent", 4);

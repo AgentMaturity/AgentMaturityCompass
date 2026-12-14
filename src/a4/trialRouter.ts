@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
-import { commitment } from "../diagnostic/practice/receipts.js";
+import { practiceBatch } from "../diagnostic/practice/profile.js";
+import { practiceBatchId } from "../diagnostic/practice/receipts.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
@@ -67,7 +67,7 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   if (body.provider === "ondevice" && body.model !== onDeviceModel())
     throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Choose the model included with this app or a different connection.");
   const lines = (key: string) => listValue(values.get(key)).join(" • ");
-  const practice = body.practice ? commitment([profileDigest, native.principalId, projectId, body.clientRequestId]).slice(0, 24) : undefined;
+  const practice = body.practice ? practiceBatchId(native.principalId, projectId, body.clientRequestId) : undefined;
   const context = trialContext(route.workspace, project.agent_id, body.provider, practice);
   const brief = [
     "Agent and job: " + lines("agent"), "Audience: " + lines("audience"),

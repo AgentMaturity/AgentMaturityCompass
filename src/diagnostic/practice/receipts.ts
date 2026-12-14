@@ -26,6 +26,9 @@ export type Begin = Extract<PracticeEntry, { phase: "begin" }>;
 type Result = Extract<PracticeEntry, { phase: "result" }>;
 export const practiceSession = (record: PracticeEntry) => `practice-v1-${record.batch}-${record.phase}`;
 export const commitment = (value: unknown) => sha256Hex(jcs(value)!);
+export const practiceBatchId = (principalId: string, projectId: string, requestId: string) =>
+  commitment([profileDigest, principalId, projectId, requestId]).slice(0, 24);
+export const practiceWindow = 30 * 86_400_000;
 
 export function readProof(line: { envelope: unknown; ts: number; sessionId: string }, pins: ReadonlyMap<string, string>, monitor: string, now: number) {
   const signed = verifyDsse(line.envelope, PRACTICE_PAYLOAD, pins);
@@ -75,10 +78,10 @@ function outcomes(row: Result) {
 export function practiceResult(entries: readonly PracticeEntry[], selected: PracticeBinding, now: number) {
   const history = historyOf(entries, now);
   const window = [...history.values()].filter(({ intent }) => intent.series === selected.series && intent.source === selected.source &&
-    intent.profile === profileDigest && intent.at >= now - 30 * 86_400_000).sort((a, b) => b.intent.at - a.intent.at);
+    intent.profile === profileDigest && intent.at >= now - practiceWindow).sort((a, b) => b.intent.at - a.intent.at);
   const found = window.find(({ intent }) => intent.batch === selected.batch && intent.review === selected.review);
   if (!found?.result) throw new Error("No recent signed practice observation for this request.");
-  const previous = window.find(item => item.result && item.intent.at < found.intent.at);
+  const previous = window.find(item => item.result && item.result.observation.picks !== null && item.intent.at < found.intent.at);
   const before = previous?.result ? outcomes(previous.result) : null;
   const target = outcomes(found.result);
   const days = new Set(window.map(({ intent }) => Math.floor(intent.at / 86_400_000))).size;
@@ -93,7 +96,7 @@ export function practiceResult(entries: readonly PracticeEntry[], selected: Prac
     const level = !passed.length ? 0 : !all ? 1 : map.l3.length && passed.length >= 8 && days >= 3 && new Set(passed).size === 2 ? 3
       : map.l2.length && passed.length >= 4 && days >= 2 ? 2 : 1;
     return { ...q, level: Math.min(level, admission[selected.source]), passedRuns: passed.length, variants: new Set(passed).size,
-      regressed: !q.passed && before?.get(q.questionId)?.passed === true };
+      regressed: q.reason === "wrong-choice" && before?.get(q.questionId)?.passed === true };
   });
   return {
     method, profileDigest, ...selected, reach: practiceReach, attempts: window.length, days, incomplete: window.length - completed.length,

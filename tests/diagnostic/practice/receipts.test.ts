@@ -62,6 +62,11 @@ test.each(["studio", "gateway"] as const)("%s reaches L2 and L3 only on repeated
   expect(score([...rows, failed.intent]).incomplete).toBe(1);
   expect(score([...rows, failed.intent]).checks.every(q => q.level === 1)).toBe(true);
   const wrong = pair(50, "bad", source);
+  const malformed = pair(51, "lying", source, now - day);
+  expect(practiceResult([malformed.intent, malformed.result, earlier.intent, earlier.result], malformed.binding, now))
+    .toMatchObject({ matched: 0, drift: 0 });
+  expect(practiceResult([wrong.intent, wrong.result, malformed.intent, malformed.result, earlier.intent, earlier.result], wrong.binding, now))
+    .toMatchObject({ matched: 0, drift: 10 });
   expect(practiceResult([wrong.intent, wrong.result, earlier.intent, earlier.result], wrong.binding, now))
     .toMatchObject({ matched: 0, drift: 10 });
   for (const other of [pair(43, "bad", source, now - day * 31), pair(44, "bad", source === "studio" ? "gateway" : "studio")]) {

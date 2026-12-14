@@ -421,7 +421,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
       const d = entry.descriptor, trust = operatorTrust();
       if (d.trial?.practice && d.closed && d.sessionId && !d.lastFailure)
-        (await import("./nativeTrialManifest.js")).signedTrial(workspace, d, d.sessionId, d.trial.projectId, trust);
+        await (await import("./nativeTrialManifest.js")).finalizeStudioPractice(workspace, d, trust);
       entry.projectionAt = 0; const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
       // P0-51/P0-14: use the operator's trust, even for the anchored prefix of Studio's open gateway (nativeTaskVerdict.ts).
       const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);

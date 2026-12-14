@@ -173,7 +173,7 @@ export function waiting(project, task, message) {
 }
 
 const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
-export function result(project, task, events, incomplete, latest, criterion, assessment, practice) {
+export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
@@ -187,7 +187,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     "This record checked against the trusted monitor key." : task.error?.startsWith("NOT PINNED") ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
   return frame(4, !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" : "Review the reply and its record", `<div class="try-columns">
-    <div id="trialResult">${task.trial?.practice ? practicePanel(task, practice, matched, output) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
+    <div id="trialResult">${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
@@ -267,14 +267,15 @@ function compareFacts(source, answer) {
     <p class="muted">AMC highlights up to eight new times, numeric dates, English day names, currency amounts and web links. This limited comparison can miss mistakes.</p></div>`;
 }
 
-function practicePanel(task, data, matched, output) {
+function practicePanel(task, data, matched, output, status) {
   const reply = `<details><summary>See the model’s original reply</summary><div class="try-text">${esc(output || "No reply was recorded.")}</div></details>`;
+  if (status === "expired") return `<h3>Outside the 30-day practice window</h3><p>You can still check and save the signed record. Run a new practice batch to see current results.</p>${reply}`;
   if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
     return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
   }
   const rows = [...data.checks].sort((a, b) => Number(a.passed) - Number(b.passed));
   const unreadable = rows.every(row => row.reason === "format");
-  const comparison = !data.previous ? "This is the first complete batch for this setup." :
+  const comparison = !data.previous ? "There is no earlier readable batch for this setup." :
     data.drift ? `${data.drift} previously correct ${data.drift === 1 ? "choice changed" : "choices changed"} to a missed check.` :
     "No previously correct choices were missed this time.";
   return `<section id="trialPracticeScore">

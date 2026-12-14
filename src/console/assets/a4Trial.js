@@ -223,7 +223,7 @@ export async function mountTrial() {
       if (!current()) return;
       const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
-        currentProject, draft.check, assessment?.body, report?.practice));
+        currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus));
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",

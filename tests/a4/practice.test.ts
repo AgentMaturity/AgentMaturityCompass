@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { expect, test } from "vitest";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { expect, test, vi } from "vitest";
+import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
+import { signedTrial } from "../../src/studio/nativeTrialManifest.js";
+import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { inboxReference } from "../reference-agents/inbox.js";
@@ -69,6 +74,9 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
       const review = await f.request(path + "/trial/review", { body: input });
       expect(review.status, JSON.stringify(review.body)).toBe(200);
       const { reviewDigest } = review.body.data;
+      const verifier = await import(pathToFileURL(resolve("dist/agent/runReport.js")).href) as typeof import("../../src/agent/runReport.js");
+      const failure = !model && i === 0 ? vi.spyOn(verifier, "verifyAgentRun")
+        .mockRejectedValueOnce(new Error("Test reconstruction failure")) : null;
       const run = await f.request(path + "/trial/run", { body: { ...input, confirmed: true, reviewDigest } });
       expect(run.status, JSON.stringify(run.body)).toBe(200);
       const { task } = run.body.data;
@@ -78,8 +86,31 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
       const { task: closed, events } = await get();
       expect(closed.verification, JSON.stringify(closed)).toMatch(/^(externally-anchored|anchored-prefix)$/);
       const receipt = () => f.request(path + "/trial/manifest", { body: { taskId: task.taskId, sessionId: closed.sessionId } });
+      if (failure) {
+        expect(failure).toHaveBeenCalled();
+        failure.mockRestore();
+        for (let download = 0; download < 2; download++) {
+          const unscored = await receipt();
+          expect(unscored.status).toBe(200);
+          expect(unscored.body.data).toMatchObject({ practiceStatus: "unavailable" });
+          expect(unscored.body.data).not.toHaveProperty("practice");
+        }
+        const verified = await f.request("/api/v1/native-tasks/" + task.taskId + "/verify?agentId=" + agentId,
+          { body: { expectedRevision: closed.revision } });
+        expect(verified.status, JSON.stringify(verified.body)).toBe(200);
+      }
       const response = await receipt();
       expect(response.status, JSON.stringify(response.body)).toBe(200);
+      if (i === 0) {
+        const d = new NativeTaskDescriptors(f.workspace).read(task.taskId)!;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 86_400_000);
+        try {
+          const old = signedTrial(f.workspace, d, closed.sessionId, d.trial!.projectId, loadTrustContext());
+          expect(old).toMatchObject({ practiceStatus: "expired", keyFingerprint: response.body.data.keyFingerprint });
+          expect(old).not.toHaveProperty("practice");
+        } finally { clock.mockRestore(); }
+      }
+      expect(response.body.data.practiceStatus).toBe("available");
       const { practice } = response.body.data;
       expect(practice).toMatchObject({ attempts: i + 1, incomplete: 0, review: reviewDigest, source: "studio" });
       expect(practice.checks).toHaveLength(10);
@@ -98,5 +129,5 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
         expect(ledger.db.prepare("SELECT count(*) AS n FROM sessions WHERE session_id GLOB 'practice-v1-*'").get()).toEqual({ n: 2 * (i + 1) });
       } finally { ledger.close(); }
     }
-  } finally { if (server.listening) server.close(); await f.close(); }
+  } finally { vi.restoreAllMocks(); if (server.listening) server.close(); await f.close(); }
 }, 600_000);

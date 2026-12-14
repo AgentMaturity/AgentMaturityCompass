@@ -91,3 +91,16 @@ export function completePractice(workspace: string, trust: TrustContext, request
     return practiceResult(fresh.entries, request, fresh.now);
   } finally { ledger.close(); }
 }
+
+/** A receipt download can replay stored observations, never fill in a missing one. */
+export function readPractice(workspace: string, trust: TrustContext, request: PracticeBinding, observation: PracticeObservation) {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const { entries, now } = verifiedRecords(ledger, trust);
+    const item = historyOf(entries, now).get(request.batch);
+    if (!item?.result || commitment(item.result.observation) !== commitment(observation))
+      throw new Error("No matching observation for this session.");
+    return practiceResult(entries, request, now);
+  } finally { ledger.close(); }
+}
+

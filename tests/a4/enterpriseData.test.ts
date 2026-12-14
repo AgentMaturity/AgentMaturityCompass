@@ -216,6 +216,14 @@ describe("ledger encryption (P2-36, reconcile/G2.md conflict 12)", () => {
     expect(trusted.anchoring.status).toBe("anchored");
     expect(trusted.scope.status).toBe("pass");
     expect(trusted.completeness.status).toBe("pass");
+    if (protectedMode) {
+      const copy = JSON.parse(readFileSync(record, "utf8"));
+      const audit = copy.evidence.events.find((e: { session_id: string; event_type: string }) =>
+        e.session_id === `a4-${projectId}-${seq}` && e.event_type === "audit");
+      audit.session_id = `a4-${projectId}-${seq + 1}`;
+      writeFileSync(record + ".moved.json", JSON.stringify(copy), { mode: 0o600 });
+      expect((await verifyA4Bundle(record + ".moved.json", pinnedTrust(workspace))).integrity.status).toBe("fail");
+    }
     const unpinned = await verifyA4Bundle(record, loadTrustContext({ amcHome: temp("amc-p236-empty-"), env: {} }));
     expect(unpinned.integrity.status).toBe("pass");
     expect(unpinned.anchoring.status).toBe("unanchored");
