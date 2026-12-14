@@ -87,17 +87,80 @@ describe("Home 'Waiting for you' tile", () => {
 });
 
 describe("a page restored from the back-forward cache", () => {
-  test("reloads its data once restored, and registers one listener however often it is asked", () => {
-    const listeners: Array<(event: { persisted: boolean }) => void> = [];
-    const win = { addEventListener: (_type: string, fn: (event: { persisted: boolean }) => void) => listeners.push(fn), location: { reload: vi.fn() } };
-    const asWindow = win as unknown as Window & typeof globalThis;
-    reloadWhenRestored(asWindow);
-    reloadWhenRestored(asWindow);
-    expect(listeners).toHaveLength(1);
-    listeners[0]!({ persisted: false });
-    expect(win.location.reload).not.toHaveBeenCalled();
-    listeners[0]!({ persisted: true });
-    expect(win.location.reload).toHaveBeenCalledTimes(1);
+  type Me = { userId: string } | null;
+  /** A window and a session check; `signedIn` answers as Studio would, and every step is logged in order. */
+  function restore(page: string, drawnFor: string | null, now: { session: boolean | "fails"; me: Me }) {
+    const log: string[] = [];
+    const listeners: Array<(event: { persisted: boolean }) => Promise<void> | void> = [];
+    const style = { visibility: "" };
+    const win = {
+      addEventListener: (_type: string, fn: (event: { persisted: boolean }) => Promise<void> | void) => listeners.push(fn),
+      location: { reload: vi.fn(() => log.push("reload")) },
+      document: { body: { style: new Proxy(style, { set: (target, key, value) => { log.push(`visibility=${value}`); return Reflect.set(target, key, value); } }) } }
+    };
+    let me: Me = drawnFor ? { userId: drawnFor } : null;
+    const signedIn = async () => {
+      log.push(`session check (shown: ${style.visibility || "visible"})`);
+      if (now.session === "fails") throw new Error("network down");
+      me = now.me;
+      return now.session;
+    };
+    const watch = () => reloadWhenRestored({ page, userId: drawnFor, signedIn, currentUser: () => me }, win as unknown as Window & typeof globalThis);
+    watch();
+    const fire = async (persisted: boolean) => { for (const fn of listeners) await fn({ persisted }); };
+    return { log, listeners, watch, fire, style, reload: win.location.reload };
+  }
+
+  test("with no session, a restored page reloads, even one that keeps unsent input", async () => {
+    for (const page of ["industrypacks", "native-tasks"]) {
+      const view = restore(page, "owner-1", { session: false, me: null });
+      await view.fire(true);
+      expect(view.reload, page).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test("a session check that fails reloads", async () => {
+    const view = restore("industrypacks", "owner-1", { session: "fails", me: null });
+    await view.fire(true);
+    expect(view.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("the same person on a page that keeps input gets the page back as it was", async () => {
+    const view = restore("industrypacks", "owner-1", { session: true, me: { userId: "owner-1" } });
+    await view.fire(true);
+    expect(view.reload).not.toHaveBeenCalled();
+    expect(view.style.visibility).toBe("");
+  });
+
+  test("the same person on a view of task and approval state gets fresh data", async () => {
+    const view = restore("home", "owner-1", { session: true, me: { userId: "owner-1" } });
+    await view.fire(true);
+    expect(view.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("a different person signed in reloads a page that keeps input", async () => {
+    const view = restore("industrypacks", "owner-1", { session: true, me: { userId: "someone-else" } });
+    await view.fire(true);
+    expect(view.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("a page shown that was not restored from the cache is left alone", async () => {
+    const view = restore("industrypacks", "owner-1", { session: false, me: null });
+    await view.fire(false);
+    expect(view.log).toEqual([]);
+  });
+
+  test("registers one listener however often a page is drawn", () => {
+    const view = restore("home", "owner-1", { session: true, me: { userId: "owner-1" } });
+    view.watch();
+    view.watch();
+    expect(view.listeners).toHaveLength(1);
+  });
+
+  test("hides the page before it asks who is signed in", async () => {
+    const view = restore("industrypacks", "owner-1", { session: false, me: null });
+    await view.fire(true);
+    expect(view.log).toEqual(["visibility=hidden", "session check (shown: hidden)", "reload"]);
   });
 
   test("only the views that show task and approval state reload; a page holding unsent input keeps it", () => {
@@ -126,8 +189,8 @@ describe("Your tasks on the task page", () => {
 });
 
 describe("where app.js wires the refresh paths", () => {
-  test("only the named views reload when restored from the back-forward cache", () => {
-    expect(bodyOf(app, "async function renderPage()")).toContain("if (reloadsWhenRestored(page)) reloadWhenRestored();");
+  test("every signed-in page checks the session when restored from the back-forward cache", () => {
+    expect(bodyOf(app, "async function renderPage()")).toContain("reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser });");
   });
 
   test("Home subscribes its approvals tile to the org event stream only for a person who has a count", () => {

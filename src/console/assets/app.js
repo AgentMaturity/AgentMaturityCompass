@@ -8,8 +8,9 @@ import { activationRouteHtml, approvalsTileHtml, firstStepActionHtml, homeStartH
 import { renderNativeTasksPage } from "./nativeTasks.js";
 import { renderAgentSessionsInto } from "./agentSessions.js";
 import { liveRunCounts, liveRunEmptyHtml, liveRunNoteHtml, sessionsCountPath } from "./liveRunCounts.js";
-import { approvalTileRefresher, reloadsWhenRestored, reloadWhenRestored } from "./consoleRefresh.js";
+import { approvalTileRefresher, reloadWhenRestored } from "./consoleRefresh.js";
 import { approvalCallHtml, approveControlsHtml, offersApprove } from "./approvalCallView.js";
+
 import { bindSignButtons } from "./approvalSign.js";
 import { renderGovernorOutcomes } from "./governorOutcomes.js";
 import { bindPresetProposal } from "./presetProposal.js";
@@ -3924,7 +3925,7 @@ async function renderPage() {
   }
   decorateShell();
   document.getElementById("claimStrip")?.removeAttribute("hidden");
-  if (reloadsWhenRestored(page)) reloadWhenRestored();
+  reloadWhenRestored({ page, userId: getCurrentUser()?.userId ?? null, signedIn: ensureAuthenticated, currentUser: getCurrentUser });
 
   const me = getCurrentUser();
   if (me) {
