@@ -139,7 +139,7 @@ export function verifyEvaluatedResults(workspace: string, resultsJson: string): 
   if (recorded === undefined) problems.push("results-not-recorded");
   else if (!sealed.has(runSession)) problems.push("run-session-not-sealed");
   if (recorded?.meta.inputsSha256 !== undefined && (!results.tasks || !results.fixtures || !results.graderFixtures ||
-      recorded.meta.inputsSha256 !== resultInputsDigest(results, results.tasks)))
+      recorded.meta.inputsSha256 !== resultInputsDigest(results)))
     problems.push("suite-inputs-mismatch");
   if (results.evaluator === undefined) return { ok: problems.length === 0, legacy: true, problems };
   const section = results.evaluator;

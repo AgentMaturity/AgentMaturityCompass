@@ -4,7 +4,8 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { closeSync, constants, fchmodSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fchmodSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { sha256Hex } from "../utils/hash.js";
 import { homedir, tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
@@ -101,11 +102,14 @@ function inside(root: string, candidate: string): boolean {
 // on the same descriptor after writing. Never copy setuid, setgid or sticky bits.
 function writeGradingFile(target: string, bytes: Buffer, mode: number): void {
   mkdirSync(dirname(target), { recursive: true });
-  const fd = openSync(target, constants.O_CREAT | constants.O_TRUNC | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+  // Overlay even a read-only starter without opening its old inode for writing.
+  const staged = join(dirname(target), "." + randomUUID() + ".tmp");
+  const fd = openSync(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
   try {
     writeFileSync(fd, bytes);
     fchmodSync(fd, mode & 0o777);
   } finally { closeSync(fd); }
+  renameSync(staged, target);
 }
 
 /** Writes snapshot files under `dir` with their modes (also `amc eval suite validate`'s scratch folder). */

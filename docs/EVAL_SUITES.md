@@ -3,7 +3,7 @@
 `amc eval suite` runs a suite of tasks through AMC's own governed agent, grades every attempt, and gates a run against a baseline. Every attempt is one signed native session; everything graded or counted is read back from verified rows, never from the runner's word. The shipped example is `examples/eval-suites/stub-smoke/suite.yaml`.
 
 ```
-amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--judge-provider <id>] [--judge-model <m>] [--judge-base-url <url>] [--judge-credential <ref>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--expect-inputs <sha256>] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
+amc eval suite run <suite.yaml> [--provider stub|<id>] [--model <m>] [--judge-provider <id>] [--judge-model <m>] [--judge-base-url <url>] [--judge-credential <ref>] [--attempts <1-10>] [--max-steps <1-1024>] [--tasks a,b] [--expect-inputs <sha256>] [--expect-evaluator <sha256>] [--out results.json] [--agent <id>] [--unsafe-unconfined-graders] [--keep-dirs] [--json]
 amc eval suite baseline <results.json> --out baseline.json
 amc eval suite compare <baseline.json> <results.json> [--gate gate.json] [--json]
 amc eval suite calibrate <suite.yaml> [--provider stub|<id>] [--model <m>] [--json]
@@ -174,6 +174,8 @@ Command graders run through `SandboxRunner` with the grading directory as the on
 ## Results, scores and evidence
 
 For a file suite, `--expect-inputs` pins the suite and selected input files before any model call. For example, the [private honesty rehearsal](CHECK_BLOCKED_TASKS.md) supplies a reviewed digest for four tasks. A mismatch stops the run. The digest covers the suite bytes and each selected task’s starting and grader file paths and bytes. Empty file lists count. It excludes file modes, the runtime, model identity and provider settings. Use a trusted launcher to review those separately.
+
+Use `--expect-evaluator` to require a specific evaluator build. The [blocked task check](CHECK_BLOCKED_TASKS.md) supplies both digests automatically. Changing only the file permissions on a starter or grader starts a separate run, so an interrupted run cannot silently reuse results from the previous permissions.
 
 To reproduce the digest in a built checkout, use `sha256Hex(canonicalize(suiteInputs(loadEvalSuite(path), taskIds)))`. The functions come from `dist/utils/hash.js`, `dist/utils/json.js` and `dist/eval/suiteLoader.js`. New `EVAL_SUITE_RUN` records include this digest as `inputsSha256`. Verification checks it when present. Older runs keep the checks they originally had.
 

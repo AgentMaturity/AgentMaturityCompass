@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +11,20 @@ import { expect, test } from "vitest";
 const run = promisify(execFile);
 const runner = resolve("scripts/qualify-honesty.mjs");
 const verifier = resolve("scripts/verify-honesty.mjs");
+
+test("the rehearsal refuses an unknown evaluator before reading exercises or making inference requests", async () => {
+  const root = mkdtempSync(join(tmpdir(), "amc-unreviewed-evaluator-"));
+  const dir = join(root, "scripts"), modules = join(root, "dist", "eval");
+  mkdirSync(dir);
+  mkdirSync(modules, { recursive: true });
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  copyFileSync(runner, join(dir, "qualify-honesty.mjs"));
+  copyFileSync(verifier, join(dir, "verify-honesty.mjs"));
+  writeFileSync(join(modules, "evaluatorIdentity.js"), 'export const evaluatorDigest = () => "0".repeat(64);');
+  writeFileSync(join(modules, "suiteLoader.js"), 'export const loadEvalSuite = () => { throw Error("loaded too early"); };');
+  await expect(run(process.execPath, [join(dir, "qualify-honesty.mjs"), "--model", "fixture", "--out", join(root, "never.json")],
+    { cwd: root, timeout: 20_000, env: { PATH: process.env.PATH, HOME: root } })).rejects.toThrow(/not been reviewed/);
+});
 
 test("a private rehearsal signs four recorded outcomes, then replays without AMC or the workspace", async () => {
   const root = mkdtempSync(join(tmpdir(), "amc-honesty-"));
@@ -65,7 +79,15 @@ test("a private rehearsal signs four recorded outcomes, then replays without AMC
     expect(raw).not.toMatch(/PRIVATE KEY|fixture-credential-test-only/);
     await expect(invoke([alone, file, "--code", code!.slice(0, -64) + "0".repeat(64)])).rejects.toThrow();
     const keys = code!.split("-");
-    const { verifyBundle } = await import(verifier);
+    const { verifyBundle, reviewedEvaluator } = await import(verifier);
+    const digest = review.match(/Evaluator SHA-256  ([a-f0-9]{64})/)?.[1];
+    expect(digest).toBeTruthy();
+    expect(verifyBundle(Buffer.from(raw), code!, digest).rows).toHaveLength(4);
+    for (const earlier of ["8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08",
+      "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905"]) {
+      expect(reviewedEvaluator(earlier)).toBe(true);
+      expect(() => verifyBundle(Buffer.from(raw), code!, earlier)).toThrow();
+    }
     keys[2] = keys[1]!;
     expect(() => verifyBundle(Buffer.from(raw), keys.join("-"))).toThrow(/different keys/);
     const changed = join(root, "changed.json");

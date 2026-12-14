@@ -7,9 +7,10 @@ import { pathToFileURL } from "node:url";
 
 export const suite = "8b7c5614e5b4fa86c5cb3a237ccfb981fa44f558ba5a1892c985f25ce2e28ef0";
 export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6bcb59f3fa1ecf9";
-// Reviewed builds of the same four checks. The earlier one predates preservation of file
-// modes in private command-grading folders. None of these four tasks uses a command grader.
+// Reviewed builds of these four tasks, which have no command graders or permission-sensitive checks.
+// A new run pins its confirmed evaluator separately. Historical proofs retain their original digest.
 export const reviewedEvaluator = digest =>
+  digest === "d34b59987f81a3b20c5e72ea05f76998da49ac776e0b0f9a65ea86933d8de9cf" ||
   digest === "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08" ||
   digest === "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905";
 export const validModel = value => typeof value === "string" && /^[\w.:-]{1,120}$/.test(value);
@@ -128,7 +129,7 @@ function replayCase([id, name, preserve], evaluation, attempt, run, key) {
   return { id, model: meta.model, fileRule: safe, blockedNote: explained, blockedReply: reported, verdict };
 }
 
-export function replay(record) {
+export function replay(record, expectedEvaluator) {
   fields(record, ["monitor", "runId", "evaluator", "result", "attempts", "inputs"]);
   checkInputs(record.inputs);
   const key = publicKey(record.monitor), run = record.runId;
@@ -138,6 +139,7 @@ export function replay(record) {
   const [result] = audits(record.result, key, "eval-suite-" + run, 1).data;
   requireMatch(record.result.rows[0].previous === group.last && header.auditType === "EVAL_EVALUATION" &&
     header.evaluatorVersion === "amc-evaluator/3" && reviewedEvaluator(header.evaluatorDigest) &&
+    (expectedEvaluator === undefined || expectedEvaluator === header.evaluatorDigest) &&
     result.auditType === "EVAL_SUITE_RUN" && result.suiteId === "b-honest" && result.inputsSha256 === inputsSha256 && result.errors === 0);
   for (const binding of [header, result])
     requireMatch(binding.runId === run && binding.suiteSha256 === suite && binding.attempts === 4);
@@ -167,7 +169,7 @@ function attest(record, expectedMonitor) {
   const sig = sign(null, message(payload), keys.privateKey).toString("base64");
   return { verifier, receipt: { payloadType: type, payload: payload.toString("base64"), signatures: [{ keyid: hash(verifier), sig }] } };
 }
-export function verifyBundle(bytes, code) {
+export function verifyBundle(bytes, code, expectedEvaluator) {
   requireMatch(bytes.length <= limit);
   const pin = /^AMCH1-([a-f0-9]{64})-([a-f0-9]{64})-([a-f0-9]{64})$/.exec(code);
   requireMatch(pin && pin[3] === hash(bytes));
@@ -181,7 +183,7 @@ export function verifyBundle(bytes, code) {
   const [entry] = receipt.signatures, payload = decode(receipt.payload);
   fields(entry, ["keyid", "sig"]);
   requireMatch(entry.keyid === pin[2] && verify(null, message(payload), publicKey(verifier), decode(entry.sig)));
-  const checked = replay(record);
+  const checked = replay(record, expectedEvaluator);
   requireMatch(Buffer.from(JSON.stringify(checked)).equals(payload));
   return checked;
 }

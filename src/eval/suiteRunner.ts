@@ -39,7 +39,7 @@ import { assertJudgeRoute } from "./judgeGrader.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
-import { fixtureDigests, resultInputsDigest, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
+import { fixtureDigests, fixtureManifest, resultInputsDigest, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
@@ -128,6 +128,7 @@ interface RunEvalSuiteOptions {
   readonly agentId?: string;
   readonly taskIds?: readonly string[];
   readonly expectedInputs?: string;
+  readonly expectedEvaluator?: string;
   readonly allowUnconfinedGraders?: boolean;
   readonly keepDirs?: boolean;
   readonly onProgress?: (line: string) => void;
@@ -203,7 +204,7 @@ function physicalPath(path: string): string {
 
 function recordRun(workspace: string, results: EvalResults, resultsSha256: string): void {
   appendSealedEvalAudit(workspace, `eval-suite-${results.runId}`, results.suiteSha256, { trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId: results.runId,
-    inputsSha256: resultInputsDigest(results, results.tasks),
+    inputsSha256: resultInputsDigest(results),
     suiteId: results.suiteId, suiteSha256: results.suiteSha256, resultsSha256, agentId: results.agentId, attempts: results.summary.attempts, passes: results.summary.passes, errors: results.summary.errors });
 }
 
@@ -398,11 +399,16 @@ function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
   }
 }
 
+function assertEvaluatorUnchanged(options: RunEvalSuiteOptions): void {
+  if (options.expectedEvaluator !== undefined && evaluatorDigest() !== options.expectedEvaluator)
+    throw new Error("The evaluator changed. Review the installed evaluator again before running the suite.");
+}
+
 /** HL-48: everything that decides a run's attempts, the inputs of its resume key. */
 export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly EvalTask[]): Record<string, unknown> {
   const route = (provider: TrialProviderSelection | undefined) => provider === undefined ? null
     : { providerId: provider.providerId, model: provider.model ?? null, baseUrl: provider.baseUrl ?? null, maxSteps: provider.maxSteps ?? null };
-  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureDigests(options.loaded), graderFixtures: fixtureDigests(options.loaded, "graderFixtures"),
+  return { suiteSha256: options.loaded.suiteSha256, fixtures: fixtureManifest(options.loaded, "fixtures"), graderFixtures: fixtureManifest(options.loaded, "graderFixtures"),
     provider: route(options.provider), judge: route(options.judgeProvider), agentId: options.agentId ?? DEFAULT_EVAL_AGENT_ID, graderMode: options.allowUnconfinedGraders === true,
     attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
     personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected),
@@ -450,6 +456,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const { suite } = options.loaded;
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
+  assertEvaluatorUnchanged(options);
   if (options.expectedInputs !== undefined && sha256Hex(canonicalize(suiteInputs(options.loaded, selected.map(task => task.id)))) !== options.expectedInputs)
     throw new Error("The suite or selected starting files changed. Review the suite and file hashes again before running it.");
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
@@ -487,6 +494,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
     for (const task of selected) {
       const records: EvalAttemptRecord[] = [];
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
+        assertEvaluatorUnchanged(options);
         const { record, evaluation } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
         records.push({ ...record, completion: suiteCompletion(record) });
@@ -496,6 +504,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
     }
   }, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });
   const summary = summarizeSuite(tasks.map((task) => task.score), durations);
+  assertEvaluatorUnchanged(options);
   const evaluator = recordEvaluation(options.workspace, runId, options.loaded.suiteSha256, evaluations);
   const results: EvalResults = { schema: EVAL_RESULTS_SCHEMA, runId, suiteId: suite.suiteId, suiteSha256: options.loaded.suiteSha256, suitePath: options.loaded.path, fixtures: fixtureDigests(options.loaded),
     provider: { providerId: options.provider.providerId, model: options.provider.model ?? null }, agentId, amcVersion, startedAt, endedAt: Date.now(), attemptsPerTask: options.attempts,

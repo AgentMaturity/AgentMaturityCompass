@@ -183,8 +183,9 @@ export function selectedInputs(source: SuiteInputs, taskIds: readonly string[]):
   return { suiteSha256: source.suiteSha256, fixtures: select(source.fixtures), graderFixtures: select(source.graderFixtures) };
 }
 
-export function resultInputsDigest(source: SuiteInputs, tasks: readonly { readonly taskId: string }[]): string {
-  return sha256Hex(canonicalize(selectedInputs(source, tasks.map(task => task.taskId))));
+export function resultInputsDigest(source: SuiteInputs & { readonly tasks?: readonly { readonly taskId: string }[] }): string {
+  if (!source.tasks) throw new Error("The result has no task list to check against its recorded inputs.");
+  return sha256Hex(canonicalize(selectedInputs(source, source.tasks.map(task => task.taskId))));
 }
 
 export function suiteInputs(loaded: LoadedSuite, taskIds: readonly string[]): SuiteInputs {

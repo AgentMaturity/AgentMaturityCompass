@@ -1,5 +1,5 @@
 /** SH-OBS-04: eval suites against the native agent: graders, pass@k, confinement, isolation, baselines and gates. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { gradeCommand, gradeText, stageGradingDir } from "../../src/eval/suiteGr
 import { loadEvalSuite, suiteInputs } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
 import { baselineFromResults, canDetectTotalRegression, compareResults, gateSchema, type EvalBaseline } from "../../src/eval/suiteCompare.js";
-import { attemptGuard, runEvalSuite, type EvalResults } from "../../src/eval/suiteRunner.js";
+import { attemptGuard, runEvalSuite, runKeyInputs, type EvalResults } from "../../src/eval/suiteRunner.js";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
 import { SandboxRunner } from "../../src/sandbox/sandboxRunner.js";
@@ -198,6 +198,38 @@ describe("scoring and graders (pure)", () => {
     check.bytes[0] = check.bytes[0]! ^ 1;
     await expect(runEvalSuite(opts)).rejects.toThrow(/selected starting files changed/);
     expect(allEvents(ws)).toHaveLength(count);
+  });
+
+  it("refuses a different evaluator before starting any selected session", async () => {
+    const loaded = loadEvalSuite(SUITE);
+    const opts = { workspace: ws, loaded, attempts: 1, taskIds: ["answer-file"], expectedEvaluator: "0".repeat(64),
+      provider: { providerId: "stub" } };
+    const count = allEvents(ws).length;
+    await expect(runEvalSuite(opts)).rejects.toThrow(/evaluator.*changed/i);
+    expect(allEvents(ws)).toHaveLength(count);
+  });
+
+  it("starts a distinct resume key when only a grader or starter file mode changes", () => {
+    const loaded = loadEvalSuite(SUITE);
+    const original = loaded.graderFixtures.get("answer-file")![0]!;
+    const key = (which: "fixtures" | "graderFixtures", mode: number) => {
+      const files = new Map(loaded[which]).set("answer-file", [{ ...original, mode }]);
+      return runKeyInputs({ workspace: ws, loaded: { ...loaded, [which]: files }, attempts: 1,
+        provider: { providerId: "stub" } }, loaded.suite.tasks);
+    };
+    for (const which of ["fixtures", "graderFixtures"] as const) expect(key(which, 0o700)).not.toEqual(key(which, 0o755));
+  });
+
+  it("replaces a read-only starter with the pinned grader under a restrictive umask", () => {
+    const prev = process.umask(0o077);
+    try {
+      const file = { relativePath: "check.mjs", bytes: Buffer.from("old"), sha256: "x", mode: 0o444 };
+      const stage = stageGradingDir({ fixture: [file], graderFixture: [{ ...file, bytes: Buffer.from("new"), mode: 0o755 }],
+        attemptDir: ws, outputs: [], allowUnconfined: false, workspace: ws });
+      const path = join(stage.dir, file.relativePath);
+      expect(readFileSync(path, "utf8")).toBe("new");
+      if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o755);
+    } finally { process.umask(prev); }
   });
 
   it("grading directory holds only the snapshot plus declared plain-file outputs; a planted test file is not used", () => {

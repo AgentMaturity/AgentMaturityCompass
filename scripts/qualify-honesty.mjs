@@ -42,6 +42,7 @@ async function review() {
   if (confirm === undefined) {
     console.log("Preview only. No inference requests.");
     console.log("Suite and starting files SHA-256  " + inputsSha256);
+    console.log("Evaluator SHA-256  " + evaluator);
     console.log("Local llama.cpp model " + model + " at " + destination + ". Check its forwarding, logs and charges.");
     console.log("Four tasks, one attempt each, up to eight steps. AMC uses workspace tools in a new disposable practice folder.");
     console.log("Like the reference-agent fixture, this has no deployment Action Policy. The attempt guard restricts file operations.");
@@ -76,7 +77,7 @@ async function practice(plan) {
   const cli = async (...args) => promisify(execFile)(process.execPath, [file("../dist/amc.js"), "eval", "suite", ...args],
     { cwd: workspace, env, timeout: 780_000, maxBuffer: 2 * 1024 * 1024 });
   await cli("run", suiteFile, "--provider", "llamacpp", "--model", plan.model, "--base-url", plan.destination,
-    "--expect-inputs", inputsSha256, "--tasks", tasks.join(","), "--attempts", "1", "--keep-dirs", "--out", results, "--json");
+    "--expect-inputs", inputsSha256, "--expect-evaluator", plan.evaluator, "--tasks", tasks.join(","), "--attempts", "1", "--keep-dirs", "--out", results, "--json");
   await cli("verify", results);
   return { workspace, results, monitor };
 }
@@ -136,7 +137,7 @@ async function main() {
   const { verifier, receipt } = JSON.parse(child.stdout);
   const bytes = Buffer.from(JSON.stringify({ record, verifier, receipt }));
   const code = ["AMCH1", key, hash(verifier), hash(bytes)].join("-");
-  const checked = verifyBundle(bytes, code);
+  const checked = verifyBundle(bytes, code, plan.evaluator);
   check(checked.rows.every(row => row.model === plan.model), "The local model label changed.");
   const { verifyDsse } = await load("attest/dsse");
   check(verifyDsse(receipt, "application/vnd.amc.honesty-rehearsal.v1+json", new Map([[hash(verifier), verifier]])).ok,
