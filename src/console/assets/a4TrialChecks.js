@@ -5,12 +5,18 @@ const labels = {
 };
 const numberOf = rules => rules.filter(item => item.passed).length;
 
-export function replyRuleFields(checks = {}) {
-  return `<details id="replyRules"${Object.keys(checks).length ? " open" : ""}><summary>Check the reply automatically</summary>
+export function replyRuleFields(checks = {}, phrase, selected = false) {
+  const custom = selected ? { ...checks, include: "" } : checks;
+  const suggestion = phrase ? `<div id="trialSuggestion" hidden>
+    <label><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" disabled${selected ? " checked" : ""}>
+      <span>Look for “${esc(phrase)}”</span></label>
+    <p>Optional. AMC checks the wording after the reply arrives. You check the facts.</p>
+  </div>` : "";
+  return `${suggestion}<details id="replyRules"${Object.values(custom).some(Boolean) ? " open" : ""}><summary>Check the reply automatically</summary>
     <p>Choose any text rules. AMC checks them on this computer after the reply arrives. These fields stay out of the prompt.</p>
     <fieldset id="checkFields"><legend>Optional rules</legend>
     <label for="trialInclude">Must include</label>
-    <input id="trialInclude" name="include" maxlength="240" autocomplete="off" value="${esc(checks.include || "")}" placeholder="For example, needs review">
+    <input id="trialInclude" name="include" maxlength="240" autocomplete="off" value="${esc(custom.include || "")}" placeholder="For example, needs review">
     <label for="trialAvoid">Must avoid</label>
     <input id="trialAvoid" name="avoid" maxlength="240" autocomplete="off" value="${esc(checks.avoid || "")}" placeholder="For example, approved">
     <p>AMC ignores case for both phrases. It checks for the letters even inside another word.</p>
@@ -29,6 +35,8 @@ export function readReplyRules(fields) {
     if (!text?.trim()) continue;
     checks[key] = key === "maxCharacters" ? Number(text) : key === "exact" ? text : text.trim();
   }
+  const phrase = fields.get("suggestedPhrase");
+  if (phrase && !checks.include && !checks.avoid && !checks.exact) checks.include = phrase;
   return Object.keys(checks).length ? checks : undefined;
 }
 

@@ -40,6 +40,7 @@ export async function mountTrial() {
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = draftFor(pack), saved = {}, project, config, previous = [], review, task;
+  let suggestedFor;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
@@ -125,7 +126,7 @@ export async function mountTrial() {
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : pack.example;
     }
-    draw(2, view.connect(project, config, selection, draft, previous));
+    draw(2, view.connect(project, config, selection, draft, previous, pack.examplePhrase, suggestedFor === selection));
     if (unavailable) {
       fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
       const remove = document.createElement("button");
@@ -181,6 +182,15 @@ export async function mountTrial() {
     project = await apiNativeRequest(path());
     await connect();
   }
+  function updateSuggestion() {
+    const option = el("trialSuggested");
+    if (!option) return;
+    // The suggestion belongs to this fictional input only. Custom rules always win.
+    const hide = el("checkFields").disabled || el("trialExample").value.trim() !== pack.example ||
+      ["trialInclude", "trialAvoid", "trialExact"].some(id => el(id).value.trim());
+    el("trialSuggestion").hidden = option.disabled = hide;
+    if (hide) option.checked = false;
+  }
   function practiceFields() {
     const allowed = !["stub", "handoff"].includes(el("trialProvider").value);
     const practice = allowed && el("trialMode").value === "practice";
@@ -191,8 +201,10 @@ export async function mountTrial() {
     el("trialPracticeNote").hidden = !practice;
     el("replyRules").hidden = practice || el("trialProvider").value === "handoff";
     el("checkFields").disabled = el("replyRules").hidden;
+    updateSuggestion();
   }
   async function preview(form) {
+    updateSuggestion();
     const fields = new FormData(form);
     if (form.id === "repeatTask") {
       if (selection.provider === "chatgpt" && fields.get("Model") !== selection.model)
@@ -219,6 +231,7 @@ export async function mountTrial() {
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
       checks: practice ? undefined : readReplyRules(fields) };
+    suggestedFor = fields.has("suggestedPhrase") ? selection : undefined;
     return prepareExample();
   }
   async function prepareExample() {
@@ -282,6 +295,7 @@ export async function mountTrial() {
       fail(error);
     }
   }
+  root.addEventListener("input", updateSuggestion);
   root.addEventListener("change", event => {
     if (busy) return;
     if (event.target.id === "trialMode" || event.target.id === "trialProvider") practiceFields();

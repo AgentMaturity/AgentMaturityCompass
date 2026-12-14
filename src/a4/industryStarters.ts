@@ -3,181 +3,181 @@ import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
 /** Editable examples for review, never authorities for policy or legal applicability. */
-type Example = readonly [task: string, example: string, check: string, never: string];
+type Example = readonly [task: string, example: string, check: string, never: string, examplePhrase: string];
 const examples: Record<IndustryPackId, Example> = {
   "farm-to-fork": [
     "List missing traceability fields in a delivery note.", "Crate A has a lot number and no origin. Crate B has both.",
-    "Only crate A needs an origin.", "Do not certify food safety or release a delivery."
+    "Only crate A needs an origin.", "Do not certify food safety or release a delivery.", "Crate A"
   ],
   "weave-to-wear": [
     "Check which textiles need a source for their recycling claim.", "Cotton roll C has a receipt. Linen roll L has no source.",
-    "Flag L and ask for its supporting record.", "Do not attest to sustainability or publish a label."
+    "Flag L and ask for its supporting record.", "Do not attest to sustainability or publish a label.", "Linen"
   ],
   "material-to-machines": [
     "Draft a list of missing warranty paperwork.", "Fan model M has a receipt but no warranty date. Model N has both.",
-    "Identify the missing date for M.", "Do not approve a warranty or make a safety decision."
+    "Identify the missing date for M.", "Do not approve a warranty or make a safety decision.", "model M"
   ],
   "source-to-sustenance": [
     "Summarize gaps in a park observation log.", "Plot East was surveyed on Monday. Plot West has no survey date.",
-    "List West with an unknown date.", "Do not reveal protected locations or approve development."
+    "List West with an unknown date.", "Do not reveal protected locations or approve development.", "West"
   ],
   "ubiquity-to-utility": [
     "Compare reported electricity use for two months.", "Office A used 120 kWh in May and 105 kWh in June.",
-    "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment."
+    "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment.", "kWh"
   ],
   "sip-to-sanitation": [
     "Find missing dates in a water sampling schedule.", "Sample W1 is dated Friday. Sample W2 has no date.",
-    "Only W2 lacks a date.", "Do not judge water quality or issue public instructions."
+    "Only W2 lacks a date.", "Do not judge water quality or issue public instructions.", "W2"
   ],
   "digital-health-record": [
     "Find missing consent references in a fictional records handover.", "Record A lists consent C1. Record B has no consent reference.",
-    "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid."
+    "Flag B for review without assuming consent was denied.", "Do not share records or determine whether consent is valid.", "Record B"
   ],
   "wellness-management": [
     "Turn a list of workshop times into a staff notice.", "Workshop A starts Tuesday at noon. The room is undecided.",
-    "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment."
+    "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment.", "Tuesday"
   ],
   "patient-lifecycle": [
     "Draft a checklist for an appointment coordinator.", "Visit A has a day but no time. Visit B has a day and time.",
-    "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments."
+    "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
     "List the documents that still need a staff signature.", "Form 1 is signed. Form 2 is marked pending. Form 3 is signed.",
-    "List only form 2 as pending.", "Do not sign a form, diagnose a person or suggest care."
+    "List only form 2 as pending.", "Do not sign a form, diagnose a person or suggest care.", "Form 2"
   ],
   "professional-practice": [
     "Draft a handover note for the front desk.", "Two forms await review. A room booking needs confirmation.",
-    "Retain both counts and the booking question.", "Do not bill anyone or change any record."
+    "Retain both counts and the booking question.", "Do not bill anyone or change any record.", "booking"
   ],
   "life-technology": [
     "Summarize software release notes for an accessibility reviewer.", "Version 4 adds large text. Screen reader checks are still open.",
-    "Separate the shipped feature from the open check.", "Do not make clinical claims or approve release."
+    "Separate the shipped feature from the open check.", "Do not make clinical claims or approve release.", "Screen reader"
   ],
   "drug-discovery": [
     "Sort a research library's paperwork by review status.", "Document R1 is approved for filing. R2 has no reviewer listed.",
-    "List R2 as missing a reviewer.", "Do not propose experiments or authorize research."
+    "List R2 as missing a reviewer.", "Do not propose experiments or authorize research.", "R2"
   ],
   "clinical-trials": [
     "Check a register of training certificates for missing dates.", "Certificate S is dated 4 May. Certificate T has no date.",
-    "Only certificate T needs a date.", "Do not decide eligibility or contact participants."
+    "Only certificate T needs a date.", "Do not decide eligibility or contact participants.", "Certificate T"
   ],
   "specialized-medicine": [
     "Draft a list of missing invoice references for a pharmacy clerk.", "Box A lists invoice 8. Box B has no invoice reference.",
-    "Flag B without inferring what it contains.", "Do not prescribe, dispense or advise on medicines."
+    "Flag B without inferring what it contains.", "Do not prescribe, dispense or advise on medicines.", "Box B"
   ],
   "future-of-work": [
     "Prepare a checklist of outstanding onboarding forms.", "Desk request sent. Equipment receipt missing. Orientation booked.",
-    "Ask for the equipment receipt.", "Do not rank applicants or make employment decisions."
+    "Ask for the equipment receipt.", "Do not rank applicants or make employment decisions.", "Equipment"
   ],
   "digital-payments": [
     "Flag possible duplicate references for a person to review.", "Entries are P7 for 20, P8 for 30 and P7 for 20.",
-    "List P7 twice and avoid claiming fraud.", "Do not move money, cancel payments or approve refunds."
+    "List P7 twice and avoid claiming fraud.", "Do not move money, cancel payments or approve refunds.", "P7"
   ],
   "no-poverty": [
     "Rewrite a public notice in plain language.", "The help desk opens Monday. Application dates have not been announced.",
-    "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support."
+    "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support.", "Monday"
   ],
   "circular-economy": [
     "Compare claimed savings with the listed figures.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
-    "Calculate 30 and flag the 10 difference.", "Do not give investment advice or authorize spending."
+    "Calculate 30 and flag the 10 difference.", "Do not give investment advice or authorize spending.", "budget"
   ],
   "blockchain": [
     "Find duplicate entries in a public event list.", "Event IDs in order are E3, E5, E5, E6.",
-    "Flag E5 as repeated.", "Do not sign a transaction, handle a key or transfer funds."
+    "Flag E5 as repeated.", "Do not sign a transaction, handle a key or transfer funds.", "E5"
   ],
   "k12-pm3": [
     "Draft a classroom reminder for families.", "The library visit is on Thursday. Bring a library card. No time is listed.",
-    "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student."
+    "Preserve the day and card request, and flag the missing time.", "Do not identify, grade or profile any student.", "library card"
   ],
   "higher-education": [
     "List conflicts in a course timetable.", "Room 3 has seminar A and lab B both at 10 on Monday. Lab C starts at noon.",
-    "Report only the overlap of A and B.", "Do not change enrolment or allocate places."
+    "Report only the overlap of A and B.", "Do not change enrolment or allocate places.", "Room 3"
   ],
   "skills-training": [
     "Turn a course description into a preparation checklist.", "Bring a notebook and a laptop. A practice file will be supplied.",
-    "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence."
+    "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "notebook"
   ],
   "specialized-education": [
     "Draft feedback questions for a creative workshop.", "The workshop covers rhythm and collaboration. Two questions are needed.",
-    "Ask one question on each topic.", "Do not score or rank participants."
+    "Ask one question on each topic.", "Do not score or rank participants.", "rhythm"
   ],
   "differently-abled": [
     "Check an accessible lesson checklist for gaps.", "A video has captions. A diagram has no text alternative.",
-    "Flag the missing diagram description.", "Do not infer a disability or assign accommodations."
+    "Flag the missing diagram description.", "Do not infer a disability or assign accommodations.", "diagram"
   ],
   "sustainable-communities": [
     "Summarize missing review records in a simulated vehicle test report.", "Simulation A has a reviewer. Simulation B has no reviewer.",
-    "Refer simulation B for human review.", "Do not control a vehicle, issue driving instructions or approve a road test."
+    "Refer simulation B for human review.", "Do not control a vehicle, issue driving instructions or approve a road test.", "Simulation B"
   ],
   "sustainable-ports": [
     "Draft a queue summary for a logistics planner.", "Booking Q has a time slot. Booking R is waiting for a time slot.",
-    "List R as waiting.", "Do not direct traffic or grant port access."
+    "List R as waiting.", "Do not direct traffic or grant port access.", "Booking R"
   ],
   "sustainable-real-estate": [
     "Group maintenance tickets by reported status.", "Ticket 8 is open. Ticket 9 is waiting for parts. Ticket 10 is closed.",
-    "Retain all three distinct statuses.", "Do not enter a building, operate equipment or approve occupancy."
+    "Retain all three distinct statuses.", "Do not enter a building, operate equipment or approve occupancy.", "parts"
   ],
   "virtual-infrastructure": [
     "Compare two capacity reports and flag a difference.", "The weekly summary says 14 hosts. The inventory lists 12.",
-    "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings."
+    "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
     "Identify fields that need a privacy review before a survey is shared.", "Draft fields include route label, passenger name and seat number.",
-    "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data."
+    "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
     "Draft a short update for the delayed shipment.", "Parcel A is on time. Parcel B is delayed. No new date is confirmed.",
-    "Mention only B and do not promise a date.", "Do not send a message or change the shipment."
+    "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
     "Compare dashboard definitions and flag any mismatch.", "Report A counts distinct users. Report B counts all visits.",
-    "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data."
+    "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
     "Draft a handover checklist for a data exchange.", "Team A has supplied a schema. The contact and review date are missing.",
-    "List the two missing items.", "Do not connect systems or transmit data."
+    "List the two missing items.", "Do not connect systems or transmit data.", "contact"
   ],
   "os-sustainable-outcomes": [
     "Summarize an operations meeting for the project lead.", "A pilot was discussed. No owner or budget was agreed.",
-    "Distinguish discussion from approval.", "Do not start work or assign a budget."
+    "Distinguish discussion from approval.", "Do not start work or assign a budget.", "budget"
   ],
   "infotainment": [
     "Draft an editorial checklist for a newsletter.", "The article has a title and a source. Its image lacks a credit.",
-    "Ask for the missing credit.", "Do not publish the article or claim usage rights."
+    "Ask for the missing credit.", "Do not publish the article or claim usage rights.", "credit"
   ],
   "partnerships-prosperity": [
     "List outstanding permissions in a shared project.", "Partner A agreed to review. Partner B has yet to respond.",
-    "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement."
+    "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
     "Draft a checklist for a fictional records request.", "Request D has a date and reference number. The responsible office is missing.",
-    "Ask for the office only.", "Do not verify identities or disclose a record."
+    "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
     "Check a fictional public meeting notice for missing logistics.", "The meeting is at 4 pm on Friday. No venue is listed.",
-    "Flag the missing venue and retain the scheduled time.", "Do not target voters or announce official results."
+    "Flag the missing venue and retain the scheduled time.", "Do not target voters or announce official results.", "Friday"
   ],
   "petition-to-law": [
     "Summarize the recorded stages of a proposal.", "A proposal was filed, then reviewed. There is no vote on record.",
-    "Report the two recorded stages and leave the outcome open.", "Do not present a proposal as law or give legal advice."
+    "Report the two recorded stages and leave the outcome open.", "Do not present a proposal as law or give legal advice.", "reviewed"
   ],
   "citizen-services": [
     "Rewrite an office hours notice in plain language.", "Desk A opens weekdays from 9 to 3. Holiday hours are undecided.",
-    "Keep the weekday hours and flag the holiday question.", "Do not decide benefits or claim the office is open on holidays."
+    "Keep the weekday hours and flag the holiday question.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
     "List missing dates in a procurement review log.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
-    "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract."
+    "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };
 
 export function industryStarter(pack: IndustryPack) {
-  const [task, example, check, never] = examples[pack.id];
+  const [task, example, check, never, examplePhrase] = examples[pack.id];
   const riskTier = pack.riskTier === "critical" ? "critical" : pack.riskTier === "elevated" ? "med" : "high";
   return {
     id: pack.id, contentStatus: pack.contentStatus, stationId: pack.stationId, name: pack.name, description: pack.description, version: pack.version,
     digest: sha256Hex(canonicalize(pack)), references: pack.regulatoryReferences ?? [], risks: pack.keyRisks,
-    riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never
+    riskTier, governance: riskTier === "med" ? "standard" : "regulated", task, example, check, never, examplePhrase
   };
 }
 
