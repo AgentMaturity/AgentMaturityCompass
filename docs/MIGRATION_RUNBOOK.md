@@ -4,6 +4,15 @@ Use this checklist when upgrading AMC versions that may impact data, signatures,
 
 ---
 
+## SQLite ledger version 21
+
+The first writable open builds a session index for recording and checking events in the order they arrived.
+It preserves the original events, timestamps and signatures. SQLite serializes writers during the build.
+Schedule a maintenance window, pause writers and measure build time and free space on a restored copy of
+your largest ledger first. Keep the backup from step 2. Older AMC builds refuse an upgraded ledger.
+To roll back, restore that backup into a separate workspace with the earlier build. Preserve the newer
+workspace and reconcile any later activity before switching traffic.
+
 ## 1) Pre-migration checks
 
 ```bash

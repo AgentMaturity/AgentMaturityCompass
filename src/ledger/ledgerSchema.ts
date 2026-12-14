@@ -690,6 +690,12 @@ const migrations: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_external_targets_agent ON external_targets(agent_id, created_ts);
     `
+  },
+  {
+    version: 21,
+    // SQLite orders identical session keys by rowid. The timestamp index cannot supply append order.
+    // Forward-only, like all ledger migrations. Downgrades restore the pre-upgrade backup.
+    sql: `CREATE INDEX idx_events_session_rowid ON evidence_events(session_id);`
   }
 ];
 

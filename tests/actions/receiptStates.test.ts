@@ -436,7 +436,7 @@ describe("P1-03 evidence coverage and durability", () => {
   });
 });
 
-test("a real historical v11 file migrates through v20 including action tables, preserves data and is logically idempotent", () => {
+test("a real historical v11 file migrates through v21 including action tables, preserves data and is logically idempotent", () => {
   const root = mkdtempSync(join(tmpdir(), "amc-p103-migration-")); roots.push(root);
   const bytes = readFileSync(fileURLToPath(new URL("../fixtures/actions/ledgerSchemaV11.ts", import.meta.url)));
   expect(bytes.length).toBe(20_118);
@@ -454,7 +454,13 @@ test("a real historical v11 file migrates through v20 including action tables, p
     db.prepare("INSERT INTO amc_guard_events(id,agent_id,module_code,decision,reason,severity,created_at) VALUES ('synthetic-migration-guard','default','TEST','deny','synthetic migration sentinel','low','1970-01-01T00:00:00.001Z')").run();
     const before = logical(db);
     runMigrations(db);
-    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 20 }, (_, i) => ({ version: i + 1 })));
+    // Every signed append and seal reads the last event in insertion order, even for equal or decreasing clocks.
+    const tailPlan = db.prepare("EXPLAIN QUERY PLAN SELECT * FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
+      .all("perf") as { detail: string }[];
+    const plan = tailPlan.map(row => row.detail).join("\n");
+    expect(plan).not.toMatch(/TEMP B-TREE|SCAN evidence_events/);
+    expect(plan).toMatch(/SEARCH evidence_events USING INDEX idx_events_session_rowid /);
+    expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(Array.from({ length: 21 }, (_, i) => ({ version: i + 1 })));
     for (const name of ["action_executions", "action_transitions", "a4_projects", "agent_lifecycle_state", "incident_clock_runs", "task_queue", "scoring_method", "external_targets"]) expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name)).toEqual({ name });
     const after = logical(db);
     for (const [name, rows] of Object.entries(before.rows)) {
