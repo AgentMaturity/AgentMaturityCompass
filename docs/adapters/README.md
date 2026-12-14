@@ -27,7 +27,7 @@ Pi is connected through its `tool_call` hook rather than an adapter id: `amc con
 
 ## Harness support matrix
 
-What AMC claims for Pi, Claude Code, DeepSeek Harness and Codex, hook by hook and version by version, is in the generated [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md), rendered from the adapter claim manifests in [manifests/](manifests/). The draft support policy is [SUPPORT_POLICY.md](SUPPORT_POLICY.md).
+What AMC claims for Pi, Claude Code, DeepSeek Harness and Codex, hook by hook and version by version, is in the generated [SUPPORT_MATRIX.md](SUPPORT_MATRIX.md), rendered from the adapter claim manifests in [manifests/](https://github.com/AgentMaturity/AgentMaturityCompass/tree/main/docs/adapters/manifests). The draft support policy is [SUPPORT_POLICY.md](SUPPORT_POLICY.md).
 
 | Harness | Status | Guide |
 |---|---|---|

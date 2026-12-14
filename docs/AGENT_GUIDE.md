@@ -173,7 +173,7 @@ Machine-readable output with full guide structure, severity fields, and CI schem
 
 ## Framework-Specific Tailoring
 
-`amc guide --frameworks` lists the project templates that AMC recognizes. The Python templates link to [tested model calls](../examples/frameworks/README.md). AutoGen and Semantic Kernel templates are historical. Text instructions are advisory. Check tool restrictions separately on the installed version.
+`amc guide --frameworks` lists the project templates that AMC recognizes. The Python templates link to [tested model calls](agent-framework-compatibility.md#try-one-local-model). AutoGen and Semantic Kernel templates are historical. Text instructions are advisory. Check tool restrictions separately on the installed version.
 
 ## CLI Reference
 

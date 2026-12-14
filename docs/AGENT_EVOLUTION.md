@@ -13,7 +13,7 @@ whether the final test was used. Training and selection results alone cannot est
 ### Try the fictional notice desk
 
 In a separate initialized evaluation workspace, choose a local model already configured for AMC.
-Point `desk` at the [sample files](../examples/eval-suites/notice-desk/). This example uses a running
+Point `desk` at the [sample files](https://github.com/AgentMaturity/AgentMaturityCompass/tree/main/examples/eval-suites/notice-desk). This example uses a running
 llama.cpp server with a matching model name. It makes many requests and gives the model no tools.
 
 ```sh

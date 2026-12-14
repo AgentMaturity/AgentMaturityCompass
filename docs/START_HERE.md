@@ -226,7 +226,7 @@ Start with:
 
 ## Path 5 — I already have an agent stack
 
-Start with a [working example](../examples/frameworks/README.md) for your SDK or a [trusted local command](adapters/generic-cli.md). Confirm which requests reached the gateway. For actions that need an approval or a record of the result, check [tool coverage on your host](ADAPTER_COMPATIBILITY.md) before relying on a score.
+Start with a [working example](agent-framework-compatibility.md#try-one-local-model) for your SDK or a [trusted local command](adapters/generic-cli.md). Confirm which requests reached the gateway. For actions that need an approval or a record of the result, check [tool coverage on your host](ADAPTER_COMPATIBILITY.md) before relying on a score.
 
 ---
 

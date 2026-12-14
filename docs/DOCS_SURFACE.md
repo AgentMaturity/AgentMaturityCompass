@@ -17,12 +17,12 @@ Generated; run `node scripts/check-docs-surface.mjs --write` after adding, movin
 <!-- amc:docs-surface -->
 | Tier | Markdown files |
 | --- | --- |
-| guide | 241 |
+| guide | 256 |
 | internal | 36 |
-| reference | 223 |
-| record | 690 |
+| reference | 210 |
+| record | 689 |
 | archive | 41 |
-| **total** | **1231** |
+| **total** | **1232** |
 <!-- /amc:docs-surface -->
 
 ## Adding or retiring a doc

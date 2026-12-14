@@ -3,7 +3,7 @@
 Hook provider: `pi` (installed with `amc connect hooks install --provider pi`; it is not an `amc adapters` id)  
 Package export: `agent-maturity-compass/pi` (`createAmcPiExtension`)  
 Qualified Pi: the `pi` CLI of `@earendil-works/pi-coding-agent` 1.0.2, 1.0.4 and 1.5.2 (see [Qualification](#qualification))  
-Support status: supported at the qualified versions in the [harness support matrix](SUPPORT_MATRIX.md), which is generated from [manifests/pi.json](manifests/pi.json)
+Support status: supported at the qualified versions in the [harness support matrix](SUPPORT_MATRIX.md), which is generated from [manifests/pi.json](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adapters/manifests/pi.json)
 
 AMC ships an optional Pi extension. In control mode it sends every Pi `tool_call` to AMC's loopback hook control route, applies AMC's decision, and AMC records each decision as a signed receipt bound to an authorization record. In observe mode it records requested and finished tool calls without arguments or output. This page states exactly where that enforcement starts and ends.
 
@@ -158,4 +158,4 @@ Run 2026-11-16 on local macOS arm64 (not CI), AMC commit `22b9ce7a2e7e`.
 
 A new Pi release is blocked (`AMC has not qualified Pi <version>`) until it passes this run and is added to `QUALIFIED_PI_VERSIONS` (`src/adapters/pi/piVersions.ts`).
 
-Related: [Pi callback telemetry](../PI_CALLBACK_TELEMETRY.md) (passive, self-reported) and [`amc connect hooks`](../../README.md#observe-or-control-native-provider-actions).
+Related: [Pi callback telemetry](../PI_CALLBACK_TELEMETRY.md) (passive, self-reported) and [`amc connect hooks`](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/README.md#observe-or-control-native-provider-actions).

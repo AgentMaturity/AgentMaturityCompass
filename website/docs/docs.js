@@ -18,7 +18,8 @@ const CATEGORIES = [
     name: 'Native Runtime',
     icon: '02',
     docs: [
-  'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
+      'DESKTOP_PACKAGES', 'NATIVE_PROVIDERS',
+      'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
   'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
 ]
   },
@@ -35,7 +36,9 @@ const CATEGORIES = [
   {
     name: 'Adapters & Integration',
     icon: '05',
-    docs: ['ADAPTERS', 'adapters/CONTROL_MATRIX', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
+    docs: [
+      'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
+      'ADAPTERS', 'adapters/CONTROL_MATRIX', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
   },
   {
     name: 'Scoring & Dimensions',
@@ -65,7 +68,9 @@ const CATEGORIES = [
   {
     name: 'Trust & Evidence',
     icon: '11',
-    docs: ['EVIDENCE_TRUST', 'adr/026-public-log-anchoring-dependency', 'EVIDENCE_REQUESTS', 'ATTESTATION_EVIDENCE_PATHS', 'CLAIM_PROVENANCE', 'CLAIM_KINDS', 'NOTARY', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'RECEIPTS', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE', 'AGENT_PASSPORT','A2A_DISCOVERY', 'TRUSTED_TIME', 'PUBLIC_ANCHORING', 'STANDALONE_VERIFIER']
+    docs: [
+      'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
+      'EVIDENCE_TRUST', 'adr/026-public-log-anchoring-dependency', 'EVIDENCE_REQUESTS', 'ATTESTATION_EVIDENCE_PATHS', 'CLAIM_PROVENANCE', 'CLAIM_KINDS', 'NOTARY', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'RECEIPTS', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE', 'AGENT_PASSPORT','A2A_DISCOVERY', 'TRUSTED_TIME', 'PUBLIC_ANCHORING', 'STANDALONE_VERIFIER']
   },
   {
     name: 'Product & UX',
@@ -96,6 +101,9 @@ const CATEGORIES = [
 
 // All known doc filenames (without .md)
 const ALL_DOCS = [
+  'DESKTOP_PACKAGES', 'NATIVE_PROVIDERS',
+  'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
+  'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
   
   'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
   'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
@@ -177,6 +185,9 @@ const INTERNAL_DOCS = new Set([
   'wave4-test-coverage-audit'
 ]);
 const PUBLIC_DOC_IDS = new Set([
+  'DESKTOP_PACKAGES', 'NATIVE_PROVIDERS',
+  'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
+  'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
   
   'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
   'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
