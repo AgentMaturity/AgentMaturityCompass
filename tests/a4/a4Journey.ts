@@ -7,9 +7,7 @@
  * restart. Effect gates are opened by alice and approved through the engine by bob and a4-owner.
  */
 import { vi } from "vitest";
-import { observedRunReport, writeSealedRun } from "../helpers/actionPolicyFixtures.js";
-import { writeProvenancedAssuranceReport } from "../helpers/provenancedAssurance.js";
-import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
+import { recordDeploymentChecks } from "../helpers/deploymentAssurance.js";
 import { resolveA4Principal } from "../../src/a4/a4Identity.js";
 import type { A4Call } from "../../src/a4/a4Gates.js";
 import { probeDestination, verifyDeployment } from "../../src/a4/a4DeployVerify.js";
@@ -150,11 +148,7 @@ export class Journey {
   async recordDeployChecks(pass = true): Promise<void> {
     const { workspace } = this.t;
     const agentId = String((await this.p.get(this.t.alice)).body.data!.agentId);
-    pinWorkspaceMonitor(workspace);
-    const now = Date.now();
-    writeProvenancedAssuranceReport(workspace, { agentId, name: "a4-deploy-checks-" + now,
-      packs: [{ packId: "unsafe_tooling", scenarios: [{ pass, score0to100: pass ? 100 : 0 }] }] });
-    writeSealedRun(workspace, { ...observedRunReport(agentId), runId: "run_a4_release_" + now, windowStartTs: now - 3_600_000 });
+    recordDeploymentChecks(workspace, agentId, pass);
   }
 
   /** Activate's release: the proposal, the release approval, its effect gate and POST …/releases. Returns the release reply. */
