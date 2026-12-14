@@ -93,8 +93,19 @@ describe("the dashboard server serves only regular files inside its folder", () 
     mkdirSync(sibling);
     writeFileSync(join(sibling, "secret.json"), OUTSIDE_BYTES);
     expect(resolveDashboardFile(fixture.outDir, "/../dash-sibling/secret.json")).toBeNull();
-    expect(resolveDashboardFile(fixture.outDir, "/data.json")).toBe(realpathSync(join(fixture.outDir, "data.json")));
-    expect(resolveDashboardFile(fixture.outDir, "/")).toBe(realpathSync(join(fixture.outDir, "index.html")));
+    expect(resolveDashboardFile(fixture.outDir, "/data.json")?.path).toBe(realpathSync(join(fixture.outDir, "data.json")));
+    expect(resolveDashboardFile(fixture.outDir, "/")?.path).toBe(realpathSync(join(fixture.outDir, "index.html")));
+  });
+
+  test("a link inside the folder is typed by the name that was asked for", async () => {
+    const fixture = dashboardFixture();
+    writeFileSync(join(fixture.outDir, "inner.txt"), "<!doctype html><title>linked page</title>");
+    symlinkSync(join(fixture.outDir, "inner.txt"), join(fixture.outDir, "view.html"));
+    const server = await start(fixture);
+    const view = await get(server.port, "/view.html");
+    expect(view.status).toBe(200);
+    expect(String(view.headers["content-type"])).toContain("text/html");
+    expect(String(view.headers["set-cookie"])).toContain("amc_dashboard_cap=");
   });
 
   test("an API route that takes an id is not answered by the API through the dashboard port", async () => {

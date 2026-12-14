@@ -83,16 +83,17 @@ function buildPdfHtml(data: any): string {
 
 /**
  * The regular file under `root` that a request pathname names, or null. Real paths are compared by whole segments, so a
- * folder, a sibling folder whose name shares a prefix, and a link that leaves the folder are all refused.
+ * folder, a sibling folder whose name shares a prefix, and a link that leaves the folder are all refused. `path` is the
+ * checked real file to read; `name` is the requested name, which sets the content type.
  */
-export function resolveDashboardFile(root: string, pathname: string): string | null {
+export function resolveDashboardFile(root: string, pathname: string): { path: string; name: string } | null {
   try {
     let candidate = resolve(root, pathname.replace(/^\/+/, "") || "index.html");
     if (!pathExists(candidate) && !extname(candidate)) {
       candidate = `${candidate}.html`;
     }
     const realFile = realpathSync.native(candidate);
-    return isWithin(realpathSync.native(root), realFile) && statSync(realFile).isFile() ? realFile : null;
+    return isWithin(realpathSync.native(root), realFile) && statSync(realFile).isFile() ? { path: realFile, name: candidate } : null;
   } catch {
     return null;
   }
@@ -219,15 +220,15 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
       return;
     }
     res.statusCode = 200;
-    res.setHeader("content-type", contentType(file));
-    if (contentType(file).startsWith("text/html")) {
+    res.setHeader("content-type", contentType(file.name));
+    if (contentType(file.name).startsWith("text/html")) {
       res.setHeader(
         "set-cookie",
         `${DASHBOARD_CAPABILITY_COOKIE}=${dashboardCapability}; HttpOnly; SameSite=Strict; Path=/`
       );
       res.setHeader("cache-control", "no-store");
     }
-    const stream = createReadStream(file);
+    const stream = createReadStream(file.path);
     stream.on("error", (error: NodeJS.ErrnoException) => {
       if (res.headersSent) {
         res.destroy();
