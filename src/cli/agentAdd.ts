@@ -43,11 +43,15 @@ export function registerAgentAdd(agent: Command): void {
         if (opts.json) console.log(JSON.stringify(result, null, 2));
         else if ("digest" in result) {
           console.log(`Review ${result.agentId} with ${result.model} at ${result.destination}. No prompt was sent.`);
-          if (purpose === "conversation") console.log("This allows reviewed scripts with up to eight prompts each. Use an isolated test agent.");
+          if ("revokeCommand" in result) {
+            console.log("This allows up to eight prompts per reviewed script. Use an isolated test agent. Sent messages cannot be recalled.");
+            console.log(`To stop future turns after approval, use ${result.revokeCommand}`);
+          }
           console.log(`To approve this test connection for 30 days, repeat the command with --approve-target ${result.digest}`);
         } else if ("revoked" in result) console.log(`Approval removed for ${result.targetId}.`);
         else if (purpose === "conversation") {
           console.log(`Conversation target approved until ${new Date(result.expiresAt).toISOString()}. No prompt was sent.`);
+          console.log(`Stop future turns with ${result.revokeCommand}. Messages already sent cannot be recalled.`);
           console.log(`To review a script, run amc eval suite run FILE.json --conversation --target ${result.targetId}`);
         } else {
           console.log(`Practice approved until ${new Date(result.expiresAt).toISOString()}. No prompt was sent.`);

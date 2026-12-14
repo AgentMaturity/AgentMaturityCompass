@@ -19,7 +19,8 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 
 export type TargetPurpose = "practice" | "conversation";
-const conversationProfile = { purpose: "conversation" as const, method: conversationMethod,
+export const revokeCommand = (targetId: string) => `amc agent add --revoke-target ${targetId}`;
+const conversationProfile = { canRecallMessages: false, revokeCommand: revokeCommand("TARGET_ID"), purpose: "conversation" as const, method: conversationMethod,
   profileDigest: sha256Hex(JSON.stringify([conversationMethod, maxConversationTurns, "same-route", "text-only"])) };
 const mediaType = "application/vnd.amc.practice-target.v1+json";
 const id = z.string().uuid();
@@ -100,7 +101,8 @@ export function registerTarget(workspace: string, trust: TrustContext, agentId: 
   const at = Date.now(), targetId = randomUUID();
   write(workspace, { targetId, agentId, model, review: digest, monitor: review.monitor, at, phase: "approved",
     ...(purpose === "conversation" ? { purpose } : {}) });
-  return { targetId, agentId, model, expiresAt: at + practiceWindow };
+  return { targetId, agentId, model, expiresAt: at + practiceWindow,
+    ...(purpose === "conversation" ? { canRecallMessages: false, revokeCommand: revokeCommand(targetId) } : {}) };
 }
 
 function approval(ledger: Ledger, targetId: string, monitor: string, requireIndex: boolean) {

@@ -1,5 +1,6 @@
 import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
+import { maxConversationTurns } from "../eval/conversationScript.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
@@ -84,7 +85,7 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
   const tools = options.tools ?? "workspace";
   const turns = options.conversation?.slice() ?? (options.followUp === undefined ? [] : [options.followUp]);
   if (options.conversation && (tools !== "none" || !options.fixedContext || !options.verbatimPrompt ||
-      options.followUp !== undefined || turns.length < 1 || turns.length > 7 || options.maxSteps !== 1))
+      options.followUp !== undefined || turns.length < 1 || turns.length >= maxConversationTurns || options.maxSteps !== 1))
     throw new Error("A scripted conversation needs a fixed, tool-free route with one step per turn.");
   const switches = options.switches ?? [];
   const switched = { ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }), ...(options.personaSha256 === undefined ? {} : { personaSha256: options.personaSha256 }) };
@@ -209,7 +210,8 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();
-  registry.register(route);
+  // A scripted turn approves exactly one transmission, including on a rate limit.
+  registry.register(options.conversation ? { ...route, retry: { mode: "normal", maxRetries: 0 } } : route);
   const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false, projectEnvAdmitted });
   const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   const model = route.models?.[0] ?? "";

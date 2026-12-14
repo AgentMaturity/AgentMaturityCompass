@@ -6,6 +6,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, vi } from "vitest";
+import { firstSealedNativeTurn } from "../../src/setup/nativeSessionActivation.js";
+import { projectOnboardingActivation } from "../../src/setup/onboardingActivation.js";
+import { readObservedRows } from "../../src/watch/observedTraffic.js";
+import { verifyCrossAgentReceipts } from "../../src/fleet/trustComposition.js";
 import { readConversation } from "../../src/eval/conversationScript.js";
 import { gatewayConfig } from "../helpers/loopbackGateway.js";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
@@ -103,9 +107,12 @@ test("the same reviewed script produces one native session and three approved Ga
     const setup = ["agent", "add", "--conversation-target", agentId, "--model", model];
     const reviewed = await command(...setup);
     expect(reviewed.digest).not.toBe(digest);
-    expect(reviewed).toMatchObject({ method: "amc.eval-conversation/v1", purpose: "conversation" });
+    expect(reviewed).toMatchObject({ method: "amc.eval-conversation/v1", purpose: "conversation", canRecallMessages: false,
+      revokeCommand: "amc agent add --revoke-target TARGET_ID" });
     await expect(command(...setup, "--approve-target", digest)).rejects.toThrow(/review/i);
-    const { targetId } = await command(...setup, "--approve-target", reviewed.digest);
+    const approved = await command(...setup, "--approve-target", reviewed.digest);
+    const { targetId } = approved;
+    expect(approved.revokeCommand).toBe(`amc agent add --revoke-target ${targetId}`);
     expect(targetChoices(workspace, trust).targets.map(t => t.targetId)).toEqual([inbox.targetId]);
     const path = join(root, "script.json");
     const write = (value: unknown) => writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
@@ -120,7 +127,8 @@ test("the same reviewed script produces one native session and three approved Ga
       upstreamActions: "none", messagesRecorded: true, mayIncurCharges: false });
     const gatewayReview = await cli(...external);
     expect(gatewayReview).toMatchObject({ phase: "review", source: "gateway", destination: baseUrl, turns: 3,
-      tools: "none", upstreamActions: "unknown", messagesRecorded: true, mayIncurCharges: true });
+      tools: "none", upstreamActions: "unknown", messagesRecorded: true, mayIncurCharges: true, maxRequestsPerTurn: 1,
+      canRecallMessages: false, revokeCommand: approved.revokeCommand });
     expect(nativeReview.suiteDigest).toBe(gatewayReview.suiteDigest);
     expect(nativeReview.reviewDigest).not.toBe(gatewayReview.reviewDigest);
     expect(requests).toEqual([]);
@@ -141,6 +149,12 @@ test("the same reviewed script produces one native session and three approved Ga
     expect(await read(registered.runId, "voice")).toMatchObject({ status: "wrong-channel", score: null });
     expect(await read(native.runId, "text")).toMatchObject({ status: "example", score: null });
     expect(requests).toHaveLength(3);
+    expect(readObservedRows(workspace, { agentId, sinceTs: 0, untilTs: Date.now() }).rows).toEqual([]);
+    const [chain] = verifyCrossAgentReceipts(workspace, [{ id: "desk", fromAgentId: agentId, toAgentId: "review",
+      handoffId: "test", purpose: "review", riskTier: "low", createdTs: 0, weight: 1, inheritanceMode: "strict" }], 0, Date.now());
+    expect(chain?.fromReceiptCount).toBe(0);
+    expect(firstSealedNativeTurn(workspace, "eval-conversation")).toBeNull();
+    expect(projectOnboardingActivation({ workspace, agentId }).milestones[1].status).not.toBe("COMPLETE");
     const history: { role: string; content: string }[] = [];
     for (const [i, turn] of turns.entries()) {
       history.push({ role: "user", content: turn.prompt });
@@ -199,3 +213,49 @@ test("the same reviewed script produces one native session and three approved Ga
     vi.unstubAllEnvs();
   }
 }, 420_000);
+
+test("a reviewed native turn makes one request and uses the signed model ID even when the display label is hidden", async () => {
+  const { nativeConversation } = await import("../../src/eval/conversationNative.js");
+  const root = mkdtempSync(join(tmpdir(), "amc-conversation-http-"));
+  const workspace = join(root,"workspace");
+  let calls = 0;
+  let limited = true;
+  const server = createServer(async (request, response) => {
+    for await (const _ of request) { /* drain the local request */ }
+    calls++;
+    if (limited && calls === 1) {
+      response.writeHead(429, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "Please wait", type: "rate_limit_error" } }));
+      return;
+    }
+    const frame = { id: "fixture", object: "chat.completion.chunk", created: 1, model: "local@q4",
+      choices: [{ index: 0, delta: { role: "assistant", content: "Oak" }, finish_reason: null }] };
+    const done = { ...frame, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      usage: { prompt_tokens: 12, completion_tokens: 1, total_tokens: 13 } };
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(`data: ${JSON.stringify(frame)}\n\ndata: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`);
+  });
+  try {
+    vi.stubEnv("AMC_HOME", join(root, "operator"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "conversation-test-unavailable-rate");
+    vi.stubEnv("AMC_NO_SIGN", "0");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    pinWorkspaceMonitor(workspace);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Local server did not start.");
+    const provider = { providerId: "llamacpp", model: "local@q4", baseUrl: `http://127.0.0.1:${address.port}` };
+    const script = readConversation(resolve("examples/eval-suites/conversation/notice.json"));
+    await expect(nativeConversation(workspace, provider, script, "limited")).rejects.toThrow(/conversation/);
+    expect.soft(calls).toBe(1);
+    calls = 0;
+    limited = false;
+    const replies = await nativeConversation(workspace, provider, script, "local-name");
+    expect(calls).toBe(3);
+    expect(replies.map(item => item.text)).toEqual(["Oak", "Oak", "Oak"]);
+  } finally {
+    server.close();
+    vi.unstubAllEnvs();
+  }
+}, 180_000);

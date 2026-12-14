@@ -7,7 +7,7 @@ import { matchReplyRules } from "../attest/replyTerms.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
 import { resolvedTrialRoute } from "../experiments/nativeTrialRunner.js";
 import { openLedger } from "../ledger/ledger.js";
-import { approvedTarget } from "../targets/practiceTarget.js";
+import { approvedTarget, revokeCommand } from "../targets/practiceTarget.js";
 import { runConversationTurn } from "../targets/runTarget.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -88,6 +88,7 @@ export async function runConversation(workspace: string, trust: TrustContext, fi
   const monitor = recordingMonitor(workspace, trust);
   const key = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   const review = { ...route, method, key, monitor, suiteDigest: script.suiteDigest, turns: script.turns.length,
+    canRecallMessages: false, maxRequestsPerTurn: 1, revokeCommand: route.source === "gateway" ? revokeCommand(route.targetId) : null,
     upstreamActions: route.source === "gateway" ? "unknown" : "none", messagesRecorded: true,
     mayIncurCharges: route.source === "gateway" || route.providerId !== "stub",
     scope: "reply-text" as const, history: "same-route" as const, tools: "none" as const, maxOutputTokensPerTurn: 1024 };

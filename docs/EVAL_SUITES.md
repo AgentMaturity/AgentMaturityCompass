@@ -52,7 +52,8 @@ amc agent add --revoke-target TARGET_ID
 
 The connection expires after 30 days or when revoked. An inbox practice approval grants no access to
 this feature. Changes to the route or the file require a new review. A revoked connection stops
-further turns. A request that already reached a provider cannot be recalled.
+further turns. Each turn allows one request. A rate limit stops the conversation without an automatic retry.
+A request that already reached a provider cannot be recalled.
 
 **Read the evidence.** Add `--json` to see the run ID, review digest, per-turn hashes, check results
 and the signed summary in `proof.envelope`. The envelope covers the recorded outcome, not every

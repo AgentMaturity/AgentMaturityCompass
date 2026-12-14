@@ -3,6 +3,7 @@ import { providerTrialRunner, type TrialProviderSelection } from "../experiments
 import { runBounded } from "../experiments/trialExecutor.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
 import type { EvidenceEvent } from "../types.js";
+import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { readConversation } from "./conversationScript.js";
@@ -33,8 +34,7 @@ export async function nativeConversation(workspace: string, selection: TrialProv
   const receipt = collectTrialReceipts(workspace, stamp);
   const session = receipt.sessions[0];
   if (receipt.receiptState !== "recorded" || receipt.sessions.length !== 1 || !session?.sessionId || !session.closed ||
-      session.requests.length !== turns.length || session.requests.some(r => r.outcome !== "completed" ||
-        r.providerId !== selection.providerId || r.model !== selection.model || !r.systemPromptSha256)) {
+      session.requests.length !== turns.length || session.requests.some(r => r.outcome !== "completed" || !r.systemPromptSha256)) {
     throw new Error("The native conversation needs one completed request on the reviewed route per turn.");
   }
   const events = readBudgetEvents(workspace).filter(row => row.session_id === session.sessionId);
@@ -53,8 +53,12 @@ export async function nativeConversation(workspace: string, selection: TrialProv
     const users = rows.filter(row => row.event_type === "user/message");
     const texts = rows.filter(row => row.event_type === "assistant/block" && budgetMeta(row).blockKind === "text");
     const headers = rows.filter(row => row.event_type === "request/header");
+    // Trial summaries can conceal model names for display. Compare the authenticated request itself.
+    const header = headers.length === 1 ? parseRequestHeaderMeta(headers[0]!.meta_json) : null;
+    if (!header || header.providerId !== selection.providerId || header.model !== selection.model)
+      throw new Error("The recorded request differs from the reviewed conversation route.");
     const answer = finalAssistantText(workspace, rows);
-    if (users.length !== 1 || headers.length !== 1 || texts.length !== 1 || !answer.text?.trim() ||
+    if (users.length !== 1 || texts.length !== 1 || !answer.text?.trim() ||
         answer.turnEndReason !== "complete" || budgetMeta(end).interrupted !== false ||
         rows.indexOf(users[0]!) > rows.indexOf(headers[0]!) || rows.indexOf(headers[0]!) > rows.indexOf(texts[0]!))
       throw new Error("The conversation needs one complete text reply per prompt.");
