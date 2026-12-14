@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
@@ -15,6 +15,9 @@ import type { FleetScoringResult } from "../src/fleet/fleetScoring.js";
 import { evaluateRuntimeFirewall, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { appendRuntimeRunEvent, createRuntimeRun, loadRuntimeRun, listRuntimeRuns, runtimeRunStatePath } from "../src/runtime/runManager.js";
 import { handleStudioApiDelegation } from "../src/studio/apiDelegation.js";
+import { startBridgeServer } from "../src/bridge/bridgeServer.js";
+import { issueLeaseToken } from "../src/leases/leaseSigner.js";
+import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -208,6 +211,19 @@ describe("strategy run ids stay in the strategy runs folder", () => {
     expect(existsSync(routeFileOf(ws))).toBe(false);
     expect(readFileSync(target, "utf8")).toBe("target bytes\n");
     expect(readFileSync(source, "utf8")).toBe(`${MARKER}\n`);
+  });
+
+  test("a rollback refuses a run file that records a different run id than the one asked for", async () => {
+    const { ws } = layout();
+    const first = appliedRun(ws);
+    const second = appliedRun(ws);
+    const routeBefore = readFileSync(routeFileOf(ws), "utf8");
+    writeFileSync(first.path, readFileSync(second.path, "utf8"));
+    const rolled = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${first.run.strategyRunId}/rollback`, { agentId: AGENT });
+    expect(rolled.status).toBe(404);
+    expect(readFileSync(routeFileOf(ws), "utf8")).toBe(routeBefore);
+    expect(existsSync(join(dirname(second.path), "rollback-receipt.json"))).toBe(false);
+    expect(existsSync(join(dirname(first.path), "rollback-receipt.json"))).toBe(false);
   });
 
   test("honest runs load by id and by latest, list, and roll back as before", async () => {
@@ -433,6 +449,29 @@ describe("an ingested file keeps a plain name inside the ingest folder", () => {
     rmSync(dirname(ws), { recursive: true, force: true });
   });
 
+  test("names that are not one plain file name are refused with 400 and nothing is made", async () => {
+    const up = relative(join(ownTemp, "inner"), ownTemp);
+    const refusedNames: unknown[] = [
+      `${sep}leading-separator.txt`,
+      join("folder-part", "x.txt"),
+      "",
+      ".",
+      up,
+      ["inner", up, "parent-step.txt"].join(sep),
+      "nul\u0000byte.txt",
+      "n".repeat(300),
+      5,
+      ["array-name.txt"]
+    ];
+    for (const filename of refusedNames) {
+      const before = readdirSync(ownTemp);
+      const refused = await asRole("OPERATOR", ws, "POST", "/api/v1/evidence/ingest", { type: "generic_text", content: MARKER, filename });
+      expect([JSON.stringify(filename), refused.status]).toEqual([JSON.stringify(filename), 400]);
+      expect(JSON.parse(refused.body).error).toBe("filename must be a plain file name");
+      expect(readdirSync(ownTemp)).toEqual(before);
+    }
+  });
+
   test("a name that leaves the ingest folder is refused with 400 and nothing is written or made", async () => {
     const scratch = join(dirname(ws), "scratch-outside");
     mkdirSync(scratch, { recursive: true });
@@ -458,5 +497,50 @@ describe("an ingested file keeps a plain name inside the ingest folder", () => {
       expect(ingested.status).toBe(201);
       expect(JSON.parse(ingested.body).data.ingested).toBe(true);
     }
+  });
+});
+
+describe("the bridge's run id header stays in the runtime runs folder", () => {
+  let ws: string;
+  let scratch: string;
+  let base: string;
+  let lease: string;
+  let close: () => Promise<void>;
+  beforeAll(async () => {
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), "amc-run-ids-bridge-")));
+    vi.stubEnv("AMC_HOME", join(parent, "home"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "run-ids-bridge");
+    ws = join(parent, "workspace");
+    scratch = join(parent, "scratch-outside");
+    mkdirSync(scratch);
+    initWorkspace({ workspacePath: ws, trustBoundaryMode: "isolated" });
+    writeRuntimeFirewallPolicy({ workspace: ws, mode: "warn" });
+    lease = issueLeaseToken({ workspace: ws, workspaceId: workspaceIdFromDirectory(ws), agentId: "default", ttlMs: 30 * 60_000, scopes: ["gateway:llm"],
+      routeAllowlist: ["/"], modelAllowlist: ["*"], maxRequestsPerMinute: 60, maxTokensPerMinute: 100_000, maxCostUsdPerDay: null }).token;
+    const runtime = await startBridgeServer({ workspace: ws, host: "127.0.0.1", port: 0, gatewayBaseUrl: "http://127.0.0.1:1", maxRequestBytes: 4096 });
+    close = runtime.close;
+    const address = runtime.server.address();
+    if (!address || typeof address === "string") throw new Error("bridge did not bind");
+    base = `http://127.0.0.1:${address.port}`;
+  }, 60_000);
+  afterAll(async () => {
+    await close?.();
+    lockVault(ws);
+    vi.unstubAllEnvs();
+    rmSync(dirname(ws), { recursive: true, force: true });
+  });
+
+  const send = (runId: string) => fetch(`${base}/bridge/openai/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-amc-lease": lease, "x-amc-run-id": runId },
+    body: JSON.stringify({ model: "gpt-fixture", messages: [{ role: "user", content: "Summarise the changelog." }] })
+  }).then((response) => response.text());
+
+  test("a lease holder's run id that leaves the folder records nothing outside it, and an honest one is recorded", async () => {
+    const root = dirname(dirname(runtimeRunStatePath(ws, "default", "probe-run")));
+    await send(relative(root, join(scratch, "linked-run")));
+    expect(listing(scratch)).toEqual([]);
+    await send("bridge-linked-run");
+    expect(existsSync(runtimeRunStatePath(ws, "default", "bridge-linked-run"))).toBe(true);
   });
 });

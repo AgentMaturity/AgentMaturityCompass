@@ -414,6 +414,10 @@ export function rollbackInferenceStrategyRun(input: { workspace: string; agentId
   const workspace = resolve(input.workspace);
   const agentId = normalizeAgentId(input.agentId ?? "default");
   const run = loadInferenceStrategyRun({ workspace, agentId, selector: input.selector });
+  // The run id below picks the saved previous route and the receipt folder, so it must be the run that was asked for.
+  if (input.selector !== "latest" && run.strategyRunId !== input.selector) {
+    throw new Error(`Inference strategy run file does not match the run asked for: ${input.selector}`);
+  }
   const routeFile = routePath(workspace, agentId);
   const previousFile = previousRoutePath(workspace, agentId, run.strategyRunId);
   const receiptPath = join(strategyRunDir(workspace, agentId, run.strategyRunId), "rollback-receipt.json");
