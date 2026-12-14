@@ -408,6 +408,22 @@ describe("text from stored rows cannot steer a terminal", () => {
 });
 
 describe("review fixes on the real loop", () => {
+  test("a matching read that holds the event loop past the deadline cannot pass", async () => {
+    const f = fixture([textStep("Done.")]);
+    const digest = createHash("sha256").update("reviewed").digest("hex");
+    writeFileSync(join(f.harness.dir, "calc.txt"), "reviewed");
+    const validation = { configSha256: "b".repeat(64), checks: [
+      { id: "calc", title: "Compare", command: "amc:sha256 " + digest + " calc.txt", timeoutMs: 10 }
+    ] };
+    const driver = await run(f, undefined, 20, ["Compare."], validation, { ...f.tools, async execute(request) {
+      const result = await f.tools.execute(request);
+      if (request.toolName === "fs.read") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      return result;
+    } });
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("unavailable");
+    expect(summary.turnChecks!.at(-1)!.matchedFiles).toBeUndefined();
+  });
   test("a tool reporting the expected fingerprint without an authorized local read cannot satisfy a file comparison", async () => {
     const digest = "1".repeat(64);
     const f = fixture([textStep("Done.")]);

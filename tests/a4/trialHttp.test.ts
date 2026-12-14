@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
@@ -129,6 +131,13 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     expect(() => verifyRunManifest(tampered, pin)).toThrow();
     expect((await f.request("/api/v1/native-tasks" + query)).body.data.tasks).toHaveLength(1);
     expect((await f.request(path)).body.data.headSeq).toBe(save.body.data.seq);
+    if (checked) {
+      const { rotatePurposeKeys } = await import(pathToFileURL(resolve("dist/keys/purposeKeys.js")).href) as typeof import("../../src/keys/purposeKeys.js");
+      rotatePurposeKeys({ workspace: f.workspace, purposes: ["artifact-seal"], passphrase: process.env.AMC_VAULT_PASSPHRASE });
+      const rotated = await download();
+      expect(rotated.status, JSON.stringify(rotated.body)).toBe(200);
+      expect(rotated.body.data).toEqual(response.body.data);
+    }
     const ledger = openLedger(f.workspace);
     try {
       const corrupt = ledger.db.prepare("UPDATE evidence_events SET writer_sig='invalid' WHERE session_id=? AND event_type='request/header'");

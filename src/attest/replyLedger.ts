@@ -1,4 +1,6 @@
 import jcs from "canonicalize";
+import { z } from "zod";
+import { fileSchema } from "./runManifestSchema.js";
 import { getPublicKeyHistory, getPublicKeyPem, getSigningPublicKeyPem } from "../crypto/keys.js";
 import { readVerifiedSessionSlice } from "../evidence/sessionExport.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
@@ -13,6 +15,7 @@ import { replyProof, replySetup, type ReplyProof, type ReplySetup } from "./repl
 const roles = ["monitor", "auditor", "lease", "session"] as const;
 const id = (review: string, phase: "begin" | "result") => "reply-check-" + phase + "-" + review;
 const unavailable = () => new Error("Unable to authenticate the reserved checker and its verdict.");
+const signedResult = z.strictObject({ proof: replyProof, manifest: fileSchema });
 
 export function recorderScope(workspace: string, trust: TrustContext, reviewDigest: string, checksDigest: string) {
   function fingerprint(role: typeof roles[number]) {
@@ -37,17 +40,18 @@ function checkKeys(workspace: string, setup: ReplySetup) {
 
 /** A unique sealed session at each phase excludes replacement. The verdict records the exact run and
  * reservation it checked. Neither the raw reply nor the owner's phrases belong in these audit records. */
-export function saveReplyCheck(workspace: string, setup: ReplySetup, proof?: ReplyProof) {
+export function saveReplyCheck(workspace: string, setup: ReplySetup, result?: { proof: ReplyProof; manifest: unknown }) {
   checkKeys(workspace, setup);
-  const sessionId = id(setup.reviewDigest, proof ? "result" : "begin");
-  const payload = jcs(proof ? replyProof.parse(proof) : replySetup.parse(setup))!;
+  const sessionId = id(setup.reviewDigest, result ? "result" : "begin");
+  const payload = jcs(result ? signedResult.parse(result) : replySetup.parse(setup))!;
+  if (Buffer.byteLength(payload) > 256 * 1024) throw unavailable();
   const session = new SessionService(workspace);
   try {
     session.open({ sessionId, agentId: "amc-reply-check", harnessVersion: "amc-reply-check-v1",
       compositionDigest: sha256Hex(jcs(setup)!), policyDigest: setup.checksDigest });
     session.recordProjectedEvidence({ eventType: "audit", payload,
-      meta: proof ? { auditType: "COMPLETION_VERDICT", scope: "reply-text" } : { auditType: "REPLY_CHECK_RESERVED" } });
-    session.close({ reason: proof ? "reply checked" : "reply check reserved" });
+      meta: result ? { auditType: "COMPLETION_VERDICT", scope: "reply-text" } : { auditType: "REPLY_CHECK_RESERVED" } });
+    session.close({ reason: result ? "reply checked" : "reply check reserved" });
   } catch (error) { session.disposeWithoutClosing(); throw error; }
 }
 
@@ -58,7 +62,7 @@ export function readReplyCheck(workspace: string, trust: TrustContext, review: s
     const event = rows[1];
     if (rows.length !== 3 || event?.event_type !== "audit") throw unavailable();
     const data = readEventPayload(workspace, event);
-    if (data.status !== "ok" || data.bytes.length > 16384 || sha256Hex(data.bytes) !== event.payload_sha256) throw unavailable();
+    if (data.status !== "ok" || data.bytes.length > 256 * 1024 || sha256Hex(data.bytes) !== event.payload_sha256) throw unavailable();
     const parsed: unknown = JSON.parse(data.bytes.toString("utf8"));
     if (jcs(parsed) !== data.bytes.toString("utf8")) throw unavailable();
     return parsed;
@@ -69,7 +73,10 @@ export function readReplyCheck(workspace: string, trust: TrustContext, review: s
   const result = id(review, "result");
   const ledger = openLedger(workspace, { readonly: true });
   try {
-    if (!ledger.db.prepare("SELECT 1 FROM sessions WHERE session_id=?").get(result)) return { setup };
-    return { setup, proof: replyProof.parse(read(result)) };
+    if (!ledger.db.prepare("SELECT 1 FROM sessions WHERE session_id=?").get(result)) return { check: { setup } };
+    const content = read(result);
+    const stored = signedResult.safeParse(content);
+    if (!stored.success) return { check: { setup, proof: replyProof.parse(content) } };
+    return { check: { setup, proof: stored.data.proof }, recordedManifest: stored.data.manifest };
   } finally { ledger.close(); }
 }

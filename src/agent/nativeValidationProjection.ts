@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import type { EvidenceEvent } from "../types.js";
 import { skippedForLayer, validationAggregate, validationCheckPending, type NativeValidationResult, type NativeValidationCheckResult } from "./nativeValidation.js";
@@ -85,8 +86,9 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
       if (check.status !== "pending" || typeof meta.callId !== "string" || !meta.callId) return unavailable();
       if (parsed.phase === "check-start") {
         if (check.callId !== null || typeof meta.argumentsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.argumentsSha256)) return unavailable();
-        if (meta.toolName === "fs.read" && typeof meta.expectedSha256 === "string" && /^[a-f0-9]{64}$/.test(meta.expectedSha256)) {
-          comparisons.set(meta.callId, meta.expectedSha256);
+        const expected = expectedFileDigest(meta);
+        if (expected) {
+          comparisons.set(meta.callId, expected);
         } else if (meta.toolName !== "bash" || meta.expectedSha256 !== undefined) return unavailable();
         const priorArguments = argumentsByCheck.get(check.id);
         if (priorArguments !== undefined && priorArguments !== meta.argumentsSha256) return unavailable();
@@ -96,8 +98,7 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
         if (check.callId !== meta.callId) return unavailable();
         const expected = comparisons.get(meta.callId);
         if (expected && (meta.status === "passed" || meta.status === "failed")) {
-          if (typeof meta.observedSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.observedSha256)
-            || (meta.status === "passed") !== (expected === meta.observedSha256)) return unavailable();
+          if (compareFileObservation(expected, meta.observedSha256) !== meta.status) return unavailable();
         } else if (!expected && meta.observedSha256 !== undefined) return unavailable();
         const next = result.parse({ id: check.id, title: check.title, status: meta.status, callId: meta.callId,
           exitCode: meta.exitCode, timedOut: meta.timedOut, reason: meta.reason, outputEventId: row.id });

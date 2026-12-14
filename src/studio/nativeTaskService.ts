@@ -491,7 +491,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           if (entry.descriptor.trial && entry.client && !entry.finishing && !shuttingDown) await verifyEntry(entry);
         } catch {
           entry.state = "failed"; entry.error = "Could not close and verify this example. Check the recorded task.";
-        } finally { entry.work = undefined; }
+        } finally { if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.work = undefined; }
       }
     })();
   }
@@ -660,7 +660,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
-      else if (entry.turn) { entry.state = "cancel-requested"; entry.turn.cancel(); }
+      else if (entry.turn) { entry.state = "cancel-requested"; if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.turn.cancel(); }
       return view(entry); },
     async release(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       assertContinuable(entry.descriptor);

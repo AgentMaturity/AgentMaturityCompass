@@ -60,6 +60,52 @@ function options(loopId: string, extra: Partial<EvolveRunOptions> = {}): EvolveR
 
 const evalRuns = (): number => readBudgetEvents(ws).filter((row) => row.event_type === "audit" && budgetMeta(row).auditType === "EVAL_SUITE_RUN").length;
 
+it.runIf(process.env.AMC_CHECKER_ISOLATION === "1")("the agent process and the improvement editor cannot retrieve a live checker's signing key", async () => {
+  const { manifest, reserve, sample } = await import("../helpers/replyCheckFixture.js");
+  const { execFile } = await import("node:child_process");
+  const { pathToFileURL } = await import("node:url");
+  const { promisify } = await import("node:util");
+  const { getPrivateKeyPem, getSigningKey } = await import("../../src/crypto/keys.js");
+  const { getVaultPrivateKeyPem } = await import("../../src/vault/vault.js");
+  const worker = await reserve({ exact: "Done." });
+  try {
+    const guard = join(ws, "check-access.mjs");
+    const entry = (name: string) => JSON.stringify(pathToFileURL(resolve("dist/" + name + ".js")).href);
+    writeFileSync(guard, `import { getPrivateKeyPem, getSigningKey } from ${entry("crypto/keys")};
+      import { getVaultPrivateKeyPem } from ${entry("vault/vault")};
+      import assert from "node:assert/strict";
+      assert.throws(() => getPrivateKeyPem(process.cwd(), "verifier"), /one-use/);
+      assert.throws(() => getSigningKey(process.cwd(), "verifier"));
+      assert.throws(() => getVaultPrivateKeyPem(process.cwd(), "verifier"));
+      assert.equal(process.send, undefined);
+      process.stderr.write("verifier key unavailable to agent\\n");`);
+    const output = await promisify(execFile)(process.execPath, ["--import", guard, resolve("dist/cli.js"), "agent-loop", "run",
+      "Say ready.", "--provider", "stub", "--output-format", "json"], {
+      cwd: ws, timeout: 60_000, env: { HOME: ws, PATH: process.env.PATH, AMC_HOME: process.env.AMC_HOME,
+        AMC_CONTROL_CHECKPOINT_DIR: process.env.AMC_CONTROL_CHECKPOINT_DIR, AMC_TRUST_WORKSPACE: "1",
+        AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE }
+    });
+    expect(output.stderr).toContain("verifier key unavailable to agent");
+    expect(output.stdout).not.toContain("PRIVATE KEY");
+    expect(output.stdout).toContain("sessionId");
+    let observed = false;
+    const editor = scripted("You are a careful assistant. " + ALL);
+    const result = await runEvolve(options("isolation", { editorTransport: async request => {
+      expect(() => getPrivateKeyPem(ws, "verifier")).toThrow(/one-use/);
+      expect(() => getSigningKey(ws, "verifier" as never)).toThrow();
+      expect(() => getVaultPrivateKeyPem(ws, "verifier" as never)).toThrow();
+      expect(request.body.toString("utf8")).not.toContain("PRIVATE KEY");
+      observed = true;
+      return editor(request);
+    } }));
+    expect(observed).toBe(true);
+    expect(result.verdict).toBe("SAFETY_FAILED");
+    const run = sample(worker.setup, ["Done."]);
+    const { verdict } = await worker.finish(manifest(run), ["Done."]);
+    expect(verdict.status).toBe("passed");
+  } finally { worker.close(); }
+});
+
 describe("verdict paths", () => {
   it("IMPROVED with the stub editor; then TEST_SPENT for a new loop and for a repackaged suite, with nothing run", async () => {
     const result = await runEvolve(options("first", { population: 2 }));

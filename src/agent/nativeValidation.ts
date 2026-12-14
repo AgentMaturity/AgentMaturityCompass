@@ -214,6 +214,7 @@ export class NativeValidationTurn {
 
 /** Bound approval+execution and cancellation waiting without claiming an unobserved outcome. */
 async function boundedCheck(input: ValidationTurnInput, callId: string, toolName: string, rawArguments: string, step: number, timeoutMs: number): Promise<ToolCallOutcome> {
+  const expires = performance.now() + timeoutMs;
   const abort = new AbortController();
   let timeout = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -230,12 +231,14 @@ async function boundedCheck(input: ValidationTurnInput, callId: string, toolName
   else deadline = setTimeout(() => { timeout = true; stop(); }, timeoutMs);
   try {
     const execution = Promise.resolve().then(() => {
+      if (performance.now() >= expires) { timeout = true; stop(); }
       if (abort.signal.aborted) return { outcome: "CANCELLED", content: "Validation was cancelled before dispatch.", exitCode: null, timedOut: timeout, denied: false } as const;
       return input.tools.execute({ callId, toolName, rawArguments, sessionId: input.session.sessionId,
         turn: input.turn, step, parentToken: null, dispatch: "native", signal: abort.signal });
     }).catch((): ToolCallOutcome => ({ outcome: "TOOL_OUTCOME_UNKNOWN", content: "The validation execution seam failed; no outcome can be established.", exitCode: null, timedOut: timeout, denied: false }));
     const result = await Promise.race([execution, abandoned]);
-    return timeout ? { ...result, timedOut: true } : result;
+    // Synchronous file work can finish its promise before the timer has a chance to run.
+    return timeout || performance.now() >= expires ? { ...result, timedOut: true } : result;
   } finally {
     input.signal.removeEventListener("abort", stop);
     clearTimeout(deadline); clearTimeout(grace);

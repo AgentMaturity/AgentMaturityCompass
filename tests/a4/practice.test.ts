@@ -131,3 +131,35 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
     }
   } finally { vi.restoreAllMocks(); if (server.listening) server.close(); await f.close(); }
 }, 600_000);
+
+if (process.env.AMC_TEST_CANCEL_CHECKER === "1") test("four cancelled examples leave room for a new checked run", async () => {
+  const server = createServer(req => { req.resume(); });
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+  try {
+    server.listen(9931, "127.0.0.1");
+    await once(server, "listening");
+    const { path, body, agentId } = await draft(f);
+    for (let i = 0; i < 5; i++) {
+      const input = { ...body, practice: undefined, checks: { maxCharacters: 8000 }, example: "A fictional note.",
+        clientRequestId: randomUUID(), ...(i < 4 ? {} : { provider: "stub", connection: "sample", model: undefined }) };
+      const review = await f.request(path + "/trial/review", { body: input });
+      expect(review.status).toBe(200);
+      const request = i < 4 ? once(server, "request") : null;
+      const run = await f.request(path + "/trial/run", { body: { ...input, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
+      expect(run.status, JSON.stringify(run.body)).toBe(200);
+      const { task } = run.body.data;
+      expect(task.error).toBeNull();
+      const url = (action = "") => "/api/v1/native-tasks/" + task.taskId + action + "?agentId=" + agentId;
+      const current = async () => (await f.request(url())).body.data.task;
+      if (request) {
+        await request;
+        expect((await f.request(url("/cancel"), { body: { expectedRevision: 1 } })).status).toBe(202);
+      }
+      await expect.poll(async () => (await current()).state, { timeout: 30_000 }).toMatch(/^(closed|failed)$/);
+      const ended = await current();
+      const file = await f.request(path + "/trial/manifest", { body: { taskId: task.taskId, sessionId: ended.sessionId } });
+      if (request) expect(file.body.data?.replyCheck?.status).not.toBe("passed");
+      else expect(file.body.data?.replyCheck?.status).toBe("passed");
+    }
+  } finally { server.closeAllConnections(); server.close(); await f.close(); }
+}, 180_000);

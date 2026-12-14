@@ -1,6 +1,7 @@
 import { exportRunManifest } from "../attest/runManifest.js";
 import { verifyReplyCheck, verifyRunManifest } from "../attest/runManifestVerification.js";
 import { readReplyCheck } from "../attest/replyLedger.js";
+import type { ReplyProof } from "../attest/replyCheckSchema.js";
 import { finishReplyCheck } from "./nativeReplyCheck.js";
 import { practiceWindow } from "../diagnostic/practice/receipts.js";
 import { completePractice, readPractice } from "../diagnostic/practice/recorder.js";
@@ -13,14 +14,15 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 /** The owner check and signature validation on the descriptor precede this call.
  * Bind to the recorded task even if its original draft has since advanced. */
-function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext) {
+function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, proof?: ReplyProof) {
   if (task.sessionId !== sessionId || task.trial?.projectId !== projectId || !task.principalId.startsWith("session:LOCAL_USER:"))
     throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "No matching example was found.");
   if (!task.closed || task.pendingTurn || task.lastFailure)
     throw new NativeTaskServiceError("TRIAL_UNFINISHED", 409, "Finish the example and verify its record first.");
   const { reviewDigest, headDigest, answersDigest, packDigest, connection, checksDigest } = task.trial;
-  const check = checksDigest && readReplyCheck(workspace, trust, reviewDigest, checksDigest);
-  const exported = exportRunManifest(workspace, sessionId, trust, { studio: {
+  const stored = checksDigest ? readReplyCheck(workspace, trust, reviewDigest, checksDigest) : undefined;
+  const check = stored && { ...stored.check, ...(proof ? { proof } : {}) };
+  const exported = exportRunManifest(workspace, sessionId, trust, { recordedManifest: stored?.recordedManifest, studio: {
     agentId: task.agentId, provider: task.provider, model: task.model, principalId: task.principalId,
     trial: { reviewDigest, headDigest, answersDigest, packDigest, connection, ...(check ? { check } : {}) }
   } });
@@ -36,7 +38,11 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
     const verdict = await verifyNativeTaskEvidence(workspace, sessionId, trust);
     if (verdict.verification !== "externally-anchored" && verdict.verification !== "anchored-prefix") return;
     const { manifest, keyFingerprint } = trialRecord(workspace, task, sessionId, trial.projectId, trust);
-    if (trial.checksDigest) { await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before); return; }
+    if (trial.checksDigest) {
+      await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before,
+        proof => trialRecord(workspace, task, sessionId, trial.projectId, trust, proof).manifest);
+      return;
+    }
     const { selection, observation, head } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint));
     if (before === head) completePractice(workspace, trust, selection, observation);
   } catch { /* Keep the reservation as a visible gap. The signed task is verified separately. */ }

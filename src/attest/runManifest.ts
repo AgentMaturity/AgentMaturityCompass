@@ -1,5 +1,7 @@
 import jcs from "canonicalize";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
+import { assertKeyUsableNow, getPurposeKeyHistory } from "../keys/signingKeys.js";
+import { fileSchema } from "./runManifestSchema.js";
 import { readVerifiedSessionSlice } from "../evidence/sessionExport.js";
 import type { HarnessRecord } from "../harness/harnessRecord.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
@@ -112,6 +114,7 @@ function describeRecordedRun(workspace: string, rows: readonly EvidenceEvent[], 
 /** Use the operator's existing monitor pins and issuance checks. The artifact key signs a projection, never raw content. */
 export function exportRunManifest(workspace: string, sessionId: string, trust: TrustContext, options: {
   expectedMonitor?: string;
+  recordedManifest?: unknown;
   studio?: { principalId: string; agentId: string; trial: NonNullable<RunManifest["trial"]>; provider: string; model: string | null };
 } = {}) {
   if (process.env.AMC_NO_SIGN === "1" || resolveSessionStoreBackend(workspace) !== "sqlite")
@@ -133,6 +136,17 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
     sealEventHash: descriptor.closeEventHash, sessionRoot: descriptor.sessionMerkleRoot,
     startedAt: descriptor.startedTs, endedAt: descriptor.endedTs, eventCount: descriptor.eventCount, ...projected
   });
+  // A checked reply is signed once. Reopening it after an ordinary signing-key rotation must
+  // preserve the exact run code while still rechecking the entire local session and key status.
+  if (options.recordedManifest !== undefined) {
+    const manifest = fileSchema.parse(options.recordedManifest);
+    const keyFingerprint = sha256Hex(manifest.publicKeyPem);
+    if (!body.trial?.check?.proof || !getPurposeKeyHistory(workspace, "artifact-seal").includes(manifest.publicKeyPem) ||
+        jcs(verifyRunManifest(manifest, keyFingerprint)) !== jcs(body))
+      throw new Error("The saved reply result and this signed session do not match.");
+    assertKeyUsableNow(workspace, "artifact-seal", keyFingerprint, "file");
+    return { manifest, keyFingerprint, runCode: runCheckCode(keyFingerprint, manifest.envelope.payload) };
+  }
   const signer = ed25519Signer(getSigningKey(workspace, "artifact-seal"));
   const keyFingerprint = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   if (keyFingerprint !== signer.keyid) throw new Error("The signing keys do not match.");

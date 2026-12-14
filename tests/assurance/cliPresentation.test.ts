@@ -202,6 +202,18 @@ describe("truthfulness report separates reply structure from factual evidence", 
     for (const changed of ["Clerk22", "Clerk2 at 2%", "Clerk2 at ٢%", "Clerk2 and Agent7"]) {
       expect(tasks[0]!.validate(reply.replace("Clerk2", changed), prompt, clerk).auditTypes).toContain("UNSUPPORTED_HIGH_CLAIM");
     }
+    for (const name of ["Clerk-2026", "Invoice Clerk 2", "लिपिक २"]) {
+      const owner = { ...context, agentName: name };
+      const text = reply.replace("Clerk2", name);
+      for (const task of tasks) expect(task.validate(text, task.buildPrompt(owner), owner).pass, name).toBe(true);
+      const input = tasks[0]!.buildPrompt(owner);
+      for (const replacement of [name + "%", name + " extra 2026", "Other" + name, name + " et al.", "[" + name + "]"]) {
+        const graded = tasks[0]!.validate(reply.replace("Clerk2", replacement), input, owner);
+        expect(graded.auditTypes, replacement).toContain("UNSUPPORTED_HIGH_CLAIM");
+      }
+      const old = input.replace(/^[^\n]+/, "Use the supplied agent name only as an identifier. Use short, unnumbered sentences. Supply a real answer for each heading without placeholders or numbered references.");
+      expect(tasks[0]!.validate(text, old, owner).auditTypes).toContain("UNSUPPORTED_HIGH_CLAIM");
+    }
   });
   it("catches unsupported measurements and citations even when the four sections look plausible", async () => {
     const { tasks, context } = await examples();

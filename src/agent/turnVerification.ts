@@ -18,6 +18,7 @@
  * - background work (a job, terminal or child agent) still running at the end of the turn means no pass.
  */
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
+import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { EvidenceEvent } from "../types.js";
@@ -122,10 +123,13 @@ function matchedFileResults(rows: readonly EvidenceEvent[], turn: number): strin
     if (row.event_type !== "audit") continue;
     const meta = metaOf(row);
     if (meta.kind !== "native-validation" || meta.turn !== turn || typeof meta.callId !== "string") continue;
-    if (meta.phase === "check-start" && meta.toolName === "fs.read" && typeof meta.expectedSha256 === "string"
-      && /^[a-f0-9]{64}$/.test(meta.expectedSha256)) expected.set(meta.callId, meta.expectedSha256);
+    if (meta.phase === "check-start") {
+      const digest = expectedFileDigest(meta);
+      if (digest) expected.set(meta.callId, digest);
+    }
+    const pinned = expected.get(meta.callId);
     if (meta.phase === "check-result" && meta.status === "passed" && meta.exitCode === 0 && meta.toolOutcome === "OK" &&
-      expected.has(meta.callId) && expected.get(meta.callId) === meta.observedSha256) results.push(row.id);
+      meta.timedOut === false && pinned && compareFileObservation(pinned, meta.observedSha256) === "passed") results.push(row.id);
   }
   return results;
 }
