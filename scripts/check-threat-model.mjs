@@ -3,7 +3,7 @@
  * P0-11: checks the channel map and failure policy (docs/security/channel-map.json,
  * schema docs/security/channel-map.schema.json) against the repository.
  *
- *   node scripts/check-threat-model.mjs [map.json]
+ *   node scripts/check-threat-model.mjs [map.json] [--release]
  *
  * Beyond the schema (status enum, owner keys, ASI01–ASI10 ids, relative paths):
  * ids are unique, every cited path exists, every symbol occurs in its file as a
@@ -11,6 +11,7 @@
  * least one test or one owner. Paths resolve from the repository root. Exits 1
  * naming each offending entry.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -70,10 +71,42 @@ function checkThreatModel(map) {
   return errors;
 }
 
-const mapPath = process.argv[2] ? resolve(process.argv[2]) : DEFAULT_MAP;
+const maximumDays = 30;
+const day = 86_400_000;
+function reviewIssues(map, release) {
+  const now = Date.now();
+  const reviewed = Date.parse(`${map.verifiedAt}T00:00:00Z`);
+  if (!Number.isFinite(reviewed) || new Date(reviewed).toISOString().slice(0, 10) !== map.verifiedAt)
+    return ["invalid calendar date in security review"];
+  const today = Math.floor(now / day) * day;
+  if (reviewed > today) return ["security review date is in the future"];
+  const stale = `older than ${maximumDays} days. Check the controls and record the reviewed source revision.`;
+  if (today - reviewed > maximumDays * day) return [`security review is ${stale}`];
+  if (!release) return [];
+  // Release requires full checkout history. A new date must not launder a stale, unrelated or nonexistent revision.
+  const git = args => spawnSync("git", ["--no-replace-objects", ...args], { cwd: ROOT, encoding: "utf8", timeout: 10000 });
+  if (!/^[a-f0-9]{40}$/.test(map.commit)) return ["use the full verified commit for a release"];
+  const source = git(["show", "--no-patch", "--format=%ct", map.commit, "--"]);
+  const timestamp = Number(source.stdout?.trim()) * 1000;
+  if (source.status !== 0 || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+      git(["merge-base", "--is-ancestor", map.commit, "HEAD"]).status !== 0)
+    return ["verified commit is absent from the release history. Use a full checkout."];
+  const sourceDay = Math.floor(timestamp / day) * day;
+  if (sourceDay > reviewed || timestamp > now) return ["verified commit is newer than the review"];
+  if (today - sourceDay > maximumDays * day) return [`verified commit is ${stale}`];
+  return [];
+}
+
+const args = process.argv.slice(2);
+const release = args.includes("--release");
+const files = args.filter(value => value !== "--release");
+const mapPath = files[0] ? resolve(files[0]) : DEFAULT_MAP;
 let errors;
 try {
-  errors = checkThreatModel(JSON.parse(readFileSync(mapPath, "utf8")));
+  if (files.length > 1) throw new Error("provide one channel map");
+  const map = JSON.parse(readFileSync(mapPath, "utf8"));
+  errors = checkThreatModel(map);
+  if (!errors.length && (release || mapPath === DEFAULT_MAP)) errors.push(...reviewIssues(map, release));
 } catch (error) {
   errors = [`${mapPath}: ${error instanceof Error ? error.message : String(error)}`];
 }

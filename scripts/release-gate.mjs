@@ -194,6 +194,9 @@ export async function releaseGate({
     add("openapi-parse", () => step("openapi-parse", "node", ["-e", "import('yaml').then(YAML=>{const fs=require('fs'); YAML.parse(fs.readFileSync('website/openapi.yaml','utf8'));})"], {
       remediation: "Fix website/openapi.yaml syntax."
     }));
+    add("threat-model-review", () => step("threat-model-review", "node", ["scripts/check-threat-model.mjs", "--release"], {
+      remediation: "Review the controls on a current ancestor, update the security map and run the release check in a full checkout."
+    }));
     add("typecheck", () => step("typecheck", "npm", ["run", "typecheck"], {
       timeoutMs: 600_000, remediation: "Fix TypeScript errors."
     }));
