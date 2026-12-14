@@ -10,7 +10,9 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyValueWorkspace } from "../src/value/valueVerifier.js";
-import { collectObservedValueEvents } from "../src/value/valueCollector.js";
+import { collectObservedValueEvents, observedValueWindows } from "../src/value/valueCollector.js";
+import { appendBridgeRequestReceipt, appendBridgeResponseReceipt } from "../src/bridge/bridgeReceipts.js";
+import { projectBudgetUsage, readBudgetEvents } from "../src/budgets/nativeBudgetUsage.js";
 import { createValueSnapshot, createValueReportRun } from "../src/value/valueReports.js";
 import { valueReadinessGate, valueSnapshotStoredForApi, valueSnapshotLatestForApi, valueContractApplyForApiAsync, valueContractForApi, valueContractInitForApiAsync, valueContractInitForApi, valueInitForApi, ingestValueWebhookForApi } from "../src/value/valueApi.js";
 import {
@@ -377,7 +379,7 @@ describe("value realization engine", () => {
     expect(bad.status).toBe("INSUFFICIENT_EVIDENCE");
   });
 
-  test.each(["compatible", "future", "other-duration", "insufficient", "changed-coverage"])("value regression uses comparable signed periods (%s)", async variant => {
+  test.each(["compatible", "future", "other-duration", "insufficient", "changed-coverage", "older-method"])("value regression uses comparable signed periods (%s)", async variant => {
     const workspace = newWorkspace();
     const t1 = Date.UTC(2026, 1, 1, 12, 0, 0);
     const t2 = Date.UTC(2026, 1, 3, 12, 0, 0);
@@ -416,7 +418,9 @@ describe("value realization engine", () => {
     saveValueSnapshot(workspace, {
       v: 1,
       generatedTs: priorTs,
-      inputs: initial.inputs,
+      inputs: variant === "older-method" ? {
+        policySha256: initial.inputs!.policySha256, contractSha256: initial.inputs!.contractSha256, eventsSha256: initial.inputs!.eventsSha256
+      } : initial.inputs,
       scope: {
         type: "AGENT",
         id: "default"
@@ -607,6 +611,7 @@ describe("value event custody and scope", () => {
     const score = (currentEvents: ValueEvent[]) => scoreValueDimensions({ policy, contract, currentEvents, baselineEvents: claimed });
     const clean = score(actual), mixed = score([...actual, ...claimed]);
     expect(mixed.kpis.find(row => row.kpiId === "cost_usd")).toMatchObject({ currentValue: 23, baselineValue: null });
+    expect(mixed.kpis.find(row => row.kpiId === "build_success_rate")).toMatchObject({ currentValue: 0.6, baselineValue: null, delta: null, baselineTrustKindSummary: { selfReported: 1 } });
     expect(mixed.dimensions.economic).toBe(clean.dimensions.economic);
     policy.valuePolicy.allowSelfReportedInputs = false;
     expect(score(claimed).kpis.every(row => row.currentValue === null && row.baselineValue === null)).toBe(true);
@@ -683,6 +688,54 @@ describe("value event custody and scope", () => {
     writeFileSync(node.path, readFileSync(node.path, "utf8") + "\n# altered");
     expect(verifyValueWorkspace(workspace).ok).toBe(false);
     await expect(createValueSnapshot(scope)).rejects.toThrow(/signature|untrusted/i);
+  });
+
+  test.each([60, 120])("the whole %i-day period and its comparison include older measured spend", days => {
+    const workspace = newWorkspace();
+    const period = days * 86_400_000;
+    const ledger = openLedger(workspace);
+    try {
+      for (const [at, costUsd] of [[ts - 2 * period - 1, 99], [ts - 2 * period + 1, 5], [ts - period - 1, 7],
+        [ts - period + 1, 11], [ts - 1, 13]] as const) {
+        ledger.appendEvidence({ ts: at, runtime: "gateway", sessionId: "system", eventType: "llm_response",
+          meta: { trustTier: "OBSERVED", usageSource: "upstream-response", agentId: "default", usage: { total_tokens: 1, costUsd } }, payload: "fictional" });
+      }
+    } finally { ledger.close(); }
+    const { baseline, current } = observedValueWindows({ workspace, scopeType: "AGENT", scopeId: "default",
+      contract: loadValueContract({ workspace, agentId: "default" }), startTs: ts - period, endTs: ts },
+      { startTs: ts - 2 * period, endTs: ts - period - 1 });
+    expect(baseline.find(event => event.kpiId === "cost_usd")?.value).toBe(12);
+    expect(current.find(event => event.kpiId === "cost_usd")?.value).toBe(24);
+  });
+
+  test.each(["mirror", "unreachable", "cut off"])("gateway charges handle a second entry (%s)", kind => {
+    const workspace = newWorkspace(), ledger = openLedger(workspace);
+    const usage = { total_tokens: 43, costUsd: 10 };
+    const observed = { trustTier: "OBSERVED", agentId: "default" };
+    const row = { runtime: "gateway" as const, sessionId: "system", payload: "fictional" };
+    try {
+      ledger.appendEvidence({ ...row, eventType: "llm_request", meta: { ...observed, request_id: "real" } });
+      ledger.appendEvidence({ ...row, eventType: "llm_response", meta: { ...observed, request_id: "real", usage, usageSource: "upstream-response" } });
+      if (kind === "mirror") {
+        const args = { ledger, sessionId: "system", agentId: "default" };
+        const common = { provider: "openai", model: "local", runId: "fixture", correlationId: "id", bodySha256: "b".repeat(64), summary: "cost" };
+        appendBridgeRequestReceipt({ ...args, payload: { ...common, requestId: "copy", requestKind: "chat", leaseCarrier: null } });
+        appendBridgeResponseReceipt({ ...args, payload: { ...common, requestId: "copy", statusCode: 200, usage, durationMs: 20 } });
+        appendBridgeRequestReceipt({ ...args, payload: { ...common, requestId: "before-dispatch", requestKind: "chat", leaseCarrier: null } });
+      } else {
+        ledger.appendEvidence({ ...row, eventType: "llm_request", meta: { ...observed, request_id: "second" } });
+        ledger.appendEvidence({ ...row, eventType: "gateway", meta: { stage: "request_error", request_id: "second", status: 502,
+          ...(kind === "unreachable" ? { connectFailed: "ECONNREFUSED" } : {}) } });
+      }
+    } finally { ledger.close(); }
+    const now = Date.now();
+    for (const scopeType of ["AGENT", "WORKSPACE"] as const) {
+      const events = collectObservedValueEvents({ workspace, scopeType, scopeId: "default",
+        contract: loadValueContract({ workspace, agentId: "default" }), startTs: now - 60000, endTs: now });
+      expect(events.find(row => row.kpiId === "cost_usd")?.value).toBe(kind === "cut off" ? undefined : 10);
+    }
+    if (kind === "mirror") expect(projectBudgetUsage(readBudgetEvents(workspace), "default", now).minute)
+      .toMatchObject({ llmCostUsd: 10, llmTokens: 43, llmRequests: 1 });
   });
 
   test("refreshing a signed report never adds a second observation or reuses an incomplete subtotal", async () => {

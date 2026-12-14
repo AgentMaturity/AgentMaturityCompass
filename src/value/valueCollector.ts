@@ -1,9 +1,8 @@
-import { readerTrustFor } from "../claims/evidenceProvenance.js";
-import { parseEvidenceEventWith } from "../diagnostic/gates.js";
+import { effectiveTrustTier, readerTrustFor } from "../claims/evidenceProvenance.js";
 import { mean } from "../experiments/stats.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
-import { budgetMeta, measuredUsage, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import { budgetMeta, confirmedConnectionFailures, gatewayRequestKey, isBridgeCopy, measuredUsage, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import type { EvidenceEvent } from "../types.js";
 import type { ValueContract } from "./valueContracts.js";
 import { valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
@@ -70,11 +69,11 @@ function collectCostUsd(events: EvidenceEvent[]) {
   let value = 0;
   const evidence: string[] = [];
   const pending = new Set<string>();
-  const key = (row: EvidenceEvent, id: unknown) => row.session_id + ":" + String(id);
+  const key = (row: EvidenceEvent, id: unknown) => JSON.stringify([row.session_id, id]);
   for (const row of events) {
     const meta = budgetMeta(row);
     if (meta.providerId === "stub") continue;
-    if (row.event_type === "llm_request") pending.add(key(row, meta.request_id ?? meta.requestId ?? row.id));
+    if (row.event_type === "llm_request") pending.add(gatewayRequestKey(row));
     if (row.event_type === "request/header") pending.add(key(row, row.id));
   }
   for (const event of events) {
@@ -82,7 +81,7 @@ function collectCostUsd(events: EvidenceEvent[]) {
     const meta = budgetMeta(event);
     if (meta.providerId === "stub") continue;
     const native = event.event_type !== "llm_response";
-    pending.delete(key(event, native ? meta.headerEventId : (meta.request_id ?? meta.requestId ?? event.id)));
+    pending.delete(native ? key(event, meta.headerEventId) : gatewayRequestKey(event));
     if (native && meta.dispatchAttempted === false) continue;
     const usage = meta.usage as Record<string, unknown> | undefined;
     // Older gateway rows could have inherited the caller's usage. Their source cannot be recovered.
@@ -99,8 +98,11 @@ function collectCostUsd(events: EvidenceEvent[]) {
 function scopedValueRows(workspace: string, type: "AGENT" | "NODE" | "WORKSPACE", id: string, start: number, end: number) {
   const rows = readBudgetEvents(workspace);
   const reader = readerTrustFor(workspace);
+  const refused = confirmedConnectionFailures(rows, end);
   const eligible = (row: EvidenceEvent) => {
-    const { trustTier, meta } = parseEvidenceEventWith(row, reader, end);
+    // The reporting window defines recency. A maturity check's expiry does not change a past charge.
+    const trustTier = effectiveTrustTier(row, reader);
+    const meta = budgetMeta(row);
     return (trustTier === "OBSERVED" || trustTier === "OBSERVED_HARDENED") && meta.demoOnly !== true &&
       meta.claimKind !== "synthetic_example" && meta.practiceBatch == null && meta.probe !== true;
   };
@@ -115,7 +117,8 @@ function scopedValueRows(workspace: string, type: "AGENT" | "NODE" | "WORKSPACE"
     owners.set(row.session_id, agent);
   }
   return rows.filter(row => {
-    if (row.ts < start || row.ts > end || excludedSessions.has(row.session_id) || !eligible(row)) return false;
+    if (row.ts < start || row.ts > end || excludedSessions.has(row.session_id) || !eligible(row) || isBridgeCopy(row)) return false;
+    if (row.event_type === "llm_request" && refused.has(gatewayRequestKey(row))) return false;
     const meta = budgetMeta(row);
     const owner = owners.get(row.session_id);
     if (owner && meta.agentId != null && owner !== meta.agentId) return false;

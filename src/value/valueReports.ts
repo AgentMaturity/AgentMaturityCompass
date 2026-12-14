@@ -13,7 +13,7 @@ import { collectForecastSignals } from "../forecast/forecastSignals.js";
 import { evaluateValueEvidenceGates } from "./valueEvidenceGates.js";
 import { attributeValue } from "./valueAttribution.js";
 import { observedValueWindows } from "./valueCollector.js";
-import { eligibleValueEvents, scoreValueDimensions, trustKindShares } from "./valueScoring.js";
+import { eligibleValueEvents, scoreValueDimensions, trustCoverage, trustKindShares } from "./valueScoring.js";
 import { computeEconomicSignificance, detectValueRegression } from "./valueRisk.js";
 import {
   listValueReports,
@@ -82,13 +82,16 @@ function nullifySnapshotNumbers(snapshot: ValueSnapshot): ValueSnapshot {
 }
 
 /** Losing a measurement can change a weighted score even when no measured result has changed. */
+// Bump when the definition of a measured KPI changes. Older reports remain verifiable.
+const measurementMethod = "amc.value.receipts.v2";
+
 function comparableEarlier(prior: ValueSnapshot, current: ValueSnapshot): boolean {
   const measured = (snapshot: ValueSnapshot) => canonicalize(snapshot.kpis.filter(row => row.currentValue !== null).map(row =>
-    [row.kpiId, (row.trustKindSummary.observed ?? 0) > 0, (row.trustKindSummary.attested ?? 0) > 0,
-      (row.trustKindSummary.selfReported ?? 0) > 0]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+    [row.kpiId, trustCoverage(row.trustKindSummary)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
   return prior.status === "OK" && current.status === "OK" && prior.generatedTs === prior.baselines.endTs &&
     prior.generatedTs < current.generatedTs && prior.baselines.windowDays === current.baselines.windowDays &&
-    !!prior.inputs && prior.inputs.contractSha256 === current.inputs?.contractSha256 &&
+    prior.inputs?.measurementMethod === measurementMethod && current.inputs?.measurementMethod === measurementMethod &&
+    prior.inputs.contractSha256 === current.inputs.contractSha256 &&
     prior.inputs.policySha256 === current.inputs.policySha256 &&
     prior.baselines.endTs - prior.baselines.startTs === current.baselines.windowDays * 86400000 &&
     measured(prior) === measured(current);
@@ -138,7 +141,7 @@ async function createValueSnapshotRun(params: {
     };
   };
   const { currentEvents, baselineEvents } = selectEvents();
-  const inputs = { contractSha256, policySha256, eventsSha256: sha256Hex(canonicalize({ currentEvents, baselineEvents })) };
+  const inputs = { measurementMethod, contractSha256, policySha256, eventsSha256: sha256Hex(canonicalize({ currentEvents, baselineEvents })) };
 
   const scoring = scoreValueDimensions({
     contract,

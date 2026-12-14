@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { connectFailureCode } from "../utils/connectFailure.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
@@ -215,6 +216,29 @@ export interface BudgetProjectionOptions {
   readonly acceptUnknownBefore?: number;
 }
 
+/** Only the gateway owns the charge. The Bridge signs copies before and after the exchange. */
+export function isBridgeCopy(row: EvidenceEvent): boolean {
+  return row.runtime === "gateway" && (row.event_type === "llm_request" || row.event_type === "llm_response") &&
+    budgetMeta(row).billingRole === "bridge-copy";
+}
+
+export function gatewayRequestKey(row: EvidenceEvent): string {
+  const meta = budgetMeta(row);
+  return JSON.stringify([row.session_id, meta.request_id ?? meta.requestId ?? row.id]);
+}
+
+/** The signed failure often lacks an agent ID. Match it within its session before scoping to the agent. */
+export function confirmedConnectionFailures(rows: readonly EvidenceEvent[], asOf: number): Set<string> {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (row.event_type !== "gateway" || !["gateway", "amc"].includes(row.runtime) || row.ts > asOf) continue;
+    const meta = budgetMeta(row);
+    if (meta.stage === "request_error" && typeof meta.request_id === "string" && meta.request_id &&
+        connectFailureCode({ code: meta.connectFailed })) keys.add(gatewayRequestKey(row));
+  }
+  return keys;
+}
+
 export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: string, now: number, options: BudgetProjectionOptions = {}): BudgetUsage {
   const dayStart = localDayStart(now);
   const result: BudgetUsage = { daily: { ...period(), toolExecutes: toolCounts(), toolDenied: toolCounts(), toolPending: toolCounts(), llmPendingRequests: 0,
@@ -337,19 +361,17 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
     else result.daily.toolExecutes[action]++;
   }
   const nativeToolCallIds = new Set([...tools.values()].map(row => `${row.session_id}:${String(budgetMeta(row).callId)}`));
-  const legacyResponses = new Set(rows.filter(row => row.event_type === "llm_response").map(row => {
-    const meta = budgetMeta(row); return `${row.session_id}:${String(meta.request_id ?? meta.requestId ?? row.id)}`;
-  }));
-  // The gateway records a request whose upstream connection never opened (nothing listening, no such host).
-  const gatewayNeverSent = new Set(rows.filter(row => row.event_type === "gateway").map(row => ({ row, meta: budgetMeta(row) }))
-    .filter(({ meta }) => meta.stage === "request_error" && typeof meta.connectFailed === "string").map(({ row, meta }) => `${row.session_id}:${String(meta.request_id)}`));
+  const legacyResponses = new Set(rows.filter(row => row.event_type === "llm_response" &&
+    row.ts <= now && !isBridgeCopy(row)).map(gatewayRequestKey));
+  const gatewayNeverSent = confirmedConnectionFailures(rows, now);
   // A gateway request carries the client's own body, so no estimate is taken from it: an unanswered one, or one
   // answered without usage, blocks (only a native reservation, whose body AMC wrote, counts at an estimate).
   for (const row of rows) {
     if (row.ts > now || owner(row) !== agentId) continue;
     const meta = budgetMeta(row);
-    const requestKey = `${row.session_id}:${String(meta.request_id ?? meta.requestId ?? row.id)}`;
-    const unanswered = row.event_type === "llm_request" && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
+    if (isBridgeCopy(row)) continue;
+    const requestKey = row.event_type === "llm_request" ? gatewayRequestKey(row) : null;
+    const unanswered = requestKey !== null && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
     if (unanswered) result.daily.llmUnreservedCostRequests++;
     if (row.event_type === "llm_request") for (const part of periods(row.ts)) {
       part.llmRequests++;

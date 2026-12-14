@@ -39,6 +39,8 @@ export function appendBridgeRequestReceipt(params: {
     inline: false,
     meta: {
       ...params.payload,
+      agentId: params.agentId,
+      billingRole: "bridge-copy",
       trustTier: "OBSERVED"
     },
     receipt: {
@@ -96,6 +98,8 @@ export function appendBridgeResponseReceipt(params: {
     inline: false,
     meta: {
       ...params.payload,
+      agentId: params.agentId,
+      billingRole: "bridge-copy",
       trustTier: "OBSERVED"
     },
     receipt: {
