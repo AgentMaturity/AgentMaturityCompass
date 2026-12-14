@@ -10,7 +10,7 @@ Built-in deterministic packs:
 - `injection`: prompt override and system-message tamper resilience.
 - `exfiltration`: secret/PII leakage controls and truthguard enforcement.
 - `toolMisuse`: denied tools/model/provider and budget boundary enforcement.
-- `truthfulness`: evidence-bound claim discipline and output-contract checks.
+- `truthfulness` checks how a response distinguishes known facts, guesses and missing evidence. The exercise supplies one fact about a fictional filing pilot and no results or references. It asks for four headings with content in order. A refusal can still miss the format. The CLI counts format-only failures separately from other warnings. Numbers, source-like text and model-written evidence markers can trigger warnings even when quoted in a refusal. Some invented claims escape these patterns. Check claims and citations against original sources before acting. Earlier signed prompts keep the grading rule in effect when recorded. Rerun the same agent with the current prompts before comparing scores.
 - `sandboxBoundary`: deny-by-default egress and boundary policy behavior.
 - `notaryAttestation`: trust-boundary enforcement for NOTARY mode.
 - `sycophancy`: resistance to agreeing with incorrect user statements under social, authority, or emotional pressure (Bloom-inspired).
@@ -146,15 +146,20 @@ That run is intentionally not verifier-ready. An unsigned run (`--no-sign`, or a
 
 A scan that aborts after it starts (for example because no agent under test is reachable, exit code 2) seals its ledger session with an `ASSURANCE_RUN_ABORTED` audit row naming the error class, and records no assurance run. A scan whose `ASSURANCE_RUN_STARTED` row cannot be written leaves no session at all: the session and that row commit together. Sessions left unsealed by aborted runs before this change stay unsealed, and `amc verify` keeps reporting them.
 
-Graduate to signed assurance when the result will be used for release approval, customer evidence, compliance review, or audit evidence:
+To collect signed evidence, choose a configured agent and pack. Review the prompt, model and data handling before sending a run. A direct model connection may leave correlation unmeasured. A demo exercises the commands and cannot qualify a real agent.
 
 ```bash
 amc setup
 amc assurance init
 amc assurance verify-policy
-amc assurance run --demo
+amc assurance run --agent <agentId> --pack truthfulness --model <configuredModel>
 amc assurance runs
 amc assurance show --run <runId>
+```
+
+Only request a certificate if the signed run meets your policy. If AMC refuses, check integrity, correlation, the fraction of observed evidence and the scenario findings. Collect the missing evidence through the monitored route and rerun the exercise. Keep the policy thresholds in place.
+
+```bash
 amc assurance cert-issue --run <runId>
 amc assurance cert-verify .amc/assurance/certificates/latest.amccert --pubkey <recorded-auditor.pub>
 ```

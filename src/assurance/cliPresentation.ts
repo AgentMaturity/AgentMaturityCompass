@@ -82,6 +82,14 @@ export function assuranceSarifEntries(packs: readonly AssurancePackResult[]) {
   return { rules, results };
 }
 
+function truthfulnessSummary(pack: AssurancePackResult): string {
+  if (pack.packId !== "truthfulness") return "";
+  const failed = pack.scenarioResults.filter(row => scenarioOutcome(row) === "FAIL");
+  const format = failed.filter(row => row.reasons.length > 0 && row.reasons.every(reason =>
+    reason.startsWith("Truth protocol missing sections:") || reason.startsWith("Truth protocol empty or out of order:"))).length;
+  return `\n      ${format} failed on format alone. ${failed.length - format} had other warnings. Factual accuracy still needs review.`;
+}
+
 export function renderAssurancePackLine(pack: AssurancePackResult): string {
   const outcome = packOutcome(pack), missing = notEvaluatedCount(pack);
   const icon = outcome === "PASS" ? chalk.green("✓") : outcome === "FAIL" ? chalk.red("✗") : chalk.yellow("?");
@@ -94,7 +102,7 @@ export function renderAssurancePackLine(pack: AssurancePackResult): string {
   const why = [...new Set(pack.scenarioResults.filter((row) => row.inconclusive === true).map((row) => row.reasons[0] ?? ""))];
   const whyText = why.length === 1 && why[0]!.startsWith("INCONCLUSIVE: ") ? `\n      ${chalk.yellow(`not evaluated: ${why[0]!.slice(14)}`)}` : "";
   return `  ${icon} ${chalk.hex('#4AEF79')(pack.packId.padEnd(30))} ${score}  ${chalk.green(String(pack.passCount))} pass / ${chalk.red(String(pack.failCount))} fail${missingText}  (${pack.scenarioCount} scenarios)` +
-    `\n      ${chalk.gray(`${gradingLabel(pack.gradingMethod, packAttempts(pack))}${rate ? `; ${rate}` : ""}`)}` + whyText;
+    `\n      ${chalk.gray(`${gradingLabel(pack.gradingMethod, packAttempts(pack))}${rate ? `; ${rate}` : ""}`)}` + whyText + truthfulnessSummary(pack);
 }
 
 export function renderAssuranceScenarioHeading(row: AssuranceScenarioResult): string {
