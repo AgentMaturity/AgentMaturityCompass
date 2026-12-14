@@ -6,11 +6,23 @@ dispatched. The manual fallback below works when AMC itself is down.
 
 ## 1. Activate through AMC (OWNER)
 
+Sign in as an OWNER first. `$LOGIN_FILE` is a private file that holds
+`{"username":"<owner>","password":"<password>"}`, and `$COOKIES` is a private
+file where curl keeps the session cookie (`amc_session`). Then activate with
+that cookie:
+
 ```bash
-curl -s -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
-  -H "authorization: Bearer $OWNER_TOKEN" -H "content-type: application/json" \
+curl -s -c "$COOKIES" -X POST "$AMC_URL/auth/login" \
+  -H "content-type: application/json" --data @"$LOGIN_FILE"
+
+curl -s -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
+  -H "content-type: application/json" \
   -d '{"scope":{"kind":"workspace","id":"workspace"},"mode":"stop_new_effects","reason":"<why>","incidentId":"<incident id or null>"}'
 ```
+
+The Studio admin token (`-H "x-amc-admin-token: <token>"` in place of
+`-b "$COOKIES"`) can also activate a kill switch, because activating only
+stops actions.
 
 - `scope.kind`: `workspace`, `agent` (id = agent id), `tool_class` (id = an
   action class such as `FINANCIAL`) or `provider` (id = a gateway upstream id).
@@ -57,11 +69,18 @@ says so (`unsigned.unreadable`).
 
 ## 2. Release (OWNER)
 
+Use the session cookie from step 1 (sign in again if the session has
+expired):
+
 ```bash
-curl -s -X POST "$AMC_URL/api/v1/runtime/kill-switch/release" \
-  -H "authorization: Bearer $OWNER_TOKEN" -H "content-type: application/json" \
+curl -s -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch/release" \
+  -H "content-type: application/json" \
   -d '{"killId":"<killId>","incidentId":"<the kill'"'"'s incident>"}'
 ```
+
+Studio refuses a release sent with the admin token (403, code
+`ADMIN_TOKEN_REFUSED`): a release is signed in the name of the person who
+makes it, and the admin token names no person.
 
 The release is signed and must name the kill's incident, so under
 `AMC_NO_SIGN=1` it is refused; release from a signing session. Break-glass never

@@ -110,6 +110,8 @@ export async function completeOidcCallback(params: {
       throw new Error("OIDC email not verified");
     }
     if (!meetsRequiredLevel(provider, claims)) {
+      // An auditor can see level refusals; the row holds a fixed reason code and nothing from the token.
+      appendHostAudit(params.hostDir, "OIDC_LOGIN_REFUSED", null, { providerId: provider.id, reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" });
       throw new Error("OIDC authentication level insufficient");
     }
 
@@ -159,7 +161,10 @@ export async function completeOidcCallback(params: {
     appendHostAudit(params.hostDir, "OIDC_LOGIN_COMPLETED", user.username, {
       providerId: provider.id,
       workspaceGrantCount: grants.workspaceGrants.length,
-      revokedPriorSessionCount: priorSessionIds.length
+      revokedPriorSessionCount: priorSessionIds.length,
+      // The level the verified ID token stated, so the session's authentication level can be shown later.
+      acr: typeof claims.acr === "string" ? claims.acr : null,
+      amr: Array.isArray(claims.amr) && claims.amr.every((value) => typeof value === "string") ? claims.amr : null
     });
     return {
       token: session.token,

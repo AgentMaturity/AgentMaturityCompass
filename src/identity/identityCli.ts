@@ -81,7 +81,7 @@ export function identityProviderAddOidcCli(params: {
   // Re-adding a provider (for example to rotate its secret) keeps a required level unless the caller sets or removes it.
   const previous = loadIdentityConfig(params.hostDir).identity.providers.find((provider) => provider.id === params.providerId);
   const kept = previous?.type === "OIDC" ? previous.oidc : undefined;
-  const record = identityProviderSchema.parse({
+  const parsed = identityProviderSchema.safeParse({
     id: params.providerId,
     type: "OIDC",
     displayName: params.displayName ?? params.providerId,
@@ -109,6 +109,12 @@ export function identityProviderAddOidcCli(params: {
       requiredAmr: params.requiredAmr === undefined ? kept?.requiredAmr : params.requiredAmr ?? undefined
     }
   });
+  if (!parsed.success) {
+    // Name the settings, never the values: a value the caller sent is not echoed back.
+    const settings = [...new Set(parsed.error.issues.map((issue) => issue.path.filter((part): part is string => typeof part === "string").pop() ?? "provider"))];
+    throw new Error(`Invalid OIDC provider setting: ${settings.join(", ")}. Nothing was changed.`);
+  }
+  const record = parsed.data;
   // The record is valid before the stored secret is replaced, so a refused setting leaves both as they were.
   setHostVaultSecret(params.hostDir, `identity/${params.providerId}/oidc/clientSecret`, clientSecret);
   return nextConfig(params.hostDir, (config) => {

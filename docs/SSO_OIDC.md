@@ -34,6 +34,10 @@ A provider can carry two optional settings that make sign-in require a stronger 
 
 The identity provider enforces the factor. AMC only checks the provider's statement of it in the signed ID token, after the token is verified and before any user, role or session is created. A missing or malformed claim is a refusal: the browser gets 401 "OIDC authentication level insufficient" and no session cookie. When neither setting is present, sign-in is unchanged. Which `acr` and `amr` values mean a second factor depends on the provider; read its documentation and test a sign-in before you rely on the setting.
 
+This check applies only to this OIDC provider. Local passwords and compact sign-in follow separate rules. If everyone must meet this level through OIDC, set `identity.localAuth.passwordLoginEnabled: false` and disable other sign-in routes including compact sign-in. Test that alternate routes are actually closed and confirm the required claims on a real sign-in before relying on the configuration.
+
+A sign-in refused for its level writes an `OIDC_LOGIN_REFUSED` row to the host audit with the provider id and the reason code `AUTHENTICATION_LEVEL_INSUFFICIENT` and no token content, and the `OIDC_LOGIN_COMPLETED` row of a completed sign-in records the `acr` and `amr` that the verified ID token carried.
+
 The `amc identity provider add oidc` command has no flag for these settings yet. Set them through the Studio API, `POST /api/v1/identity/provider/add-oidc` (OWNER), with `requiredAcr` and `requiredAmr` in the body beside the other provider fields. It writes the signed identity configuration. Adding the same provider again, from the command (for example to rotate the client secret) or from the API, keeps both settings unless the body gives a new value; `null` removes a setting. A malformed value or an unknown setting name is refused before the stored secret or the configuration changes, and a signed configuration with an unknown key in a provider's `oidc` block fails to load.
 
 ## Login Flow
@@ -76,7 +80,7 @@ The pending-state store requires verifiable POSIX ownership and enforces owner-o
 
 The router binds pending OIDC state to the initiating browser with an `HttpOnly`, `SameSite=Lax` correlation cookie scoped to `/host/api/auth/oidc/<providerId>/callback` and revokes any prior identity session recorded at login start or presented on callback when issuing the replacement session. Browser correlation, process-restart survival, wrong-browser refusal, and prior-session revocation are verified through the host router against a local emulated OIDC provider.
 
-The only provider settings beyond the connection details are `requiredAcr` and `requiredAmr` (see [Require an authentication level](#require-an-authentication-level)). Signed identity YAML that AMC wrote remains valid. A file edited by hand with any other key in a provider's `oidc` block now fails to load, so that a misspelled level setting cannot silently turn the check off. It does not add standard SAML, SCIM fixes or recorded live Okta/Entra interoperability.
+The only provider settings beyond the connection details are `requiredAcr` and `requiredAmr` (see [Require an authentication level](#require-an-authentication-level)). Signed identity YAML that AMC wrote is valid. A file edited by hand with any other key in a provider's `oidc` block fails to load, so that a misspelled level setting cannot silently turn the check off. AMC's OIDC sign-in does not provide standard SAML, and no live interoperability with Okta or Entra has been recorded.
 
 The claim policy follows [OpenID Connect Core's ID token and validation sections](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation). The ten-minute issuance window and algorithm restriction are AMC policy. AMC does not use the returned access token, so this login path does not add `at_hash` validation.
 

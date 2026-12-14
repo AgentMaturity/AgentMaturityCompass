@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
-import { createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
+import { createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, openHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import {
@@ -597,7 +597,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     }
   }, 40_000);
 
-  test("OIDC refuses a sign-in below a provider's required acr or amr, and asks the provider for the required acr", async () => {
+  test("OIDC refuses a sign-in whose acr is not exactly the required one or whose amr lacks a required value, and asks the provider for the required acr", async () => {
     const { hostDir } = initHostWorkspace("amc-identity-oidc-level-");
     const routerPort = await pickPort();
     const oidcPort = await pickPort();
@@ -651,6 +651,25 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       const amrOk = await signIn("amrlevel", { amr: ["otp", "pwd", "hwk"], email: "amr-user@example.com", sub: "oidc-user-2" });
       expect(amrOk.status, amrOk.body).toBe(302);
       expect(amrOk.session).toBe(true);
+
+      // Each level refusal leaves one host audit row with the provider and a reason code and nothing from the token;
+      // each completed sign-in records the level the verified ID token stated.
+      const handle = openHostDb(hostDir);
+      const rows = (() => {
+        try {
+          return handle.db.prepare("SELECT event_type, meta_json FROM host_audit WHERE event_type IN ('OIDC_LOGIN_REFUSED', 'OIDC_LOGIN_COMPLETED') ORDER BY ts, rowid")
+            .all() as Array<{ event_type: string; meta_json: string }>;
+        } finally { handle.close(); }
+      })();
+      const refusedRows = rows.filter((row) => row.event_type === "OIDC_LOGIN_REFUSED").map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
+      expect(refusedRows).toEqual([...Array(3).fill({ providerId: "acrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" }),
+        ...Array(3).fill({ providerId: "amrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" })]);
+      for (const row of rows.filter((item) => item.event_type === "OIDC_LOGIN_REFUSED")) {
+        expect(row.meta_json).not.toMatch(/eyJ|urn:example|pwd|otp/);
+      }
+      const completed = rows.filter((row) => row.event_type === "OIDC_LOGIN_COMPLETED").map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
+      expect(completed).toEqual([expect.objectContaining({ providerId: "acrlevel", acr: "urn:example:loa:mfa", amr: null }),
+        expect.objectContaining({ providerId: "amrlevel", acr: null, amr: ["otp", "pwd", "hwk"] })]);
     } finally {
       await host.close();
       await provider.close();
@@ -668,6 +687,40 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
           issuer: "https://idp.example", clientId: "client", clientSecretFile: "unused-secret.txt", redirectUri: "https://amc.example/cb", requireAcr: "x" }) });
       expect(response.status).toBe(400);
       expect((await response.json() as { error: string }).error).toContain("Unknown OIDC provider setting: requireAcr");
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  test("the add-oidc route answers a malformed level setting with 400 that names the setting, and sets a valid level", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-route-");
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "route-level-client-secret");
+    identityInitCli(hostDir);
+    const { handleIdentityRoute } = await import("../src/api/identityRouter.js");
+    const server = createServer((req, res) => { void handleIdentityRoute(req.url ?? "", req.method ?? "", req, res, process.cwd()); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const base = { hostDir, providerId: "routelevel", issuer: "https://idp.example", clientId: "route-client", clientSecretFile,
+      redirectUri: "https://amc.example/host/api/auth/oidc/routelevel/callback" };
+    const oidc = () => {
+      const provider = loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "routelevel");
+      return provider?.type === "OIDC" ? provider.oidc : undefined;
+    };
+    try {
+      const { port } = server.address() as { port: number };
+      const post = (body: Record<string, unknown>) => fetch(`http://127.0.0.1:${port}/api/v1/identity/provider/add-oidc`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      for (const [setting, bad] of [["requiredAcr", { requiredAcr: "" }], ["requiredAmr", { requiredAmr: [] }]] as const) {
+        const refused = await post({ ...base, ...bad });
+        expect(refused.status, setting).toBe(400);
+        const { error } = await refused.json() as { error: string };
+        expect(error, setting).toContain(`Invalid OIDC provider setting: ${setting}`);
+        expect(error, setting).not.toContain("route-level-client-secret");
+        expect(oidc(), setting).toBeUndefined();
+      }
+      const added = await post({ ...base, requiredAcr: "urn:example:loa:mfa", requiredAmr: ["pwd", "otp"] });
+      expect(added.status, await added.clone().text()).toBe(201);
+      expect(oidc()).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["pwd", "otp"] });
     } finally {
       await new Promise((done) => server.close(done));
     }

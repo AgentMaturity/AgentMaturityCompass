@@ -2,7 +2,7 @@ import { z } from "zod";
 import { activeUserRecord } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import { recordApprovalDecisionMetric } from "../ops/metrics/metricsMiddleware.js";
-import { ADMIN_TOKEN_APPROVAL_REFUSED } from "./adminTokenApproval.js";
+import { ADMIN_TOKEN_APPROVAL_REFUSED, ADMIN_TOKEN_REFUSED_CODE } from "./adminTokenApproval.js";
 import {
   approvalRequestBindingDigest,
   cancelApprovalRequest,
@@ -40,7 +40,7 @@ export const studioApprovalDenyInputSchema = z.object({
 export type StudioApprovalDecisionInput = Omit<z.infer<typeof studioApprovalDecisionInputSchema>, "esign">;
 
 export class ApprovalStudioError extends Error {
-  constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number) {
+  constructor(readonly statusCode: 400 | 403 | 409 | 429, message: string, readonly retryAfterSeconds?: number, readonly code?: string) {
     super(message);
   }
 }
@@ -215,7 +215,7 @@ export async function decideApprovalInStudio(params: {
     throw new ApprovalStudioError(400, "decision and mode conflict");
   }
   if (params.actor.isAdmin && decision !== "DENY") {
-    throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED);
+    throw new ApprovalStudioError(403, ADMIN_TOKEN_APPROVAL_REFUSED, undefined, ADMIN_TOKEN_REFUSED_CODE);
   }
 
   const inbox = requireTrustedPendingApproval({

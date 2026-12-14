@@ -23,7 +23,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { observedRates, readObservedRows } from "../watch/observedTraffic.js";
 import { activateKillSwitch, killSwitchStatus, releaseKillSwitch, type KillSwitchRecord } from "../runtime/killSwitch.js";
-import { ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
+import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 
 function numericLimit(value: unknown, fallback: number): number {
   const parsed = Number.parseInt(String(value ?? fallback), 10);
@@ -289,7 +289,7 @@ export async function handleKillSwitchRoute(
     return true;
   }
   if (adminToken && pathname.endsWith("/release")) {
-    apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED);
+    apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED, ADMIN_TOKEN_REFUSED_CODE);
     return true;
   }
   const body = await bodyJson<Record<string, unknown>>(req);

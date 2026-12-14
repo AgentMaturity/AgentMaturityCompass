@@ -172,19 +172,20 @@ export function apiSuccess(res: ServerResponse, data: unknown, status = 200): vo
 }
 
 /** A 500 body never carries the message: it goes to the log line as detail, with the request id that links them. */
-function writeError(res: ServerResponse, status: number, message: string, detail: unknown): void {
+function writeError(res: ServerResponse, status: number, message: string, detail: unknown, errorCode?: string): void {
   const { requestId } = ensureRequestContext(res);
   const req = requestOf.get(res);
   const oversized = req !== undefined && oversizedBodies.has(req);
   const code = oversized ? 413 : status;
   const error = oversized ? BODY_TOO_LARGE : code === 500 ? INTERNAL_SERVER_ERROR : message;
   res.writeHead(code, { 'Content-Type': 'application/json', 'X-Request-Id': requestId });
-  res.end(JSON.stringify({ ok: false, error, requestId }));
+  res.end(JSON.stringify({ ok: false, error, ...(errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
   logApiError(res, code, error, code === 500 || detail !== message ? detail : undefined);
 }
 
-export function apiError(res: ServerResponse, status: number, message: string): void {
-  writeError(res, status, message, message);
+/** `code`, when given, is a stable machine-readable reason a client can match instead of the message text. */
+export function apiError(res: ServerResponse, status: number, message: string, code?: string): void {
+  writeError(res, status, message, message, code);
 }
 
 /** The dispatcher's last resort: a generic 500, or, once headers are out, a log line and a destroyed socket. */

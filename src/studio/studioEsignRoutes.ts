@@ -3,6 +3,7 @@ import { authenticateUser, sessionFromRequest } from "../auth/authApi.js";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
 import type { UserRole } from "../auth/roles.js";
 import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { ADMIN_TOKEN_REFUSED_CODE } from "../approvals/adminTokenApproval.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionKind, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import {
   ApprovalStudioError,
@@ -133,7 +134,7 @@ function makeSigner(ctx: StudioEsignContext, signer: Signer, esign: { meaning: s
 function answerError(ctx: StudioEsignContext, error: unknown): boolean {
   if (!(error instanceof ApprovalStudioError)) return false;
   if (error.retryAfterSeconds !== undefined) ctx.res.setHeader("retry-after", String(error.retryAfterSeconds));
-  ctx.json(ctx.res, error.statusCode, { error: error.message });
+  ctx.json(ctx.res, error.statusCode, { error: error.message, ...(error.code === undefined ? {} : { code: error.code }) });
   return true;
 }
 
@@ -189,7 +190,11 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
       const transport = transportRefusal(ctx);
       if (transport !== null) { ctx.json(ctx.res, 403, { error: transport }); return; }
       const signer = sessionSigner(ctx);
-      if (signer === null) { ctx.json(ctx.res, 403, { error: "Only a signed-in workspace user can sign; the admin token cannot. Nothing was signed." }); return; }
+      if (signer === null) {
+        ctx.json(ctx.res, 403, { error: "Only a signed-in workspace user can sign; the admin token cannot. Nothing was signed.",
+          ...(ctx.auth.isAdmin ? { code: ADMIN_TOKEN_REFUSED_CODE } : {}) });
+        return;
+      }
       if (input.expectedRequestDigestSha256 === undefined) {
         ctx.json(ctx.res, 400, { error: "A signature needs expectedRequestDigestSha256, the request digest you reviewed. Nothing was signed." });
         return;

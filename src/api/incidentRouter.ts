@@ -23,7 +23,7 @@ import { signHexDigest, getSigningKey, getPublicKeyHistory } from '../crypto/key
 import { sha256Hex } from '../utils/hash.js';
 import { canonicalize } from '../utils/json.js';
 import { KeyProviderError } from '../keys/provider.js';
-import { ADMIN_TOKEN_STATEMENT_REFUSED } from '../approvals/adminTokenApproval.js';
+import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from '../approvals/adminTokenApproval.js';
 
 function normalizeSeverity(raw: string | undefined): IncidentSeverity {
   if (!raw) return 'WARN';
@@ -108,7 +108,7 @@ async function handleIncidentClockRoute(
       return true;
     }
     if (adminToken) {
-      apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED);
+      apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED, ADMIN_TOKEN_REFUSED_CODE);
       return true;
     }
     if (body.reviewerId !== undefined && text(body.reviewerId) !== principal) {

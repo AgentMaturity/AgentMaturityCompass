@@ -39,7 +39,7 @@ AMC's compliance engine (`src/compliance/`) already includes built-in mappings (
 |---|---|---|
 | Users identified and authenticated | Agent identity via gateway auth tokens | `audit` events with agent identity |
 | Credentials managed securely | No agent-provided keys in prompts | `AGENT_PROVIDED_KEY_IGNORED` denylist |
-| Multi-factor where appropriate | AMC supports time-based authenticator codes for password-based OWNER accounts. Verify enrollment and enforcement on all relevant paths, including recovery. Check host OIDC requirements against the actual identity provider. A second approver alone does not establish two-factor sign-in. | Enrollment records, sign-in refusals with a missing factor and the provider configuration |
+| Multi-factor where appropriate | AMC supports time-based authenticator codes for password-based OWNER accounts. Confirm enrollment and recovery. For OIDC-only sign-in, enforce the required factors at the identity provider, verify claims, disable local password login (`identity.localAuth.passwordLoginEnabled: false`) and disable alternate paths including compact sign-in. Verify each route in your deployment. A second approver alone does not establish two-factor sign-in. | Enrollment records, missing-factor refusals, tested provider configuration and alternate-route checks |
 
 **AMC Questions**: AMC-3.2.3 (identity verification), AMC-3.3.4 (credential handling)
 

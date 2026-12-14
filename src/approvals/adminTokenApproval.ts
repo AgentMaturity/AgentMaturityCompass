@@ -12,9 +12,12 @@ export const ADMIN_TOKEN_STATEMENT_REFUSED = "The admin token cannot sign a revi
   + "makes it. Sign in as a user with the needed role. If this workspace has no user yet, create the owner account in a terminal with "
   + "amc user init --username <you>. Nothing was recorded.";
 
+/** The one `code` every admin-token refusal answers with, so a client can tell it apart without matching text. */
+export const ADMIN_TOKEN_REFUSED_CODE = "ADMIN_TOKEN_REFUSED";
+
 /** Thrown where a route has no refusal of its own; Studio answers it 403 (studioInputErrors.ts). */
 export class AdminTokenApprovalRefusedError extends Error {
-  readonly code = "ADMIN_TOKEN_REFUSED";
+  readonly code = ADMIN_TOKEN_REFUSED_CODE;
   constructor(message = ADMIN_TOKEN_APPROVAL_REFUSED) {
     super(message);
     this.name = "AdminTokenApprovalRefusedError";

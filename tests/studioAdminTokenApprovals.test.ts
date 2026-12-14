@@ -71,12 +71,22 @@ describe("the admin token cannot approve in Studio", () => {
     const selection = pending();
     const response = await asAdmin(path(selection.approvalRequestId), body);
     expect(response.status).toBe(403);
-    const answer = await response.json() as { error: string };
+    const answer = await response.json() as { error: string; code?: string };
+    expect(answer.code).toBe("ADMIN_TOKEN_REFUSED");
     expect(answer.error).toContain("The admin token cannot approve");
     expect(answer.error).toContain("Sign in as a user with the needed role");
     expect(answer.error).toContain("amc user init --username <you>");
     expect(listApprovalDecisions(selection)).toEqual([]);
     expect(getApprovalInboxItem(selection).status).toBe("PENDING");
+  });
+
+  it("refuses an admin-token approval that carries an electronic signature with the same code, and records nothing", async () => {
+    const selection = pending();
+    const response = await asAdmin(`/approvals/requests/${selection.approvalRequestId}/decide`, { decision: "APPROVE_EXECUTE", reason: "Reviewed.",
+      expectedRequestDigestSha256: "0".repeat(64), esign: { meaning: "Approved", statementSha256: "0".repeat(64), password: "not-a-password" } });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED" });
+    expect(listApprovalDecisions(selection)).toEqual([]);
   });
 
   it("refuses an admin actor in the shared decision function before any audit row is written", async () => {
@@ -124,7 +134,8 @@ describe("the admin token cannot approve in Studio", () => {
     const body = { taskId: "tsk_admin_token", statement: "Reviewed the change." };
     const refused = await asAdmin(path, body);
     expect(refused.status).toBe(403);
-    const answer = await refused.json() as { error: string };
+    const answer = await refused.json() as { error: string; code?: string };
+    expect(answer.code).toBe("ADMIN_TOKEN_REFUSED");
     expect(answer.error).toContain("The admin token cannot sign a review, an attestation or a release");
     expect(answer.error).toContain("amc user init --username <you>");
     expect(listTransformAttestations(workspace, scope)).toEqual([]);
@@ -140,7 +151,7 @@ describe("the admin token cannot approve in Studio", () => {
     const path = `/api/v1/incidents/${incidentId}/oversight`;
     const refused = await asAdmin(path, { decision: "ACKNOWLEDGED", rationale: "Seen." });
     expect(refused.status).toBe(403);
-    expect((await refused.json() as { error: string }).error).toContain("The admin token cannot sign a review, an attestation or a release");
+    expect(await refused.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED", error: expect.stringContaining("The admin token cannot sign a review, an attestation or a release") });
     const recorded = await asUser(path, owner, { decision: "ACKNOWLEDGED", rationale: "Seen." });
     expect(recorded.status, await recorded.clone().text()).toBe(201);
     expect((await recorded.json() as { data: { reviewerId: string } }).data.reviewerId).toBe("fixture-owner");
@@ -166,13 +177,31 @@ describe("the admin token cannot approve in Studio", () => {
     const body = { killId, incidentId: "inc-kill-fixture" };
     const refused = await asAdmin("/api/v1/runtime/kill-switch/release", body);
     expect(refused.status).toBe(403);
-    const answer = await refused.json() as { error: string };
-    expect(answer.error).toContain("The admin token cannot sign a review, an attestation or a release");
+    expect(await refused.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED", error: expect.stringContaining("The admin token cannot sign a review, an attestation or a release") });
     expect(active()).toBe(true);
     const released = await asUser("/api/v1/runtime/kill-switch/release", owner, body);
     expect(released.status, await released.clone().text()).toBe(201);
     expect((await released.json() as { data: { releasedBy: string } }).data.releasedBy).toBe("fixture-owner");
     expect(active()).toBe(false);
+  });
+
+  it("follows the kill switch runbook: sign in, then activate and release with the session cookie alone", async () => {
+    // Exactly the headers the runbook's curl lines send: a JSON body and, after sign-in, the session cookie.
+    const login = await fetch(origin + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "fixture-owner", password: "fixture-owner-password" }) });
+    expect(login.status, await login.clone().text()).toBe(200);
+    const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(cookie).toMatch(/^amc_session=./);
+    const withCookie = (path: string, body: unknown) => fetch(origin + path, { method: "POST",
+      headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+    const activated = await withCookie("/api/v1/runtime/kill-switch", { scope: { kind: "agent", id: "runbook-fixture" },
+      mode: "stop_new_effects", reason: "runbook drill", incidentId: "inc-runbook-fixture" });
+    expect(activated.status, await activated.clone().text()).toBe(201);
+    const killId = (await activated.json() as { data: { killId: string } }).data.killId;
+    const released = await withCookie("/api/v1/runtime/kill-switch/release", { killId, incidentId: "inc-runbook-fixture" });
+    expect(released.status, await released.clone().text()).toBe(201);
+    expect((await released.json() as { data: { releasedBy: string } }).data.releasedBy).toBe("fixture-owner");
+    expect(killSwitchStatus(workspace).kills.some((kill) => kill.killId === killId)).toBe(false);
   });
 
   it("refuses an admin-token approval of an evidence request before it files anything; two signed-in people still reach quorum", async () => {
@@ -183,7 +212,7 @@ describe("the admin token cannot approve in Studio", () => {
 
     const refused = await asAdmin(`/audit/requests/${requestId}/approve`, { reason: "admin approve" });
     expect(refused.status).toBe(403);
-    expect((await refused.json() as { error: string }).error).toContain("The admin token cannot approve");
+    expect(await refused.json()).toMatchObject({ code: "ADMIN_TOKEN_REFUSED", error: expect.stringContaining("The admin token cannot approve") });
     expect(listApprovalRequests({ workspace })).toHaveLength(before);
     expect(auditRequestListForApi(workspace).find((row) => row.requestId === requestId)).toMatchObject({ status: "OPEN", pendingApprovalRequestId: null });
 
