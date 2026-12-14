@@ -69,6 +69,8 @@ helm template amc ./deploy/helm/amc -f ./deploy/helm/amc/examples/values-persist
 
 ## Changelog
 
+- In 0.4.2, Studio stops when `amc bootstrap` fails. The launcher reads the workspace from `AMC_WORKSPACE_DIR` so a path with spaces stays intact. Check the failed pod’s logs, correct the configuration and restart it.
+
 - 0.4.1: the ConfigMap sets `AMC_CONTROL_CHECKPOINT_DIR=<amcHomeState.mountPath>/control-checkpoints` (default `/home/amc/.config/amc/state/control-checkpoints`). On 0.4.0 the signed-control checkpoint root defaulted to `$HOME/.amc/control-checkpoints` on the read-only root filesystem. Upgrade notes: `docs/KUBERNETES_HELM_DEPLOYMENT.md`, "Upgrading to chart 0.4.1".
 
 ## Terraform

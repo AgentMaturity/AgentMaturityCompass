@@ -328,6 +328,10 @@ node scripts/deploy/rollback-drill.mjs --image-a amc-studio:s1-a --image-b amc-s
   --secrets-dir ./drill-secrets --out ./rollback-receipt.json
 ```
 
+### Upgrading to chart 0.4.2
+
+If bootstrap fails, the Studio container exits before serving requests. Check the previous container log in a private terminal. Confirm the bootstrap Secret, the mounted files and the writable volumes. Fix the cause and repeat the upgrade. Keep bootstrap enabled for a fresh workspace. The chart passes the configured workspace path as a single argument through setup, optional ledger encryption and startup.
+
 ### Upgrading to chart 0.4.1
 
 Chart 0.4.1 sets `AMC_CONTROL_CHECKPOINT_DIR` to `<amcHomeState.mountPath>/control-checkpoints` (by default `/home/amc/.config/amc/state/control-checkpoints`), on the `<release>-amc-state` claim and outside the workspace. Signed control journals (firewall, guardrails, legal holds, compiled-control activation) keep their checkpoints and trust pins there. On chart 0.4.0 the root defaulted to `$HOME/.amc/control-checkpoints`, on the read-only root filesystem, where those journals cannot write. Existing releases need this upgrade before a firewall, guardrail, legal-hold or compiled-control change can be published:

@@ -45,7 +45,7 @@ Every path below is documented and none is qualified. In D-03's vocabulary a dep
 | Audience | Path | Status |
 |---|---|---|
 | Single host | Compose TLS stack (`deploy/compose/docker-compose.tls.yml`): Caddy with a private CA, named volumes `amc_data`, `amc_state`, `amc_control_checkpoints`, `amc_notary_data` and `caddy_data`, the image pinned by `AMC_STUDIO_IMAGE` in `.env` | documented; not qualified; run end to end on 2026-11-08 on linux/arm64 ([COMPOSE.md, What was run](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/COMPOSE.md#what-was-run)) |
-| Cluster | Helm chart 0.4.1 (`deploy/helm/amc`) with `image.digest` and `image.requireDigest=true`, claims `<release>-amc` and `<release>-amc-state` | documented; not qualified ([TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md)) |
+| Cluster | Helm chart 0.4.2 (`deploy/helm/amc`) with `image.digest` and `image.requireDigest=true`, claims `<release>-amc` and `<release>-amc-state` | documented; not qualified ([TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md)) |
 | Loopback or private network | Compose HTTP stack (`deploy/compose/docker-compose.yml`), ports published on `AMC_PUBLISH_ADDRESS` (default `127.0.0.1`) | documented; not qualified |
 | Not for Studio | Railway, Vercel | standalone API only; not qualified |
 
@@ -99,7 +99,7 @@ Open:
 
 ## Kubernetes (Helm)
 
-Chart 0.4.1, like every chart since 0.2.0, renders no Secret by default and refuses `replicaCount` other than 1 (the workspace has a single writer). Create the `amc-bootstrap` Secret first, from files only you can read, then install:
+Chart 0.4.2 requires `replicaCount` to be 1 because each workspace has a single writer. It renders no Secret by default. Create the `amc-bootstrap` Secret from private files before installing.
 
 ```bash
 node scripts/deploy/deploy-pack-check.mjs   # helm lint, renders and kubeconform when installed

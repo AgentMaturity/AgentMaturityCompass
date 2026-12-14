@@ -153,13 +153,13 @@ describe("Caddy upstream keep-alive (coordinator P2)", () => {
   });
 });
 
-describe("Helm chart 0.4.1 signed-control checkpoint root (LIVE-DEPLOY-15)", () => {
+describe("Helm chart 0.4.2 signed-control checkpoint root (LIVE-DEPLOY-15)", () => {
   it("roots signed-control checkpoints on the state claim, outside the workspace, in the chart and the raw manifests", () => {
     // Firewall, guardrail, legal-hold and compiled-control journals checkpoint under AMC_CONTROL_CHECKPOINT_DIR; its default
     // ($HOME/.amc/control-checkpoints) is on the read-only root filesystem, and the root must be outside the workspace.
     expect(read("deploy/helm/amc/templates/configmap.yaml")).toContain(
       "AMC_CONTROL_CHECKPOINT_DIR: {{ printf \"%s/control-checkpoints\" .Values.amcHomeState.mountPath | quote }}");
-    expect(YAML.parse(read("deploy/helm/amc/Chart.yaml")).version).toBe("0.4.1");
+    expect(YAML.parse(read("deploy/helm/amc/Chart.yaml")).version).toBe("0.4.2");
     const values = YAML.parse(read("deploy/helm/amc/values.yaml"));
     const rendered = `${values.amcHomeState.mountPath}/control-checkpoints`;
     expect(rendered.startsWith(`${values.workspace.mountPath}/`)).toBe(false);
