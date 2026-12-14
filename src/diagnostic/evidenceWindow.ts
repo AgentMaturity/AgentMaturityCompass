@@ -1,3 +1,4 @@
+import { isBridgeReceipt } from "../budgets/measuredUsage.js";
 import { countAttestedOnce, evidenceProducer, type ReaderTrust } from "../claims/evidenceProvenance.js";
 import { evidenceForSessionVerification, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
@@ -77,6 +78,8 @@ export function diagnosticEvidenceWindow(input: {
       // A gateway rehearsal still consumes budget. Its observed messages cannot satisfy
       // live-traffic prerequisites or raise evidence coverage in the default diagnostic.
       if (parsed.runtime === "gateway" && parsed.meta.practiceBatch !== undefined) continue;
+      // Keep the signed originals in the ledger. Counting both legs would credit an unforwarded request.
+      if (isBridgeReceipt(parsed, parsed.meta)) continue;
       if (signed) originals.set(parsed, stored);
       else parsed.writerSignature = "unsigned";
       observations.push(parsed);

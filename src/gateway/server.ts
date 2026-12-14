@@ -1,3 +1,4 @@
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -482,24 +483,13 @@ function usageCountersLastMinute(ledger: ReturnType<typeof openLedger>, agentId:
     } catch {
       meta = {};
     }
-    if ((meta.agentId ?? "default") !== agentId) {
+    if ((meta.agentId ?? "default") !== agentId || isBridgeReceipt(event, meta)) {
       continue;
     }
     if (event.event_type === "llm_request") {
       requests += 1;
     }
-    if (event.event_type === "llm_response" && meta.usage && typeof meta.usage === "object") {
-      const usage = meta.usage as Record<string, unknown>;
-      const values = [
-        usage.total_tokens,
-        usage.totalTokens,
-        usage.input_tokens,
-        usage.inputTokens,
-        usage.output_tokens,
-        usage.outputTokens
-      ].filter((value) => typeof value === "number") as number[];
-      tokens += values.reduce((sum, value) => sum + value, 0);
-    }
+    if (event.event_type === "llm_response") tokens += measuredUsage(meta.usage, false).tokens;
   }
 
   return { llmRequests: requests, llmTokens: tokens };

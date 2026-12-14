@@ -4,7 +4,7 @@ import { openLedger, verifyEvidenceEventIntegrity, type Ledger } from "../ledger
 import { readdirSync } from "node:fs";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
-import { measuredUsage } from "../budgets/nativeBudgetUsage.js";
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
 import { finalAssistantText } from "../eval/evaluatorChecks.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -91,7 +91,8 @@ const NATIVE_REQUEST_OUTCOMES = new Set(["request/response", "request/failure"])
  * reports complete usage (measuredUsage: totals win, aliases once). A failed request without usage leaves cost unknown.
  */
 function measuredTokens(events: readonly { event: EvidenceEvent; meta: Record<string, unknown> }[], native: boolean): number | null {
-  const responses = events.filter(({ event }) => event.event_type === "llm_response" || (native && NATIVE_REQUEST_OUTCOMES.has(event.event_type)));
+  const responses = events.filter(({ event, meta }) => event.event_type === "llm_response"
+    ? !isBridgeReceipt(event, meta) : native && NATIVE_REQUEST_OUTCOMES.has(event.event_type));
   // No attributable usage row is unknown cost, not zero cost.
   if (responses.length === 0) return null;
   let tokens = 0;

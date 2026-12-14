@@ -19,7 +19,8 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { buildAgentConfig, saveAgentConfig } from "../../src/fleet/registry.js";
-import { initGatewayConfig, loadGatewayConfig, type GatewayConfig } from "../../src/gateway/config.js";
+import { gatewayConfig } from "../helpers/loopbackGateway.js";
+import { initGatewayConfig, loadGatewayConfig } from "../../src/gateway/config.js";
 import { startGateway, type GatewayHandle } from "../../src/gateway/server.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
@@ -34,14 +35,6 @@ import * as responders from "../../src/assurance/agentResponder.js";
 import { runTarget, verifyExchange } from "../../src/targets/runTarget.js";
 
 const model = "reference-inbox", agentId = "default", day = 86_400_000;
-function gatewayConfig(origin: string, port = 0): GatewayConfig {
-  return { listen: { host: "127.0.0.1", port },
-    redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: [], textRegexDenylist: [] },
-    upstreams: { openai: { baseUrl: origin, auth: { type: "none" }, allowLocalhost: true } },
-    routes: [{ prefix: "/openai", upstream: "openai", stripPrefix: true, openaiCompatible: true }],
-    streamPassthrough: false, proxy: { enabled: false, port: 3211, allowlistHosts: [], denyByDefault: true },
-    lease: { allowQueryCarrier: false } };
-}
 
 test("the adapter can earn credit only on an approved exchange through the signed gateway", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-practice-adapter-")));

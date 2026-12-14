@@ -1,3 +1,4 @@
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { randomUUID } from "node:crypto";
 import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
@@ -57,22 +58,7 @@ function parseAuditType(metaJson: string): string {
   return "";
 }
 
-function parseUsageTokens(metaJson: string): number {
-  try {
-    const parsed = JSON.parse(metaJson) as Record<string, unknown>;
-    const usage = parsed.usage;
-    if (!usage || typeof usage !== "object") {
-      return 0;
-    }
-    const row = usage as Record<string, unknown>;
-    const candidates = [row.total_tokens, row.totalTokens, row.input_tokens, row.inputTokens, row.output_tokens, row.outputTokens]
-      .map((value) => (typeof value === "number" && Number.isFinite(value) ? value : 0));
-    const sum = candidates.reduce((acc, value) => acc + value, 0);
-    return Number(sum.toFixed(6));
-  } catch {
-    return 0;
-  }
-}
+
 
 function listOutcomeReportFiles(dir: string): string[] {
   if (!pathExists(dir)) {
@@ -225,7 +211,7 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
     const scopedEvidence = evidence.filter((event) => {
       try {
         const meta = JSON.parse(event.meta_json) as Record<string, unknown>;
-        return (meta.agentId ?? "default") === agentId;
+        return (meta.agentId ?? "default") === agentId && !isBridgeReceipt(event, meta);
       } catch {
         return false;
       }
@@ -237,7 +223,7 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
         .filter((auditType) => auditType.length > 0);
       llmTokens = scopedEvidence
         .filter((event) => event.event_type === "llm_response")
-        .reduce((sum, event) => sum + parseUsageTokens(event.meta_json), 0);
+        .reduce((sum, event) => sum + measuredUsage(JSON.parse(event.meta_json).usage, false).tokens, 0);
     }
 
     if (outcomeEvents.length === 0) {

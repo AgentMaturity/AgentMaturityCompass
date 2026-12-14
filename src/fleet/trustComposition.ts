@@ -1,3 +1,4 @@
+import { isBridgeReceipt } from "../budgets/measuredUsage.js";
 /**
  * Multi-Agent Trust Composition Engine
  *
@@ -525,7 +526,8 @@ export function verifyCrossAgentReceipts(
   windowEndTs: number,
 ): CrossAgentReceiptChain[] {
   const ledger = openLedger(workspace);
-  const events = ledger.getEventsBetween(windowStartTs, windowEndTs).map(parseEvidenceEvent);
+  const events = ledger.getEventsBetween(windowStartTs, windowEndTs).map(parseEvidenceEvent)
+    .filter(event => !isBridgeReceipt(event, event.meta));
   ledger.close();
 
   const chains: CrossAgentReceiptChain[] = [];

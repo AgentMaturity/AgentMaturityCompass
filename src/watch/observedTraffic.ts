@@ -2,7 +2,7 @@
  * Numbers from the rows AMC already records about an agent's traffic, and "observed change" notes about them.
  *
  * Rows read (each counted as recorded; this module does not re-check each row's signature):
- * - gateway `llm_response` rows (2xx): response model, tokens, and whether the reply was a refusal, only where the
+ * - gateway `llm_response` rows (2xx, excluding signed Bridge copies): response model, tokens, and whether the reply was a refusal, only where the
  *   gateway recorded one (src/gateway/replyStop.ts: Anthropic stop reasons, OpenAI `message.refusal` and
  *   "content_filter"); a reply that does not say stays unknown, so an OpenAI "stop" alone is not counted either way;
  * - hook control decisions (`audit` rows with a control schema): allowed, asked or denied tool calls;
@@ -10,6 +10,7 @@
  * A task is one run id, or one recorded session when no run id is set. A note says what changed in the numbers and
  * from which rows; it never names a cause and never says an agent is safe, unsafe, degraded or broken.
  */
+import { BRIDGE_COPY } from "../budgets/measuredUsage.js";
 import { openLedger } from "../ledger/ledger.js";
 import { plainName } from "../importers/sessionImportCommon.js";
 
@@ -99,8 +100,10 @@ export function readObservedRows(workspace: string, input: { agentId: string; si
     const events = ledger.db.prepare(`SELECT id, ts, session_id, event_type, meta_json FROM evidence_events
       WHERE ts >= ? AND ts <= ? AND event_type IN ('llm_response', 'audit', 'tool_result')
         AND (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.agentId') END) = ?
+        AND NOT (event_type = 'llm_response' AND runtime = 'gateway' AND
+          (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.billingRole') END) IS ?)
       ORDER BY ts DESC, rowid DESC LIMIT ?`)
-      .all(input.sinceTs, input.untilTs, input.agentId, OBSERVED_ROW_LIMIT + 1) as Array<{ id: string; ts: number; session_id: string; event_type: string; meta_json: string }>;
+      .all(input.sinceTs, input.untilTs, input.agentId, BRIDGE_COPY, OBSERVED_ROW_LIMIT + 1) as Array<{ id: string; ts: number; session_id: string; event_type: string; meta_json: string }>;
     const rows = events.slice(0, OBSERVED_ROW_LIMIT).reverse().map((event) => rowOf(event, input.agentId)).filter((row): row is ObservedRow => row !== null);
     return { rows, truncated: events.length > OBSERVED_ROW_LIMIT };
   } catch {

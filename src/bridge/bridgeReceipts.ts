@@ -1,3 +1,4 @@
+import { BRIDGE_COPY } from "../budgets/measuredUsage.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -40,7 +41,7 @@ export function appendBridgeRequestReceipt(params: {
     meta: {
       ...params.payload,
       agentId: params.agentId,
-      billingRole: "bridge-copy",
+      billingRole: BRIDGE_COPY,
       trustTier: "OBSERVED"
     },
     receipt: {
@@ -99,7 +100,7 @@ export function appendBridgeResponseReceipt(params: {
     meta: {
       ...params.payload,
       agentId: params.agentId,
-      billingRole: "bridge-copy",
+      billingRole: BRIDGE_COPY,
       trustTier: "OBSERVED"
     },
     receipt: {

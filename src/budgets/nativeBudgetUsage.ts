@@ -1,3 +1,5 @@
+import { isBridgeReceipt, measuredUsage, usageNumber } from "./measuredUsage.js";
+export { measuredUsage } from "./measuredUsage.js";
 import { realpathSync } from "node:fs";
 import { connectFailureCode } from "../utils/connectFailure.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
@@ -156,26 +158,6 @@ export function budgetSessionAgent(rows: readonly EvidenceEvent[], sessionId: st
   return agentId;
 }
 
-const number = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-const first = (row: Record<string, unknown>, keys: readonly string[]): number | null => {
-  for (const key of keys) if (row[key] !== undefined && row[key] !== null) return number(row[key]);
-  return null;
-};
-
-/** Totals win over components; aliases and reasoning subsets are never added twice. */
-export function measuredUsage(value: unknown, native: boolean): { tokens: number; tokensKnown: boolean; cost: number; costKnown: boolean } {
-  const usage = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const total = first(usage, ["total_tokens", "totalTokens"]);
-  const input = first(usage, ["inputTokens", "input_tokens", "prompt_tokens"]);
-  const output = first(usage, ["outputTokens", "output_tokens", "completion_tokens"]);
-  const components = (input ?? 0) + (output ?? 0) + (native ? (number(usage.cacheReadTokens) ?? 0) + (number(usage.cacheWriteTokens) ?? 0) : 0);
-  const tokens = total ?? components;
-  // Historical native 0/0 cannot distinguish missing usage from measured zero.
-  const reported = usage.reported !== false && (!native || usage.reported === true || tokens > 0);
-  const cost = first(usage, ["cost_usd", "costUsd", "total_cost_usd", "totalCostUsd"]);
-  return { tokens, tokensKnown: reported && usage.complete !== false && (total !== null || (input !== null && output !== null)), cost: cost ?? 0, costKnown: cost !== null };
-}
-
 function completeNativeCost(header: EvidenceEvent, settled: EvidenceEvent | undefined): boolean {
   const meta = settled ? budgetMeta(settled) : {};
   const values = meta.usage as Record<string, unknown> | undefined;
@@ -218,8 +200,7 @@ export interface BudgetProjectionOptions {
 
 /** Only the gateway owns the charge. The Bridge signs copies before and after the exchange. */
 export function isBridgeCopy(row: EvidenceEvent): boolean {
-  return row.runtime === "gateway" && (row.event_type === "llm_request" || row.event_type === "llm_response") &&
-    budgetMeta(row).billingRole === "bridge-copy";
+  return isBridgeReceipt(row, budgetMeta(row));
 }
 
 export function gatewayRequestKey(row: EvidenceEvent): string {
@@ -309,11 +290,11 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       // Recorded by the runtime itself: refused before the transport, or the connection never opened.
       const neverSent = failed && (settledMeta.dispatchAttempted === false || typeof settledMeta.connectFailed === "string");
       const stub = meta.usdExposure === LOCAL_STUB_USD_EXPOSURE;
-      recordRequest(reservation.ts, settledMeta.usage, true, { free: neverSent || stub, ceiling: number(meta.tokenCeiling),
+      recordRequest(reservation.ts, settledMeta.usage, true, { free: neverSent || stub, ceiling: usageNumber(meta.tokenCeiling),
         nonBlocking: (failed && refusedStatus(settledMeta.httpStatus)) || accepted(reservation.ts) });
       const measured = measuredUsage(settledMeta.usage, true);
       const completeCost = completeNativeCost(header, settled);
-      const reserved = number(meta.reservedCostUsd);
+      const reserved = usageNumber(meta.reservedCostUsd);
       if (meta.reservedCostUsd !== undefined && (reserved === null || reserved === 0)) throw new Error("Native USD reservation amount is invalid");
       if (neverSent && !stub) { /* Nothing reached the provider: the USD ceiling is released and nothing is unpriced. */ }
       else if (reserved !== null && !completeCost) {
@@ -369,7 +350,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   for (const row of rows) {
     if (row.ts > now || owner(row) !== agentId) continue;
     const meta = budgetMeta(row);
-    if (isBridgeCopy(row)) continue;
+    if (isBridgeReceipt(row, meta)) continue;
     const requestKey = row.event_type === "llm_request" ? gatewayRequestKey(row) : null;
     const unanswered = requestKey !== null && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
     if (unanswered) result.daily.llmUnreservedCostRequests++;
