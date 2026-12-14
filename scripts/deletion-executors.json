@@ -2491,6 +2491,26 @@
       "reason": "The consoleSnapshot.ts entry uses its caller-selected path, store, or DB handle. The effect (if (sidecar === null && before.signature !== null) { phase = \"signature-removal\"; unlinkSync(sigPath); signatureRemoved = true; }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/studio/loginWindows.ts:DELETE FROM:5612db3aaec2ab08:1",
+      "path": "src/studio/loginWindows.ts",
+      "line": 74,
+      "call": "DELETE FROM",
+      "source": "db.prepare(\"DELETE FROM login_windows WHERE reset_ts <= ?\").run(now);",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Expires login retry counters at their deadline. These keyed digests and counts are authentication state for a host or one workspace. They do not erase the signed login events. Preservation rules for host and workspace counter stores still need review. No hold coverage is claimed."
+    },
+    {
+      "siteId": "src/studio/loginWindows.ts:DELETE FROM:627722124e900084:1",
+      "path": "src/studio/loginWindows.ts",
+      "line": 99,
+      "call": "DELETE FROM",
+      "source": "if (row) db.prepare(\"DELETE FROM login_windows WHERE bucket=? AND digest=?\").run(bucket, digest);",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "Resets the matching address and user retry counter on success. These keyed digests and counts are authentication state for a host or one workspace. They do not erase the signed login events. Preservation rules for host and workspace counter stores still need review. No hold coverage is claimed."
+    },
+    {
       "siteId": "src/studio/studioState.ts:rmSync:956670ea67808bfe:1",
       "path": "src/studio/studioState.ts",
       "line": 125,

@@ -13,6 +13,23 @@ function clock(start = 1_000_000): { now: () => number; advance: (ms: number) =>
 }
 
 describe("login throttle", () => {
+  test.each([false, true])("a full counter store preserves active limits and recovers after expiry (persistent=%s)", persistent => {
+    const time = clock();
+    const directory = persistent ? mkdtempSync(join(tmpdir(), "amc-login-capacity-")) : undefined;
+    const open = () => createLoginThrottle({ directory, now: time.now, windowMs: 2000, maxPairFailures: 1, capacity: 2 });
+    let throttle = open();
+    throttle.fail("alice", "192.0.2.1", true);
+    time.advance(500);
+    throttle.fail("bob", "192.0.2.2", true);
+    // A failure may arrive after another request has occupied the last slot.
+    throttle.fail("pat", "192.0.2.3", true);
+    if (persistent) throttle = open();
+    expect(throttle.check("alice", "192.0.2.1")).toMatchObject({ allowed: false, firstRefusal: true });
+    expect(throttle.check("pat", "192.0.2.3")).toMatchObject({ allowed: false, firstRefusal: false, retryAfterSeconds: 2 });
+    time.advance(1501);
+    expect(throttle.check("pat", "192.0.2.3").allowed).toBe(true);
+    expect(throttle.check("bob", "192.0.2.2").allowed).toBe(false);
+  });
   test("persistent counters expire, keep the first-refusal marker, and store no raw user or address", () => {
     const directory = mkdtempSync(join(tmpdir(), "amc-failure-windows-"));
     const time = clock();

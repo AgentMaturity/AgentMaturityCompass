@@ -59,6 +59,7 @@ const pairKey = (username: string, clientIp: string): string => `${userKey(usern
 
 export function createLoginThrottle(options: {
   directory?: string;
+  capacity?: number;
   maxPairFailures?: number;
   delayAfterUserFailures?: number;
   windowMs?: number;
@@ -66,12 +67,14 @@ export function createLoginThrottle(options: {
   now?: () => number;
 } = {}): LoginThrottle {
   const { maxPairFailures = 10, delayAfterUserFailures = 30, windowMs = 15 * 60_000, delayMs = 2_000, now = Date.now } = options;
-  const update = loginWindows(options.directory, MAX_ENTRIES);
+  const capacity = options.capacity ?? MAX_ENTRIES;
+  if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > MAX_ENTRIES) throw new Error("Invalid login counter capacity.");
+  const update = loginWindows(options.directory, capacity);
   const count = (map: Map<string, Window>, key: string, at: number): void => countWindow(map, key, at, windowMs);
   return {
     check(username, clientIp, addressTrusted = true) {
       const at = now();
-      return update<LoginGate>(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }) => {
+      return update<LoginGate>(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }, full) => {
         const pair = live(pairs, pairKey(username, clientIp), at);
         const user = live(users, userKey(username), at);
         const pairRefuses = addressTrusted || loopback(clientIp); // loopback keeps a window of its own in every mode (SR-11)
@@ -85,15 +88,18 @@ export function createLoginThrottle(options: {
           return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((refusing.resetTs - at) / 1000)), firstRefusal,
             error: pairRefuses ? LOGIN_THROTTLED_ERROR : LOGIN_THROTTLED_ACCOUNT_ERROR };
         }
+        const retryAt = Math.max(full.pairs ?? 0, full.users ?? 0, pairRefuses ? 0 : full.untrusted ?? 0);
+        if (retryAt > at) return { allowed: false, retryAfterSeconds: Math.ceil((retryAt - at) / 1000), firstRefusal: false,
+          error: "Login checks are at capacity. Try again after the current window." };
         return { allowed: true, delayMs: userOver || (!pairRefuses && pairOver) ? delayMs : 0 };
       });
     },
     fail(username, clientIp, addressTrusted) {
       const at = now();
-      return update(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }) => {
-        count(pairs, pairKey(username, clientIp), at);
-        count(users, userKey(username), at);
-        if (!addressTrusted && !loopback(clientIp)) count(untrusted, userKey(username), at);
+      return update(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }, full) => {
+        if (!full.pairs) count(pairs, pairKey(username, clientIp), at);
+        if (!full.users) count(users, userKey(username), at);
+        if (!addressTrusted && !loopback(clientIp) && !full.untrusted) count(untrusted, userKey(username), at);
       });
     },
     // Per pair: the per-username count is the distributed-attack signal, and one owner login must not restart it.

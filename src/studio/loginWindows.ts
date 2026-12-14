@@ -10,6 +10,7 @@ export interface FailureWindow {
   refused: boolean;
 }
 const buckets = ["pairs", "users", "untrusted"] as const;
+type FullUntil = Partial<Record<typeof buckets[number], number>>;
 function emptyWindows() {
   return { pairs: new Map<string, FailureWindow>(), users: new Map<string, FailureWindow>(), untrusted: new Map<string, FailureWindow>() };
 }
@@ -43,8 +44,22 @@ function openWindows(directory: string): Database.Database {
  * Only the three relevant windows enter memory. Each update serializes with other connections to the same file. */
 export function loginWindows(directory: string | undefined, capacity: number) {
   const memory = emptyWindows();
-  return function update<T>(pair: string, user: string, now: number, action: (windows: typeof memory) => T): T {
-    if (!directory) return action(memory);
+  return function update<T>(pair: string, user: string, now: number, action: (windows: typeof memory, full: FullUntil) => T): T {
+    const full: FullUntil = {};
+    if (!directory) {
+      for (const bucket of buckets) {
+        const map = memory[bucket];
+        const entry = map.get(bucket === "pairs" ? pair : user);
+        if (map.size < capacity || (entry && entry.resetTs > now)) continue;
+        let first = Infinity;
+        for (const [name, window] of map) {
+          if (window.resetTs <= now) map.delete(name);
+          else first = Math.min(first, window.resetTs);
+        }
+        if (map.size >= capacity) full[bucket] = first;
+      }
+      return action(memory, full);
+    }
     const db = openWindows(directory);
     try {
       return db.transaction(() => {
@@ -67,10 +82,17 @@ export function loginWindows(directory: string | undefined, capacity: number) {
               throw new Error("Invalid login window.");
             }
             windows[bucket].set(key, { ...row, refused: row.refused === 1 });
+          } else {
+            const { n, first } = db.prepare("SELECT count(*) AS n, min(reset_ts) AS first FROM login_windows WHERE bucket=?")
+              .get(bucket) as { n: number; first: number | null };
+            if (n >= capacity) {
+              if (!Number.isSafeInteger(first) || !first || first <= now) throw new Error("Invalid login window expiry.");
+              full[bucket] = first;
+            }
           }
           return { bucket, key, digest, row };
         });
-        const result = action(windows);
+        const result = action(windows, full);
         for (const { bucket, key, digest, row } of slots) {
           const next = windows[bucket].get(key);
           if (!next) {
@@ -78,10 +100,7 @@ export function loginWindows(directory: string | undefined, capacity: number) {
             continue;
           }
           if (next.count === row?.count && Number(next.refused) === row.refused && next.resetTs === row.resetTs) continue;
-          if (!row) {
-            const { n } = db.prepare("SELECT count(*) AS n FROM login_windows WHERE bucket=?").get(bucket) as { n: number };
-            if (n >= capacity) db.prepare("DELETE FROM login_windows WHERE rowid=(SELECT min(rowid) FROM login_windows WHERE bucket=?)").run(bucket);
-          }
+          if (!row && full[bucket]) throw new Error("No free login counter.");
           db.prepare(`INSERT INTO login_windows(bucket, digest, count, reset_ts, refused) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(bucket, digest) DO UPDATE SET count=excluded.count, reset_ts=excluded.reset_ts, refused=excluded.refused`)
             .run(bucket, digest, next.count, next.resetTs, Number(next.refused));
