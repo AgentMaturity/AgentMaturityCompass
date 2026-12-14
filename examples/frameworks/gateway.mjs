@@ -2,10 +2,10 @@
 export function settings() {
   const { AMC_AGENT_ID, AMC_EVALUATED_AGENT, AMC_LEASE, AMC_GATEWAY_URL, AMC_MODEL,
     OPENAI_API_KEY, OPENAI_BASE_URL } = process.env;
-  if (AMC_EVALUATED_AGENT !== "1" || !AMC_AGENT_ID || !AMC_LEASE || !AMC_MODEL ||
+  if (AMC_EVALUATED_AGENT !== "1" || process.env.AMC_REQUESTED_MODE !== "EXECUTE" || !AMC_AGENT_ID || !AMC_LEASE || !AMC_MODEL ||
       AMC_LEASE !== OPENAI_API_KEY || !AMC_GATEWAY_URL || AMC_GATEWAY_URL !== OPENAI_BASE_URL ||
-      !/^http:\/\/(?:127\.0\.0\.1|\[::1\]):[0-9]+\/openai$/u.test(AMC_GATEWAY_URL)) {
-    throw new Error("Use amc adapters run with the local /openai route.");
+      !/^http:\/\/(?:127\.0\.0\.1|\[::1\]):[0-9]{1,5}\/(?:openai|local)$/u.test(AMC_GATEWAY_URL) || !new URL(AMC_GATEWAY_URL).port) {
+    throw new Error("Use amc adapters run with the /openai or /local route.");
   }
   const baseURL = AMC_GATEWAY_URL + "/v1";
   return {

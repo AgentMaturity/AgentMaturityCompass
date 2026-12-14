@@ -102,6 +102,13 @@ sys.addaudithook(local_only)
 os.environ["AMC_TEST_LOCAL_ONLY"] = "1"
 `);
   writeFileSync(join(workspace, "autogen.py"), "raise SystemExit(3)\n");
+  for (const cli of ["claude", "gemini", "openclaw", "hermes"]) {
+    writeFileSync(join(workspace, cli), `#!/usr/bin/env node
+if(process.argv[2]==="--version")console.log("1.0.0");
+else if(process.argv.length === 3 && process.argv[2] === "--help")console.log("Help fixture");
+else process.exitCode=4;
+`, { mode: 0o700 });
+  }
   for (const cli of ["openhands", "crewai"]) {
     writeFileSync(join(workspace, cli), `#!/usr/bin/env node
 if(process.argv[2]==="--version")console.log("0.0.0");
@@ -115,14 +122,14 @@ else process.exitCode=3;
   if (!address || typeof address === "string") throw Error("No local upstream");
   initGatewayConfig(workspace, {
     listen: { host: "127.0.0.1", port: await pickFreePort() },
-    redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: ["$.api_key"], textRegexDenylist: [] },
+    redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: ["$.api_key"], textRegexDenylist: ["fixture-private-flag"] },
     upstreams: { local: { baseUrl: "http://127.0.0.1:" + address.port, auth: { type: "none" }, allowLocalhost: true },
       unrelated: { baseUrl: "https://example.invalid", auth: { type: "bearer_env", env: "RECIPE_OWNER_CREDENTIAL" } }
     },
-    routes: ["/openai", "/anthropic", "/gemini"].map(prefix => ({
-      prefix, upstream: "local", stripPrefix: true, openaiCompatible: prefix === "/openai"
+    routes: ["/openai", "/local", "/anthropic", "/gemini"].map(prefix => ({
+      prefix, upstream: "local", stripPrefix: true, openaiCompatible: prefix === "/openai" || prefix === "/local"
     })),
-    streamPassthrough: process.env.AMC_FRAMEWORK_VENDOR === "claude", proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
+    streamPassthrough: false, proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
     lease: { allowQueryCarrier: false }
   });
   const apiPort = await pickFreePort();
@@ -182,6 +189,14 @@ test.each(routes)("the %s recipe runs the supplied program and observes one loca
   expect(JSON.parse(requests[0]!.meta_json)).toMatchObject({ lease_carrier: "authorization" });
 }, 60_000);
 
+test.each(["claude-cli", "gemini-cli", "openclaw-cli", "hermes-cli"])(
+  "the %s executable receives help arguments once and leaves only process records", async adapterId => {
+    const before = hits.length;
+    expect(await execute(adapterId, ["--help"])).toHaveLength(0);
+    expect(hits.length).toBe(before);
+  }, 90_000
+);
+
 test("a child that makes no request leaves only process evidence", async () => {
   const before = hits.length;
   expect(await execute("generic-cli", ["node", "-e", "console.log('offline')"])).toHaveLength(0);
@@ -198,42 +213,6 @@ test("only explicit matching built-in framework runtimes replace the sample", ()
   expect(() => frameworkProgram({ adapterId: "langchain-node", cliProgram: true, command })).toThrow(/node/);
   expect(() => frameworkProgram({ adapterId: "langgraph-python", cliProgram: true, command: ["python3"] })).toThrow(/program/);
 });
-
-if (process.env.AMC_TEST_SDK_PYTHON) {
-  test.each([
-    ["langchain-python", "langchain-python/main.py", 2],
-    ["langgraph-python", "langgraph-python/main.py", 2],
-    ["generic-cli", "openai-agents-sdk/main.py", 1],
-    ["generic-cli", "frameworks/pydantic_agent.py", 1],
-    ["generic-cli", "frameworks/strands_agent.py", 1],
-    ["generic-cli", "frameworks/microsoft_agent.py", 1],
-    ["llamaindex-python", "llamaindex-python/main.py", 1]
-  ] as const)("the installed SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
-    const before = hits.length;
-    const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
-    expect(requests).toHaveLength(expected);
-    expect(hits.length - before).toBe(expected);
-    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
-  }, 120_000);
-}
-
-if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
-  test.each([
-    ["langchain-node", "index.ts", 2],
-    ["openai-agents-sdk", "index.mjs", 1]
-  ] as const)("the installed Node SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
-    const folder = join(workspace, adapterId);
-    mkdirSync(folder, { recursive: true });
-    const program = join(folder, basename(file));
-    copyFileSync(resolve("examples", adapterId, file), program);
-    copyFileSync(resolve("examples/frameworks/gateway.mjs"), join(workspace, "frameworks/gateway.mjs"));
-    const before = hits.length;
-    const requests = await execute(adapterId, ["node", program]);
-    expect(requests).toHaveLength(expected);
-    expect(hits.length - before).toBe(expected);
-    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
-  }, 120_000);
-}
 
 test("the child receives this Studio's bridge and a fresh lease without upstream credentials", async () => {
   expect(await execute("generic-cli", ["node", join(workspace, "adapter-environment.cjs")])).toHaveLength(0);
@@ -353,6 +332,55 @@ try {
 `), 120_000);
 }
 
+async function configureExample(adapterId: string, route = "/openai", model = "gpt-4o-mini") {
+  if (process.env.AMC_TEST_SDK_CLI === "1") {
+    await promisify(execFile)(process.execPath,
+      [resolve("dist/cli.js"), "adapters", "configure", "--agent", "default", "--adapter", adapterId,
+        "--route", route, "--model", model, "--model-only"],
+      { cwd: workspace, timeout: 90_000, env: { ...process.env, NO_COLOR: "1" } });
+  } else {
+    adaptersConfigureCli({ workspace, agentId: "default", adapterId, route, model, mode: "SUPERVISE", modelOnly: true });
+  }
+}
+
+if (process.env.AMC_TEST_SDK_PYTHON) {
+  test.each([
+    ["langchain-python", "langchain-python/main.py", 2],
+    ["langgraph-python", "langgraph-python/main.py", 2],
+    ["generic-cli", "openai-agents-sdk/main.py", 1],
+    ["generic-cli", "frameworks/pydantic_agent.py", 1],
+    ["generic-cli", "frameworks/strands_agent.py", 1],
+    ["generic-cli", "frameworks/microsoft_agent.py", 1],
+    ["llamaindex-python", "llamaindex-python/main.py", 1]
+  ] as const)("the installed SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
+    const before = hits.length;
+    await configureExample(adapterId);
+    const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
+    expect(requests).toHaveLength(expected);
+    expect(hits.length - before).toBe(expected);
+    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
+  }, 120_000);
+}
+
+if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
+  test.each([
+    ["langchain-node", "index.ts", 2],
+    ["openai-agents-sdk", "index.mjs", 1]
+  ] as const)("the installed Node SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
+    const folder = join(workspace, adapterId);
+    mkdirSync(folder, { recursive: true });
+    const program = join(folder, basename(file));
+    copyFileSync(resolve("examples", adapterId, file), program);
+    copyFileSync(resolve("examples/frameworks/gateway.mjs"), join(workspace, "frameworks/gateway.mjs"));
+    const before = hits.length;
+    await configureExample(adapterId);
+    const requests = await execute(adapterId, ["node", program]);
+    expect(requests).toHaveLength(expected);
+    expect(hits.length - before).toBe(expected);
+    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
+  }, 120_000);
+}
+
 const vendor = process.env.AMC_FRAMEWORK_VENDOR;
 if (vendor) {
   const variants = [
@@ -360,17 +388,12 @@ if (vendor) {
     ["claude", "gemini/main.py", "generic-cli", "/gemini", "gemini-3.8-flash", "x-goog-api-key"],
     ["crew", "crewai/main.py", "crewai-cli", "/openai", "gpt-4o-mini", "authorization"],
     ["hands", "openhands/main.py", "generic-cli", "/openai", "gpt-4o-mini", "authorization"],
-    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/openai", "gpt-4o-mini", "authorization"]
+    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/openai", "gpt-4o-mini", "authorization"],
+    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/local", "qwen3-4b-instruct-2507", "authorization"]
   ] as const;
   test.each(variants.filter(([setup]) => setup === vendor))(
-    "the vendor example %s runs %s using its assigned protocol", async (_, file, adapterId, route, model, carrier) => {
-      if (process.env.AMC_TEST_SDK_CLI === "1") {
-        await promisify(execFile)(process.execPath,
-          [resolve("dist/cli.js"), "adapters", "configure", "--agent", "default", "--adapter", adapterId, "--route", route, "--model", model],
-          { cwd: workspace, timeout: 90_000, env: { ...process.env, NO_COLOR: "1" } });
-      } else {
-        adaptersConfigureCli({ workspace, agentId: "default", adapterId, route, model, mode: "SUPERVISE" });
-      }
+    "the vendor example %s runs %s with %s on %s", async (_, file, adapterId, route, model, carrier) => {
+      await configureExample(adapterId, route, model);
       const before = hits.length;
       const start = ledgerRows().length;
       const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
@@ -383,3 +406,52 @@ if (vendor) {
     }, 180_000
   );
 }
+
+test("a model-only example can reach its model and cannot spend a tool grant or change route", async () => {
+  await configureExample("generic-cli");
+  const before = hits.length;
+  const entry = join(workspace, "check-example.mjs");
+  writeFileSync(entry, `
+const { AMC_LEASE, AMC_AGENT_ID, AMC_GATEWAY_URL, AMC_MODEL } = process.env;
+const lease = JSON.parse(Buffer.from(AMC_LEASE.split(".")[0], "base64url").toString());
+function only(values, allowed) {return values.length === 1 && values[0] === allowed;}
+if (!only(lease.scopes, "gateway:llm") || !only(lease.modelAllowlist, AMC_MODEL) ||
+    !only(lease.routeAllowlist, "/openai/v1/chat/completions")) throw Error("excess permission");
+for (const [path, model, ok] of [["/v1/chat/completions", "another-model", false],
+                                   ["/v1/responses", AMC_MODEL, false],
+                                   ["/v1/chat/completions", AMC_MODEL, true]]) {
+  const r = await fetch(AMC_GATEWAY_URL + path, {
+    method: "POST", headers: {"content-type":"application/json","x-amc-agent-id":AMC_AGENT_ID,authorization:"Bearer "+AMC_LEASE},
+    body:JSON.stringify({model,messages:[{role:"user",content:"one permitted model"}]}) });
+  if (ok ? r.status !== 200 : ![401,403].includes(r.status)) throw Error("unexpected permission " + r.status);
+  await r.text();
+}`);
+  expect(await execute("generic-cli", ["node", entry])).toHaveLength(1);
+  expect(hits.slice(before)).toEqual(["one permitted model"]);
+}, 120_000);
+
+test("a model-only profile refuses wildcards and unknown endpoint families", async () => {
+  await expect(configureExample("generic-cli", "/openai", "gpt*")).rejects.toThrow(/model/i);
+  await expect(configureExample("generic-cli", "/custom", "gpt-4o-mini")).rejects.toThrow(/route/i);
+}, 120_000);
+
+test("adapter output protects a split line in both streams through the final unterminated line", async () => {
+  const entry = join(workspace, "example-output.mjs");
+  writeFileSync(entry, `
+for (const stream of [process.stdout,process.stderr]) {
+  stream.write("desk\\nfixture-");
+  await new Promise(resolve => setTimeout(resolve, 90));
+  stream.write("private-flag\\nend of check");
+}`);
+  const start = ledgerRows().length;
+  await execute("generic-cli", ["node", entry]);
+  const rows = ledgerRows().slice(start);
+  for (const stream of ["agent_stdout", "agent_stderr"]) {
+    const text = rows.filter(row => row.event_type === stream).map(row => {
+      const stored = readEventPayload(workspace, row);
+      if (stored.status !== "ok") throw Error("Missing output");
+      return stored.bytes.toString("utf8");
+    }).join("");
+    expect(text).toBe("desk\n<AMC_REDACTED>\nend of check");
+  }
+}, 60_000);

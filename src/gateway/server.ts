@@ -53,6 +53,7 @@ import { droppedKeyNote, leaseHint, upstreamFailure } from "./gatewayHints.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditLimiter } from "./preAuthAudit.js";
 import { killSwitchDenial, killSwitchEgressDenial } from "../runtime/killSwitch.js";
 import { replyStopInfo } from "./replyStop.js";
+import { requestModel } from "./inferenceEndpoint.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
@@ -268,6 +269,7 @@ async function requestUpstreamWithResilience(params: {
     params.signal?.throwIfAborted();
     checkEgress({ workspace: params.workspace, channel: params.channel, url: params.targetUrl.href,
       agentId: params.agentId });
+    const cancellation = new AbortController();
     try {
       const response = await withCircuitBreaker(
         params.circuitName,
@@ -277,7 +279,7 @@ async function requestUpstreamWithResilience(params: {
             // A pinned lookup needs a new socket: the keep-alive pool is keyed by name and would reuse a socket to another address.
             const outgoing = impl(
               params.targetUrl,
-              { method: params.method, headers: params.headers, signal: params.signal, ...(params.lookup ? { lookup: params.lookup, agent: false } : {}) },
+              { method: params.method, headers: params.headers, signal: params.signal ? AbortSignal.any([params.signal, cancellation.signal]) : cancellation.signal, ...(params.lookup ? { lookup: params.lookup, agent: false } : {}) },
               (res) => resolvePromise(res)
             );
             outgoing.setTimeout(params.timeoutMs, () => {
@@ -291,6 +293,7 @@ async function requestUpstreamWithResilience(params: {
       );
       return response;
     } catch (error) {
+      cancellation.abort(); // The circuit deadline can precede the socket timeout. Cancel this attempt before any retry.
       lastError = error;
       params.failures?.push(error);
       if (attempt < totalAttempts && canRetry && isRetryableTransportError(error)) {
@@ -499,10 +502,7 @@ function usageCountersLastMinute(ledger: ReturnType<typeof openLedger>, agentId:
     }
   }
 
-  return {
-    llmRequests: requests,
-    llmTokens: tokens
-  };
+  return { llmRequests: requests, llmTokens: tokens };
 }
 
 function bestEffortJsonInfo(bytes: Buffer, pathname?: string, openaiCompatible = false): ParsedJsonInfo {
@@ -1111,6 +1111,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         return;
       }
       const requestInfo = bestEffortJsonInfo(requestBody, incomingUrl.pathname, route.openaiCompatible);
+      requestInfo.model = requestModel(incomingUrl.pathname, requestInfo.model);
       const leaseVerification = preVerification.ok ? verifyLease(requestInfo.model ?? null) : preVerification;
       // SR-3: a request no lease vouches for writes its carrier audits within the pre-auth bound.
       const carrierAudited = (auditType: string): boolean => leaseVouched(leaseVerification) || preAuthAudit.shouldAudit(clientIp, auditType);

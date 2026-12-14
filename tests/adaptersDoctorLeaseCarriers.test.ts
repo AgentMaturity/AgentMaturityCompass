@@ -234,7 +234,7 @@ describe("lease carriers, adapters, and doctor", () => {
         workspace,
         agentId: "default",
         adapterId: "generic-cli",
-        command: ["node", "-e", "console.log(process.env.AMC_REQUESTED_MODE)"]
+        command: ["node", "-e", "if (process.env.AMC_REQUESTED_MODE !== 'SIMULATE' || process.env.AMC_LEASE || process.env.AMC_TOKEN || process.env.OPENAI_API_KEY) process.exitCode = 5"]
       });
       expect(out.forcedSimulate).toBe(true);
       expect(out.exitCode).toBe(0);

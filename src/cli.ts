@@ -2512,7 +2512,7 @@ program
   .option("--watch", "continuous monitoring — re-generate guide on trust drift", false)
   .option("--watch-interval <seconds>", "interval for watch mode in seconds", "300")
   .option("--diff", "show what changed since last guide generation", false)
-  .option("--frameworks", "list all supported frameworks", false)
+  .option("--frameworks", "list recognized guide templates and their project files", false)
   .option("--ci", "CI gate mode — exit non-zero if below --target level", false)
   .option("--dry-run", "preview --apply changes without writing files", false)
   .option("--quick", "instant guide from defaults — no interactive questions", false)
@@ -2607,8 +2607,8 @@ program
         return;
       }
       console.log("");
-      console.log(chalk.bold("  🔌 Supported Frameworks"));
-      console.log(chalk.gray("  Use --framework <name> for tailored instructions.\n"));
+      console.log(chalk.bold("  Framework guide templates"));
+      console.log(chalk.gray("  Use --framework <name> for suggestions. A template does not verify a library or tool control.\n"));
       for (const fw of fws) {
         console.log(`  ${chalk.hex('#4AEF79')(fw.name)} ${chalk.gray(`(${fw.aliases.join(", ")})`)}`);
         console.log(`    ${chalk.gray("Language:")} ${fw.language} ${chalk.gray("| Config:")} ${fw.configFile}`);
@@ -2997,7 +2997,7 @@ program
       console.log(chalk.gray("  Mechanic mode (pick & choose):"), chalk.hex('#4AEF79')("amc guide --interactive"));
       console.log(chalk.gray("  Continuous monitoring:"), chalk.hex('#4AEF79')("amc guide --watch"));
       console.log(chalk.gray("  Compare with previous:"), chalk.hex('#4AEF79')("amc guide --diff"));
-      console.log(chalk.gray("  List supported frameworks:"), chalk.hex('#4AEF79')("amc guide --frameworks"));
+      console.log(chalk.gray("  List guide templates"), chalk.hex('#4AEF79')("amc guide --frameworks"));
       console.log(chalk.gray("  Target specific level:"), chalk.hex('#4AEF79')("amc guide --target 4"));
       console.log("");
     }
@@ -4579,8 +4579,9 @@ adapters
   .requiredOption("--route <route>", "gateway route prefix, e.g. /openai")
   .requiredOption("--model <model>", "preferred model id")
   .option("--mode <mode>", "SUPERVISE|SANDBOX", "SUPERVISE")
+  .option("--model-only", "Limit the lease to this model and inference endpoint, without tool execution or proxy access")
   .option("--launch-config <file>", "DSH only: JSON with approved executable/entrypoint paths and SHA-256 hashes")
-  .action(async (opts: { agent: string; adapter: string; route: string; model: string; mode: "SUPERVISE" | "SANDBOX"; launchConfig?: string }) => {
+  .action(async (opts: { agent: string; adapter: string; route: string; model: string; mode: "SUPERVISE" | "SANDBOX"; launchConfig?: string; modelOnly?: boolean }) => {
     const out = await adaptersConfigureCliAsync({
       workspace: process.cwd(),
       agentId: opts.agent,
@@ -4588,6 +4589,7 @@ adapters
       route: opts.route,
       model: opts.model,
       launchConfig: opts.launchConfig,
+      modelOnly: opts.modelOnly,
       mode: String(opts.mode).toUpperCase() === "SANDBOX" ? "SANDBOX" : "SUPERVISE"
     });
     console.log(chalk.green(`Configured adapter profile for ${out.agentId}`));

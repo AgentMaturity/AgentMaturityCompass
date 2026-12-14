@@ -15,7 +15,9 @@ import { studioStatus } from "../studio/studioSupervisor.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { getAdapterDefinition } from "./catalog.js";
 import { detectAdapter } from "./adapterDetection.js";
+import { adapterOutput } from "./adapterOutput.js";
 import { frameworkProgram } from "./frameworkProgram.js";
+import { defaultAdapterConfig } from "./adapterConfigSchema.js";
 import { loadAdaptersConfig, verifyAdaptersConfigSignature } from "./adapterConfigStore.js";
 import { assembleAdapterEnv, redactSecretsInText } from "./envAssembler.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
@@ -128,8 +130,8 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   }
 
   const agentId = resolveAgentId(workspace, input.agentId);
-  const adaptersCfg = loadAdaptersConfig(workspace);
   const adaptersSig = verifyAdaptersConfigSignature(workspace);
+  const adaptersCfg = adaptersSig.valid ? loadAdaptersConfig(workspace) : defaultAdapterConfig();
   const profile = adaptersCfg.adapters.perAgent[agentId];
   const adapterId = input.adapterId ?? profile?.preferredAdapter ?? "generic-cli";
   const adapter = getAdapterDefinition(workspace, adapterId);
@@ -213,7 +215,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     originalInputs();
   };
   assertInputs();
-  leaseAttempt = captureLeaseTokenIssuance({
+  leaseAttempt = forcedSimulate ? undefined : captureLeaseTokenIssuance({
     workspace,
     workspaceId: workspaceIdFromDirectory(workspace),
     agentId,
@@ -226,8 +228,9 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     maxCostUsdPerDay: budget.maxCost,
     workOrderId: input.workOrderId ?? null
   }, { beforeSign: assertInputs });
-  const lease = await leaseAttempt.issue();
-  const assertLaunch = leaseAttempt.assertCurrent;
+  // A simulated profile has no authority. Never mint a credential on this path.
+  const lease = leaseAttempt ? await leaseAttempt.issue() : { token: "", payload: { expiresTs: 0, leaseId: undefined } };
+  const assertLaunch = leaseAttempt?.assertCurrent ?? assertInputs;
   assertLaunch();
 
   const env = assembleAdapterEnv({
@@ -253,7 +256,10 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   }
   delete env.AMC_TOKEN;
   delete env.AMC_BRIDGE_URL;
-  if (!isDsh && mode !== "SANDBOX") {
+  if (forcedSimulate) {
+    delete env.AMC_LEASE;
+    for (const key of PROVIDER_KEY_ENV_NAMES) delete env[key];
+  } else if (!isDsh && mode !== "SANDBOX") {
     const bridge = runningStudioBridgeBase(workspace);
     if (bridge) {
       env.AMC_BRIDGE_URL = bridge.replace("://localhost:", "://127.0.0.1:");
@@ -405,47 +411,30 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         spawnObserved = true;
         if (isDsh) recordStarted();
       });
-      const stdoutChunks: Buffer[] = [];
-      child.stdout.on("data", (chunk: Buffer) => {
-        if (isDsh) {
-          stdoutBytes += chunk.length;
-          if (stdoutBytes > 1_048_576) { stdoutOmitted = true; stdoutChunks.length = 0; }
-          if (!stdoutOmitted) stdoutChunks.push(Buffer.from(chunk));
-          return;
-        }
-        const text = redactWithGatewayRules(chunk.toString("utf8"), lease.token, gatewayConfig.redaction.textRegexDenylist);
-        process.stdout.write(text);
+      const capture = (stream: "stdout" | "stderr") => adapterOutput(lease.token, line => {
+        const text = redactWithGatewayRules(line, lease.token, gatewayConfig.redaction.textRegexDenylist);
+        process[stream].write(text);
         ledger.appendEvidence({
           sessionId,
           runtime: "any",
-          eventType: "agent_stdout",
+          eventType: stream === "stdout" ? "agent_stdout" : "agent_stderr",
           payload: evidence(text),
           payloadExt: "txt",
           inline: true,
-          meta: {
-            adapterId: adapter.id,
-            agentId,
-            source: "adapters", trustTier: "OBSERVED"
-          }
+          meta: { adapterId: adapter.id, agentId, source: "adapters", trustTier: "OBSERVED" }
         });
       });
+      const stdout = capture("stdout"), stderr = capture("stderr");
+      const stdoutChunks: Buffer[] = [];
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (!isDsh) return stdout.push(chunk);
+        stdoutBytes += chunk.length;
+        if (stdoutBytes > 1_048_576) { stdoutOmitted = true; stdoutChunks.length = 0; }
+        if (!stdoutOmitted) stdoutChunks.push(Buffer.from(chunk));
+      });
       child.stderr.on("data", (chunk: Buffer) => {
-        if (isDsh) { stderrBytes += chunk.length; return; }
-        const text = redactWithGatewayRules(chunk.toString("utf8"), lease.token, gatewayConfig.redaction.textRegexDenylist);
-        process.stderr.write(text);
-        ledger.appendEvidence({
-          sessionId,
-          runtime: "any",
-          eventType: "agent_stderr",
-          payload: evidence(text),
-          payloadExt: "txt",
-          inline: true,
-          meta: {
-            adapterId: adapter.id,
-            agentId,
-            source: "adapters", trustTier: "OBSERVED"
-          }
-        });
+        if (!isDsh) return stderr.push(chunk);
+        stderrBytes += chunk.length;
       });
       child.on("error", (error) => {
         if (!isDsh) rejectPromise(error);
@@ -462,6 +451,9 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
             ["agent_stdout", evidence(text)],
             ["agent_stderr", JSON.stringify({ bytes: stderrBytes, content: "omitted: may contain private reasoning or credentials" })]
           ] as const) ledger.appendEvidence({ sessionId, runtime: "any", eventType, payload, payloadExt: "txt", inline: true, meta: { adapterId: adapter.id, agentId, source: "adapters", trustTier: "OBSERVED", evidenceBoundary: "process_only", signal, requestedSignal, spawnObserved } });
+        } else {
+          stdout.end();
+          stderr.end();
         }
         childExitCode = code;
         childSignal = signal;

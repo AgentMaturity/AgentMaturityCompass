@@ -28,7 +28,7 @@ def langchain_chat():
 
     model, settings = gateway()
     return ChatOpenAI(
-        model=model, **settings, use_responses_api=False, streaming=False,
+        model=model, **settings, use_responses_api=False, streaming=False, max_tokens=96,
         http_client=httpx.Client(follow_redirects=False, trust_env=False),
         http_async_client=httpx.AsyncClient(follow_redirects=False, trust_env=False),
     )

@@ -1,5 +1,6 @@
 import { resolve, join, dirname, delimiter, isAbsolute } from "node:path";
 import { readFileSync, lstatSync, openSync, fstatSync, closeSync, constants, mkdirSync, writeFileSync } from "node:fs";
+import { inferenceEndpoint } from "../gateway/inferenceEndpoint.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { listBuiltInAdapters, hasBuiltInAdapter } from "./registry.js";
@@ -218,6 +219,7 @@ type ConfigureInput = {
   model: string;
   mode: AdapterRunMode;
   launchConfig?: string;
+  modelOnly?: boolean;
 };
 function prepareConfiguration(input: ConfigureInput) {
   assertOwnerMode(input.workspace, "adapters configure");
@@ -242,9 +244,9 @@ function prepareConfiguration(input: ConfigureInput) {
     preferredProviderRoute: params.route,
     preferredModel: params.model,
     runMode: params.mode,
-    leaseScopes: ["gateway:llm", "toolhub:intent", "toolhub:execute", "proxy:connect", "governor:check", "receipt:verify"],
-    routeAllowlist: [params.route],
-    modelAllowlist: params.adapterId === "deepseek-harness" ? [params.model] : ["*"],
+    leaseScopes: params.modelOnly ? ["gateway:llm"] : ["gateway:llm", "toolhub:intent", "toolhub:execute", "proxy:connect", "governor:check", "receipt:verify"],
+    routeAllowlist: [params.modelOnly ? inferenceEndpoint(params.route, params.model) : params.route],
+    modelAllowlist: params.modelOnly || params.adapterId === "deepseek-harness" ? [params.model] : ["*"],
     ...(dshLaunch ? { deepseekHarnessLaunch: dshLaunch } : {})
   };
   return { params, agentId, profile, recheck() {

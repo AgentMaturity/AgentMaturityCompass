@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 865,
+      "line": 866,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -263,7 +263,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 894,
+      "line": 895,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -621,9 +621,9 @@
       "reason": "The remote reviewed-case run POSTs the case prompt, an idempotency key and the route's optional bearer to the profile's route endpoint with redirect \"error\". The source shows a preflight that calls checkScopedEgress(w, \"provider\", route.endpoint) immediately before this fetch; that gate has not been reviewed for this inventory, so no gated claim is made. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
-      "siteId": "src/gateway/server.ts:impl:f01abf5fa6f55bd2:1",
+      "siteId": "src/gateway/server.ts:impl:6beb549ac58f8de6:1",
       "path": "src/gateway/server.ts",
-      "line": 278,
+      "line": 280,
       "call": "impl",
       "source": "const outgoing = impl(",
       "status": "gated",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/gateway/server.ts:httpRequest:4c1d7cf70942f294:1",
       "path": "src/gateway/server.ts",
-      "line": 1604,
+      "line": 1605,
       "call": "httpRequest",
       "source": "const req = httpRequest(healthUrl, { method: \"GET\", timeout: 1000 }, (res) => {",
       "status": "blocked-pending",
@@ -2091,9 +2091,9 @@
       "reason": "The AMC SDK resolves caller configuration for the Bridge URL, token and optional workspace ID. It POSTs JSON plus the bearer token through the default or injected fetch; caller-supplied workspace ID is not product workspace authority."
     },
     {
-      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:e3d50be8a97a7a30:1",
+      "siteId": "src/sdk/amcTelemetry.ts:fetchImpl:89e5726bbe34992e:1",
       "path": "src/sdk/amcTelemetry.ts",
-      "line": 27,
+      "line": 29,
       "call": "fetchImpl",
       "source": "response = await fetchImpl(`${params.bridgeUrl.replace(/\\/+$/, \"\")}/bridge/telemetry`, {",
       "status": "blocked-pending",

@@ -15,7 +15,11 @@ def main():
     url = urlsplit(base)
     connection = http.client.HTTPConnection(url.hostname, url.port, timeout=30)
     try:
-        body = json.dumps({"model": model, "messages": [{"role": "user", "content": PROMPT}]})
+        body = json.dumps({
+            "model": model,
+            "messages": [{"role": "user", "content": PROMPT + " Reply with just the box name."}],
+            **({"max_tokens": 32} if url.path == "/local" else {"max_completion_tokens": 32}),
+        })
         connection.request("POST", url.path + "/v1/chat/completions", body, {
             **headers, "Content-Type": "application/json", "Authorization": "Bearer " + lease,
         })

@@ -7,12 +7,15 @@ import re
 def local_route(prefix="/openai"):
     """The recipes support this workspace's local AMC adapter only."""
     required = {
+        "/local": ("OPENAI_BASE_URL", "OPENAI_API_KEY"),
         "/openai": ("OPENAI_BASE_URL", "OPENAI_API_KEY"),
         "/anthropic": ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"),
         "/gemini": ("GEMINI_BASE_URL", "GEMINI_API_KEY"),
     }
-    base_name, key_name = required[prefix]
     base = os.environ.get("AMC_GATEWAY_URL", "")
+    if prefix == "/openai" and base.endswith("/local"):
+        prefix = "/local"
+    base_name, key_name = required[prefix]
     address = re.fullmatch(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{1,5})" + re.escape(prefix), base)
     lease = os.environ.get("AMC_LEASE")
     agent = os.environ.get("AMC_AGENT_ID")
