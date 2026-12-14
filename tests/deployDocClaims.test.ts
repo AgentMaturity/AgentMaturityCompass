@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RESTRICTED_CLI_COMMANDS } from "../src/studio/cliBridge.js";
-import { read, readYaml } from "./helpers/deployPackFixtures.js";
+import { composeEnvironment, read, readYaml } from "./helpers/deployPackFixtures.js";
 
 // The docs-drift and fabrication checks do not read these deployment docs, so each required or forbidden claim is pinned here.
 const HELM_DOCS = ["docs/DEPLOYMENT.md", "docs/INSTALL.md", "docs/KUBERNETES_HELM_DEPLOYMENT.md", "deploy/helm/amc/README.md",
@@ -196,8 +196,7 @@ describe("network reach of each deployment pack", () => {
     return line!.split("|").slice(1, -1).map((cell) => cell.trim());
   };
   const serviceEnv = (service: any, key: string): string | undefined => {
-    const entries: string[] = Array.isArray(service.environment) ? service.environment.map(String) : Object.entries(service.environment ?? {}).map(([k, v]) => `${k}=${v}`);
-    return entries.find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
+    return composeEnvironment(service).find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
   };
 
   it("states, for each pack, the bind address, the publish address and what protects it", () => {
@@ -237,6 +236,12 @@ describe("network reach of each deployment pack", () => {
     expect(/Ingress (on|off) by default/.exec(chart[2]!)?.[1]).toBe(values.ingress.enabled ? "on" : "off");
     expect(/`(ClusterIP|NodePort|LoadBalancer)`/.exec(chart[2]!)?.[1]).toBe(values.service.type);
     expect(chart[1]).toContain(`\`${values.env.AMC_BIND}\``);
+    // Every peer the chart's policy admits is named: its own test pod always, the monitoring namespace with metrics on.
+    const chartPolicy = read("deploy/helm/amc/templates/networkpolicy.yaml");
+    expect(chartPolicy).toContain("app.kubernetes.io/component: governed-turn-test");
+    expect(chart[3]).toContain("`component: governed-turn-test`");
+    expect(chartPolicy).toContain(".Values.metrics.enabled");
+    expect(chart[3]).toMatch(/with metrics on, the monitoring namespace on the metrics port/);
 
     // Raw manifests: the row names the policy file, which exists and is applied.
     const raw = row("deploy/k8s");
@@ -248,6 +253,10 @@ describe("network reach of each deployment pack", () => {
     expect(readYaml("deploy/k8s/ingress.yaml").spec.tls).toBeUndefined();
     expect(raw[2]).toMatch(/no TLS block/);
     expect(raw[3]).toMatch(/not filtered/);
+
+    // The example rule below the table widens the policy, so the intro must not present it as the rule the check enforces.
+    expect(reach()).not.toMatch(/compares the raw policy with the rule below/);
+    expect(reach()).toMatch(/adding the rule below makes that check fail on your copy/);
 
     // Shape is all these files prove; the section must not claim more.
     expect(reach()).not.toMatch(/\b(verified|qualified)\b/i);

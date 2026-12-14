@@ -197,9 +197,21 @@ export function checkSingleWriter(root) {
 const K8S_DIR = "deploy/k8s";
 const K8S_NETWORK_POLICY = "networkpolicy.yaml";
 /** The one peer both Kubernetes packs admit by default: ingress-nginx pods in the ingress-nginx namespace. */
-export const INGRESS_CONTROLLER_PEER = {
+const INGRESS_CONTROLLER_PEER = {
   namespaceLabels: { "kubernetes.io/metadata.name": "ingress-nginx" },
   podLabels: { "app.kubernetes.io/name": "ingress-nginx" }
+};
+
+/** The kinds the raw directory ships, each with the one apiVersion accepted for it. */
+const K8S_APPLIED_KINDS = {
+  ConfigMap: "v1",
+  PersistentVolumeClaim: "v1",
+  Service: "v1",
+  Deployment: "apps/v1",
+  Ingress: "networking.k8s.io/v1",
+  NetworkPolicy: "networking.k8s.io/v1",
+  HorizontalPodAutoscaler: "autoscaling/v2",
+  PodDisruptionBudget: "policy/v1"
 };
 
 const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -222,7 +234,7 @@ function labelsOf(selector, what, errors) {
 
 /**
  * Why `policy` admits more than `peer` to the pod, one sentence per defect; [] when it admits exactly that peer on TCP
- * container ports. `pod` is { labels, ports }, `peer` is { namespaceLabels, podLabels }. Anything not recognised is a defect.
+ * container ports. `pod` is { labels, ports }, where ports are the container ports the peer may reach; `peer` is { namespaceLabels, podLabels }. Anything not recognised is a defect.
  */
 export function networkPolicyErrors(policy, pod, peer) {
   if (!isMap(policy) || policy.kind !== "NetworkPolicy") return [`kind is ${isMap(policy) ? policy.kind : typeof policy}, not NetworkPolicy`];
@@ -264,7 +276,7 @@ export function networkPolicyErrors(policy, pod, peer) {
   } else {
     for (const port of rule.ports) {
       const ok = isMap(port) && unknownKeys(port, ["protocol", "port"]).length === 0 && port.protocol === "TCP" && Number.isInteger(port.port) && pod.ports.includes(port.port);
-      if (!ok) errors.push(`port ${JSON.stringify(port)} is not one explicit TCP container port of the Studio pod`);
+      if (!ok) errors.push(`port ${JSON.stringify(port)} is not one explicit TCP port that the peer may reach on the Studio pod`);
     }
   }
   return errors;
@@ -274,23 +286,42 @@ export function networkPolicyErrors(policy, pod, peer) {
 export function checkRawNetworkPolicy(root) {
   const file = `${K8S_DIR}/${K8S_NETWORK_POLICY}`;
   try {
-    const resources = YAML.parse(read(root, `${K8S_DIR}/kustomization.yaml`))?.resources;
+    const kustomization = YAML.parse(read(root, `${K8S_DIR}/kustomization.yaml`));
+    const resources = kustomization?.resources;
     if (!Array.isArray(resources) || !resources.includes(K8S_NETWORK_POLICY)) {
       return [`${K8S_DIR}/kustomization.yaml does not apply ${K8S_NETWORK_POLICY}, so every pod in the cluster can connect to Studio`];
     }
     const errors = [];
-    // Policies add up: one more of them anywhere in the applied files would admit more than this one does.
+    // Patches, namespace and label transformers rewrite what is applied, so the checked files would no longer be what the cluster gets.
+    const transformers = unknownKeys(kustomization, ["apiVersion", "kind", "resources"]);
+    if (transformers.length > 0) errors.push(`${K8S_DIR}/kustomization.yaml has ${transformers.join(", ")}; only resources is accepted, so the applied files are the checked files`);
+    // Policies add up, including a network plug-in's own kinds: an applied document of any other kind could admit more than this one does.
     const applied = resources.flatMap((name) => readYamlDocs(resolve(root, K8S_DIR, name)).map((doc) => ({ name, doc })));
+    for (const { name, doc } of applied) {
+      if (K8S_APPLIED_KINDS[doc?.kind] !== doc?.apiVersion) errors.push(`${K8S_DIR}/${name} applies ${doc?.apiVersion} ${doc?.kind}, which this check does not accept`);
+    }
     const policies = applied.filter(({ doc }) => doc?.kind === "NetworkPolicy");
     if (policies.length !== 1 || policies[0].name !== K8S_NETWORK_POLICY) {
       errors.push(`${K8S_DIR} applies ${policies.length} NetworkPolicy documents (${policies.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_NETWORK_POLICY}, is accepted`);
     }
     const docs = readYamlDocs(resolve(root, file));
     if (docs.length !== 1) errors.push(`${file} holds ${docs.length} documents; exactly one is accepted`);
-    const template = readYamlDocs(resolve(root, K8S_DEPLOYMENT))[0]?.spec?.template;
+    const deployment = readYamlDocs(resolve(root, K8S_DEPLOYMENT))[0];
+    // A policy in another namespace selects nothing where the Deployment lands.
+    if (docs[0]?.metadata?.namespace !== deployment?.metadata?.namespace) {
+      errors.push(`${file}: metadata.namespace is ${docs[0]?.metadata?.namespace ?? "unset"} but the Deployment's is ${deployment?.metadata?.namespace ?? "unset"}, so the policy does not cover the Studio pod`);
+    }
+    const template = deployment?.spec?.template;
+    const containerPorts = (template?.spec?.containers ?? []).flatMap((container) => container.ports ?? []);
+    // A NetworkPolicy does not cover a pod on the host network, and many network plug-ins do not enforce it on a host port.
+    if (template?.spec?.hostNetwork === true) errors.push(`${K8S_DEPLOYMENT}: hostNetwork is true, so the NetworkPolicy does not cover the Studio pod`);
+    for (const port of containerPorts.filter((port) => port?.hostPort !== undefined)) {
+      errors.push(`${K8S_DEPLOYMENT}: container port ${port.name ?? port.containerPort} sets hostPort, which publishes it on the node outside the NetworkPolicy`);
+    }
+    // The raw Ingress routes only to the port named studio, so that is the only port the controller needs.
     const pod = {
       labels: template?.metadata?.labels ?? {},
-      ports: (template?.spec?.containers ?? []).flatMap((container) => (container.ports ?? []).map((port) => port.containerPort))
+      ports: containerPorts.filter((port) => port?.name === "studio").map((port) => port.containerPort)
     };
     errors.push(...networkPolicyErrors(docs[0], pod, INGRESS_CONTROLLER_PEER).map((error) => `${file}: ${error}`));
     const chart = YAML.parse(read(root, "deploy/helm/amc/values.yaml"))?.networkPolicy;

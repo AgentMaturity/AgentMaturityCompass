@@ -1,15 +1,11 @@
-import { resolve } from "node:path";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import * as assets from "../scripts/deploy/validate-assets.mjs";
-import { read, readYaml, root } from "./helpers/deployPackFixtures.js";
+import { checkRawNetworkPolicy, networkPolicyErrors, readYamlDocs } from "../scripts/deploy/validate-assets.mjs";
+import { composeEnvironment, read, readYaml, root } from "./helpers/deployPackFixtures.js";
 
 type Json = Record<string, any>;
-// Looked up by name so that a missing export fails the test that needs it, not the whole file.
-const { readYamlDocs } = assets;
-const checker = assets as unknown as {
-  networkPolicyErrors?: (policy: unknown, pod: { labels: Record<string, string>; ports: number[] }, peer: { namespaceLabels: Record<string, string>; podLabels: Record<string, string> }) => string[];
-  checkRawNetworkPolicy?: (root: string) => string[];
-};
 
 const POLICY = "deploy/k8s/networkpolicy.yaml";
 const CONTROLLER_NAMESPACE = { "kubernetes.io/metadata.name": "ingress-nginx" };
@@ -58,14 +54,10 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
         ingress: [{ from: [controller()], ports: [{ protocol: "TCP", port: STUDIO_PORT }] }]
       }
     });
-    const errorsOf = (policy: unknown) => {
-      expect(checker.networkPolicyErrors, "validate-assets.mjs exports networkPolicyErrors").toBeTypeOf("function");
-      return checker.networkPolicyErrors!(policy, pod, peer);
-    };
+    const errorsOf = (policy: unknown): string[] => networkPolicyErrors(policy, pod, peer);
 
     it("passes the repository's policy and the narrow policy the variants start from", () => {
-      expect(checker.checkRawNetworkPolicy, "validate-assets.mjs exports checkRawNetworkPolicy").toBeTypeOf("function");
-      expect(checker.checkRawNetworkPolicy!(root)).toEqual([]);
+      expect(checkRawNetworkPolicy(root)).toEqual([]);
       expect(errorsOf(good())).toEqual([]);
       expect(errorsOf(rawPolicy())).toEqual([]);
     });
@@ -95,7 +87,7 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
       ["a rule with an empty ports list", (p) => { p.spec.ingress[0].ports = []; }],
       ["port 22", (p) => { p.spec.ingress[0].ports = [{ protocol: "TCP", port: 22 }]; }],
       ["a UDP port", (p) => { p.spec.ingress[0].ports = [{ protocol: "UDP", port: STUDIO_PORT }]; }],
-      ["a port without a protocol beside a UDP default", (p) => { p.spec.ingress[0].ports = [{ port: STUDIO_PORT }]; }],
+      ["a port without an explicit protocol", (p) => { p.spec.ingress[0].ports = [{ port: STUDIO_PORT }]; }],
       ["a port range", (p) => { p.spec.ingress[0].ports = [{ protocol: "TCP", port: STUDIO_PORT, endPort: 65535 }]; }],
       ["a named port", (p) => { p.spec.ingress[0].ports = [{ protocol: "TCP", port: "studio" }]; }],
       ["a kind other than NetworkPolicy", (p) => { p.kind = "Ingress"; }],
@@ -109,6 +101,41 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
 
     it.each([["nothing", undefined], ["a list", []], ["a policy without a spec", { kind: "NetworkPolicy" }]])("refuses %s in place of a policy, without throwing", (_name, policy) => {
       expect(errorsOf(policy).length).toBeGreaterThan(0);
+    });
+
+    /** A copy of the raw manifests and the chart's values, so a variant can change what `kubectl apply -k` would apply. */
+    const withTree = (change: (dir: string) => void): string[] => {
+      const dir = mkdtempSync(join(tmpdir(), "amc-raw-policy-"));
+      try {
+        cpSync(resolve(root, "deploy/k8s"), join(dir, "deploy/k8s"), { recursive: true });
+        mkdirSync(join(dir, "deploy/helm/amc"), { recursive: true });
+        cpSync(resolve(root, "deploy/helm/amc/values.yaml"), join(dir, "deploy/helm/amc/values.yaml"));
+        change(join(dir, "deploy/k8s"));
+        return checkRawNetworkPolicy(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const edit = (file: string, rewrite: (text: string) => string) => writeFileSync(file, rewrite(readFileSync(file, "utf8")));
+
+    it("passes an unchanged copy of the raw manifests", () => {
+      expect(withTree(() => {})).toEqual([]);
+    });
+
+    const treeVariants: Array<[string, (k8s: string) => void]> = [
+      ["a kustomization patch that removes the peer", (k8s) => appendFileSync(join(k8s, "kustomization.yaml"),
+        "patches:\n  - target: {kind: NetworkPolicy, name: amc-studio}\n    patch: |-\n      - op: remove\n        path: /spec/ingress/0/from\n")],
+      ["a kustomization namespace transformer", (k8s) => appendFileSync(join(k8s, "kustomization.yaml"), "namespace: elsewhere\n")],
+      ["a policy pinned to another namespace than the Deployment", (k8s) => edit(join(k8s, "networkpolicy.yaml"), (text) => text.replace(/^metadata:\n/m, "metadata:\n  namespace: elsewhere\n"))],
+      ["a network plug-in policy in another applied file", (k8s) => appendFileSync(join(k8s, "pdb.yaml"),
+        "---\napiVersion: cilium.io/v2\nkind: CiliumNetworkPolicy\nmetadata:\n  name: open\nspec:\n  endpointSelector: {}\n  ingress:\n    - fromEntities: [all]\n")],
+      ["a Calico policy that shares the NetworkPolicy kind", (k8s) => edit(join(k8s, "networkpolicy.yaml"), (text) => text.replace("networking.k8s.io/v1", "crd.projectcalico.org/v1"))],
+      ["the gateway port added for the controller", (k8s) => edit(join(k8s, "networkpolicy.yaml"), (text) => `${text}        - protocol: TCP\n          port: 3210\n`)],
+      ["the Studio pod on the host network", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      automountServiceAccountToken: false\n", "      automountServiceAccountToken: false\n      hostNetwork: true\n"))],
+      ["the Studio port published on the node", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("              containerPort: 3212\n", "              containerPort: 3212\n              hostPort: 3212\n"))]
+    ];
+    it.each(treeVariants)("refuses %s", (_name, change) => {
+      expect(withTree(change).length).toBeGreaterThan(0);
     });
   });
 
@@ -142,9 +169,7 @@ describe("every pack mounts the bootstrap secrets read-only", () => {
   it.each(["deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.tls.yml", "docker/docker-compose.yml"])("%s hands the vault passphrase through secrets, not through a volume", (file) => {
     const compose = readYaml(file);
     // Compose mounts a `secrets:` entry read-only at /run/secrets/<name>.
-    const environment = (service: Json): string[] =>
-      Array.isArray(service.environment) ? service.environment.map(String) : Object.entries(service.environment ?? {}).map(([key, value]) => `${key}=${value}`);
-    const readers = Object.entries<Json>(compose.services).filter(([, service]) => environment(service).includes("AMC_VAULT_PASSPHRASE_FILE=/run/secrets/amc_vault_passphrase"));
+    const readers = Object.entries<Json>(compose.services).filter(([, service]) => composeEnvironment(service).includes("AMC_VAULT_PASSPHRASE_FILE=/run/secrets/amc_vault_passphrase"));
     expect(readers.length).toBeGreaterThan(0);
     for (const [name, service] of readers) {
       expect(service.secrets, name).toContain("amc_vault_passphrase");

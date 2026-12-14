@@ -21,6 +21,11 @@ export function mergeValues(base: any, override: any): any {
   return out;
 }
 
+/** A Compose service's `environment`, given as a list or a map, as KEY=VALUE strings. */
+export function composeEnvironment(service: any): string[] {
+  return Array.isArray(service.environment) ? service.environment.map(String) : Object.entries(service.environment ?? {}).map(([key, value]) => `${key}=${value}`);
+}
+
 export const zeroDigest = `sha256:${"0".repeat(64)}`;
 
 /** The `studio` stage's HEALTHCHECK: its option text and its exec-form CMD array (null when absent or not JSON). */
