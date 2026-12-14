@@ -155,7 +155,9 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
       ["an applied document without a kind", (k8s) => appendFileSync(join(k8s, "pdb.yaml"), "---\nmetadata:\n  name: stray\n"), "does not accept"],
       ["a second container port named studio", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("            - name: gateway\n", "            - name: studio\n")), "named studio"],
       ["an init container that publishes a port on the node", (k8s) => edit(join(k8s, "deployment.yaml"), (text) => text.replace("      containers:\n",
-        "      initContainers:\n        - name: early\n          image: example.invalid/early:1\n          ports:\n            - containerPort: 9\n              hostPort: 9\n      containers:\n")), "hostPort"]
+        "      initContainers:\n        - name: early\n          image: example.invalid/early:1\n          ports:\n            - containerPort: 9\n              hostPort: 9\n      containers:\n")), "hostPort"],
+      ["a Service that opens a port on every node", (k8s) => edit(join(k8s, "service.yaml"), (text) => text.replace("  type: ClusterIP\n", "  type: NodePort\n")), "is NodePort"],
+      ["a Service with an external address", (k8s) => edit(join(k8s, "service.yaml"), (text) => text.replace("  type: ClusterIP\n", "  type: ClusterIP\n  externalIPs: [\"192.0.2.10\"]\n")), "is ClusterIP with externalIPs"]
     ];
     it.each(treeVariants)("refuses %s", (_name, change, reason) => {
       const errors = withTree(change);

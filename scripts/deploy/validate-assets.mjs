@@ -308,6 +308,11 @@ export function checkRawNetworkPolicy(root) {
       // kubectl expands a merge key and this parser does not, so the checked document would not be the applied one.
       if (hasMergeKey(doc)) errors.push(`${K8S_DIR}/${name} uses a YAML merge key (<<), which this check does not expand; write the keys out`);
     }
+    // A NodePort or LoadBalancer Service, or one with external IPs, takes connections from outside the cluster, usually on a node that may rewrite their source to its own address. A NetworkPolicy always admits the pod's own node, so the policy may not filter them.
+    for (const { name, doc } of applied.filter(({ doc }) => doc?.kind === "Service")) {
+      const type = doc.spec?.type ?? "ClusterIP";
+      if (type !== "ClusterIP" || doc.spec?.externalIPs !== undefined) errors.push(`${K8S_DIR}/${name}: Service ${doc.metadata?.name} is ${type}${doc.spec?.externalIPs ? " with externalIPs" : ""}; only a ClusterIP Service without externalIPs is accepted`);
+    }
     const policies = applied.filter(({ doc }) => doc?.kind === "NetworkPolicy");
     if (policies.length !== 1 || policies[0].name !== K8S_NETWORK_POLICY) {
       errors.push(`${K8S_DIR} applies ${policies.length} NetworkPolicy documents (${policies.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_NETWORK_POLICY}, is accepted`);
