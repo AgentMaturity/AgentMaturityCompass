@@ -338,6 +338,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       },
       systemPrompt: init.systemPrompt,
       ...(init.trialReview || init.detachedTask ? { fixedContext: true } : {}),
+      ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
       compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools, maxTokens, maxSteps, approval, mcp: mcpIdentity,

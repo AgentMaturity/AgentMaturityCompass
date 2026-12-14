@@ -1,3 +1,4 @@
+import { firstSealedNativeTurn } from "../../src/setup/nativeSessionActivation.js";
 import { localTaskModel } from "../helpers/localTaskModel.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -77,6 +78,7 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challen
       await expect.poll(async () => (await get()).task.state, { timeout: 140_000 }).toMatch(/^(closed|failed|released)$/);
       const { task: closed, events } = await get();
       expect(closed.verification, JSON.stringify(closed)).toMatch(/^(externally-anchored|anchored-prefix)$/);
+      expect(firstSealedNativeTurn(f.workspace, agentId)).toBeNull();
       const receipt = () => f.request(path + "/trial/manifest", { body: { taskId: task.taskId, sessionId: closed.sessionId } });
       if (failure) {
         expect(failure).toHaveBeenCalled();

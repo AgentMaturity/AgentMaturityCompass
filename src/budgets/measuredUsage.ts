@@ -10,7 +10,7 @@ export function isBridgeReceipt(row: { runtime: string; event_type: string }, me
 export function excludeFromLiveTraffic(row: { runtime: string; event_type: string }, meta: Record<string, unknown>): boolean {
   return isBridgeReceipt(row, meta) || (row.runtime === "gateway" && meta.practiceBatch !== undefined) ||
     meta.auditType === "VOICE_LIVEKIT_V1" || meta.auditType === "EVAL_CONVERSATION_V1" ||
-    (meta.caseExecution as { casebookId?: unknown } | undefined)?.casebookId === "eval-conversation:v1";
+    meta.reviewedExample === true || meta.caseExecution != null;
 }
 
 export const usageNumber = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;

@@ -49,12 +49,12 @@ function newWorkspace(): string {
 }
 
 /** One prompt through the native agent session, answered by a scripted model registered under `providerId`. */
-async function promptedSession(workspace: string, providerId: string): Promise<string> {
+async function promptedSession(workspace: string, providerId: string, rowStamp?: Record<string, unknown>): Promise<string> {
   const registry = new AdapterRegistry();
   registry.register({ providerId, adapter: scriptedAdapter([textStep("hello")]), baseUrl: "https://api.anthropic.invalid",
     credentialRef: credentialRef("AMC_LOOP_TEST_KEY"), models: [LOOP_MODEL] });
   const session = openAgentSession({ workspace, agentId: "default", tools: "none", systemPrompt: "s", harnessVersion: "3.2.0",
-    compositionDigest: "onboarding", policyDigest: "onboarding", route: { providerId, model: LOOP_MODEL, params: { max_tokens: 64 } },
+    ...(rowStamp ? { rowStamp } : {}), compositionDigest: "onboarding", policyDigest: "onboarding", route: { providerId, model: LOOP_MODEL, params: { max_tokens: 64 } },
     makeLlm: own => new LlmRuntime({ session: own, registry, credentials: new FixedCredentials(), transport: silentTransport }) });
   await session.prompt("hello");
   const id = session.sessionId;
@@ -137,6 +137,16 @@ function ledgerChainErrors(workspace: string): readonly string[] {
 const statuses = (workspace: string, agentId = "default") => projectOnboardingActivation({ workspace, agentId }).milestones.map((m) => m.status);
 
 describe("First steps from a verified native session", () => {
+  test("a complete evaluation session cannot stand in for a production task", async () => {
+    const workspace = newWorkspace();
+    const before = statuses(workspace);
+    await promptedSession(workspace, "anthropic", { caseExecution: { v: 1, casebookId: "eval-suite:checking",
+      caseId: "sample", caseSha256: sha256Hex("case"), trialId: "report:sample:1", configDigest: sha256Hex("prompt") } });
+    expect(statuses(workspace)).toEqual(before);
+    await promptedSession(workspace, "anthropic");
+    expect(statuses(workspace).slice(0, 2)).toEqual(["COMPLETE", "COMPLETE"]);
+  });
+
   test("one sealed turn of this agent's console task completes connection and first action, never the decision or the proof", async () => {
     const workspace = newWorkspace();
     const sessionId = await promptedSession(workspace, "stub");

@@ -5,9 +5,11 @@ export function sessionRowStamp(stamp: Readonly<Record<string, unknown>>, agentI
   const copy = Object.freeze({ ...stamp });
   const example = copy.exampleOnly === true && copy.caseExecution !== null &&
     typeof copy.caseExecution === "object" && !Array.isArray(copy.caseExecution);
-  if (Object.keys(copy).some(field => field !== "agentId" && field !== "caseExecution" && !(example && field === "exampleOnly")) ||
+  // A reviewed trial is an observed reply, but cannot stand in for live agent activity.
+  if (Object.keys(copy).some(field => field !== "agentId" && field !== "caseExecution" &&
+      !(field === "reviewedExample" && copy.reviewedExample === true) && !(example && field === "exampleOnly")) ||
       (agentId !== undefined && Object.hasOwn(copy, "agentId") && copy.agentId !== agentId)) {
-    throw new Error("A session row stamp may only name this agent and its case execution.");
+    throw new Error("A session row stamp may only name this agent, its case execution or its use as an example.");
   }
   return copy;
 }
