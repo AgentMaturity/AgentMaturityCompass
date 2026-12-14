@@ -351,10 +351,14 @@ export class PostgresSessionEventStore implements SessionEventStore {
 
   /** A retry whose first attempt committed returns that row; anything else under a used id is refused. */
   private retriedAppend(existing: EvidenceEvent, input: SessionStoreAppendInput, metaJson: string): SessionStoreAppendResult {
+    // As in recomputeEventHash, the signed fields survive retention and SQLite migration.
+    // An empty inline string and a zero-byte blob both count as a supplied payload.
+    const hasPayload = (existing.canonical_payload_path ?? existing.payload_path) !== null
+      || (existing.canonical_payload_inline ?? existing.payload_inline) !== null;
     const same = existing.session_id === input.sessionId && existing.event_type === input.eventType
       && (input.ts === undefined || input.ts === existing.ts)
       && existing.runtime === input.runtime && existing.meta_json === metaJson
-      && (existing.payload_path === null) === (input.payload === undefined)
+      && hasPayload === (input.payload !== undefined)
       && existing.payload_sha256 === payloadSha(input.payload);
     if (!same) throw new Error(`duplicate event id: ${existing.id}`);
     return { id: existing.id, ts: existing.ts, payloadSha256: existing.payload_sha256, eventHash: existing.event_hash, writerSig: existing.writer_sig };

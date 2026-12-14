@@ -14,8 +14,10 @@ import { openSessionEventStore, readSessionStoreMarker } from "../src/persistenc
 import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMigration.js";
 import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationReceipt.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { GLOBAL_GENESIS } from "../src/persistence/sessionEventRows.js";
 import { ensurePostgresChainId, PostgresSessionEventStore } from "../src/persistence/postgres/postgresSessionEventStore.js";
-import { recordSignedPostgresHead, signPostgresHead } from "../src/persistence/postgres/postgresHead.js";
+import { postgresChainProblems, recordSignedPostgresHead, signPostgresHead } from "../src/persistence/postgres/postgresHead.js";
 import { ensurePostgresSchema, POSTGRES_MIRROR_TABLES } from "../src/persistence/postgres/postgresSchema.js";
 import { POSTGRES_URL_FILE_ENV, PostgresStatementError, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
 import type { SessionEventStore } from "../src/persistence/sessionEventStore.js";
@@ -465,6 +467,29 @@ describe("amc evidence-stores migrate --to postgres", () => {
     return ws;
   }
 
+  it("a migrated empty payload stays distinct from omission after pruning or inline storage", () => {
+    const ws = sqliteWorkspace(), sessionId = "payload-migration";
+    const ledger = openLedger(ws);
+    try {
+      ledger.startSession({ sessionId, runtime: "amc", binaryPath: "pg-test", binarySha256: sha256Hex("old") });
+      for (const id of ["pruned", "inline"]) {
+        ledger.appendEvidence({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {}, payload: "", inline: id === "inline" });
+      }
+      ledger.sealSession(sessionId);
+      ledger.pruneEventPayloadColumns(["pruned"], Date.now());
+    } finally { ledger.close(); }
+    migrateSqliteToPostgres(ws, { pg: { driverModule: FAKE_PG } });
+    const store = openPg(ws);
+    try {
+      for (const id of ["pruned", "inline"]) {
+        const original = store.readAllEvents().find(row => row.id === id)!;
+        expect(original.payload_path).toBeNull();
+        expect(appendAudit(store, sessionId, id, "").eventHash).toBe(original.event_hash);
+        expect(() => appendAudit(store, sessionId, id)).toThrow(/duplicate event id/);
+      }
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
   it("copies the history, proves parity, signs a receipt, pins postgres, and the chain continues from the SQLite head", () => {
     const ws = sqliteWorkspace();
     const result = migrateSqliteToPostgres(ws, { pg: { driverModule: FAKE_PG } });
@@ -754,6 +779,16 @@ describe("security review fixes (P2-09d)", () => {
     const again = openPg(one, { readOnly: true });
     expect(again.readAllEvents().map((row) => row.event_hash)).toEqual([theirs.eventHash]);
     again.close();
+  }, TIMEOUT_MS);
+
+  it("only genesis is valid for the empty database tip and the signed position zero", () => {
+    const ws = workspace(), chainId = ensurePostgresChainId(ws);
+    const check = (hash: string, signed: string) => postgresChainProblems(ws, {
+      chainId, events: [], head: { seq: 0, hash }
+    }, { head: signPostgresHead(ws, chainId, signed, 0), error: null });
+    expect(check(GLOBAL_GENESIS, GLOBAL_GENESIS)).toEqual([]);
+    expect(check(sha256Hex("other"), GLOBAL_GENESIS)).toContainEqual(expect.stringMatching(/starting hash/));
+    expect(check(GLOBAL_GENESIS, sha256Hex("other"))).toContainEqual(expect.stringMatching(/signed head/));
   }, TIMEOUT_MS);
 
   it("the read-only verifier refuses an unsigned position gap above a retained checkpoint", () => {
