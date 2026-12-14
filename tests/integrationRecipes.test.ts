@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { adaptersRunCli } from "../src/adapters/adapterCli.js";
+import { vendorReply } from "./fixtures/frameworkUpstream.js";
+import { adaptersConfigureCli, adaptersRunCli } from "../src/adapters/adapterCli.js";
 import { frameworkProgram } from "../src/adapters/frameworkProgram.js";
 import { listBuiltInAdapters } from "../src/adapters/registry.js";
 import { pickFreePort } from "../src/e2e/smokeSteps.js";
@@ -32,6 +33,7 @@ const hits: string[] = [];
 const upstream = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
+  if (vendorReply(req, res, body, hits)) return;
   if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
     res.writeHead(404).end();
     return;
@@ -44,7 +46,7 @@ const upstream = createServer(async (req, res) => {
   hits.push(packet.messages[0].content);
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ id: "chatcmpl-test", object: "chat.completion", created: 1767225600, model: packet.model,
-    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "test only" } }],
+    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: process.env.AMC_FRAMEWORK_VENDOR === "crew" ? "Final Answer: Box B" : "test only" } }],
     usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }));
 });
 let studio: Awaited<ReturnType<typeof runStudioForeground>> | undefined;
@@ -117,8 +119,10 @@ else process.exitCode=3;
     upstreams: { local: { baseUrl: "http://127.0.0.1:" + address.port, auth: { type: "none" }, allowLocalhost: true },
       unrelated: { baseUrl: "https://example.invalid", auth: { type: "bearer_env", env: "RECIPE_OWNER_CREDENTIAL" } }
     },
-    routes: [{ prefix: "/openai", upstream: "local", stripPrefix: true, openaiCompatible: true }],
-    streamPassthrough: false, proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
+    routes: ["/openai", "/anthropic", "/gemini"].map(prefix => ({
+      prefix, upstream: "local", stripPrefix: true, openaiCompatible: prefix === "/openai"
+    })),
+    streamPassthrough: process.env.AMC_FRAMEWORK_VENDOR === "claude", proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
     lease: { allowQueryCarrier: false }
   });
   const apiPort = await pickFreePort();
@@ -347,4 +351,35 @@ try {
   if ((await response.text()) !== "private result") throw Error("Incorrect response");
 } finally { server.close(); }
 `), 120_000);
+}
+
+const vendor = process.env.AMC_FRAMEWORK_VENDOR;
+if (vendor) {
+  const variants = [
+    ["claude", "frameworks/claude_agent.py", "generic-cli", "/anthropic", "claude-sonnet-4-6", "x-api-key"],
+    ["claude", "gemini/main.py", "generic-cli", "/gemini", "gemini-3.8-flash", "x-goog-api-key"],
+    ["crew", "crewai/main.py", "crewai-cli", "/openai", "gpt-4o-mini", "authorization"],
+    ["hands", "openhands/main.py", "generic-cli", "/openai", "gpt-4o-mini", "authorization"],
+    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/openai", "gpt-4o-mini", "authorization"]
+  ] as const;
+  test.each(variants.filter(([setup]) => setup === vendor))(
+    "the vendor example %s runs %s using its assigned protocol", async (_, file, adapterId, route, model, carrier) => {
+      if (process.env.AMC_TEST_SDK_CLI === "1") {
+        await promisify(execFile)(process.execPath,
+          [resolve("dist/cli.js"), "adapters", "configure", "--agent", "default", "--adapter", adapterId, "--route", route, "--model", model],
+          { cwd: workspace, timeout: 90_000, env: { ...process.env, NO_COLOR: "1" } });
+      } else {
+        adaptersConfigureCli({ workspace, agentId: "default", adapterId, route, model, mode: "SUPERVISE" });
+      }
+      const before = hits.length;
+      const start = ledgerRows().length;
+      const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
+      expect(hits.length - before).toBe(1);
+      expect(requests).toHaveLength(1);
+      expect(JSON.parse(requests[0]!.meta_json)).toMatchObject({ lease_carrier: carrier });
+      const rows = ledgerRows().slice(start);
+      expect(rows.filter(row => row.event_type === "llm_response")).toHaveLength(1);
+      expect(rows.filter(row => row.event_type === "tool_action")).toHaveLength(0);
+    }, 180_000
+  );
 }

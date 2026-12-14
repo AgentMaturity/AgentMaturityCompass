@@ -1,3 +1,1 @@
-# No external dependencies — uses only Python stdlib.
-# The AMC Python SDK (when published) will be:
-# amc-sdk>=0.1.0
+# This example uses the Python standard library only.
