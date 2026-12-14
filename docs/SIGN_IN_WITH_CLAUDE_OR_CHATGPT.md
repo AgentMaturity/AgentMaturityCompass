@@ -18,7 +18,7 @@ The plan route uses the public Responses API with storage disabled, one turn, no
 
 ## Run the same job again
 
-After a verified reply meets your checks, [save the task in Studio](A4_FORGE.md#run-the-same-task-with-another-example). Use **Build an agent → Open a saved task or draft** to enter a new fictional example. Make sure you are signed into the account you want to use. A shortcut remembers the connection method and model name. It gives no account access. When you use a one-time API key, enter it again at the final review.
+After a verified reply meets your checks, [save the task in Studio](A4_FORGE.md#run-the-same-task-with-another-example). Use **Build an agent → Saved tasks** to enter a new fictional example. Make sure you are signed into the account you want to use. A shortcut remembers the connection method and model name. It gives no account access. When you use a one-time API key, enter it again at the final review.
 
 ## Use a Claude subscription in Claude
 

@@ -131,6 +131,9 @@ amc</code></pre>
         <p>The <a href="../a4.html">A4 Forge page</a> walks through each step and who signs it off.</p>
 
         <h2 id="console">Open the console</h2>
+        <p>In the guided preview, choose <strong>Build an agent for my industry</strong>. If AMC shows a private setup code, enter it in the local browser window and create your owner account. Never paste the code into a chat.</p>
+        <p>Choose <strong>Find a pack</strong>. Try “timetable”, then choose <strong>Use this example</strong>. Review the job, choose a sample reply and compare the result with the original timetable. A phrase can match even when the reply misses a booking conflict.</p>
+        <p>For a manual start, use the commands below. Skip the second command if you already have a login.</p>
         <pre><code>amc up
 amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)</code></pre>
         <p><code>amc up</code> starts AMC and its console, called the Compass Console, and prints the address to open. The first time, it asks for a passphrase for the folder's vault, the store of keys AMC signs records with. Then sign in to the Compass Console at the address <code>amc up</code> printed. If the workspace already has logins, an owner adds yours with <code>amc user add</code>. <code>amc down</code> stops AMC again.</p>

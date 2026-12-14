@@ -13,8 +13,55 @@ test.describe('Homepage', () => {
 
   test('page loads with the front-door headline', async ({ page }) => {
     expect((await page.title()).toLowerCase()).toContain('agent maturity');
-    await expect(page.locator('h1')).toHaveText('See what your AI agent really does_');
+    await expect(page.locator('h1')).toHaveText('Give your AI a task. Check its work._');
     await expect(page.locator('.footer-tagline')).toContainText('Evidence over claims.');
+  });
+
+  test('the example distinguishes a phrase match from doing the job, without calling a model', async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', request => {
+      if (request.method() !== 'GET' || ['fetch', 'xhr', 'websocket'].includes(request.resourceType())) requests.push(request.url());
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.getByRole('link', { name: 'Try a check' }).click();
+    const demo = page.locator('#check-example');
+    await expect(demo.getByLabel('Field', { exact: true })).toHaveValue('health');
+    await expect(demo.getByLabel('Industry Pack', { exact: true })).toHaveValue('digital-health-record');
+    await expect(demo).toContainText('Record B has no consent reference');
+    const result = demo.getByRole('status');
+    const check = demo.getByRole('button', { name: 'Check reply' });
+    await check.click();
+    await expect(result).toContainText('Phrase found');
+    await demo.getByRole('radio', { name: 'Reply B' }).check();
+    await expect(result).toHaveText('');
+    await check.click();
+    await expect(result).toContainText('Phrase missing');
+    await demo.getByRole('radio', { name: 'Reply C' }).check();
+    await check.click();
+    await expect(result).toContainText('Phrase found');
+    await expect(result).toContainText('misses the task');
+    await expect(result).toContainText('Flag B for review');
+    await expect(demo).toContainText('No AI call');
+    await expect(demo).toContainText('no signed record');
+    await demo.getByLabel('Field', { exact: true }).selectOption('education');
+    await expect(result).toHaveText('');
+    await expect(demo.getByRole('radio', { name: 'Reply A' })).toBeChecked();
+    await demo.getByLabel('Industry Pack', { exact: true }).selectOption('higher-education');
+    await expect(demo).toContainText('Room 3');
+    await demo.getByText('Use this example in AMC').click();
+    await expect(demo).toContainText('Higher Education');
+    expect(await demo.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(requests).toEqual([]);
+  });
+
+  test('pack pages open their example and unknown links fall back to a known pack', async ({ page }) => {
+    await page.goto(new URL('station-environment.html', INDEX_URL).href);
+    await page.locator('#pack-farm-to-fork').getByRole('link', { name: 'Try this example' }).click();
+    const pack = page.locator('#check-example').getByLabel('Industry Pack', { exact: true });
+    await expect(pack).toHaveValue('farm-to-fork');
+    await page.goto(INDEX_URL + '?pack=unknown#check-example');
+    await expect(pack).toHaveValue('digital-health-record');
   });
 
   test('desktop and mobile navigation point to existing sections', async ({ page }) => {

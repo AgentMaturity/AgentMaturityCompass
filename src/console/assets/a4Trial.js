@@ -301,6 +301,12 @@ export async function mountTrial() {
     }
   }
   root.addEventListener("input", event => {
+    if (event.target.id === "trialSearch") {
+      const { note, html } = view.findPacks(starters, event.target.value);
+      el("trialMatchCount").textContent = note;
+      el("trialMatches").innerHTML = html;
+      return;
+    }
     if (event.target.id === "trialExample" && el("trialConfirmPhrase")) el("trialConfirmPhrase").checked = false;
     updateSuggestion();
   });
@@ -332,6 +338,14 @@ export async function mountTrial() {
     const button = event.target.closest("button");
     if (!button || busy) return;
     const station = button.dataset.trialStation;
+    if (button.dataset.trialPack) {
+      const match = starters.find(item => item.id === button.dataset.trialPack);
+      if (match) {
+        choose(match, "#trialPack");
+        root.scrollIntoView({ block: "start" });
+      }
+      return;
+    }
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
     if (action === "custom") {
@@ -350,7 +364,7 @@ export async function mountTrial() {
       review = null;
       await loadDraft(project.projectId);
       await connect(save ? "saved" : "edit");
-      el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Open a saved task or draft to run it again." : "Shortcut removed. Earlier notes and records remain.";
+      el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Saved tasks to run it again." : "Shortcut removed. Earlier notes and records remain.";
     });
     else if (action === "repeat" || (action === "back" && selection.repeatOf))
       void perform(() => connect(action === "repeat" ? "saved" : "return"));

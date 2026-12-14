@@ -8,6 +8,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DOMAIN_REGISTRY, type Domain } from "../src/domains/domainRegistry.js";
 import { listIndustryPacks } from "../src/domains/industryPacks.js";
+import { industryStarters } from "../src/a4/industryStarters.js";
+import { sampleReplies } from "./website-starter-replies.mjs";
 import { renderStationPage, type WebsiteStation } from "./website-station-pages.mjs";
 
 const WEBSITE = resolve(fileURLToPath(new URL("..", import.meta.url)), "website");
@@ -36,6 +38,11 @@ export function renderWebsiteFiles(): Map<string, string> {
   const json = renderWebsitePacks();
   const stations = (JSON.parse(json) as { stations: WebsiteStation[] }).stations;
   const files = new Map([["industry-packs.json", json]]);
+  // A plain data script also works when someone opens the page from disk.
+  const examples = industryStarters().map(({ id, name, stationId, task, example, check, never, examplePhrase }) => ({
+    id, name, stationId, field: DOMAIN_REGISTRY[stationId].name.split(" / ")[0], task, example, check, never, examplePhrase, reply: sampleReplies[id]
+  }));
+  files.set("starter-data.js", `window.amcStarterExamples = ${JSON.stringify(examples, null, 1).replaceAll("<", "\\u003c")};\n`);
   for (const station of stations.filter((s) => s.packs.length > 0)) {
     files.set(`station-${station.id}.html`, renderStationPage(station, stations));
   }

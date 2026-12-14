@@ -64,6 +64,7 @@ function packItem(pack: WebsitePack, index: number): string {
                 <h4>Risks to plan for</h4>
                 ${list(pack.risks)}
                 <p><code>amc domain pack describe --pack ${esc(pack.id)}</code></p>
+                <p><a class="btn btn-outline" href="index.html?pack=${esc(pack.id)}#check-example">Try this example</a></p>
               </div>
             </article>`;
 }
@@ -90,7 +91,7 @@ const NAV = `  <nav class="nav" aria-label="Main">
     <div class="nav-inner">
       <a href="./" class="nav-brand" aria-label="AMC home">amc<span class="accent">_</span></a>
       <ul class="nav-links">
-        <li><a href="./#start">get started</a></li>
+        <li><a href="index.html#check-example">get started</a></li>
         <li><a href="a4.html">a4 forge</a></li>
         <li><a href="./#domains">industry packs</a></li>
         <li><a href="docs/index.html">docs</a></li>
@@ -99,7 +100,7 @@ const NAV = `  <nav class="nav" aria-label="Main">
     </div>
   </nav>
   <div class="nav-mobile" id="navMobile">
-    <a href="./#start">get started</a>
+    <a href="index.html#check-example">get started</a>
     <a href="./#install">install</a>
     <a href="a4.html">a4 forge (preview)</a>
     <a href="./#domains">industry packs</a>

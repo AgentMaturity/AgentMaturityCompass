@@ -1,0 +1,64 @@
+/* A paper worksheet beside the existing Compass masthead. */
+.nav {background:var(--bg)}
+.hero .hero-grid {grid-template-columns:minmax(0,1fr) minmax(410px,1fr);align-items:center}
+.hero .hero-left h1 {font-size:clamp(2.6rem,5.25vw,4.5rem);line-height:1.04;letter-spacing:-.047em}
+.hero-left h1 .accent {display:block}
+.hero-left h1 .blink-cursor {display:none}
+.try-links {display:flex;gap:.85rem;margin:1.9rem 0 1.15rem;flex-wrap:wrap}
+.try-links .btn {padding:.85rem 1.65rem;text-transform:none;line-height:1.35;min-height:46px}
+.hero-left .hero-note {max-width:30em}
+.try-sheet {
+  --ink:#122e35; --pine:#075b50; --paper:#faf8ef; --pale:#e2f0e8; --rule:#c4cfc6;
+  color-scheme:light; color:var(--ink); background:var(--paper);
+  border-radius:6px; padding:clamp(1.2rem,2.25vw,2rem);
+  box-shadow:0 14px 44px #00181e35, 0 2px 2px #051e2917;
+  font:400 .98rem/1.48 var(--sans); width:100%; min-width:0;
+  scroll-margin-top:5.4rem; overflow-wrap:anywhere;
+}
+.try-sheet [hidden] {display:none}
+.try-sheet :is(a,summary,select,button,input):focus-visible {outline:3px solid #005dab;outline-offset:3px}
+.try-sheet :is(a,summary) {color:var(--pine);text-decoration:underline;text-underline-offset:.2em}
+.try-head {display:flex;align-items:center;justify-content:space-between;gap:1em}
+.try-head h2 {color:var(--ink);font:700 clamp(1.2rem,1.65vw,1.6rem)/1.18 var(--sans);text-transform:none;letter-spacing:-.025em}
+.try-mark {font:700 1.12rem/1 var(--mono);letter-spacing:-.04em}
+.try-mark span {color:var(--pine)}
+.try-caption {font-size:.86rem;color:#436061;margin:.32rem 0 1rem}
+.try-fields {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:12px}
+.try-fields > div {min-width:0;overflow:clip;overflow-clip-margin:8px}
+.try-fields label,.try-sheet legend {display:block;font:700 .73rem/1.4 var(--mono);color:#315351;letter-spacing:.045em;text-transform:uppercase;min-width:0}
+.try-fields select {color:var(--ink);background-color:#fff;border:1px solid #718581;border-radius:4px;display:block;width:100%;min-width:0;max-width:100%;height:44px;padding:0 .45rem;margin:.3rem 0 0;font:500 1rem var(--sans);text-overflow:ellipsis;cursor:pointer}
+#try-selected {font-size:.9rem;color:#375053;margin-top:.55rem}
+#try-task {font-weight:700;margin:1.1rem 0 .3rem}
+#try-input {color:#375053}
+.try-rule {margin:.8rem 0 1rem;border-top:1px dashed #8eaaa2;padding-top:.8rem}
+.try-rule strong {color:var(--pine)}
+.try-sheet fieldset {border:0;min-width:0;padding:0}
+.try-replies {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:.32rem;gap:.35rem}
+.try-replies label {border:1px solid #748b83;border-radius:4px;min-height:44px;display:flex;justify-content:center;align-items:center;gap:.44rem;font:600 .9rem/1.1 var(--sans);cursor:pointer}
+.try-replies label:has(:checked) {background:var(--pale);border-color:var(--pine);box-shadow:inset 0 0 0 1px var(--pine);color:#014d3e}
+.try-replies input {accent-color:var(--pine);width:1em;height:1em}
+#try-answer {margin:1rem 0;min-height:2.96em;border-left:3px solid #6b9887;padding-left:.8rem}
+#try-run {color:white;background:var(--pine);border-radius:4px;width:100%;min-height:46px;font:700 1rem/1.3 var(--sans);cursor:pointer;padding:.65rem}
+#try-run:hover {background:#07483e}
+#try-result:not(:empty) {margin-top:.8rem;background:var(--pale);padding:.88rem;border-radius:4px;font-size:.95rem}
+#try-result[data-outcome="attention"] {background:#f8eac8;color:#4b3107}
+#try-result p {margin-top:.5rem}
+#try-handoff {margin-top:.32rem;font-size:.9rem}
+#try-handoff summary {padding:.85rem 0 .3rem;min-height:44px;cursor:pointer;font-weight:600}
+#try-handoff p {margin-top:.55rem}
+#try-copy {font:600 .86rem/1.4 var(--sans);color:var(--pine);min-height:44px;padding:0 1em;border:1px solid;border-radius:4px;cursor:pointer;margin:.8rem .6rem .2rem 0}
+@media(max-width:920px){
+  .hero .hero-grid {grid-template-columns:minmax(0,1fr);max-width:680px}
+  .hero .hero-left h1 {font-size:clamp(2.35rem,8.4vw,3.8rem)}
+  .hero-left .hero-sub {margin-top:1.1rem}
+  .try-links {margin:1.3rem 0 .8rem}
+}
+@media(max-width:520px){
+  .try-sheet {padding:1.05rem}
+  .try-fields {grid-template-columns:minmax(0,1fr);gap:.5rem}
+  .try-replies label {font-size:.83rem;gap:.25rem}
+  .try-links .btn {padding:.75rem 1rem}
+  .try-caption {font-size:.83rem}
+  .try-mark {display:none}
+  .hero .hero-grid {padding-inline:1rem;gap:1.3rem}
+}

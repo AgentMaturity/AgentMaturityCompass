@@ -45,9 +45,31 @@ function references(pack, warning = true) {
     <p>These references come with the pack. Confirm current rules and local requirements with a qualified reviewer. Selecting a pack does not establish compliance.</p>
     <ul>${pack.references.map(ref => `<li>${esc(ref.citation || ref.text)}<br><small>${esc(ref.jurisdiction)} · ${esc(ref.status)} · Last reviewed ${esc(ref.lastReviewed || "date unknown")}</small></li>`).join("")}</ul></details>`;
 }
+export function findPacks(starters, query) {
+  const tokens = query.normalize("NFKC").trim().toLowerCase().split(/\s+/);
+  const matches = starters.filter(item => {
+    if (!item.id) return false;
+    const text = [item.id, item.name, item.stationId, item.task, item.example, item.description].join(" ").normalize("NFKC").toLowerCase();
+    return tokens.every(word => text.includes(word));
+  });
+  const count = matches.length;
+  return {
+    note: count ? `${count} ${count === 1 ? "pack" : "packs"} found. Select one to see the example.` : "No matches. Try a shorter word or a field like Health.",
+    html: matches.map(item => `<button type="button" data-trial-pack="${esc(item.id)}" class="secondary">
+      <strong>${esc(item.name)} · ${esc(title(item.stationId))}</strong><span>${esc(item.task)}</span></button>`).join("")
+  };
+}
+
 export function choose(starters, pack) {
   const matches = starters.filter(item => item.stationId === pack.stationId);
-  return frame(0, "What would you like help with?", `<details id="trialDrafts"><summary>Open a saved task or draft</summary><div aria-live="polite"></div></details>
+  return frame(0, "What would you like help with?", `<div class="try-shortcuts">
+    <details id="trialDrafts" name="trial-shortcut"><summary>Saved tasks</summary><div aria-live="polite"></div></details>
+    <details id="trialFinder" name="trial-shortcut"><summary>Find a pack</summary>
+      <label for="trialSearch">Pack name or task</label>
+      <input type="search" id="trialSearch" autocomplete="off" maxlength="150" placeholder="Try consent or timetable" aria-controls="trialMatches">
+      <p id="trialMatchCount" role="status">Search all ${starters.filter(item => item.id).length} Industry Packs. Close this list to browse by field.</p>
+      <div id="trialMatches"></div>
+    </details></div>
     <p class="try-intro">Pick a field, then edit an example or write your own task.</p>
     <div class="try-columns try-start"><div>
       <div class="try-compact-field"><label for="trialStation">Field</label>
