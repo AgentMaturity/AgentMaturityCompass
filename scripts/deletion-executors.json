@@ -971,14 +971,14 @@
       "reason": "pruneGuardEvents resolves its workspace and performs this SQL deletion inside a fresh withDeletionGate call for guard-events. The same callback covers the selected DUAL_WRITE or CUTOVER store; the gate requires an acknowledged DELETION_ALLOWED ops audit row before the effect. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
     },
     {
-      "siteId": "src/enforce/inferenceStrategy.ts:rmSync:809056e55d950792:1",
+      "siteId": "src/enforce/inferenceStrategy.ts:removeContained:8a8da809ded1b6a5:1",
       "path": "src/enforce/inferenceStrategy.ts",
-      "line": 433,
-      "call": "rmSync",
-      "source": "rmSync(routeFile, { force: true });",
+      "line": 398,
+      "call": "removeContained",
+      "source": "? removeContained(root, \"model-routes.json\")",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+      "reason": "The signed strategy run names the agent and fingerprints the old and active routes. A rollback to an absent route and an unsuccessful first publication both remove model-routes.json under the resource lock. The current hold taxonomy has no route configuration target. Keep this pending R3c without a legal hold coverage claim."
     },
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:371b645f7507e5d5:1",

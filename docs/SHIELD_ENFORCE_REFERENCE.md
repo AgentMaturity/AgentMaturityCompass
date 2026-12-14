@@ -293,6 +293,14 @@ amc trust status
 
 ---
 
+## Model route changes
+
+`amc strategy compare --file strategies.json` compares the supplied measurements. Inspect the recommendation and evidence before applying a route. `--apply --approve` records the caller's approval statement. It provides no independent second review. For a regulated release, use your signed approval process and review the change with the accountable owner.
+
+`amc strategy list` shows the run ids. Use `amc strategy show <run-id>` and check the agent and active model before `amc strategy rollback <run-id>`. These commands also accept `latest`. Provide the same `--agent` on each command. Routes can change only when signing is available.
+
+A rollback checks the signed run and the exact active and prior route bytes. It refuses an older run if a later change is active. When the signed run says no earlier route existed, a successful rollback removes the route it installed. The paths in the record cannot choose the destination. If checks fail, keep the original files, inspect the signed resource manifest and use an approved recovery. Older records without route fingerprints need manual review.
+
 ## Vault (Secrets)
 
 ### `amc vault init`

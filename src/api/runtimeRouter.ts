@@ -2,7 +2,7 @@ import { basename, dirname, resolve } from "node:path";
 import { assertRegularFileIfPresent, recordDirectory } from "../utils/containedFs.js";
 import { isRecordName, isWithin } from "../utils/pathSafety.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { apiError, apiSuccess, bodyJson, queryParam } from "./apiHelpers.js";
+import { apiError, apiRequestError, apiSuccess, bodyJson, queryParam } from "./apiHelpers.js";
 import {
   appendRuntimeRunEvent,
   cancelRuntimeRun,
@@ -191,7 +191,7 @@ export async function handleRuntimeRoute(
       });
       apiSuccess(res, out, 201);
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "could not export runtime events");
+      apiRequestError(res, err, "Could not export runtime events. Check the run and use a regular file inside the workspace.");
     }
     return true;
   }

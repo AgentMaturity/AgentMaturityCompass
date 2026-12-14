@@ -886,6 +886,15 @@ export function writeEnforceResourceManifest(input: { workspace: string; agentId
   });
 }
 
+/** Serialize a route edit with manifest capture. The hook can only publish a signed manifest for this agent. */
+export function withSignedResourceEdit<T>(workspace: string, agentId: string, edit: (publish: () => EnforceResourceManifestRef) => T): T {
+  const scope = { workspace: resolve(workspace), agentId: normalizeAgentId(agentId) };
+  return withEnforceResourceLifecycleLock({
+    ...scope,
+    operation: () => edit(() => enforceResourceManifestRef(writeEnforceResourceManifestUnlocked({ ...scope, requireSignature: true })))
+  });
+}
+
 export function enforceResourceManifestRef(result: WriteEnforceResourceManifestResult): EnforceResourceManifestRef {
   return {
     manifestId: result.manifest.manifestId,

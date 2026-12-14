@@ -9,6 +9,7 @@ import {
   loadInferenceStrategyRun,
   type InferenceStrategyInput
 } from "../src/enforce/inferenceStrategy.js";
+import { signArtifactFile } from "../src/lifecycle/artifactSignature.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { loadFleetLifecycleRunArtifact, writeFleetLifecycleRunArtifact } from "../src/fleet/fleetLifecycle.js";
 import type { FleetScoringResult } from "../src/fleet/fleetScoring.js";
@@ -200,12 +201,18 @@ describe("strategy run ids stay in the strategy runs folder", () => {
     const firstRoute = readFileSync(routeFileOf(ws), "utf8");
     const second = appliedRun(ws);
     edit(second.path);
+    const altered = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${second.run.strategyRunId}/rollback`, { agentId: AGENT });
+    expect(altered.status).toBe(404);
+    expect(existsSync(join(dirname(second.path), "rollback-receipt.json"))).toBe(false);
+    // Even an authorized signature covering an obsolete absolute path cannot redirect a rollback.
+    signArtifactFile({ workspace: ws, path: second.path, artifactKind: "inference-strategy-run" });
     const back = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${second.run.strategyRunId}/rollback`, { agentId: AGENT });
     expect(back.status).toBe(200);
     expect(JSON.parse(back.body).data.status).toBe("rolled-back");
     expect(readFileSync(routeFileOf(ws), "utf8")).toBe(firstRoute);
 
     edit(first.path);
+    signArtifactFile({ workspace: ws, path: first.path, artifactKind: "inference-strategy-run" });
     const again = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${first.run.strategyRunId}/rollback`, { agentId: AGENT });
     expect(JSON.parse(again.body).data.status).toBe("rolled-back");
     expect(existsSync(routeFileOf(ws))).toBe(false);
@@ -224,6 +231,56 @@ describe("strategy run ids stay in the strategy runs folder", () => {
     expect(readFileSync(routeFileOf(ws), "utf8")).toBe(routeBefore);
     expect(existsSync(join(dirname(second.path), "rollback-receipt.json"))).toBe(false);
     expect(existsSync(join(dirname(first.path), "rollback-receipt.json"))).toBe(false);
+  });
+
+  test.each(["latest", "missing id"])("rollback by %s cannot follow a moved record into another run", async mode => {
+    const { ws } = layout();
+    const { path, run } = appliedRun(ws);
+    const routeBefore = readFileSync(routeFileOf(ws), "utf8");
+    const moved = join(strategyRootOf(ws), "different-run");
+    renameSync(dirname(path), moved);
+    const selector = mode === "latest" ? "latest" : run.strategyRunId;
+    const response = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${selector}/rollback`, { agentId: AGENT });
+    expect(response.status).toBe(404);
+    expect(readFileSync(routeFileOf(ws), "utf8")).toBe(routeBefore);
+    for (const dir of [dirname(path), moved]) expect(existsSync(join(dir, "rollback-receipt.json"))).toBe(false);
+  });
+
+  test("a rollback must not restore a linked backup, remove a route with a missing backup or undo a newer change", async () => {
+    const { ws, scratch } = layout();
+    const first = appliedRun(ws);
+    const second = appliedRun(ws);
+    const active = readFileSync(routeFileOf(ws), "utf8");
+    const refuse = async (id: string) => {
+      const result = await asRole("OPERATOR", ws, "POST", `/api/v1/strategy/runs/${id}/rollback`, { agentId: AGENT });
+      expect(result.status).toBe(404);
+      expect(readFileSync(routeFileOf(ws), "utf8")).toBe(active);
+    };
+    await refuse(first.run.strategyRunId);
+    const backup = second.run.routeChange.previousRoutePath!;
+    const outside = join(scratch, "original");
+    renameSync(backup, outside);
+    await refuse(second.run.strategyRunId);
+    symlinkSync(outside, backup);
+    await refuse(second.run.strategyRunId);
+    expect(existsSync(join(dirname(second.path), "rollback-receipt.json"))).toBe(false);
+  });
+
+  test("a route change with signing disabled leaves the live route alone", () => {
+    const { ws } = layout();
+    const first = appliedRun(ws);
+    expect(first.signaturePath).not.toBeNull();
+    const routeBefore = readFileSync(routeFileOf(ws), "utf8");
+    const prior = process.env.AMC_NO_SIGN;
+    try {
+      process.env.AMC_NO_SIGN = "1";
+      expect(() => appliedRun(ws)).toThrow();
+    } finally {
+      if (prior === undefined) delete process.env.AMC_NO_SIGN;
+      else process.env.AMC_NO_SIGN = prior;
+    }
+    expect(readFileSync(routeFileOf(ws), "utf8")).toBe(routeBefore);
+    expect(loadInferenceStrategyRun({ workspace: ws, agentId: AGENT, selector: "latest" }).strategyRunId).toBe(first.run.strategyRunId);
   });
 
   test("honest runs load by id and by latest, list, and roll back as before", async () => {
@@ -297,6 +354,7 @@ describe("runtime run ids stay in the runtime runs folder", () => {
       agentId: AGENT, runId: "linked-export", outputPath: "events.jsonl"
     });
     expect(exported.status).toBe(400);
+    expect(exported.body).not.toContain(ws);
     expect(realpathSync(path)).toBe(realpathSync(outside));
   });
 
