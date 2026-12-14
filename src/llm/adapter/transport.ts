@@ -49,6 +49,8 @@ export interface HttpResponse {
   /** Lowercased header names; repeated headers already joined by the transport. */
   readonly headers: Readonly<Record<string, string>>;
   readonly body: AsyncIterable<Uint8Array>;
+  /** Optional comparison with the operator's requested label. An echoed name cannot authenticate model weights. */
+  readonly reportModel?: (name: unknown) => void;
   /** Opt-in disposal even when a decoder refuses before reading the body. */
   readonly close?: () => Promise<void>;
 }

@@ -30,7 +30,7 @@ export async function nativeConversation(workspace: string, selection: TrialProv
   });
   const result = await runBounded(runTrial, { view: { caseId: "script", prompt: turns[0]!.prompt, context: null, allowedActionClasses: [] },
     config: Buffer.from(conversationSystem), stamp, mode: "supervise" }, 60_000 * turns.length);
-  if (!result.ok) throw new Error("The native conversation stopped. Inspect the local session and provider settings.");
+  if (!result.ok) throw new Error("The native conversation stopped. Check the local session, provider settings and exact model ID.");
   const receipt = collectTrialReceipts(workspace, stamp);
   const session = receipt.sessions[0];
   if (receipt.receiptState !== "recorded" || receipt.sessions.length !== 1 || !session?.sessionId || !session.closed ||

@@ -86,6 +86,8 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
   for await (const event of sseEvents(response.body)) {
     let parsed: unknown; try { parsed = JSON.parse(event.data); } catch { return fail("event is not JSON"); }
     const frame = object(parsed); if (!frame) return fail("event is not an object");
+    const model = object(frame.response)?.model;
+    if (model !== undefined) response.reportModel?.(model);
     const type = string(frame.type, "event type", true);
     if (event.event !== null && event.event !== type) return fail("SSE and JSON event types disagree");
     if (frame.sequence_number !== undefined) {

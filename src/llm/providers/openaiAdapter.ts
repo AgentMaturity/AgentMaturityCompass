@@ -176,6 +176,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
     const frame = record(parsed);
     if (frame === null) throw protocolFailure("received an event whose data is not an object");
 
+    if (frame.model !== undefined) response.reportModel?.(frame.model);
     const errorFrame = record(frame.error);
     if (errorFrame !== null) {
       // An in-band error is a terminal finish, not a throw: same shape a thrown

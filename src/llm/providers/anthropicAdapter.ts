@@ -209,6 +209,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     }
 
     if (type === "message_start") {
+      const model = record(frame.message)?.model;
+      if (model !== undefined) response.reportModel?.(model);
       const usage = record(record(frame.message)?.usage);
       counts.input = reportedInteger(usage?.input_tokens);
       // Start output is a prefix, not the required message_delta output count.

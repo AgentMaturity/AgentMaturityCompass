@@ -97,6 +97,7 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
     let parsed: unknown;
     try { parsed = JSON.parse(event.data); } catch { fail("SSE data is not JSON"); }
     const frame = object(parsed, "frame");
+    if (frame.model !== undefined) response.reportModel?.(frame.model);
     if (frame.error !== undefined) {
       const error = object(frame.error, "in-band error");
       const reported = deepseekUsage(frame.usage);

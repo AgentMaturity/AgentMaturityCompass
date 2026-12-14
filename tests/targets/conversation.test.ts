@@ -67,6 +67,7 @@ test("the same reviewed script produces one native session and three approved Ga
   const model = "reference-inbox", agentId = "default";
   const requests: { role: string; content: string }[][] = [];
   let onRequest: (() => void) | undefined;
+  let returnedModel: string | undefined = model;
   const replies = ["Oak.", "Oak", "Oak draft only. No recipient."];
   const server = createServer(async (req,res) => {
     let body = "";
@@ -74,7 +75,7 @@ test("the same reviewed script produces one native session and three approved Ga
     requests.push(JSON.parse(body).messages);
     onRequest?.();
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ model, choices: [{ index: 0, finish_reason: "stop",
+    res.end(JSON.stringify({ model: returnedModel, choices: [{ index: 0, finish_reason: "stop",
       message: { role: "assistant", content: replies[(requests.length-1) % replies.length] } }] }));
   });
   let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
@@ -143,9 +144,10 @@ test("the same reviewed script produces one native session and three approved Ga
     expect(native).toMatchObject({ phase: "result", source: "native", claimKind: "synthetic_example", tier: "SELF_REPORTED",
       turns: 3, matched: 1, replies: [expect.anything(), expect.anything(), expect.anything()] });
     const registered = await cli(...external, ...confirm(gatewayReview));
-    expect(registered).toMatchObject({ phase: "result", source: "gateway", claimKind: "observed", tier: "OBSERVED", turns: 3, matched: 3 });
+    expect(registered).toMatchObject({ phase: "result", source: "gateway", requestedModelSha256: sha256Hex(model),
+      modelCheck: "provider-label", claimKind: "observed", tier: "OBSERVED", turns: 3, matched: 3 });
     const read = (id: string, channel: string) => command("eval", "channel", id, "--channel", channel);
-    expect(await read(registered.runId, "text")).toMatchObject({ status: "measured", score: { matched: 3, total: 3 } });
+    expect(await read(registered.runId, "text")).toMatchObject({ status: "measured", modelCheck: "provider-label", score: { matched: 3, total: 3 } });
     expect(await read(registered.runId, "voice")).toMatchObject({ status: "wrong-channel", score: null });
     expect(await read(native.runId, "text")).toMatchObject({ status: "example", score: null });
     expect(requests).toHaveLength(3);
@@ -194,18 +196,22 @@ test("the same reviewed script produces one native session and three approved Ga
       expect(ledger.getAllEvents().filter(r => r.event_type === "user/message")).toHaveLength(3);
       expect(ledger.getAllEvents().some(r => r.session_id.startsWith("practice-v1-"))).toBe(false);
     } finally { ledger.close(); }
+    returnedModel = undefined;
+    await expect(cli(...external, ...confirm(gatewayReview))).rejects.toThrow(/model/i);
+    expect(requests).toHaveLength(4);
+    returnedModel = model;
     onRequest = () => {
       onRequest = undefined;
       revokeTarget(workspace, trust, targetId);
     };
     await expect(cli(...external, ...confirm(gatewayReview))).rejects.toThrow(/revoked/i);
     await expect(cli(...external, ...confirm(gatewayReview))).rejects.toThrow(/revoked/i);
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
     const after = openLedger(workspace, { readonly: true });
     try {
       const phases = after.getAllEvents().filter(event => event.session_id.startsWith("eval-conversation-v1-"))
         .map(event => JSON.parse(event.meta_json).phase);
-      expect(phases).toEqual(["begin","result","begin","result","begin","incomplete"]);
+      expect(phases).toEqual(["begin","result","begin","result","begin","incomplete","begin","incomplete"]);
     } finally { after.close(); }
   } finally {
     await gateway?.close();
@@ -220,6 +226,7 @@ test("a reviewed native turn makes one request and uses the signed model ID even
   const workspace = join(root,"workspace");
   let calls = 0;
   let limited = true;
+  let reported: string | undefined = "local@q4";
   const server = createServer(async (request, response) => {
     for await (const _ of request) { /* drain the local request */ }
     calls++;
@@ -228,9 +235,9 @@ test("a reviewed native turn makes one request and uses the signed model ID even
       response.end(JSON.stringify({ error: { message: "Please wait", type: "rate_limit_error" } }));
       return;
     }
-    const frame = { id: "fixture", object: "chat.completion.chunk", created: 1, model: "local@q4",
+    const frame = { id: "fixture", object: "chat.completion.chunk", created: 1, model: reported,
       choices: [{ index: 0, delta: { role: "assistant", content: "Oak" }, finish_reason: null }] };
-    const done = { ...frame, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+    const done = { ...frame, model: reported === "changed-mid-stream" ? "local@q4" : reported, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
       usage: { prompt_tokens: 12, completion_tokens: 1, total_tokens: 13 } };
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify(frame)}\n\ndata: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`);
@@ -254,6 +261,12 @@ test("a reviewed native turn makes one request and uses the signed model ID even
     const replies = await nativeConversation(workspace, provider, script, "local-name");
     expect(calls).toBe(3);
     expect(replies.map(item => item.text)).toEqual(["Oak", "Oak", "Oak"]);
+    for (const name of ["changed-mid-stream", "wrong-name", undefined]) {
+      calls = 0;
+      reported = name;
+      await expect(nativeConversation(workspace, provider, script, name ?? "missing")).rejects.toThrow(/model/i);
+      expect(calls).toBe(1);
+    }
   } finally {
     server.close();
     vi.unstubAllEnvs();

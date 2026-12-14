@@ -21,6 +21,7 @@ const reply = z.strictObject({
 });
 const identity = z.strictObject({ method: z.literal(conversationMethod), runId: z.string().uuid(), monitor: hash,
   key: hash, suiteDigest: hash, turns, source: z.enum(["gateway","native"]), routeDigest: hash,
+  modelCheck: z.enum(["example", "provider-label"]).optional(), requestedModelSha256: hash.optional(),
   scope: z.literal("reply-text"), reviewDigest: hash });
 const timestamp = z.number().int().nonnegative();
 const started = identity.extend({ phase: z.literal("begin"), at: timestamp });
@@ -78,6 +79,7 @@ export function channelResult(workspace: string, trust: TrustContext, runId: str
   if (channel !== "text") return mismatch;
   const measured = result.tier === "OBSERVED";
   return { runId, channel, tier: result.tier, eventId: result.eventId, at: result.at,
+    modelCheck: result.modelCheck ?? "unknown", requestedModelSha256: result.requestedModelSha256 ?? null,
     status: measured ? "measured" as const : "example" as const, turns: result.turns,
     score: measured ? { metric: "reply-text", matched: result.matched, total: result.turns } : null };
 }

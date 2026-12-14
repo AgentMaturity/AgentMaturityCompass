@@ -23,6 +23,11 @@ Read the whole file before you approve it. Use invented data and an isolated tes
 The provider sees each prompt and the earlier messages. It may bill for every turn.
 AMC requests text without tools. An external service may perform actions outside AMC's view.
 The local workspace records the conversation, including the replies.
+For a live conversation, use the exact model ID the provider returns. AMC stops before
+the next prompt if the ID is absent or differs, even when an alias points to a dated
+version. The signed result records the requested ID as a hash and says `provider-label`.
+Only the label is checked. A service can claim a name while running different weights.
+Older receipts leave this check unknown. The in-process example makes no provider claim.
 
 **Try the built-in practice model first.** In an initialized workspace with a trusted
 recorder, point `script` at your copy of the JSON file.

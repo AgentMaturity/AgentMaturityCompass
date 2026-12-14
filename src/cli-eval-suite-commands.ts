@@ -171,6 +171,7 @@ function registerRun(suite: Command): void {
             console.log("The same route receives the earlier messages. AMC offers no tools. Your workspace records the conversation.");
             console.log("Check the file for private data. Your provider may charge for every turn. A remote agent may act on what you send.");
             console.log("AMC sends at most one request per turn. Messages already sent cannot be recalled.");
+            if (data.modelCheck === "provider-label") console.log("Each reply must report the exact model ID. AMC cannot check the model weights.");
             if (data.revokeCommand) console.log(`Stop future turns with ${data.revokeCommand}`);
             console.log(`To run it, repeat this command with --approve-conversation ${data.reviewDigest}`);
           }

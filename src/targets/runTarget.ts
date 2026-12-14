@@ -16,6 +16,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { approvedTarget, type TargetReview } from "./practiceTarget.js";
 
 const reply = z.object({
+  model: z.string().optional(),
   choices: z.tuple([z.object({
     finish_reason: z.literal("stop"),
     message: z.object({
@@ -71,6 +72,8 @@ function verifyRecordedExchange(workspace: string, target: TargetReview, batch: 
     const message = reply.safeParse(JSON.parse(response.data.body));
     if (!message.success || message.data.choices[0].message.content !== answer.text)
       throw new Error("Practice needs a single finished text response without tools.");
+    if ("purpose" in target && target.purpose === "conversation" && message.data.model !== target.model)
+      throw new Error("The provider must return the exact model ID from your conversation review.");
     return { startedAt: wire.sentTs, endedAt: wire.receivedTs, sourceId: sha256Hex(request.claim.event_hash),
       record: commitment([pair.request.receipt, pair.response, target.digest]) };
   } finally { ledger.close(); }

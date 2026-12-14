@@ -88,6 +88,7 @@ export async function runConversation(workspace: string, trust: TrustContext, fi
   const monitor = recordingMonitor(workspace, trust);
   const key = sha256Hex(getSigningPublicKeyPem(workspace, "artifact-seal"));
   const review = { ...route, method, key, monitor, suiteDigest: script.suiteDigest, turns: script.turns.length,
+    modelCheck: route.source === "native" && route.providerId === "stub" ? "example" as const : "provider-label" as const,
     canRecallMessages: false, maxRequestsPerTurn: 1, revokeCommand: route.source === "gateway" ? revokeCommand(route.targetId) : null,
     upstreamActions: route.source === "gateway" ? "unknown" : "none", messagesRecorded: true,
     mayIncurCharges: route.source === "gateway" || route.providerId !== "stub",
@@ -97,6 +98,7 @@ export async function runConversation(workspace: string, trust: TrustContext, fi
   if (selection.approveConversation !== reviewDigest) throw new Error("Review the current script and route before running this conversation.");
   const runId = randomUUID();
   const identity = { method, runId, monitor, key, suiteDigest: review.suiteDigest, turns: review.turns,
+    modelCheck: review.modelCheck, requestedModelSha256: sha256Hex(route.model),
     source: route.source, routeDigest: route.routeDigest, scope: review.scope, reviewDigest };
   const begin = { ...identity, phase: "begin" as const, at: Date.now() };
   record(workspace, trust, begin);
