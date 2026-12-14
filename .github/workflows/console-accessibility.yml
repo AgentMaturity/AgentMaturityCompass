@@ -20,6 +20,14 @@ jobs:
       - run: pnpm run build
       - name: Install the development package and verify the first recorded action
         run: node scripts/first-run-check.mjs
+      - name: Check local feedback, retries and offline score verification
+        run: >-
+          pnpm exec vitest run --maxWorkers=1 tests/a4/draftReview.test.ts
+          tests/verifier/browserBundle.test.ts tests/verifier/levelReplay.test.ts
+        env:
+          AMC_DRAFT_REVIEW_TEST: "1"
+          AMC_DRAFT_REVIEW_BROWSER: "1"
+          AMC_PUBLIC_TASK_BROWSER: "1"
       - run: >-
           pnpm exec vitest run --maxWorkers=1
           tests/console/consoleAccessibility.test.ts tests/console/studioNavigation.test.ts

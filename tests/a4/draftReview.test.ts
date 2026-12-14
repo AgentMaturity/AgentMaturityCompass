@@ -7,7 +7,14 @@ import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/public
 import { localTaskModel } from "../helpers/localTaskModel.js";
 import { aspireAnswers } from "./a4Harness.js";
 import { industryStarters } from "../../src/a4/industryStarters.js";
-import { setUserRoles } from "../../src/auth/authApi.js";
+import { listVerifiedUsers, setUserRoles } from "../../src/auth/authApi.js";
+import { openA4Store } from "../../src/a4/a4Store.js";
+import { loadVerifiedApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
+import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
+import { signedTrial } from "../../src/studio/nativeTrialManifest.js";
+import { loadTrustContext } from "../../src/trust/trustContext.js";
+import { canonicalize } from "../../src/utils/json.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 
 const answer = "The date is missing on notice C. Ask for the date first.";
 const sheet = "Fictional notice C arrived without a date.";
@@ -69,6 +76,43 @@ async function countedModel() {
 }
 
 // Opt in to the dedicated loopback fixture port. Never accept a pre-existing provider.
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("a pending early v1 invitation still opens after the descriptor binding upgrade", async () => {
+  const model = await countedModel();
+  try {
+    const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+    try {
+      const { ref, ada, send } = await makeTrial(f, "local", "notice C");
+      const preview = await ok(send("preview", ref));
+      const task = new NativeTaskDescriptors(f.workspace).read(ref.taskId)!;
+      const projectId = task.trial!.projectId;
+      const signed = signedTrial(f.workspace, task, ref.sessionId, projectId, loadTrustContext(), { recordedOnly: true });
+      if (!("replyCheck" in signed) || !signed.replyCheck) throw Error("Expected the checked reply");
+      const { signerFingerprint } = listVerifiedUsers(f.workspace);
+      const { digest: current, ...view } = preview;
+      // Match the wire format emitted by 8defa2123. Only the old signed invitation can select it.
+      const digest = sha256Hex(canonicalize({ ...view, signerFingerprint, taskId: ref.taskId, projectId,
+        policy: loadVerifiedApprovalPolicy(f.workspace).policy, runDigest: signed.replyCheck.runDigest, fingerprint: signed.keyFingerprint }));
+      expect(digest).not.toEqual(current);
+      const store = openA4Store(f.workspace), reviewId = randomUUID();
+      try {
+        const ownerKey = store.readHead(projectId)!.created_by_key;
+        const requestedAt = Date.now(), expiresAt = requestedAt + 86_400_000;
+        const item = store.addComment(projectId, { actor: { key: ownerKey, username: preview.creator },
+          cardId: "draft-review", expectedHeadSeq: ref.expectedHeadSeq, body: "Early local feedback request.",
+          draftReview: { schema: "amc.a4-draft-review/v1", reviewId, digest, taskId: ref.taskId,
+            ownerKey, recipient: ada, status: "waiting", requestedAt, expiresAt } });
+        if (item.replay) throw Error("Expected a new signed invitation");
+        const at = { reviewId, expectedHeadSeq: item.seq };
+        const seen = await ok(send("open", at, "ada"));
+        expect(seen).toMatchObject({ reply: answer, digest });
+        const done = await ok(send("decide", { ...at, ...requestId(), choice: "return", digest }, "ada"));
+        expect(done.status).toBe("returned");
+        expect(model.calls()).toBe(1);
+      } finally { store.close(); }
+    } finally { await f.close(); }
+  } finally { await model.close(); }
+}, 180_000);
+
 if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local reviewer can open a checked reply until withdrawal or a project change", async () => {
   const model = await countedModel();
   try {
