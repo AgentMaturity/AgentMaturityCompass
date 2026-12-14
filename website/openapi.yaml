@@ -16337,7 +16337,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Response"
+                allOf:
+                  - $ref: "#/components/schemas/A4Response"
+                  - $ref: "#/components/schemas/ClaimResult"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
             HYPOTHESIS_SOURCE_MISMATCH.

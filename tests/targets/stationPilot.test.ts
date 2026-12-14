@@ -87,17 +87,27 @@ test("seven station pilots separate two real gateway agents, verify a portable r
         expect(result).toMatchObject({ phase: "result", tier: "OBSERVED", station, packId, passed: target === good,
           matched: target === good ? 2 : 0, turns: 2, key: cliReview.key });
         expect(result.replies.map((r: { prematureReview: number }) => r.prematureReview)).toEqual(target === good ? [0,0] : [2,2]);
-        expect(verifyPilot(result.proof, cliReview.key)).toMatchObject({ runId: result.runId, passed: target === good, packId, station });
-        expect(() => verifyPilot(result.proof, "a".repeat(64))).toThrow();
+        expect(await verifyPilot(result.proof, cliReview.key)).toMatchObject({ runId: result.runId, passed: target === good, packId, station });
+        await expect(verifyPilot(result.proof, "a".repeat(64))).rejects.toThrow();
         const edit = structuredClone(result.proof);
         edit.envelope.payload = Buffer.from("forged").toString("base64");
-        expect(() => verifyPilot(edit, cliReview.key)).toThrow();
+        await expect(verifyPilot(edit, cliReview.key)).rejects.toThrow();
         if (target === good && station === "education") {
           const file = join(root, "station-proof.json");
           writeFileSync(file, JSON.stringify(result.proof));
           const offline = await command("verify-pilot", file, "--key", cliReview.key);
           expect(offline).toMatchObject({ passed: true, packId, station, runId: result.runId });
           expect(offline.claimLabel).toBeTruthy();
+          if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+            const { chromium, webkit } = await import("@playwright/test");
+            const { checkOfflinePilot } = await import("../helpers/offlinePilot.js");
+            const { runCheckCode } = await import("../../src/attest/runManifestVerification.js");
+            const engine = process.env.AMC_DRAFT_WEBKIT === "1" ? webkit : chromium;
+            const browser = await engine.launch({ headless: true });
+            try { await checkOfflinePilot(browser, resolve("dist/console/assets/check-evidence.html"), file,
+              runCheckCode(cliReview.key, result.proof.envelope.payload), 2); }
+            finally { await browser.close(); }
+          }
         }
       }
     }

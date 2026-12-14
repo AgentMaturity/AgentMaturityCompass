@@ -111,7 +111,8 @@ export async function runScript<T extends { matched: boolean }, I extends { stat
     mayIncurCharges: route.source === "gateway" || !["stub", "ondevice"].includes(route.providerId),
     scope, history: "same-route" as const, tools: "none" as const, maxOutputTokensPerTurn: 1024 };
   const reviewDigest = digest(review);
-  if (approval === undefined) return { ...review, phase: "review" as const, reviewDigest };
+  if (approval === undefined) return { ...review, phase: "review" as const, reviewDigest,
+    ...(route.source === "native" ? { systemPrompt: conversationSystem } : {}) };
   if (approval !== reviewDigest) throw new Error("Review the current script and route before running this conversation.");
   const runId = options.runId ?? randomUUID();
   const identity = { ...fields, method, runId, monitor, key, suiteDigest: review.suiteDigest, turns: review.turns,

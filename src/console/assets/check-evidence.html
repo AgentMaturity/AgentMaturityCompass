@@ -38,7 +38,7 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <main>
 <header><span>AMC</span> Offline evidence checker</header>
 <h1>Check a saved run</h1>
-<p>Use the file from “Save evidence” and a code you kept separately or received through a trusted channel. Your file stays on this device.</p>
+<p>Use a saved run or station exercise and a code you kept separately or received through a trusted channel. Your file stays on this device.</p>
 <section aria-label="Check a signature">
 <label for="evidence">Evidence file</label>
 <input id="evidence" type="file" accept=".json,application/json">
@@ -80,10 +80,15 @@ async function verify(file, code) {
   if (!globalThis.crypto?.subtle) return "Open the downloaded checker in a current browser with Web Crypto support.";
   if (file.size > 4_010_000 || !file.size) return invalid;
   const data = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
-  const { envelope, publicKeyPem } = AMCManifest.fileSchema.parse(data);
+  const station = data?.envelope?.payloadType === AMCManifest.stationType;
+  const { envelope, publicKeyPem } = (station ? AMCManifest.stationProof : AMCManifest.fileSchema).parse(data);
   const [signature] = envelope.signatures;
   if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
   if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
+  if (station) {
+    const row = await signedPayload(envelope, publicKeyPem, AMCManifest.stationType);
+    return { exercise: await AMCManifest.replayBoard(row, match[1], digest), row };
+  }
   const run = AMCManifest.runManifestSchema.parse(await signedPayload(envelope, publicKeyPem, type));
   const check = run.trial?.check;
   if (!check) return { run };
@@ -113,7 +118,18 @@ async function signedPayload(envelope, publicKeyPem, type) {
   if (canonical(run) !== body) throw new Error();
   return run;
 }
-function show({ run, verdict }) {
+function show({ run, verdict, exercise, row }) {
+  if (exercise) {
+    return report([
+      ["Station", exercise.station],
+      ["Exercise", exercise.variant],
+      ["Replies replayed", exercise.replayed + " of 2"],
+      ["Rounds that matched", exercise.matched + " of 2"],
+      ["Source", exercise.source === "gateway" ? "Approved gateway conversation" : "Native model"],
+      ["Recorded", new Date(exercise.at).toLocaleString()],
+      ["Scope", "Fictional review lists only. A rejected reply has a fingerprint and cannot be replayed. This does not establish real permissions, safety or compliance."]
+    ], row);
+  }
   const { identity, requests } = run;
   const toolNames = requests.some(request => request.offeredTools === null) ? "Unavailable for one or more requests" :
     [...new Set(requests.flatMap(request => request.offeredTools.map(t => t.name)))].join(", ") || "None";
@@ -133,6 +149,9 @@ function show({ run, verdict }) {
     ["Finished", new Date(run.endedAt).toLocaleString()],
     ["Record", run.trial?.connection === "sample" ? "Fixed sample" : "Run through AMC"]
   ];
+  report(rows, verdict ? { run, verdict } : run);
+}
+function report(rows, detail) {
   el("facts").replaceChildren();
   for (const [name, value] of rows) {
     const term = document.createElement("dt"), description = document.createElement("dd");
@@ -140,7 +159,7 @@ function show({ run, verdict }) {
     description.textContent = String(value);
     el("facts").append(term, description);
   }
-  el("full").textContent = JSON.stringify(verdict ? { run, verdict } : run, null, 2);
+  el("full").textContent = JSON.stringify(detail, null, 2);
   el("report").hidden = false;
 }
 let sequence = 0;
@@ -165,7 +184,7 @@ el("check").addEventListener("click", async () => {
     if (typeof result === "string") { el("status").textContent = result; return; }
     show(result);
     el("status").className = "ok";
-    el("status").textContent = "Signature and run match your code.";
+    el("status").textContent = result.exercise ? "Signature and exercise match your code." : "Signature and run match your code.";
   } catch (error) {
     if (attempt === sequence) {
       el("report").hidden = true;

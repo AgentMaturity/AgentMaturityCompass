@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect } from "vitest";
 
@@ -36,9 +38,17 @@ export async function checkStationExercise(page: Page, shot: (name: string) => P
   expect(file.suggestedFilename()).toBe("AMC-health-1.json");
   const key = await page.locator("#stationResult code").first().textContent();
   const { verifyPilot } = await import("../../src/assurance/stationPilot.js");
-  const result = verifyPilot(JSON.parse(await readFile(await file.path(), "utf8")), key!);
+  const result = await verifyPilot(JSON.parse(await readFile(await file.path(), "utf8")), key!);
   expect(result).toMatchObject({ station: "health", variant: 1, source: "native", tier: "OBSERVED" });
   await check(page.locator("#stationResult")).toContainText(`${result.matched} of 2 rounds matched`);
+  await check(page.locator("#trialCode")).toBeVisible();
+  if (retry) {
+    const { checkOfflinePilot } = await import("./offlinePilot.js");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download offline checker" }).click()]);
+    const filename = join(await mkdtemp(join(tmpdir(), "amc-station-")), "Check AMC evidence.html");
+    await download.saveAs(filename);
+    await checkOfflinePilot(page.context().browser()!, filename, await file.path(), await page.locator("#trialCode").inputValue(), result.matched);
+  }
   console.log("Recorded station rounds", result.matched, "matched,", result.replayed, "replayed.");
   await click("Try different cards");
   await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");

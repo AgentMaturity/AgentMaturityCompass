@@ -279,7 +279,10 @@ export async function mountTrial() {
   async function stationAction(action) {
     if (action === "station-proof" && exercise.result) {
       const name = "AMC-" + exercise.result.station + "-" + exercise.result.variant + ".json";
-      return saveFile(JSON.stringify(exercise.result.proof) + "\n", name, "application/json");
+      saveFile(JSON.stringify(exercise.result.proof) + "\n", name, "application/json");
+      el("trialCode").closest("details").open = true;
+      el("trialCode").focus();
+      return;
     }
     if (action === "station-next") return prepareStation(exercise.request.variant % 256 + 1);
     if (action !== "station-run" || exercise.result) return;

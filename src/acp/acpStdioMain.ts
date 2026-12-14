@@ -1,4 +1,6 @@
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
+import { checkedResponse } from "../llm/checkedResponse.js";
+import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { fetchTransport, type HttpTransport } from "../llm/adapter/transport.js";
@@ -201,7 +203,7 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
         init.credentialsMode !== "operator-only" || init.credential !== undefined || init.maxRetries !== "0" ||
         init.cacheRetention !== undefined || init.maxSteps !== 1 || init.tools !== "none" || init.maxTokens !== 1024)
       return { error: "Use the built-in model for a reviewed one-time A4 trial in AMC Preview." };
-    return { providerId: init.providerId, adapter: openaiCompatibleAdapter, baseUrl: ON_DEVICE_ORIGIN,
+    return { providerId: init.providerId, adapter: checkedResponse(openaiCompatibleAdapter, init.model), baseUrl: ON_DEVICE_ORIGIN,
       credentialRef: null, models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
   }
   if (init.providerId === "chatgpt") {
@@ -213,7 +215,14 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
       credentialRef: credentialRef(CHATGPT_ACCESS_REF), models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
   }
   const retryMaxProviderDelay = init.retryMaxProviderDelay ?? init.retryMaxDelay ?? String(DEFAULT_MAX_DELAY_MS);
-  try { return nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model); }
+  try {
+    const route = nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model);
+    if (init.trialReview && STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId)) {
+      if (!init.model) return { error: "A local trial requires the exact model name." };
+      return { ...route, adapter: checkedResponse(route.adapter, init.model) };
+    }
+    return route;
+  }
   catch (error) {
     return { error: error instanceof Error ? error.message : "Native provider selection failed." };
   }

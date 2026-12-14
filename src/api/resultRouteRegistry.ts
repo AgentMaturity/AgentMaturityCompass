@@ -107,6 +107,7 @@ export const API_RESULT_ROUTES: readonly ResultRoute[] = [
     // P1-17: deadlines computed from operator-stated trigger and notice times; never a filing or compliance verdict.
     ["GET", "incidents/:id/clocks"]
   ], true),
+  ...resultFamily("api", `${V1}a4/`, "a4_record", [["POST", "projects/:id/trial/station/run"]]),
   // P1-57: A4 Forge records carry their own claim (one claim per result); readiness, conformance and value are regulated.
   ...resultFamily("api", `${V1}a4/projects/`, "a4_record", [["GET", ":id"], ["GET", ":id/monitor"], ["GET", ":id/verify"]]),
   ...resultFamily("api", `${V1}a4/projects/`, "a4_record", [["GET", ":id/readiness"], ["GET", ":id/conformance"], ["GET", ":id/value"]], true)

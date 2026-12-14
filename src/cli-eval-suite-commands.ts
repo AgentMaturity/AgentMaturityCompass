@@ -169,6 +169,7 @@ function registerRun(suite: Command): void {
           const label = envelopeForUnboundResult({ producer: "eval-conversation:review", method: "executed_test", now: Date.now() });
           if (!emitClaimResult(`Review ${data.turns} scripted turns for ${t(data.model)} via ${t(data.destination)}. No messages sent.`, data, label, opts)) {
             console.log(`File SHA-256  ${data.suiteDigest}`);
+            if (data.systemPrompt) console.log(`System instruction  ${data.systemPrompt}`);
             console.log("The same route receives the earlier messages. AMC offers no tools. Your workspace records the conversation.");
             console.log("Check the file for private data. Your provider may charge for every turn. A remote agent may act on what you send.");
             console.log("AMC sends at most one request per turn. Messages already sent cannot be recalled.");

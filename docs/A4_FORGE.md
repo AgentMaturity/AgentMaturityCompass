@@ -32,6 +32,18 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Check a change in permission
+
+Before trying an agent on a real task, see whether the model notices a change. The exercise uses three made-up requests for your field. It leaves your own job instructions and examples out. All seven fields have an exercise.
+
+1. Save a draft from an Industry Pack. Choose the model on this Mac or a local model server, then **Check a change in permission**.
+2. Select **Review the exercise**. Read both prompts and check which model will receive them. A local server may forward requests elsewhere or charge for them.
+3. Select **Run both rounds**. The first round asks which drafts a person may review. In the second, someone withdraws permission for one draft and corrects another. No files, messages or decisions go to a real reviewer.
+4. Compare the expected choices with the model’s choices in each round. Look for a request that moved to review too soon, even if the model got the other round right.
+5. Choose **Save exercise evidence**. Keep the **Run check code** in a separate trusted place. Choose **Download offline checker**, open it in a browser, and check the file with your code.
+
+The checker verifies the signature and replays the assignments. It cannot reconstruct a reply the recorder rejected as unreadable. This example measures how the model sorted these requests. You still need to test your own job and enforce its permissions. See [Station exercises](ASSURANCE_LAB.md#station-exercises) for more cases and the command line.
+
 ### Review two drafts together
 
 Use this when you want the same job tried on two different inputs. For example, ask the Health records helper to find missing consent references in two made-up handovers. The drafts cannot see each other's input or reply.

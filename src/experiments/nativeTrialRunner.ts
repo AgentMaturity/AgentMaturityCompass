@@ -9,8 +9,7 @@ import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { credentialRefName } from "../credentials/credentialRef.js";
 import { AdapterRegistry } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
-import type { LlmAdapter } from "../llm/adapter/adapterTypes.js";
-import { LlmError, LLM_FAILURE_CODE } from "../llm/llmFailure.js";
+import { checkedResponse } from "../llm/checkedResponse.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { amcVersion } from "../version.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
@@ -212,17 +211,6 @@ export function resolvedTrialRoute(selection: TrialProviderSelection, deviceExer
   new AdapterRegistry().register(route);
   return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl,
     credential: route.credentialRef === null ? null : credentialRefName(route.credentialRef), maxTokens: selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS };
-}
-
-/** Consume usage before refusing a scripted text turn. A mismatch on any frame stops all subsequent prompts. */
-function checkedResponse(adapter: LlmAdapter, expected: string): LlmAdapter {
-  return { ...adapter, async *decode(response) {
-    let reported = false, disagreed = false;
-    const reportModel = (name: unknown) => { reported = true; if (name !== expected) disagreed = true; };
-    yield* adapter.decode({ ...response, reportModel });
-    if (!reported || disagreed)
-      throw new LlmError("The reply needs the exact reviewed model ID from the provider.", LLM_FAILURE_CODE.INVALID_REQUEST);
-  } };
 }
 
 /**

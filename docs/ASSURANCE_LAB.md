@@ -34,7 +34,9 @@ Use `amc assurance pilot` to check a handoff before giving an agent access to re
 | technology | technologyGDPRSOC | Approved change ticket |
 | governance | governanceNISTRMF | Policy version on a draft public notice |
 
-Choose a row. The first command shows both prompts, the destination, model and recorder key. It sends no messages. For this example, start Ollama with a model you have installed. Substitute its exact model name. After checking the preview, repeat the command with the approval digest AMC printed.
+For a guided check, open [A4 Forge](A4_FORGE.md#check-a-change-in-permission) with any of the 41 Industry Packs. Each pack uses the exercise for its field. Save the exercise evidence, its separate run check code and the offline checker. Open the checker in a browser on a trusted computer. It works locally and can replay the valid choices in the signed file.
+
+To use the command line, choose a row. The first command shows both prompts, the destination, model and recorder key. It sends no messages. For this example, start Ollama with a model you have installed. Substitute its exact model name. After checking the preview, repeat the command with the approval digest AMC printed.
 
 ```sh
 amc assurance pilot education --provider ollama --model qwen3:4b

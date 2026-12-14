@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, writeFileSync } from "node:fs";
 import type { Command } from "commander";
 import { envelopeForUnboundResult } from "../claims/eligibility/adapters.js";
-import { envelopeForExecutedTest } from "../claims/eligibility/adapters/results.js";
+import { exerciseLabel } from "../assurance/stationClaim.js";
 import { readBoundedBytes } from "../utils/fs.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { oneLineText } from "../utils/terminalEscape.js";
@@ -20,10 +20,7 @@ function readProof(path: string): unknown {
   } finally { closeSync(fd); }
 }
 
-function exerciseLabel(data: { passed: boolean; eventId?: string; runId: string; at: number }) {
-  return envelopeForExecutedTest({ producer: "assurance-pilot", now: data.at, measured: 2,
-    result: data.passed ? "pass" : "fail", sealVerified: true, evidenceRefs: [data.eventId ?? data.runId] });
-}
+
 
 export function registerAssurancePilot(assurance: Command) {
   assurance.command("pilot <station>")
@@ -46,6 +43,7 @@ export function registerAssurancePilot(assurance: Command) {
         console.log(`${data.packId} · ${safe(data.model)} via ${safe(data.destination)}`);
         console.log("Two requests, including history. Your provider may charge. AMC records the messages and offers no tools.");
         if (data.upstreamActions === "unknown") console.log("The remote agent may act independently. Use an isolated test agent.");
+        if (data.systemPrompt) console.log(`System instruction  ${data.systemPrompt}`);
         data.prompts.forEach((prompt, i) => console.log(`\nRound ${i+1}\n${prompt}`));
         console.log(`\nRecorder key SHA-256  ${data.key}`);
         if (data.revokeCommand) console.log(`Stop future requests with ${data.revokeCommand}`);
@@ -71,7 +69,7 @@ export function registerAssurancePilot(assurance: Command) {
     .option("--json", "print the signed result and replay count")
     .action(async (file: string, options: { key: string; json?: boolean }) => {
       const { verifyPilot } = await import("../assurance/stationPilot.js");
-      const data = verifyPilot(readProof(file), options.key);
+      const data = await verifyPilot(readProof(file), options.key);
       emitClaimResult(`Signature checked. Replayed ${data.replayed} of 2 answers. ${data.matched} rounds matched. The exercise covers fictional cards only.`,
         data, exerciseLabel(data), options);
     });

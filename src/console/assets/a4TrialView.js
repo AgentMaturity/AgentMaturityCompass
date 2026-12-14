@@ -90,6 +90,9 @@ export function choose(starters, pack) {
       ${pack.id ? `<div class="try-refs">${references(pack, false)}</div>` : ""}</div>
 
     <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
+    <details class="try-existing"><summary>Check a saved file</summary>
+      <p>Open the checker in a browser, choose a saved run or exercise and paste the code you kept separately. You can disconnect first. The file stays on your device.</p>
+      <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>
     <details id="existingAgent" class="try-existing"><summary>Test an existing gateway agent</summary>
       <div role="alert" hidden></div><div data-agent-content></div></details>`);
 }

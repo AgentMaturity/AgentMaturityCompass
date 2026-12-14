@@ -43,6 +43,8 @@ const recipes: Recipe[] = [
   {"path": "assurance compound-threats", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
   {"path": "assurance shutdown-compliance", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
   {"path": "assurance advanced-threats", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
+  {"path": "assurance pilot", "args": ["education", "--provider", "llamacpp", "--model", "reference", "--json"], "json": true},
+  {"path": "assurance verify-pilot", "args": ["@MISSING@", "--key", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "--json"], "json": true, "refusal": {"reason": "This fixture has no signed station proof. The live gateway exercise tests actual proof verification.", "pattern": "ENOENT|no such file|does not exist"}},
   {"path": "assurance run", "args": ["--agent", "default", "--pack", "injection", "--no-sign", "--format", "text"], "refusal": {"reason": "No live agent adapter is registered; native transport is denied.", "pattern": "P0_22_OFFLINE_FIXTURE|no model configured|no agent under test was reachable"}},
   {"path": "assurance runs", "args": []},
   {"path": "fp-cost", "args": []},
@@ -259,7 +261,7 @@ async function invoke(name: string, args: string[], cwd = workspace) {
   const started = Date.now();
   const result = await new Promise<{ status: number | null; signal: string | null; error?: string; stdout: string; stderr: string }>((done) => {
     execFile(process.execPath, ["--import", guard, cli, ...args], {
-      cwd, env: monitorPin !== undefined && ISSUER_COMMANDS.has(args[0] ?? "") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
+      cwd, env: monitorPin !== undefined && (ISSUER_COMMANDS.has(args[0] ?? "") || name === "assurance pilot") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
       encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024
     }, (error, stdout, stderr) => {
       const failure = error as (Error & { code?: string | number; signal?: string; killed?: boolean }) | null;

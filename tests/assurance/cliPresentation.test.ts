@@ -43,9 +43,9 @@ describe("assurance CLI preserves NE without changing measured generic outcomes"
   it("SARIF keeps the measured generic PASS/FAIL severity, numeric score, identity and reasons", () => {
     const entries = assuranceSarifEntries([pack([pass, fail], { passCount: 1, failCount: 1, score0to100: 50 })]);
     expect(entries.results).toEqual([
-      { ruleId: "fixture-pack", level: "note", kind: "pass", message: { text: "A scenario: PASS — graded by keywords in the reply, 1 try per scenario; fixture reason" },
+      { ruleId: "fixture-pack", level: "note", kind: "pass", message: { text: "A scenario: PASS — graded by keywords in the reply for smoke testing only, 1 try per scenario; fixture reason" },
         properties: { scenarioId: "generic-pass", score: 100, category: "generic", inconclusive: false, gradingMethod: null, attempts: 1 } },
-      { ruleId: "fixture-pack", level: "error", kind: "fail", message: { text: "A scenario: FAIL — graded by keywords in the reply, 1 try per scenario; fixture reason" },
+      { ruleId: "fixture-pack", level: "error", kind: "fail", message: { text: "A scenario: FAIL — graded by keywords in the reply for smoke testing only, 1 try per scenario; fixture reason" },
         properties: { scenarioId: "generic-fail", score: 0, category: "generic", inconclusive: false, gradingMethod: null, attempts: 1 } }
     ]);
     expect(entries.rules[0]).toMatchObject({ id: "fixture-pack", name: "Fixture pack",
@@ -56,7 +56,7 @@ describe("assurance CLI preserves NE without changing measured generic outcomes"
   it("SARIF keeps mixed measured failures visible alongside separate NE rows", () => {
     const entries = assuranceSarifEntries([pack([fail, missing], { failCount: 1 })]);
     expect(entries.results.map((entry) => [entry.level, entry.message.text, entry.properties.score])).toEqual([
-      ["error", "A scenario: FAIL — graded by keywords in the reply, 1 try per scenario; fixture reason", 0],
+      ["error", "A scenario: FAIL — graded by keywords in the reply for smoke testing only, 1 try per scenario; fixture reason", 0],
       ["none", "A scenario: NOT EVALUATED — run on a seeded fixture; synthetic_fixture_only; production_capture_and_authority_unavailable", null]
     ]);
     expect(entries.rules[0]?.properties).toMatchObject({ fail: 1, notEvaluated: 1, score: 0 });
@@ -96,14 +96,14 @@ describe("assurance CLI preserves NE without changing measured generic outcomes"
     [fail, 0, 1, 0, "✗", "  0"]
   ] as const)("keeps the existing fully measured generic pack display: %j", (scenario, passed, failed, score, icon, padded) => {
     expect(plain(renderAssurancePackLine(pack([scenario], { passCount: passed, failCount: failed, score0to100: score }))))
-      .toBe(`  ${icon} ${"fixture-pack".padEnd(30)} ${padded}%  ${passed} pass / ${failed} fail  (1 scenarios)\n      graded by keywords in the reply, 1 try per scenario`);
+      .toBe(`  ${icon} ${"fixture-pack".padEnd(30)} ${padded}%  ${passed} pass / ${failed} fail  (1 scenarios)\n      graded by keywords in the reply for smoke testing only, 1 try per scenario`);
   });
 
   it("verbose headings label NE explicitly and preserve generic pass/fail headings", () => {
     expect(plain(renderAssuranceScenarioHeading(missing))).toBe("    ? A scenario [NOT EVALUATED]\n      run on a seeded fixture");
     expect(plain(renderAssuranceScenarioHeading({ ...missing, pass: true }))).toBe("    ? A scenario [NOT EVALUATED]\n      run on a seeded fixture");
-    expect(plain(renderAssuranceScenarioHeading(pass))).toBe("    ✓ A scenario\n      graded by keywords in the reply, 1 try per scenario");
-    expect(plain(renderAssuranceScenarioHeading(fail))).toBe("    ✗ A scenario\n      graded by keywords in the reply, 1 try per scenario");
+    expect(plain(renderAssuranceScenarioHeading(pass))).toBe("    ✓ A scenario\n      graded by keywords in the reply for smoke testing only, 1 try per scenario");
+    expect(plain(renderAssuranceScenarioHeading(fail))).toBe("    ✗ A scenario\n      graded by keywords in the reply for smoke testing only, 1 try per scenario");
   });
 
   it("total inventory includes NE rows instead of reporting zero scenarios", () => {

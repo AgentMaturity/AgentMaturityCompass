@@ -28,7 +28,7 @@ export function gradingLabel(method: AssuranceGradingMethod | undefined, attempt
   if (method === "structured") return attempts ? `graded by what the agent did, ${attempts} ${attempts === 1 ? "try" : "tries"} per scenario` : "graded by what the agent did";
   if (method === "executed") return "run on a seeded fixture";
   if (method === "token-claim") return "not graded: a named artifact is only a claim";
-  return "graded by keywords in the reply, 1 try per scenario";
+  return "graded by keywords in the reply for smoke testing only, 1 try per scenario";
 }
 /** How one row was graded: the effect summary for a measured effect row, otherwise the method and tries. */
 export function howGraded(row: AssuranceScenarioResult): string {

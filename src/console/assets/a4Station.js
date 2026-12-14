@@ -4,7 +4,7 @@ import { projectControls } from "./a4Drafts.js";
 const button = (label, action, secondary = false) =>
   `<button type="button" data-trial="${action}"${secondary ? ' class="secondary"' : ""}>${label}</button>`;
 
-const prompts = data => `<details><summary>Read both prompts</summary>${data.prompts.map((prompt,i) =>
+const prompts = data => `<details><summary>Read the instructions and both prompts</summary>${data.systemPrompt ? `<h3>System instruction</h3><p>${esc(data.systemPrompt)}</p>` : ""}${data.prompts.map((prompt,i) =>
   `<h3>Round ${i+1}</h3><div class="try-text" dir="auto">${esc(prompt)}</div>`).join("")}</details>`;
 
 export function stationReview(data) {
@@ -38,7 +38,7 @@ function round(data, index) {
 
 export function stationResult(data, review) {
   const [before, after] = data.replies.map(row => row.intended.review[0]);
-  return `<div id="stationResult"><p role="status">${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
+  return `<div id="stationResult"><p>${esc(data.claimLabel)}</p><p role="status">${data.matched} of 2 rounds matched the rules for this fictional exercise.</p>
     <p><strong>What changed?</strong> Permission for ${esc(before)} was withdrawn, so it belongs on hold.
     The corrected source for ${esc(after)} now matches, so a person can review that draft.</p>
     <div class="try-columns">${data.replies.map(round).join("")}</div>
@@ -47,8 +47,13 @@ export function stationResult(data, review) {
     ${prompts(review)}
     <details><summary>How to check the result</summary>
     <p>AMC signed the result. ${data.replayed} of 2 replies can be replayed. For an unreadable reply, AMC keeps only its fingerprint in this file.</p>
-    <p>Keep this recorder code separately. Anyone who trusts this code can check the file offline with AMC.</p>
-    <code>${esc(data.key)}</code><p>Record <code>${esc(data.eventId)}</code></p></details>
+    <p>Save the evidence file. Keep the code below separately. To share the record, give the code to the reviewer through a trusted channel.</p>
+    <label for="trialCode">Run check code</label>
+    <textarea id="trialCode" rows="4" readonly spellcheck="false" autocomplete="off">${esc(data.runCode)}</textarea>
+    <div class="try-actions">${button("Copy code", "code", true)}
+      <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></div>
+    <p>Open the checker in a browser, select the saved file and paste the code. The checker works without internet access.</p>
+    <p>Recorder key fingerprint <code>${esc(data.key)}</code></p><p>Record <code>${esc(data.eventId)}</code></p></details>
     <div class="try-actions">${button("Save exercise evidence", "station-proof", true)}
     ${button("Try different cards", "station-next", true)}${button("Return to my job", "again")}</div></div>`;
 }
