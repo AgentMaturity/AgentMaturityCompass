@@ -49,6 +49,12 @@ If gates fail:
 
 A gate input that nothing measured is `null` in `gates`, never 0: the integrity index when no diagnostic run is in the lookback, and the observed and self-reported shares when the window has no value event. A KPI with no events has a `null` trust mix. A minimum above 0 then fails with `integrityIndex not measured` or `observedShare not measured (no value events)`.
 
+## Check the records
+
+Run `amc value verify` inside the workspace. It checks the local policy, scheduler, workspace and agent contracts, and the latest workspace, node and agent snapshots. It checks the snapshot scope as well as the signature. A report refuses a previous snapshot for a different scope. The scheduler and workspace contract can be absent. A broken pair or linked file fails the check.
+
+For each month of events, AMC recomputes the SHA-256 hash and compares it with the sidecar. A matching hash can catch accidental changes. Anyone able to replace both files can replace that hash too. This local check uses the workspace keys. It cannot establish the accuracy of business outcomes or prove that all events were recorded.
+
 ## Recurrence
 
 Value snapshots/reports are refreshed on cadence and key events (diagnostic completion, prompt updates, plugin installs, approvals, release verification). This supports continuous recurrence with realtime unified clarity.

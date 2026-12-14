@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
@@ -11,7 +12,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { valueContractInitForApi, valueInitForApi } from "../src/value/valueApi.js";
 import { valueContractTemplate } from "../src/value/valueContracts.js";
 import { createValueSnapshot } from "../src/value/valueReports.js";
-import { loadValueSnapshot, loadVerifiedValueSnapshot, verifyValueSnapshotSignature, valueAgentContractPath, valueContractsDir, valueSnapshotLatestPath } from "../src/value/valueStore.js";
+import { loadValueSnapshot, loadVerifiedValueSnapshot, verifyValueSnapshotSignature, valueAgentContractPath, valueContractsDir, valueEventsDir, valueSchedulerPath, valueSnapshotLatestPath } from "../src/value/valueStore.js";
 import { unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -91,6 +92,50 @@ describe("a scope id stays inside its own store", () => {
     expect(outsideValue()).toEqual(before);
   }, 120_000);
 
+  function expectSnapshotRefused(workspace: string, scope: Parameters<typeof loadValueSnapshot>[1]) {
+    expect(loadValueSnapshot(workspace, scope)).toBeNull();
+    expect(loadVerifiedValueSnapshot(workspace, scope)).toBeNull();
+    expect(verifyValueSnapshotSignature(workspace, scope).valid).toBe(false);
+  }
+
+  test("value verify checks the scheduler and every scope, refusing unreadable pairs without treating them as absent", async () => {
+    const { workspace, scratch } = prepareWorkspace();
+    const verify = (status: number, message: string) => {
+      const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "value", "verify"], {
+        cwd: workspace, encoding: "utf8", timeout: 60_000
+      });
+      expect(cli.status, cli.stdout + cli.stderr).toBe(status);
+      expect(cli.stdout).toContain(message);
+      expect(cli.stdout).not.toContain(scratch);
+    };
+    await createValueSnapshot({ workspace, scopeType: "WORKSPACE", scopeId: "workspace" });
+    await createValueSnapshot({ workspace, scopeType: "NODE", scopeId: "example" });
+    verify(0, "Value verify passed");
+    const sig = valueSchedulerPath(workspace) + ".sig";
+    const origin = join(scratch, "scheduler.sig");
+    renameSync(sig, origin);
+    symlinkSync(origin, sig);
+    verify(1, "scheduler");
+    renameSync(sig, join(scratch, "link"));
+    renameSync(origin, sig);
+    const folder = dirname(valueSnapshotLatestPath(workspace, { type: "NODE", id: "example" }));
+    const renamed = join(dirname(folder), "another");
+    renameSync(folder, renamed);
+    verify(1, "snapshot");
+    renameSync(renamed, folder);
+    const main = dirname(valueSnapshotLatestPath(workspace, { type: "WORKSPACE", id: "workspace" }));
+    renameSync(main, join(scratch, "snap"));
+    symlinkSync(join(scratch, "snap"), main, "junction");
+    verify(1, "snapshot");
+    renameSync(main, join(scratch, "second-link"));
+    renameSync(join(scratch, "snap"), main);
+    const events = join(valueEventsDir(workspace), "2000-01");
+    mkdirSync(events);
+    writeFileSync(join(events, "events.ndjson"), "{}");
+    writeFileSync(join(events, "events.ndjson.sha256"), "0".repeat(64));
+    verify(1, "events hash mismatch");
+  }, 350_000);
+
   test("an external file with a matching scope is still outside both snapshot readers", async () => {
     const { workspace, scratch } = prepareWorkspace();
     const requested = { type: "NODE" as const, id: "linked" };
@@ -100,16 +145,12 @@ describe("a scope id stays inside its own store", () => {
     const outside = join(scratch, "latest.json");
     renameSync(path, outside);
     symlinkSync(outside, path);
-    expect(loadValueSnapshot(workspace, requested)).toBeNull();
-    expect(loadVerifiedValueSnapshot(workspace, requested)).toBeNull();
-    expect(verifyValueSnapshotSignature(workspace, requested).valid).toBe(false);
+    expectSnapshotRefused(workspace, requested);
     renameSync(path, join(scratch, "link"));
     renameSync(outside, path);
     renameSync(dirname(path), join(scratch, "node"));
     symlinkSync(join(scratch, "node"), dirname(path), "junction");
-    expect(loadValueSnapshot(workspace, requested)).toBeNull();
-    expect(loadVerifiedValueSnapshot(workspace, requested)).toBeNull();
-    expect(verifyValueSnapshotSignature(workspace, requested).valid).toBe(false);
+    expectSnapshotRefused(workspace, requested);
   });
 
   test("another node cannot reuse a snapshot by an alias or a moved file", async () => {
@@ -120,8 +161,11 @@ describe("a scope id stays inside its own store", () => {
     const destination = { ...requested, id: "another" };
     const moved = valueSnapshotLatestPath(workspace, destination);
     mkdirSync(dirname(moved), { recursive: true });
-    renameSync(valueSnapshotLatestPath(workspace, requested), moved);
-    expect(loadValueSnapshot(workspace, destination)).toBeNull();
+    const path = valueSnapshotLatestPath(workspace, requested);
+    renameSync(path, moved);
+    renameSync(path + ".sig", moved + ".sig");
+    expectSnapshotRefused(workspace, destination);
+    await expect(createValueSnapshot({ workspace, scopeType: "NODE", scopeId: destination.id })).rejects.toThrow(/snapshot/i);
   });
 
   test("a node id that aliases or nests inside another node's folder is refused and leaves that node intact", async () => {

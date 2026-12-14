@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import YAML from "yaml";
 import { join } from "node:path";
-import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
+import { captureOrgPairsAuthority, assertOrgPairsCurrent, orgPairBytes, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
 import { valuePolicySchema } from "./valuePolicySchema.js";
@@ -20,7 +20,7 @@ import { computeEconomicSignificance, detectValueRegression } from "./valueRisk.
 import {
   appendValueEvents,
   listValueReports,
-  loadValuePolicyAttemptAsync, valueEventsDir, valuePolicyPath, valueWorkspaceContractPath, valueAgentContractPath, valueSnapshotLatestPath,
+  loadValuePolicyAttemptAsync, valueEventsDir, valuePolicyPath, valueWorkspaceContractPath, valueAgentContractPath, captureValuePairs, captureValueSnapshot,
   readValueEvents,
   prepareValueSnapshotAsync, prepareValueReportAsync
 } from "./valueStore.js";
@@ -100,14 +100,14 @@ async function createValueSnapshotRun(params: {
   } as const;
 
   const policyPath = valuePolicyPath(params.workspace), contractPath = scope.type === "AGENT" ? valueAgentContractPath(params.workspace, scope.id) : valueWorkspaceContractPath(params.workspace);
-  const sourcePairs = captureOrgPairs([policyPath, contractPath]);
+  const sourcePairs = captureValuePairs(params.workspace, [policyPath, contractPath]);
   const policyBytes = orgPairBytes(sourcePairs, policyPath), contractBytes = orgPairBytes(sourcePairs, contractPath);
   if (policyBytes === null || contractBytes === null) throw new Error("value policy or contract missing");
   const policy = valuePolicySchema.parse(YAML.parse(policyBytes.toString("utf8"))), contract = valueContractSchema.parse(YAML.parse(contractBytes.toString("utf8")));
   const policySignature = orgPairBytes(sourcePairs, `${policyPath}.sig`);
   if (policy.valuePolicy.enforceSignedInputs && (policySignature === null || !verifyAuditorSignatureBytes(params.workspace, "BUNDLE", policyBytes, policySignature).valid))
     throw new Error("VALUE_POLICY_UNTRUSTED:invalid captured policy signature");
-  const snapshotPrevious = captureOrgPairs([valueSnapshotLatestPath(params.workspace, scope)]);
+  const { captured: snapshotPrevious, snapshot: previousSnapshot } = captureValueSnapshot(params.workspace, scope);
 
   const windowDays = Math.max(1, params.windowDays ?? contract.valueContract.baselines.baselineWindowDays);
   const currentWindow = nowWindow(windowDays, nowTs);
@@ -238,8 +238,6 @@ async function createValueSnapshotRun(params: {
     notes: scoring.notes
   });
 
-  const previousBytes = orgPairBytes(snapshotPrevious, valueSnapshotLatestPath(params.workspace, scope));
-  const previousSnapshot = previousBytes === null ? null : valueSnapshotSchema.parse(JSON.parse(previousBytes.toString("utf8")));
   const regression = detectValueRegression({
     previousValueScore: previousSnapshot?.valueDimensions.valueScore ?? null,
     nextValueScore: snapshotBase.valueDimensions.valueScore,

@@ -7,7 +7,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
-import { containedPath, isRecordName } from "../utils/pathSafety.js";
+import { isRecordName } from "../utils/pathSafety.js";
 import {
   defaultValuePolicy,
   defaultValueSchedulerState,
@@ -42,7 +42,7 @@ export function valueWorkspaceContractPath(workspace: string): string {
 
 export function valueAgentContractPath(workspace: string, agentId: string): string {
   const dir = join(valueContractsDir(workspace), "agents");
-  containedPath(dir, "the value contracts folder", `${agentId}.yaml`);
+  if (!isRecordName(agentId) || !isRecordName(`${agentId}.yaml`)) throw new Error("path escapes the value contracts folder");
   return join(dir, `${agentId}.yaml`);
 }
 
@@ -54,7 +54,7 @@ function valueEventsMonthPath(workspace: string, month: string): string {
   return join(valueEventsDir(workspace), `${month}`, "events.ndjson");
 }
 
-function valueSnapshotsDir(workspace: string): string {
+export function valueSnapshotsDir(workspace: string): string {
   return join(valueRoot(workspace), "snapshots");
 }
 
@@ -267,13 +267,13 @@ export function saveValueSnapshot(workspace: string, snapshot: ValueSnapshot): {
   return { ...publishOrgPairs(workspace, [{ path, bytes: Buffer.from(payload) }])[0]!, sha256: sha256Hex(payload) };
 }
 
-function readValuePair(workspace: string, path: string) {
-  if (!recordDirectory(workspace, dirname(path))) return { body: null, sidecar: null };
-  const sigPath = `${path}.sig`;
-  assertRegularFileIfPresent(path);
-  assertRegularFileIfPresent(sigPath);
-  const snapshot = captureOrgFiles([path, sigPath], workspace);
-  return { body: orgPairBytes(snapshot, path), sidecar: orgPairBytes(snapshot, sigPath) };
+/** Pin the same files during verification, comparison and publication. */
+export function captureValuePairs(workspace: string, paths: readonly string[]): OrgPairsSnapshot {
+  const members = paths.flatMap(path => [path, `${path}.sig`]);
+  for (const path of members) {
+    if (recordDirectory(workspace, dirname(path))) assertRegularFileIfPresent(path);
+  }
+  return captureOrgFiles(members, workspace);
 }
 
 function sameSnapshotScope(snapshot: ValueSnapshot, requested: { type: string; id: string }): boolean {
@@ -296,20 +296,33 @@ export function loadValueSnapshot(workspace: string, scope: { type: "WORKSPACE" 
  * The latest value snapshot from one capture: the signature verified over those bytes, the same bytes parsed, and the
  * body's scope equal to the one asked for (a signed snapshot copied from another scope is refused). Null on any failure.
  */
-export function loadVerifiedValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
+export function captureValueSnapshot(workspace: string, scope: ValueSnapshot["scope"]) {
   const path = valueSnapshotLatestPath(workspace, scope);
-  try {
-    const { body, sidecar } = readValuePair(workspace, path);
-    if (body === null || sidecar === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar).valid) return null;
-    const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
-    return sameSnapshotScope(snapshot, scope) ? snapshot : null;
-  } catch {
-    return null;
-  }
+  const captured = captureValuePairs(workspace, [path]);
+  const body = orgPairBytes(captured, path), signature = orgPairBytes(captured, `${path}.sig`);
+  if (body === null && signature === null) return { captured, snapshot: null };
+  if (body === null || signature === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, signature).valid)
+    throw new Error("Invalid value snapshot signature");
+  const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
+  if (!sameSnapshotScope(snapshot, scope)) throw new Error("Value snapshot belongs to a different scope");
+  return { captured, snapshot };
 }
 
-export function verifyValueSnapshotSignature(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }) {
-  return verifyValuePair(workspace, valueSnapshotLatestPath(workspace, scope));
+export function loadVerifiedValueSnapshot(workspace: string, scope: ValueSnapshot["scope"]): ValueSnapshot | null {
+  try { return captureValueSnapshot(workspace, scope).snapshot; }
+  catch { return null; }
+}
+
+export function verifyValueSnapshotSignature(workspace: string, scope: ValueSnapshot["scope"]) {
+  const path = valueSnapshotLatestPath(workspace, scope);
+  const paths = { path, sigPath: `${path}.sig` };
+  try {
+    const { snapshot } = captureValueSnapshot(workspace, scope);
+    if (!snapshot) return { ...paths, valid: false, absent: true, signatureExists: false, reason: "snapshot missing" };
+    return { ...paths, valid: true, absent: false, signatureExists: true, reason: null };
+  } catch {
+    return { ...paths, valid: false, absent: false, signatureExists: false, reason: "invalid value snapshot or scope" };
+  }
 }
 
 export function listValueReports(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueReport[] {
@@ -336,28 +349,24 @@ export function saveValueSchedulerState(workspace: string, state: ValueScheduler
 }
 
 export function verifyValueSchedulerSignature(workspace: string) {
-  const path = valueSchedulerPath(workspace);
-  if (!pathExists(path)) {
-    return {
-      valid: true,
-      signatureExists: false,
-      reason: null,
-      path,
-      sigPath: `${path}.sig`
-    };
-  }
-  return verifyValuePair(workspace, path);
+  const pair = verifyValuePair(workspace, valueSchedulerPath(workspace));
+  return pair.absent ? { ...pair, valid: true, reason: null } : pair;
 }
 
-/** Same-read, exact BUNDLE admission for migrated value consumers. */
+/** A pair is absent only when both files are missing and the directory chain is safe. */
 function verifyValuePair(workspace: string, path: string) {
+  const sigPath = `${path}.sig`;
   try {
-    const { body, sidecar } = readValuePair(workspace, path);
+    const pair = captureValuePairs(workspace, [path]);
+    const body = orgPairBytes(pair, path), sidecar = orgPairBytes(pair, sigPath);
     const verdict = body === null || sidecar === null ? { valid: false, reason: body === null ? "file missing" : "signature missing" }
       : verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar);
-    return { ...verdict, signatureExists: sidecar !== null, path, sigPath: `${path}.sig` };
-  } catch { return { valid: false, signatureExists: false, reason: "invalid value signed pair", path, sigPath: `${path}.sig` }; }
+    return { ...verdict, absent: body === null && sidecar === null, signatureExists: sidecar !== null, path, sigPath };
+  } catch {
+    return { valid: false, absent: false, signatureExists: false, reason: "invalid value signed pair", path, sigPath };
+  }
 }
+
 async function saveValuePolicyAsync(workspace: string, policy: ValuePolicy, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
   return (await publishOrgPairsAsync(workspace, [{ path: valuePolicyPath(workspace), bytes: Buffer.from(YAML.stringify(valuePolicySchema.parse(policy))) }], options, previous))[0]!;
 }
