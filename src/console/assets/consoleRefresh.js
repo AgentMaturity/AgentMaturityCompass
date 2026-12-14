@@ -27,7 +27,8 @@ export function reloadWhenRestored(watch, win = window) {
 
 async function checkRestored(win) {
   const body = win.document.body;
-  body.style.visibility = "hidden";
+  // display, not visibility: no descendant can show itself again while the session is checked.
+  body.style.display = "none";
   const { page, userId, signedIn, currentUser } = restoreWatch.get(win);
   let samePerson = false;
   try {
@@ -39,7 +40,7 @@ async function checkRestored(win) {
     win.location.reload();
     return;
   }
-  body.style.visibility = "";
+  body.style.display = "";
 }
 
 /**

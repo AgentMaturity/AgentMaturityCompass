@@ -92,15 +92,15 @@ describe("a page restored from the back-forward cache", () => {
   function restore(page: string, drawnFor: string | null, now: { session: boolean | "fails"; me: Me }) {
     const log: string[] = [];
     const listeners: Array<(event: { persisted: boolean }) => Promise<void> | void> = [];
-    const style = { visibility: "" };
+    const style = { display: "" };
     const win = {
       addEventListener: (_type: string, fn: (event: { persisted: boolean }) => Promise<void> | void) => listeners.push(fn),
       location: { reload: vi.fn(() => log.push("reload")) },
-      document: { body: { style: new Proxy(style, { set: (target, key, value) => { log.push(`visibility=${value}`); return Reflect.set(target, key, value); } }) } }
+      document: { body: { style: new Proxy(style, { set: (target, key, value) => { log.push(`display=${value}`); return Reflect.set(target, key, value); } }) } }
     };
     let me: Me = drawnFor ? { userId: drawnFor } : null;
     const signedIn = async () => {
-      log.push(`session check (shown: ${style.visibility || "visible"})`);
+      log.push(`session check (shown: ${style.display || "shown"})`);
       if (now.session === "fails") throw new Error("network down");
       me = now.me;
       return now.session;
@@ -129,7 +129,7 @@ describe("a page restored from the back-forward cache", () => {
     const view = restore("industrypacks", "owner-1", { session: true, me: { userId: "owner-1" } });
     await view.fire(true);
     expect(view.reload).not.toHaveBeenCalled();
-    expect(view.style.visibility).toBe("");
+    expect(view.style.display).toBe("");
   });
 
   test("the same person on a view of task and approval state gets fresh data", async () => {
@@ -160,7 +160,7 @@ describe("a page restored from the back-forward cache", () => {
   test("hides the page before it asks who is signed in", async () => {
     const view = restore("industrypacks", "owner-1", { session: false, me: null });
     await view.fire(true);
-    expect(view.log).toEqual(["visibility=hidden", "session check (shown: hidden)", "reload"]);
+    expect(view.log).toEqual(["display=none", "session check (shown: none)", "reload"]);
   });
 
   test("only the views that show task and approval state reload; a page holding unsent input keeps it", () => {
