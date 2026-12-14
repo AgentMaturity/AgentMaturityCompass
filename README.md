@@ -162,7 +162,7 @@ To sign in to the Compass Console, create the first login with `amc user init --
 | **Fleet** | Do many agents work together safely? |
 | **Passport** | Can someone else check its signed record? |
 
-Works with **LangChain, CrewAI, AutoGen, OpenAI Agents SDK, Claude Code, Gemini, OpenClaw, Hermes**, and more — with zero or near-zero integration friction.
+Use a [tested example](examples/frameworks/README.md) for LangChain, LangGraph, OpenAI Agents, Claude Agent SDK, CrewAI and other libraries. For local programs, check [what the launcher can observe](docs/ADAPTER_COMPATIBILITY.md).
 
 > Your first score will probably be low. That's honest: a fresh agent with no evidence starts at L0.
 > The signature shows the report was not changed after it was signed, not that your agent is good. Capture a real agent run,
@@ -623,27 +623,16 @@ npm run release:gate             # release gate for CLI, Studio assets, docs, we
 
 For a source-of-truth command map generated from the live CLI registry, run `amc commands --markdown` or see [docs/CLI_COMMAND_INVENTORY.md](docs/CLI_COMMAND_INVENTORY.md).
 
-### Wrap an existing agent (zero code changes)
+### Run an existing program
+
+[Choose a program and set up a test workspace](examples/frameworks/README.md). Use a local model or an API key in the gateway. Start with fictional data. For example, the following commands run a standard Python program with a local Qwen model after setup.
 
 ```bash
-# LangChain
-amc adapters run --agent default --adapter langchain-python -- python my_agent.py
-
-# CrewAI
-amc adapters run --agent default --adapter crewai-cli -- python crew.py
-
-# AutoGen
-amc adapters run --agent default --adapter autogen-cli -- python autogen_app.py
-
-# OpenClaw
-amc adapters run --agent default --adapter openclaw-cli -- openclaw run
-
-# Claude Code
-amc adapters run --agent default --adapter claude-cli -- claude "analyze this code"
-
-# Any CLI agent
-amc adapters run --agent default --adapter generic-cli -- python my_bot.py
+amc adapters configure --agent default --adapter python-amc-sdk --route /local --model qwen3-4b-instruct-2507 --model-only
+amc adapters run --agent default --adapter python-amc-sdk -- python3 "$AMC_EXAMPLES/python-amc-sdk/main.py"
 ```
+
+Check **Records** for the request and reply. A process can exit successfully without making a model call. Tool use and other effects require separate evidence.
 
 ### Observe or control native provider actions
 
@@ -819,17 +808,11 @@ The comparison badge displays local run results. It is not a certification mark,
 
 ## <!-- amc:count:adapters -->16<!-- /amc:count --> Framework Adapters
 
-Route a supported CLI or generated framework sample through AMC without replacing the agent runtime.
-
-```bash
-amc adapters init
-amc adapters configure --agent my-agent --adapter generic-cli --route /openai --model gpt-4o --mode SUPERVISE
-amc adapters run --agent my-agent --adapter generic-cli -- python bot.py
-```
+The registry includes launchers and historical entries. Look for a [working example](examples/frameworks/README.md) for your library. `amc adapters detect` checks local executables. `amc adapters run` with an explicit Python or Node file uses that program for matching library launchers. A host runtime can be installed even when an optional package is missing.
 
 | Adapter | Canonical ID | Version probe |
 |---------|--------------|---------------|
-| AutoGen | `autogen-cli` | CLI when present, otherwise host Python |
+| AutoGen (historical) | `autogen-cli` | CLI or host Python. Library unqualified |
 | Claude Code | `claude-cli` | Claude binary |
 | CrewAI | `crewai-cli` | CLI when present, otherwise host Python |
 | DeepSeek Harness (optional headless capture) | `deepseek-harness` | DSH binary; launch requires a signed, hash-pinned config |
@@ -844,7 +827,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- python bot.py
 | OpenClaw | `openclaw-cli` | OpenClaw binary |
 | OpenHands | `openhands-cli` | OpenHands binary |
 | Python AMC SDK | `python-amc-sdk` | Installed package |
-| Semantic Kernel | `semantic-kernel` | Host Node.js only |
+| Semantic Kernel (historical) | `semantic-kernel` | Host Node.js only |
 
 Do not treat a detected runtime as proof of event/control coverage. Issue a portable signed receipt that separates declared from currently effective capabilities and records lossiness:
 

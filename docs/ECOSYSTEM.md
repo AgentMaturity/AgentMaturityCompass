@@ -26,19 +26,7 @@ Configured via gateway templates + route overrides:
 
 ## Agent Frameworks / Runtimes
 
-Supported through `amc supervise` / `amc sandbox run` + policy export artifacts:
-
-- LangChain (JS/TS + Python)
-- LangGraph
-- LlamaIndex
-- AutoGen
-- CrewAI
-- Semantic Kernel
-- OpenAI Agents SDK-style apps
-- OpenHands
-- Any custom FastAPI/Express/Go/Java service
-- Any CLI agent (`amc wrap any`)
-- Claude/Gemini/OpenClaw CLI wrappers
+[Run a sample client](../examples/frameworks/README.md) and compare the request count to the [framework checks](agent-framework-compatibility.md). The launcher observes a process. The gateway observes model traffic it receives. Hook coverage depends on the [harness version](adapters/SUPPORT_MATRIX.md).
 
 ## Typical Flow
 

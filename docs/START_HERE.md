@@ -225,29 +225,8 @@ Start with:
 ---
 
 ## Path 5 — I already have an agent stack
-AMC works best when it wraps what you already run.
 
-Examples:
-- LangChain
-- CrewAI
-- AutoGen
-- OpenAI Agents SDK
-- Claude Code
-- Gemini
-- OpenClaw
-- generic CLI agents
-
-Use:
-
-```bash
-amc adapters run --agent default --adapter <adapter> -- <your command>
-```
-
-Then move into:
-- full scoring with `amc`
-- traces
-- assurance packs
-- CI
+Start with a [working example](../examples/frameworks/README.md) for your SDK or a [trusted local command](adapters/generic-cli.md). Confirm which requests reached the gateway. For actions that need an approval or a record of the result, check [tool coverage on your host](ADAPTER_COMPATIBILITY.md) before relying on a score.
 
 ---
 

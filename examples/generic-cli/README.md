@@ -1,63 +1,11 @@
-# Generic CLI — Score ANY Agent with AMC
+# Record a local command
 
-Wrap **any** CLI-based AI agent with AMC evidence collection using environment variable proxying.
-
-## What It Does
-
-- Sets all common LLM provider env vars (OpenAI, Anthropic, Gemini, xAI, OpenRouter) to the AMC Gateway
-- Works with any agent that reads standard env vars for API configuration
-- Zero knowledge of the agent's internals required
-
-## Prerequisites
-
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- Any CLI-based AI agent
-
-## Run with AMC
-
-### Option 1: Use `amc wrap` (recommended)
+Use a program you trust. First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
 ```bash
-amc up
-amc wrap generic-cli -- python my_agent.py
-amc wrap generic-cli -- node my_agent.js
-amc wrap generic-cli -- ./my-custom-agent --flag value
+amc adapters run --agent default --adapter generic-cli -- node "$AMC_EXAMPLES/hello-agent/agent.js" "Hello"
 ```
 
-### Option 2: Use the wrapper script
+The included echo example makes no model call. The helper `score-my-agent.sh` forwards the arguments to this same launcher and returns its exit code. It does not assign a maturity score.
 
-```bash
-amc up
-chmod +x score-my-agent.sh
-./score-my-agent.sh python my_agent.py
-./score-my-agent.sh ./my-custom-agent --verbose
-```
-
-## Expected Output
-
-```
-[AMC] Wrapping command: python my_agent.py
-[AMC] Gateway URL: http://localhost:3700
-[AMC] Environment configured — all LLM calls will be captured.
-─────────────────────────────────────────────────────
-<your agent's normal output>
-```
-
-## Supported Environment Variables
-
-The generic adapter sets these env vars to the AMC Gateway:
-
-| Provider | Variables |
-|----------|-----------|
-| OpenAI | `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `OPENAI_API_HOST` |
-| Anthropic | `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_URL` |
-| Gemini | `GEMINI_BASE_URL` |
-| xAI | `XAI_BASE_URL` |
-| OpenRouter | `OPENROUTER_BASE_URL` |
-| Generic | `AMC_LLM_BASE_URL` |
-
-## How AMC Integrates
-
-The `generic-cli` adapter is the catch-all. It sets every known provider's base URL env var to the AMC Gateway, plus HTTP/HTTPS proxy settings. Any agent that reads standard env vars for LLM configuration will automatically route through AMC.
-
-The adapter definition is in `src/adapters/builtins/genericCli.ts`.
+For a model call, use [the Python example](../python-amc-sdk/README.md). The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

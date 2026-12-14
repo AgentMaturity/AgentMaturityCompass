@@ -1,46 +1,17 @@
-# CrewAI + AMC
+# CrewAI through AMC
 
-A CrewAI multi-agent crew where each agent's LLM calls are scored by AMC.
+One agent reviews a fictional equipment log. The crew has no tools and delegation is off. Inspect actual calls because a different reply can cause another turn.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Creates a **Research Analyst** and a **Technical Writer** agent
-- Runs a sequential crew: research → write
-- AMC captures all LLM calls from both agents via the gateway proxy
+## CrewAI
 
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key
-
-## Install
+[Read the program](../crewai/main.py). The local protocol check recorded one model request and one response.
 
 ```bash
-cd examples/crewai
-pip install -r requirements.txt
+python3 -m pip install -r "$AMC_EXAMPLES/crewai/requirements.txt"
+amc adapters configure --agent default --adapter crewai-cli --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter crewai-cli -- python3 "$AMC_EXAMPLES/crewai/main.py"
 ```
 
-## Run with AMC
-
-```bash
-amc up
-amc wrap crewai-cli -- python main.py
-```
-
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== CrewAI Multi-Agent Crew ===
-[Research Analyst] Working on research task...
-[Technical Writer] Working on writing task...
-Final output: <2-paragraph summary>
-[AMC] All agent LLM calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-CrewAI uses OpenAI-compatible clients under the hood, reading `OPENAI_BASE_URL` and `OPENAI_API_KEY` from the environment. AMC's `crewai-cli` adapter sets these to the gateway — **zero code changes needed**.
-
-The adapter definition is in `src/adapters/builtins/crewaiCli.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

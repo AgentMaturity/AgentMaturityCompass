@@ -13,7 +13,7 @@
 | **What it tests** | Prompt → response quality | Prompt → response quality | Security, governance, reliability, cost, observability, compliance |
 | **Maturity scoring** | ❌ | ❌ | L0–L5 maturity levels |
 | **Adversarial testing** | Basic red-team prompts | Basic red-team prompts | 148 registered assurance packs (count on 2026-11-17; `amc assurance list` prints the current list) |
-| **Framework adapters** | Provider configs | Pytest-based | 16 built-in adapters (LangChain, CrewAI, AutoGen, Claude Code, Hermes, DeepSeek Harness, OpenAI SDK…; `amc adapters list` prints them) |
+| **Framework adapters** | Provider configs | Pytest-based | 16 built-in adapters (LangChain, CrewAI, LangGraph, Claude Code, Hermes, DeepSeek Harness, OpenAI SDK…; `amc adapters list` prints them) |
 | **Compliance mapping** | ❌ | ❌ | EU AI Act, OWASP LLM Top 10, SOC2, HIPAA |
 | **CI/CD gates** | Pass/fail thresholds | Pass/fail thresholds | Score gates + signed evidence chain |
 | **Agent vs. LLM** | LLM-focused | LLM-focused | Agent-native (tools, memory, delegation, autonomy) |

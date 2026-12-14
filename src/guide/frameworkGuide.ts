@@ -479,6 +479,7 @@ export function generateFrameworkGuide(
 
   // Quick wins
   const quickWins = [
+    ...(framework === "autogen" ? ["The AutoGen code patterns are historical. Check compatibility before using them."] : []),
     "Run `amc up` in your workspace. Use fictional data for your first test.",
     "Replace the program in `amc adapters run --agent default --adapter generic-cli -- python3 agent.py` with your own. Point its model client at the gateway.",
     "Check Records for actual gateway requests. The program's own messages are self-reported.",

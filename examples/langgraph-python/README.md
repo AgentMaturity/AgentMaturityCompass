@@ -1,45 +1,17 @@
-# LangGraph Python + AMC
+# LangGraph through AMC
 
-A LangGraph stateful agent with a planner→executor graph, routing all LLM calls through the AMC Gateway.
+The planner and executor make two model calls. Graph state, transitions and internal tools are outside this gateway record.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Builds a two-node graph: **planner** (breaks question into steps) → **executor** (provides final answer)
-- Uses LangGraph's `StateGraph` with typed state and conditional edges
-- AMC captures all LLM interactions transparently via env var proxy
+## LangGraph
 
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key
-
-## Install
+[Read the program](../langgraph-python/main.py). The local protocol check recorded two model requests and two responses.
 
 ```bash
-cd examples/langgraph-python
-pip install -r requirements.txt
+python3 -m pip install -r "$AMC_EXAMPLES/langgraph-python/requirements.txt"
+amc adapters configure --agent default --adapter langgraph-python --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter langgraph-python -- python3 "$AMC_EXAMPLES/langgraph-python/main.py"
 ```
 
-## Run with AMC
-
-```bash
-amc up
-amc wrap langgraph-python -- python main.py
-```
-
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== LangGraph Stateful Agent ===
-Steps taken: 2
-Final answer: The sky appears blue because...
-[AMC] All LLM calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-AMC sets `OPENAI_BASE_URL` to the gateway. LangGraph uses LangChain's `ChatOpenAI` under the hood, which reads env vars automatically. The graph structure, state transitions, and multi-step reasoning are all captured as evidence.
-
-The adapter definition is in `src/adapters/builtins/langgraphPython.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

@@ -1,38 +1,24 @@
 # Agent Framework Compatibility Matrix
 
-Date: 2026-02-22
+Checked on 14 December 2026 in a local source build. [Start a test workspace and install one example](../examples/frameworks/README.md). Each row uses a model-only profile. The optional checks run the SDKs against a local model protocol fixture. The standard Python and LangGraph examples also ran on a local Qwen3 4B Instruct model.
 
-This matrix reflects compatibility from current source implementation (`src/adapters`, `src/sdk`, `src/setup`).
+| Program | Adapter | Command after profile setup | Model requests in the fixture |
+| --- | --- | --- | ---: |
+| [Python standard library](../examples/frameworks/README.md#python-standard-library) | `python-amc-sdk` | `amc adapters run --agent default --adapter python-amc-sdk -- python3 "$AMC_EXAMPLES/python-amc-sdk/main.py"` | 1 |
+| [LangGraph](../examples/frameworks/README.md#langgraph) | `langgraph-python` | `amc adapters run --agent default --adapter langgraph-python -- python3 "$AMC_EXAMPLES/langgraph-python/main.py"` | 2 |
+| [LangChain for Python](../examples/frameworks/README.md#langchain-for-python) | `langchain-python` | `amc adapters run --agent default --adapter langchain-python -- python3 "$AMC_EXAMPLES/langchain-python/main.py"` | 2 |
+| [LangChain for Node](../examples/frameworks/README.md#langchain-for-node) | `langchain-node` | `amc adapters run --agent default --adapter langchain-node -- node "$AMC_EXAMPLES/langchain-node/index.ts"` | 2 |
+| [OpenAI Agents for Python](../examples/frameworks/README.md#openai-agents-for-python) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/openai-agents-sdk/main.py"` | 1 |
+| [OpenAI Agents for Node](../examples/frameworks/README.md#openai-agents-for-node) | `openai-agents-sdk` | `amc adapters run --agent default --adapter openai-agents-sdk -- node "$AMC_EXAMPLES/openai-agents-sdk/index.mjs"` | 1 |
+| [Claude Agent SDK](../examples/frameworks/README.md#claude-agent-sdk) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/frameworks/claude_agent.py"` | 1 |
+| [Google GenAI](../examples/frameworks/README.md#google-genai) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/gemini/main.py"` | 1 |
+| [CrewAI](../examples/frameworks/README.md#crewai) | `crewai-cli` | `amc adapters run --agent default --adapter crewai-cli -- python3 "$AMC_EXAMPLES/crewai/main.py"` | 1 |
+| [LlamaIndex](../examples/frameworks/README.md#llamaindex) | `llamaindex-python` | `amc adapters run --agent default --adapter llamaindex-python -- python3 "$AMC_EXAMPLES/llamaindex-python/main.py"` | 1 |
+| [OpenHands SDK](../examples/frameworks/README.md#openhands-sdk) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/openhands/main.py"` | 1 |
+| [Microsoft Agent Framework](../examples/frameworks/README.md#microsoft-agent-framework) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/frameworks/microsoft_agent.py"` | 1 |
+| [PydanticAI](../examples/frameworks/README.md#pydanticai) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/frameworks/pydantic_agent.py"` | 1 |
+| [Strands](../examples/frameworks/README.md#strands) | `generic-cli` | `amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/frameworks/strands_agent.py"` | 1 |
 
-## Matrix
+The test checks the program’s start and exit and counts requests on the local gateway. It cannot verify local graph transitions, handoffs, searches or the effects of tools. Real providers can produce different replies and call counts. OpenHands uses only its SDK model client here. The [AutoGen](adapters/autogen.md) and [Semantic Kernel](adapters/semantic-kernel.md) entries are historical.
 
-| Framework | Built-in Adapter | Setup Wizard Auto-Detect | SDK/Runtime Instrumentation | Current Compatibility | Missing Adapter Work |
-|---|---|---|---|---|---|
-| LangChain (Node/Python) | Yes (`langchain-node`, `langchain-python`) | Yes | Yes (`createLangChainJsBridge`, callback-style support) | Strong | Add deeper LangChain-native trace semantics (tool/result correlation granularity) |
-| CrewAI | Yes (`crewai-cli`) | Yes | Partial (`CrewAIAdapter` session/event wrapper) | Medium-Strong | Add library-native callback/event adapter beyond CLI wrapping |
-| OpenAI Agents SDK | Yes (`openai-agents-sdk`) | No | Yes (`instrumentOpenAIAgentsSdk`, `OpenAIAgentsAdapter`) | Strong | Add onboarding detection and richer handoff/delegation event taxonomy |
-| OpenAI Assistants API | No direct Assistants adapter | No | Partial OpenAI routing (chat/responses/etc) | Partial | Add Assistants Threads/Runs adapter and SDK instrumentor |
-| AutoGen | Yes (`autogen-cli`) | Yes | Partial generic framework adapter path | Medium | Add richer AutoGen-native event mapping for multi-agent traces |
-| AutoGPT | No | No | No | Weak (generic-cli only) | Add `autogpt` built-in adapter + setup detection + telemetry mapping |
-| LangGraph | Yes (`langgraph-python`) | No | Yes (`createLangGraphJsBridge`) | Medium-Strong | Add setup auto-detection and graph-node execution trace mapping |
-| LlamaIndex | Yes (`llamaindex-python`) | No | Scaffold/callback guidance | Medium | Add dedicated SDK helper parity with LangChain JS bridge |
-| Semantic Kernel | Yes (`semantic-kernel`) | No | No direct SDK instrumentor in `src/sdk/integrations` | Medium | Add first-class SDK instrumentor and setup auto-detect |
-
-## Adapter Gap Summary for Requested Frameworks
-
-Requested frameworks from audit prompt:
-
-| Framework | Status | Practical Path Today | Recommendation |
-|---|---|---|---|
-| LangChain | Supported | Use built-in adapter and/or JS bridge | Keep as first-class baseline integration |
-| AutoGPT | Missing first-class support | Use `generic-cli` | Implement `autogpt` adapter + setup detection |
-| CrewAI | Supported (CLI-first) | Use `crewai-cli` + framework wrapper | Add library-native instrumentation |
-| OpenAI Assistants | Partial support only | Route via OpenAI bridge endpoints | Implement Assistants Threads/Runs adapter and event mapper |
-
-## Minimum Adapter Backlog (Shortlist)
-
-1. `autogpt-cli` adapter with command detection and route defaults.
-2. `openai-assistants` adapter for Threads/Runs lifecycle capture and tool call receipts.
-3. Setup wizard support for OpenAI Agents SDK, LangGraph, LlamaIndex, Semantic Kernel, AutoGPT.
-4. Adapter conformance tests for required telemetry fields: session id, tool call id, request id, correlation id, receipt id.
-
+For CLI launchers see [adapter guides](adapters/README.md). For proof on a specific host see [signed capabilities](ADAPTER_COMPATIBILITY.md) and the [hook matrix](adapters/SUPPORT_MATRIX.md).

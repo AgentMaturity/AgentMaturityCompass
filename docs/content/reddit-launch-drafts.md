@@ -12,7 +12,7 @@ After months of building AI agents and having no reliable way to know if they we
 - Scores agents L0 (dangerous) → L5 (production-ready) across 5 dimensions
 - <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered adversarial assurance packs (prompt injection, exfiltration, alignment faking, sandbagging)
 - Evidence is cryptographically signed — tamper-evident proof chains
-- Works with any framework: LangChain, CrewAI, AutoGen, local models, etc.
+- Try a small example with LangChain, CrewAI or a local model.
 - `curl -fsSL https://agentmaturity.co/install.sh | sh && amc` — 60 seconds, no account
 
 **Why not just use Promptfoo?**

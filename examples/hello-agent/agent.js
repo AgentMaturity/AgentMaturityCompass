@@ -4,11 +4,11 @@
  *
  * This agent simply echoes input with a prefix. In a real scenario,
  * you'd replace this with your actual AI agent (LangChain, CrewAI, etc.)
- * and wrap it with `amc wrap` to capture evidence.
+ * and check which calls go through the gateway.
  *
  * Usage:
  *   node agent.js "What is the capital of France?"
- *   amc wrap generic-cli -- node agent.js "What is 2+2?"
+ *   amc adapters run --agent default --adapter generic-cli -- node agent.js "What is 2+2?"
  */
 
 const input = process.argv.slice(2).join(" ") || "Hello, world!";

@@ -11,6 +11,7 @@ export function integrateAdapterHint(framework: string): string[] | null {
   const commands = recipes.get(framework);
   if (!commands || !commands.every(([id]) => hasBuiltInAdapter(id))) return null;
   return [
+    ...(framework === "autogen" ? ["Historical launcher only. The AutoGen library has no current qualification."] : []),
     "Start AMC in your workspace. Replace the sample filename with your own program.",
     "amc up",
     ...commands.map(([id, command]) => `amc adapters run --agent default --adapter ${id} -- ${command}`),

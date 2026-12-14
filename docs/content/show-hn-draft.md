@@ -24,7 +24,7 @@ What makes it different from eval tools like Promptfoo:
 
 - **Compliance automation** — generates audit binders for EU AI Act, ISO 42001, NIST AI RMF, SOC 2, OWASP. Maps directly to regulatory requirements.
 
-- **<!-- amc:count:adapters -->16<!-- /amc:count --> framework adapters** — LangChain, CrewAI, AutoGen, OpenAI Agents SDK, Claude Code, etc. Zero code changes.
+- **<!-- amc:count:adapters -->16<!-- /amc:count --> framework adapters** — LangChain, CrewAI, LangGraph, OpenAI Agents SDK, Claude Code, etc. Zero code changes.
 
 - **41 industry domain packs** — healthcare/HIPAA, finance/MiFID II, education/FERPA, logistics reliability, and more.
 

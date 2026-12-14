@@ -686,3 +686,26 @@ describe("guideGenerator", () => {
     }
   });
 });
+
+describe("framework notes in exported agent instructions", () => {
+  const guide = generateGuide({ overall: 1, questionScores: questionBank.slice(0, 3).map(q => makeScore(q.id, 1)), targetLevel: 3 });
+  it.each(["langchain", "crewai", "openai", "llamaindex"])("gives %s a scoped example without a phantom integration", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("amc adapters configure --agent default");
+    expect(md).toContain("--model-only");
+    expect(md).toContain("amc adapters run --agent default");
+    expect(md).toContain("examples/frameworks/README.md");
+    expect(md).toContain("Records");
+    expect(md).not.toMatch(/localhost:4200|from langchain.callbacks|AMC monitors all|all completions and tool calls/);
+  });
+  it.each(["autogen", "semantic-kernel"])("keeps %s recognition separate from qualification", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("historical");
+    expect(md).not.toMatch(/localhost:4200|your-key|import autogen/);
+  });
+  it.each(["claude-code", "gemini", "cursor", "kiro"])("does not promise enforcement from %s instructions", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("advisory");
+    expect(md).not.toMatch(/guardrails become|automatically on every session|auto-update when|guide --watch --apply/i);
+  });
+});

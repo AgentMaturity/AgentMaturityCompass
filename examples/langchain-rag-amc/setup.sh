@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "$ROOT/examples/langchain-python"
-
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-echo "LangChain Python example environment ready."
-echo "Next: ../langchain-rag-amc/run-python.sh"
+: "${VIRTUAL_ENV:?Activate a fresh Python 3.12 environment in a test workspace.}"
+python3 -m pip install -r "$(dirname "$0")/../langchain-python/requirements.txt"
+echo "Dependencies installed. Review the model-only profile before launching."

@@ -417,36 +417,7 @@ System Settings > Privacy & Security and choose Open Anyway. Studio keeps runnin
 
 ## Connecting Your Agent Framework
 
-AMC auto-detects your framework during setup:
-
-```bash
-amc setup --demo    # Quick start with demo data
-amc setup           # Full setup with framework detection
-```
-
-Supported frameworks (auto-detected):
-- **LangChain** (Python & Node)
-- **LangGraph**
-- **CrewAI**
-- **AutoGen**
-- **OpenAI Agents SDK**
-- **LlamaIndex**
-- **Semantic Kernel**
-- **Claude Code**
-- **Gemini CLI**
-- **OpenClaw**
-- **OpenHands**
-- **Generic CLI** (any agent via shell wrapper)
-
-### Manual adapter setup
-
-```bash
-# List available adapters
-amc adapters list
-
-# Run an evaluation with a specific adapter
-amc adapters run langchain-python --agent my-agent
-```
+[Try a program with a local model](../examples/frameworks/README.md) or see [the current SDK checks](agent-framework-compatibility.md). `amc adapters list` shows registered launchers. `amc adapters detect` checks binaries and host runtimes. Run a small task and look for a gateway request and response in **Records**. Use separate checks for graph state, approvals or real tool effects.
 
 ---
 
