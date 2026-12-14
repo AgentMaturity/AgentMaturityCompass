@@ -32,6 +32,14 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Find the source behind a pack
+
+When you choose or edit an Industry Pack, open **Find official sources**. Entries under **Linked to this pack** have an explicit link in AMC’s register. Use **Browse official sources** to look across a region. Entries under **Wider register** have no direct link to this pack. Choosing a region here only filters the list.
+
+Select a title to see the publisher, the website and when someone last read or tried to read the source. Opening a link takes you to that site. AMC shows the list from its local register and keeps it out of model requests. **Needs review** means some facts remain open. **Review overdue** means the review date has fallen outside the allowed window. A proposal, a voluntary standard and a current obligation carry different weight.
+
+The references under **Rules to check with your team** are separate pack notes. Neither list is complete. Ask a qualified reviewer to confirm what applies to the job, location and data before using real information.
+
 ### Check a reply automatically
 
 On **Connect**, expand **Check the reply automatically** for a single example. Leave it closed for a normal run. The sample works without an account. You can also use a connected model. Manual paste and the ten practice tickets use their own review flows.

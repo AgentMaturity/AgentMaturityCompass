@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "vitest";
+import { REGULATORY_REGISTER, isOfficialSourceUrl } from "../../src/compliance/regulatory/index.js";
 import { packAnswers } from "../../src/console/assets/a4Pack.js";
 import { listIndustryPacks } from "../../src/domains/industryPacks.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -23,6 +24,27 @@ test("A4 offers an editable, fictional first task for each pack at every station
     expect(starter.digest).toMatch(/^[a-f0-9]{64}$/);
     for (const field of [starter.task, starter.never, starter.check, starter.example]) expect(field.length).toBeGreaterThan(12);
   }
+  const guidance = response.body.data!.guidance as Array<{
+    id: string; packIds: string[]; verified: boolean; lastReviewed: string; status: string; bindingForce: string;
+    sources: Array<{ url: string; host: string; fetched: boolean; retrievedAt: string; publisher: string }>;
+  }>;
+  expect(guidance).toHaveLength(REGULATORY_REGISTER.entries.length);
+  for (const starter of starters) {
+    const ids = guidance.filter(item => item.packIds.includes(starter.id)).map(item => item.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids).toEqual(REGULATORY_REGISTER.entries.filter(row => row.affectedPacks?.includes(starter.id)).map(row => row.id));
+  }
+  for (const { id, verified, status, bindingForce, sources, lastReviewed, jurisdiction, instrument } of REGULATORY_REGISTER.entries) {
+    const row = guidance.find(item => item.id === id)!;
+    expect(row).toMatchObject({ id, verified, status, bindingForce, lastReviewed, jurisdiction, instrument });
+    expect(row.sources.length).toBe(sources.length);
+    row.sources.forEach((link, index) => {
+      const { url, publisher, retrievedAt, fetched } = sources[index]!;
+      expect(isOfficialSourceUrl(link.url)).toBe(true);
+      expect(link).toMatchObject({ url: new URL(url).href, host: new URL(url).hostname, publisher, retrievedAt, fetched });
+    });
+  }
+  expect(guidance.find(item => item.id === "in-dpdp")?.packIds).toEqual([]);
   expect((await a4(workspace, "demo", "GET", "/api/v1/a4/starters")).status).toBe(403);
 });
 
@@ -40,4 +62,19 @@ test("the signed creation record keeps the pack across browsers and rejects old 
   const project = await a4(workspace, owner, "GET", path + "/" + made.body.data!.projectId);
   expect(project.body.data!.industryPack).toMatchObject({ id: pack.id, stationId: "wealth", digest: pack.digest });
   expect((await a4(workspace, owner, "GET", path + "/" + made.body.data!.projectId + "/verify")).status).toBe(200);
+});
+
+test("the source list filters off-site links and keeps old entries visibly overdue", async () => {
+  const { packGuidance } = await import("../../src/a4/packGuidance.js");
+  const entry = structuredClone(REGULATORY_REGISTER.entries[0]!);
+  const original = entry.sources[0]!, good = new URL(original.url);
+  entry.sources = [original, ...["https://invalid.example", "http://" + good.host,
+    "https://user@" + good.host, "https://" + good.host + ":9999", "bad-url"].map(url => ({ ...original, url }))];
+  const midnight = Date.parse(entry.lastReviewed + "T00:00:00Z");
+  const row = (days: number) => packGuidance([], [entry], midnight + days * 86400000)[0]!;
+  expect(row(90).stale).toBe(false);
+  expect(row(91).stale).toBe(true);
+  expect(row(-1).stale).toBe(true);
+  expect(row(0).sources.map(link => link.url)).toEqual([good.href]);
+  expect(row(0).verified).toBe(false);
 });

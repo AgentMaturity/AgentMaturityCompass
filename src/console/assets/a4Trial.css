@@ -86,3 +86,12 @@
 .try-existing-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 12px 0; }
 .try-existing-row > * { max-width: 100%; }
 .try-existing input { margin-bottom: 16px; }
+
+#trialSources { border-block: 1px solid var(--line); padding-block: 6px; }
+#trialSourceResults { max-height: min(56vh, 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
+#trialSourceResults h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--ink); }
+#trialSourceResults details { margin-top: 0; border-top: 1px solid var(--line); padding-block: 3px; }
+#trialSourceResults details[open] { background: var(--accent-soft); padding-inline: 10px; }
+#trialSourceResults span { display: block; line-height: 1.55; font-size: .875rem; font-weight: 400; }
+#trialSourceResults ul { padding-inline-start: 22px; margin: 0 0 12px; }
+#trialSourceResults a { text-decoration: underline; text-underline-offset: .15em; }

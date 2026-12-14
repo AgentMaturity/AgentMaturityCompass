@@ -64,7 +64,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
       "A4Response", { write: true, localOwnerResponse: "Local owner only. The configured local model choices.", body: "A4LocalModels" }) },
-    "/api/v1/a4/starters": { get: operation("Editable fictional tasks, risks and regulatory references for each Industry Pack", "A4Response") },
+    "/api/v1/a4/starters": { get: operation("Editable fictional tasks and a separate directory of official sources, pack links, review dates and open checks", "A4Response") },
     "/api/v1/a4/inbox": { get: operation("This principal's non-READY mandatory readiness items across the projects it reads", "A4Response") },
     "/api/v1/a4/projects": {
       get: operation("Projects this principal reads (members; workspace OWNER and AUDITOR read all)", "A4Response"),

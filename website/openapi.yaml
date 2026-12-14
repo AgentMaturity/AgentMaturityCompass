@@ -14640,7 +14640,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/starters:
     get:
-      summary: Editable fictional tasks, risks and regulatory references for each Industry Pack
+      summary: Editable fictional tasks and a separate directory of official sources, pack links, review dates and
+        open checks
       tags:
         - Studio
         - A4 Forge

@@ -251,7 +251,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-08-27 | `us-nist-sp-800-53-cosais` | SP 800-53 Release 5.2.0 minor release | yes | <https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final>, retrieved 2026-10-03T17:00:45Z |
 | 2025-09-01 | `cn-ai-content-labeling-measures` | Effective | yes | <https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm>, retrieved 2026-10-03T17:05:10Z |
 | 2025-09-01 | `jp-ai-promotion-act` | AI Strategy Headquarters provisions in force (full enforcement) | yes | <https://www8.cao.go.jp/cstp/ai/ai_act/ai_act.html>, retrieved 2026-10-04 |
-| 2025-09-01 | `us-tx-sb1188` | SB 1188 takes effect (SECTION 4) | yes | <https://capitol.texas.gov/tlodocs/89R/billtext/html/SB01188F.htm>, retrieved 2026-10-03 |
+| 2025-09-01 | `us-tx-sb1188` | SB 1188 takes effect (SECTION 4) | yes | <https://capitol.texas.gov/tlodocs/89R/billtext/html/SB01188F.htm>, retrieved 2026-12-14 |
 | 2025-09-12 | `eu-data-act` | Applies (Art. 50) | yes | <https://publications.europa.eu/resource/celex/32023R2854>, retrieved 2026-10-04T05:06:22Z |
 | 2025-09-22 | `us-ca-cppa-admt` | Approved by Office of Administrative Law | yes | <https://cppa.ca.gov/regulations/ccpa_updates.html>, retrieved 2026-10-03T17:02:19Z |
 | 2025-09-23 | `us-nerc-cip` | Order 912 (SCRM revisions) published in Federal Register | yes | <https://www.federalregister.gov/documents/2025/09/23/2025-18394/supply-chain-risk-management-reliability-standards-revisions-equipment-and-services-produced-or>, retrieved 2026-10-03 |
@@ -269,7 +269,7 @@ One row per `keyDates` item in `src/compliance/regulatory/register.json`. **Veri
 | 2025-11-01 | `us-nydfs-part-500` | MFA and asset-inventory requirements due (plan's US register; not confirmed from the text P1-17 read) | no | <https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf>, retrieved 2026-10-07 |
 | 2025-11-12 | `eu-european-democracy-shield` | Democracy package adopted | yes | <https://commission.europa.eu/news-and-media/news/stronger-measures-protect-our-democracy-and-civil-society-2025-11-12_en>, retrieved 2026-10-03 |
 | 2025-11-13 | `us-ecoa-reg-b` | Proposed rule | yes | <https://www.federalregister.gov/documents/2025/11/13/2025-19864/equal-credit-opportunity-act-regulation-b>, retrieved 2026-10-03 |
-| 2025-11-14 | `in-dpdp` | DPDP Rules, 2025 notified; 18-month phased compliance timeline | yes | <https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&reg=3&lang=2>, retrieved 2026-10-03T16:24:43Z |
+| 2025-11-14 | `in-dpdp` | Announcement of the 2025 Rules by the Press Information Bureau. The Gazette sets out separate commencement periods. | yes | <https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&reg=3&lang=2>, retrieved 2026-12-14 |
 | 2025-11-19 | `eu-gdpr` | Digital Omnibus proposal COM(2025) 837 (2025/0360(COD)) published; it would amend GDPR, ePrivacy and the Data Act and is pending | yes | <https://oeil.europarl.europa.eu/oeil/en/procedure-file?reference=2025%2F0360%28COD%29>, retrieved 2026-10-03 |
 | 2025-11-20 | `eu-ccd2` | Transposition deadline | yes | <https://publications.europa.eu/resource/celex/32023L2225>, retrieved 2026-10-04T05:07:40Z |
 | 2025-11-20 | `us-eo-14319` | OMB guidance due (120 days, computed); issued as M-26-04 on 2025-12-11 | yes | <https://www.federalregister.gov/documents/full_text/text/2025/07/28/2025-14217.txt>, retrieved 2026-10-04T05:05:00Z |

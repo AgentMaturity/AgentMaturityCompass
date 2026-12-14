@@ -36,6 +36,7 @@ export function frame(step, heading, content, project) {
 function references(pack) {
   if (!pack.id) return "";
   return `<p class="try-tip">${esc(title(pack.contentStatus || "experimental"))} pack. ${esc(QUESTIONNAIRE_NOTICE)}</p>
+    <details id="trialSources" hidden></details>
     <details><summary>Rules to check with your team (${pack.references.length})</summary>
     <p>These references come with the pack. Confirm current rules and local requirements with a qualified reviewer. Selecting a pack does not establish compliance.</p>
     <ul>${pack.references.map(ref => `<li>${esc(ref.citation || ref.text)}<br><small>${esc(ref.jurisdiction)} · ${esc(ref.status)} · Last reviewed ${esc(ref.lastReviewed || "date unknown")}</small></li>`).join("")}</ul></details>`;

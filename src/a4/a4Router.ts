@@ -688,7 +688,9 @@ async function dispatch(route: A4Route): Promise<void> {
     assertQuery(route.params, []);
     const { industryStarters } = await import("./industryStarters.js");
     const { onDeviceModel } = await import("../llm/providers/onDevice.js");
-    return apiSuccess(route.res, { starters: industryStarters(), onDevice: onDeviceModel() });
+    const { packGuidance } = await import("./packGuidance.js");
+    const starters = industryStarters();
+    return apiSuccess(route.res, { starters, guidance: packGuidance(starters), onDevice: onDeviceModel() });
   }
   if (rest === "/inbox" && route.method === "GET") return inbox(route);
   if (rest === "/projects" && route.method === "GET") {

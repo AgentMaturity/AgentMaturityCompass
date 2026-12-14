@@ -1,5 +1,6 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
+import { mountSources } from "./a4Sources.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
@@ -59,6 +60,7 @@ export async function mountTrial() {
   function draw(next, html, focus = true) {
     step = next;
     root.innerHTML = html;
+    mountSources(el("trialSources"), pack?.id, catalog.guidance);
     if (step === 0) mountExistingAgent(root.querySelector("#existingAgent"), post);
     if (focus) {
       el("tryHeading").focus({ preventScroll: true });
