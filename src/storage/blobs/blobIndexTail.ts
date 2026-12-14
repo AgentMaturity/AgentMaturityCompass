@@ -9,6 +9,7 @@ import { blobRowHash } from "../../keys/blobIndexState.js";
 import { ensureContainedDir, readContainedOrNull, readContainedStream } from "../../utils/containedFs.js";
 import { writeFileAtomic } from "../../utils/fs.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
+import { checkContinuity, rememberPublication } from "./blobIndexContinuity.js";
 
 const index = ".amc/blobs/index.jsonl";
 const sidecar = index + ".sig";
@@ -43,11 +44,13 @@ function appendExisting(path: string, before: Stats, bytes: Buffer) {
       const file = fstatSync(fd);
       const current = lstatSync(path);
       if (!file.isFile() || file.nlink !== 1 || file.ino !== before.ino || file.dev !== before.dev ||
-          current.ino !== file.ino || current.dev !== file.dev || file.size !== size) throw new Error("The blob index changed during publication.");
+          current.ino !== file.ino || current.dev !== file.dev || file.size !== size ||
+          (size === before.size && file.ctimeMs !== before.ctimeMs)) throw new Error("The blob index changed during publication.");
+      return file;
     };
     same(before.size);
     if (writeSync(fd, bytes) !== bytes.length) throw new Error("The blob index write was incomplete. Check storage and restore its last intact record.");
-    same(before.size + bytes.length);
+    return same(before.size + bytes.length);
   } finally { closeSync(fd); }
 }
 
@@ -60,7 +63,8 @@ export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyP
   const location = unsigned ? unsignedBlobIndex : index;
   const prior = readContainedStream(workspace, location, tail);
   if (unsigned) {
-    if (process.env.AMC_NO_SIGN !== "1" || (prior && prior.keyVersion !== 0)) return mismatchedHead();
+    if (process.env.AMC_NO_SIGN !== "1" || (prior && prior.keyVersion !== 0))
+      throw new Error("The development blob index accepts only unsigned captures with an unvaulted key.");
     ensureContainedDir(workspace, ".amc/unsigned/blobs");
   } else {
     const sigBytes = readContainedOrNull(workspace, sidecar, maximumRow);
@@ -72,18 +76,23 @@ export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyP
           !verifyHexDigestAny(prior.hash, sig.signature, getPurposeKeyHistory(workspace, "artifact-seal")))
         throw new Error("The previous blob index signature does not verify for the artifact-seal purpose.");
     } else if (sigBytes) return mismatchedHead();
+    checkContinuity(workspace, prior, maximumRow);
   }
 
   const pending = { v: 1 as const, ...row, prev: prior?.hash ?? "" };
   const full = blobIndexRowSchema.parse({ ...pending, hash: blobRowHash({ ...pending, hash: "" }) });
   const bytes = Buffer.from(JSON.stringify(full) + "\n");
-  if (bytes.length >= maximumRow) return mismatchedHead();
+  if (bytes.length >= maximumRow) throw new Error("The new blob index row exceeds the supported size.");
   const signature = unsigned ? null : blobIndexSignatureSchema.parse({
     v: 1, ts: Date.now(), lastHash: full.hash, signature: signHexDigest(full.hash, privateKeyPem), signer: "auditor"
   });
   payload();
   const path = join(workspace, location);
-  if (prior) appendExisting(path, prior.opened, bytes);
-  else writeFileAtomic(path, bytes, unsigned ? 0o600 : 0o644);
-  if (signature) writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);
+  const appended = prior ? appendExisting(path, prior.opened, bytes) : null;
+  if (!appended) writeFileAtomic(path, bytes, unsigned ? 0o600 : 0o644);
+  if (signature) {
+    const file = appended ?? lstatSync(path);
+    writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);
+    rememberPublication(workspace, full.hash, file);
+  }
 }

@@ -17,8 +17,11 @@ workspace and reconcile any later activity before switching traffic.
 
 Before upgrading, pause writers, back up the whole workspace and run `amc blobs verify` in the signed workspace.
 Keep a separately protected copy of your last verified receipts and public keys. Repeat the check on the
-restored workspace after upgrading. AMC checks that each retained ledger reference belongs to the signed
-content index. This can detect an older index and signature when the newer ledger survives. If someone
+restored workspace after upgrading. For encrypted blobs, AMC matches the original path and payload hash
+from each retained ledger row to the signed content index, even after retention clears the live path.
+Legacy plaintext files have a separate hash check when present. On the first signed write in a process,
+and after another writer changes the index, AMC also checks the existing chain before extending it.
+This can detect an older index and signature when the newer ledger survives. If someone
 rolls back both together, or the file has no ledger reference, you need independent evidence of the last
 accepted state. A signature by itself cannot establish freshness.
 
