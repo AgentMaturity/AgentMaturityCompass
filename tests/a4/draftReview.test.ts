@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { join } from "node:path";
+import Database from "better-sqlite3";
 import { expect, test } from "vitest";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/publicTaskHttpFixture.js";
 import { localTaskModel } from "../helpers/localTaskModel.js";
@@ -123,7 +125,21 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       const done = await ok(send("decide", chosen, "ada"));
       expect(done).toMatchObject({ status: "kept", effect: "feedback-only" });
       expect(await ok(send("decide", chosen, "ada"))).toEqual({ ...done, replay: true });
+      // An interrupted client can retry. The cache is not the signed review.
+      const db = new Database(join(f.workspace, ".amc/evidence.sqlite"), { fileMustExist: true });
+      try {
+        const edited = db.prepare("UPDATE a4_requests SET response_json = ? WHERE client_request_id = ?")
+          .run(JSON.stringify({ ...done, status: "returned", extra: "stale result" }), chosen.clientRequestId);
+        expect(edited.changes).toBe(1);
+      } finally { db.close(); }
+      expect(await ok(send("decide", chosen, "ada"))).toEqual({ ...done, replay: true });
       expect((await send("decide", { ...chosen, choice: "return" }, "ada")).body.code).toBe("REQUEST_CONFLICT");
+      const incomplete = new Database(join(f.workspace, ".amc/evidence.sqlite"), { fileMustExist: true });
+      try {
+        incomplete.prepare("UPDATE a4_requests SET response_json = ? WHERE client_request_id = ?")
+          .run('{"status":', chosen.clientRequestId);
+      } finally { incomplete.close(); }
+      expect(await ok(send("decide", chosen, "ada"))).toEqual({ ...done, replay: true });
       expect((await send("open", at, "ada")).status).toBe(409);
       const project = await ok(f.request(path));
       expect(project.stage).toBe("aspire");
@@ -151,6 +167,7 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       const refused = await send("open", { ...fourth, expectedHeadSeq: removed.seq }, "ada");
       expect([403, 409]).toContain(refused.status);
       expect((await send("decide", chosen, "ada")).status).toBe(403);
+      expect((await send("request", base)).status).toBe(403);
       expect(JSON.stringify(refused.body)).not.toContain(sheet);
       const restored = await ok(f.request(path + "/members", { body: { ...requestId(), event: "added",
         expectedHeadSeq: removed.seq, principalKey: ada, projectRoles: ["reviewer"] } }));

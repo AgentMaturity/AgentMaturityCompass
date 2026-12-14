@@ -15,7 +15,7 @@ import { loadTrustContext } from "../trust/trustContext.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { A4ReadinessState } from "./a4Readiness.js";
-import { a4Fail, assertNoSecrets, mutationResult, precheck, priorReplay, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
+import { a4Fail, assertNoSecrets, mutationResult, precheck, priorRequest, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { clientRequestIdSchema, headSeqSchema } from "./a4Schema.js";
 import { loadA4State } from "./a4Gates.js";
 import { A4StoreError, type A4RequestKey } from "./a4Store.js";
@@ -38,7 +38,7 @@ const lifetime = 24 * 60 * 60_000;
 const marker = z.strictObject({
   schema: z.literal("amc.a4-draft-review/v1"), status: z.enum(["waiting", "kept", "returned", "withdrawn"]),
   reviewId: z.string().uuid(), ownerKey: member, recipient: member, taskId: hash, digest: hash,
-  requestedAt: z.number().int().positive(), expiresAt: z.number().int().positive()
+  requestedAt: z.number().int().positive(), expiresAt: z.number().int().positive(), requestHash: hash.optional()
 });
 export type DraftReview = z.infer<typeof marker>;
 
@@ -49,17 +49,19 @@ function changed(): never {
   throw a4Fail(409, "A4_REVIEW_OUTDATED", "This request or its signed record changed. Reopen the project and check the draft.");
 }
 
-function latest(state: A4ReadinessState) {
-  const link = state.chain.at(-1);
-  if (link?.kind !== "COMMENT" || link.seq !== state.project.head_seq || !link.body.draftReview) return;
+function reviewAt(state: A4ReadinessState, seq: number) {
+  const link = state.chain.find(item => item.seq === seq);
+  if (link?.kind !== "COMMENT" || link.body.cardId !== "draft-review" || !link.body.draftReview) return;
   const parsed = marker.safeParse(link.body.draftReview);
   if (!parsed.success) return changed();
   const m = parsed.data;
   const actor = m.status === "waiting" || m.status === "withdrawn" ? m.ownerKey : m.recipient;
   if (link.body.actorKey !== actor || m.ownerKey !== state.project.created_by_key || m.ownerKey === m.recipient ||
       m.expiresAt !== m.requestedAt + lifetime || Date.now() < m.requestedAt) return changed();
-  return m;
+  return { review: m, link };
 }
+
+const latest = (state: A4ReadinessState) => reviewAt(state, state.project.head_seq)?.review;
 
 function participants(workspace: string, state: A4ReadinessState) {
   const { users, signerFingerprint } = listVerifiedUsers(workspace);
@@ -121,7 +123,7 @@ function currentPeople(route: A4Route, state: A4ReadinessState, people: ReturnTy
   if (!project || project.head_seq !== state.project.head_seq || project.head_digest !== state.project.head_digest) return changed();
 }
 
-function access(route: A4Route, state: A4ReadinessState, taskId: string, sessionId?: string, recipient?: string) {
+function access(route: A4Route, state: A4ReadinessState, taskId: string, sessionId?: string, recipient?: string, pending?: DraftReview) {
   route.assertAuthority?.();
   const people = participants(route.workspace, state);
   if (recipient && !people.recipients.some(person => person.key === recipient)) return refused();
@@ -131,7 +133,15 @@ function access(route: A4Route, state: A4ReadinessState, taskId: string, session
     if (error instanceof A4StoreError) throw error;
     return changed();
   }
-  const digest = sha256Hex(canonicalize({ ...people, ...draft, taskId, projectId: state.project.project_id }));
+  const bind = (details: Omit<typeof draft, "descriptor">) =>
+    sha256Hex(canonicalize({ ...people, ...details, taskId, projectId: state.project.project_id }));
+  let digest = bind(draft);
+  // Earlier signed invitations bound the checked content without the task descriptor.
+  // Only their exact digest can opt into this read path. Recheck the descriptor in both cases.
+  if (pending && !pending.requestHash && digest !== pending.digest) {
+    const { descriptor: _, ...original } = draft;
+    digest = bind(original);
+  }
   const { prompt, reply, provider, model, packId, checked, checkedAt } = draft;
   const recheck = () => {
     const task = new NativeTaskDescriptors(route.workspace).read(taskId);
@@ -149,6 +159,7 @@ function access(route: A4Route, state: A4ReadinessState, taskId: string, session
 
 function record(route: A4Route, state: A4ReadinessState, value: DraftReview, request: A4RequestKey | undefined, recheck: () => string) {
   route.assertAuthority?.();
+  if (!request) return changed();
   const action = {
     waiting: "The creator asked for feedback on one checked example.",
     withdrawn: "The creator withdrew the request for feedback.",
@@ -156,7 +167,7 @@ function record(route: A4Route, state: A4ReadinessState, value: DraftReview, req
     kept: "The reviewer would keep this draft."
   }[value.status];
   const result = route.store.addComment(state.project.project_id, {
-    actor: requirePrincipal(route), cardId: "draft-review", request, draftReview: marker.parse(value),
+    actor: requirePrincipal(route), cardId: "draft-review", request, draftReview: marker.parse({ ...value, requestHash: request.bodyHash }),
     reviewChecks: { response: summary(value), readiness: () => {
       const digest = recheck();
       if (Date.now() < value.requestedAt || Date.now() >= value.expiresAt) return changed();
@@ -164,6 +175,11 @@ function record(route: A4Route, state: A4ReadinessState, value: DraftReview, req
     } },
     body: action + " Local feedback only. This does not approve a release.", expectedHeadSeq: state.project.head_seq
   });
+  if (result.replay) {
+    const reviewer = value.status === "kept" || value.status === "returned";
+    if (active(route, state.project.project_id, state.project.head_seq, reviewer, request)) return changed();
+    return;
+  }
   apiSuccess(route.res, mutationResult(result, summary(value)));
 }
 
@@ -173,17 +189,25 @@ function summary(m: DraftReview) {
 
 function active(route: A4Route, projectId: string, expected: number, reviewer: boolean, request?: A4RequestKey) {
   const { principal } = localParticipant(route, reviewer ? "APPROVER" : "OWNER");
-  const replay = priorReplay(route.store, request, projectId);
+  const replay = priorRequest(route.store, request, projectId);
   const seq = replay ? route.store.readHead(projectId)?.head_seq ?? expected : expected;
   const state = precheck(route, projectId, reviewer ? "requestChanges" : "ask", seq, true);
   const creator = state.project.created_by_key === principal.key;
   if ((reviewer && creator) || (!reviewer && !creator)) return refused();
   if (state.project.stage !== "aspire" || state.project.hold || state.project.deployed_release_id) return changed();
   if (replay) {
+    // The cache locates the retry. Only the verified COMMENT supplies its response.
+    // The signed hash binds the route, project, chosen action and all request fields.
+    const saved = reviewAt(state, expected + 1);
+    if (!request || !saved || saved.link.body.actorKey !== principal.key ||
+        saved.review.requestHash !== request.bodyHash) return changed();
     const people = participants(route.workspace, state);
-    if (reviewer && !people.recipients.some(person => person.key === principal.key)) return refused();
+    const recipient = saved.review.recipient;
+    if ((reviewer && recipient !== principal.key) ||
+        (saved.review.status !== "withdrawn" && !people.recipients.some(person => person.key === recipient))) return refused();
     currentPeople(route, state, people);
-    apiSuccess(route.res, replay);
+    apiSuccess(route.res, { projectId, seq: saved.link.seq, kind: saved.link.kind,
+      bodyDigest: sha256Hex(canonicalize(saved.link.body)), ...summary(saved.review), replay: true });
     return null;
   }
   return state;
@@ -236,7 +260,7 @@ export async function handleDraftReview(route: A4Route, projectId: string, actio
     });
   }
   if (actor.key !== m.recipient) return refused();
-  const { view: { recipients: _, ...view }, recheck } = access(route, state, m.taskId, undefined, m.recipient);
+  const { view: { recipients: _, ...view }, recheck } = access(route, state, m.taskId, undefined, m.recipient, m);
   if (m.digest !== view.digest || m.expiresAt <= Date.now()) return changed();
   if (!deciding(body)) return apiSuccess(route.res, { ...view, ...summary(m) });
   if (body.digest !== m.digest) return changed();

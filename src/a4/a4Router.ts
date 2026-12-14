@@ -185,7 +185,7 @@ export function assertNoSecrets(value: unknown, what: string): void {
  * A request already recorded answers what it answered, before any precheck could refuse it (the store's own dedupe
  * inside the transaction stays authoritative). A different body or project under the same id is 409.
  */
-export function priorReplay(store: A4Store, request: A4RequestKey | undefined, projectId: string | null): Record<string, unknown> | null {
+export function priorRequest(store: A4Store, request: A4RequestKey | undefined, projectId: string | null) {
   if (request === undefined) return null;
   const row = store.ledger.db.prepare("SELECT body_hash, project_id, response_json, redacted, ts FROM a4_requests WHERE principal_key = ? AND client_request_id = ?")
     .get(request.principalKey, request.clientRequestId) as { body_hash: string; project_id: string | null; response_json: string; redacted: number; ts: number } | undefined;
@@ -193,6 +193,12 @@ export function priorReplay(store: A4Store, request: A4RequestKey | undefined, p
   if (row.body_hash !== request.bodyHash || (projectId !== null && row.project_id !== projectId)) {
     throw a4Fail(409, "REQUEST_CONFLICT", "That request ID already names a different A4 request.");
   }
+  return row;
+}
+
+export function priorReplay(store: A4Store, request: A4RequestKey | undefined, projectId: string | null): Record<string, unknown> | null {
+  const row = priorRequest(store, request, projectId);
+  if (!row) return null;
   const stored = JSON.parse(row.response_json) as Record<string, unknown>;
   return { ...(row.redacted === 1 ? { ...stored, token: null, reasonCode: "TOKEN_ALREADY_DELIVERED" } : stored), replay: true };
 }

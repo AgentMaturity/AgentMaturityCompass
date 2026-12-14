@@ -108,7 +108,9 @@ Access ends after the first decision, withdrawal, another project change (even a
 whichever comes first. AMC rechecks permissions before showing the reply or accepting feedback.
 Someone who already saw the text may still have a copy. The signed project history keeps the request
 and decision. The input and reply stay in the original task record. Opening the request does not run
-the model again.
+the model again. If the browser retries after a lost response, AMC rechecks access and reads the
+decision from the signed project history. A retry for an older record that lacks the signed request
+fingerprint asks you to reopen the project. Check the feedback there before asking again.
 
 ### Run the same task with another example
 
