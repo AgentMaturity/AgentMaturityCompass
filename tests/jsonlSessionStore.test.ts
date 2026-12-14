@@ -283,6 +283,7 @@ describe("the JSONL log under tamper", () => {
     });
     service.recordUserMessage("one");
     service.recordUserMessage("two");
+    service.disposeWithoutClosing(); // Preserve the unsealed chain and retire its heartbeat.
 
     const lines = readLines();
     const last = lines[lines.length - 1];
@@ -510,7 +511,7 @@ describe("crash recovery on the JSONL backend", () => {
     });
     // Dropping the handle is NOT an actual process crash. The signed owner is
     // still alive and must not be stolen even though the workspace lock closes.
-    store.close();
+    service.simulateCrash();
     await new Promise((resolve) => setTimeout(resolve, 25));
 
     const before = readRows();
