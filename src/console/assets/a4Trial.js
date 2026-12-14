@@ -126,7 +126,7 @@ export async function mountTrial() {
     }
     if (selection.repeatOf) {
       delete selection.repeatOf;
-      selection.example = el("repeatTask") ? el("trialExample").value : pack.example;
+      selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }
     draw(2, view.connect(project, config, selection, draft, previous, pack.examplePhrase, suggestedFor === selection));
     if (unavailable) {
@@ -141,6 +141,7 @@ export async function mountTrial() {
     practiceFields();
     if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
+  const startingInput = () => draft.job === pack.task ? pack.example : "";
   async function loadDraft(id) {
     project = await apiNativeRequest(API + "/projects/" + encodeURIComponent(id));
     if (project.stage !== "aspire" || project.hold || project.createdByKey !== "LOCAL_USER:" + me.userId) {
@@ -149,7 +150,6 @@ export async function mountTrial() {
     pack = starters.find(item => item.id === (project.industryPack?.id ?? ""));
     if (!pack || (pack.id && pack.digest !== project.industryPack.digest)) throw new Error("This pack changed. Start a new example to review the current version.");
     draft = { ...draftFor(pack), name: project.name };
-    selection.example = pack.example;
     if (project.revisionNo) {
       const revision = await apiNativeRequest(path() + "/revisions/" + project.revisionNo + "/resolved");
       saved = Object.fromEntries((revision.spec?.answers || []).map(item => [item.questionId, item.value]));
@@ -346,7 +346,7 @@ export async function mountTrial() {
         throw new Error("Run the task again and review the checks before saving.");
       const checks = save && task.trial?.checksDigest ? review.request.checks : undefined;
       await saveStep(path() + "/comments", shortcutNote(save ? task : null, checks, suggestedFor === selection));
-      selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
+      selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: "" };
       review = null;
       await loadDraft(project.projectId);
       await connect(save ? "saved" : "edit");
@@ -413,6 +413,7 @@ export async function mountTrial() {
   await perform(async () => {
     if (!/^a4p_[0-9a-f]{32}$/.test(id)) throw new Error("This project link is incomplete. Open it from Agent projects.");
     await loadDraft(id);
+    selection.example = startingInput();
     const existing = params.get("task");
     if (existing && /^[0-9a-f]{64}$/.test(existing)) void follow(existing, true);
     else if (project.revisionNo) await connect("saved");

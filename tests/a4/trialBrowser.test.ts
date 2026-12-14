@@ -275,6 +275,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(dispatches).toEqual(["POST"]);
     if (model) {
       await click("Try another run");
+      await check(input).toHaveValue("");
+      await input.fill(originalInput);
       await page.locator("#trialProvider").selectOption("llamacpp");
       await click("Find local models");
       await page.locator("select#trialModel").selectOption(model);
@@ -417,6 +419,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.setViewportSize({ width: 320, height: 640 });
     await see("small-phone");
     await page.setViewportSize({ width: 390, height: 840 });
+    await click("Write my own task");
+    await page.locator("#trialName").fill("Check appointment times");
+    await page.locator("#trialJob").fill("List fictional dates which need a time.");
+    await page.locator("#trialCheck").fill("Every day without a time is listed.");
+    await click("Save and choose a model");
+    await check(input).toHaveValue("", { timeout: 20_000 });
+    await input.fill("Monday has no time.");
+    await page.reload();
+    await check(input).toHaveValue("", { timeout: 20_000 });
+    await check(page.locator("#trialConnect")).toContainText("List fictional dates");
+    await check(page.locator("#trialSuggestion")).toBeHidden();
     await page.goto(f.base + "/console/a4");
     await page.getByRole("link", { name: "Try this draft" }).first().click();
     await check(page.locator("#trialProvider")).toBeVisible();
