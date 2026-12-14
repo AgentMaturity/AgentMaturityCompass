@@ -6,6 +6,7 @@ import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { containedPath } from "../utils/pathSafety.js";
 
 export type RuntimeRunSource = "cli" | "studio" | "api" | "gateway" | "bridge" | "sdk" | "watch" | "fleet" | "firewall";
 export type RuntimeRunSeverity = "info" | "low" | "medium" | "high" | "critical";
@@ -160,7 +161,7 @@ function runtimeRunsRoot(workspace: string, agentId?: string | null): string {
 }
 
 function runtimeRunDir(workspace: string, agentId: string, runId: string): string {
-  return join(runtimeRunsRoot(workspace, agentId), runId);
+  return containedPath(runtimeRunsRoot(workspace, agentId), "the runtime runs folder", runId);
 }
 
 export function runtimeRunStatePath(workspace: string, agentId: string, runId: string): string {

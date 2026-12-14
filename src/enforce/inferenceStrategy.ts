@@ -7,6 +7,7 @@ import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { containedPath } from "../utils/pathSafety.js";
 
 const inferenceMetricsSchema = z.object({
   score: z.number().min(0).max(1),
@@ -106,7 +107,7 @@ function strategyRoot(workspace: string, agentId: string): string {
 }
 
 function strategyRunDir(workspace: string, agentId: string, strategyRunId: string): string {
-  return join(strategyRoot(workspace, agentId), strategyRunId);
+  return containedPath(strategyRoot(workspace, agentId), "the strategy runs folder", strategyRunId);
 }
 
 function strategyRunPath(workspace: string, agentId: string, strategyRunId: string): string {
@@ -413,7 +414,8 @@ export function rollbackInferenceStrategyRun(input: { workspace: string; agentId
   const workspace = resolve(input.workspace);
   const agentId = normalizeAgentId(input.agentId ?? "default");
   const run = loadInferenceStrategyRun({ workspace, agentId, selector: input.selector });
-  const routeFile = run.routeChange.routePath;
+  const routeFile = routePath(workspace, agentId);
+  const previousFile = previousRoutePath(workspace, agentId, run.strategyRunId);
   const receiptPath = join(strategyRunDir(workspace, agentId, run.strategyRunId), "rollback-receipt.json");
   if (run.routeChange.status !== "accepted" || !run.routeChange.liveResourceMutated) {
     const blocked: InferenceStrategyRollbackResult = {
@@ -427,8 +429,8 @@ export function rollbackInferenceStrategyRun(input: { workspace: string; agentId
     writeFileAtomic(receiptPath, `${JSON.stringify(blocked, null, 2)}\n`, 0o644);
     return blocked;
   }
-  if (run.routeChange.previousRoutePath && existsSync(run.routeChange.previousRoutePath)) {
-    writeFileAtomic(routeFile, readFileSync(run.routeChange.previousRoutePath, "utf8"), 0o644);
+  if (existsSync(previousFile)) {
+    writeFileAtomic(routeFile, readFileSync(previousFile, "utf8"), 0o644);
   } else if (existsSync(routeFile)) {
     rmSync(routeFile, { force: true });
   }
