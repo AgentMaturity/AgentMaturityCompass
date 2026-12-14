@@ -249,9 +249,7 @@ el("compareButton").addEventListener("click", async () => {
       output.textContent = "These runs cannot be compared. Choose a different, earlier run with the same setup and a signed reply check.";
       return;
     }
-    const label = { include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit",
-      exact: "Exact reply", requiredTerms: "Required words or numbers" };
-    const rules = items => items.map(id => label[id]).join(", ") || "None";
+    const rules = items => items.map(id => AMCManifest.replyRuleLabels[id]).join(", ") || "None";
     const heading = document.createElement("strong"), table = document.createElement("dl"), note = document.createElement("p");
     heading.textContent = "Both records verified";
     facts([

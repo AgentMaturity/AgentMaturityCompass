@@ -117,7 +117,9 @@ test("a saved check can fail on an identical request without proving the model c
   expect(panel("same")).toContain("Must include");
   expect(panel("same")).toContain("Required words or numbers");
   expect(panel("changed")).toContain("The request and reply both changed.");
-  expect(comparisonPanel({ projectId: "review" }, comparison)).not.toContain("same request");
+  const unmatched = comparisonPanel({ projectId: "review" }, comparison);
+  expect(unmatched).toContain("Exact comparison unavailable");
+  expect(unmatched).not.toMatch(/same request|previously passing check failed|Both replies passed/);
 });
 
 test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {

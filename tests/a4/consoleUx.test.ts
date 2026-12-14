@@ -77,6 +77,18 @@ describe("Home's build card", () => {
     expect(route({ stage: "adapt", step: "proposed", practiceActive: true })).toContain("is-wait");
   });
 
+  test("the owner can return directly to an active Aspire draft from Home without opening another person's input", () => {
+    const draft = { projectId: "a4p_demo", name: "Desk", stage: "aspire", step: "answers", revisionNo: 1,
+      createdByKey: "LOCAL_USER:mina" };
+    const show = (row: Record<string, unknown>, owner = "LOCAL_USER:mina") =>
+      start.homeCardHtml({ projects: [{ ...draft, ...row }], owner } as never);
+    expect(show({})).toContain('href="./a4?try=1&amp;project=a4p_demo">Try this draft</a>');
+    expect(show({})).toContain('href="./a4Project?project=a4p_demo">Continue</a>');
+    for (const hidden of [{ hold: true }, { stage: "assemble" }, { revisionNo: 0 }, { createdByKey: "LOCAL_USER:jo" }])
+      expect(show(hidden)).not.toContain("Try this draft");
+    expect(show({}, "")).not.toContain("Try this draft");
+  });
+
   test("the demo workspace says it cannot hold projects instead of offering the form", () => {
     const html = start.homeCardHtml({ demo: true });
     expect(html).toContain("cannot hold agent projects");

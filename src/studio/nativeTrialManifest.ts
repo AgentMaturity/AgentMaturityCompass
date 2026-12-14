@@ -1,5 +1,5 @@
 import { exportRunManifest } from "../attest/runManifest.js";
-import { verifyReplyCheck, verifyRunManifest } from "../attest/runManifestVerification.js";
+import { verifyRunWithReply, verifyRunManifest } from "../attest/runManifestVerification.js";
 import { readReplyCheck } from "../attest/replyLedger.js";
 import type { ReplyProof } from "../attest/replyCheckSchema.js";
 import { finishReplyCheck } from "./nativeReplyCheck.js";
@@ -53,8 +53,7 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
 export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, options: { recordedOnly?: boolean } = {}) {
   const exported = trialRecord(workspace, task, sessionId, projectId, trust, options);
   if (task.trial?.checksDigest) {
-    const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);
-    return { ...exported, replyCheck: verifyReplyCheck(run, exported.keyFingerprint) };
+    return { ...exported, replyCheck: verifyRunWithReply(exported.manifest, exported.keyFingerprint).verdict };
   }
   if (!task.trial?.practice) return exported;
   const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);

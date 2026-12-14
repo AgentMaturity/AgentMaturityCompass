@@ -1,4 +1,4 @@
-import { verifyReplyCheck, verifyRunManifest } from "../attest/runManifestVerification.js";
+import { verifyRunWithReply } from "../attest/runManifestVerification.js";
 import { compareGuidedRuns } from "../attest/compareGuidedRuns.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { z } from "zod";
@@ -52,11 +52,12 @@ export async function checkTrialReference(service: NativeTaskService, actor: Nat
         prior.answersDigest !== trial.answersDigest || prior.packDigest !== trial.packDigest || prior.connection !== trial.connection ||
         prior.contextDigest !== trial.contextDigest || prior.checksDigest !== trial.checksDigest) return changed();
     const source = await service.trialManifest(actor, task.taskId, task.sessionId, trial.projectId);
-    const run = verifyRunManifest(source.manifest, source.keyFingerprint);
+    const checked = verifyRunWithReply(source.manifest, source.keyFingerprint);
+    const { run } = checked;
     if (run.trial?.reviewDigest !== prior.reviewDigest || run.endings.length !== 1 || run.endings[0] !== "complete" ||
         run.requests.length !== 1 || run.requests[0]?.offeredTools?.length !== 0 || run.identity.agentId !== actor.agentId ||
         (prior.checksDigest && outcome(source) !== "passed")) return changed();
-    return { taskId: task.taskId, earlier: outcome(source), run, key: source.keyFingerprint };
+    return { taskId: task.taskId, earlier: outcome(source), checked };
   } catch { return changed(); }
 }
 
@@ -71,11 +72,9 @@ export async function trialComparison(service: NativeTaskService, actor: NativeT
     if (!task.trial?.repeatOf) return;
     const source = await checkTrialReference(service, actor, task, task.trial);
     if (!source) return;
-    const run = verifyRunManifest(current.manifest, current.keyFingerprint);
-    if (run.trial?.reviewDigest !== task.trial.reviewDigest) return;
-    const changes = compareGuidedRuns(
-      { run: source.run, verdict: verifyReplyCheck(source.run, source.key) },
-      { run, verdict: verifyReplyCheck(run, current.keyFingerprint) });
+    const checked = verifyRunWithReply(current.manifest, current.keyFingerprint);
+    if (checked.run.trial?.reviewDigest !== task.trial.reviewDigest) return;
+    const changes = compareGuidedRuns(source.checked, checked);
     return { taskId: source.taskId, earlier: source.earlier, now: outcome(current), ...(changes ? { changes } : {}) };
   } catch { return { earlier: "unavailable" as const, now: outcome(current) }; }
 }

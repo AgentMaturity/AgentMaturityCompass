@@ -136,6 +136,7 @@ export function comparisonPanel(project, comparison) {
   if (!comparison) return "";
   const title = comparison.earlier === "unavailable" ? "Earlier result unavailable" :
     comparison.earlier !== "passed" ? "No automatic comparison" :
+    !comparison.changes && ["passed", "did-not-pass"].includes(comparison.now) ? "Exact comparison unavailable" :
     comparison.now === "passed" ? "Both replies passed the saved checks" :
     comparison.now === "did-not-pass" ? "A previously passing check failed" : "New result unavailable";
   const href = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(comparison.taskId);

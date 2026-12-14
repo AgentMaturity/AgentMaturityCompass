@@ -75,7 +75,8 @@ async function showHomeEntry() {
     const latest = waiting ? null : start.latestProject(projects);
     const latestReadiness = latest
       ? await apiNativeRequest(`${API}/projects/${encodeURIComponent(latest.projectId)}/readiness`).then((reply) => reply?.readiness ?? reply, () => null) : null;
-    card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null, latestReadiness });
+    card.innerHTML = start.homeCardHtml({ projects, waiting, industryHtml: packs.packSelectHtml(catalog, null, { fold: true }), start: options.workspace?.start ?? null,
+      latestReadiness, owner: isOwner(who) && who.userId ? "LOCAL_USER:" + who.userId : "" });
     bindCreateForm(card.querySelector("#a4HomeForm"));
     placeHomeCard(card, { waiting: Boolean(waiting), empty: projects.length === 0 });
   } catch {

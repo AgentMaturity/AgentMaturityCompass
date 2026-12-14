@@ -1,4 +1,4 @@
-import { esc } from "./a4View.js";
+import { esc } from "./a4Html.js";
 
 export const replyRuleLabels = {
   include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit", exact: "Exact reply",

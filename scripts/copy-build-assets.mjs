@@ -29,7 +29,9 @@ for (const [source, destination] of [
 // A single downloadable file. Embed the CLI's strict run schema and pin the exact script in the offline page.
 const checker = join(root, "dist/console/assets/check-evidence.html");
 const schema = await build({
-  entryPoints: [join(root, "src/attest/offlineChecker.ts")], bundle: true, write: false, platform: "browser",
+  stdin: { resolveDir: root, contents: `export * from "./src/attest/offlineChecker.ts";
+    export { replyRuleLabels } from "./src/console/assets/a4TrialChecks.js";` },
+  bundle: true, write: false, platform: "browser",
   format: "iife", globalName: "AMCManifest", minify: true, target: "es2021", legalComments: "inline"
 });
 const template = readFileSync(checker, "utf8");

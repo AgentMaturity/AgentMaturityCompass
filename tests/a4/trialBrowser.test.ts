@@ -407,6 +407,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await page.goto(f.base + "/console/home");
+      await page.getByRole("link", { name: "Try this draft", exact: true }).click({ timeout: 20_000 });
+      await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      await check(input).toHaveValue("");
+      expect(dispatches).toHaveLength(2);
+      await page.goto(f.base + "/console/home");
       await page.locator("#homeBuildTile").click({ timeout: 15_000 });
       await page.locator("#trialDrafts summary").click({ timeout: 15_000 });
       await page.locator("#trialDrafts").getByRole("link", { name: "Health records desk", exact: true }).click();

@@ -116,7 +116,7 @@ fingerprint asks you to reopen the project. Check the feedback there before aski
 
 1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.
 2. If a complete, verified reply meets your requirements and passes any text checks, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
-3. Next time, choose **Build an agent → Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
+3. Next time, choose **Try this draft** on Home if it shows your project, or choose **Build an agent → Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
 4. Review the job, limits, model, example and checks again. Authorize just that run. AMC rechecks the earlier record and the saved settings. If the setup changed, open the draft, review it and save a new setup.
 5. Compare the two results. With signed text checks on both runs, Studio shows whether the request body and the reply text matched exactly. It names any check that stopped passing. For a repeatability test, enter the same fictional example. A different answer can be ordinary variation. Review the facts before acting.
 

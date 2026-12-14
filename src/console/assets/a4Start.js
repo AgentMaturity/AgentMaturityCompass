@@ -632,7 +632,7 @@ export function latestProject(projects) {
  * button. With projects: "Continue <name>", what it needs now in one sentence, one button, and "Start another" as a link.
  * In the demo workspace, which cannot hold projects, it says where building works instead.
  */
-export function homeCardHtml({ projects = [], waiting = null, industryHtml = "", demo = false, start = null, latestReadiness = null } = {}) {
+export function homeCardHtml({ projects = [], waiting = null, industryHtml = "", demo = false, start = null, latestReadiness = null, owner = "" } = {}) {
   const lead = "Pick your industry, answer plain questions, and AMC drafts the agent with you. A second person approves each step before it moves on.";
   if (demo) {
     return `<h2 id="a4HomeTitle">Build an agent for your industry</h2><p class="first-use-lead">${esc(lead)}</p>
@@ -659,11 +659,13 @@ export function homeCardHtml({ projects = [], waiting = null, industryHtml = "",
     const route = at >= 0 ? routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: `${STAGE_PLAIN[name]} (${title(name)})`,
       state: index < at ? "done" : index > at ? "todo" : state })), { label: `Where ${project.name} is` }) : "";
     const alone = state === "now" && ["proposed", "reviewed"].includes(project.step);
+    const guided = owner && project.createdByKey === owner && project.stage === "aspire" && project.revisionNo > 0 && !project.hold;
     return `<h2 id="a4HomeTitle">Continue ${esc(project.name)}</h2>
       ${route}
       <p class="first-use-lead">${esc(project.hold ? STOPPED_NEXT.hold : state === "stop" && releaseBlocked(latestReadiness) ? STOPPED_NEXT.release
         : releaseNext(project, latestReadiness) ?? (alone ? SELF_NEXT[project.step] : null) ?? STEP_NEXT[project.step] ?? "Open it to see what it needs next.")}</p>
       <div class="row wrap a4-home-actions"><a class="button" href="./a4Project?project=${encodeURIComponent(project.projectId ?? "")}">Continue</a>
+      ${guided ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}
       <a href="./a4?new=1">Start another</a></div>
       ${where ? moreInfo("Which part?", `<p class="muted">${esc(where)}</p>`) : ""}`;
   }

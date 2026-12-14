@@ -19,6 +19,10 @@ export function verifyRunCode(input: unknown, code: string) {
 }
 
 export function verifyRunManifest(input: unknown, expectedKeyFingerprint: string): RunManifest {
+  return verifyRunWithReply(input, expectedKeyFingerprint).run;
+}
+
+export function verifyRunWithReply(input: unknown, expectedKeyFingerprint: string) {
   const file = fileSchema.parse(input);
   const key = runDigest.parse(expectedKeyFingerprint);
   if (key !== sha256Hex(file.publicKeyPem)) throw new Error("This file uses a different signing key.");
@@ -26,8 +30,7 @@ export function verifyRunManifest(input: unknown, expectedKeyFingerprint: string
   if (!result.ok) throw new Error("The run signature did not verify.");
   const run = runManifestSchema.parse(JSON.parse(result.payload.toString("utf8")));
   if (!result.payload.equals(Buffer.from(jcs(run)!))) throw new Error("The signed content is not canonical.");
-  verifyReplyCheck(run, key);
-  return run;
+  return { run, verdict: verifyReplyCheck(run, key) };
 }
 
 /** The operator authenticates the reservation. Only the separate, reserved key can issue a result. */
