@@ -1,6 +1,7 @@
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
+import { fetchTransport, type HttpTransport } from "../llm/adapter/transport.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
@@ -237,7 +238,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
   if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
     !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
-    maxSteps !== 1 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng)) {
+    maxSteps !== 1 || maxTokens !== 1024 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng ||
+    init.baseUrl !== undefined || init.mcp?.length || init.mcpConfig || init.unconfinedShell)) {
     throw new Error("A reviewed Studio example requires an isolated one-turn connection.");
   }
   if (init.detachedTask !== undefined && (!/^[0-9a-f]{64}$/.test(init.detachedTask) || init.detachedTask !== init.steeringTaskId ||
@@ -306,8 +308,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     try { return runLease({ workspace: init.workspace, agentId: init.agentId, model: route.models?.[0] ?? route.providerId, tools, ...(init.leaseToken === undefined ? {} : { leaseToken: init.leaseToken }) }); }
     catch (error) { throw error instanceof LeasePrincipalRefused ? new AcpFailure(ACP_ERROR.invalidParams, error.message, { reason: error.code }) : error; }
   };
-  const steering = init.sdkSteering === "denied" ? {} : bindAcpSteering({
+  // The Studio launcher uses the SDK even when steering is denied. A review always requires its private task pipe.
+  // bindAcpSteering returns just the guard for a trial, with no steering authority in either SDK mode.
+  const steering = init.sdkSteering === "denied" && !init.trialReview ? {} : bindAcpSteering({
     workspace: init.workspace, agentId: init.agentId, ...(init.sdkSteering === "sdk" ? { sdk: true } : {}),
+    ...(init.trialReview ? { review: { digest: init.trialReview, provider: route.providerId, model: init.model ?? null,
+      initiator: init.initiator!, systemPrompt: init.systemPrompt } } : {}),
     ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
   const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>
     ({
@@ -319,7 +325,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         // HL-24: the store was built before this session's folder-trust check, which can record consent
         // (--trust-workspace), so read the file layers again; a failed reload keeps the last good snapshot.
         try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
-        return new LlmRuntime({ session, credentials, registry, ...(transport === undefined ? {} : { transport }) });
+        const guarded: HttpTransport | undefined = steering.trialGuard ? request => {
+          steering.trialGuard!.dispatch(session.sessionId);
+          return (transport ?? fetchTransport)(request);
+        } : transport;
+        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}) });
       },
       route: {
         providerId: route.providerId,

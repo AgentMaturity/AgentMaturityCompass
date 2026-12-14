@@ -102,6 +102,7 @@ export interface AcpAgentInit {
   /** Bound by the stdio launcher. RPC requests cannot provide either value. */
   readonly steeringOwner?: SteeringOwner;
   readonly steeringSessionAllowed?: (sessionId: string) => boolean;
+  readonly trialGuard?: import("./acpTrial.js").TrialGuard;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
 }
@@ -220,6 +221,9 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       throw new AcpFailure(ACP_ERROR.notInitialized, `${method} was called before initialize`);
     }
 
+    if (init.trialGuard && ["session/load", "session/fork", "_amc/session/fork", "_amc/session/steer"].includes(method)) {
+      throw new AcpFailure(ACP_ERROR.invalidParams, "Review a new example to start another session.");
+    }
     switch (method) {
       case "authenticate": return authenticate(params);
       case "session/new": return newSession(params, signal);
@@ -364,6 +368,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     if (closing || signal.aborted) throw new AcpFailure(ACP_ERROR.internal, "session creation was cancelled or the agent is shutting down");
     admitAnotherWriter("A second ACP session");
     const sessionId = randomUUID();
+    init.trialGuard?.open(sessionId);
     const session = await init.sessionFactory({ sessionId, workspace: init.workspace, agentId: init.agentId, signal: AbortSignal.any([signal, shutdown.signal]), approvalRaised });
     if (closing || signal.aborted || session.sessionId !== sessionId || sessionIdentityReserved(sessionId)) {
       if (!sessionIdentityReserved(session.sessionId)) {
@@ -562,6 +567,12 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       const legacy = parts === undefined && audioParts === undefined ? flattenPrompt(request.prompt, imageInput) : undefined;
 
       if (closing || signal.aborted || slot.cancelled) return { stopReason: "cancelled" };
+      if (init.trialGuard) {
+        if (!legacy || legacy.images.length || request.prompt.length !== 1 || request.prompt[0]?.type !== "text") {
+          throw new AcpFailure(ACP_ERROR.invalidParams, "Only one reviewed text example is allowed.");
+        }
+        init.trialGuard.prompt(request.sessionId, legacy.text);
+      }
       // Retire pre-prompt history under an authenticated baseline; it cannot become this prompt's completion pin.
       flush(entry, request.sessionId, false);
       const promptFrom = entry.projected;
