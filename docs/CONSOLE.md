@@ -32,7 +32,7 @@ amc user password <name> [--password-file <path>]
 
 Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
 
-For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, also supply `--current-password-file` for a temporary password-only session, or `--session-file` with the current local session token. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. Never put a password or session token in the command line.
+For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, also supply `--current-password-file` for a temporary password-only session, or `--session-file` with the current local session token. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
 
 ## Security Model
 

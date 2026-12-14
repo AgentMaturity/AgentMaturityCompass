@@ -6,7 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { packInitCli, packPublishCli, packRegistryServeCli } from "../src/packs/packCli.js";
-import { FileSystemPackRegistryStorage, PackRegistryServer } from "../src/packs/packRegistry.js";
+import { FileSystemPackRegistryStorage, PackRegistryServer, registryHostMatches } from "../src/packs/packRegistry.js";
+
+test("HTTP permits omission of port 80 only for the configured host", () => {
+  for (const host of ["127.0.0.1", "[::1]", "localhost"]) {
+    expect(registryHostMatches(host, host + ":80")).toBe(true);
+    expect(registryHostMatches(host + ":80", host + ":80")).toBe(true);
+    expect(registryHostMatches(host, host + ":8080")).toBe(false);
+    expect(registryHostMatches(host + ".invalid", host + ":80")).toBe(false);
+    expect(registryHostMatches("user@" + host + ":80", host + ":80")).toBe(false);
+  }
+});
 
 const token = randomBytes(32).toString("hex");
 const authorized = { Authorization: `Bearer ${token}`, "content-type": "application/json" };

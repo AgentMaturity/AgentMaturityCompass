@@ -7,7 +7,7 @@
 
 import { withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { ensureContainedDir, listContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
-import { MAX_TARBALL, publisherDigest, publishRequest, registryFailure, validPack, validVersion } from "./packPublication.js";
+import { MAX_METADATA, MAX_TARBALL, registryMetadata, publisherDigest, publishRequest, registryFailure, validPack, validVersion } from "./packPublication.js";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFileSync, existsSync, statSync } from "node:fs";
@@ -60,7 +60,7 @@ export class FileSystemPackRegistryStorage implements PackRegistryStorage {
 
   async getPackage(name: string): Promise<PackRegistryEntry | null> {
     if (!validPack(name)) return null;
-    const data = readContainedOrNull(this.registryDir, `packages/${name}.json`, 32 * 1024 * 1024);
+    const data = readContainedOrNull(this.registryDir, `packages/${name}.json`, MAX_METADATA);
     if (!data) return null;
     const entry = packRegistryEntrySchema.parse(JSON.parse(data.toString("utf8")));
     if (entry.name !== name) throw new Error("Inconsistent package metadata.");
@@ -69,8 +69,7 @@ export class FileSystemPackRegistryStorage implements PackRegistryStorage {
 
   async setPackage(name: string, entry: PackRegistryEntry): Promise<void> {
     if (!validPack(name) || entry.name !== name) throw new Error("Invalid package name.");
-    const bytes = Buffer.from(JSON.stringify(packRegistryEntrySchema.parse(entry)));
-    if (bytes.length > 32 * 1024 * 1024) throw new Error("Registry metadata is too large.");
+    const bytes = registryMetadata(entry);
     writeContained(this.registryDir, `packages/${name}.json`, bytes, 0o600);
   }
 
@@ -199,6 +198,11 @@ export class FileSystemPackRegistryStorage implements PackRegistryStorage {
 
 /* ── Pack registry server ────────────────────────────────────── */
 
+/** HTTP clients may omit the default port in the Host field. Do not apply URL parsing to the untrusted header. */
+export function registryHostMatches(received: string | undefined, authority: string): boolean {
+  return received === authority || (authority.endsWith(":80") && received === authority.slice(0, -3));
+}
+
 export class PackRegistryServer {
   private storage: PackRegistryStorage;
   private server: Server | null = null;
@@ -252,9 +256,9 @@ export class PackRegistryServer {
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const authority = this.authority();
-    const origin = `http://${authority}`;
+    const origin = new URL(`http://${authority}`).origin;
     res.setHeader("x-content-type-options", "nosniff");
-    if (req.headers.host !== authority || (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+    if (!registryHostMatches(req.headers.host, authority) || (req.headers.origin !== undefined && req.headers.origin !== origin) ||
         !req.url?.startsWith("/") || req.url.startsWith("//") || req.url.includes("\\")) {
       return registryFailure(res, 403, "Use the configured registry address.");
     }

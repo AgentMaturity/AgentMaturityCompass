@@ -28,9 +28,9 @@ const PASSWORD_FILE = ["--password-file <path>", "read the password from your ow
 const TOO_SHORT = `password must be at least ${MIN_PASSWORD_LENGTH} characters`;
 
 /** --password-file's trimmed contents, else a masked prompt. A shell without a terminal must name a file: never an inline password (argv). */
-async function accountPassword(username: string, passwordFile: string | undefined): Promise<string> {
+export async function accountPassword(username: string, passwordFile: string | undefined, firstOwnerPipe = false): Promise<string> {
   if (passwordFile !== undefined) {
-    const password = readAccountSecret(passwordFile);
+    const password = readAccountSecret(passwordFile, "password", firstOwnerPipe);
     if (password.length < MIN_PASSWORD_LENGTH) throw new Error(TOO_SHORT);
     return password;
   }
@@ -82,7 +82,7 @@ export function registerUserCommands(program: Command): void {
       const created = await userInitCli({
         workspace: process.cwd(),
         username,
-        password: await accountPassword(username, opts.passwordFile)
+        password: await accountPassword(username, opts.passwordFile, !opts.force)
       }, opts.force, opts.force ? await proofFor(username, opts) : undefined);
       console.log(chalk.green(`Users config created: ${created.path}`));
       console.log(`Signature: ${created.sigPath}`);

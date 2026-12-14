@@ -113,7 +113,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:this.fetchImpl:df459c81bf522ebd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 404,
+      "line": 405,
       "call": "this.fetchImpl",
       "source": "return this.fetchImpl(endpoint, init);",
       "status": "gated",
@@ -123,7 +123,7 @@
     {
       "siteId": "src/assurance/agentResponder.ts:fetchImpl:b10f2f232cbb5dcd:1",
       "path": "src/assurance/agentResponder.ts",
-      "line": 471,
+      "line": 472,
       "call": "fetchImpl",
       "source": "const probe = () => fetchImpl(endpoint, init);",
       "status": "gated",
@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 865,
+      "line": 864,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -263,7 +263,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 894,
+      "line": 893,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",

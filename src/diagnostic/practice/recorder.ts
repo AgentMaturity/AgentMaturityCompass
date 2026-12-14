@@ -2,7 +2,8 @@ import jcs from "canonicalize";
 import { ed25519Signer, signDsse } from "../../attest/dsse.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../../crypto/keys.js";
 import { getPurposeKeyHistory } from "../../keys/purposeKeys.js";
-import { openLedger, type Ledger } from "../../ledger/ledger.js";
+import { loadAMCConfig } from "../../workspace.js";
+import { detectTrustBoundaryViolation, openLedger, type Ledger } from "../../ledger/ledger.js";
 import { indexScoringMethod } from "../../ledger/scoringMethod.js";
 import { issuanceChecks, verifyLedgerForIssuance } from "../../ledger/issuanceVerification.js";
 import { resolveSessionStoreBackend } from "../../persistence/openSessionEventStore.js";
@@ -17,6 +18,8 @@ import { commitment, historyOf, matchResult, PRACTICE_PAYLOAD, practiceEntry, pr
 export function practiceMonitor(workspace: string, trust: TrustContext) {
   if (process.env.AMC_EVALUATED_AGENT === "1" || process.env.AMC_NO_SIGN === "1" || resolveSessionStoreBackend(workspace) !== "sqlite")
     throw new Error("Practice needs a signed SQLite workspace.");
+  const boundary = detectTrustBoundaryViolation(workspace, loadAMCConfig(workspace));
+  if (boundary.violated) throw new Error(boundary.message ?? "Practice needs signed recorder isolation.");
   const verdict = verifyLedgerForIssuance(workspace, { trust, checks: issuanceChecks(workspace) });
   const monitor = verdict.trustRoot.monitorFingerprint;
   if (!verdict.ok || !monitor || !verdict.trustRoot.anchored)

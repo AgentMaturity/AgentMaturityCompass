@@ -91,7 +91,7 @@ import { getPublicKeyHistory } from "../crypto/keys.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import {
   AgentTokenGrantError,
-  ensureAgentToken,
+  describeAgentToken,
   readStudioState,
   updateStudioLastLease
 } from "./studioState.js";
@@ -5099,7 +5099,8 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
         }
         const agents = listAgents(options.workspace).map((agent) => {
           try {
-            const token = ensureAgentToken(options.workspace, agent.id);
+            const token = describeAgentToken(options.workspace, agent.id);
+            if (!token) return { ...agent, agentTokenScopes: [], agentTokenExecuteActionClasses: [] };
             return {
               ...agent,
               agentTokenPath: token.tokenPath,

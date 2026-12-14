@@ -7,6 +7,13 @@ import { packManifestSchema, packRegistryEntrySchema, type PackRegistryEntry } f
 import type { PackRegistryStorage } from "./packRegistry.js";
 
 // The CLI builds up to 10 MiB of compressed data, encoded as base64 in one JSON document.
+export const MAX_METADATA = 32 * 1024 * 1024;
+export function registryMetadata(entry: PackRegistryEntry): Buffer {
+  const bytes = Buffer.from(JSON.stringify(packRegistryEntrySchema.parse(entry)));
+  if (bytes.length > MAX_METADATA) throw new Error("Registry metadata is too large.");
+  return bytes;
+}
+
 export const MAX_TARBALL = 10 * 1024 * 1024;
 export const MAX_PUBLISH_BYTES = 16 * 1024 * 1024;
 export const validPack = (name: string) => packManifestSchema.shape.name.safeParse(name).success;
@@ -91,8 +98,7 @@ export async function publishRequest(req: IncomingMessage, res: ServerResponse, 
     entry.versions[version] = { ...manifest, dist };
     entry.time[version] = new Date().toISOString();
     entry["dist-tags"].latest = version;
-    if (Buffer.byteLength(JSON.stringify(packRegistryEntrySchema.parse(entry))) > 32 * 1024 * 1024)
-      throw new Error("Registry metadata is too large.");
+    registryMetadata(entry); // Validate before committing the archive.
     if (!pending) await storage.setTarball(name, version, bytes);
     await storage.setPackage(name, entry);
     return true;

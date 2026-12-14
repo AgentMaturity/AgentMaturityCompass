@@ -445,8 +445,7 @@ import { ensureBlobKey, verifyBlobCurrentKeySignature } from "./storage/blobs/bl
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { readAccountSecret } from "./auth/accountSecret.js";
-import { registerUserCommands } from "./cli-user-commands.js";
+import { accountPassword, registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
 import {
   identityInitCli,
@@ -3786,10 +3785,10 @@ hostCmd
     new Command("add")
       .requiredOption("--dir <path>", "host directory")
       .requiredOption("--username <username>", "username")
-      .requiredOption("--password-file <path>", "password file")
+      .option("--password-file <path>", "read a password from your own file with mode 0600 or use the terminal prompt")
       .option("--host-admin", "grant host-admin privileges", false)
-      .action((opts: { dir: string; username: string; passwordFile: string; hostAdmin: boolean }) => {
-        const password = readAccountSecret(opts.passwordFile);
+      .action(async (opts: { dir: string; username: string; passwordFile?: string; hostAdmin: boolean }) => {
+        const password = await accountPassword(opts.username, opts.passwordFile);
         hostUserAddCli({
           hostDir: resolve(opts.dir),
           username: opts.username,

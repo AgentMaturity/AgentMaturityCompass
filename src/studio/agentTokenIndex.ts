@@ -107,7 +107,17 @@ function rebuild(key: string): Index {
         const bucket = byPrefix.get(prefix) ?? [];
         bucket.push(entry);
         byPrefix.set(prefix, bucket);
-      } catch { /* A broken grant gives no access. Other agents can still authenticate. */ }
+      } catch {
+        // Old interrupted writes can leave a usable bearer with no readable grant. Retire it under the same lock.
+        try {
+          const { token } = files(file.slice(0, -6));
+          const old = readContained(key, token, 256).toString("utf8").trim();
+          if (HEX.test(old)) {
+            writeContained(key, token, "disabled:sha256:" + sha256Hex(old) + "\n", 0o600);
+            process.stderr.write(`Disabled incomplete credential ${file}. Rotate it or use a lease.\n`);
+          }
+        } catch { /* Unsafe or inaccessible paths are never followed. */ }
+      }
     }
     const index = { stamp: stamp(join(key, DIR), true), byId, byPrefix };
     if (indexes.size >= 64) indexes.delete(indexes.keys().next().value!);
@@ -142,7 +152,7 @@ function lookup(workspace: string, select: (index: Index) => Entry | undefined):
 
 export function indexedGrant(workspace: string, id: string) {
   const entry = lookup(workspace, index => index.byId.get(id));
-  if (!entry) throw new Error(`Agent token not found for ${id}.`);
+  if (!entry) throw new Error(`Agent token missing or invalid for ${id}. Rotate it or use a lease.`);
   return { ...structuredClone(entry.record), staticGrantId: entry.staticGrantId };
 }
 

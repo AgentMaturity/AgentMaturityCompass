@@ -22,6 +22,7 @@ import { resolve } from "node:path";
 import type { TrustTier } from "../types.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import { loadGatewayConfig } from "../gateway/config.js";
+import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -136,7 +137,7 @@ export interface AgentResponder {
 
 export interface ResolveAgentResponderInput {
   /** An approved rehearsal may never fall back to a direct transport. */
-  practice?: { endpoint: string; routeDigest: string; requestDigest: string; batch: string };
+  practice?: { endpoint: string } & NonNullable<LeasePayload["practice"]>;
   workspace: string;
   agentId?: string;
   /** Model id to exercise. Falls back to $AMC_ASSURANCE_MODEL. */

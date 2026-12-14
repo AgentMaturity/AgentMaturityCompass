@@ -264,8 +264,19 @@ export function issueAgentToken(workspace: string, agentId: string, grant?: Agen
 }
 
 /** Existing tokens keep their original scopes. A read cannot recover or re-issue a bearer. */
-export function ensureAgentToken(workspace: string, agentId: string, grant?: AgentTokenGrant) {
+export function ensureAgentToken(workspace: string, agentId: string, grant?: AgentTokenGrant):
+  AgentTokenRecord & { tokenPath: string; token?: string } {
+  const tokenPath = studioAgentTokenPath(workspace, agentId);
+  if (pathExists(tokenPath)) return { ...indexedGrant(workspace, agentId), tokenPath };
   return mintToken(workspace, agentId, () => grant ?? agentTokenGrantFromActionPolicy(workspace), false);
+}
+
+/** Listing an agent must never create a credential whose bearer would be discarded. */
+export function describeAgentToken(workspace: string, agentId: string) {
+  const tokenPath = studioAgentTokenPath(workspace, agentId);
+  if (pathExists(tokenPath)) return { ...indexedGrant(workspace, agentId), tokenPath };
+  agentTokenGrantFromActionPolicy(workspace); // Preserve the signed-policy refusal and recovery details.
+  return null;
 }
 
 export const readAgentToken = indexedGrant;

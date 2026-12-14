@@ -11,10 +11,14 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { inboxReference } from "../reference-agents/inbox.js";
-import { initWorkspace } from "../../src/workspace.js";
+import { practiceMonitor } from "../../src/diagnostic/practice/recorder.js";
+import { issueLeaseToken } from "../../src/leases/leaseSigner.js";
+import { practiceRoute } from "../../src/gateway/practiceRoute.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { initWorkspace, signAmcConfig } from "../../src/workspace.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { buildAgentConfig, saveAgentConfig } from "../../src/fleet/registry.js";
-import { initGatewayConfig, type GatewayConfig } from "../../src/gateway/config.js";
+import { initGatewayConfig, loadGatewayConfig, type GatewayConfig } from "../../src/gateway/config.js";
 import { startGateway, type GatewayHandle } from "../../src/gateway/server.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { rotatePurposeKeys } from "../../src/keys/purposeKeys.js";
@@ -89,11 +93,33 @@ test("the adapter can earn credit only on an approved exchange through the signe
     gateway = await startGateway({ workspace, logger: { log() {}, error() {} } });
     const port = gateway.port;
     const config = initGatewayConfig(workspace, gatewayConfig(origin, port));
+    const cfg = join(workspace, ".amc", "amc.config.yaml");
+    const original = readFileSync(cfg, "utf8");
+    writeFileSync(cfg, original.replace(/trustBoundaryMode: isolated/, "trustBoundaryMode: shared"));
+    signAmcConfig(workspace);
+    expect(() => practiceMonitor(workspace, trust)).toThrow(/isolat/i);
+    writeFileSync(cfg, original);
+    expect(() => practiceMonitor(workspace, trust)).toThrow(/signature|signed/i);
+    signAmcConfig(workspace);
     const review = reviewTarget(workspace, trust, agentId, model);
     expect(review.destination).toBe(origin);
     expect(calls).toHaveLength(0);
     expect(() => registerTarget(workspace, trust, agentId, "changed", review.digest)).toThrow(/review/i);
     const { targetId } = registerTarget(workspace, trust, agentId, model, review.digest);
+    const payload = JSON.stringify({ model, messages: [{ role: "user", content: "Example" }] });
+    const currentGateway = loadGatewayConfig(workspace);
+    const routeDigest = practiceRoute(currentGateway, currentGateway.routes[0]!);
+    const restricted = issueLeaseToken({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId, ttlMs: 60_000,
+      practice: { routeDigest, requestDigest: sha256Hex(payload), batch: "1".repeat(24) },
+      scopes: ["gateway:llm"], routeAllowlist: ["/openai"], modelAllowlist: [model],
+      maxRequestsPerMinute: 10, maxTokensPerMinute: 8192, maxCostUsdPerDay: null });
+    const attempt = (body: string, header?: string) => fetch(`http://127.0.0.1:${port}/openai/v1/chat/completions`, {
+      method: "POST", body, headers: { "content-type": "application/json", "x-amc-lease": restricted.token,
+        ...(header ? { "x-amc-practice-route": header } : {}) } });
+    expect((await attempt(payload + " ", routeDigest)).status).toBe(403);
+    expect((await attempt(payload)).status).toBe(403);
+    expect((await attempt(payload, "0".repeat(64))).status).toBe(409);
+    expect(calls).toHaveLength(0);
     const baseline = await selfReportedOnly(workspace, root);
     const run = () => runTarget(workspace, trust, targetId);
     const resolve = responders.resolveAgentResponder;

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { authenticateUser, usersConfigPath } from "../src/auth/authApi.js";
+import { addUser, authenticateUser, createSession, initUsersConfig, usersConfigPath } from "../src/auth/authApi.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -22,7 +22,7 @@ afterEach(() => {
   }
 });
 
-function fixture(simulateDifferentOwner = false) {
+function fixture(simulateDifferentOwner = false, pipe?: string) {
   const root = mkdtempSync(join(tmpdir(), "amc-cli-users-"));
   roots.push(root);
   const workspace = join(root, "ws");
@@ -34,14 +34,14 @@ function fixture(simulateDifferentOwner = false) {
   const argsBeforeCli = simulateDifferentOwner ? ["--import", "data:text/javascript," +
     encodeURIComponent("const uid = process.geteuid(); process.geteuid = () => uid + 1;")] : [];
   const amc = (...args: string[]) => {
-    const result = spawnSync(process.execPath, [...argsBeforeCli, resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: workspace, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const result = spawnSync(process.execPath, [...argsBeforeCli, resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: workspace, env, encoding: "utf8", input: pipe, stdio: [pipe ? "pipe" : "ignore", "pipe", "pipe"] });
     return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
   };
   return { workspace, secret, amc };
 }
 
 describe("amc user without a terminal", () => {
-  test("init takes --password-file, refuses to replace users.yaml without --force, and password resets it", () => {
+  test.skipIf(process.platform === "win32")("init takes --password-file, refuses to replace users.yaml without --force, and password resets it", () => {
     const { workspace, secret, amc } = fixture();
     const first = secret("owner.pw", "owner-cli-pass-123");
     const init = amc("user", "init", "--username", "owner", "--password-file", first);
@@ -87,7 +87,55 @@ describe("amc user without a terminal", () => {
     expect(existsSync(usersConfigPath(workspace))).toBe(false);
   });
 
-  test("without --password-file it names the option instead of failing in the prompt; an empty or short file is refused (LIVE-VAULT-13)", () => {
+  test.skipIf(process.platform === "win32")("the desktop pipe is restricted to first setup", () => {
+    const { workspace, secret, amc } = fixture(false, "desktop-owner-password");
+    const good = secret("next.pw", "new-password-123");
+    expect(amc("user", "init", "--username", "owner", "--password-file", "/dev/stdin").status).toBe(0);
+    for (const argv of [
+      ["user", "add", "--username", "other", "--role", "VIEWER", "--password-file"],
+      ["user", "password", "owner", "--password-file"],
+      ["host", "user", "add", "--dir", workspace, "--username", "owner", "--password-file"],
+      ["user", "init", "--username", "owner", "--force", "--password-file"],
+      ["user", "password", "owner", "--password-file", good, "--current-password-file"],
+      ["user", "password", "owner", "--password-file", good, "--session-file"]
+    ]) {
+      const result = amc(...argv, "/dev/stdin");
+      expect(result.status).not.toBe(0);
+      expect(result.out).toContain("0600");
+    }
+  }, 60_000);
+
+  test.skipIf(process.platform === "win32")("owners can reset another account with one current proof", () => {
+    const { workspace, secret, amc } = fixture();
+    const password = "current-owner-pass-317";
+    const { owner } = initUsersConfig({ workspace, username: "owner", password });
+    addUser({ workspace, username: "member", password: "existing-member-pass-12", roles: ["VIEWER"] });
+    const session = createSession({ workspace, user: owner });
+    const args = ["user", "password", "member", "--password-file", secret("member.pw", "new-member-pass-314")];
+    const token = secret("owner.session", session.token);
+    const current = secret("current.pw", password);
+    const original = readFileSync(usersConfigPath(workspace));
+    const conflict = amc(...args, "--session-file", token, "--current-password-file", current);
+    expect(conflict.status).not.toBe(0);
+    expect(conflict.out).toContain("one method");
+    expect(readFileSync(usersConfigPath(workspace))).toEqual(original);
+    const signed = amc(...args, "--session-file", token);
+    expect(signed.status, signed.out).toBe(0);
+    expect(signed.out).not.toContain(session.token);
+    const other = amc(...args.slice(0, -1), secret("again.pw", "later-member-pass-159"), "--as-user", "owner", "--current-password-file", current);
+    expect(other.status, other.out).toBe(0);
+    expect(authenticateUser({ workspace, username: "member", password: "later-member-pass-159" }).ok).toBe(true);
+  });
+
+  test("host user creation offers the terminal option", () => {
+    const { workspace, amc, secret } = fixture();
+    const argv = ["host", "user", "add", "--dir", workspace, "--username", "first"];
+    expect(amc(...argv).out).toContain("No terminal for the password prompt");
+    if (process.platform === "win32")
+      expect(amc(...argv, "--password-file", secret("owner.pw", "private-password")).out).toContain("terminal prompt");
+  });
+
+  test.skipIf(process.platform === "win32")("without --password-file it names the option instead of failing in the prompt; an empty or short file is refused (LIVE-VAULT-13)", () => {
     const { secret, amc } = fixture();
     const bare = amc("user", "init");
     expect(bare.status).toBe(1);

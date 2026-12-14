@@ -280,6 +280,21 @@ describe("Studio enforces the token's execute action classes at /toolhub/execute
     expect(readFileSync(prepared.sentinel, "utf8")).toBe(prepared.content);
   }, 45_000);
 
+  it("lists an existing grant without creating bearer tokens for other agents", async () => {
+    const f = await serverFixture(policyAllowingExecuteFor(["WRITE_LOW"]));
+    const list = async () => {
+      const listed = await request(f, "/agents", "GET", { cookie: f.cookie });
+      expect(listed.status).toBe(200);
+      const agents = (JSON.parse(listed.body) as { agents: Array<Record<string, unknown>> }).agents;
+      return agents.find(agent => agent.id === C)?.agentTokenScopes;
+    };
+    expect(await list()).toEqual([]);
+    expect(existsSync(studioAgentTokenPath(f.workspace, C))).toBe(false);
+    const issued = issueAgentToken(f.workspace, C);
+    expect(await list()).toEqual(issued.scopes);
+    expect(findAgentByToken(f.workspace, issued.token)?.agentId).toBe(C);
+  });
+
   it("lists agents without minting a token when the action policy is unsigned", async () => {
     const f = await serverFixture(policyAllowingExecuteFor(["WRITE_LOW"]));
     rmSync(actionPolicySigPath(f.workspace));

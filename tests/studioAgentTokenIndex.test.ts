@@ -50,6 +50,7 @@ test("warm requests read no files. Rotation, external replacement and invalid me
     record?.scopes.push("toolhub:execute");
     expect(findAgentByToken(ws, other.token)?.agentId).toBe("two");
     expect(findAgentByToken(ws, randomBytes(32).toString("hex"))).toBeNull();
+    expect(ensureAgentToken(ws, "one").scopes).toEqual(["receipt:verify"]);
     expect(readAgentToken(ws, "one").scopes).toEqual(["receipt:verify"]);
   }
   expect(reads.mock.calls.filter(([file]) => String(file).startsWith(ws))).toHaveLength(0);
@@ -94,4 +95,20 @@ test("an in-flight request cannot borrow broader permissions from a replacement 
   issueAgentToken(workspace, "bot", { ...grant, scopes: ["toolhub:execute"], executeActionClasses: ["READ_ONLY", "WRITE_LOW"] });
   expect(agentExecuteClassCheck({ workspace, agentId: "bot", auth, actionClass: "WRITE_LOW" }).ok).toBe(false);
   expect(agentExecuteClassCheck({ workspace, agentId: "bot", auth, actionClass: "READ_ONLY" }).ok).toBe(false);
+});
+
+test("an interrupted legacy issuance loses its plaintext without acquiring a grant", () => {
+  const ws = fixture();
+  const { tokenPath } = issueAgentToken(ws, "bot", grant);
+  const token = randomBytes(32).toString("hex");
+  writeFileSync(tokenPath, token + "\n");
+  renameSync(studioAgentTokenMetaPath(ws, "bot"), tokenPath + ".bad-meta");
+  const reports = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  prepareAgentTokenIndex(ws);
+  expect(readFileSync(tokenPath, "utf8").trim()).toBe(`disabled:sha256:${digest(token)}`);
+  expect(findAgentByToken(ws, token)).toBeNull();
+  expect(reports.mock.calls.flat().join(" ")).toMatch(/rotate/i);
+  expect(reports.mock.calls.flat().join(" ")).not.toContain(token);
+  const reissued = issueAgentToken(ws, "bot", grant);
+  expect(findAgentByToken(ws, reissued.token)?.agentId).toBe("bot");
 });

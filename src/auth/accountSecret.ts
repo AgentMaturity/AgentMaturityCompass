@@ -5,7 +5,7 @@ const MAX_SECRET_BYTES = 4096;
 const fileHelp = "Use a regular private file you own with mode 0600, or use the terminal prompt.";
 
 /** Check the descriptor actually read. A redirected regular file must pass the same checks as a named one. */
-export function readAccountSecret(path: string, label = "password"): string {
+export function readAccountSecret(path: string, label = "password", firstOwnerPipe = false): string {
   const stdin = path === "/dev/stdin";
   if (!stdin && !lstatSync(path).isFile()) throw new Error(fileHelp);
   const fd = stdin ? 0 : openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -13,7 +13,7 @@ export function readAccountSecret(path: string, label = "password"): string {
   try {
     const stats = fstatSync(fd);
     // macOS Studio passes a Keychain value on an anonymous pipe, never on the command line.
-    if (!(stdin && (stats.isFIFO() || stats.isSocket()))) {
+    if (!(firstOwnerPipe && stdin && (stats.isFIFO() || stats.isSocket()))) {
       const uid = process.geteuid?.() ?? process.getuid?.();
       if (!permissionsAreEnforced() || uid === undefined || stats.uid !== uid || stats.nlink !== 1 || !stats.isFile())
         throw new Error(fileHelp);
