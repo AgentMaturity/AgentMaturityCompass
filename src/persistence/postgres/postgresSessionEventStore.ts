@@ -55,7 +55,7 @@ import {
   type SessionStoreSeal,
   type SessionStoreStartParams
 } from "../sessionEventStore.js";
-import { postgresChainProblems, readSignedPostgresHeadForCheck, recordSignedPostgresHead, type PostgresChainSnapshot } from "./postgresHead.js";
+import { postgresChainProblems, readSignedPostgresHeadForCheck, recordSignedPostgresHead, signedFloorProblems, type PostgresChainSnapshot } from "./postgresHead.js";
 import { ensurePostgresSchema, EVENT_READ_COLUMNS, numberOrNull, SESSION_READ_COLUMNS } from "./postgresSchema.js";
 import { PostgresStatementError, readPostgresUrl, SyncPgClient, type SyncPgOptions } from "./syncPgClient.js";
 
@@ -147,7 +147,8 @@ export class PostgresSessionEventStore implements SessionEventStore {
   private readonly client: SyncPgClient;
   private readonly unsignedSignatures = process.env.AMC_NO_SIGN === "1";
   private readonly monitorSigningKey: () => KeyObject;
-  private readonly publicationToken = {};
+  private publicationToken = {};
+  private lastCommit: { hash: string; seq: number } | null = null;
   private opsPolicyCache: ReturnType<typeof loadOpsPolicy> | null = null;
   private closed = false;
 
@@ -219,8 +220,9 @@ export class PostgresSessionEventStore implements SessionEventStore {
         assertSessionWriteAllowed(input, last === undefined ? null : toEvent(last), this.readSessionRecord(input.sessionId));
         const prevHash = String(head.head_hash);
         const seq = Number(head.head_seq) + 1;
+        const checked = this.checkLockedHead(prevHash, seq - 1);
         const stored = publishing.run({ workspace: this.workspace, token: this.publicationToken,
-          read: () => this.snapshotInTransaction(this.chainId!)
+          read: () => checked ?? this.snapshotInTransaction(this.chainId!)
         }, () => storeSessionPayload(this.workspace, this.getOpsPolicy(), input.payload));
         const row = buildSessionEventRow({ id, ts, input, metaJson, stored, prevHash, sign: (digest) => this.signMonitorDigest(digest) });
         const values = [this.chainId, seq, ...EVENT_READ_COLUMNS.map((column) => row[column as keyof EvidenceEvent] ?? null)];
@@ -237,7 +239,10 @@ export class PostgresSessionEventStore implements SessionEventStore {
         return { result: { id, ts, payloadSha256: stored.sha, eventHash: row.event_hash, writerSig: row.writer_sig }, committedSeq: seq };
       });
       // Sign only the head this writer committed, never one read back from the database.
-      if (committed.committedSeq !== null) recordSignedPostgresHead(this.workspace, this.chainId!, committed.result.eventHash, committed.committedSeq);
+      if (committed.committedSeq !== null) {
+        this.lastCommit = { hash: committed.result.eventHash, seq: committed.committedSeq };
+        recordSignedPostgresHead(this.workspace, this.chainId!, committed.result.eventHash, committed.committedSeq);
+      }
       return committed.result;
     });
   }
@@ -300,6 +305,29 @@ export class PostgresSessionEventStore implements SessionEventStore {
     const chainId = this.chainId;
     if (chainId === null) return null;
     return this.transaction(() => this.snapshotInTransaction(chainId), "BEGIN ISOLATION LEVEL REPEATABLE READ");
+  }
+
+  /** Only reuse the verified prefix if the locked database and its actual tip
+   * still agree with our own last commit and the signed workspace head. */
+  private checkLockedHead(hash: string, seq: number): SessionSnapshot | null {
+    const chainId = this.chainId!;
+    const prior = this.lastCommit;
+    if (prior && (seq < prior.seq || (seq === prior.seq && hash !== prior.hash)))
+      throw new Error("Postgres history no longer includes the last event this writer committed.");
+    const signed = readSignedPostgresHeadForCheck(this.workspace);
+    if (prior && prior.seq === seq && signed.head?.headSeq === seq &&
+        !signedFloorProblems(this.workspace, "events", chainId, signed.head, true, () => hash).length) {
+      const tip = this.client.query("SELECT chain_seq, event_hash FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq DESC LIMIT 1", [chainId]).rows[0];
+      if (tip?.event_hash !== hash || Number(tip.chain_seq) !== seq)
+        throw new Error("Postgres history differs from the signed head.");
+      return null;
+    }
+    this.publicationToken = {};
+    const snapshot = this.snapshotInTransaction(chainId);
+    if (!authenticatedPostgresEvents(this.workspace, snapshot, signed) ||
+        (prior && !snapshot.events.some(entry => entry.seq === prior.seq && entry.event.event_hash === prior.hash)))
+      throw new Error("Postgres history failed authentication before append. Verify the selected database and signed head.");
+    return snapshot;
   }
 
   private snapshotInTransaction(chainId: string): SessionSnapshot {

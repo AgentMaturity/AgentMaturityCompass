@@ -638,6 +638,30 @@ describe("security review fixes (P2-09d)", () => {
     try { db.exec(statement); } finally { db.close(); }
   }
 
+  it("a database restore while the writer stays open cannot extend or replace signed history", () => {
+    const ws = workspace(), sessionId = "interrupted";
+    process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
+    const store = openSessionEventStore(ws, "postgres");
+    try {
+      store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+      const add = (payload: string) => store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload, meta: {} });
+      add("first");
+      add("second");
+      const index = join(ws, ".amc/blobs/index.jsonl");
+      const original = readFileSync(index);
+      sql(ws, "DELETE FROM evidence_events WHERE chain_seq = 2; UPDATE amc_chain_heads SET head_seq = 1, head_hash = (SELECT event_hash FROM evidence_events WHERE chain_seq = 1)");
+      expect(() => add("substitute")).toThrow(/continuity|signed head|history|authenticated/i);
+      expect(readFileSync(index)).toEqual(original);
+      expect(store.readAllEvents()).toHaveLength(1);
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
+  it("a cold encrypted publication reports loss of the primary separately from damaged history", () => {
+    const ws = pinnedWorkspace();
+    writeFileSync(`${dbFile(ws)}.down`, "");
+    expect(() => storeEncryptedBlob(ws, Buffer.from("new"))).toThrow(expect.objectContaining({ code: "POSTGRES_UNAVAILABLE" }));
+  }, TIMEOUT_MS);
+
   it("an id used by another workspace's chain is refused, never returned as a retry", () => {
     const one = workspace();
     const two = workspace();

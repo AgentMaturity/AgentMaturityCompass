@@ -40,7 +40,10 @@ export function preparePostgresReferences(workspace: string, previousWriter?: ob
       if (chainId !== readPostgresChainId(workspace) || canonicalize(signed) !== canonicalize(readSignedPostgresHeadForCheck(workspace)))
         return unreadable();
     } };
-  } catch { return unreadable(); }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "POSTGRES_UNAVAILABLE") throw error;
+    return unreadable();
+  }
 }
 
 /** Local I/O only. A concurrent switch or a changed head requires a fresh read outside the lock. */
