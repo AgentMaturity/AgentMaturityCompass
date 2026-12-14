@@ -36,8 +36,9 @@ COPY docs/source-reviews/TRACE_EVALUATION_ARCHIVE.md docs/source-reviews/
 # npm also packs the parent README alongside the worker example.
 COPY examples/README.md examples/
 COPY examples/online-evaluation-worker/supervisord.conf examples/online-evaluation-worker/
-# V8 sizes its default heap from the builder's memory; below 16 GB that is too small for tsc here (a 6 GB builder
-# aborted with "heap out of memory"). 4096 MB is the default a 16 GB+ host gets; the builder needs that much free.
+# The build compares the default Action grade with the reachable grade.
+COPY action.yml ./
+# Set a heap limit for build tools on small builders. The root TypeScript build sets its own 8192 MB limit.
 RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm run build
 # The separate release/prepack gate is NOT exercised by this source image build.
 # This packs the actual publish file set, including bundled kernel + notices.
