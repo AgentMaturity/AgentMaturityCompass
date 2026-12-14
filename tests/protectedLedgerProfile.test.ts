@@ -24,6 +24,8 @@ import { registerTenant } from "../src/compliance/dataResidency.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 import { warningType } from "./helpers/warningType.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { readSessionRootDescriptor } from "../src/transparency/sessionRootDescriptor.js";
+import { exportSessionBundle } from "../src/evidence/sessionExport.js";
 import { readSessionSealBoundary } from "../src/session/sessionSealBoundary.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { pruneOpsCaches } from "../src/ops/maintenance/cachePrune.js";
@@ -120,6 +122,11 @@ it("preserves native writer fencing and records the seal checkpoint without expo
     const verified = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root) });
     expect(verified.errors).toEqual([]);
     expect(verified.sealDowngradeChecked).toBe(true);
+    const trust = workspaceKeyTrust(root);
+    const descriptor = readSessionRootDescriptor(root, service.sessionId, { trust });
+    expect(descriptor).toMatchObject({ sessionId: service.sessionId, turnCount: 1, agentId: "default" });
+    expect(JSON.stringify(descriptor)).not.toContain(canary);
+    expect(() => exportSessionBundle({ workspace: root, sessionId: service.sessionId, trust })).toThrow(/--manifest/);
     expect(warnings.mock.calls.map(warningType)).not.toContain("AmcSessionSealWarning");
   } finally {
     warnings.mockRestore();

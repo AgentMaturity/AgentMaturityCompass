@@ -2,6 +2,7 @@ import type { RunManifest } from "../attest/runManifestVerification.js";
 import { decodePicks, practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
 import { commitment, type PracticeBinding } from "../diagnostic/practice/receipts.js";
 import { completePractice, reservePractice } from "../diagnostic/practice/recorder.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
@@ -38,7 +39,7 @@ export function observeStudioPractice(workspace: string, task: NativeTaskDescrip
       run.requests[0]?.toolSchemaSha256 !== null || run.harnesses[0]?.tools?.length !== 0)
     throw new Error("Practice identity or request changed.");
   const history = loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
-  const events = history.events;
+  const events = history.events.map(row => evidenceWithOpenedMetadata(workspace, row));
   const users = foldSurfaceEntries(events).filter(entry => entry.role === "user");
   const blocks = events.filter(row => row.event_type === "assistant/block");
   if (users.length !== 1 || events.at(-1)?.event_hash !== run.sealEventHash ||

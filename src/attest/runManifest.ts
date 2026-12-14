@@ -1,6 +1,6 @@
 import jcs from "canonicalize";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
-import { exportSessionBundle } from "../evidence/sessionExport.js";
+import { readVerifiedSessionSlice } from "../evidence/sessionExport.js";
 import type { HarnessRecord } from "../harness/harnessRecord.js";
 import { harnessRowsOf } from "../harness/harnessRows.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
@@ -120,7 +120,7 @@ export function exportRunManifest(workspace: string, sessionId: string, trust: T
   const monitor = verdict.trustRoot.monitorFingerprint;
   if (!verdict.ok || !verdict.trustRoot.anchored || !monitor || (options.expectedMonitor && monitor !== options.expectedMonitor))
     throw new Error("The ledger must verify against the operator's trusted monitor before export.");
-  const { descriptor, rows } = exportSessionBundle({ workspace, sessionId, trust, expectedMonitorFingerprint: monitor });
+  const { descriptor, rows } = readVerifiedSessionSlice({ workspace, sessionId, trust, expectedMonitorFingerprint: monitor });
   const studio = options.studio;
   const projected = describeRecordedRun(workspace, rows.map(row => evidenceWithOpenedMetadata(workspace, row as EvidenceEvent)),
     descriptor.agentId, monitor, studio && {

@@ -27,6 +27,7 @@ import { merkleRoot } from "../session/sessionMerkle.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { sessionRootDescriptorSchema, type SessionRootDescriptor } from "./sessionAnchorSchema.js";
 import { operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { verifySessionSealSignature } from "../persistence/sessionRecordVerification.js";
 import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
@@ -76,12 +77,19 @@ export interface SessionRootDescriptorOptions {
  * checked here (a session slice cannot be) — `verifyLedgerIntegrity` and
  * `verifyStoredSessionEvents` remain the authority for that.
  */
-export function verifySessionRows(monitorKeys: readonly string[], rows: readonly EvidenceEvent[], errors: string[]): void {
+export function verifySessionRows(monitorKeys: readonly string[], rows: readonly EvidenceEvent[], errors: string[], workspace?: string): EvidenceEvent[] {
+  const readable: EvidenceEvent[] = [];
   let expectedSeq = 0;
   let expectedPrevHash = SESSION_GENESIS;
-  for (const event of rows) {
-    verifyRowIntegrity(monitorKeys, event, errors);
-
+  for (const stored of rows) {
+    verifyRowIntegrity(monitorKeys, stored, errors, workspace);
+    // The hash and signature cover the stored bytes. Only the local reader can open a sealed envelope.
+    let event = stored;
+    if (workspace) {
+      try { event = evidenceForSessionVerification(workspace, stored); }
+      catch { errors.push(`Event ${stored.id} metadata cannot be authenticated`); }
+    }
+    readable.push(event);
     const envelope = extractEnvelope(event.meta_json);
     if (envelope === null) {
       // A row in this session that is not a spine row means the session root
@@ -104,6 +112,7 @@ export function verifySessionRows(monitorKeys: readonly string[], rows: readonly
     expectedSeq += 1;
     expectedPrevHash = event.event_hash;
   }
+  return readable;
 }
 
 export function verifySeal(
@@ -237,11 +246,11 @@ export function buildSessionRootDescriptor(params: {
   // The per-row and seal checks take the keys as a value so `src/evidence/sessionExport.ts` can run them offline
   // against the keys an export carries (SH-TRUST-06); here they are the workspace's own monitor key history.
   const monitorKeys = getPublicKeyHistory(workspace, "monitor");
-  verifySessionRows(monitorKeys, rows, errors);
+  const readable = verifySessionRows(monitorKeys, rows, errors, workspace);
   verifySeal(monitorKeys, record, rows, sessionId, errors, { workspace, backend: params.backend ?? resolveSessionStoreBackend(workspace) });
 
-  const openEvent = rows[0]!;
-  const closeEvent = rows[rows.length - 1]!;
+  const openEvent = readable[0]!;
+  const closeEvent = readable[readable.length - 1]!;
   if (openEvent.event_type !== "session/open") {
     errors.push(`session ${sessionId} does not begin with session/open`);
   }
@@ -263,7 +272,7 @@ export function buildSessionRootDescriptor(params: {
     throw new SessionAnchorError(sessionId, errors);
   }
 
-  return describeSessionRows(sessionId, rows, monitorKeyFingerprint);
+  return describeSessionRows(sessionId, readable, monitorKeyFingerprint);
 }
 
 /**
