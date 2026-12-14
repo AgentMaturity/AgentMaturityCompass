@@ -5,9 +5,9 @@ branding:
   color: "green"
 inputs:
   fail-below:
-    description: "Fail the job if the overall grade is below this (A+, A, A-, B+, B, B-, C+, C, C-, D+, D, D-, F)."
+    description: "Minimum overall grade. The default matches the calculated ceiling for the full question bank. Higher grades block even at that ceiling."
     required: false
-    default: "B"
+    default: "B-"
   fix:
     description: "Also generate a signed fix plan for any gaps (true/false)."
     required: false

@@ -8,6 +8,8 @@ import { observabilityProofVerdict } from "../score/observabilityMetricProof.js"
  * Modules: Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport
  */
 
+import { MODULE_WEIGHTS, diagnosticPercent, referenceCeiling, weightedScore } from "./gradeReach.js";
+import { getQuestionSet } from "../diagnostic/questionSets.js";
 import { gradeContext } from "../diagnostic/questionApplicability.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
@@ -52,6 +54,7 @@ export interface UnifiedRunResult {
   agentId: string;
   ts: number;
   modules: ModuleResult[];
+  referenceCeiling?: ReturnType<typeof referenceCeiling>;
   overallGrade: LetterGrade | null;
   overallScore: number | null;
   incomplete?: boolean;
@@ -84,19 +87,6 @@ interface ScoreModuleOutput {
   module: ModuleResult;
   report: DiagnosticReport | null;
 }
-
-/* ── Module weights for overall grade ───────────────────────── */
-
-const MODULE_WEIGHTS: Record<string, number> = {
-  Score:    0.25,
-  Shield:   0.25,
-  Enforce:  0.12,
-  Vault:    0.08,
-  Watch:    0.10,
-  Comply:   0.10,
-  Fleet:    0.05,
-  Passport: 0.05,
-};
 
 function lifecycleStatusForModule(module: ModuleResult): LifecycleSurfaceStatus {
   if (module.status === "failed") {
@@ -183,12 +173,7 @@ async function runScoreModule(params: {
       return {report, module:{name:"Score", icon:"①", status:"failed", grade:"F", score:0,
         summary:"Required observability evaluation proof failed", issues:proof.missingSignals}};
     }
-    const avgLevel = report.layerScores.length > 0
-      ? report.layerScores.reduce((s: number, l: { avgFinalLevel: number }) => s + l.avgFinalLevel, 0) / report.layerScores.length
-      : 0;
-
-    // Map L0-L5 → 0-100
-    const normalized = Math.min(100, (avgLevel / 5) * 100);
+    const normalized = diagnosticPercent(report.layerScores);
     const totalQuestions = report.questionScores.length;
     const excluded = new Set(report.questionApplicability?.notApplicable.map(q => q.questionId));
     const belowTarget = report.questionScores.filter(q => !excluded.has(q.questionId) && q.finalLevel < 3).length;
@@ -399,14 +384,9 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
   // Keep all eight surface weights fixed. Pending surfaces retain only the
   // partial score they actually earned; their weight is never redistributed.
   // Any failed surface caps the full assessment at F.
-  let weightedSum = 0;
-  for (const mod of modules) {
-    const w = MODULE_WEIGHTS[mod.name] ?? 0.05;
-    weightedSum += mod.score * w;
-  }
   const failedSurfaces = modules.filter((module) => module.status === "failed").map((module) => module.name);
   const pendingSurfaces = modules.filter((module) => module.skipped).map((module) => module.name);
-  const rawOverallScore = Math.round(weightedSum);
+  const rawOverallScore = weightedScore(modules);
   const overallScore = failedSurfaces.length > 0 ? Math.min(rawOverallScore, 59) : rawOverallScore;
   const overallGrade = scoreToGrade(overallScore);
   const surfaceCoverage = {
@@ -503,6 +483,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
   const context = scoreOutput.report ? gradeContext(scoreOutput.report) : undefined;
   const result: UnifiedRunResult = {
     ...context,
+    ...(scoreOutput.report ? { referenceCeiling: referenceCeiling(getQuestionSet({ version: scoreOutput.report.questionSet?.version }).questions) } : {}),
     agentId,
     ts: Date.now(),
     modules,

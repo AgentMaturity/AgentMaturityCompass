@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parse } from "yaml";
 
 const root = process.cwd();
 const dist = (path) => pathToFileURL(join(root, "dist", path)).href;
@@ -166,6 +167,11 @@ function table(title, questions) {
   }
 }
 table("Default bank (amc-legacy-240-v1)", getQuestionSet().questions);
+const { referenceCeiling } = await import(dist("unified/gradeReach.js"));
+const ceiling = referenceCeiling(getQuestionSet().questions);
+const gate = parse(readFileSync(join(root, "action.yml"), "utf8")).inputs["fail-below"].default;
+console.log(`Action reference ceiling ${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and all other modules at 100.`);
+if (gate !== ceiling.grade) fail(`action.yml defaults to ${gate}. Review the reach table and set fail-below to ${ceiling.grade}.`);
 table("Lifecycle set (amc-lifecycle-2026-v1)", lifecycle);
 console.log(`\n${EVIDENCE_EMITTERS.length} registered emitters, ${EVIDENCE_MAPS.length} evidence maps, ${auditLiterals} literal audit emissions classified, ${requirements} evaluated gate requirements checked.`);
 

@@ -1,4 +1,7 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { parse } from "yaml";
+import * as assurance from "../../src/assurance/assuranceRunner.js";
+import * as surfaces from "../../src/unified/unifiedSurfaceInspection.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -16,7 +19,7 @@ import { readAgentDiagnosticScores } from "../../src/score/agentDiagnosticScores
 import { deriveTrustSummaryFromRun } from "../../src/governor/actionPolicyEngine.js";
 import { markQuestionApplicability } from "../../src/cli/questionApplicabilityCli.js";
 import { unifiedRun } from "../../src/unified/unifiedRun.js";
-import { renderCIAnnotations, renderUnifiedResult } from "../../src/unified/unifiedRenderer.js";
+import { checkUnifiedGrade, renderCIAnnotations, renderUnifiedResult } from "../../src/unified/unifiedRenderer.js";
 import { AMC_PUBLIC_METHODOLOGY_VERSION } from "../../src/methodology/publicMethodology.js";
 
 const bank = getQuestionSet().questions;
@@ -25,7 +28,7 @@ const many = bank.filter(q => q.layerName === "Skills").slice(0, 49);
 const agentId = "default";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-function seed() {
+function seed(all = false) {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-applicability-test");
   const workspace = mkdtempSync(join(tmpdir(), "amc-applicability-grade-"));
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -36,13 +39,46 @@ function seed() {
     // One covered question in the excluded set and one outside it. An ignored list must preserve both.
     for (const eventType of ["stdout", "artifact"] as const) ledger.appendEvidence({ sessionId,
       runtime: "unknown", eventType, payload: "fixture", inline: true,
-      meta: { questionIds: [many[0]!.id, layer[0]!.id], trustTier: "OBSERVED", agentId } });
+      meta: { questionIds: all ? bank.map(q => q.id) : [many[0]!.id, layer[0]!.id], trustTier: "OBSERVED", agentId } });
     ledger.sealSession(sessionId);
   } finally { ledger.close(); }
   const mark = (qs: typeof bank) => qs.forEach(question => setQuestionApplicability({ workspace, agentId, question, reason: "Out of scope" }));
   return { workspace, mark, read: () => loadQuestionApplicability(workspace, agentId, bank),
     run: () => runDiagnostic({ workspace, agentId, window: "14d", claimMode: "auto" }) };
 }
+
+test("the action can pass with evidence on all 244 questions and refuses 49 exclusions even at the same surface maximum", async () => {
+  const { workspace, mark, run } = seed(true);
+  const report = await run();
+  expect(report.questionScores.filter(row => row.finalLevel >= 1)).toHaveLength(244);
+  const action = parse(readFileSync("action.yml", "utf8"));
+  const threshold = action.inputs["fail-below"].default;
+  // Hold the seven other modules at their maxima. Exercise actual diagnostic admission, aggregation, CI annotation and exit gate.
+  vi.spyOn(assurance, "runAssurance").mockResolvedValue({ packResults: [
+    { scenarioCount: 1, passCount: 1, failCount: 0 }
+  ] } as Awaited<ReturnType<typeof assurance.runAssurance>>);
+  vi.spyOn(surfaces, "inspectUnifiedConfiguredSurfaces").mockResolvedValue(
+    (["Enforce", "Vault", "Watch", "Comply", "Fleet", "Passport"] as const).map(name =>
+      ({ name, status: "success", score: 100, grade: "A+", summary: "fixture", issues: [], upgradePath: "", evidenceRefs: [] }))
+  );
+  const before = process.exitCode;
+  try {
+    const full = await unifiedRun({ workspace, agentId });
+    expect(full.overallScore).toBe(80);
+    process.exitCode = 0;
+    checkUnifiedGrade(full, threshold, true);
+    expect.soft(process.exitCode).toBe(0);
+    expect.soft(renderCIAnnotations(full)).toMatch(/ceiling.*80.*B-.*244/i);
+    checkUnifiedGrade(full, "B", true);
+    expect(process.exitCode).toBe(1);
+    mark(many);
+    const incomplete = await unifiedRun({ workspace, agentId });
+    expect(incomplete).toMatchObject({ incomplete: true, overallScore: null });
+    process.exitCode = 0;
+    checkUnifiedGrade(incomplete, threshold, true);
+    expect(process.exitCode).toBe(1);
+  } finally { process.exitCode = before; }
+}, 120_000);
 
 test("the largest permitted share counts, one more mark restores every question and withholds the grade", async () => {
   expect(bank).toHaveLength(244);

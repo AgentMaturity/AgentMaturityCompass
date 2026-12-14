@@ -181,6 +181,8 @@ export function renderCIAnnotations(result: UnifiedRunResult): string {
     : result.nothingToAssess ? "none yet (AMC has not seen this agent do anything, so there is nothing to grade)"
     : `${result.overallGrade} (${result.overallScore}/100)`;
   lines.push(`::notice title=AMC Overall Grade::${grade}${gradeDetails(result)}`);
+  const ceiling = result.referenceCeiling;
+  if (ceiling) lines.push(`::notice title=AMC Reference ceiling::${ceiling.score}/100 (${ceiling.grade}) with all ${ceiling.questions} questions applicable and the other seven modules at 100. The limit is calculated separately from this run.`);
   return lines.join("\n");
 }
 

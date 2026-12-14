@@ -34,7 +34,7 @@ naturally with the CI gate: when a run fails `--fail-below`, you also get the
 exact plan to get back above the bar.
 
 ```bash
-amc run --fail-below B --fix
+amc run --fail-below B- --fix
 ```
 
 The plan is a deterministic, signed artifact: the same score always produces
