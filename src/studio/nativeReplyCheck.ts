@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import jcs from "canonicalize";
 import { openReplyChecker, type ReplyChecker } from "../attest/replyChecker.js";
 import { checkerLifetime, type ReplyProof } from "../attest/replyCheckSchema.js";
@@ -17,16 +18,18 @@ export async function reserveTrialCheck(workspace: string, task: NativeTaskDescr
   trial: TrialLaunch, signal: AbortSignal) {
   if (task.trial?.practice) return commitStudioPractice(workspace, task, trust);
   if (!task.trial?.checksDigest) return;
-  const id = scope(workspace, task);
+  const canonical = realpathSync(workspace);
+  const id = scope(canonical, task);
   if (signal.aborted || pending.has(id) || pending.size >= 4)
     throw new NativeTaskServiceError("CHECK_BUSY", 409, "Finish the previous check before trying again.");
   const { checksDigest, reviewDigest } = task.trial;
   let worker: ReplyChecker | undefined;
   try {
-    worker = await openReplyChecker(recorderScope(workspace, trust, reviewDigest, checksDigest), trial.checks);
+    worker = await openReplyChecker(recorderScope(canonical, trust, reviewDigest, checksDigest), trial.checks);
     if (signal.aborted || pending.has(id) || pending.size >= 4) throw new Error("Checker unavailable.");
     trial.assertCurrent();
-    saveReplyCheck(workspace, worker.setup);
+    if (realpathSync(workspace) !== canonical) throw new Error("Trial workspace changed.");
+    saveReplyCheck(canonical, worker.setup);
     const timer = setTimeout(dispose, checkerLifetime);
     timer.unref();
     function dispose() {
@@ -46,7 +49,7 @@ export async function reserveTrialCheck(workspace: string, task: NativeTaskDescr
 /** A lost process cannot be recreated after the fact. A later download can only verify what was recorded. */
 export async function finishReplyCheck(workspace: string, task: NativeTaskDescriptor, exported: { manifest: unknown; keyFingerprint: string },
   before: SessionEventHistory, trust: TrustContext, sign: (proof: ReplyProof) => unknown) {
-  const id = scope(workspace, task);
+  const id = scope(before.workspace, task);
   const reserved = pending.get(id);
   if (!reserved || !task.sessionId) return;
   pending.delete(id);
@@ -57,7 +60,9 @@ export async function finishReplyCheck(workspace: string, task: NativeTaskDescri
     const { history, textBlocks } = readTrialReply(workspace, task, run, { trust, before });
     if (run.replies.length !== textBlocks.length) return;
     const { proof } = await worker.finish(exported.manifest, textBlocks);
-    trialHistory(workspace, task, trust, history);
-    saveReplyCheck(workspace, worker.setup, { proof, manifest: sign(proof) });
+    const checked = trialHistory(workspace, task, trust, history);
+    const manifest = sign(proof);
+    if (realpathSync(workspace) !== checked.workspace) return;
+    saveReplyCheck(checked.workspace, worker.setup, { proof, manifest });
   } finally { reserved.dispose(); }
 }

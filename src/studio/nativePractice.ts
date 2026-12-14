@@ -39,6 +39,8 @@ export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor,
   const canonical = realpathSync(workspace);
   if (previous && previous.workspace !== canonical) throw new Error("Trial history changed while checking the reply.");
   const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
+  if (history.workspace !== canonical || realpathSync(workspace) !== canonical)
+    throw new Error("Trial history changed while checking the reply.");
   if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
       history.verification.trustRoot.monitorFingerprint !== previous.verification.trustRoot.monitorFingerprint ||
       verifiedStore.events[previous.verification.checkedStoreEventCount - 1]?.event_hash !== previous.storeHeadEventHash))
@@ -58,14 +60,14 @@ export function readTrialReply(workspace: string, task: NativeTaskDescriptor, ru
     throw new Error("Trial identity or request changed.");
   const history = recheck ? trialHistory(workspace, task, recheck.trust, recheck.before)
     : loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
-  const events = history.events.map(row => evidenceWithOpenedMetadata(workspace, row));
+  const events = history.events.map(row => evidenceWithOpenedMetadata(history.workspace, row));
   const users = foldSurfaceEntries(events).filter(entry => entry.role === "user");
   const blocks = events.filter(row => row.event_type === "assistant/block");
   if (users.length !== 1 || events.at(-1)?.event_hash !== run.sealEventHash ||
       commitment(blocks.map(row => row.payload_sha256)) !== commitment(run.replies))
     throw new Error("Trial evidence changed.");
   const text = (row: EvidenceEvent) => {
-    const data = readEventPayload(workspace, row);
+    const data = readEventPayload(history.workspace, row);
     if (data.status !== "ok" || sha256Hex(data.bytes) !== row.payload_sha256) throw new Error("Missing reply content.");
     return data.bytes.toString("utf8");
   };

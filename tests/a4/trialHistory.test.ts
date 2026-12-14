@@ -1,6 +1,7 @@
-import { symlinkSync } from "node:fs";
+import { renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as reader from "../../src/session/sessionEventHistory.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { trialHistory } from "../../src/studio/nativePractice.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -42,5 +43,16 @@ test("a reply check allows verified appends without accepting a different sessio
     expect(opened.workspace).toBe(first.workspace);
     expect(trialHistory(alias, task, trust, opened).historySha256).toBe(first.historySha256);
     expect(() => trialHistory(alias, task, trust, { ...opened, workspace: alias })).toThrow(/history changed/);
+    const read = reader.loadSessionEventHistoryWithTrust;
+    const redirect = vi.spyOn(reader, "loadSessionEventHistoryWithTrust").mockImplementationOnce((...args) => {
+      const checked = read(...args);
+      renameSync(alias, join(ws, "original-alias"));
+      symlinkSync(join(ws, ".amc"), alias, "junction");
+      return checked;
+    });
+    try {
+      expect(() => trialHistory(alias, task, trust, opened)).toThrow(/history changed/);
+      expect(redirect).toHaveBeenCalledOnce();
+    } finally { redirect.mockRestore(); }
   } finally { lockVault(ws); }
 }, 60_000);

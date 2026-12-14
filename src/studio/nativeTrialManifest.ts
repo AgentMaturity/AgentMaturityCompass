@@ -36,16 +36,16 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
   if (!sessionId || !trial || Date.now() - task.createdAt > 30 * 60_000) return;
   try {
     const before = trialHistory(workspace, task, trust);
-    const verdict = await verifyNativeTaskEvidence(workspace, sessionId, trust);
+    const verdict = await verifyNativeTaskEvidence(before.workspace, sessionId, trust);
     if (verdict.verification !== "externally-anchored" && verdict.verification !== "anchored-prefix") return;
-    const { manifest, keyFingerprint } = trialRecord(workspace, task, sessionId, trial.projectId, trust);
+    const { manifest, keyFingerprint } = trialRecord(before.workspace, task, sessionId, trial.projectId, trust);
     if (trial.checksDigest) {
       await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before, trust,
-        proof => trialRecord(workspace, task, sessionId, trial.projectId, trust, { proof }).manifest);
+        proof => trialRecord(before.workspace, task, sessionId, trial.projectId, trust, { proof }).manifest);
       return;
     }
     const { selection, observation } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint), trust, before);
-    completePractice(workspace, trust, selection, observation);
+    completePractice(before.workspace, trust, selection, observation);
   } catch { /* Keep the reservation as a visible gap. The signed task is verified separately. */ }
 }
 
