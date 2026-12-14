@@ -192,10 +192,19 @@ describe("receipt verdict", () => {
  * A fake cluster: records every command and stdin, answers 0 with empty output, and fails `helm install` so a check
  * stops right after choosing its image. `kubectl get secret … -o json` returns an empty Secret.
  */
-function fakeCluster() {
+function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "clean" = "refused") {
   const calls: { args: string[]; input: string }[] = [];
   const run = (cmd: string, args: string[], opts: { input?: string | Buffer } = {}) => {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
+    if (cmd === "kubectl" && args.includes("rollout") && args.includes("--timeout=120s") && stage !== "ready")
+      return { status: 1, stdout: "", stderr: "not ready", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("logs") && stage !== "ready")
+      return { status: 0, stdout: "ledger schema version 21 is newer than this AMC", stderr: "", durationMs: 0 };
+    if (cmd === "kubectl" && stage === "busy" && args.includes("--for=delete"))
+      return { status: 1, stdout: "", stderr: "still writing", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("node") && args.includes("-e"))
+      return { status: 0, stdout: JSON.stringify({ linked: true, integrity: "ok", hashes: [stage === "different" ? "elsewhere" : "seed"] }),
+        stderr: "", durationMs: 0 };
     if (cmd === "helm" && args.includes("install")) return { status: 1, stdout: "", stderr: "fake install refused", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("secret") && args.includes("json")) return { status: 0, stdout: '{"type":"Opaque","data":{}}', stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("--input-type=module") && args.at(-2) === "create") {
@@ -212,7 +221,7 @@ function fakeCluster() {
     .map((call) => JSON.parse(call.input).spec.volumes[0].persistentVolumeClaim.claimName);
   const installArgs = () => calls.filter((call) => call.args[0] === "helm" && call.args.includes("install") && !call.args.some((arg) => arg.includes("-ins2-")))
     .map((call) => call.args);
-  return { ctx, installs, installArgs, podImages, podClaims };
+  return { ctx, installs, installArgs, podImages, podClaims, calls };
 }
 const digestOf = (ref: string) => ref.split("@")[1];
 
@@ -252,6 +261,21 @@ describe("which image each check qualifies (H1, H2)", () => {
     await silenced(() => rollbackChecks["RB-2"](cluster.ctx));
     expect(cluster.podImages()).toEqual([A]);
     expect(cluster.podClaims()).toEqual(["amc-rd-upg-amc"]);
+  });
+
+  it.each(["ready", "busy", "different", "clean"] as const)("RB-2 preserves the migrated ledger when the fixture is %s", async (stage) => {
+    const cluster = fakeCluster(stage);
+    Object.assign(cluster.ctx.state, { preUpgradeRevision: 2, preUpgradeBackup: { bytes: Buffer.from("b"), auditorPem: "k" },
+      preUpgradeSnapshot: { hashes: ["seed"] } });
+    const result = await silenced(() => rollbackChecks["RB-2"](cluster.ctx));
+    const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
+    expect(commands).not.toContain("rm -rf .amc");
+    if (stage === "clean") expect(commands).toContain("mv .amc .p206-migrated");
+    else {
+      expect(result.status).toBe("failed");
+      expect(commands).not.toContain("mv .amc");
+    }
+    if (stage === "ready" || stage === "busy") expect(cluster.podImages()).toEqual([]);
   });
 });
 

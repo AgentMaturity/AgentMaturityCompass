@@ -33,27 +33,43 @@ async function rb2(ctx) {
   const criteria = [];
   const rollback = helm(ctx, ["rollback", ctx.release, String(ctx.state.preUpgradeRevision), "--timeout", "10m"]);
   criteria.push(criterion("helm rollback to N-1 accepted by Helm", rollback.status === 0, { to: ctx.state.preUpgradeRevision }));
+  if (rollback.status !== 0) return verdict(criteria);
   const ready = waitRollout(ctx, 120);
   const logs = kubectl(ctx, ["logs", `deploy/${fullname(ctx)}`, "-c", "amc-studio", "--tail=200"], { quiet: true }).stdout
     + kubectl(ctx, ["logs", `deploy/${fullname(ctx)}`, "-c", "amc-studio", "--previous", "--tail=200"], { quiet: true }).stdout;
   const refusal = /ledger schema version \d+ is newer than this AMC[^\n]*/.exec(logs)?.[0] ?? null;
   criteria.push(criterion("N-1 refuses the newer schema with a clear error", !ready.ready && refusal !== null, { ready: ready.ready, refusal }));
+  if (ready.ready || !refusal) return verdict(criteria);
   // Restore: stop Studio, restore into a fresh directory on the same volume, swap .amc, start again.
-  kubectl(ctx, ["scale", `deploy/${fullname(ctx)}`, "--replicas=0"]);
-  kubectl(ctx, ["wait", "--for=delete", "pod", "-l", `app.kubernetes.io/instance=${ctx.release}`, "--timeout=180s"]);
+  const stopped = kubectl(ctx, ["scale", `deploy/${fullname(ctx)}`, "--replicas=0"]).status === 0
+    && kubectl(ctx, ["wait", "--for=delete", "pod", "-l", `app.kubernetes.io/instance=${ctx.release}`, "--timeout=180s"]).status === 0;
+  criteria.push(criterion("Studio stopped before opening the workspace for restore", stopped));
+  if (!stopped) return verdict(criteria);
   const pod = `${ctx.release}-rb2-restore`;
   // Deliberately N-1: RB-2 is about N-1 restoring its own pre-upgrade backup (N would migrate the restored ledger again).
   const started = startToolPod(ctx, { name: pod, claim: fullname(ctx), image: imageBase(ctx) });
   const restored = started ? restoreInPod(ctx, { pod, backup, target: "/data/amc/.p206-restore" }) : { status: 1, stderr: "tool pod did not start" };
   const warnings = started ? restoreWarnings(ctx, { pod, target: "/data/amc/.p206-restore" }) : { all: [], unexpected: [] };
-  const swapped = restored.status === 0
-    && kubectl(ctx, ["exec", pod, "--", "sh", "-c", "set -e; cd /data/amc; rm -rf .amc; mv .p206-restore/.amc .amc; rm -rf .p206-restore"]).status === 0;
+  const candidate = restored.status === 0 ? ledgerSnapshot(ctx, { pod, container: "tool",
+    db: "/data/amc/.p206-restore/.amc/evidence.sqlite" }) : null;
+  const checked = candidate?.integrity === "ok" && candidate.linked && warnings.unexpected.length === 0
+    && isPrefix(ctx.state.preUpgradeSnapshot, candidate);
+  criteria.push(criterion("staged ledger contains the pre-upgrade history and passes integrity checks", checked, summary(candidate)));
+  // Keep the migrated workspace for recovery. A retry must never overwrite either copy.
+  const swapped = checked && kubectl(ctx, ["exec", pod, "--", "sh", "-c",
+    "set -e; cd /data/amc; test ! -e .p206-migrated; test ! -L .p206-migrated; test -d .p206-restore/.amc; " +
+    "mv .amc .p206-migrated; mv .p206-restore/.amc .amc || { mv .p206-migrated .amc; exit 1; }"]).status === 0;
   criteria.push(criterion("pre-upgrade backup restored", swapped, { exit: restored.status, warnings: warnings.all, message: restored.stderr.trim().split("\n").at(-1) }));
-  kubectl(ctx, ["delete", "pod", pod, "--wait=true"], { quiet: true });
-  kubectl(ctx, ["scale", `deploy/${fullname(ctx)}`, "--replicas=1"]);
+  const detached = started && kubectl(ctx, ["delete", "pod", pod, "--wait=true"], { quiet: true }).status === 0;
+  criteria.push(criterion("restore pod released the volume", detached));
+  if (!swapped || !detached) return verdict(criteria);
+  const restarted = kubectl(ctx, ["scale", `deploy/${fullname(ctx)}`, "--replicas=1"]).status === 0;
+  criteria.push(criterion("Studio restarted with the checked workspace", restarted));
+  if (!restarted) return verdict(criteria);
   const back = waitRollout(ctx);
   const snapshot = ledgerSnapshot(ctx);
   criteria.push(criterion("N-1 serves the restored workspace", back.ready, { readyMs: back.ms }));
+  if (!back.ready) return verdict(criteria);
   criteria.push(criterion("PRAGMA integrity_check returns ok", snapshot?.integrity === "ok" && snapshot.linked, summary(snapshot)));
   criteria.push(criterion("restored chain starts with the pre-upgrade chain", isPrefix(ctx.state.preUpgradeSnapshot, snapshot)));
   const turn = await governedTurn(ctx);
