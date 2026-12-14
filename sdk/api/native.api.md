@@ -422,6 +422,7 @@ export interface AgentSessionInit {
     readonly policyDigest: string;
     readonly tools?: "none" | "workspace";
     readonly expectedToolsDigest?: string;
+    readonly journalAllCalls?: true;
     readonly unconfinedShell?: ExplicitShellOptIn;
     readonly trustWorkspace?: boolean | TrustConsentSource;
     readonly leaseToken?: string;
