@@ -73,6 +73,10 @@
 .try-checks span { font-weight: 750; color: var(--accent); padding-right: 4px; }
 .try-warn, .try-warn span { color: var(--wait); }
 .try-tip { color: var(--muted); font-size: .95rem; }
+#trialHistory ol { padding: 0; list-style: none; }
+#trialHistory li { padding: 10px 0; border-top: 1px solid var(--accent); }
+#trialHistory li strong, #trialHistory li span { display: block; }
+#trialHistory li a { display: inline-block; padding: 5px 0; }
 #trialAlert { background: var(--stop-soft); border-inline-start: 4px solid var(--stop); padding: 14px; margin: 12px 0; }
 @media (max-width: 1060px) {
   .try-columns { grid-template-columns: minmax(0,1fr); }

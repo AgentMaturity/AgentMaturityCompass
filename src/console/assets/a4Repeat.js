@@ -103,9 +103,54 @@ export function repeatForm(project, draft, choice, example, plan) {
       <p>If a check only fits the first example, choose Change setup before you run this one.</p>
       ${choice.checks ? previewReplyRules(choice.checks, true) : "<p>Review this reply yourself. No automatic checks are set.</p>"}
       <p><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(choice.repeatOf)}">See the original run</a></p>
+      ${choice.checks ? `<button type="button" class="secondary" data-trial="history" aria-controls="trialHistory">Check recent runs</button>
+        <p class="muted">Compare the last five repeats with the original. No model call.</p>
+        <div id="trialHistory" aria-live="polite"></div>` : ""}
       <p class="muted">Removing the shortcut keeps your project notes and run history.</p>
       <button type="button" class="secondary" data-trial="remove-setup">Remove shortcut</button>
     </div></div></form>`;
+}
+
+async function repeatResult(source, task, read) {
+  if (["running", "starting", "verifying"].includes(task.state)) return { detail: "Still running" };
+  if (task.state !== "closed" || !task.sessionId || task.turnEndReason !== "complete") return { detail: "Run incomplete" };
+  try {
+    const { comparison, replyCheck } = await read({ taskId: task.taskId, sessionId: task.sessionId });
+    if (!comparison?.changes || comparison.taskId !== source || comparison.earlier !== "passed" ||
+        comparison.now !== replyCheck?.status || !["passed", "did-not-pass"].includes(comparison.now))
+      return { detail: "Comparison unavailable" };
+    const { request, replyText, rulesLost } = comparison.changes;
+    const facts = [request === "same" ? "Same request" : "Different request", replyText === "same" ? "identical reply" : "different reply"];
+    if (rulesLost.length) facts.push(rulesLost.map(id => replyRuleLabels[id]).join(", "));
+    return { passed: comparison.now === "passed", detail: facts.join(" · ") };
+  } catch (error) {
+    if (error?.status !== 409 && error?.status !== 404) throw error;
+    return { detail: "Record unavailable" };
+  }
+}
+
+/** Verify on request, one at a time. Unfinished or unverified attempts still occupy a place in this window. */
+export async function recentRunsHtml(project, source, tasks, read) {
+  const runs = tasks.filter(row => !row.archived && row.agentId === project.agentId &&
+    row.trial?.projectId === project.projectId && row.trial.repeatOf === source)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
+  if (!runs.length) return "<p>No repeats found for this shortcut. Archived runs are outside this check.</p>";
+  const rows = [];
+  let passed = 0, failed = 0;
+  for (const task of runs) {
+    const result = await repeatResult(source, task, read);
+    if (result.passed === true) passed++;
+    if (result.passed === false) failed++;
+    const label = result.passed === true ? "Passed" : result.passed === false ? "Missed a rule" : "Unconfirmed";
+    const link = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(task.taskId);
+    rows.push(`<li><a href="${link}">${esc(new Date(task.createdAt).toLocaleString())}</a>
+      <strong${result.passed === false ? ' class="try-warn"' : ""}>${label}</strong>
+      <span>${esc(result.detail)}</span></li>`);
+  }
+  return `<h4>Recent text checks</h4>
+    <p><strong>${passed} passed · ${failed} missed a rule · ${runs.length - failed - passed} unconfirmed</strong></p>
+    <ol>${rows.join("")}</ol>
+    <p class="muted">Newest first. This snapshot excludes archived runs and the original. Text checks can miss factual mistakes.</p>`;
 }
 
 export function savePanel(checks) {

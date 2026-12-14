@@ -1,7 +1,7 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
 import { mountSources } from "./a4Sources.js";
-import { assessmentNote, mountDrafts, originalExample, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
+import { assessmentNote, mountDrafts, originalExample, recentRunsHtml, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
@@ -505,6 +505,19 @@ export async function mountTrial() {
       await loadDraft(project.projectId);
       await connect(save ? "saved" : "edit");
       el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Saved tasks to run it again." : "Shortcut removed. Earlier notes and records remain.";
+    });
+    else if (action === "history") void perform(async () => {
+      const output = el("trialHistory");
+      if (!output || !selection.repeatOf) return;
+      el("trialAlert").hidden = true;
+      output.textContent = "Checking recent records…";
+      try {
+        const { tasks } = await apiNativeRequest(native + query());
+        output.innerHTML = await recentRunsHtml(project, selection.repeatOf, tasks, item => post(path() + "/trial/manifest", item));
+      } catch (error) {
+        output.textContent = "Recent results unavailable. Try again after checking your access and connection.";
+        throw error;
+      }
     });
     else if (action === "reuse") void perform(reuseOriginal);
     else if (action === "repeat" || (action === "back" && selection.repeatOf))

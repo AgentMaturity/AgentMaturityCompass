@@ -410,6 +410,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.getByRole("link", { name: "Try this draft", exact: true }).click({ timeout: 20_000 });
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await check(input).toHaveValue("");
+      await click("Check recent runs");
+      await check(page.locator("#trialHistory")).toContainText("No repeats");
       expect(dispatches).toHaveLength(2);
       await page.goto(f.base + "/console/home");
       await page.locator("#homeBuildTile").click({ timeout: 15_000 });
@@ -497,6 +499,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.reload();
       await check(page.locator("#trialComparison")).toContainText("Both replies passed", { timeout: 20_000 });
       await click("Use saved task");
+      const countBeforeHistory = dispatches.length;
+      await click("Check recent runs");
+      await check(page.locator("#trialHistory")).toContainText("1 passed", { timeout: 25_000 });
+      await check(page.locator("#trialHistory")).toContainText("Different request");
+      await check(page.locator("#trialHistory a")).toHaveCount(1);
+      expect(dispatches).toHaveLength(countBeforeHistory);
+      await see("repeat-history");
       await click("Remove shortcut");
       await check(page.locator("#trialProvider")).toBeVisible();
       await page.reload();

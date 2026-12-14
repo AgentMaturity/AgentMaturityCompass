@@ -4,6 +4,7 @@ import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
+import { recentRunsHtml } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -120,6 +121,39 @@ test("a saved check can fail on an identical request without proving the model c
   const unmatched = comparisonPanel({ projectId: "review" }, comparison);
   expect(unmatched).toContain("Exact comparison unavailable");
   expect(unmatched).not.toMatch(/same request|previously passing check failed|Both replies passed/);
+});
+
+test("a saved task reports the latest five attempts, including missing or unfinished records", async () => {
+  const project = { projectId: "desk", agentId: "agent" };
+  const row = (n: number) => ({ taskId: String(n), agentId: "agent", sessionId: "s" + n, createdAt: n, state: "closed",
+    turnEndReason: "complete", trial: { projectId: "desk", repeatOf: "first" } });
+  const tasks = [row(1), row(3), row(2), { ...row(4), state: "running" }, row(5), row(6),
+    { ...row(7), archived: true }, { ...row(8), agentId: "elsewhere" },
+    { ...row(9), trial: { projectId: "second", repeatOf: "first" } },
+    { ...row(10), trial: { projectId: "desk", repeatOf: "second" } }];
+  const opened: string[] = [];
+  const read = async ({ taskId }: { taskId: string }) => {
+    opened.push(taskId);
+    if (taskId === "3") throw Object.assign(new Error("unavailable"), { status: 409 });
+    const status = taskId === "6" ? "did-not-pass" : "passed";
+    return { replyCheck: { status }, comparison: { earlier: "passed", now: status,
+      taskId: taskId === "2" ? "unrelated" : "first", changes: { request: "same", replyText: "changed",
+        rulesLost: status === "passed" ? [] : ["requiredTerms"], rulesGained: [] } } };
+  };
+  const html = await recentRunsHtml(project, "first", tasks, read);
+  expect(opened).toEqual(["6", "5", "3", "2"]);
+  expect(html).toContain("1 passed");
+  expect(html).toContain("1 missed a rule");
+  expect(html).toContain("3 unconfirmed");
+  expect(html).toContain("Required words or numbers");
+  expect(html).toContain("Same request");
+  expect(html).toContain("Still running");
+  expect(html).not.toContain("&amp;task=1");
+  expect(html.indexOf("&amp;task=6")).toBeLessThan(html.indexOf("&amp;task=5"));
+  expect(await recentRunsHtml(project, "first", [], read)).toContain("No repeats");
+  await expect(recentRunsHtml(project, "first", tasks, async () => {
+    throw Object.assign(new Error("signed out"), { status: 401 });
+  })).rejects.toThrow(/signed out/);
 });
 
 test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {
