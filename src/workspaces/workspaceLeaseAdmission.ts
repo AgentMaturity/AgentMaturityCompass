@@ -33,7 +33,7 @@ function workspaceFromLeaseToken(token: string): string | null {
   }
 }
 
-export function verifyWorkspaceLeaseToken(
+function verifyWorkspaceLeaseToken(
   manager: WorkspaceManager,
   workspaceId: string,
   leaseToken: string

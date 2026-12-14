@@ -27,8 +27,10 @@ See [API_SURFACES.md](./API_SURFACES.md) for the boundary and deprecation mappin
 ## Trust and Anti-Cheat
 
 - Lease auth is required for bridge write/provider routes (health is unauthenticated).
-- Workspace is taken from lease claim. A request carrying a lease that verifies under another workspace is refused and
-  audited in the requested workspace; a lease that does not verify is refused without a ledger row.
+- Workspace is taken from lease claim. In host mode, a request under `/w/:workspaceId/` carrying a lease that verifies
+  under another workspace is refused and audited in the requested workspace; a lease naming another workspace that does
+  not verify there is refused without a ledger row. A provider call that reaches the bridge itself with a missing or
+  invalid lease is refused and recorded in the ledger.
 - A `session_id` (`/bridge/evidence`) or `sessionId` (`/bridge/telemetry`) beginning `a4-` is refused (400,
   `A4_SESSION_RESERVED`): that namespace witnesses A4 Forge transitions, and the ledger accepts no writer there but the
   A4 store.
