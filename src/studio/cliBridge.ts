@@ -42,7 +42,7 @@ export type CliBridgeAccess = "full" | "restricted";
  * bridge (`/cli` and everything under `/cli/`): it answers 404 to every caller, and a signed-in caller gets the same answer as
  * for an unknown path.
  */
-export function isCliBridgePath(pathname: string): boolean {
+function isCliBridgePath(pathname: string): boolean {
   return pathname === "/cli" || pathname.startsWith("/cli/");
 }
 
