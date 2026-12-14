@@ -29,7 +29,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID, type KeyObject } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
 import { ensureSigningKeys, signHexDigestWith } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
@@ -109,10 +109,22 @@ function toSession(row: Record<string, unknown>): SessionRecord {
 // Blob publication can need a cold continuity check while the writer already
 // holds the chain-head lock. Use its transaction and its selected driver. A
 // separate connection could wait on this writer or see an earlier snapshot.
-const publishing = new AsyncLocalStorage<{ workspace: string; rows: () => EvidenceEvent[] }>();
-export function postgresPublicationRows(workspace: string): EvidenceEvent[] | null {
+type SessionSnapshot = PostgresChainSnapshot & { readonly sessions: SessionRecord[] };
+const publishing = new AsyncLocalStorage<{ workspace: string; token: object; read: () => SessionSnapshot }>();
+export function postgresPublication(workspace: string) {
   const current = publishing.getStore();
-  return current?.workspace === workspace ? current.rows() : null;
+  return current && resolve(current.workspace) === resolve(workspace) ? current : null;
+}
+
+/** A snapshot must name this workspace's chain, include its signed floor, and authenticate
+ * all the selected references. The publication caller reads the floor before this snapshot. */
+export function authenticatedPostgresEvents(workspace: string, snapshot: SessionSnapshot,
+    signed: ReturnType<typeof readSignedPostgresHeadForCheck>) {
+  if (!snapshot.head || postgresChainProblems(workspace, snapshot, signed).length > 0) return null;
+  const prior = snapshot.events.map(entry => entry.event);
+  if (prior.length && !verifyStoredSessionEventMetadata(workspace, prior,
+    { sessionRecords: snapshot.sessions, trust: workspaceSelfTrust(workspace) }).ok) return null;
+  return prior;
 }
 
 function payloadSha(payload: string | Buffer | undefined): string {
@@ -135,6 +147,7 @@ export class PostgresSessionEventStore implements SessionEventStore {
   private readonly client: SyncPgClient;
   private readonly unsignedSignatures = process.env.AMC_NO_SIGN === "1";
   private readonly monitorSigningKey: () => KeyObject;
+  private readonly publicationToken = {};
   private opsPolicyCache: ReturnType<typeof loadOpsPolicy> | null = null;
   private closed = false;
 
@@ -156,9 +169,7 @@ export class PostgresSessionEventStore implements SessionEventStore {
       const signed = readSignedPostgresHeadForCheck(workspace);
       const snapshot = this.readChainSnapshot();
       if (snapshot === null) throw new Error("Postgres writer has no chain id");
-      const prior = snapshot.events.map((entry) => entry.event);
-      const verified = verifyStoredSessionEventMetadata(workspace, prior, { sessionRecords: snapshot.sessions, trust: workspaceSelfTrust(workspace) });
-      if ((prior.length > 0 && !verified.ok) || postgresChainProblems(workspace, snapshot, signed).length > 0) {
+      if (!authenticatedPostgresEvents(workspace, snapshot, signed)) {
         throw new Error("Postgres writer refused: existing history failed authentication; restore the original evidence before appending");
       }
       options.beforeWriterOpen?.();
@@ -208,9 +219,8 @@ export class PostgresSessionEventStore implements SessionEventStore {
         assertSessionWriteAllowed(input, last === undefined ? null : toEvent(last), this.readSessionRecord(input.sessionId));
         const prevHash = String(head.head_hash);
         const seq = Number(head.head_seq) + 1;
-        const stored = publishing.run({ workspace: this.workspace,
-          rows: () => this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND (canonical_payload_path IS NOT NULL OR payload_path IS NOT NULL OR blob_ref IS NOT NULL)`,
-            [this.chainId]).rows.map(toEvent)
+        const stored = publishing.run({ workspace: this.workspace, token: this.publicationToken,
+          read: () => this.snapshotInTransaction(this.chainId!)
         }, () => storeSessionPayload(this.workspace, this.getOpsPolicy(), input.payload));
         const row = buildSessionEventRow({ id, ts, input, metaJson, stored, prevHash, sign: (digest) => this.signMonitorDigest(digest) });
         const values = [this.chainId, seq, ...EVENT_READ_COLUMNS.map((column) => row[column as keyof EvidenceEvent] ?? null)];
@@ -285,17 +295,19 @@ export class PostgresSessionEventStore implements SessionEventStore {
    * snapshot (REPEATABLE READ), so a live writer cannot make them disagree.
    * Null on a read-only open of a workspace that never wrote to Postgres.
    */
-  readChainSnapshot(): (PostgresChainSnapshot & { readonly sessions: SessionRecord[] }) | null {
+  readChainSnapshot(): SessionSnapshot | null {
     this.assertOpen();
     const chainId = this.chainId;
     if (chainId === null) return null;
-    return this.transaction(() => {
-      const head = this.client.query("SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1", [chainId]).rows[0];
-      const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(", ")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])
-        .rows.map((row) => ({ seq: Number(row.chain_seq), event: toEvent(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "chain_seq"))) }));
-      const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);
-      return { chainId, events, sessions, head: head === undefined ? null : { hash: String(head.head_hash), seq: Number(head.head_seq) } };
-    }, "BEGIN ISOLATION LEVEL REPEATABLE READ");
+    return this.transaction(() => this.snapshotInTransaction(chainId), "BEGIN ISOLATION LEVEL REPEATABLE READ");
+  }
+
+  private snapshotInTransaction(chainId: string): SessionSnapshot {
+    const head = this.client.query("SELECT head_hash, head_seq FROM amc_chain_heads WHERE chain_id = $1", [chainId]).rows[0];
+    const events = this.client.query(`SELECT chain_seq, ${EVENT_READ_COLUMNS.join(", ")} FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq ASC`, [chainId])
+      .rows.map(row => ({ seq: Number(row.chain_seq), event: toEvent(Object.fromEntries(Object.entries(row).filter(([key]) => key !== "chain_seq"))) }));
+    const sessions = this.client.query(`${SESSION_SELECT} WHERE chain_id = $1`, [chainId]).rows.map(toSession);
+    return { chainId, events, sessions, head: head === undefined ? null : { hash: String(head.head_hash), seq: Number(head.head_seq) } };
   }
 
   /** A retry whose first attempt committed returns that row; anything else under a used id is refused. */

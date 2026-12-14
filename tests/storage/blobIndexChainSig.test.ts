@@ -211,6 +211,22 @@ describe("blob index chain-head signature", () => {
     });
   });
 
+  it("leaves ordinary .blob attachments outside AMC's managed content directory alone", () => {
+    withWorkspace(workspace => {
+      const ledger = openLedger(workspace);
+      try {
+        const sessionId = "attachment";
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: "plain",
+          payloadPath: "artifacts/report.blob", meta: {} });
+        ledger.sealSession(sessionId);
+        expect(ledger.getAllEvents().some(row => row.payload_path === "artifacts/report.blob")).toBe(true);
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+        storeN(workspace, 1);
+      } finally { ledger.close(); }
+    });
+  });
+
   it("verification and publication agree that an empty line interrupts the signed history", () => {
     withWorkspace(workspace => {
       storeN(workspace, 2);

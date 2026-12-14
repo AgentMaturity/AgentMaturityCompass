@@ -8,13 +8,14 @@ import { blobRowHash } from "../../keys/blobIndexState.js";
 import type { EvidenceEvent } from "../../types.js";
 import { readContainedStream } from "../../utils/containedFs.js";
 import { parseBlobIndexLine, maxBlobIndexRowBytes as rowLimit, type BlobIndexRow } from "./blobSchema.js";
-import { visitAlternateReferences } from "./alternateReferences.js";
+import { preparePostgresReferences, visitAlternateReferences, type PostgresReferences } from "./alternateReferences.js";
 
 type Locator = Pick<EvidenceEvent, "canonical_payload_path" | "payload_path" | "payload_sha256" | "blob_ref">;
 type Entry = Pick<BlobIndexRow, "path" | "payloadSha256">;
 const relativeIndex = ".amc/blobs/index.jsonl";
 const blob = /^\.amc\/blobs\/(?:v1\/)?(blob_[a-z2-7]{26})\.blob$/;
 const portable = (path: string) => path.replaceAll("\\", "/");
+const managed = (path: string) => path.startsWith(".amc/blobs/") && path.endsWith(".blob");
 
 /** The signed event commits to the canonical path, even after retention clears
  * the live path. blob_ref is only a hint. Migration 5 also filled it for .txt. */
@@ -22,17 +23,17 @@ export function matchesBlobIndex(event: Locator, indexed: ReadonlyMap<string, En
   const path = portable(event.canonical_payload_path ?? event.payload_path ?? "");
   const id = blob.exec(path)?.[1];
   if (!id) return !/^blob_[a-z2-7]{26}$/.test(event.blob_ref ?? "") &&
-    !path.endsWith(".blob") && !event.payload_path?.endsWith(".blob");
+    !managed(path) && !managed(portable(event.payload_path ?? ""));
   const row = indexed.get(id);
   return !!row && (!event.blob_ref || event.blob_ref === id) && portable(row.path) === path &&
     (!event.payload_path || portable(event.payload_path) === path) && row.payloadSha256 === event.payload_sha256;
 }
 
-export function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, Entry>) {
+export function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, Entry>, postgres: PostgresReferences) {
   const check = (event: Locator) => {
     if (!matchesBlobIndex(event, indexed)) throw new Error("The signed index no longer covers the retained ledger. Check the workspace before appending.");
   };
-  visitAlternateReferences(workspace, check);
+  visitAlternateReferences(workspace, postgres, check);
   const path = join(workspace, ".amc", "evidence.sqlite");
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return;
@@ -44,20 +45,27 @@ export function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<st
   } finally { db.close(); }
 }
 
-type Publication = { head: string; stamp: string };
+type Publication = { head: string; stamp: string; writer?: object };
 const publications = new Map<string, Publication>();
 const stamp = (file: Stats) => [file.dev, file.ino, file.size, file.ctimeMs, file.mtimeMs].join(":");
 
-export function rememberPublication(workspace: string, head: string, file: Stats) {
+export function prepareBlobReferences(workspace: string, useDefaultWriter: boolean) {
+  const last = useDefaultWriter ? publications.get(resolve(workspace)) : undefined;
+  const file = last?.writer && lstatSync(join(workspace, relativeIndex), { throwIfNoEntry: false });
+  return preparePostgresReferences(workspace, file && stamp(file) === last?.stamp ? last.writer : undefined);
+}
+
+export function rememberPublication(workspace: string, head: string, file: Stats, writer?: object) {
   const key = resolve(workspace);
   publications.delete(key);
   if (publications.size >= 64) publications.delete(publications.keys().next().value!);
-  publications.set(key, { head, stamp: stamp(file) });
+  publications.set(key, { head, stamp: stamp(file), writer });
 }
 
-export function checkContinuity(workspace: string, prior: { hash: string; opened: Stats } | null) {
+export function checkContinuity(workspace: string, prior: { hash: string; opened: Stats } | null, postgres: PostgresReferences) {
   const last = publications.get(resolve(workspace));
-  if (prior && last && prior.hash === last.head && stamp(prior.opened) === last.stamp) return;
+  if (prior && last && prior.hash === last.head && stamp(prior.opened) === last.stamp && !postgres?.rows &&
+      last.writer === postgres?.token) return;
   const indexed = new Map<string, Entry>();
   let previous = "", witnessed = !last;
   if (prior) readContainedStream(workspace, relativeIndex, (fd, opened) => {
@@ -86,5 +94,5 @@ export function checkContinuity(workspace: string, prior: { hash: string; opened
     if (tail.length) throw new Error("The blob index ends in an incomplete row.");
   });
   if (!witnessed || previous !== (prior?.hash ?? "")) throw new Error("Blob continuity failed. The last known signed head is missing.");
-  checkLedgerReferences(workspace, indexed);
+  checkLedgerReferences(workspace, indexed, postgres);
 }

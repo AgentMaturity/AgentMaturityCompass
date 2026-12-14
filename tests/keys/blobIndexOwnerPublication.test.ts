@@ -339,6 +339,28 @@ test.each(["sqlite", "jsonl"] as const)("a provider writer refuses a valid earli
   expect(verifyBlobIndexChain(f.workspace, f.trust).ok).toBe(true);
 });
 
+test("a child that expires during the history check cannot sign a backdated blob", async () => {
+  const f = fixture();
+  await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS });
+  storeEncryptedBlob(f.workspace, Buffer.from("existing"));
+  const expires = Date.parse(parseBlobIndexAuthority(f.read(BLOB_AUTHORITY_CURRENT)).authority.notAfter);
+  const index = f.read(".amc/blobs/index.jsonl"), listing = readdirSync(f.target(".amc/blobs"));
+  const prefix = blobState.blobPrefix;
+  const clock = vi.spyOn(Date, "now");
+  const read = vi.spyOn(blobState, "blobPrefix").mockImplementation(snapshot => {
+    const head = prefix(snapshot);
+    clock.mockReturnValue(expires);
+    return head;
+  });
+  try {
+    expect(() => storeEncryptedBlob(f.workspace, Buffer.from("expired"))).toThrow(/expir|valid/i);
+    expect(read).toHaveBeenCalled();
+    expect(f.read(".amc/blobs/index.jsonl")).toEqual(index);
+    expect(readdirSync(f.target(".amc/blobs"))).toEqual(listing);
+  } finally { read.mockRestore(); clock.mockRestore(); }
+  storeEncryptedBlob(f.workspace, Buffer.from("still valid"));
+});
+
 test("a malformed live prefix selected under the real append lock refuses before another payload and restores", async () => {
   const f = fixture(); await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS }); storeEncryptedBlob(f.workspace, Buffer.from("existing actual prefix"));
   const index = f.read(".amc/blobs/index.jsonl"), before = readdirSync(f.target(".amc/blobs")), count = f.signatures(), original = blobState.withBlobIndexLock;

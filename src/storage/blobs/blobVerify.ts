@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { EvidenceEvent } from "../../types.js";
-import { visitAlternateReferences } from "./alternateReferences.js";
+import { preparePostgresReferences, visitAlternateReferences } from "./alternateReferences.js";
 import { pathExists } from "../../utils/fs.js";
 import { openLedger } from "../../ledger/ledger.js";
 import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex } from "./blobStore.js";
@@ -74,7 +74,8 @@ export function verifyBlobStore(
     const ledger = openLedger(workspace);
     try {
       for (const event of ledger.getAllEvents()) check(event);
-      visitAlternateReferences(workspace, check);
+      try { visitAlternateReferences(workspace, preparePostgresReferences(workspace), check); }
+      catch { errors.push("Cannot verify retained JSONL or PostgreSQL session records. Check the stored history and its signed head."); }
     } finally {
       ledger.close();
     }

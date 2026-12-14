@@ -10,6 +10,7 @@ import { ensureContainedDir, readContainedOrNull, readContainedStream } from "..
 import { writeFileAtomic } from "../../utils/fs.js";
 import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, parseBlobIndexLine, maxBlobIndexRowBytes as maximumRow } from "./blobSchema.js";
 import { checkContinuity, rememberPublication } from "./blobIndexContinuity.js";
+import type { PostgresReferences } from "./alternateReferences.js";
 
 const index = ".amc/blobs/index.jsonl";
 const sidecar = index + ".sig";
@@ -54,7 +55,7 @@ function appendExisting(path: string, before: Stats, bytes: Buffer) {
 
 type RowInput = Pick<BlobIndexRow, "ts" | "blobId" | "keyVersion" | "path" | "payloadSha256" | "encryptedBytes">;
 
-export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyPem: string, payload: () => void) {
+export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyPem: string, postgres: PostgresReferences, payload: () => void) {
   // A locked development process has no durable signing key. Keep those captures in
   // the unsigned store even on a fresh workspace so a later real key never attests to them.
   const unsigned = row.keyVersion === 0;
@@ -74,7 +75,8 @@ export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyP
           !verifyHexDigestAny(prior.hash, sig.signature, getPurposeKeyHistory(workspace, "artifact-seal")))
         throw new Error("The previous blob index signature does not verify for the artifact-seal purpose.");
     } else if (sigBytes) return mismatchedHead();
-    checkContinuity(workspace, prior);
+    checkContinuity(workspace, prior, postgres);
+    postgres?.assertCurrent();
   }
 
   const pending = { v: 1 as const, ...row, prev: prior?.hash ?? "" };
@@ -91,6 +93,6 @@ export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyP
   if (signature) {
     const file = appended ?? lstatSync(path);
     writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);
-    rememberPublication(workspace, full.hash, file);
+    rememberPublication(workspace, full.hash, file, postgres?.token);
   }
 }

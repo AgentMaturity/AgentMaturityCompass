@@ -9,6 +9,7 @@ import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { readContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { lastBlobIndexHash, publishDefaultBlob, unsignedBlobIndex } from "./blobIndexTail.js";
+import { prepareBlobReferences } from "./blobIndexContinuity.js";
 import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
 import { parseBlobIndex, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
@@ -163,6 +164,7 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   // Resolve/migrate any ordinary vault key before taking the common local publication lock.
   const privateKeyPem = prepared === null ? getSigningKey(workspace, "artifact-seal") : null;
   const unvaulted = prepared === null && process.env.AMC_NO_SIGN === "1" && !vaultStatus(workspace).unlocked;
+  const postgres = keyMeta.keyVersion === 0 ? null : prepareBlobReferences(workspace, prepared === null);
   return withBlobIndexLock(workspace, () => {
   if (prepared === null) assertVaultBlobSignerCurrent(workspace, privateKeyPem!, unvaulted);
   let blobId = nextBlobId();
@@ -184,9 +186,9 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   const row = () => ({ ts: Date.now(), blobId, keyVersion: keyMeta.keyVersion, path: storedPath,
     payloadSha256: envelope.payloadSha256, encryptedBytes: encoded.byteLength });
   if (prepared === null) {
-    publishDefaultBlob(workspace, row(), privateKeyPem!, () => writeFileAtomic(fullPath, encoded, 0o600));
+    publishDefaultBlob(workspace, row(), privateKeyPem!, postgres, () => writeFileAtomic(fullPath, encoded, 0o600));
   } else {
-    const final = finishBlobAppend(prepared, row(), key), published: string[] = [];
+    const final = finishBlobAppend(prepared, row(), key, postgres), published: string[] = [];
     try {
       writeFileAtomic(fullPath, encoded, 0o600); published.push(storedPath);
       writeFileAtomic(blobIndexPath(workspace), `${final.indexBytes?.toString("utf8") ?? ""}${JSON.stringify(final.row)}\n`, 0o644); published.push(".amc/blobs/index.jsonl");

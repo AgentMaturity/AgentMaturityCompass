@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import * as blobState from "../src/keys/blobIndexState.js";
 import { initWorkspace } from "../src/workspace.js";
 import { storeEncryptedBlob } from "../src/storage/blobs/blobStore.js";
 import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
@@ -655,6 +656,49 @@ describe("security review fixes (P2-09d)", () => {
 
   it("a clean Postgres workspace verifies", () => {
     expect(verifyAlternateBackendEvidence(pinnedWorkspace(), null)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  it("collects Postgres references before taking the local publication lock", () => {
+    const lock = blobState.withBlobIndexLock;
+    let inside = false;
+    const queries: boolean[] = [];
+    const original = SyncPgClient.prototype.query;
+    const capture = vi.spyOn(SyncPgClient.prototype, "query").mockImplementation(function (this: SyncPgClient, ...args) {
+      queries.push(inside);
+      return original.apply(this, args);
+    });
+    const intercept = vi.spyOn(blobState, "withBlobIndexLock").mockImplementation((workspace, operation) => lock(workspace, () => {
+      inside = true;
+      try { return operation(); } finally { inside = false; }
+    }));
+    try {
+      const ws = pinnedWorkspace();
+      expect(intercept).toHaveBeenCalled();
+      expect(queries.length).toBeGreaterThan(0);
+      expect(queries).not.toContain(true);
+      queries.length = 0;
+      const path = join(ws, ".amc/blobs/index.jsonl");
+      writeFileSync(path, readFileSync(path));
+      storeEncryptedBlob(ws, Buffer.from("outside session"));
+      expect(queries.length).toBeGreaterThan(0);
+      expect(queries).not.toContain(true);
+    } finally { intercept.mockRestore(); capture.mockRestore(); }
+  }, TIMEOUT_MS);
+
+  it("a different Postgres database cannot turn a retained history into an empty blob check", () => {
+    const first = pinnedWorkspace();
+    const second = pinnedWorkspace();
+    const url = (ws: string) => join(pgDir(ws), "url");
+    const index = join(first, ".amc/blobs/index.jsonl"), bytes = readFileSync(index);
+    expect(process.env[POSTGRES_URL_FILE_ENV]).toBe(url(second));
+    expect(verifyBlobStore(first)).toMatchObject({ ok: false, errors: [expect.stringMatching(/PostgreSQL/)] });
+    // Simulate another process restoring the index before the first local writer opens it.
+    writeFileSync(index, bytes);
+    expect(() => storeEncryptedBlob(first, Buffer.from("must be refused"))).toThrow(/PostgreSQL/);
+    expect(readFileSync(index)).toEqual(bytes);
+    process.env[POSTGRES_URL_FILE_ENV] = url(first);
+    expect(verifyBlobStore(first)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+    storeEncryptedBlob(first, Buffer.from("restored"));
   }, TIMEOUT_MS);
 
   it("tail deletion that also rewinds amc_chain_heads is caught by the workspace's signed head", () => {
