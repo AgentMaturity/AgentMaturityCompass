@@ -698,6 +698,11 @@ async function dispatch(route: A4Route): Promise<void> {
       if (projectRead(route, projectId, tail)) return;
     } else {
       assertQuery(route.params, []);
+      const drafts = /^\/trial\/drafts\/(review|run|read|merge)$/.exec(tail);
+      if (drafts) {
+        const { handleParallelDrafts } = await import("./parallelDrafts.js");
+        return handleParallelDrafts(route, projectId, drafts[1]!);
+      }
       if (tail === "/trial/manifest") {
         const { handleTrialManifest } = await import("./trialRouter.js");
         return handleTrialManifest(route, projectId);

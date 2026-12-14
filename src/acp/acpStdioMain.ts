@@ -300,7 +300,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // reach a fake host, every request fails, and a turn "succeeds" having said
   // nothing -- which is how this was first shipped and what an end-to-end test
   // caught: the conversation completed and the agent produced no text at all.
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({})
+  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({ studioSample: init.trialReview !== undefined })
     : route.providerId === "ondevice" ? onDeviceTransport : undefined;
 
   // P1-79: each session's lease, minted at session/new, load or fork before the session opens; PRINCIPAL_UNRESOLVED is coded.

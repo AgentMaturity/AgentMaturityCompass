@@ -5,6 +5,7 @@ import { assessmentNote, mountDrafts, repeatForm, savedSetup, shortcutCard, shor
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
+import { pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
 import * as view from "./a4TrialView.js";
 
 const native = "/api/v1/native-tasks";
@@ -38,7 +39,7 @@ export async function mountTrial() {
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
-  let suggestedFor;
+  let suggestedFor, pairInput, pairResultData, pairReceipt;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
@@ -95,6 +96,7 @@ export async function mountTrial() {
     pack = item;
     draft = view.draftFor(pack);
     selection.example = pack.example;
+    pairInput = undefined;
     draw(0, view.choose(starters, pack), false);
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
@@ -126,7 +128,7 @@ export async function mountTrial() {
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }
-    draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection }));
+    draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection }, pairInput));
     if (unavailable) {
       fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
       const remove = document.createElement("button");
@@ -192,14 +194,23 @@ export async function mountTrial() {
     if (hide) option.checked = false;
   }
   function practiceFields() {
-    const allowed = !["stub", "handoff"].includes(el("trialProvider").value);
-    const practice = allowed && el("trialMode").value === "practice";
-    el("trialModeField").hidden = !allowed;
-    el("trialMode").disabled = !allowed;
+    const provider = config.providers.find(p => p.id === el("trialProvider").value);
+    const allowed = !["stub", "handoff"].includes(provider.id);
+    const local = provider.id === "stub" || provider.local === true;
+    const modes = el("trialMode");
+    for (const [mode, visible] of [["pair", local], ["practice", allowed]]) {
+      const option = modes.querySelector(`option[value="${mode}"]`);
+      option.disabled = option.hidden = !visible;
+      if (!visible && modes.value === mode) modes.value = "example";
+    }
+    const practice = allowed && modes.value === "practice", pair = local && modes.value === "pair";
+    el("trialModeField").hidden = modes.disabled = !allowed && !local;
+    el("trialPair").hidden = el("trialPair").disabled = !pair;
+    el("trialConnect").querySelector("button[type=submit]").textContent = pair ? "Review both drafts" : view.reviewLabel(provider);
     el("trialExampleField").hidden = practice;
     el("trialExample").disabled = practice;
     el("trialPracticeNote").hidden = !practice;
-    el("replyRules").hidden = practice || el("trialProvider").value === "handoff";
+    el("replyRules").hidden = practice || pair || el("trialProvider").value === "handoff";
     el("checkFields").disabled = el("replyRules").hidden;
     updateSuggestion();
   }
@@ -218,6 +229,7 @@ export async function mountTrial() {
       return prepareExample();
     }
     const provider = config.providers.find(p => p.id === fields.get("provider"));
+    pairInput = pairResultData = pairReceipt = undefined;
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const practice = fields.get("mode") === "practice";
     const example = el("trialExample").value.trim();
@@ -234,8 +246,69 @@ export async function mountTrial() {
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
       checks: practice ? undefined : readReplyRules(fields, pack.exampleChecks) };
+    if (fields.get("mode") === "pair") {
+      const second = fields.get("second")?.trim();
+      if (!second) throw new Error("Write a second fictional input first.");
+      pairInput = { example: second, combine: fields.has("combine") };
+      const { provider, model, connection } = selection;
+      const request = { provider, model, connection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq,
+        level: pairInput.combine ? "review-merge" : "separate",
+        drafts: [{ file: "draft-one.txt", example }, { file: "draft-two.txt", example: second }] };
+      const data = await post(path() + "/trial/drafts/review", request);
+      review = { request, digest: data.reviewDigest };
+      return draw(3, view.frame(3, "Review two requests", reviewPair(data, request.drafts), project));
+    }
     suggestedFor = fields.has("suggestedPhrase") ? selection : undefined;
     return prepareExample();
+  }
+  async function draftAction(action) {
+    const request = { ...review.request, reviewDigest: review.digest, confirmed: true };
+    const endpoint = path() + "/trial/drafts/";
+    const render = () => draw(4, view.frame(4, "Check both drafts", pairResult(pairResultData, request, pairReceipt), project));
+    const status = data => draw(4, view.frame(4, data.state === "working" ? "Preparing both drafts" : "Drafts stopped", pairMessage(data), project));
+    if (action === "pair-save") return savePair(pairReceipt);
+    if (action.startsWith("pair-proof-")) {
+      const i = Number(action.at(-1));
+      const { taskId, sessionId } = pairResultData.children[i];
+      const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
+      saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
+      el("pairCode" + i).textContent = "Keep this check code separately. " + runCode;
+      return;
+    }
+    if (action === "pair-combine") {
+      el("trialStatus").textContent = "Checking the replies and preparing both files…";
+      try {
+        const data = await post(endpoint + "merge", { ...request, mergeDigest: pairResultData.mergeDigest });
+        if (data.state !== "combined") return status(data);
+        pairReceipt = data;
+        render();
+        return savePair(data);
+      } finally { el("trialStatus").textContent = ""; }
+    }
+    const generation = ++pollGeneration;
+    if (action === "pair-run") {
+      el("trialStatus").textContent = "Starting both drafts…";
+      const result = await post(endpoint + "run", request);
+      status(result);
+      if (result.state !== "working") return;
+    }
+    const retry = root.querySelector('[data-trial="pair-check"]');
+    if (retry) retry.hidden = true;
+    const check = async () => {
+      for (let attempt = 0; attempt < 120 && generation === pollGeneration; attempt++) {
+        const data = await post(endpoint + "read", request);
+        if (generation !== pollGeneration) return;
+        if (data.state === "blocked") return status(data);
+        if (data.state !== "working") {
+          pairResultData = data;
+          return render();
+        }
+        await new Promise(done => setTimeout(done, attempt < 3 ? 1000 : 2500));
+      }
+      if (generation === pollGeneration) el("trialStatus").textContent = "Still waiting. Choose Check again to refresh without starting another run.";
+    };
+    void check().catch(error => { if (generation === pollGeneration) fail(error); })
+      .finally(() => { if (generation === pollGeneration && retry?.isConnected) retry.hidden = false; });
   }
   async function prepareExample() {
     const request = { ...selection, example: selection.practice ? undefined : selection.example, practice: selection.practice || undefined,
@@ -317,7 +390,7 @@ export async function mountTrial() {
       const selected = config.providers.find(item => item.id === event.target.value);
       el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
       const submit = el("trialConnect").querySelector("button[type=submit]");
-      submit.textContent = view.reviewLabel(selected);
+      if (el("trialMode").value !== "pair") submit.textContent = view.reviewLabel(selected);
       submit.disabled = false;
       if (selected.id === "chatgpt") mountChatGPT(post);
     }
@@ -346,6 +419,7 @@ export async function mountTrial() {
     }
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
+    if (action?.startsWith("pair-")) return void perform(() => draftAction(action));
     if (action === "custom") {
       draft = { ...view.draftFor(pack), name: "", job: "", check: "" };
       selection.example = "";
@@ -373,11 +447,7 @@ export async function mountTrial() {
       if (task.taskId !== taskId || task.sessionId !== sessionId || !el("trialEvidence")) return;
       el("trialCode").value = runCode;
       el("trialEvidence").hidden = false;
-      const link = document.createElement("a");
-      link.download = "AMC-run-" + runCode.slice(-12) + ".json";
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2) + "\n"], { type: "application/json" }));
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+      saveFile(JSON.stringify(manifest, null, 2) + "\n", "AMC-run-" + runCode.slice(-12) + ".json", "application/json");
       el("trialStatus").textContent = "Evidence file prepared. Keep your run check code separately.";
       el("trialCode").focus();
     });

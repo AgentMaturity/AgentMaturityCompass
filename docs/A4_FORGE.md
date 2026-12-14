@@ -32,6 +32,22 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Review two drafts together
+
+Use this when you want the same job tried on two different inputs. For example, ask the Health records helper to find missing consent references in two made-up handovers. The drafts cannot see each other's input or reply.
+
+1. Choose **Sample reply**, the built-in Mac model, or a supported local model server. The sample repeats your input. It cannot judge the records.
+2. Choose **Draft replies to two examples**. Type a second fictional example. Leave **Offer to save both replies together** off to keep them separate. Turn it on if you may want a ZIP.
+3. Choose **Review both drafts**. Read the inputs and instructions. Select **Make two drafts** to start the two text requests. Neither request has tools, a shell or permission to send messages. A local server can have its own forwarding and logging settings.
+4. Read both replies and compare them with the inputs. Open **See the records** to save each signed record and check code separately. Keep this tab open for the combined download. You can reopen individual runs under **Previous runs**.
+5. If you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. If you only need one reply, copy it directly.
+
+AMC records a parent task and two child tasks in the signed workspace ledger. Only fingerprints of the reviewed inputs go into the queue. Each trial keeps its own transcript. A signature can show that a recorded reply changed. It cannot tell you whether the reply is correct. The ZIP contains two plain text files without signatures. Keep its SHA-256 and the signed records if you need to check it later.
+
+When you approve the two replies, AMC writes each text file in its own temporary Git worktree, then combines the two commits in a private, empty repository. Your own files and repositories stay untouched. The temporary copies close with this operation. If the names collide, the parent records a blocked merge. No text is overwritten. Combining drafts never grants permission to deploy.
+
+An owner can set `parallelDrafts` in the signed Action Policy. `deny` disables this flow. `separate` allows only separate replies. `review-merge` allows the owner to choose a combined download with a second confirmation. The same two confirmations apply when the setting is omitted or the workspace has a signed declaration that no Action Policy is configured. A missing required signature, changed policy or mismatched task blocks approval. The owner can always choose less access for a pair. See the [connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) to try one example with a cloud account.
+
 ### Find the source behind a pack
 
 When you choose or edit an Industry Pack, open **Find official sources**. Entries under **Linked to this pack** have an explicit link in AMC’s register. Use **Browse official sources** to look across a region. Entries under **Wider register** have no direct link to this pack. Choosing a region here only filters the list.

@@ -276,7 +276,8 @@ export function initActionPolicy(workspace: string, policy?: ActionPolicy): { po
   return completeActionPolicyPlan(plan, signActionPolicyDigest(workspace, plan.digest)).publish();
 }
 
-export function verifyActionPolicySignature(workspace: string, explicitPath?: string): {
+export function verifyActionPolicySignature(workspace: string, explicitPath?: string,
+  onVerified?: (bytes: Buffer, digest: string) => void): {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
@@ -293,12 +294,14 @@ export function verifyActionPolicySignature(workspace: string, explicitPath?: st
   }
   try {
     const sig = JSON.parse(readUtf8(sigPath)) as ActionPolicySignature;
-    const digest = sha256Hex(readFileSync(path));
+    const bytes = readFileSync(path);
+    const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) {
       return { valid: false, signatureExists: true, reason: "digest mismatch", path, sigPath };
     }
     assertKeysetComplete(workspace);
     const valid = verifyCurrentPurposeCredentialSignature(workspace, "config-signature", Buffer.from(digest, "hex"), Buffer.from(sig.signature, "base64"));
+    if (valid) onVerified?.(bytes, digest);
     return {
       valid,
       signatureExists: true,

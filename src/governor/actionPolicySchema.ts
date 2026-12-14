@@ -84,6 +84,8 @@ export const actionPolicySchema = z.object({
     high: riskTierDefaultSchema,
     critical: riskTierDefaultSchema
   }),
+  /** Maximum permission for paired, tool-free Studio drafts. Never grants execution or deployment. */
+  parallelDrafts: z.enum(["deny", "separate", "review-merge"]).optional(),
   actions: z.array(actionPolicyRuleSchema)
 });
 

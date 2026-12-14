@@ -5,7 +5,7 @@
 If you received **AMC Preview.app** directly from a local build you trust, open it and choose **Set Up My Workspace**. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
 
 1. Pick a field, choose a fictional example and edit the task or limits.
-2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to check the recording process with a fixed answer. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
+2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
 3. Review the text and destination before sending it. Review the result against your success check.
 4. Choose **Save evidence**. Save the check code separately. Use **Download offline checker** to check a file without uploading it.
 
@@ -18,6 +18,8 @@ Some builds include Qwen3 4B. Choose **Review this run** and then **Run on this 
 This small model can miss facts, change figures or invent instructions. Compare its answer with the source before using it. The check code protects the exported run summary. Keep the original input and reply separately if you need to review the exact words later.
 
 This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault`, `amc-console` and `amc-monitor` entries scoped to the workspace path. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
+
+To compare two inputs, follow [Review two drafts together](A4_FORGE.md#review-two-drafts-together). Each local request runs separately. A pair can need more memory than one request. You can read and copy both replies without Git.
 
 ### Save files
 

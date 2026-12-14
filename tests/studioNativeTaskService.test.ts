@@ -301,6 +301,19 @@ test("a writer still appending neither fails the turn nor hides authenticated hi
   } finally { ledger.restore(); }
 });
 
+test("a concurrent writer at close cannot leave an apparently closed task with an open signed descriptor", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Prepare the reviewed text."))).taskId);
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  try {
+    ledger.move(2);
+    const result = await s.verify(actor, task.taskId, 1);
+    expect(ledger.pending).toBe(0);
+    expect(result.state).toBe("closed");
+    expect(new NativeTaskDescriptors(root).read(task.taskId)).toMatchObject({ closed: true, pendingTurn: false });
+  } finally { ledger.restore(); }
+});
+
 /** A real append by another writer: a sealed audit session in the same workspace ledger. */
 function appendForeignSession(workspace: string): void {
   const ledger = openLedger(workspace), sessionId = `p062-writer-${randomUUID()}`;

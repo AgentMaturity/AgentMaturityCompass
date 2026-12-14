@@ -130,3 +130,8 @@
 #trialSourceResults span { display: block; line-height: 1.55; font-size: .875rem; font-weight: 400; }
 #trialSourceResults ul { padding-inline-start: 22px; margin: 0 0 12px; }
 #trialSourceResults a { text-decoration: underline; text-underline-offset: .15em; }
+
+#trialPair { min-width: 0; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+#trialPair legend { font-weight: 650; padding-inline: 5px; }
+#trialPair .try-both { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+#trialPair input[type=checkbox] { width: 20px; min-height: 20px; height: 20px; flex-shrink: 0; }

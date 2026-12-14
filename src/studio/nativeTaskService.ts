@@ -419,7 +419,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.state = "verifying";
     try {
       if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
-        entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
+        if (await settledRefresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
       const d = entry.descriptor, trust = operatorTrust();
       if ((d.trial?.practice || d.trial?.checksDigest) && d.closed && d.sessionId && !d.lastFailure)
         await (await import("./nativeTrialManifest.js")).finalizeReviewedTrial(workspace, d, trust);

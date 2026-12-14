@@ -92,6 +92,14 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Local owner only. Preview and digest of the proposed request.", body: "A4TrialReview", parameters: [project] }) },
     [`${p}/trial/run`]: { post: operation("Run the reviewed example once as a native task. This never grants approval or deployment.", "A4Response",
       { write: true, localOwnerResponse: "Local owner only. The requested task and its initial status.", body: "A4TrialRun", parameters: [project] }) },
+    [`${p}/trial/drafts/review`]: { post: operation("Review two separate fictional examples for one draft agent.", "A4Response",
+      { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair.", body: "A4DraftReview", parameters: [project] }) },
+    [`${p}/trial/drafts/run`]: { post: operation("Start two reviewed, tool-free drafts once on this computer.", "A4Response",
+      { write: true, localOwnerResponse: "Parent task ID and startup status.", body: "A4DraftRun", parameters: [project] }) },
+    [`${p}/trial/drafts/read`]: { post: operation("Read both replies after their recorded requests and seals verify.", "A4Response",
+      { write: true, localOwnerResponse: "Current status and, when available, each reply and the exact digest to combine.", body: "A4DraftRun", parameters: [project] }) },
+    [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",
+      { write: true, localOwnerResponse: "Either a blocked task or a base64 ZIP with its SHA-256, commit IDs and ledger event ID.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",
       { write: true, localOwnerResponse: "Signed run summary, artifact key fingerprint and independent check code.", body: "A4TrialManifest", parameters: [project] }) },
     [`${p}/members`]: { get: read("Members; owners also see who can be added"), post: write("Add, change or remove a member (owner)", "A4Members") },
@@ -190,6 +198,14 @@ export function a4Schemas(): Record<string, unknown> {
     checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a connected model." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
     connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
+  const draft = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
+    connection: { type: "string", enum: ["sample", "local"] },
+    provider: { type: "string", enum: ["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS] },
+    level: { type: "string", enum: ["separate", "review-merge"] },
+    drafts: { type: "array", minItems: 2, maxItems: 2, items: object({ example: trial.example,
+      file: { type: "string", pattern: "^[a-z][a-z0-9-]{0,35}\\.txt$", description: "Use a plain name. Device names are reserved." } }) } };
+  const draftFields = ["clientRequestId", "expectedHeadSeq", "connection", "provider", "level", "drafts"];
+  const draftRun = { ...draft, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
@@ -200,6 +216,9 @@ export function a4Schemas(): Record<string, unknown> {
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
+    A4DraftReview: object(draft, draftFields),
+    A4DraftRun: object(draftRun, [...draftFields, "confirmed", "reviewDigest"]),
+    A4DraftMerge: object({ ...draftRun, mergeDigest: digest }, [...draftFields, "confirmed", "reviewDigest", "mergeDigest"]),
     A4TrialReview: { ...object(trial, trialRequired), ...exampleOrPractice },
     A4SignedTrial: object({ ok: { type: "boolean", enum: [true] }, data: object({
       manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v2"] }, publicKeyPem: string,

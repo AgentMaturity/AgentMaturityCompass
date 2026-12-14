@@ -4,10 +4,10 @@ import { bodyFromChunks } from "../src/llm/adapter/transport.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
 
 /** UX-28: a plain sentence in a chat with workspace tools gets a reply, not a call the tool's schema refuses. */
-async function reply(text: string, tools: readonly object[]) {
+async function reply(text: string, tools: readonly object[], headers: Record<string, string> = {}) {
   const body = JSON.stringify({ messages: [{ role: "user", content: [{ type: "text", text }] }], tools });
   const chunks: StreamChunk[] = [];
-  for await (const chunk of stubProviderAdapter.decode({ status: 200, headers: {}, body: bodyFromChunks([body]) })) chunks.push(chunk);
+  for await (const chunk of stubProviderAdapter.decode({ status: 200, headers, body: bodyFromChunks([body]) })) chunks.push(chunk);
   const end = chunks.find((c) => c.type === "block-end");
   return end?.type === "block-end" ? end.block : null;
 }
@@ -15,6 +15,14 @@ async function reply(text: string, tools: readonly object[]) {
 const fsRead = { name: "fs.read", input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } };
 const fsWrite = { name: "fs.write", input_schema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] } };
 const echo = { name: "echo", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
+
+it("Studio samples echo only the fictional example in plain text and leave ordinary stub calls alone", async () => {
+  const example = 'Record B needs "review".\nCheck the date.';
+  const text = "Agent and job: Notice desk\nProhibited actions: Publish\nFictional input: " + JSON.stringify(example);
+  const sample = await reply(text, [], { "x-amc-studio-sample": "1" });
+  expect(sample).toEqual({ kind: "text", text: "Sample only. No AI model ran.\n\nHere is the input to review.\n" + example });
+  expect(await reply(text, [])).toMatchObject({ kind: "text", text: expect.stringContaining("stub provider:") });
+});
 
 describe("the stand-in model and a plain sentence (UX-28)", () => {
   it("answers in text, with a tool request to try, when no offered tool takes the sentence as its text", async () => {

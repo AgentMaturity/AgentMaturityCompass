@@ -264,7 +264,8 @@ export async function whoami() {
     renderNavSession(document, state.me, signOut);
     // Pages with their own script get the top bar here (C-15); app.js redraws its own, so an existing bar is left alone.
     if (!document.querySelector("main .topbar")) renderTopbar(document, state.me, signOut);
-    pendingApprovalCount().then((count) => setNavBadge(document, "./approvals", count), () => undefined);
+    // A successful sign-in immediately navigates away. Start the optional badge read on the destination page.
+    if (body?.dataset.page !== "login") pendingApprovalCount().then((count) => setNavBadge(document, "./approvals", count), () => undefined);
   }
   return state.me;
 }

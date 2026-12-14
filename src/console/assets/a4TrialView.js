@@ -1,3 +1,4 @@
+import { secondExample } from "./a4Drafts.js";
 import { esc } from "./a4View.js";
 import { assessmentNote, comparisonPanel, savePanel } from "./a4Repeat.js";
 import { previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
@@ -119,7 +120,7 @@ export function connectionOptions(provider, model, connection) {
   if (provider.id === "ondevice") return "<p><strong>Qwen3 4B</strong> runs on this Mac. No account, API key or download is needed. The model opens for this example and closes afterward.</p>";
   if (provider.id === "chatgpt") return '<div id="trialPlan"><p role="status">Checking your connection…</p></div>';
   if (provider.id === "handoff") return "<p>Use your subscription in Claude or another chat app. Copy the prompt yourself and bring a reply back to compare. AMC cannot enforce rules or verify a run in another app.</p>";
-  if (provider.id === "stub") return "<p>AMC will record a fixed sample reply here. No model, API key or payment is needed.</p>";
+  if (provider.id === "stub") return "<p>AMC will repeat your example so you can check the record. No model, API key or payment is needed.</p>";
   const configured = provider.credential?.configured === true;
   const label = provider.id === "anthropic" ? "Claude" : providerLabel(provider.id);
   return `${provider.local ? btn("Find local models", "models", true) : ""}
@@ -138,7 +139,7 @@ export function connectionOptions(provider, model, connection) {
 export const reviewLabel = provider => provider.id === "handoff" ? "Prepare a prompt" : "Review this run";
 const modelName = task => task.provider === "ondevice" ? "Qwen3 4B on this Mac" : task.model || providerLabel(task.provider);
 
-export function connect(project, config, selection, draft, previous, suggestion) {
+export function connect(project, config, selection, draft, previous, suggestion, pair) {
   const provider = config.providers.find(p => p.id === selection.provider) || config.providers[0];
   const group = (label, items) => `<optgroup label="${label}">${items.map(item => option(item.id,
     item.id === "anthropic" ? "Claude by Anthropic" : providerLabel(item.id), provider.id)).join("")}</optgroup>`;
@@ -156,11 +157,12 @@ export function connect(project, config, selection, draft, previous, suggestion)
     </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
     <div id="trialModeField"><label for="trialMode">What should the model try?</label>
     <select id="trialMode" name="mode"><option value="example">Draft a reply to one example</option>
+    <option value="pair"${pair ? " selected" : ""}>Draft replies to two examples</option>
     <option value="practice"${selection.practice ? " selected" : ""}>Practice 10 decisions in a fictional inbox</option></select></div>
     <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
     AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
     <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>
-      ${replyRuleFields(selection.checks, suggestion)}</div></div></div>
+      ${secondExample(pair)}${replyRuleFields(selection.checks, suggestion)}</div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
     ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
       `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);
@@ -221,7 +223,7 @@ export function review(project, data, checks) {
     ${data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : ""}
     ${data.repeatOf ? "<p><strong>Matches your saved setup</strong></p><p>Check the new example and the account in use. A provider can update a model under the same name.</p>" : ""}
     ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
-    <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
+    <p>${sample ? "You will see a copy of the input. No AI model will read this example." :
       data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
@@ -274,9 +276,9 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
     <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
-    <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
+    <p class="muted">${sample ? "This copy shows what AMC recorded. Connect a model to try the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
-    ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
+    ${sample && output && !output.startsWith("Sample only. No AI model ran.") ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
       `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
     ${!sample && output ? compareInput(events, output) : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}

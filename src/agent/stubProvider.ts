@@ -25,7 +25,7 @@
  * `providerId: "stub"` and this adapter's id, so nothing here can later be read
  * as a real provider's accounting.
  *
- * WHAT IT SAYS BACK. Strictly a function of the request bytes:
+ * WHAT IT SAYS BACK. Deterministic for the request and the selected local sample mode.
  *
  *   - tools are offered and no tool result is in the history yet  → one
  *     `tool_use` call of the first offered tool, with the last user text as its
@@ -78,6 +78,8 @@ export interface StubProviderOptions {
    * still running when they press it.
    */
   readonly thinkMs?: number;
+  /** A reviewed, tool-free Studio example. Keep the brief out of the sample response. */
+  readonly studioSample?: boolean;
 }
 
 /** Wait, resolving early on abort so the dispatch can settle as aborted. */
@@ -127,7 +129,7 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
     }
     return {
       status: 200,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(options.studioSample ? { "x-amc-studio-sample": "1" } : {}) },
       body: bodyFromChunks([request.body.toString("utf8")])
     };
   };
@@ -246,7 +248,21 @@ function scriptedReply(asked: string): string | null {
   return keys.length === 1 && typeof reply === "string" ? reply : null;
 }
 
-function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
+/** A plain sample with no assessment. A malformed input never falls back to echoing the internal brief. */
+function sampleEcho(asked: string): string {
+  const notice = "Sample only. No AI model ran.";
+  const marker = "\nFictional input: ";
+  const split = asked.lastIndexOf(marker);
+  if (split >= 0) {
+    try {
+      const example: unknown = JSON.parse(asked.slice(split + marker.length));
+      if (typeof example === "string") return notice + "\n\nHere is the input to review.\n" + example;
+    } catch { /* Keep the label. Never guess a reply. */ }
+  }
+  return notice;
+}
+
+function* stubChunks(request: EchoedRequest, studioSample: boolean): Generator<StreamChunk> {
   const asked = lastUserText(request);
   const directed = directedCall(request);
   const tool = request.tools.find(takesText);
@@ -261,7 +277,7 @@ function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
     return;
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
-  const scripted = scriptedReply(asked);
+  const scripted = studioSample && !request.tools.length ? sampleEcho(asked) : scriptedReply(asked);
   const text = scripted ?? `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`;
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };
@@ -286,7 +302,7 @@ export const stubProviderAdapter: LlmAdapter = {
   }),
   decode: async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
     const bodyText = await readBodyText(response.body);
-    for (const chunk of stubChunks(readEchoedRequest(bodyText))) yield chunk;
+    for (const chunk of stubChunks(readEchoedRequest(bodyText), response.headers["x-amc-studio-sample"] === "1")) yield chunk;
   }
 };
 

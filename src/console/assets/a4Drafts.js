@@ -1,0 +1,70 @@
+import { esc } from "./a4View.js";
+
+export function secondExample(pair) {
+  return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
+    <p>Try the same job with two different inputs. Each draft sees only its own example.</p>
+    <label for="trialSecond">Second fictional input</label>
+    <textarea name="second" id="trialSecond" rows="4" maxlength="6000" required>${esc(pair?.example || "")}</textarea>
+    <label class="try-both"><input type="checkbox" name="combine"${pair?.combine ? " checked" : ""}> Offer to save both replies together</label>
+    <p class="muted">If you choose this, review both drafts before saving a ZIP with two text files. Combining files needs Git 2.38 or newer on a Mac or Linux computer. You can always copy the replies.</p>
+  </fieldset>`;
+}
+
+const button = (label, action, secondary = false) => `<button type="button" data-trial="${action}"${secondary ? ' class="secondary"' : ""}>${label}</button>`;
+const columns = (rows, content) => `<div class="try-columns">${rows.map((row, i) => `<section><h3>Draft ${i + 1}</h3>
+  <div class="try-text" dir="auto">${esc(content(row, i))}</div></section>`).join("")}</div>`;
+
+export function reviewPair(data, inputs) {
+  const model = data.provider === "stub" ? "Sample replies only. No AI model will run."
+    : "AMC will send each example once to " + (data.provider === "ondevice" ? "Qwen3 4B on this Mac." : data.model + " through your local server.");
+  return `<p><strong>${esc(model)}</strong> The model can only return text. It cannot use tools, contact anyone or read the other reply.</p>
+    ${columns(inputs, row => row.example)}
+    <p>AMC records both requests and replies in this workspace. Use fictional details only.</p>
+    <p>${data.level === "review-merge" ? "You decide whether to save the two replies together after you read them." : "You chose to keep the replies separate."}</p>
+    <details><summary>See the full instructions and file names</summary>
+      <p>Shared instructions</p><div class="try-text">${esc(data.children[0].systemPrompt)}</div>
+      ${data.children.map(child => `<h3>${esc(child.file)}</h3><div class="try-text">${esc(child.prompt)}</div>`).join("")}
+    </details><div class="try-actions">${button("Edit examples", "back", true)}${button("Make two drafts", "pair-run")}</div>`;
+}
+
+export function pairMessage(result) {
+  if (result.state === "working") return `<p role="status">AMC is waiting for both drafts and checking their signed records. Keep this page open.</p>
+    <div class="try-actions">${button("Check again", "pair-check")}</div>`;
+  const reason = result.reason === "MERGE_CONFLICT"
+    ? "Both replies have the same file name. AMC stopped before one could replace the other."
+    : "AMC could not finish both drafts. Check the connection and look under Previous runs before trying again.";
+  return `<p>${reason} Nothing was combined.</p><div class="try-actions">${button("Back to setup", "again")}</div>`;
+}
+
+export function pairResult(result, request, receipt) {
+  const separate = result.state === "separate";
+  const intro = request.provider === "stub" ? "These are sample replies." : "AMC checked which replies were recorded.";
+  return `<p>${intro} Read each reply against its own input. Only a person can decide whether to use it.</p>
+    ${columns(result.children, row => row.text)}
+    <details><summary>Compare the inputs</summary>${columns(request.drafts, row => row.example)}</details>
+    <details><summary>See the records</summary>
+    <p>Shared task <code>${esc(result.parentTaskId)}</code></p>
+    ${result.children.map((row, i) => `<h3>Draft ${i + 1}</h3><p>${esc(row.file)} · Reply SHA-256 <code>${esc(row.replySha256)}</code></p>
+      ${button("Save evidence for draft " + (i + 1), "pair-proof-" + i, true)}<p id="pairCode${i}"></p>`).join("")}</details>
+    ${receipt ? `<p role="status">Both files are ready. Save AMC-drafts.zip to keep them.</p><details><summary>Check the ZIP</summary>
+      <p>SHA-256 <code>${esc(receipt.archiveSha256)}</code></p><p>Record <code>${esc(receipt.eventId)}</code></p></details>`
+      : `<p>${separate ? "These drafts stay separate. You can copy either reply." : "Save both replies as draft-one.txt and draft-two.txt in a single ZIP. Nothing is published."}</p>`}
+    <div class="try-actions">${button("Try another example", "again", true)}
+    ${receipt ? button("Save ZIP again", "pair-save") : separate ? "" : button("Combine and save both", "pair-combine")}</div>`;
+}
+
+export function saveFile(bytes, name, type) {
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = URL.createObjectURL(new Blob([bytes], { type }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+}
+
+export async function savePair(receipt) {
+  const bytes = Uint8Array.from(atob(receipt.archive), c => c.charCodeAt(0));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  if (Array.from(hash, b => b.toString(16).padStart(2, "0")).join("") !== receipt.archiveSha256)
+    throw new Error("The ZIP did not match the record. Keep the replies separate and check the record.");
+  saveFile(bytes, "AMC-drafts.zip", "application/zip");
+}

@@ -58,7 +58,7 @@ function planBinding(route: A4Route, model: string) {
   catch { throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Reconnect ChatGPT and choose a model listed for this account."); }
 }
 
-function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>) {
+export function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof reviewBody>) {
   const { principal, native } = localOwner(route);
   const state = precheck(route, projectId, "ask", body.expectedHeadSeq, true);
   const project = state.project;

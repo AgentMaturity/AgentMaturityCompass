@@ -37,9 +37,20 @@ const progress: Partial<Record<QueueState, QueueState[]>> = {
 export const queueTerminal = (state: QueueState): boolean => progress[state] === undefined;
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.number().int().nonnegative().safe();
+const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const draftAdmission = z.strictObject({
+  role: z.enum(["parent", "first", "second"]), level: z.enum(["separate", "review-merge"]),
+  reviewDigest: hex, policyDigest: hex, inputDigest: hex
+});
+const draftDelivery = z.strictObject({
+  mergeDigest: hex, children: z.tuple([hex, hex]), replies: z.tuple([hex, hex]),
+  combined: z.strictObject({ archiveSha256: hex, parentCommit: revision, commits: z.tuple([revision, revision]) }).optional()
+});
+export type DraftDelivery = z.infer<typeof draftDelivery>;
 const registration = z.strictObject({
   principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
   parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable(),
+  draft: draftAdmission.optional(),
   workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32), permit: permitRecord.optional(),
     followUpMs: count.min(60_000).max(12 * 3600_000).optional() }).optional()
 });
@@ -49,7 +60,7 @@ const body = z.strictObject({
   sessionId: z.string().min(1).max(200).nullable(), epoch: count.nullable(),
   reason: z.string().regex(/^[A-Z0-9_]{2,80}$/).nullable(),
   teardown: z.enum(["sealed", "released", "not-started", "unconfirmed"]).nullable(),
-  admission: registration.optional(), verifier: fileSetup.optional(), proof: fileProof.optional()
+  admission: registration.optional(), delivery: draftDelivery.optional(), verifier: fileSetup.optional(), proof: fileProof.optional()
 });
 type Body = z.infer<typeof body>;
 const queueAudit = (row: Body) => row.proof ? { auditType: "COMPLETION_VERDICT" } : { auditType: "NATIVE_TASK_QUEUE" };
@@ -98,7 +109,10 @@ function assertFileCheck(workspace: string, old: QueueHead | null, row: Body, ar
 
 function assertChange(workspace: string, old: QueueHead | null, row: Body, archived = false): boolean {
   if (old === null) {
-    if (!row.admission?.input.detached || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
+    const a = row.admission;
+    if (a?.draft && (a.input.detached || a.input.tools !== "none" || a.input.maxSteps !== 1 || a.input.maxTokens !== 1024 ||
+        a.workflow || a.scheduleId || a.occurrence || (a.draft.role === "parent") !== (a.parentTaskId === null))) refuse();
+    if (!row.admission || (!a?.draft && !a?.input.detached) || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
       nativeTaskId(row.admission.principalId, row.admission.input.clientRequestId) !== row.taskId) refuse();
   } else {
     if (!progress[old.state]?.includes(row.state)) throw new NativeTaskServiceError("QUEUE_STATE", 409, "This queue transition is not allowed.");
@@ -114,6 +128,11 @@ function assertChange(workspace: string, old: QueueHead | null, row: Body, archi
       row.attempt !== old.attempt + Number(claim) || (claim ? !row.claimId || row.claimId === old.claimId : row.claimId !== old.claimId) ||
       (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
   }
+  const draft = old?.admission.draft;
+  if (draft && ((old!.state === "QUEUED" && row.state !== "CLAIMED") ||
+      (old!.state === "CLAIMED" && row.state !== "FAILED" && row.state !== "NOT_CHECKABLE"))) refuse();
+  if (row.delivery && (!draft || draft.role !== "parent" || !queueTerminal(row.state) ||
+      (row.delivery.combined && (draft.level !== "review-merge" || row.state !== "NOT_CHECKABLE")))) refuse();
   const unlinked = assertFileCheck(workspace, old, row, archived);
   if (queueTerminal(row.state) !== (row.teardown !== null))
     throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
@@ -221,6 +240,28 @@ export function taskQueue(workspace: string) {
       refuse();
     } finally { ledger.close(); }
   }
+  function admit(ledger: Ledger, principalId: string, input: NativeTaskStartRequest,
+      source?: QueueSource & { draft?: z.infer<typeof draftAdmission> }): QueueHead {
+    const admission = registration.parse({ principalId, input, parentTaskId: null, scheduleId: null, occurrence: null, ...source });
+    const taskId = nativeTaskId(principalId, input.clientRequestId), old = authenticate(ledger, taskId);
+    if (old) {
+      if (taskBodyHash(old.admission) !== taskBodyHash(admission)) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "This ID belongs to a different task.");
+      return old;
+    }
+    const ts = Date.now();
+    return append(ledger, null, body.parse({ format: "amc/task-queue/v1", taskId, workspaceId: workspaceIdFromDirectory(workspace),
+      seq: 0, previous: null, state: "QUEUED", ts, nextTs: ts, claimId: null, attempt: 0, sessionId: null,
+      epoch: null, reason: null, teardown: null, admission }));
+  }
+  function advance(ledger: Ledger, expected: QueueHead, state: QueueState, patch: Update & { delivery?: DraftDelivery } = {}): QueueHead {
+    const old = authenticate(ledger, expected.taskId);
+    if (!old || old.digest !== expected.digest) throw new NativeTaskServiceError("QUEUE_CHANGED", 409, "Task ownership or state changed. Refresh before continuing.");
+    const ts = Math.max(Date.now(), old.ts), claim = state === "CLAIMED";
+    return append(ledger, old, body.parse({ format: old.format, taskId: old.taskId, workspaceId: old.workspaceId,
+      seq: old.seq + 1, previous: old.digest, state, ts, nextTs: ts, claimId: claim ? randomUUID() : old.claimId,
+      attempt: old.attempt + Number(claim), sessionId: old.sessionId, epoch: old.epoch, reason: null, teardown: null, ...patch,
+      ...(state === "QUEUED" ? { nextTs: ts + (old.admission.workflow?.followUpMs ?? 0) } : {}) }));
+  }
   return {
     series(taskIds: readonly string[]): QueueHead[] {
       if (taskIds.length > 32) refuse();
@@ -243,29 +284,46 @@ export function taskQueue(workspace: string) {
     },
     accept(principalId: string, input: NativeTaskStartRequest, source?: QueueSource): QueueHead {
       assertQueueText(input);
-      return using(true, ledger => {
-        const admission = registration.parse({ principalId, input, parentTaskId: null, scheduleId: null, occurrence: null, ...source });
-        const taskId = nativeTaskId(principalId, input.clientRequestId), old = authenticate(ledger, taskId);
-        if (old) {
-          if (taskBodyHash(old.admission) !== taskBodyHash(admission)) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "This ID belongs to a different task.");
-          return old;
-        }
-        const ts = Date.now();
-        return append(ledger, null, body.parse({ format: "amc/task-queue/v1", taskId, workspaceId: workspaceIdFromDirectory(workspace),
-          seq: 0, previous: null, state: "QUEUED", ts, nextTs: ts, claimId: null, attempt: 0, sessionId: null,
-          epoch: null, reason: null, teardown: null, admission }));
-      });
+      return using(true, ledger => admit(ledger, principalId, input, source));
     },
     advance(expected: QueueHead, state: QueueState, patch: Update = {}): QueueHead {
-      return using(true, ledger => {
-        const old = authenticate(ledger, expected.taskId);
-        if (!old || old.digest !== expected.digest) throw new NativeTaskServiceError("QUEUE_CHANGED", 409, "Task ownership or state changed. Refresh before continuing.");
-        const ts = Math.max(Date.now(), old.ts), claim = state === "CLAIMED";
-        return append(ledger, old, body.parse({ format: old.format, taskId: old.taskId, workspaceId: old.workspaceId,
-          seq: old.seq + 1, previous: old.digest, state, ts, nextTs: ts, claimId: claim ? randomUUID() : old.claimId,
-          attempt: old.attempt + Number(claim), sessionId: old.sessionId, epoch: old.epoch, reason: null, teardown: null, ...patch,
-          ...(state === "QUEUED" ? { nextTs: ts + (old.admission.workflow?.followUpMs ?? 0) } : {}) }));
-      });
+      if (expected.admission.draft) refuse();
+      return using(true, ledger => advance(ledger, expected, state, patch));
+    },
+    /** Reserve the parent and both single-use child IDs under one writer lock. No detached worker owns these. */
+    claimDrafts(principalId: string, inputs: readonly NativeTaskStartRequest[], approval: Omit<z.infer<typeof draftAdmission>, "role" | "inputDigest">) {
+      if (inputs.length !== 3 || inputs.some(input => input.agentId !== inputs[0]!.agentId)) refuse();
+      // Keep only the commitment in this audit stream. Each native trial owns its one transcript.
+      const records = inputs.map(({ clientRequestId, agentId, provider, model, tools, maxSteps, maxTokens }, index) => ({
+        clientRequestId, agentId, provider, ...(model ? { model } : {}), tools, maxSteps, maxTokens,
+        prompt: ["Two reviewed drafts.", "First reviewed example.", "Second reviewed example."][index]!
+      }));
+      records.forEach(assertQueueText);
+      const parent = nativeTaskId(principalId, inputs[0]!.clientRequestId);
+      return using(true, ledger => records.map((input, i) => {
+        const role = (["parent", "first", "second"] as const)[i]!;
+        const head = admit(ledger, principalId, input, { parentTaskId: i ? parent : null, scheduleId: null,
+          occurrence: null, draft: { ...approval, role, inputDigest: taskBodyHash(inputs[i]) } });
+        if (head.seq !== 0) throw new NativeTaskServiceError("DRAFT_RESERVED", 409, "These drafts already started. Open their results.");
+        return advance(ledger, head, "CLAIMED");
+      }));
+    },
+    /** Finish all three or none. The signed parent binds the exact files. No reply earns execution or correctness credit. */
+    finishDrafts(heads: readonly QueueHead[], outcome: "COMBINED" | "SEPARATE" | "MERGE_CONFLICT" | "DRAFT_FAILED",
+        evidence?: { sessionIds: [string, string]; delivery: DraftDelivery }) {
+      const approval = heads[0]?.admission.draft;
+      if (!approval || heads.length !== 3 || heads.some((h, i) => h.state !== "CLAIMED" ||
+          h.admission.draft?.role !== ["parent", "first", "second"][i] ||
+          h.admission.draft?.reviewDigest !== approval.reviewDigest ||
+          h.admission.parentTaskId !== (i ? heads[0]!.taskId : null) ||
+          (evidence && i > 0 && evidence.delivery.children[i - 1] !== h.taskId)) ||
+          !!evidence !== (outcome !== "DRAFT_FAILED") || !!evidence?.delivery.combined !== (outcome === "COMBINED")) refuse();
+      const blocked = outcome === "DRAFT_FAILED" || outcome === "MERGE_CONFLICT";
+      return using(true, ledger => heads.map((head, index) => advance(ledger, head, blocked ? "FAILED" : "NOT_CHECKABLE", {
+        reason: blocked ? outcome : (index ? "DRAFT_" : "DRAFTS_") + outcome,
+        teardown: evidence ? "sealed" : "unconfirmed",
+        ...(evidence && (index ? { sessionId: evidence.sessionIds[index - 1]! } : { delivery: evidence.delivery }))
+      })));
     }
   };
 }

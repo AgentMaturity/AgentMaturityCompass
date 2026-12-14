@@ -1,0 +1,167 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { defaultActionPolicy, initActionPolicy, actionPolicyPath } from "../../src/governor/actionPolicyStore.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import { taskQueue } from "../../src/studio/taskQueueStore.js";
+import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { aspireAnswers } from "./a4Harness.js";
+
+type Fixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
+async function project(f: Fixture) {
+  const create = await f.request("/api/v1/a4/projects", { body: { clientRequestId: randomUUID(), name: "Notice desk", expertise: "novice" } });
+  expect(create.status).toBe(201);
+  const { projectId, seq } = create.body.data;
+  const path = "/api/v1/a4/projects/" + projectId;
+  const saved = await f.request(path + "/stages/aspire/answers", { body: {
+    clientRequestId: randomUUID(), expectedHeadSeq: seq, answers: aspireAnswers() } });
+  const body = { clientRequestId: randomUUID(), expectedHeadSeq: saved.body.data.seq, provider: "stub", connection: "sample",
+    level: "review-merge", drafts: [{ file: "notice.txt", example: "The Oak desk opens on Tuesday. Draft a notice." },
+      { file: "checklist.txt", example: "The Oak desk opens on Tuesday. List two details the reviewer should check." }] };
+  const send = async (action: string, request: object) => {
+    const res = await f.request(path + "/trial/drafts/" + action, { body: request });
+    if (res.body.data?.reason === "DRAFT_FAILED" || res.body.code === "A4_EVIDENCE_UNAVAILABLE") {
+      const tasks = await f.request("/api/v1/native-tasks?agentId=" + create.body.data.agentId);
+      const diagnostics = tasks.body.data?.tasks?.map((task: Record<string, unknown>) => ({
+        state: task.state, error: task.error, ending: task.turnEndReason, verified: task.verification
+      }));
+      throw new Error(JSON.stringify({ error: res.body.code || res.body.data.reason, diagnostics }));
+    }
+    return res;
+  };
+  return { body, send };
+}
+
+test("two reviewed drafts use one ledger, separate worktrees and a second owner approval", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    initActionPolicy(f.workspace, defaultActionPolicy());
+    const preview = await send("review", body);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId, children } = preview.body.data;
+    const queue = taskQueue(f.workspace);
+    expect(queue.read(parentTaskId)).toBeNull();
+    expect(children).toHaveLength(2);
+    const approved = { ...body, reviewDigest, confirmed: true };
+    await expect(send("run", { ...approved, drafts: [...body.drafts].reverse() })).resolves.toMatchObject({ status: 409 });
+    expect(queue.read(parentTaskId)).toBeNull();
+    const started = await send("run", approved);
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    const ids = children.map((row: { taskId: string }) => row.taskId);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) {
+      const admission = queue.read(id)?.admission;
+      expect(admission?.parentTaskId).toBe(parentTaskId);
+      expect(admission?.draft?.inputDigest).toMatch(/^[a-f0-9]{64}$/);
+      expect(JSON.stringify(admission)).not.toContain("Oak desk");
+    }
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.state, JSON.stringify(seen)).toBe("review");
+
+    expect(seen.children.every((row: { text: string }) => !!row.text.trim())).toBe(true);
+    expect(seen.children[0].text).toContain("Sample only. No AI model ran.");
+    expect(seen.children[0].text).toContain(body.drafts[0]!.example);
+    expect(seen.children[0].text).not.toContain("Agent and job:");
+    expect(seen).not.toHaveProperty("archive");
+    expect((await send("merge", { ...approved, mergeDigest: "a".repeat(64) })).status).toBe(409);
+    const merge = { ...approved, mergeDigest: seen.mergeDigest };
+    initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "separate" });
+    expect((await send("merge", merge)).status).toBe(409);
+    initActionPolicy(f.workspace, defaultActionPolicy());
+    const out = await send("merge", merge);
+    expect(out.status, JSON.stringify(out.body)).toBe(200);
+    const data = out.body.data;
+    expect(data.state).toBe("combined");
+    expect(new Set(data.commits).size).toBe(2);
+    expect(data.parentCommit).toMatch(/^[a-f0-9]{40,64}$/);
+    const zip = f.workspace + "/review.zip";
+    writeFileSync(zip, Buffer.from(data.archive, "base64"));
+    expect(execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n").sort()).toEqual(["checklist.txt", "notice.txt"]);
+    for (const child of seen.children) {
+      expect(execFileSync("unzip", ["-p", zip, child.file], { encoding: "utf8" })).toBe(child.text);
+      expect(queue.read(child.taskId)).toMatchObject({ state: "NOT_CHECKABLE", reason: "DRAFT_COMBINED" });
+    }
+    const ledger = openLedger(f.workspace, { readonly: true });
+    try {
+      const count = ledger.db.prepare("SELECT count(*) n FROM task_queue WHERE parent_task_id=?").get(parentTaskId);
+      expect(count).toEqual({ n: 2 });
+    } finally { ledger.close(); }
+    expect(queue.read(parentTaskId)).toMatchObject({ state: "NOT_CHECKABLE", reason: "DRAFTS_COMBINED" });
+    expect((await send("merge", merge)).status).toBe(409);
+  } finally { await f.close(); }
+}, 300_000);
+
+test("a signed denial, narrower approval or a changed action policy cannot authorize a merge", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "deny" });
+    expect((await send("review", body)).status).toBe(409);
+    initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "separate" });
+    expect((await send("review", body)).status).toBe(409);
+    expect((await send("review", { ...body, level: "separate" })).status).toBe(200);
+    expect((await send("review", { ...body, level: "separate", provider: "foreign-cli" })).status).toBe(400);
+    writeFileSync(actionPolicyPath(f.workspace), "parallelDrafts: review-merge\n");
+    expect((await send("review", { ...body, level: "separate" })).status).toBe(409);
+  } finally { await f.close(); }
+}, 120_000);
+
+test("two drafts with the same destination block the parent without overwriting a file or issuing another request", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    for (const file of ["../notice.txt", ".git/config", "CON.txt", "con.txt", "auto.sh", "link.txt/else.txt"])
+      expect((await send("review", { ...body, drafts: [{ ...body.drafts[0], file }, body.drafts[1]] })).status).toBe(400);
+    const collision = { ...body, drafts: body.drafts.map(item => ({ ...item, file: "both.txt" })) };
+    const preview = await send("review", collision);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId } = preview.body.data;
+    const approved = { ...collision, reviewDigest, confirmed: true };
+    const first = await send("run", approved);
+    expect(first.body.data?.state, JSON.stringify(first.body)).toBe("working");
+    expect((await send("run", approved)).status).toBe(409);
+    const seen = await waitForDrafts(send, approved);
+    const result = await send("merge", { ...approved, mergeDigest: seen.mergeDigest });
+    expect(result.body.data, JSON.stringify(result.body)).toEqual({ state: "blocked", reason: "MERGE_CONFLICT", parentTaskId });
+    expect(taskQueue(f.workspace).read(parentTaskId)).toMatchObject({ state: "FAILED", reason: "MERGE_CONFLICT" });
+    expect((await send("read", approved)).body.data).toEqual(result.body.data);
+  } finally { await f.close(); }
+}, 300_000);
+
+async function waitForDrafts(send: Awaited<ReturnType<typeof project>>["send"], approved: object) {
+  const start = Date.now();
+  for (;;) {
+    const result = await send("read", approved);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    if (result.body.data.state !== "working") return result.body.data;
+    if (Date.now() - start > 120_000) throw new Error("The drafts did not finish.");
+    await delay(800);
+  }
+}
+
+test("keeping replies separate only permits viewing the two recorded texts, even after a policy change", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const input = { ...body, level: "separate" };
+    const preview = await send("review", input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const { reviewDigest, parentTaskId } = preview.body.data;
+    const approved = { ...input, reviewDigest, confirmed: true };
+    const start = await send("run", approved);
+    expect(start.body.data?.state, JSON.stringify(start.body)).toBe("working");
+    const seen = await waitForDrafts(send, approved);
+    expect(seen.state, JSON.stringify(seen)).toBe("separate");
+    expect(seen.children).toHaveLength(2);
+    expect(seen).not.toHaveProperty("mergeDigest");
+    expect((await send("read", approved)).body.data).toEqual(seen);
+    expect(taskQueue(f.workspace).read(parentTaskId)?.reason).toBe("DRAFTS_SEPARATE");
+    const more = { ...approved, mergeDigest: "a".repeat(64) };
+    expect((await send("merge", more)).status).toBe(409);
+    initActionPolicy(f.workspace, { ...defaultActionPolicy(), parallelDrafts: "review-merge" });
+    expect((await send("merge", { ...more, level: "review-merge" })).status).toBe(409);
+  } finally { await f.close(); }
+}, 300_000);
