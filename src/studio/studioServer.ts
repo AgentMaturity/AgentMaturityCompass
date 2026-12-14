@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
 import { CLI_BRIDGE_ROLES, cliBatchRefusal, cliExecRefusal, type CliBatchRequest, type CliBridgeAccess, type CliExecRequest,
   execCliCommand as cliBridgeExec, execCliBatch as cliBridgeBatch, listCliCommands as cliBridgeList } from "./cliBridge.js";
-import { HOST_MODE_SCORE_REFUSAL, isCliBridgePath } from "./cliBridge.js";
+import { HOST_MODE_SCORE_REFUSAL, isHostModeRefusedPath } from "./cliBridge.js";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
 import { listAgents } from "../fleet/registry.js";
@@ -1312,8 +1312,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         }
       }
 
-      // T-094: no CLI bridge behind the host router, for any role. A workspace owner is scoped to one workspace; a bridged command is not.
-      if (options.routerSecret !== undefined && isCliBridgePath(pathname)) {
+      // T-094: no CLI bridge, identity or adapter run route behind the host router, for any role. A workspace owner is scoped to one workspace; these act on the host.
+      if (options.routerSecret !== undefined && isHostModeRefusedPath(pathname)) {
         json(res, 404, { error: "not found" });
         return;
       }

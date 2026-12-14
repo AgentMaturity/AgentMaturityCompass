@@ -46,6 +46,15 @@ export function isCliBridgePath(pathname: string): boolean {
   return pathname === "/cli" || pathname.startsWith("/cli/");
 }
 
+/**
+ * The paths a Studio the host router started answers 404 for every caller: the CLI bridge, every identity path (the same
+ * prefix test the identity router uses) and the adapter run. They act on the host (its folder, its sign-in configuration, a
+ * process of its operating-system user), and a workspace role is scoped to one workspace.
+ */
+export function isHostModeRefusedPath(pathname: string): boolean {
+  return isCliBridgePath(pathname) || pathname.startsWith("/api/v1/identity") || pathname === "/api/v1/adapters/run";
+}
+
 /** The answer of Studio's fixed score runs (onboarding run, full score) behind the host router: they run with Studio's whole environment. */
 export const HOST_MODE_SCORE_REFUSAL = "This action is not available in host mode. Run the score from a terminal in the workspace folder.";
 

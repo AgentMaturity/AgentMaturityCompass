@@ -55,6 +55,6 @@ These names still say SAML so that existing configurations, identity-provider re
 
 - the `saml` provider type argument of `amc identity provider add` and `amc sso configure`
 - `type: "SAML"` and the `saml:` block in the signed `identity.yaml`, and its settings
-- the `/host/api/auth/saml/:providerId/...` endpoints, `POST /api/v1/identity/provider/add-saml`, and the form fields `SAMLRequest` and `SAMLResponse`
+- the `/host/api/auth/saml/:providerId/...` endpoints, `POST /api/v1/identity/provider/add-saml` (served by a single-workspace Studio only; a workspace Studio behind the host router answers 404, so use `amc identity provider add` or `amc sso configure` on the host), and the form fields `SAMLRequest` and `SAMLResponse`
 - the HTTP error text `invalid SAML response`, `unknown or expired SAML relay state`, `SAML request expired`, `SAML assertion missing required subject/email`, `SAML provider not enabled` and `SAML provider add failed`, which API clients and the router match
 - the `SAML` account type, the audit events `SAML_LOGIN_STARTED` and `SAML_LOGIN_COMPLETED`, and the `urn:oasis:names:tc:SAML:2.0:*` names in the service-provider metadata
