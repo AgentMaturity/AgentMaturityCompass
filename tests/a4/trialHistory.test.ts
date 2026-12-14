@@ -1,3 +1,5 @@
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { SessionService } from "../../src/session/sessionService.js";
 import { trialHistory } from "../../src/studio/nativePractice.js";
@@ -25,11 +27,20 @@ test("a reply check allows verified appends without accepting a different sessio
     expect(next.storeHeadEventHash).not.toBe(first.storeHeadEventHash);
     expect(next.historySha256).toBe(first.historySha256);
     const moved = { ...first, verification: { ...first.verification, checkedStoreEventCount: next.verification.checkedStoreEventCount } };
+    const differentRoot = { ...first.verification.trustRoot, monitorFingerprint: sha256Hex("changed") };
     for (const prior of [moved, { ...first, storeHeadEventHash: next.storeHeadEventHash },
+      { ...first, backend: "jsonl" as const },
+      { ...first, verification: { ...first.verification, trustRoot: differentRoot } },
       { ...first, historySha256: sha256Hex("other") }, trialHistory(ws, { ...task, sessionId: "second" }, trust)]) {
       expect(() => trialHistory(ws, task, trust, prior)).toThrow(/history changed/);
     }
     expect(() => trialHistory(ws, { ...task, agentId: "other" }, trust, first)).toThrow();
     expect(() => trialHistory(ws, { ...task, sessionId: null }, trust)).toThrow();
+    const alias = join(ws, "stable-alias");
+    symlinkSync(ws, alias, "junction");
+    const opened = trialHistory(alias, task, trust);
+    expect(opened.workspace).toBe(first.workspace);
+    expect(trialHistory(alias, task, trust, opened).historySha256).toBe(first.historySha256);
+    expect(() => trialHistory(alias, task, trust, { ...opened, workspace: alias })).toThrow(/history changed/);
   } finally { lockVault(ws); }
 }, 60_000);

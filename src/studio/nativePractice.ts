@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import type { RunManifest } from "../attest/runManifestVerification.js";
 import { decodePicks, practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
 import { commitment, practiceBatchId, type PracticeBinding } from "../diagnostic/practice/receipts.js";
@@ -35,7 +36,9 @@ export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor,
   trust: TrustContext, previous?: SessionEventHistory) {
   const { agentId, sessionId } = task;
   if (!sessionId) throw new Error("Trial session unavailable.");
-  const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace, sessionId, agentId, requireSealed: true }, trust);
+  const canonical = realpathSync(workspace);
+  if (previous && previous.workspace !== canonical) throw new Error("Trial history changed while checking the reply.");
+  const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace: canonical, sessionId, agentId, requireSealed: true }, trust);
   if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
       history.verification.trustRoot.monitorFingerprint !== previous.verification.trustRoot.monitorFingerprint ||
       verifiedStore.events[previous.verification.checkedStoreEventCount - 1]?.event_hash !== previous.storeHeadEventHash))
