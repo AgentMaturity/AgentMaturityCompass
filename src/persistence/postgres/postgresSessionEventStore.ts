@@ -120,7 +120,13 @@ export function postgresPublication(workspace: string) {
  * all the selected references. The publication caller reads the floor before this snapshot. */
 export function authenticatedPostgresEvents(workspace: string, snapshot: SessionSnapshot,
     signed: ReturnType<typeof readSignedPostgresHeadForCheck>) {
-  if (!snapshot.head || postgresChainProblems(workspace, snapshot, signed).length > 0) return null;
+  // A signed migration preserves SQLite rowids, which can have gaps. Only the new Postgres suffix
+  // must advance by one from the signed position. Position numbers themselves are outside the row hash.
+  const floor = signed.head?.headSeq ?? 0;
+  if (!snapshot.head || postgresChainProblems(workspace, snapshot, signed).length > 0 ||
+      (!snapshot.events.length && snapshot.head.hash !== GLOBAL_GENESIS) ||
+      snapshot.events.some(({ seq }, i, rows) => !Number.isSafeInteger(seq) || seq < 1 ||
+        (seq > floor && seq !== (rows[i - 1]?.seq ?? 0) + 1))) return null;
   const prior = snapshot.events.map(entry => entry.event);
   if (prior.length && !verifyStoredSessionEventMetadata(workspace, prior,
     { sessionRecords: snapshot.sessions, trust: workspaceSelfTrust(workspace) }).ok) return null;
@@ -213,14 +219,24 @@ export class PostgresSessionEventStore implements SessionEventStore {
         if (this.client.query("SELECT 1 AS hit FROM evidence_events WHERE id = $1 AND chain_id <> $2 LIMIT 1", [id, this.chainId]).rows.length > 0) {
           throw new Error(`event id ${id} is already used by another chain in this database; refused`);
         }
-        const existing = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows[0];
-        if (existing !== undefined) return { result: this.retriedAppend(toEvent(existing), input, metaJson), committedSeq: null };
+        const prevHash = String(head.head_hash);
+        const seq = Number(head.head_seq) + 1;
+        if (!Number.isSafeInteger(seq) || seq < 1) throw new Error("Invalid Postgres chain position.");
+        const retry = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND id = $2`, [this.chainId, id]).rows.length > 0;
+        if (retry) {
+          // A matching ID is not evidence. Authenticate the actual row, including old IDs below a cached tip.
+          const checked = this.checkLockedHead(prevHash, seq - 1, true);
+          const match = checked?.events.find(entry => entry.event.id === id);
+          if (!match) throw new Error("Postgres retry was not in the authenticated history.");
+          return { result: this.retriedAppend(match.event, input, metaJson), committedSeq: match.seq };
+        }
         const last = this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND session_id = $2 ORDER BY chain_seq DESC LIMIT 1`,
           [this.chainId, input.sessionId]).rows[0];
         assertSessionWriteAllowed(input, last === undefined ? null : toEvent(last), this.readSessionRecord(input.sessionId));
-        const prevHash = String(head.head_hash);
-        const seq = Number(head.head_seq) + 1;
         const checked = this.checkLockedHead(prevHash, seq - 1);
+        // Start from a signed empty chain. If the very first COMMIT lands but its reply is lost,
+        // a new writer can verify that signed event and reconcile it by ID after a restart.
+        if (seq === 1) recordSignedPostgresHead(this.workspace, this.chainId!, GLOBAL_GENESIS, 0);
         const stored = publishing.run({ workspace: this.workspace, token: this.publicationToken,
           read: () => checked ?? this.snapshotInTransaction(this.chainId!)
         }, () => storeSessionPayload(this.workspace, this.getOpsPolicy(), input.payload));
@@ -238,11 +254,10 @@ export class PostgresSessionEventStore implements SessionEventStore {
         queueEvidenceEventSpan(row, this.workspace);
         return { result: { id, ts, payloadSha256: stored.sha, eventHash: row.event_hash, writerSig: row.writer_sig }, committedSeq: seq };
       });
-      // Sign only the head this writer committed, never one read back from the database.
-      if (committed.committedSeq !== null) {
+      // Record only this event's authenticated position. An older retry cannot lower either floor.
+      if (!this.lastCommit || committed.committedSeq > this.lastCommit.seq)
         this.lastCommit = { hash: committed.result.eventHash, seq: committed.committedSeq };
-        recordSignedPostgresHead(this.workspace, this.chainId!, committed.result.eventHash, committed.committedSeq);
-      }
+      recordSignedPostgresHead(this.workspace, this.chainId!, committed.result.eventHash, committed.committedSeq);
       return committed.result;
     });
   }
@@ -309,13 +324,13 @@ export class PostgresSessionEventStore implements SessionEventStore {
 
   /** Only reuse the verified prefix if the locked database and its actual tip
    * still agree with our own last commit and the signed workspace head. */
-  private checkLockedHead(hash: string, seq: number): SessionSnapshot | null {
+  private checkLockedHead(hash: string, seq: number, requireHistory = false): SessionSnapshot | null {
     const chainId = this.chainId!;
     const prior = this.lastCommit;
     if (prior && (seq < prior.seq || (seq === prior.seq && hash !== prior.hash)))
       throw new Error("Postgres history no longer includes the last event this writer committed.");
     const signed = readSignedPostgresHeadForCheck(this.workspace);
-    if (prior && prior.seq === seq && signed.head?.headSeq === seq &&
+    if (!requireHistory && prior && prior.seq === seq && signed.head?.headSeq === seq &&
         !signedFloorProblems(this.workspace, "events", chainId, signed.head, true, () => hash).length) {
       const tip = this.client.query("SELECT chain_seq, event_hash FROM evidence_events WHERE chain_id = $1 ORDER BY chain_seq DESC LIMIT 1", [chainId]).rows[0];
       if (tip?.event_hash !== hash || Number(tip.chain_seq) !== seq)
@@ -324,7 +339,8 @@ export class PostgresSessionEventStore implements SessionEventStore {
     }
     this.publicationToken = {};
     const snapshot = this.snapshotInTransaction(chainId);
-    if (!authenticatedPostgresEvents(this.workspace, snapshot, signed) ||
+    if (snapshot.head?.hash !== hash || snapshot.head.seq !== seq ||
+        !authenticatedPostgresEvents(this.workspace, snapshot, signed) ||
         (prior && !snapshot.events.some(entry => entry.seq === prior.seq && entry.event.event_hash === prior.hash)))
       throw new Error("Postgres history failed authentication before append. Verify the selected database and signed head.");
     return snapshot;
@@ -341,6 +357,7 @@ export class PostgresSessionEventStore implements SessionEventStore {
   /** A retry whose first attempt committed returns that row; anything else under a used id is refused. */
   private retriedAppend(existing: EvidenceEvent, input: SessionStoreAppendInput, metaJson: string): SessionStoreAppendResult {
     const same = existing.session_id === input.sessionId && existing.event_type === input.eventType
+      && (input.ts === undefined || input.ts === existing.ts)
       && existing.runtime === input.runtime && existing.meta_json === metaJson
       && existing.payload_sha256 === payloadSha(input.payload);
     if (!same) throw new Error(`duplicate event id: ${existing.id}`);

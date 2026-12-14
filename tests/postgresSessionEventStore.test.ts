@@ -15,6 +15,7 @@ import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMig
 import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationReceipt.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { ensurePostgresChainId, PostgresSessionEventStore } from "../src/persistence/postgres/postgresSessionEventStore.js";
+import { recordSignedPostgresHead } from "../src/persistence/postgres/postgresHead.js";
 import { ensurePostgresSchema, POSTGRES_MIRROR_TABLES } from "../src/persistence/postgres/postgresSchema.js";
 import { POSTGRES_URL_FILE_ENV, PostgresStatementError, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
 import type { SessionEventStore } from "../src/persistence/sessionEventStore.js";
@@ -290,6 +291,27 @@ describe("Postgres session store: failover and retries fail closed", () => {
     // A different event under the same id is still a duplicate.
     expect(() => append(store, "s-retry", 2, retried.eventHash, "pinned-id")).toThrow(/duplicate event id/);
     store.close();
+  }, TIMEOUT_MS);
+
+  it.each([false, true])("after a lost first commit a retry authenticates the event and the next append works (reopen=%s)", reopen => {
+    const ws = workspace(), sessionId = "first-unknown";
+    let store = startedStore(ws, sessionId);
+    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    try {
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => add("first")).toThrow(/outcome of the statement in flight is unknown/);
+      if (reopen) { store.close(); store = openPg(ws); }
+      const first = add("first");
+      expect(store.readAllEvents().map(row => row.id)).toEqual(["first"]);
+      expect(JSON.parse(readFileSync(join(ws, ".amc/postgres-store-head.json"), "utf8")))
+        .toMatchObject({ headSeq: 1, headHash: first.eventHash });
+      const second = add("second");
+      expect(store.readAllEvents().map(row => row.id)).toEqual(["first", "second"]);
+      expect(add("first")).toEqual(first);
+      expect(JSON.parse(readFileSync(join(ws, ".amc/postgres-store-head.json"), "utf8")))
+        .toMatchObject({ headSeq: 2, headHash: second.eventHash });
+      expect(add("third").id).toBe("third");
+    } finally { store.close(); }
   }, TIMEOUT_MS);
 
   it("a demoted primary (SQLSTATE 25006) refuses the statement, and the error says no row was written", () => {
@@ -653,6 +675,57 @@ describe("security review fixes (P2-09d)", () => {
       expect(() => add("substitute")).toThrow(/continuity|signed head|history|authenticated/i);
       expect(readFileSync(index)).toEqual(original);
       expect(store.readAllEvents()).toHaveLength(1);
+    } finally { store.close(); }
+  }, TIMEOUT_MS);
+
+  it("a successful retry advances the signed floor and even a surviving ID refuses a rewind", () => {
+    const ws = workspace(), sessionId = "lost-reply";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    try {
+      add("one");
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => add("two")).toThrow(/outcome of the statement in flight is unknown/);
+      expect(add("two").id).toBe("two");
+      sql(ws, "DELETE FROM evidence_events WHERE chain_seq = 2; UPDATE amc_chain_heads SET head_seq = 1, head_hash = (SELECT event_hash FROM evidence_events WHERE chain_seq = 1)");
+      expect(() => add("one")).toThrow(/signed head|history/);
+      expect(() => add("three")).toThrow(/signed head|history/);
+      expect(store.readAllEvents()).toHaveLength(1);
+    } finally { store.close(); }
+    expect(() => openPg(ws)).toThrow(/authentication/);
+  }, TIMEOUT_MS);
+
+  it("signed imported SQLite row IDs can be sparse but a new Postgres suffix must have consecutive positions", () => {
+    const ws = workspace(), sessionId = "sparse-copy";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    try {
+      const first = add("first");
+      // Migration preserves SQLite rowid and signs the final copied position.
+      sql(ws, "UPDATE evidence_events SET chain_seq = 17; UPDATE amc_chain_heads SET head_seq = 17");
+      recordSignedPostgresHead(ws, ensurePostgresChainId(ws), first.eventHash, 17);
+    } finally { store.close(); }
+    const reopened = openPg(ws);
+    try {
+      const addNext = (id: string) => reopened.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+      expect(addNext("second").id).toBe("second");
+      expect(addNext("first").id).toBe("first");
+      writeFileSync(dbFile(ws) + ".drop-after-commit", "");
+      expect(() => addNext("third")).toThrow(/outcome of the statement in flight is unknown/);
+      sql(ws, "UPDATE evidence_events SET chain_seq = 21 WHERE id = 'third'; UPDATE amc_chain_heads SET head_seq = 21");
+      expect(() => addNext("third")).toThrow(/history|authentication/);
+    } finally { reopened.close(); }
+  }, TIMEOUT_MS);
+
+  it("an identical ID with edited event bytes cannot be returned on a warm writer", () => {
+    const ws = workspace(), sessionId = "edited-retry";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    try {
+      add("one");
+      add("two");
+      sql(ws, "UPDATE evidence_events SET ts = ts + 1 WHERE chain_seq = 1");
+      expect(() => add("one")).toThrow(/signed head|history|authenticated/);
     } finally { store.close(); }
   }, TIMEOUT_MS);
 
