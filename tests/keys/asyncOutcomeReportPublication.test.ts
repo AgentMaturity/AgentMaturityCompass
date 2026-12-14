@@ -1,7 +1,7 @@
 // The compiled CLI case requires the root-owned normal build; all other cases use actual source producers.
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { sign, verify } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -66,9 +66,9 @@ function verified(f: ReturnType<typeof fixture>, jsonPath = f.jsonPath) {
   expect(reportJsonSha256).toBe(sha256Hex(canonicalize(base)));
   expect(verify(null, Buffer.from(reportJsonSha256, "hex"), f.pem, Buffer.from(reportSealSig, "base64"))).toBe(true);
   expect(Object.keys(base)).toEqual(["reportId", "agentId", "ts", "windowStartTs", "windowEndTs", "contractId", "contractSignatureValid", "trustLabel",
-    "valueScore", "categoryScores", "economicSignificanceIndex", "valueRegressionRisk", "observedCoverageRatio", "metrics", "nonClaims"]);
+    "valueScore", "categoryScores", "economicSignificanceIndex", "valueRegressionRisk", "observedCoverageRatio", "metrics", "reportedInputs", "observedWork", "nonClaims"]);
   expect(report).not.toHaveProperty("envelope"); expect(report).not.toHaveProperty("publicKeyPem");
-  expect(report.nonClaims).toEqual(["This is not legal advice.", "Value signals are deterministic and evidence-backed only.", "This report cannot infer value controls that are not evidenced."]);
+  expect(report.nonClaims).toEqual(["This is not legal advice.", "A signed contract confirms its origin. Value scores can include self-reported figures.", "This report cannot infer value controls that are not evidenced."]);
   return report;
 }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
@@ -100,7 +100,9 @@ describe("actual awaitable outcome-report artifact publication", () => {
     const expected = { reportId: base.reportId, agentId: "default", ts: now, windowStartTs: now - 86_400_000, windowEndTs: now,
       contractId: base.contractId, contractSignatureValid: true, trustLabel: "TRUSTED", valueScore: base.valueScore, categoryScores: base.categoryScores,
       economicSignificanceIndex: base.economicSignificanceIndex, valueRegressionRisk: base.valueRegressionRisk, observedCoverageRatio: base.observedCoverageRatio,
-      metrics: base.metrics, nonClaims: base.nonClaims, reportJsonSha256, reportSealSig };
+      metrics: base.metrics, reportedInputs: base.reportedInputs, observedWork: base.observedWork, nonClaims: base.nonClaims, reportJsonSha256, reportSealSig };
+    expect(base.reportedInputs).toEqual([{ eventId: expect.any(String), metricId: "functional.success", source: "manual", trust: "SELF_REPORTED" }]);
+    expect(base.observedWork?.status).toBe("none");
     expect(before.json.toString()).toBe(JSON.stringify(expected, null, 2));
     const spy = vi.spyOn(f.provider, "sign"), out = await positive(f);
     expect(readFileSync(out.jsonPath)).toEqual(before.json); expect(readFileSync(out.mdPath)).toEqual(before.markdown);
@@ -258,13 +260,40 @@ test.skipIf(process.platform === "win32")("compiled outcomes report CLI awaits t
   expect(denied.code).toBe(1); expect(denied.stderr).toContain("owned report CLI denies synchronous report producer"); expect(readFileSync(requests, "utf8")).toBe("");
   const result = await spawnOwnedNode([resolve(repo, "dist/cli.js"), "outcomes", "report", "--window", "1d", "--out", "cli-report.json"], { cwd: f.workspace, env }).wait(30_000);
   expect(result.error).toBeUndefined(); expect(result.signal).toBeNull(); expect(result.code, result.stderr).toBe(0);
-  const match = /Outcome report generated: (.+)/.exec(result.stdout); expect(match).not.toBeNull(); const output = match![1]!.trim(), report = verified(f, output);
+  const match = /Outcome report generated: (.+)/.exec(result.stdout); expect(match).not.toBeNull(); const output = match![1]!.trim();
+  expect(output).toBe(join(realpathSync(f.workspace), "cli-report.json"));
+  const report = verified(f, output), summary = join(realpathSync(f.workspace), "cli-report.md");
+  expect(result.stdout).toContain(`markdown=${summary}`);
+  expect(result.stdout).toContain("Self-reported values · 1.");
+  expect(result.stdout).toContain("No signed checks or action receipts");
+  expect(readFileSync(summary, "utf8")).toBe(reports.renderOutcomeReportMarkdown(report));
   const calls = readFileSync(requests, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   expect(calls).toEqual([
     { ref: { provider: "file", id: "artifact-seal" }, hex: report.reportJsonSha256 },
     { ref: { provider: "file", id: "artifact-seal" }, hex: sha256Hex(readFileSync(transparencySealPath(f.workspace))) },
     { ref: { provider: "file", id: "artifact-seal" }, hex: sha256Hex(readFileSync(merkleCurrentRootPath(f.workspace))) }]);
 }, 60_000);
+
+test("the requested Markdown name has a signed JSON partner in the same directory", async () => {
+  const f = fixture();
+  const out = await reports.runOutcomeReportAsync({ ...f.params, outFile: f.mdPath });
+  expect(out.mdPath).toBe(f.mdPath);
+  expect(out.jsonPath).toBe(f.jsonPath);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(reports.renderOutcomeReportMarkdown(verified(f)));
+});
+
+test("a new CLI export preserves an existing partner and keeps supplied labels on one text line", async () => {
+  const f = fixture();
+  writeFileSync(f.mdPath, SENTINEL);
+  await expect(outcomesReportCliAsync(f.params, { newFilesOnly: true })).rejects.toThrow(/new name/u);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(SENTINEL);
+  expect(existsSync(f.jsonPath)).toBe(false);
+  const report = structuredClone(f.seed.report);
+  report.reportedInputs![0]!.metricId = "unconfirmed\n## Fake result ![open](https://example.org/) <b>";
+  const md = reports.renderOutcomeReportMarkdown(report);
+  expect(md).toContain("unconfirmed");
+  expect(md).not.toMatch(/\n## Fake result|!\[open|<b>/u);
+});
 
 function pauseReportLog(f: ReturnType<typeof fixture>) {
   const entered = deferred(), release = deferred(), actual = f.provider.sign.bind(f.provider);

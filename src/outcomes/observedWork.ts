@@ -76,6 +76,9 @@ function checkedFiles({ ledger, trust, agentId }: Reader, event: EvidenceEvent) 
   const head = taskQueue(ledger.workspace).read(id);
   if (!head?.proof || !head.sessionId || !head.verifier || head.eventId !== event.id) return invalid();
   if (head.admission.input.agentId !== agentId) return null;
+  const pin = head.verifier.artifactFingerprint;
+  if (!getPurposeKeyHistory(ledger.workspace, "artifact-seal").some(key => sha256Hex(key) === pin)) return invalid();
+  assertKeyUsableNow(ledger.workspace, "artifact-seal", pin, "file");
   const { descriptor } = readVerifiedSessionSlice({ workspace: ledger.workspace, sessionId: head.sessionId, trust,
     expectedMonitorFingerprint: head.verifier.monitorFingerprint });
   if (descriptor.agentId !== agentId) return invalid();
@@ -138,6 +141,11 @@ export function observedWork(ledger: Ledger, agentId: string, events: EvidenceEv
   }
 }
 
+/** Preserve the exact label in signed JSON. Render supplied Markdown as one plain line. */
+export function reportText(value: string): string {
+  return value.replace(/\s+/gu, " ").replace(/[\\&<>`[\]*_~|]/gu, char => `&#${char.charCodeAt(0)};`);
+}
+
 export function renderWork(report: Partial<ReportEvidence>): string[] {
   const work = report.observedWork;
   if (!work) return [];
@@ -161,7 +169,7 @@ export function renderWork(report: Partial<ReportEvidence>): string[] {
   }
   if (report.reportedInputs?.length) {
     lines.push("", "### Self-reported values", "These values came from people or integrations. AMC did not measure them.", "");
-    for (const row of report.reportedInputs) lines.push(`- ${row.metricId} · ${row.source} · SELF_REPORTED · record \`${row.eventId}\``);
+    for (const row of report.reportedInputs) lines.push(`- ${reportText(row.metricId)} · ${reportText(row.source)} · SELF_REPORTED · record \`${row.eventId}\``);
   }
   return [...lines, ""];
 }

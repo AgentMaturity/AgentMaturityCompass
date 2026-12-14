@@ -4,7 +4,7 @@ Use this report to review what AMC checked, what the agent did and which values 
 
 ## Read an outcome report
 
-Run `amc outcomes report --agent default --window 7d` after setting up the agent’s signed contract. Use the monitor fingerprint recorded when the workspace was created. The command prints paths to the signed JSON and its Markdown summary.
+Run `amc outcomes report --agent default --window 7d --out checked-work.json` after setting up the agent’s signed contract. Use the monitor fingerprint recorded when the workspace was created. Choose a new name ending in `.json` or `.md`. The command prints paths to both the signed JSON and its Markdown summary. It stops if either file already exists.
 
 **Checked work** counts one separate checker decision per recorded run. Model requests and built-in samples have separate totals. An agent asking for more time can trigger the optional completion wording detector. That signal never decides whether the work passed.
 

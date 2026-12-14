@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { lstatSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { OutcomeCategory, OutcomeReport } from "../types.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -12,7 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
-import { reportedInputs, observedWork, renderWork } from "./observedWork.js";
+import { reportedInputs, observedWork, renderWork, reportText } from "./observedWork.js";
 import { computeMetric, outcomeTrustTier, scoreCategory, type ComputedMetric } from "./outcomeScoring.js";
 import { loadOutcomeContract, outcomeContractPath, verifyOutcomeContractSignature } from "./outcomeContractEngine.js";
 
@@ -105,16 +105,16 @@ function baselineMetricValue(previous: OutcomeReport | null, metricId: string): 
 
 function metricToMarkdown(metric: OutcomeReport["metrics"][number]): string {
   const coverage = `obs=${metric.trustCoverage.observed.toFixed(2)} att=${metric.trustCoverage.attested.toFixed(2)} self=${metric.trustCoverage.selfReported.toFixed(2)}`;
-  const reasons = metric.reasons.length > 0 ? metric.reasons.map((reason) => `  - ${reason}`).join("\n") : "  - none";
-  const checklist = metric.checklist.length > 0 ? metric.checklist.map((item) => `  - ${item}`).join("\n") : "  - none";
+  const reasons = metric.reasons.length > 0 ? metric.reasons.map((reason) => `  - ${reportText(reason)}`).join("\n") : "  - none";
+  const checklist = metric.checklist.length > 0 ? metric.checklist.map((item) => `  - ${reportText(item)}`).join("\n") : "  - none";
   return [
-    `### ${metric.metricId}`,
+    `### ${reportText(metric.metricId)}`,
     `- Category: ${metric.category}`,
     `- Status: ${metric.status}`,
     `- Value: ${String(metric.measuredValue)}${metric.trustCoverage.selfReported > 0 ? " (includes self-reported data)" : ""}`,
     `- Sample size: ${metric.sampleSize}`,
     `- Trust coverage: ${coverage}`,
-    `- Evidence refs: ${metric.evidenceRefs.join(", ") || "none"}`,
+    `- Evidence refs: ${metric.evidenceRefs.map(reportText).join(", ") || "none"}`,
     `- Why:`,
     reasons,
     `- What would make this SATISFIED?`,
@@ -125,11 +125,11 @@ function metricToMarkdown(metric: OutcomeReport["metrics"][number]): string {
 
 export function renderOutcomeReportMarkdown(report: OutcomeReport): string {
   return [
-    `# Outcome Report (${report.agentId})`,
+    `# Outcome Report (${reportText(report.agentId)})`,
     "",
     `- Report ID: ${report.reportId}`,
     `- Window: ${new Date(report.windowStartTs).toISOString()} .. ${new Date(report.windowEndTs).toISOString()}`,
-    `- Contract: ${report.contractId ?? "none"} (${report.contractSignatureValid ? "signed" : "UNTRUSTED CONFIG"})`,
+    `- Contract: ${reportText(report.contractId ?? "none")} (${report.contractSignatureValid ? "signed" : "UNTRUSTED CONFIG"})`,
     `- ValueScore: ${report.valueScore.toFixed(2)}`,
     `- EconomicSignificanceIndex: ${report.economicSignificanceIndex.toFixed(2)}`,
     `- ValueRegressionRisk: ${report.valueRegressionRisk.toFixed(2)}`,
@@ -341,8 +341,9 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
   } satisfies Omit<OutcomeReport, "reportJsonSha256" | "reportSealSig">;
 
   const outDir = reportsDir(input.workspace, agentId);
-  const jsonPath = input.outFile ? join(input.workspace, input.outFile) : join(outDir, `${reportId}.json`);
-  const mdPath = jsonPath.endsWith(".json") ? jsonPath.slice(0, -5) + ".md" : `${jsonPath}.md`;
+  const target = input.outFile ? resolve(input.workspace, input.outFile) : join(outDir, `${reportId}.json`);
+  const jsonPath = /\.md$/iu.test(target) ? target.slice(0, -3) + ".json" : target;
+  const mdPath = /\.md$/iu.test(target) ? target : target.replace(/(?:\.json)?$/iu, ".md");
   if (snapshot && canonicalize(reportFileInputs(input.workspace, agentId)) !== canonicalize(files)) {
     throw new Error("Outcome report inputs changed while calculation was prepared");
   }
@@ -441,7 +442,7 @@ function assertReportOutputsSafe(outputs: ReturnType<typeof captureOrgFiles>, ph
 }
 
 /** Awaitable artifact-purpose producer. Raw report bytes remain; successful logging precedes best-effort notification. */
-export async function runOutcomeReportAsync(params: RunOutcomeReportInput, options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof runOutcomeReport>> {
+export async function runOutcomeReportAsync(params: RunOutcomeReportInput, options: { beforePublish?: () => void; newFilesOnly?: boolean } = {}): Promise<ReturnType<typeof runOutcomeReport>> {
   const input = { workspace: params.workspace, agentId: params.agentId, window: params.window, outFile: params.outFile }, beforePublish = options.beforePublish;
   const actor = () => { beforePublish?.(); if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize outcome report signing"); };
   actor();
@@ -451,6 +452,8 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
   const prepared = prepareOutcomeReport(input, true); assertLedgerCleanForIssuance(input.workspace, "An outcome report");
   const locked = <T>(operation: () => T): T => withControlFileLock({ root: dirname(prepared.jsonPath), name: "outcome-report", operation });
   let expectedOutputs = captureOrgFiles([prepared.jsonPath, prepared.mdPath]);
+  if (options.newFilesOnly && expectedOutputs.members.some(file => file.identity !== null))
+    throw new Error("An output file already exists. Choose a new name for the JSON and Markdown report.");
   const physical = expectedOutputs.members.map(row => physicalPathWithMissingSuffix(row.path));
   const protectedPaths = reportProtectionPaths(input.workspace, prepared, originalLog);
   const stable = () => {

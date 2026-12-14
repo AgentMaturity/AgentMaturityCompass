@@ -103,7 +103,7 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
   };
 }
 
-export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof outcomesReportCli>> {
+export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: Parameters<typeof runOutcomeReportAsync>[1] = {}): Promise<ReturnType<typeof outcomesReportCli>> {
   const out = await runOutcomeReportAsync(params, options);
   return { jsonPath: out.jsonPath, mdPath: out.mdPath, valueScore: out.report.valueScore,
     economicSignificanceIndex: out.report.economicSignificanceIndex, trustLabel: out.report.trustLabel, reportId: out.report.reportId, workLabels: workLabels(out.report) };

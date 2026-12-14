@@ -12847,7 +12847,7 @@ outcomes
       agentId: opts.agent ?? activeAgent(program),
       window: opts.window,
       outFile: outPath
-    });
+    }, { newFilesOnly: true });
     console.log(chalk.green(`Outcome report generated: ${out.jsonPath}`));
     console.log(`markdown=${out.mdPath}`);
     console.log(`ValueScore=${out.valueScore.toFixed(2)} EconomicSignificanceIndex=${out.economicSignificanceIndex.toFixed(2)} (contract ${out.trustLabel})`);
