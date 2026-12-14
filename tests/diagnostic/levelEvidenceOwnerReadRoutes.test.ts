@@ -23,7 +23,7 @@ const QUESTION = "AMC-5.29";
 const roots: string[] = [];
 
 beforeEach(() => {
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-t122a-read-routes-test");
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-read-routes-test");
   vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_AGENT_ID", "");
 });
@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 function workspaceFixture(agents: readonly string[]): string {
-  const root = mkdtempSync(join(tmpdir(), "amc-t122a-read-"));
+  const root = mkdtempSync(join(tmpdir(), "amc-level-owner-read-"));
   roots.push(root);
   const workspace = join(root, "ws");
   mkdirSync(workspace);

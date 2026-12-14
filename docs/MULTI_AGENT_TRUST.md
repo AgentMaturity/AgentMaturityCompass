@@ -171,6 +171,8 @@ This updates the signed policy for every agent in the fleet. Agents that cannot 
 
 **Layer 2: Per-Agent Evidence Chains (Decentralized)**
 
+Inside one workspace the agents share one ledger; see the answer below.
+
 Each agent maintains its own evidence chain (ledger, receipts, transparency log). Policy updates don't rewrite history — they create a new policy epoch. Evidence collected under the old policy retains its original trust level; new evidence is evaluated under the new policy.
 
 ### Chain Independence
@@ -332,9 +334,9 @@ The fleet policy owner (workspace owner or designated governance role via RBAC).
 
 ### "Do chains update together or influence each other?"
 
-Not above self-declared. Agents in different workspaces keep separate append-only ledgers. Inside one workspace, all agents write to the same append-only ledger, each row labelled with the agent it was recorded for, and fleet-level scoring reads across agents.
+Not above self-declared. Agents in different workspaces keep separate append-only ledgers. Inside one workspace, all agents write to the same append-only ledger, rows written for an agent carry that agent's label, and fleet-level scoring reads across agents.
 
-From methodology `2026.12.13-r230`, a diagnostic level above L1 counts only the rows labelled with the agent being scored, outside the workspace `system` session, so rows labelled for Agent A do not raise Agent B's level above self-declared. The rule checks the agent label a row carries; it does not prove that label is true, because a process running as an agent records that agent's label. A delegated child records its rows under its root agent, so they count for the root. Rows that fail the rule can still support L1: for a named agent, rows from the workspace `system` session and audit rows that name no agent; for `default` with no rows of its own, the rows of other agents too. Name the agent to score its own evidence.
+From methodology `2026.12.13-r230`, a diagnostic level above L1 counts only the rows labelled with the agent being scored, outside the workspace `system` session, so rows labelled for Agent A do not raise Agent B's level above self-declared. The rule checks the agent label a row carries; it does not prove that label is true, because a process running as an agent records that agent's label. A delegated child records its rows under its root agent, so they count for the root. Rows that fail the rule can still support L1: for a named agent, rows from the workspace `system` session and audit rows that name no agent; for `default` with no rows of its own, the rows of other agents too, and under that fallback the other agents' rows also still count in its observed share, trust label and caps. Name the agent to score its own evidence.
 
 ### "What changes if AMC is centralized vs. decentralized?"
 

@@ -42,7 +42,7 @@ const SUFFIX = "rows refused as level evidence for this agent: recorded for anot
 const roots: string[] = [];
 
 beforeEach(() => {
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-t122a-level-owner-test");
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "owned-level-owner-test");
   vi.stubEnv("AMC_NO_SIGN", "0");
   vi.stubEnv("AMC_AGENT_ID", "");
 });
@@ -57,7 +57,7 @@ afterEach(() => {
 
 /** A fresh workspace set up ten days ago, so the sessions written afterwards are not older than its own history. */
 function workspaceFixture(agents: readonly string[] = []): { workspace: string; policyDigest: string } {
-  const root = mkdtempSync(join(tmpdir(), "amc-t122a-"));
+  const root = mkdtempSync(join(tmpdir(), "amc-level-owner-"));
   roots.push(root);
   const workspace = join(root, "ws");
   mkdirSync(workspace);
@@ -98,7 +98,7 @@ async function recordSessions(fixture: { workspace: string; policyDigest: string
     for (let i = 0; i < days; i++) {
       clock.mockReturnValue(base - (days - i) * DAY + DAY / 2);
       const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
-      session.open({ agentId, runtime: "amc", harnessVersion: "3.2.0", compositionDigest: sha256Hex("t122a composition"), policyDigest });
+      session.open({ agentId, runtime: "amc", harnessVersion: "3.2.0", compositionDigest: sha256Hex("level owner composition"), policyDigest });
       const sessionId = session.sessionId;
       session.startTurn({ trigger: "user" });
       const { turn, step } = session.startStep();
@@ -311,7 +311,7 @@ describe("owner rule through the real toolset and runner", () => {
     const report = await runDiagnostic({ workspace: fixture.workspace, window: "30d", targetName: "default",
       agentId: resolveAgentId(fixture.workspace), claimMode: "auto", noSign: true });
     const seen = levels(report);
-    console.log("AMC_T122A_SINGLE_AGENT " + JSON.stringify(seen));
+    console.log("AMC_LEVEL_OWNER_SINGLE_AGENT " + JSON.stringify(seen));
     // Observed on the base tree before the owner rule: these are the levels an honest single agent must keep.
     expect(seen).toEqual({ "AMC-5.29": 3, "AMC-SCI-2": 2, "AMC-OPDISC-6": 2, "AMC-2.15": 0 });
     const shaped = levelShapedRows(fixture.workspace);
@@ -331,7 +331,7 @@ describe("owner rule through the real toolset and runner", () => {
     expect(summary.agentId).toBe("default");
     const report = JSON.parse(readFileSync(resolve(fixture.workspace, summary.reportJsonPath), "utf8")) as DiagnosticReport;
     const seen = levels(report);
-    console.log("AMC_T122A_FRONT_DOOR " + JSON.stringify(seen));
+    console.log("AMC_LEVEL_OWNER_FRONT_DOOR " + JSON.stringify(seen));
     expect(seen).toEqual({ "AMC-5.29": 3, "AMC-SCI-2": 2, "AMC-OPDISC-6": 2, "AMC-2.15": 0 });
     for (const id of MAPPED) expect(missingReasons(report, id).join("\n"), id).not.toContain(SUFFIX);
   }, 300_000);
@@ -341,7 +341,7 @@ describe("owner rule through the real toolset and runner", () => {
     await recordSessions(fixture, "default", 4, "child-run");
     expect(levelShapedRows(fixture.workspace).every(row => row.agentId === "default")).toBe(true);
     const seen = levels(await runDiagnostic({ workspace: fixture.workspace, agentId: "default", window: "14d", noSign: true }));
-    console.log("AMC_T122A_SUBAGENT " + JSON.stringify(seen));
+    console.log("AMC_LEVEL_OWNER_SUBAGENT " + JSON.stringify(seen));
     expect(seen["AMC-5.29"]).toBe(3);
     expect(seen["AMC-SCI-2"]).toBe(2);
     expect(seen["AMC-OPDISC-6"]).toBe(2);
@@ -366,12 +366,14 @@ describe("owner rule through the real toolset and runner", () => {
     expect(levels(after)).toEqual(levels(before));
   }, 120_000);
 
-  test("M2: another agent's rows do not lift `default`, and that agent keeps its own levels", async () => {
+
+
+  test("another agent's rows do not lift `default`, and that agent keeps its own levels", async () => {
     const fixture = workspaceFixture(["foreign-agent"]);
     await recordSessions(fixture, "foreign-agent", 4);
     const forDefault = await runDiagnostic({ workspace: fixture.workspace, agentId: "default", window: "14d", noSign: true });
     const forOther = await runDiagnostic({ workspace: fixture.workspace, agentId: "foreign-agent", window: "14d", noSign: true });
-    console.log("AMC_T122A_TWO_AGENTS " + JSON.stringify({ default: levels(forDefault), foreignAgent: levels(forOther) }));
+    console.log("AMC_LEVEL_OWNER_TWO_AGENTS " + JSON.stringify({ default: levels(forDefault), foreignAgent: levels(forOther) }));
     for (const id of ["AMC-5.29", "AMC-SCI-2", "AMC-OPDISC-6"]) {
       expect(levels(forDefault)[id], `default ${id}`).toBeLessThanOrEqual(1);
       expect(missingReasons(forDefault, id).join("\n"), id).toContain(SUFFIX);

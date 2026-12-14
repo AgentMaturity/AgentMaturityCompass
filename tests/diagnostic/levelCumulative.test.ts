@@ -235,7 +235,7 @@ describe("level evidence above self-declared counts only for its own agent", () 
   for (const entry of cases) {
     test(`${entry.label} do not count above L1`, () => {
       const result = evaluateLevels(question(), entry.rows(), undefined, undefined, entry.agent);
-      console.log("AMC_T122A_UNIT " + JSON.stringify({ label: entry.label, level: result.level, low: lowLevels(result) }));
+      console.log("AMC_LEVEL_OWNER_UNIT " + JSON.stringify({ label: entry.label, level: result.level, low: lowLevels(result) }));
       expect(result.level).toBeLessThanOrEqual(1);
       expect(gate(result, 2)?.status).toBe("fail");
       expect(gate(result, 2)?.reason).toContain(entry.agent === undefined ? NO_AGENT : SUFFIX);

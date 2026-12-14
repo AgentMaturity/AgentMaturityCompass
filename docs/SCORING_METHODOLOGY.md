@@ -68,7 +68,7 @@ Introduced in `2026.12.13-r230`. A row that a question's evidence map admits cou
 - the row names exactly that agent (`agentId` in the row's metadata);
 - the row is not in the workspace `system` session.
 
-A row that fails the rule still counts toward L0 and L1 exactly as before, because L1 is self-declared. When an L2 or L3 gate fails and the rule refused rows, the gate's reason says how many, in these words: "N rows refused as level evidence for this agent: recorded for another agent, the workspace system session or no agent". When no agent is being scored, the reason ends instead with "N rows refused as level evidence: no agent was scored". When one row was refused, both forms say "1 row refused" instead. The reason carries counts only and never another agent's id. A delegated child records its rows under its root agent's id, so they count for the root.
+A row that fails the rule still counts toward L0 and L1 exactly as before: this change does not alter L1. When an L2 or L3 gate fails and the rule refused rows, the gate's reason says how many, in these words: "N rows refused as level evidence for this agent: recorded for another agent, the workspace system session or no agent". When no agent is being scored, the reason ends instead with "N rows refused as level evidence: no agent was scored". When one row was refused, both forms say "1 row refused" instead. The reason carries counts only and never another agent's id. A delegated child records its rows under its root agent's id, so they count for the root.
 
 ### Ledger signature verified at admission
 
