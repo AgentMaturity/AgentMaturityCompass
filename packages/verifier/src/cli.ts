@@ -215,7 +215,7 @@ export function main(args: string[]): number {
 /** A narrow, direct-pin arithmetic check. The six-dimensional trust-list report stays separate. */
 export async function runCli(args: string[]): Promise<number> {
   if (args[0] !== "level") return main(args);
-  let key: string, file: string, json: boolean;
+  let key: string, bytes: Buffer, json: boolean;
   try {
     const parsed = parseArgs({ args: args.slice(1), strict: true, allowPositionals: true, options: {
       "public-key": { type: "string", multiple: true }, json: { type: "boolean" }
@@ -223,18 +223,18 @@ export async function runCli(args: string[]): Promise<number> {
     const pin = single(parsed.values["public-key"], "--public-key");
     if (parsed.positionals.length !== 1 || !pin) throw new UsageError("Supply one bundle and its independently trusted public key.");
     key = readBounded(pin, 4096).toString("utf8");
-    file = parsed.positionals[0]!;
+    bytes = readBounded(parsed.positionals[0]!, LIMITS.archive);
     json = parsed.values.json === true;
   } catch (error) {
     process.stderr.write(`amc-verify: ${error instanceof Error ? error.message : String(error)}\n${USAGE}\n`);
     return 64;
   }
   try {
-    const bytes = readBounded(file, LIMITS.archive);
     const { level } = await checkBundleTar(gunzipSync(bytes, { maxOutputLength: ARCHIVE_LIMITS.expanded }), key);
     const detail = level.status === "matched"
       ? `Score calculation matched. ${Number(level.recomputed.toFixed(4))} of 5 across ${level.counted} questions. Method ${level.method}.\n` +
-        `${level.covered} questions reference evidence. The issuer's trust rating is “${level.issuerEvidence.trust}”.`
+        `${level.covered} questions reference evidence. The issuer's trust rating is “${level.issuerEvidence.trust}”.\n` +
+        `The issuer reports ${level.issuerEvidence.observed} observed, ${level.issuerEvidence.attested} attested, ${level.issuerEvidence.selfReported} self-reported events.`
       : `Score calculation ${level.status}. ${level.reason}`;
     process.stdout.write((json ? JSON.stringify(level, null, 2) : detail + "\n" + level.boundary) + "\n");
     return level.status === "matched" ? 0 : level.status === "failed" ? 1 : 3;

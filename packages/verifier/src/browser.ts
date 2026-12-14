@@ -10,6 +10,10 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStar
 const digest = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(data)));
 const decode = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const encoded = (value: unknown) => new TextEncoder().encode(canonicalize(value));
+async function verifiesDigest(key: CryptoKey, signature: unknown, bytes: Uint8Array<ArrayBuffer>) {
+  return typeof signature === "string" && /^[A-Za-z0-9+/]{85}[AQgw]==$/.test(signature) &&
+    crypto.subtle.verify("Ed25519", key, decode(signature), bytes);
+}
 
 async function verifiedLevels(bytes: Uint8Array | undefined, manifest: Record<string, unknown>, key: CryptoKey) {
   if (!bytes) return unavailable("The bundle has no diagnostic report.");
@@ -18,8 +22,7 @@ async function verifiedLevels(bytes: Uint8Array | undefined, manifest: Record<st
     if (!Object.hasOwn(run, "levelInputs")) return unavailable("This report has no scoring inputs for offline recalculation.");
     const calculated = await digest(encoded({ ...run, reportJsonSha256: "", runSealSig: "" }));
     if (run.reportJsonSha256 !== hex(calculated)) return failed("The diagnostic report digest does not match.");
-    if (typeof run.runSealSig !== "string" || !/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(run.runSealSig) ||
-        !(await crypto.subtle.verify("Ed25519", key, decode(run.runSealSig), calculated)))
+    if (!await verifiesDigest(key, run.runSealSig, calculated))
       return failed("The report signature did not verify with the supplied key. Check whether the signing key changed.");
     const { hash, ...method } = anyRecord(run.methodology, "method");
     if (hash !== hex(await digest(encoded(method)))) return failed("The recorded scoring method digest does not match.");
@@ -42,8 +45,7 @@ export async function checkBundleTar(tar: Uint8Array, pem: string) {
   const match = /^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PUBLIC KEY-----$/.exec(pem.trim());
   if (!match) throw Error("Enter a public key in PEM format.");
   const key = await crypto.subtle.importKey("spki", decode(match[1]!.replace(/\s/g, "")), "Ed25519", false, ["verify"]);
-  if (!/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(sig.signature) ||
-      !(await crypto.subtle.verify("Ed25519", key, decode(sig.signature), actual))) throw Error("Signature check failed.");
+  if (!await verifiesDigest(key, sig.signature, actual)) throw Error("Signature check failed.");
   const metadata = anyRecord(parseJson(manifest), "manifest");
   const files = arr(manifestFiles)(metadata.files, "manifest.files");
   const remaining = new Set(members.keys());

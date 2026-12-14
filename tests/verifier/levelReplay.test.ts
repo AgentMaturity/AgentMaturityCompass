@@ -96,6 +96,8 @@ test.each([
   ["layer", (r: typeof measured) => { r.layerScores[0]!.avgFinalLevel = 4; }],
   ["confidence", (r: typeof measured) => { r.layerScores[0]!.confidenceWeightedFinalLevel = 4; }],
   ["question", (r: typeof measured) => { r.questionScores[0]!.finalLevel = 4; }],
+  ["explanation", (r: typeof measured) => { r.questionExplainability!.rows[0]!.finalLevel = 4; }],
+  ["missing explanation row", (r: typeof measured) => { r.questionExplainability!.rows.pop(); }],
   ["manifest window", (r: typeof measured) => { r.windowEndTs++; }],
   ["method digest", (r: typeof measured) => { r.methodology!.hash = "0".repeat(64); }],
   ["invented uniform weight", (r: typeof measured) => { r.levelInputs!.reach.forEach(row => { row.weight = 2; }); }],
@@ -137,8 +139,8 @@ test("the offline page recalculates the measured level on an actual sealed AMC b
 }, 60_000);
 
 test("the offline command works with an independently supplied public key and refuses a different one", () => {
-  const run = (pin: string) => spawnSync(process.execPath, [resolve("packages/verifier/bin/amc-verify.mjs"),
-    "level", outFile, "--public-key", pin, "--json"], { encoding: "utf8", timeout: 45_000, cwd: tmpdir(),
+  const run = (pin: string, file = outFile, json = true) => spawnSync(process.execPath, [resolve("packages/verifier/bin/amc-verify.mjs"),
+    "level", file, "--public-key", pin, ...(json ? ["--json"] : [])], { encoding: "utf8", timeout: 45_000, cwd: tmpdir(),
     env: { HOME: tmpdir(), PATH: process.env.PATH, NO_COLOR: "1" } });
   const result = run(publicKey);
   expect(result.status, result.stderr).toBe(0);
@@ -147,18 +149,23 @@ test("the offline command works with an independently supplied public key and re
   const wrong = run(join(workspace, ".amc/keys/monitor_ed25519.pub"));
   expect(wrong.status).toBe(1);
   expect(wrong.stdout).not.toContain('"recomputed"');
+  expect(run(join(workspace, "absent.pub")).status).toBe(64);
+  expect(run(publicKey, join(workspace, "absent.amcbundle")).status).toBe(64);
+  expect(run(publicKey, outFile, false).stdout).toContain("3 observed, 0 attested, 0 self-reported");
 }, 100_000);
 
-test("the expanded public question set counts a signed exclusion exactly once", async () => {
-  const version = "amc-lifecycle-2026-v1";
+test.each(["amc-legacy-240-v1", "amc-lifecycle-2026-v1"] as const)("the %s score keeps the order of counted layers after signed exclusions", async version => {
   const questions = getQuestionSet({ version }).questions;
-  setQuestionApplicability({ workspace, agentId: measured.agentId, question: questions[0]!, reason: "Fictional exclusion for arithmetic only" });
+  const omitted = questions.filter(q => /^AMC-2\.[1-5]$/.test(q.id));
+  expect(omitted).toHaveLength(5);
+  for (const question of omitted)
+    setQuestionApplicability({ workspace, agentId: measured.agentId, question, reason: "Fictional exclusion for arithmetic only" });
   const second = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto", questionSetVersion: version });
-  const path = join(workspace, "expanded.amcbundle");
+  const path = join(workspace, version + ".amcbundle");
   exportEvidenceBundle({ workspace, runId: second.runId, outFile: path });
   const { level } = await checkBundleTar(gunzipSync(readFileSync(path)), readFileSync(publicKey, "utf8"));
   expect(level).toMatchObject({ status: "matched", methodHash: second.methodology!.hash, questionSet: version,
-    counted: questions.length - 1, questions: questions.length, layers: second.layerScores, recomputed: overallScore(second.layerScores) });
+    counted: questions.length - omitted.length, questions: questions.length, layers: second.layerScores, recomputed: overallScore(second.layerScores) });
 }, 150_000);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("check a score offline by choosing two files, clear stale results and refuse changed inputs", async () => {

@@ -48,6 +48,9 @@ interface Sum {
 
 function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, excluded: Set<string>) {
   const scores = items(run.questionScores, "question scores");
+  const explanations = run.questionExplainability === undefined ? null :
+    items(anyRecord(run.questionExplainability, "question explanations").rows, "question explanations");
+  requireMatch(!explanations || explanations.length === scores.length, "The question explanations are incomplete.");
   const table = items(inputs.reach, "reach table");
   const questions = anyRecord(run.questionSet, "question set");
   const method = anyRecord(run.methodology, "method");
@@ -71,11 +74,16 @@ function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, 
     const supported = integer(score.supportedMaxLevel, ceiling);
     const level = Math.min(integer(score.claimedLevel), supported);
     requireMatch(score.finalLevel === level, "Question " + (i + 1) + " has a different final level.");
+    if (explanations) {
+      const row = explanations[i]!;
+      requireMatch(row.questionId === question && row.claimedLevel === score.claimedLevel &&
+        row.supportedMaxLevel === supported && row.finalLevel === level, "A question explanation contradicts the score.");
+    }
     requireMatch(Array.isArray(score.evidenceEventIds) && (!supported || score.evidenceEventIds.length > 0) &&
       score.evidenceEventIds.every(id => typeof id === "string" && id.trim().length > 0), "A question lacks its evidence references.");
+    if (excluded.has(question)) continue;
     const sum = sums.get(layer) ?? { count: 0, total: 0, weight: 0, weighted: 0, confidence: 0, weightedConfidence: 0 };
     sums.set(layer, sum);
-    if (excluded.has(question)) continue;
     if (score.evidenceEventIds.length > 0) covered++;
     sum.count++;
     sum.total += level;
@@ -88,8 +96,8 @@ function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, 
   const scale = items(method.scoreScale, "level scale");
   requireMatch(scale.length === reach.length && scale.every((row, i) => row.level === "L" + i &&
     (row.questionsThatCanReach === null || row.questionsThatCanReach === reach[i])), "The level reach table differs from the method.");
+  requireMatch(sums.size === 5, "A whole layer was excluded.");
   const layers = [...sums].map(([layerName, sum]) => {
-    requireMatch(sum.count > 0, "A whole layer was excluded.");
     const average = sum.weight ? sum.weighted / sum.weight : sum.total / sum.count;
     const confident = sum.confidence ? sum.weightedConfidence / sum.confidence : average;
     return { layerName, avgFinalLevel: rounded(average), confidenceWeightedFinalLevel: rounded(confident) };

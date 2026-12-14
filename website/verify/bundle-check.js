@@ -262,6 +262,8 @@
   var rounded = (n) => Number(n.toFixed(3));
   function collect(run, inputs, excluded) {
     const scores = items(run.questionScores, "question scores");
+    const explanations = run.questionExplainability === void 0 ? null : items(anyRecord(run.questionExplainability, "question explanations").rows, "question explanations");
+    requireMatch(!explanations || explanations.length === scores.length, "The question explanations are incomplete.");
     const table = items(inputs.reach, "reach table");
     const questions = anyRecord(run.questionSet, "question set");
     const method = anyRecord(run.methodology, "method");
@@ -284,10 +286,14 @@
       const supported = integer(score.supportedMaxLevel, ceiling);
       const level = Math.min(integer(score.claimedLevel), supported);
       requireMatch(score.finalLevel === level, "Question " + (i + 1) + " has a different final level.");
+      if (explanations) {
+        const row = explanations[i];
+        requireMatch(row.questionId === question && row.claimedLevel === score.claimedLevel && row.supportedMaxLevel === supported && row.finalLevel === level, "A question explanation contradicts the score.");
+      }
       requireMatch(Array.isArray(score.evidenceEventIds) && (!supported || score.evidenceEventIds.length > 0) && score.evidenceEventIds.every((id) => typeof id === "string" && id.trim().length > 0), "A question lacks its evidence references.");
+      if (excluded.has(question)) continue;
       const sum = sums.get(layer) ?? { count: 0, total: 0, weight: 0, weighted: 0, confidence: 0, weightedConfidence: 0 };
       sums.set(layer, sum);
-      if (excluded.has(question)) continue;
       if (score.evidenceEventIds.length > 0) covered++;
       sum.count++;
       sum.total += level;
@@ -299,8 +305,8 @@
     requireMatch([...excluded].every((id) => seen.has(id)), "An exclusion names an unknown question.");
     const scale = items(method.scoreScale, "level scale");
     requireMatch(scale.length === reach.length && scale.every((row, i) => row.level === "L" + i && (row.questionsThatCanReach === null || row.questionsThatCanReach === reach[i])), "The level reach table differs from the method.");
+    requireMatch(sums.size === 5, "A whole layer was excluded.");
     const layers = [...sums].map(([layerName, sum]) => {
-      requireMatch(sum.count > 0, "A whole layer was excluded.");
       const average = sum.weight ? sum.weighted / sum.weight : sum.total / sum.count;
       const confident = sum.confidence ? sum.weightedConfidence / sum.confidence : average;
       return { layerName, avgFinalLevel: rounded(average), confidenceWeightedFinalLevel: rounded(confident) };
@@ -389,6 +395,9 @@
   var digest = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(data)));
   var decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   var encoded = (value) => new TextEncoder().encode(canonicalize(value));
+  async function verifiesDigest(key2, signature, bytes) {
+    return typeof signature === "string" && /^[A-Za-z0-9+/]{85}[AQgw]==$/.test(signature) && crypto.subtle.verify("Ed25519", key2, decode(signature), bytes);
+  }
   async function verifiedLevels(bytes, manifest, key2) {
     if (!bytes) return unavailable("The bundle has no diagnostic report.");
     try {
@@ -396,7 +405,7 @@
       if (!Object.hasOwn(run, "levelInputs")) return unavailable("This report has no scoring inputs for offline recalculation.");
       const calculated = await digest(encoded({ ...run, reportJsonSha256: "", runSealSig: "" }));
       if (run.reportJsonSha256 !== hex(calculated)) return failed("The diagnostic report digest does not match.");
-      if (typeof run.runSealSig !== "string" || !/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(run.runSealSig) || !await crypto.subtle.verify("Ed25519", key2, decode(run.runSealSig), calculated))
+      if (!await verifiesDigest(key2, run.runSealSig, calculated))
         return failed("The report signature did not verify with the supplied key. Check whether the signing key changed.");
       const { hash, ...method } = anyRecord(run.methodology, "method");
       if (hash !== hex(await digest(encoded(method)))) return failed("The recorded scoring method digest does not match.");
@@ -418,7 +427,7 @@
     const match = /^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PUBLIC KEY-----$/.exec(pem.trim());
     if (!match) throw Error("Enter a public key in PEM format.");
     const key2 = await crypto.subtle.importKey("spki", decode(match[1].replace(/\s/g, "")), "Ed25519", false, ["verify"]);
-    if (!/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(sig.signature) || !await crypto.subtle.verify("Ed25519", key2, decode(sig.signature), actual)) throw Error("Signature check failed.");
+    if (!await verifiesDigest(key2, sig.signature, actual)) throw Error("Signature check failed.");
     const metadata = anyRecord(parseJson(manifest), "manifest");
     const files = arr(manifestFiles)(metadata.files, "manifest.files");
     const remaining = new Set(members.keys());

@@ -14,8 +14,13 @@ if (!checker || !style || /<\/script/i.test(code)) throw Error("Cannot build a s
 const body = checker.replace(/<!-- online-start -->[\s\S]*?<!-- online-end -->/, "")
   .replace(/(<textarea[^>]*>)[\s\S]*?<\/textarea>/, "$1</textarea>")
   .replace(/[ \t]+$/gm, "");
+// Copy public color and type tokens without loading fonts, imports or remote resources offline.
+const brand = readFileSync("website/brand.css", "utf8").match(/:root\s*\{[^}]*\}/)?.[0];
+const accent = readFileSync("website/tokens.css", "utf8").match(/--compass-dark-accent:\s*#[a-f0-9]{6};/i)?.[0];
+if (!brand || !accent || /url\(/i.test(brand)) throw Error("Cannot inline local brand tokens");
 const css = `*{box-sizing:border-box}
-:root{--bg:#0a0a0a;--bg-alt:#111;--text:#fff;--text-muted:#bcc4c0;--accent:#64ed97;--sans:system-ui,sans-serif;--mono:ui-monospace,monospace}
+${brand}
+:root{${accent}--bg:var(--amc-bg);--bg-alt:var(--amc-panel);--text:var(--amc-text);--text-muted:var(--amc-muted);--accent:var(--amc-accent);--sans:var(--amc-font-sans);--mono:var(--amc-font-mono)}
 body{background:var(--bg);font:16px/1.6 var(--sans);color:var(--text);margin:0}
 .skip-link{position:absolute;top:0;left:1rem;padding:.65rem 1rem;transform:translateY(-125%);background:var(--bg-alt);color:var(--accent)}
 .skip-link:focus{transform:translateY(0)}
