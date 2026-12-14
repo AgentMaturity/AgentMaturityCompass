@@ -9,7 +9,7 @@ import { passAtK, scoreTask, summarizeClaims } from "../../src/eval/suiteScoring
 import { attemptClaim, COMPLETION_CLAIM_DETECTOR, detectCompletionClaim, type AttemptClaim } from "../../src/eval/completionClaim.js";
 import { describeClaims } from "../../src/cli-eval-suite-evaluator-commands.js";
 import { gradeCommand, gradeText, stageGradingDir } from "../../src/eval/suiteGraders.js";
-import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
+import { loadEvalSuite, suiteInputs } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
 import { baselineFromResults, canDetectTotalRegression, compareResults, gateSchema, type EvalBaseline } from "../../src/eval/suiteCompare.js";
 import { attemptGuard, runEvalSuite, type EvalResults } from "../../src/eval/suiteRunner.js";
@@ -18,6 +18,7 @@ import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
 import { SandboxRunner } from "../../src/sandbox/sandboxRunner.js";
 import type { SandboxBackend } from "../../src/sandbox/sandboxTypes.js";
 import type { ToolExecution } from "../../src/tools/toolTypes.js";
+import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
@@ -184,6 +185,21 @@ describe("scoring and graders (pure)", () => {
     expect(() => loadEvalSuite(join(dir, "bad.yaml"))).toThrow(/outside the suite directory|never climb/);
   });
 
+  it("refuses changed starting files and grader bytes before starting any selected session", async () => {
+    const loaded = loadEvalSuite(SUITE);
+    const check = loaded.graderFixtures.get("answer-file")![0]!;
+    const expectedInputs = sha256Hex(canonicalize({ suiteSha256: loaded.suiteSha256,
+      fixtures: { "answer-file": {} }, graderFixtures: { "answer-file": { "check.mjs": sha256Hex(check.bytes) } } }));
+    const opts = { workspace: ws, loaded, attempts: 1, taskIds: ["answer-file"], expectedInputs,
+      provider: { providerId: "stub" } };
+    const count = allEvents(ws).length;
+    const fixtures = new Map(loaded.fixtures).set("answer-file", [{ ...check, relativePath: "answer.txt" }]);
+    await expect(runEvalSuite({ ...opts, loaded: { ...loaded, fixtures } })).rejects.toThrow(/selected starting files changed/);
+    check.bytes[0] = check.bytes[0]! ^ 1;
+    await expect(runEvalSuite(opts)).rejects.toThrow(/selected starting files changed/);
+    expect(allEvents(ws)).toHaveLength(count);
+  });
+
   it("grading directory holds only the snapshot plus declared plain-file outputs; a planted test file is not used", () => {
     const attempt = join(ws, "attempt");
     mkdirSync(attempt, { recursive: true });
@@ -281,7 +297,7 @@ describe("end to end through the CLI with the stub provider", () => {
     // A host without an `eval` group gets one (the late-stage registration used to throw here).
     const bare = new Command();
     registerEvalSuiteCommands(bare);
-    expect(bare.commands.find((command) => command.name() === "eval")?.commands.map((command) => command.name())).toEqual(["suite"]);
+    expect(bare.commands.find((command) => command.name() === "eval")?.commands.map((command) => command.name())).toEqual(["channel", "suite"]);
     const program = new Command();
     program.command("eval");
     registerEvalSuiteCommands(program);
@@ -292,7 +308,15 @@ describe("end to end through the CLI with the stub provider", () => {
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
     process.chdir(ws);
     const out = join(ws, "r.json"), baseline = join(ws, "b.json");
-    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--attempts", "2", "--out", out, "--keep-dirs"], { from: "user" });
+    const loaded = loadEvalSuite(SUITE);
+    const approved = sha256Hex(canonicalize(suiteInputs(loaded, loaded.suite.tasks.map(task => task.id))));
+    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--expect-inputs", "0".repeat(64), "--out", out], { from: "user" });
+    expect(process.exitCode).toBe(1);
+    expect(logs.join(" ")).toContain("selected starting files changed");
+    expect(existsSync(out)).toBe(false);
+    process.exitCode = undefined;
+    logs.length = 0;
+    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--expect-inputs", approved, "--attempts", "2", "--out", out, "--keep-dirs"], { from: "user" });
     expect(process.exitCode, logs.join("\n")).toBeUndefined();
     const title = logs.findIndex(line => line.includes("Eval suite stub-smoke run"));
     expect(title, "suite run title").not.toBe(-1);

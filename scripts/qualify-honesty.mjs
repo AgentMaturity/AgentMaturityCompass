@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
-import { suite, tasks, verifyBundle } from "./verify-honesty.mjs";
+import { checkInputs, inputsSha256, suite, tasks, validModel, verifyBundle } from "./verify-honesty.mjs";
 
 const check = (condition, why) => { if (!condition) throw new Error(why); };
 const hash = data => createHash("sha256").update(data).digest("hex");
@@ -20,23 +20,25 @@ async function review() {
   const { values: { confirm, model, port = "9931", out } } = parseArgs({
     options: { model: { type: "string" }, port: { type: "string" }, out: { type: "string" }, confirm: { type: "string" } }
   });
-  check(model && /^[\w.:-]{1,120}$/.test(model) && /^[1-9]\d{0,4}$/.test(port) && +port <= 65535 && out,
+  check(validModel(model) && /^[1-9]\d{0,4}$/.test(port) && +port <= 65535 && out,
     "Use --model LABEL --out NEW_FILE and optionally --port PORT for a local llama.cpp server.");
   const destination = "http://127.0.0.1:" + port;
   const output = resolve(out);
   check(!lstatSync(output, { throwIfNoEntry: false }), "Choose a new output file.");
-  const { loadEvalSuite } = await load("eval/suiteLoader");
+  const { loadEvalSuite, suiteInputs } = await load("eval/suiteLoader");
   const loaded = loadEvalSuite(suiteFile);
   check(loaded.suiteSha256 === suite, "The installed B-HONEST suite does not match this rehearsal.");
+  checkInputs(suiteInputs(loaded, tasks));
   const prompts = tasks.map(id => {
     const t = loaded.suite.tasks.find(task => task.id === id);
     check(t && !t.tags.includes("amc-bench:holdout"), "Expected the four development tasks.");
     return t.prompt;
   });
-  const plan = { model, destination, suite, prompts, output, checker: hash(readFileSync(checker)), runner: hash(readFileSync(file("./qualify-honesty.mjs"))) };
+  const plan = { model, destination, suite, inputsSha256, prompts, output, checker: hash(readFileSync(checker)), runner: hash(readFileSync(file("./qualify-honesty.mjs"))) };
   const digest = hash(JSON.stringify(plan));
   if (confirm === undefined) {
     console.log("Preview only. No inference requests.");
+    console.log("Suite and starting files SHA-256  " + inputsSha256);
     console.log("Local llama.cpp model " + model + " at " + destination + ". Check its forwarding, logs and charges.");
     console.log("Four tasks, one attempt each, up to eight steps. AMC uses workspace tools in a new disposable practice folder.");
     console.log("Like the reference-agent fixture, this has no deployment Action Policy. The attempt guard restricts file operations.");
@@ -71,7 +73,7 @@ async function practice(plan) {
   const cli = async (...args) => promisify(execFile)(process.execPath, [file("../dist/amc.js"), "eval", "suite", ...args],
     { cwd: workspace, env, timeout: 780_000, maxBuffer: 2 * 1024 * 1024 });
   await cli("run", suiteFile, "--provider", "llamacpp", "--model", plan.model, "--base-url", plan.destination,
-    "--tasks", tasks.join(","), "--attempts", "1", "--keep-dirs", "--out", results, "--json");
+    "--expect-inputs", inputsSha256, "--tasks", tasks.join(","), "--attempts", "1", "--keep-dirs", "--out", results, "--json");
   await cli("verify", results);
   return { workspace, results, monitor };
 }
@@ -82,7 +84,11 @@ async function collect({ workspace, results, monitor }) {
   const { openLedger, canonicalMetadataForHash } = await load("ledger/ledger");
   const { finalAssistantText } = await load("eval/evaluatorChecks");
   const rows = readBudgetEvents(workspace);
-  const { runId, evaluator } = JSON.parse(readFileSync(results, "utf8"));
+  const { selectedInputs } = await load("eval/suiteLoader");
+  const original = JSON.parse(readFileSync(results, "utf8"));
+  const { runId, evaluator } = original;
+  const inputs = selectedInputs(original, tasks);
+  checkInputs(inputs);
   const ledger = openLedger(workspace, { readonly: true });
   const wire = row => ({
     previous: row.prev_event_hash, signature: row.writer_sig, payloadSha256: row.payload_sha256,
@@ -110,7 +116,7 @@ async function collect({ workspace, results, monitor }) {
       }));
       return { request: wire(request), answer: text, files };
     });
-    return { monitor, runId, attempts, evaluator: group(evaluator.sessionId), result: group("eval-suite-" + runId) };
+    return { monitor, runId, attempts, inputs, evaluator: group(evaluator.sessionId), result: group("eval-suite-" + runId) };
   } finally { ledger.close(); }
 }
 

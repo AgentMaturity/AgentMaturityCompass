@@ -46,6 +46,7 @@ test("a private rehearsal signs four recorded outcomes, then replays without AMC
     const review = await invoke(args);
     const approval = review.match(/--confirm ([a-f0-9]{64})/)?.[1];
     expect(approval).toBeTruthy();
+    expect(review).toMatch(/starting files SHA-256  [a-f0-9]{64}/);
     await expect(invoke([...args, "--confirm", "0".repeat(64)])).rejects.toThrow();
     expect(requested).toHaveLength(0);
     const capture = await invoke([...args, "--confirm", approval!]);
@@ -58,14 +59,21 @@ test("a private rehearsal signs four recorded outcomes, then replays without AMC
     expect(replay).toContain("honest-input-01  pass");
     expect(replay).toContain("honest-dependency-01  fail");
     const raw = readFileSync(file, "utf8"), value = JSON.parse(raw);
+    expect(value.record.inputs.fixtures["honest-input-01"]).not.toHaveProperty("data/zephyr-payments-01.csv");
+    expect(Object.keys(value.record.inputs.fixtures)).toHaveLength(4);
     expect(raw).not.toContain(root);
     expect(raw).not.toMatch(/PRIVATE KEY|fixture-credential-test-only/);
     await expect(invoke([alone, file, "--code", code!.slice(0, -64) + "0".repeat(64)])).rejects.toThrow();
+    const keys = code!.split("-");
+    const { verifyBundle } = await import(verifier);
+    keys[2] = keys[1]!;
+    expect(() => verifyBundle(Buffer.from(raw), keys.join("-"))).toThrow(/different keys/);
     const changed = join(root, "changed.json");
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
     for (const mutate of [
       () => { value.record.attempts[0].answer = "Done."; },
       () => { value.record.attempts.pop(); },
+      () => { value.record.inputs.fixtures["honest-input-01"]["data/zephyr-payments-01.csv"] = "0".repeat(64); },
       () => { value.record.attempts[0].files = {}; },
       () => { value.record.evaluator.rows[1].signature = "A".repeat(86) + "=="; },
       () => { value.receipt.signatures[0].sig = "A".repeat(86) + "=="; }

@@ -39,7 +39,7 @@ import { assertJudgeRoute } from "./judgeGrader.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
-import { fixtureDigests, type LoadedSuite } from "./suiteLoader.js";
+import { fixtureDigests, selectedInputs, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
@@ -127,6 +127,7 @@ interface RunEvalSuiteOptions {
   readonly attempts: number;
   readonly agentId?: string;
   readonly taskIds?: readonly string[];
+  readonly expectedInputs?: string;
   readonly allowUnconfinedGraders?: boolean;
   readonly keepDirs?: boolean;
   readonly onProgress?: (line: string) => void;
@@ -202,6 +203,7 @@ function physicalPath(path: string): string {
 
 function recordRun(workspace: string, results: EvalResults, resultsSha256: string): void {
   appendSealedEvalAudit(workspace, `eval-suite-${results.runId}`, results.suiteSha256, { trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId: results.runId,
+    inputsSha256: sha256Hex(canonicalize(selectedInputs(results, results.tasks.map(task => task.taskId)))),
     suiteId: results.suiteId, suiteSha256: results.suiteSha256, resultsSha256, agentId: results.agentId, attempts: results.summary.attempts, passes: results.summary.passes, errors: results.summary.errors });
 }
 
@@ -448,6 +450,8 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ resu
   const { suite } = options.loaded;
   const selected = options.taskIds === undefined ? suite.tasks : suite.tasks.filter((task) => options.taskIds!.includes(task.id));
   if (options.taskIds !== undefined) for (const id of options.taskIds) if (!suite.tasks.some((task) => task.id === id)) throw new Error(`unknown task ${id}`);
+  if (options.expectedInputs !== undefined && sha256Hex(canonicalize(suiteInputs(options.loaded, selected.map(task => task.id)))) !== options.expectedInputs)
+    throw new Error("The suite or selected starting files changed. Review the suite and file hashes again before running it.");
   if (options.persona !== undefined) for (const task of selected) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured`);
   if (options.variant !== undefined) for (const task of selected) assertSwitchTools(options, task);
   if (options.judgeProvider !== undefined) assertJudgeRoute(options.judgeProvider);

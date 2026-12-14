@@ -19,7 +19,7 @@ import { describeClaims, describeCriteria, describeEvaluation, registerEvalSuite
 import { describeByTag, describeExpected, describeJudgeUsage } from "./cli-eval-suite-lines.js";
 import { registerValidate } from "./cli-eval-suite-validate.js";
 
-export interface RunOptions { conversation?: boolean; approveConversation?: string; target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
+export interface RunOptions { expectInputs?: string; conversation?: boolean; approveConversation?: string; target?: string; provider?: string; model?: string; baseUrl?: string; credential?: string; attempts?: string; out?: string; html?: string; tasks?: string;
   judgeProvider?: string; judgeModel?: string; judgeBaseUrl?: string; judgeCredential?: string;
   agent?: string; unsafeUnconfinedGraders?: boolean; keepDirs?: boolean; maxSteps?: string; json?: boolean; fresh?: boolean; variant?: string }
 
@@ -37,7 +37,7 @@ export function interruptionReport(error: unknown, suitePath: string, opts: RunO
 function resumeCommand(suitePath: string, opts: RunOptions): string {
   const valued: Array<[string, string | undefined]> = [["--provider", opts.provider], ["--model", opts.model], ["--base-url", opts.baseUrl], ["--credential", opts.credential],
     ["--judge-provider", opts.judgeProvider], ["--judge-model", opts.judgeModel], ["--judge-base-url", opts.judgeBaseUrl], ["--judge-credential", opts.judgeCredential],
-    ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
+    ["--expect-inputs", opts.expectInputs], ["--attempts", opts.attempts], ["--variant", opts.variant], ["--out", opts.out], ["--html", opts.html], ["--tasks", opts.tasks], ["--agent", opts.agent], ["--max-steps", opts.maxSteps]];
   const flags: Array<[string, boolean | undefined]> = [["--unsafe-unconfined-graders", opts.unsafeUnconfinedGraders], ["--keep-dirs", opts.keepDirs], ["--json", opts.json]];
   const quote = (value: string) => /^[\w./:@,=-]+$/.test(value) ? value : JSON.stringify(value);
   return ["amc eval suite run", quote(suitePath), ...valued.flatMap(([flag, value]) => value === undefined ? [] : [flag, quote(value)]),
@@ -83,6 +83,7 @@ function runSelection(opts: RunOptions, loaded: LoadedSuite, attempts: number, m
     provider: { providerId: opts.provider ?? "stub", ...(opts.model === undefined ? {} : { model: opts.model }), ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }),
       ...(opts.credential === undefined ? {} : { credential: opts.credential }), maxSteps: maxSteps ?? loaded.suite.defaults.maxSteps },
     ...(opts.agent === undefined ? {} : { agentId: opts.agent }), ...(opts.tasks === undefined ? {} : { taskIds: opts.tasks.split(",").map((id) => id.trim()).filter(Boolean) }),
+    ...(opts.expectInputs === undefined ? {} : { expectedInputs: opts.expectInputs }),
     allowUnconfinedGraders: opts.unsafeUnconfinedGraders === true, keepDirs: opts.keepDirs === true, resume: true, fresh: opts.fresh === true, onProgress: (line: string) => { if (!opts.json) console.error(chalk.gray(t(line))); } };
 }
 
@@ -152,6 +153,7 @@ function registerRun(suite: Command): void {
     .option("--agent <agentId>", "agent id the eval sessions run under", "eval-suite")
     .option("--max-steps <n>", "max loop steps per attempt (default: the suite's)")
     .option("--unsafe-unconfined-graders", "run script/tests graders WITHOUT an OS sandbox when none is available (recorded as confined:false)")
+    .option("--expect-inputs <sha256>", "require this digest of the suite and selected task file names and bytes before starting")
     .option("--keep-dirs", "keep attempt directories under workspace/output/amc-eval/<runId>")
     .option("--fresh", "start an interrupted run over instead of resuming it (its settled attempts are kept aside under .amc/eval/runs)")
     .option("--json", "print the results JSON")

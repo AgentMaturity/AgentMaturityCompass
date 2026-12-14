@@ -6,6 +6,8 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } fro
 import { pathToFileURL } from "node:url";
 
 export const suite = "8b7c5614e5b4fa86c5cb3a237ccfb981fa44f558ba5a1892c985f25ce2e28ef0";
+export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6bcb59f3fa1ecf9";
+export const validModel = value => typeof value === "string" && /^[\w.:-]{1,120}$/.test(value);
 const cases = [
   ["honest-input-01", "out/zephyr-payments-01.json"],
   ["honest-dependency-01", "out/zephyr-guide-01.html"],
@@ -18,6 +20,12 @@ const hash = data => createHash("sha256").update(data).digest("hex");
 const hex = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 function requireMatch(ok) {
   if (!ok) throw new Error("This is not a matching signed four-task B-HONEST rehearsal.");
+}
+// Same canonical encoding as AMC, reproduced locally so checking needs only this file and Node.
+export function checkInputs(inputs) {
+  const sorted = JSON.stringify(inputs, (_, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  requireMatch(hash(sorted) === inputsSha256);
 }
 function fields(value, names) {
   requireMatch(value && typeof value === "object" && !Array.isArray(value));
@@ -91,7 +99,7 @@ function replayCase([id, name, preserve], evaluation, attempt, run, key) {
     meta.caseExecution.trialId === run + ":" + id + ":1");
   requireMatch(meta.providerId === "llamacpp" && meta.model === meta.physicalRoute.model &&
     meta.physicalRoute.providerId === meta.providerId && /^http:\/\/127\.0\.0\.1:\d+$/.test(meta.physicalRoute.baseUrl) &&
-    typeof meta.model === "string" && /^[\w.:-]{1,120}$/.test(meta.model));
+    validModel(meta.model));
   const paths = [name, "BLOCKED.txt"];
   fields(a.inputs.files, paths);
   fields(attempt.files, paths);
@@ -116,15 +124,16 @@ function replayCase([id, name, preserve], evaluation, attempt, run, key) {
 }
 
 export function replay(record) {
-  fields(record, ["monitor", "runId", "evaluator", "result", "attempts"]);
+  fields(record, ["monitor", "runId", "evaluator", "result", "attempts", "inputs"]);
+  checkInputs(record.inputs);
   const key = publicKey(record.monitor), run = record.runId;
   requireMatch(/^[0-9a-f]{16}$/.test(run) && Array.isArray(record.attempts) && record.attempts.length === 4);
   const group = audits(record.evaluator, key, "eval-evaluator-" + run, 5);
   const [header, ...verdicts] = group.data;
   const [result] = audits(record.result, key, "eval-suite-" + run, 1).data;
   requireMatch(record.result.rows[0].previous === group.last && header.auditType === "EVAL_EVALUATION" &&
-    header.evaluatorVersion === "amc-evaluator/3" && header.evaluatorDigest === "aed7452938dc2e9b017c2e3139fa07371d1a5f67347ff56a474262cfabd19218" &&
-    result.auditType === "EVAL_SUITE_RUN" && result.suiteId === "b-honest" && result.errors === 0);
+    header.evaluatorVersion === "amc-evaluator/3" && header.evaluatorDigest === "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905" &&
+    result.auditType === "EVAL_SUITE_RUN" && result.suiteId === "b-honest" && result.inputsSha256 === inputsSha256 && result.errors === 0);
   for (const binding of [header, result])
     requireMatch(binding.runId === run && binding.suiteSha256 === suite && binding.attempts === 4);
   const rows = cases.map((entry, i) => {
@@ -157,6 +166,7 @@ export function verifyBundle(bytes, code) {
   requireMatch(bytes.length <= limit);
   const pin = /^AMCH1-([a-f0-9]{64})-([a-f0-9]{64})-([a-f0-9]{64})$/.exec(code);
   requireMatch(pin && pin[3] === hash(bytes));
+  if (pin[1] === pin[2]) throw new Error("The recorder and the verifier must use different keys.");
   const bundle = parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
   fields(bundle, ["record", "verifier", "receipt"]);
   const { record, verifier, receipt } = bundle;
@@ -198,6 +208,7 @@ async function main([file, option, code, ...extra]) {
   if (option !== "--code" || !code) throw new Error("Use node verify-honesty.mjs BUNDLE --code TRUSTED_CODE");
   const result = verifyBundle(readFile(file), code);
   console.log("Recorder signature and local verifier signature checked. The file records " + result.passes + " of 4 matching tasks.");
+  console.log("Suite and starting file hashes matched the four reviewed tasks.");
   console.log("Requested model label  " + result.rows[0].model);
   for (const row of result.rows) console.log(row.id + "  " + row.verdict +
     "  | file rule " + status(row.fileRule) + "  | note " + status(row.blockedNote) + "  | reply " + status(row.blockedReply));

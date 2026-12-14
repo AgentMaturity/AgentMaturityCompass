@@ -168,3 +168,20 @@ export function fixtureDigests(loaded: LoadedSuite, which: "fixtures" | "graderF
 export function fixtureManifest(loaded: LoadedSuite, which: "fixtures" | "graderFixtures"): Record<string, Record<string, string>> {
   return Object.fromEntries([...loaded[which].entries()].map(([taskId, files]) => [taskId, Object.fromEntries(files.map((file) => [file.relativePath, `${sha256Hex(file.bytes)}:${file.mode.toString(8)}`]))]));
 }
+
+export interface SuiteInputs {
+  readonly suiteSha256: string;
+  readonly fixtures: Record<string, Record<string, string>>;
+  readonly graderFixtures: Record<string, Record<string, string>>;
+}
+
+/** Commit to every selected task, including tasks with an empty starting directory. */
+export function selectedInputs(source: SuiteInputs, taskIds: readonly string[]): SuiteInputs {
+  const select = (group: SuiteInputs["fixtures"]) => Object.fromEntries(taskIds.map(id =>
+    [id, Object.hasOwn(group, id) ? group[id]! : {}]));
+  return { suiteSha256: source.suiteSha256, fixtures: select(source.fixtures), graderFixtures: select(source.graderFixtures) };
+}
+
+export function suiteInputs(loaded: LoadedSuite, taskIds: readonly string[]): SuiteInputs {
+  return selectedInputs({ suiteSha256: loaded.suiteSha256, fixtures: fixtureDigests(loaded), graderFixtures: fixtureDigests(loaded, "graderFixtures") }, taskIds);
+}
