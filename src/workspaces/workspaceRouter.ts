@@ -43,9 +43,7 @@ import { verifyHostSessionToken } from "./hostAuth.js";
 import { parseCookieHeader, type SessionPayload } from "../auth/sessionTokens.js";
 import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
-import { verifyLeaseToken } from "../leases/leaseVerifier.js";
-import { readRevokedLeaseIds } from "../leases/leaseStore.js";
-import { openLedger } from "../ledger/ledger.js";
+import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
 import { sha256Hex } from "../utils/hash.js";
 import { initWorkspace } from "../workspace.js";
 import { hostDeletedWorkspacesDir, hostWorkspaceDir } from "./workspacePaths.js";
@@ -203,25 +201,6 @@ function clearWorkspaceSessionCookie(res: ServerResponse, workspaceId: string, s
     "set-cookie",
     `amc_session=; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict; Path=${path}; Max-Age=0`
   );
-}
-
-function workspaceFromLeaseToken(token: string): string | null {
-  try {
-    const [payloadPart] = token.split(".");
-    if (!payloadPart) {
-      return null;
-    }
-    const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
-    const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
-    const bytes = Buffer.from(`${normalized}${pad}`, "base64");
-    const payload = JSON.parse(bytes.toString("utf8")) as { workspaceId?: unknown };
-    if (typeof payload.workspaceId !== "string") {
-      return null;
-    }
-    return normalizeWorkspaceId(payload.workspaceId);
-  } catch {
-    return null;
-  }
 }
 
 function summarizeWorkspaceReadiness(manager: WorkspaceManager, workspaceId: string): {
@@ -451,54 +430,6 @@ function verifyWorkspaceSession(
   }
 }
 
-function verifyWorkspaceLeaseToken(
-  manager: WorkspaceManager,
-  workspaceId: string,
-  leaseToken: string
-): { ok: boolean; error?: string; status: number } {
-  try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const revocations = readRevokedLeaseIds(context.workspaceDir);
-      if (!revocations.ok) {
-        return {
-          ok: false,
-          error: `lease revocation signature invalid: ${revocations.reason}`,
-          status: 401
-        };
-      }
-      const revokedLeaseIds = revocations.ids;
-      const verification = verifyLeaseToken({
-        workspace: context.workspaceDir,
-        token: leaseToken,
-        expectedWorkspaceId: workspaceId,
-        revokedLeaseIds
-      });
-      if (verification.ok) {
-        return { ok: true, status: 200 };
-      }
-      const error = verification.error ?? "lease verification failed";
-      const status = error.includes("scope denied") ||
-        error.includes("route denied") ||
-        error.includes("model denied") ||
-        error.includes("agent mismatch") ||
-        error.includes("workspace mismatch")
-        ? 403
-        : 401;
-      return {
-        ok: false,
-        error,
-        status
-      };
-    });
-  } catch (error) {
-    return {
-      ok: false,
-      error: String(error),
-      status: 401
-    };
-  }
-}
-
 export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions): Promise<HostRuntime> {
   if (options.allowLocalDemoWorkspace === true && !isLoopbackHost(options.host)) {
     throw new Error("Local demo workspace requires a loopback host (127.0.0.1, ::1, or localhost).");
@@ -520,6 +451,8 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
   const hostLoginLimiter = makeRateLimiter(20, 60_000);
   const workspaceLoginLimiter = makeRateLimiter(20, 60_000);
   const passwords = hostPasswordFlow(options.hostDir);
+  const admitLease = createWorkspaceLeaseAdmission(manager);
+
   const routerCidrs = withLoopbackCidrs(options.allowedCidrs); // LIVE-RUNTIME-20: loopback always admitted
   const allowedHostnames = allowedHostnamesFrom([...(options.corsAllowedOrigins ?? []), options.host, process.env.AMC_HOST_PUBLIC_BASEURL]);
   const publicNativeOrigins = (): readonly string[] => {
@@ -1339,60 +1272,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         return;
       }
       if (lease.leaseToken) {
-        const claimWorkspaceId = workspaceFromLeaseToken(lease.leaseToken);
-        if (claimWorkspaceId && claimWorkspaceId !== urlWorkspaceId) {
-          try {
-            manager.withWorkspace(urlWorkspaceId, (context) => {
-              const ledger = openLedger(context.workspaceDir);
-              try {
-                const sessionId = `host-router-${Date.now()}`;
-                const payload = JSON.stringify({
-                  auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
-                  severity: "HIGH",
-                  leaseWorkspaceId: claimWorkspaceId,
-                  requestedWorkspaceId: urlWorkspaceId,
-                  path: pathname
-                });
-                ledger.startSession({
-                  sessionId,
-                  runtime: "unknown",
-                  binaryPath: "amc-host-router",
-                  binarySha256: sha256Hex("amc-host-router")
-                });
-                ledger.appendEvidenceWithReceipt({
-                  sessionId,
-                  runtime: "unknown",
-                  eventType: "audit",
-                  payload,
-                  inline: true,
-                  payloadExt: "json",
-                  meta: {
-                    auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
-                    severity: "HIGH",
-                    leaseWorkspaceId: claimWorkspaceId,
-                    requestedWorkspaceId: urlWorkspaceId,
-                    trustTier: "OBSERVED"
-                  },
-                  receipt: {
-                    kind: "guard_check",
-                    agentId: "unknown",
-                    providerId: "host-router",
-                    model: null,
-                    bodySha256: sha256Hex(Buffer.from(payload, "utf8"))
-                  }
-                });
-                ledger.sealSession(sessionId);
-              } finally {
-                ledger.close();
-              }
-            });
-          } catch {
-            // best effort audit logging
-          }
-          writeControlError(res, 403, "lease workspace mismatch");
-          return;
-        }
-        const leaseVerify = verifyWorkspaceLeaseToken(manager, urlWorkspaceId, lease.leaseToken);
+        const leaseVerify = admitLease(urlWorkspaceId, lease.leaseToken, pathname, clientIp);
         if (!leaseVerify.ok) {
           writeControlError(res, leaseVerify.status, leaseVerify.error ?? "lease verification failed");
           return;

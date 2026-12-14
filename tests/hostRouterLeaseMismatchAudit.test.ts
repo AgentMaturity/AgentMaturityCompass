@@ -1,0 +1,226 @@
+import { createServer, request as httpRequest } from "node:http";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { issueLeaseForCli } from "../src/leases/leaseCli.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { createHostUser, createWorkspaceRecord, initHostDb } from "../src/workspaces/hostDb.js";
+import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
+import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
+
+// A request to one workspace that carries a lease naming another workspace is refused with one answer. A row lands in
+// the requested workspace's signed ledger only when the lease verifies under the workspace it names.
+
+const tempRoots: string[] = [];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  while (tempRoots.length > 0) {
+    const root = tempRoots.pop();
+    if (root) rmSync(root, { recursive: true, force: true });
+  }
+});
+
+async function pickFreePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", () => resolvePromise()));
+  const address = server.address();
+  await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+  if (!address || typeof address === "string") throw new Error("failed to allocate port");
+  return address.port;
+}
+
+async function postIntent(port: number, workspaceId: string, lease: string): Promise<{ status: number; body: string }> {
+  const raw = JSON.stringify({ agentId: "default", toolName: "git.status", requestedMode: "SIMULATE", args: {} });
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = httpRequest(
+      `http://127.0.0.1:${port}/w/${workspaceId}/api/toolhub/intent`,
+      {
+        method: "POST",
+        headers: {
+          connection: "close",
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(raw),
+          "x-amc-lease": lease
+        }
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on("end", () => resolvePromise({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+      }
+    );
+    req.on("error", rejectPromise);
+    req.write(raw);
+    req.end();
+  });
+}
+
+function setupHost(): { hostDir: string; workspaceA: string; workspaceB: string } {
+  process.env.AMC_VAULT_PASSPHRASE = "lease-mismatch-audit-passphrase";
+  const hostDir = mkdtempSync(join(tmpdir(), "amc-lease-mismatch-audit-"));
+  tempRoots.push(hostDir);
+  initHostDb(hostDir);
+  createHostUser({ hostDir, username: "admin", password: "admin-pass-123", isHostAdmin: true });
+  createWorkspaceRecord({ hostDir, workspaceId: "ws-a", name: "Workspace A" });
+  createWorkspaceRecord({ hostDir, workspaceId: "ws-b", name: "Workspace B" });
+  const workspaceA = hostWorkspaceDir(hostDir, "ws-a");
+  const workspaceB = hostWorkspaceDir(hostDir, "ws-b");
+  initWorkspace({ workspacePath: workspaceA, trustBoundaryMode: "isolated" });
+  initWorkspace({ workspacePath: workspaceB, trustBoundaryMode: "isolated" });
+  return { hostDir, workspaceA, workspaceB };
+}
+
+async function withRouter<T>(hostDir: string, run: (port: number) => Promise<T>): Promise<T> {
+  const port = await pickFreePort();
+  const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port, defaultWorkspaceId: "ws-a" });
+  try {
+    return await run(port);
+  } finally {
+    await host.close();
+  }
+}
+
+function ledgerCounts(workspace: string): { sessions: number; events: number } {
+  const ledger = openLedger(workspace);
+  try {
+    return { sessions: ledger.getAllSessions().length, events: ledger.getAllEvents().length };
+  } finally {
+    ledger.close();
+  }
+}
+
+function issueLeaseOfA(workspaceA: string): string {
+  return issueLeaseForCli({
+    workspace: workspaceA,
+    workspaceId: "ws-a",
+    agentId: "default",
+    ttl: "30m",
+    scopes: "gateway:llm,toolhub:intent,toolhub:execute",
+    routes: "/openai",
+    models: "gpt-*",
+    rpm: 60,
+    tpm: 200000
+  }).token;
+}
+
+/** A token of the right shape whose payload names a workspace and whose second part is random bytes. */
+function unsignedClaim(workspaceId: string): string {
+  const payload = Buffer.from(JSON.stringify({ workspaceId, agentId: "default" }), "utf8").toString("base64url");
+  return `${payload}.${randomBytes(64).toString("base64url")}`;
+}
+
+/** A real lease whose payload was edited after signing; the original signature part is kept. */
+function editedPayload(lease: string): string {
+  const [payloadPart, signaturePart] = lease.split(".");
+  const payload = JSON.parse(Buffer.from(payloadPart!, "base64url").toString("utf8")) as Record<string, unknown>;
+  const edited = Buffer.from(JSON.stringify({ ...payload, agentId: "intruder" }), "utf8").toString("base64url");
+  return `${edited}.${signaturePart}`;
+}
+
+describe("host router lease workspace mismatch", () => {
+  test("an unsigned-claim token naming another workspace is refused and writes no ledger row", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const beforeA = ledgerCounts(workspaceA);
+    const beforeB = ledgerCounts(workspaceB);
+    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", unsignedClaim("ws-a")));
+    expect(denied.status).toBe(403);
+    expect(denied.body).toContain("lease workspace mismatch");
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+    expect(ledgerCounts(workspaceA)).toEqual(beforeA);
+  }, 40_000);
+
+  test("an edited-payload lease of another workspace is refused and writes no ledger row", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const token = editedPayload(issueLeaseOfA(workspaceA));
+    const beforeA = ledgerCounts(workspaceA);
+    const beforeB = ledgerCounts(workspaceB);
+    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", token));
+    expect(denied.status).toBe(403);
+    expect(denied.body).toContain("lease workspace mismatch");
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+    expect(ledgerCounts(workspaceA)).toEqual(beforeA);
+  }, 40_000);
+
+  test("a token naming a workspace with no host record is refused and writes no ledger row", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const beforeA = ledgerCounts(workspaceA);
+    const beforeB = ledgerCounts(workspaceB);
+    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", unsignedClaim("made-up-workspace")));
+    expect(denied.status).toBe(403);
+    expect(denied.body).toContain("lease workspace mismatch");
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+    expect(ledgerCounts(workspaceA)).toEqual(beforeA);
+  }, 40_000);
+
+  test("repeated unverified mismatches write no rows and log at a bounded rate without the token", async () => {
+    const { hostDir, workspaceB } = setupHost();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const beforeB = ledgerCounts(workspaceB);
+    const tokens = Array.from({ length: 25 }, () => unsignedClaim("ws-a"));
+    const answers = await withRouter(hostDir, async (port) => {
+      const out: Array<{ status: number; body: string }> = [];
+      for (const token of tokens) out.push(await postIntent(port, "ws-b", token));
+      return out;
+    });
+    expect(answers.every((answer) => answer.status === 403)).toBe(true);
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+    const lines = errorSpy.mock.calls.map((call) => call.map(String).join(" "));
+    const naming = lines.filter((line) => line.includes("ws-b"));
+    expect(naming.length).toBeGreaterThanOrEqual(1);
+    expect(naming.length).toBeLessThanOrEqual(10);
+    for (const token of tokens) {
+      expect(lines.some((line) => line.includes(token) || line.includes(token.split(".")[1]!))).toBe(false);
+    }
+  }, 60_000);
+
+  test("a genuine lease of another workspace is audited once in the requested workspace with the same answer", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const lease = issueLeaseOfA(workspaceA);
+    const beforeB = ledgerCounts(workspaceB);
+    const { genuine, sessions, events } = await withRouter(hostDir, async (port) => {
+      const genuineAnswer = await postIntent(port, "ws-b", lease);
+      const ledgerB = openLedger(workspaceB);
+      try {
+        return { genuine: genuineAnswer, sessions: ledgerB.getAllSessions(), events: ledgerB.getAllEvents() };
+      } finally {
+        ledgerB.close();
+      }
+    });
+    expect(genuine.status).toBe(403);
+    expect(genuine.body).toContain("lease workspace mismatch");
+    expect(sessions.length).toBe(beforeB.sessions + 1);
+    expect(events.length).toBe(beforeB.events + 1);
+    const meta = JSON.parse(events[events.length - 1]!.meta_json) as Record<string, unknown>;
+    expect(meta).toMatchObject({
+      auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
+      severity: "HIGH",
+      leaseWorkspaceId: "ws-a",
+      requestedWorkspaceId: "ws-b",
+      trustTier: "OBSERVED"
+    });
+  }, 40_000);
+
+  test("an unverified mismatch gets the same status and body as a genuine one", async () => {
+    const { hostDir, workspaceA } = setupHost();
+    const lease = issueLeaseOfA(workspaceA);
+    const [genuine, unsigned] = await withRouter(hostDir, async (port) => [
+      await postIntent(port, "ws-b", lease),
+      await postIntent(port, "ws-b", unsignedClaim("ws-a"))
+    ]);
+    expect(genuine!.status).toBe(403);
+    expect(unsigned).toEqual(genuine);
+  }, 40_000);
+
+  test("an unsigned-claim token naming the requested workspace gets the verifier's refusal and writes no row", async () => {
+    const { hostDir, workspaceB } = setupHost();
+    const beforeB = ledgerCounts(workspaceB);
+    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", unsignedClaim("ws-b")));
+    expect(denied.status).toBe(401);
+    expect(denied.body).not.toContain("lease workspace mismatch");
+    expect(ledgerCounts(workspaceB)).toEqual(beforeB);
+  }, 40_000);
+});
