@@ -34,11 +34,15 @@ Use the prompts in a terminal. A new password needs at least 12 characters and m
 
 For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
 
+### Sign out of a company workspace
+
+**Sign out** on the company dashboard closes the dashboard and each workspace you opened from that sign-in. If you signed in directly on another device or at a workspace sign-in page, sign out there too. After an upgrade, older dashboard cookies may require a new sign-in. Changing someone's role or replacing an owner's authenticator also causes AMC to recheck existing access.
+
 ### Protect an owner account
 
 Have a phone or password manager that can generate time-based codes ready. Your team may require its own sign-in service.
 
-1. On first setup, select **Continue** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
+1. On first setup, select **Create owner and sign in** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
 2. Open your authenticator, add an account and scan the square code on the screen. On the same device, choose **Can’t scan?** and enter the setup key in your authenticator.
 3. Type the six digits shown for AMC. Save your eight recovery codes separately from your password, check the box and open the workspace.
 4. Next time, enter a fresh code. Each code works once. If a code just changed, try the new one. After five wrong attempts, wait at least a minute before trying again. Check that your device sets the time automatically.

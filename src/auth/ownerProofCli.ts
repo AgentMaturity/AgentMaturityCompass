@@ -6,7 +6,8 @@ import { hostVaultExists, initHostVault } from "../identity/hostVault.js";
 import { getMode } from "../mode/mode.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentMarker } from "../vault/operatorContext.js";
-import { listAccessibleWorkspaces, listHostUsers } from "../workspaces/hostDb.js";
+import { privilegedHostUser } from "../workspaces/hostOwner.js";
+import { listHostUsers } from "../workspaces/hostDb.js";
 import { readAccountSecret } from "./accountSecret.js";
 import { listVerifiedUsers } from "./authApi.js";
 import { factorConfigured, type FactorAccount } from "./ownerFactor.js";
@@ -55,7 +56,7 @@ export function protectCommand(host = false) {
     .action((opts: { dir: string; username: string; out?: string; json?: boolean }) => {
       const root = resolve(opts.dir);
       const user = listHostUsers(root).find(u => u.username === opts.username && !u.disabled);
-      if (!user || (!user.isHostAdmin && !listAccessibleWorkspaces(root, user.username).some(ws => ws.roles.includes("OWNER"))))
+      if (!user || !privilegedHostUser(root, user))
         throw new Error("Choose an active host administrator or workspace owner.");
       provide({ kind: "host", root, userId: user.userId, username: user.username }, opts.out, opts.json);
     });

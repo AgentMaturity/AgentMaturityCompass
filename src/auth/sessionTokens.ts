@@ -18,6 +18,7 @@ const sessionPayloadSchema = z.object({
   scope: z.enum(["a4_comment", "user_password"]).optional(),
   authSource: z.enum(["LOCAL_USER", "WORKSPACE_ROUTER"]).optional(),
   authentication: z.enum(["operator", "password", "totp", "federated"]).optional(),
+  parentSession: z.object({ id: z.string().regex(/^(?:ses|local)_[a-f0-9]{32}$/), digest: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),
   ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   /** The user's passwordChangedTs when the password that minted it was checked; verifyTrackedSessionToken compares it. */
   passwordChangedTs: z.number().int().optional()
@@ -44,6 +45,7 @@ type IssueSessionTokenInput = {
   authSource?: SessionPayload["authSource"];
   authentication?: SessionPayload["authentication"];
   ownerGeneration?: string;
+  parentSession?: SessionPayload["parentSession"];
   passwordChangedTs?: number;
 };
 
@@ -59,6 +61,7 @@ function prepareSessionToken(params: IssueSessionTokenInput): { payload: Session
     nonce: randomUUID().replace(/-/g, ""),
     authSource: params.authSource ?? "LOCAL_USER",
     authentication: params.authentication ?? "operator",
+    ...(params.parentSession ? { parentSession: params.parentSession } : {}),
     ...(params.ownerGeneration ? { ownerGeneration: params.ownerGeneration } : {}),
     ...(params.scope === undefined ? {} : { scope: params.scope }),
     ...(params.passwordChangedTs === undefined ? {} : { passwordChangedTs: params.passwordChangedTs })

@@ -1,10 +1,10 @@
 import {
-  appendHostAudit,
   authenticateHostUser,
   listAccessibleWorkspaces,
   listHostUsers
 } from "../workspaces/hostDb.js";
 import type { IdentityConfig } from "./identityConfig.js";
+import { hostSessionLink } from "../workspaces/hostSessionLink.js";
 import { hostProof, type HostProof } from "../workspaces/hostOwner.js";
 import { resolveIdentitySession, revokeIdentitySession } from "./sessionStore.js";
 import { clearIdentitySessionCookie, identitySessionTokenFromCookie, setIdentitySessionCookie } from "./sessionCookie.js";
@@ -34,9 +34,6 @@ export function localPasswordLogin(params: {
     password: params.password
   });
   if (!auth.ok || !auth.user) {
-    appendHostAudit(params.hostDir, "HUMAN_LOGIN_FAILED", params.username || null, {
-      route: "/host/api/login"
-    });
     return {
       ok: false,
       status: 401,
@@ -85,7 +82,10 @@ export function resolveIdentityRequestContext(params: {
       userId: session.session.user.userId,
       username: session.session.user.username,
       isHostAdmin: session.session.user.isHostAdmin,
-      proof: session.session.payload.authType === "LOCAL" ? hostProof(session.session.payload.ownerGeneration) : { authentication: "federated" },
+      proof: {
+        ...(session.session.payload.authType === "LOCAL" ? hostProof(session.session.payload.ownerGeneration) : { authentication: "federated" as const }),
+        parentSession: hostSessionLink(session.session.payload)
+      },
       csrfToken: session.session.csrfToken
     }
   };

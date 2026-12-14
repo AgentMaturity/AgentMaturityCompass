@@ -2,7 +2,7 @@ import { factorGeneration, type FactorAccount } from "../auth/ownerFactor.js";
 import { listAccessibleWorkspaces } from "./hostDb.js";
 
 export type HostPrincipal = { userId: string; username: string; isHostAdmin: boolean };
-export type HostProof = { authentication: "federated" | "password" | "totp"; ownerGeneration?: string };
+export type HostProof = { authentication: "federated" | "password" | "totp"; ownerGeneration?: string; parentSession?: import("./hostSessionLink.js").HostSessionLink };
 
 export function ownerAccount(hostDir: string, user: HostPrincipal): FactorAccount {
   return { root: hostDir, kind: "host", username: user.username, userId: user.userId };

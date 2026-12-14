@@ -28,11 +28,12 @@ export class DrillUnavailable extends Error {}
 export async function withProbeOperator(docker, container, use) {
   const source = readFileSync(new URL("./probe-operator.mjs", import.meta.url), "utf8");
   const run = (...args) => docker(["exec", container, "node", "--input-type=module", "-e", source, "amc-probe", ...args]);
-  const create = run("create");
-  const [username, password] = create.stdout.trim().split("\n");
-  if (create.status !== 0 || !/^amc-probe-[a-f0-9]{24}$/.test(username))
-    throw new Error("The rehearsal could not create its temporary operator.");
+  const username = "amc-probe-" + randomBytes(12).toString("hex");
   try {
+    const create = run("create", username);
+    const [returned, password] = create.stdout.trim().split("\n");
+    if (create.status !== 0 || returned !== username)
+      throw new Error("The rehearsal could not create its temporary operator.");
     if (!/^[A-Za-z0-9_-]{32}$/.test(password ?? "")) throw new Error("Invalid test credential.");
     return await use({ username, password });
   } finally {

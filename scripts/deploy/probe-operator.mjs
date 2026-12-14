@@ -13,8 +13,9 @@ const run = (...args) => {
   if (result.status !== 0) throw new Error("The workspace could not " + args[0] + " the test operator.");
 };
 
+if (!/^amc-probe-[a-f0-9]{24}$/.test(user ?? "")) throw new Error("Invalid test operator name.");
 if (action === "create") {
-  const username = "amc-probe-" + randomBytes(12).toString("hex");
+  const username = user;
   const password = randomBytes(24).toString("base64url");
   const dir = mkdtempSync(join(tmpdir(), "amc-check-"));
   const file = join(dir, "password");
@@ -27,7 +28,7 @@ if (action === "create") {
     rmdirSync(dir);
   }
   process.stdout.write(username + "\n" + password + "\n");
-} else if (action === "revoke" && /^amc-probe-[a-f0-9]{24}$/.test(user ?? "")) {
+} else if (action === "revoke") {
   run("revoke", user);
 } else {
   throw new Error("Choose create or revoke with a test operator name.");

@@ -38,7 +38,8 @@ import {
   revokeMembershipRole,
   setWorkspaceStatus
 } from "./hostDb.js";
-import { issueHostSessionToken, verifyHostSessionToken } from "./hostAuth.js";
+import { issueTrackedHostSession, legacyHostSessionLink, parentSessionCurrent } from "./hostSessionLink.js";
+import { verifyHostSessionToken } from "./hostAuth.js";
 import { parseCookieHeader, type SessionPayload } from "../auth/sessionTokens.js";
 import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
@@ -64,7 +65,7 @@ import { identitySessionTokenFromCookie } from "../identity/sessionCookie.js";
 import { completeOidcCallback, startOidcLogin } from "../identity/oidc/oidcRoutes.js";
 import { completeSamlAcs, samlMetadataXml, startSamlLogin } from "../identity/saml/samlRoutes.js";
 import { handleScimRoute } from "../identity/scim/scimRoutes.js";
-import { rolesForUserIdInWorkspace } from "./hostDb.js";
+import { rolesForUserIdInWorkspace, revokeHostSessionRow } from "./hostDb.js";
 import { summarizeWorkspaceAudit, summarizeWorkspaceBench, summarizeWorkspaceForecast } from "./workspacePortfolioSummaries.js";
 
 interface WorkspaceApiRuntime {
@@ -309,6 +310,8 @@ function resolveHostAccess(req: IncomingMessage, hostDir: string): ResolvedHostA
       error: legacy.error
     };
   }
+  const parentSession = legacyHostSessionLink(hostDir, legacy.payload);
+  if (!parentSession) return { ok: false, status: 401, error: "sign in again" };
   const currentUser = legacy.payload.userId
     ? findHostUserById(hostDir, legacy.payload.userId)
     : null;
@@ -331,7 +334,7 @@ function resolveHostAccess(req: IncomingMessage, hostDir: string): ResolvedHostA
     userId: legacy.payload.userId ?? null,
     isHostAdmin: currentUser.isHostAdmin,
     csrfToken: null,
-    proof: hostProof(legacy.payload.ownerGeneration),
+    proof: { ...hostProof(legacy.payload.ownerGeneration), parentSession },
     usingIdentitySession: false
   };
 }
@@ -390,6 +393,8 @@ function workspaceSessionAuthorityCurrent(hostDir: string, workspaceId: string, 
   const currentUser = findHostUserById(hostDir, payload.userId);
   if (!currentUser || currentUser.disabled || currentUser.username !== payload.username) return false;
   if (payload.authSource !== "WORKSPACE_ROUTER") return false;
+  if (payload.parentSession && !parentSessionCurrent(hostDir, payload.userId, payload.parentSession)) return false;
+  if (payload.authentication === "federated" && !payload.parentSession) return false;
   if (payload.authentication !== "federated" && !currentHostProof(hostDir, currentUser, payload.ownerGeneration)) return false;
   const currentRoles = resolveWorkspaceRolesForHostAccess(hostDir, workspaceId, {
     ok: true, status: 200, username: currentUser.username, userId: currentUser.userId, isHostAdmin: currentUser.isHostAdmin
@@ -505,6 +510,9 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
   });
   const defaultWorkspaceId = manager.resolveWorkspaceId(options.defaultWorkspaceId ?? DEFAULT_WORKSPACE_ID);
   const workspaceApis = new WorkspaceRuntimeRegistry<WorkspaceApiRuntime>();
+  const authorityFor = (workspaceId: string) => (payload: SessionPayload) => payload.userId === "local-demo"
+    ? options.allowLocalDemoWorkspace === true && workspaceId === defaultWorkspaceId && payload.authSource === "WORKSPACE_ROUTER"
+    : workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, payload);
   const routerSecret = newRouterSecret(); // follow-up 11: the workspace APIs answer this router only
   let shutdown: Promise<void> | undefined;
   const hostEvents = new HostSseHub();
@@ -545,6 +553,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         nativeAllowedOrigins: publicNativeOrigins(),
         publicConsoleBasePath: `/w/${normalized}/console`,
         hostedTraceIdentity: hostedTraceIdentity(options.hostDir, normalized),
+        sessionAuthority: authorityFor(normalized),
         routerSecret
       });
       const result: WorkspaceApiRuntime = {
@@ -687,7 +696,7 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
             setHeader: (name, value) => res.setHeader(name, value) });
         } else {
           // Only hosts with no identity configuration use the legacy host cookie.
-          const issued = issueHostSessionToken({ hostDir: options.hostDir, ...user, ownerGeneration: proof.ownerGeneration });
+          const issued = issueTrackedHostSession({ hostDir: options.hostDir, ...user, ownerGeneration: proof.ownerGeneration });
           setHostSessionCookie(res, issued.token, Math.floor((issued.payload.expiresTs - issued.payload.issuedTs) / 1000), trustedHttps);
         }
         appendHostAudit(options.hostDir, "HUMAN_LOGIN_SUCCESS", user.username, { route: "/host/api/login", method: proof.authentication });
@@ -733,6 +742,8 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
 
       if ((pathname === "/host/api/auth/logout" || pathname === "/host/api/logout") && req.method === "POST") {
         passwords.clear(req);
+        const legacy = mustHostSession(req, options.hostDir);
+        if (legacy.ok && legacy.payload) revokeHostSessionRow(options.hostDir, "local_" + legacy.payload.nonce);
         clearHostSessionCookie(res, trustedHttps);
         logoutIdentitySession({
           hostDir: options.hostDir,
@@ -1237,7 +1248,8 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       if (workspacePath === "/readyz") {
         // LIVE-RUNTIME-09: one answer for every id to an anonymous caller, so readiness is no existence oracle. SR-5: a host
         // user who is no member of this workspace (host admins are members of all) gets that same answer.
-        const sessionOk = (() => { try { return verifyWorkspaceSession(manager, urlWorkspaceId, req.headers.cookie).ok; } catch { return false; } })();
+        const session = verifyWorkspaceSession(manager, urlWorkspaceId, req.headers.cookie);
+        const sessionOk = session.ok && session.payload && authorityFor(urlWorkspaceId)(session.payload);
         if (!sessionOk && resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, resolveHostAccess(req, options.hostDir)).length === 0) {
           writeControlError(res, 401, "authentication required");
           return;
@@ -1295,7 +1307,12 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       }
 
       const workspaceSession = verifyWorkspaceSession(manager, urlWorkspaceId, req.headers.cookie);
-      let workspaceSessionValid = workspaceSession.ok;
+      const workspaceSessionValid = workspaceSession.ok;
+      if (workspaceSessionValid && workspaceSession.payload && !authorityFor(urlWorkspaceId)(workspaceSession.payload)) {
+        clearWorkspaceSessionCookie(res, urlWorkspaceId, trustedHttps);
+        writeControlError(res, 401, "workspace session authority changed");
+        return;
+      }
       const nativeRequest = isNativeProtectedPath(workspacePath, req.method ?? "GET");
       if (nativeRequest) {
         // Native routes never mint a demo session implicitly, and a host login
@@ -1315,6 +1332,10 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
         // A lease must not select the branch that skips current human membership
         // checks merely because the same request also carries a session cookie.
         writeControlError(res, 403, "agent leases cannot authorize native task workspace requests");
+        return;
+      }
+      if (lease.leaseToken && workspaceSessionValid) {
+        writeControlError(res, 403, "choose a workspace session or an agent lease");
         return;
       }
       if (lease.leaseToken) {
@@ -1381,23 +1402,6 @@ export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions)
       if (!lease.leaseToken) {
         const hostAccess = resolveHostAccess(req, options.hostDir);
         const allowLocalDemoAccess = options.allowLocalDemoWorkspace === true && urlWorkspaceId === defaultWorkspaceId;
-        if (workspaceSessionValid && workspaceSession.payload) {
-          if (workspaceSession.payload.userId === "local-demo") {
-            if (!allowLocalDemoAccess) {
-              clearWorkspaceSessionCookie(res, urlWorkspaceId, trustedHttps);
-              writeControlError(res, 401, "local demo session is not enabled");
-              return;
-            }
-          } else {
-            const sessionCurrent = workspaceSessionAuthorityCurrent(options.hostDir, urlWorkspaceId, workspaceSession.payload);
-            if (!sessionCurrent) {
-              workspaceSessionValid = false;
-              clearWorkspaceSessionCookie(res, urlWorkspaceId, trustedHttps);
-              writeControlError(res, 401, "workspace session authority changed");
-              return;
-            }
-          }
-        }
         if (hostAccess.ok) {
           const roles = resolveWorkspaceRolesForHostAccess(options.hostDir, urlWorkspaceId, hostAccess);
           if (roles.length === 0) {

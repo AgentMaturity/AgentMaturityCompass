@@ -15,7 +15,7 @@ import { NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE, nativeCs
 import { writeControlError, writeControlJson } from "../src/utils/controlHttpResponses.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createHostUser, createWorkspaceRecord, grantMembership, initHostDb, revokeMembershipRole } from "../src/workspaces/hostDb.js";
-import { issueHostSessionToken } from "../src/workspaces/hostAuth.js";
+import { issueTrackedHostSession } from "../src/workspaces/hostSessionLink.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import { landedText } from "./helpers/landedSource.js";
@@ -85,8 +85,8 @@ beforeAll(async () => {
   member = createHostUser({ hostDir, username: "http-member", password: "owned-member-fixture", isHostAdmin: false });
   const outsider = createHostUser({ hostDir, username: "http-outsider", password: "owned-outsider-fixture", isHostAdmin: false });
   grantMembership({ hostDir, username: member.username, workspaceId: "alpha", role: "OPERATOR" });
-  memberCookie = "amc_host_session=" + issueHostSessionToken({ hostDir, userId: member.userId, username: member.username, isHostAdmin: false }).token;
-  outsiderCookie = "amc_host_session=" + issueHostSessionToken({ hostDir, userId: outsider.userId, username: outsider.username, isHostAdmin: false }).token;
+  memberCookie = "amc_host_session=" + issueTrackedHostSession({ hostDir, userId: member.userId, username: member.username, isHostAdmin: false }).token;
+  outsiderCookie = "amc_host_session=" + issueTrackedHostSession({ hostDir, userId: outsider.userId, username: outsider.username, isHostAdmin: false }).token;
   const session = createTrackedSession({ workspace, userId: member.userId, username: member.username, roles: ["OPERATOR"], ttlMs: 30 * 60_000, authSource: "WORKSPACE_ROUTER" });
   workspaceCookie = "amc_session=" + session.token;
   nativeProof = nativeCsrfTokenForSession(session.payload);

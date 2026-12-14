@@ -27,6 +27,8 @@ describe("CLI Bridge", () => {
       expect(validateCliExec({ command: "studio rotate-admin-token" })).toContain("confirm:true");
       expect(validateCliExec({ command: "user protect owner", confirm: true })).toContain("operator terminal");
       expect(validateCliExec({ command: "host user protect", confirm: true })).toContain("operator terminal");
+      expect(validateCliExec({ command: "user revoke protect", confirm: true })).toBeNull();
+      expect(validateCliExec({ command: "user --agent reviewer protect team", confirm: true })).toContain("operator terminal");
       expect(validateCliExec({ command: "vault rotate-keys" })).toContain("confirm:true");
       expect(validateCliExec({ command: "down" })).toContain("confirm:true");
     });

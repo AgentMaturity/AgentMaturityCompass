@@ -77,7 +77,7 @@ The native macOS build renders the Compass Console in a native WebKit window. Ea
 2. While it works, the window shows what it is doing: "Installing AMC (first launch only)", then "Creating your workspace (first launch only)" and "Creating your owner account", with a Quit button. Installing runs npm and needs network access for AMC's public dependencies; it takes a minute or two, and at most 15 minutes before the app stops it and offers Retry and Quit.
 3. The app asks you to link an authenticator. Scan the code, enter six digits and save the recovery codes. The Mac preview opens the starter picker after first setup. On later visits, enter a fresh authenticator code to open Home.
 
-Later launches go straight to the console, signed in. Studio > Try the Demo switches to the view-only sample workspace, and Studio > Open My Workspace switches back; the two never run at the same time.
+Studio > Try the Demo switches to the view-only sample workspace. Studio > Open My Workspace returns to your private workspace. Only one runs at a time.
 
 ### How the app signs you in
 

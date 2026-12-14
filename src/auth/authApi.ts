@@ -8,6 +8,7 @@ import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { isA4CommentScopeRoute } from "../studio/nativeAdmission.js";
+import { currentRequestSession } from "./sessionAuthority.js";
 import { parseCookieHeader, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -534,6 +535,7 @@ export function createTrackedSession(params: {
   scope?: SessionPayload["scope"];
   authentication?: SessionPayload["authentication"];
   ownerGeneration?: string;
+  parentSession?: SessionPayload["parentSession"];
   /** LOCAL_USER: the passwordChangedTs of the user record the password was checked against. */
   passwordChangedTs?: number;
 }): { token: string; payload: SessionPayload } {
@@ -766,8 +768,8 @@ export function sessionFromRequest(params: {
   }
   // An a4_comment credential reaches only the A4 reads and the comment route (P1-64 follow-up).
   const { pathname } = new URL(params.req.url ?? "/", "http://studio.invalid");
-  return verifyTrackedSessionToken({ workspace: params.workspace, token,
-    acceptScope: isA4CommentScopeRoute(pathname, params.req.method ?? "GET") ? "a4_comment" : undefined });
+  return currentRequestSession(params.req, verifyTrackedSessionToken({ workspace: params.workspace, token,
+    acceptScope: isA4CommentScopeRoute(pathname, params.req.method ?? "GET") ? "a4_comment" : undefined }));
 }
 
 export function clearSessionCookie(res: ServerResponse, path = "/", secure = false): void {

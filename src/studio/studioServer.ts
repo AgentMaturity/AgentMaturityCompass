@@ -124,6 +124,7 @@ import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
+import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
 import { routerSecretValid } from "./routerSecret.js";
 import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js";
 import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
@@ -443,6 +444,7 @@ interface StudioApiOptions {
   publicConsoleBasePath?: string;
   /** Set by the host router for a workspace API it starts: every request must carry it (routerSecret.ts). */
   routerSecret?: string;
+  sessionAuthority?: SessionAuthority;
   hostedTraceIdentity?: HostedTraceIdentity;
 }
 
@@ -1275,6 +1277,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     });
     try {
       // Follow-up 11: a workspace API the host router started answers the router only.
+      if (options.sessionAuthority) bindSessionAuthority(req, options.sessionAuthority);
       if (options.routerSecret !== undefined && !routerSecretValid(req, options.routerSecret)) { json(res, 403, { error: "this workspace API answers its host router only" }); return; }
       // LIVE-RUNTIME-19, SR-4: a request no trusted proxy forwarded must name a host DNS rebinding cannot forge.
       const { clientIp, trustForwarded, addressTrusted } = resolveClientAddress(req, { trustedProxyHops: options.trustedProxyHops ?? 0, trustedProxyCidrs: options.trustedProxyCidrs ?? [] });

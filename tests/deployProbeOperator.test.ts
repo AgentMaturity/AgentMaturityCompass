@@ -8,6 +8,15 @@ import { withProbeOperator } from "../scripts/deploy/rollback-drill.mjs";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { governedTurnProbe } from "../scripts/deploy/governed-turn-probe.mjs";
 
+test("an interrupted create still revokes the predetermined operator", async () => {
+  const commands: string[][] = [];
+  await expect(withProbeOperator((args: string[]) => {
+    commands.push(args.slice(7));
+    return { status: commands.length === 1 ? 1 : 0, stdout: "" };
+  }, "rehearsal", () => { throw new Error("must not run"); })).rejects.toThrow("could not create");
+  expect(commands).toEqual([["create", expect.stringMatching(/^amc-probe-[a-f0-9]{24}$/)], ["revoke", commands[0]![1]]]);
+});
+
 test("a deployment check signs in as an operator and verifies an anchored no-tool run", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   const username = "check", password = randomBytes(24).toString("hex");

@@ -208,7 +208,8 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
     let from = 0;
     return phrase.split(" ").every(word => { const i = words.indexOf(word, from); from = i + 1; return i >= 0; });
   };
-  if (inOrder("user protect")) return malformed("Issue a pairing code from the operator terminal.");
+  // Only an actual revoke verb can make "protect" an operand here. Never discard option values to decide that.
+  if (inOrder("user protect") && buildArgv(req).slice(0, 2).join(" ") !== "user revoke") return malformed("Issue a pairing code from the operator terminal.");
   const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
   if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
 

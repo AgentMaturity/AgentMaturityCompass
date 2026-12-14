@@ -22,8 +22,8 @@ vi.mock("../../src/keys/providers/file.js",async original=>{const actual=await o
     control.messages.push(Buffer.from(args[1]));if(new Error().stack?.includes("publishConsoleSnapshotAsync"))await control.afterSign?.();}return answer;}};}};});
 const servers:Array<Awaited<ReturnType<typeof startStudioApiServer>>>=[];
 afterEach(async()=>{control.afterSign=undefined;for(const server of servers.splice(0))await server.close();control.messages=[];cleanupFixtures();});
-async function studio(){const f=fixture(),owner=initUsersConfig({workspace:f.workspace,username:"snapshot-owner",password:"snapshot-owner-password"}).owner,
-  session=createSession({workspace:f.workspace,user:owner}),api=await startStudioApiServer({workspace:f.workspace,host:"127.0.0.1",port:0,token:"snapshot-admin"});servers.push(api);control.messages=[];
+async function studio(sessionAuthority?: () => boolean){const f=fixture(),owner=initUsersConfig({workspace:f.workspace,username:"snapshot-owner",password:"snapshot-owner-password"}).owner,
+  session=createSession({workspace:f.workspace,user:owner}),api=await startStudioApiServer({workspace:f.workspace,host:"127.0.0.1",port:0,token:"snapshot-admin", sessionAuthority});servers.push(api);control.messages=[];
   const request=(path:string,body?:unknown)=>fetch(api.url+path,{method:body===undefined?"GET":"POST",headers:{cookie:`amc_session=${encodeURIComponent(session.token)}`,"content-type":"application/json"},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20_000)});return{...f,owner,session,api,request};}
 async function restoredGet(f:Awaited<ReturnType<typeof studio>>){
@@ -69,6 +69,17 @@ describe("actual Studio console snapshot and completed-primary semantics",()=>{
       expect(response.status).toBe(401);
       expect(await response.text()).toContain("authenticated authority changed");
       expect(existsSync(join(workspace, ".amc/studio/console-snapshot.json"))).toBe(false);
+    } finally { p.gate.resolve(); await Promise.allSettled([pending]); }
+  });
+  test("the host can revoke its authority while a Studio signature is in flight", async () => {
+    let active = true;
+    const f = await studio(() => active), p = pause(), pending = f.request("/console/snapshot");
+    try {
+      await entered(p, pending);
+      active = false;
+      p.gate.resolve();
+      expect((await pending).status).toBe(401);
+      expect(existsSync(join(f.workspace, ".amc/studio/console-snapshot.json"))).toBe(false);
     } finally { p.gate.resolve(); await Promise.allSettled([pending]); }
   });
   test.each(["revoke","roles"] as const)("actual GET refuses current %s loss after real Sign without publication or a second response",async change=>{
