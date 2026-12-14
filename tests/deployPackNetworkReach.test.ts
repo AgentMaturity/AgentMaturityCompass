@@ -123,6 +123,17 @@ describe("raw Kubernetes manifests: who may connect to the Studio pod", () => {
     });
 
     const treeVariants: Array<[string, (k8s: string) => void]> = [
+      ["a raw pack missing its Deployment", (k8s) =>
+        edit(join(k8s, "kustomization.yaml"), text => text.replace("  - deployment.yaml\n", ""))],
+      ["a second applied Deployment", (k8s) => {
+        cpSync(join(k8s, "deployment.yaml"), join(k8s, "other.yaml"));
+        edit(join(k8s, "kustomization.yaml"), text => text.replace("  - deployment.yaml", "  - deployment.yaml\n  - other.yaml"));
+      }],
+      ["an applied Deployment different from the checked one", (k8s) => {
+        cpSync(join(k8s, "deployment.yaml"), join(k8s, "other.yaml"));
+        edit(join(k8s, "other.yaml"), text => text.replace("      containers:", "      hostNetwork: true\n      containers:"));
+        edit(join(k8s, "kustomization.yaml"), text => text.replace("  - deployment.yaml", "  - other.yaml"));
+      }],
       ["a kustomization patch that removes the peer", (k8s) => appendFileSync(join(k8s, "kustomization.yaml"),
         "patches:\n  - target: {kind: NetworkPolicy, name: amc-studio}\n    patch: |-\n      - op: remove\n        path: /spec/ingress/0/from\n")],
       ["a kustomization namespace transformer", (k8s) => appendFileSync(join(k8s, "kustomization.yaml"), "namespace: elsewhere\n")],

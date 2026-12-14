@@ -3,7 +3,7 @@
 // quickstart, Terraform/Pulumi examples). Needs no cluster. Uses `helm template`
 // only when a helm binary is already on PATH; otherwise it says so and runs the
 // static checks alone. Exits non-zero on any drift.
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -296,6 +296,10 @@ export function checkRawNetworkPolicy(root) {
     const transformers = unknownKeys(kustomization, ["apiVersion", "kind", "resources"]);
     if (transformers.length > 0) errors.push(`${K8S_DIR}/kustomization.yaml has ${transformers.join(", ")}; only resources is accepted, so the applied files are the checked files`);
     // Policies add up, including a network plug-in's own kinds: an applied document of any other kind could admit more than this one does.
+    if (new Set(resources).size !== resources.length || !resources.every(name =>
+      typeof name === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.ya?ml$/.test(name) && lstatSync(resolve(root, K8S_DIR, name)).isFile())) {
+      return [...errors, `${K8S_DIR}/kustomization.yaml must list distinct local YAML files`];
+    }
     const applied = resources.flatMap((name) => readYamlDocs(resolve(root, K8S_DIR, name)).map((doc) => ({ name, doc })));
     for (const { name, doc } of applied) {
       if (K8S_APPLIED_KINDS[doc?.kind] !== doc?.apiVersion) errors.push(`${K8S_DIR}/${name} applies ${doc?.apiVersion} ${doc?.kind}, which this check does not accept`);
@@ -304,9 +308,13 @@ export function checkRawNetworkPolicy(root) {
     if (policies.length !== 1 || policies[0].name !== K8S_NETWORK_POLICY) {
       errors.push(`${K8S_DIR} applies ${policies.length} NetworkPolicy documents (${policies.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_NETWORK_POLICY}, is accepted`);
     }
-    const docs = readYamlDocs(resolve(root, file));
+    const docs = applied.filter(entry => entry.name === K8S_NETWORK_POLICY).map(entry => entry.doc);
     if (docs.length !== 1) errors.push(`${file} holds ${docs.length} documents; exactly one is accepted`);
-    const deployment = readYamlDocs(resolve(root, K8S_DEPLOYMENT))[0];
+    const deployments = applied.filter(entry => entry.doc?.kind === "Deployment");
+    if (deployments.length !== 1 || `${K8S_DIR}/${deployments[0].name}` !== K8S_DEPLOYMENT) {
+      errors.push(`${K8S_DIR} must apply exactly one Deployment from ${K8S_DEPLOYMENT}`);
+    }
+    const deployment = deployments[0]?.doc;
     // A policy in another namespace selects nothing where the Deployment lands.
     if (docs[0]?.metadata?.namespace !== deployment?.metadata?.namespace) {
       errors.push(`${file}: metadata.namespace is ${docs[0]?.metadata?.namespace ?? "unset"} but the Deployment's is ${deployment?.metadata?.namespace ?? "unset"}, so the policy does not cover the Studio pod`);
