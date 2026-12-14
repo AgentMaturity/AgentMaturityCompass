@@ -66,7 +66,7 @@ describe("local doctor and explicit live-probe boundary", () => {
   it("reports the single-instance limit and distinguishes persistent workspace holds", async () => {
     const report = await runDoctorCli(root);
     expect(report.checks.find(c => c.id === "studio-restart")).toMatchObject({ status: "INFO" });
-    expect(report.text).toMatch(/single.instance.*login.*write.*reset.*restart.*legal holds.*persist/i);
+    expect(report.text).toMatch(/single.instance.*login.*survive.*restart.*write.*reset.*restart.*legal holds.*persist/i);
   });
   it("reports the effective SQLite sync setting and the limits of each mode", async () => {
     try {

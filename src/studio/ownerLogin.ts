@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { activeUserRecord, authenticateUser, createPasswordSession, setSessionCookie,
@@ -14,7 +15,7 @@ type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?:
 const local = new Set(["::1", "127.0.0.1", "::ffff:127.0.0.1"]);
 
 export function studioPasswordLogin(workspace: string) {
-  const throttle = createLoginThrottle();
+  const throttle = createLoginThrottle({ directory: join(workspace, ".amc") });
   const pending = ownerChecks<Identity>();
   const handle = async (req: IncomingMessage, res: ServerResponse, check: boolean, data: Input, secure: boolean,
     clientIp: string, addressTrusted: boolean, bootstrap: string, send: (status: number, body: unknown) => void) => {

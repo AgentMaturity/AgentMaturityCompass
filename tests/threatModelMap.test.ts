@@ -87,7 +87,7 @@ describe("security release review", () => {
     ["retention", "withDeletionGate", /retention deletes without|without a legal-hold check/i],
     ["withdrawal", "killSwitchDenial", /no kill switch/i],
     ["generated passphrase", "generatedPassphraseForInit", /guessable passphrase|skip-vault-.{0,30}Date\.now\(\)/i],
-    ["change passphrase", "changeVaultPassphraseInteractive", /no (?:amc vault )?command (?:to )?change|no passphrase change/i],
+    ["change passphrase", "changeVaultPassphraseInteractive", /no (?:`?amc vault`? )?command (?:to )?change|no passphrase change/i],
     ["image", "NODE_IMAGE", /unpinned base image|none on main.{0,15}gap: digest pins/i],
     ["recording failure", "recorderFailure", /swallow(?:ed|s)?|nothing waits or reconciles/i]
   ] as const;
@@ -95,6 +95,24 @@ describe("security release review", () => {
     expect((doc + raw).match(stale)?.[0]).toBeUndefined();
     expect(doc.includes(symbol)).toBe(true);
     expect(raw.includes(symbol)).toBe(true);
+  });
+  test("the deployment instructions say where to rotate an existing vault passphrase", () => {
+    const section = doc.split("### Helm and Compose")[1]!.split("\n##")[0]!;
+    expect(section).toContain("`amc vault passphrase` invokes `changeVaultPassphraseInteractive`");
+    expect(section).toContain("tests/vaultPassphraseChange.test.ts");
+  });
+  test.each([
+    ["cli-bridge", "Studio command bridge"], ["pack-registry", "Pack registry"],
+    ["plugin-registry", "Plugin registry"], ["bench-registry", "Benchmark registry"]
+  ])("maps the threats, limits and ASI categories of %s", (id, title) => {
+    const section = doc.split("### " + title + "\n")[1]!.split("\n##")[0]!;
+    for (const threat of ["Spoofing", "Tampering", "Repudiation", "Information disclosure", "Denial of service", "Elevation of privilege"]) {
+      expect(section, title).toContain("- " + threat);
+    }
+    const channel = map.channels.find((row: { id: string }) => row.id === id);
+    for (const category of channel.asi) {
+      expect(doc.split("\n").find(line => line.startsWith("| " + category + " |"))).toContain("`" + id + "`");
+    }
   });
   test("the review index covers each control once and carries an accountable owner", () => {
     for (let n = 1; n <= 20; n++) {

@@ -20,8 +20,9 @@ result=0
 scan() {
   local scope="$1"
   shift
-  local status=0
+  local -a statuses
   # Finding text and git metadata must never reach the console, even on errors.
+  set +e
   "$scanner" "$@" "${flags[@]}" 2>/dev/null | node -e '
     let input = "";
     process.stdin.setEncoding("utf8");
@@ -47,11 +48,13 @@ scan() {
         process.exitCode = 1;
       }
     });
-  ' "$scope" "$work/tracked/" || status=$?
-  if ((status == 10)); then
+  ' "$scope" "$work/tracked/"
+  statuses=("${PIPESTATUS[@]}")
+  set -e
+  if (( statuses[0] == 10 && statuses[1] == 10 )); then
     echo "$scope requires private review." >&2
     result=10
-  elif ((status != 0)); then
+  elif (( statuses[0] != 0 || statuses[1] != 0 )); then
     echo "$scope scan could not complete." >&2
     exit 1
   fi

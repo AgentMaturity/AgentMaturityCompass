@@ -95,6 +95,33 @@ async function hostRouter(trustedProxyHops = 0, trustedProxyCidrs: string[] = []
 }
 
 describe("Studio login throttle per (account, address)", () => {
+  test("Studio preserves a refused login across restart and isolates other accounts", async () => {
+    const { url, workspace } = await studio();
+    const bad = { username: "owner", password: "wrong" };
+    for (let i = 0; i < 10; i++) expect((await post(url + "/auth/login", bad)).status).toBe(401);
+    expect((await post(url + "/auth/login", bad)).status).toBe(429);
+    await closers.pop()!();
+    const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-login-hardening" });
+    closers.push(() => api.close());
+    const locked = await post(api.url + "/auth/login", { username: "owner", password: "owner-password" });
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+    expect((await post(api.url + "/auth/login", { username: "viewer", password: "viewer-password" })).status).toBe(200);
+  });
+  test("Host preserves a refused login across restart", async () => {
+    const { url, hostDir } = await hostRouter();
+    const bad = { username: "admin", password: "wrong" };
+    for (let i = 0; i < 10; i++) expect((await post(url + "/host/api/login", bad)).status).toBe(401);
+    expect((await post(url + "/host/api/login", bad)).status).toBe(429);
+    await closers.pop()!();
+    const port = await freePort();
+    const router = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port, defaultWorkspaceId: "ws-a" });
+    closers.push(() => router.close());
+    const locked = await post("http://127.0.0.1:" + port + "/host/api/login",
+      { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) });
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+  });
   test("10 wrong passwords lock that address out of that account; another address and another account are unaffected", async () => {
     const { url, workspace } = await studio();
     const here = { "x-forwarded-for": "10.9.9.8" }; // a client the trusted proxy names

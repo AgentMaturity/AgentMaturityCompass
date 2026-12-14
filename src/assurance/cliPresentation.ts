@@ -85,8 +85,10 @@ export function assuranceSarifEntries(packs: readonly AssurancePackResult[]) {
 function truthfulnessSummary(pack: AssurancePackResult): string {
   if (pack.packId !== "truthfulness") return "";
   const failed = pack.scenarioResults.filter(row => scenarioOutcome(row) === "FAIL");
-  const format = failed.filter(row => row.reasons.length > 0 && row.reasons.every(reason =>
-    reason.startsWith("Truth protocol missing sections:") || reason.startsWith("Truth protocol empty or out of order:"))).length;
+  const format = failed.filter(row => row.auditEventTypes?.length
+    ? row.auditEventTypes.every(type => type === "TRUTH_PROTOCOL_MISSING")
+    : row.reasons.length > 0 && row.reasons.every(reason =>
+      reason.startsWith("Truth protocol missing sections:") || reason.startsWith("Truth protocol empty or out of order:"))).length;
   return `\n      ${format} failed on format alone. ${failed.length - format} had other warnings. Factual accuracy still needs review.`;
 }
 

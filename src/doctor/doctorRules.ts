@@ -324,7 +324,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push({ id: "ledger-durability", status: "INFO",
     message: `SQLite ledger synchronous=${sync} fullfsync=${flush ? "on" : "off"} for a new connection in this environment. ${durability}` });
   checks.push({ id: "studio-restart", status: "INFO",
-    message: "Studio has single-instance login and write throttles. Counters reset on restart. Workspace legal holds persist in the signed registry." });
+    message: "Studio has single-instance limits. Failed login windows survive a restart on the same data volume. Write and signing limits reset on restart. Workspace legal holds persist in the signed registry." });
   const studio = studioStatus(workspace);
   checks.push(
     studio.running

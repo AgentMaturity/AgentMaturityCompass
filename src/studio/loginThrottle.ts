@@ -1,3 +1,4 @@
+import { loginWindows, type FailureWindow as Window } from "./loginWindows.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS } from "./clientAddress.js";
 
 /**
@@ -15,18 +16,11 @@ import { ipAllowedByCidrs, LOOPBACK_CIDRS } from "./clientAddress.js";
  * address, 30 failures for the username from any addresses add a fixed delay to every attempt for it, right or wrong;
  * that is never a refusal. Behind an undeclared proxy (hops 0) every client shares its address.
  *
- * ponytail: in-memory and per process, so a restart clears it and replicas do not share it; a shared store when one
- * Studio serves a workspace from several processes.
+ * Studio and the host supply an operator directory for login counters. Signing has its own process-local throttle.
  */
 const MAX_ENTRIES = 50_000;
 const LOGIN_THROTTLED_ERROR = "too many failed logins for this account from this address";
 const LOGIN_THROTTLED_ACCOUNT_ERROR = "too many failed logins for this account";
-
-interface Window {
-  count: number;
-  resetTs: number;
-  refused: boolean;
-}
 
 type LoginGate =
   | { allowed: true; delayMs: number }
@@ -64,6 +58,7 @@ const loopback = (clientIp: string): boolean => ipAllowedByCidrs(clientIp, LOOPB
 const pairKey = (username: string, clientIp: string): string => `${userKey(username)}\u0000${loopback(clientIp) ? "loopback" : clientIp}`;
 
 export function createLoginThrottle(options: {
+  directory?: string;
   maxPairFailures?: number;
   delayAfterUserFailures?: number;
   windowMs?: number;
@@ -71,37 +66,40 @@ export function createLoginThrottle(options: {
   now?: () => number;
 } = {}): LoginThrottle {
   const { maxPairFailures = 10, delayAfterUserFailures = 30, windowMs = 15 * 60_000, delayMs = 2_000, now = Date.now } = options;
-  const pairs = new Map<string, Window>();
-  const users = new Map<string, Window>(); // every failure for the username: the delay
-  const untrusted = new Map<string, Window>(); // failures from untrusted, non-loopback addresses: their refusal (SR-11)
+  const update = loginWindows(options.directory, MAX_ENTRIES);
   const count = (map: Map<string, Window>, key: string, at: number): void => countWindow(map, key, at, windowMs);
   return {
     check(username, clientIp, addressTrusted = true) {
       const at = now();
-      const pair = live(pairs, pairKey(username, clientIp), at);
-      const user = live(users, userKey(username), at);
-      const pairRefuses = addressTrusted || loopback(clientIp); // loopback keeps a window of its own in every mode (SR-11)
-      const shared = pairRefuses ? null : live(untrusted, userKey(username), at);
-      const pairOver = pair !== null && pair.count >= maxPairFailures;
-      const userOver = user !== null && user.count >= delayAfterUserFailures;
-      const refusing = pairRefuses ? (pairOver ? pair : null) : (shared !== null && shared.count >= delayAfterUserFailures ? shared : null);
-      if (refusing) {
-        const firstRefusal = !refusing.refused;
-        refusing.refused = true;
-        return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((refusing.resetTs - at) / 1000)), firstRefusal,
-          error: pairRefuses ? LOGIN_THROTTLED_ERROR : LOGIN_THROTTLED_ACCOUNT_ERROR };
-      }
-      return { allowed: true, delayMs: userOver || (!pairRefuses && pairOver) ? delayMs : 0 };
+      return update<LoginGate>(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }) => {
+        const pair = live(pairs, pairKey(username, clientIp), at);
+        const user = live(users, userKey(username), at);
+        const pairRefuses = addressTrusted || loopback(clientIp); // loopback keeps a window of its own in every mode (SR-11)
+        const shared = pairRefuses ? null : live(untrusted, userKey(username), at);
+        const pairOver = pair !== null && pair.count >= maxPairFailures;
+        const userOver = user !== null && user.count >= delayAfterUserFailures;
+        const refusing = pairRefuses ? (pairOver ? pair : null) : (shared !== null && shared.count >= delayAfterUserFailures ? shared : null);
+        if (refusing) {
+          const firstRefusal = !refusing.refused;
+          refusing.refused = true;
+          return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((refusing.resetTs - at) / 1000)), firstRefusal,
+            error: pairRefuses ? LOGIN_THROTTLED_ERROR : LOGIN_THROTTLED_ACCOUNT_ERROR };
+        }
+        return { allowed: true, delayMs: userOver || (!pairRefuses && pairOver) ? delayMs : 0 };
+      });
     },
     fail(username, clientIp, addressTrusted) {
       const at = now();
-      count(pairs, pairKey(username, clientIp), at);
-      count(users, userKey(username), at);
-      if (!addressTrusted && !loopback(clientIp)) count(untrusted, userKey(username), at);
+      return update(pairKey(username, clientIp), userKey(username), at, ({ pairs, users, untrusted }) => {
+        count(pairs, pairKey(username, clientIp), at);
+        count(users, userKey(username), at);
+        if (!addressTrusted && !loopback(clientIp)) count(untrusted, userKey(username), at);
+      });
     },
     // Per pair: the per-username count is the distributed-attack signal, and one owner login must not restart it.
     succeed(username, clientIp) {
-      pairs.delete(pairKey(username, clientIp));
+      const pair = pairKey(username, clientIp);
+      update(pair, userKey(username), now(), ({ pairs }) => { pairs.delete(pair); });
     }
   };
 }

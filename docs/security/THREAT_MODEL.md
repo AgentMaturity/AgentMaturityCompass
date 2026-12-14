@@ -165,19 +165,39 @@ Each block names the threat, the control today and the gap. "Not applicable" car
 
 ### Studio command bridge
 
-Only a permitted principal may ask Studio to run a command. Studio rejects the bridge on host-routed workspaces. Standalone operators have a limited command set. The owner and bootstrap credential carry broader authority. `cliExecRefusal` evaluates requests, `cliBatchRefusal` checks batches and `bridgedCliChildEnv` limits inheritance. A response alone cannot establish the effects of a command. Retain access logs, process outcomes and the command’s own evidence. The Studio owner reviews this boundary after any change to roles or command registration.
+- Spoofing. Commands require a permitted principal. A copied bootstrap credential still has broad authority until rotation or expiry.
+- Tampering. `cliExecRefusal` checks commands and `cliBatchRefusal` checks batches. Recheck aliases and option parsing after command changes.
+- Repudiation. Keep the actor, process outcome and the command’s own evidence. A successful response alone cannot establish the effect.
+- Information disclosure. `bridgedCliChildEnv` restricts what a child inherits. Operators must separately review output before sharing it.
+- Denial of service. Studio limits timeouts and batch length. Limit aggregate demand at the gateway too.
+- Elevation of privilege. Studio rejects the bridge on host-routed workspaces and limits standalone operators to approved commands. Reassess the set when roles change.
 
 ### Pack registry
 
-The server is read-only until an operator supplies a publishing credential on loopback. `publisherDigest` and `publishRequest` restrict publication. Enforce private network access to the service and record publisher identities at the access boundary. Compare the package hash with an independently approved copy before enabling it. A distributed questionnaire cannot authorize a regulated action.
+- Spoofing. `publisherDigest` identifies the publishing credential. A shared credential does not distinguish individual operators.
+- Tampering. `publishRequest` accepts a bounded new version. Compare the package hash with a separately approved copy before activation.
+- Repudiation. Preserve publisher identities in the access log. A package name alone gives no attribution.
+- Information disclosure. Keep the service private. Anyone with read access can learn the contents of a pack.
+- Denial of service. Publication has a size bound. Limit repeated uploads and reads at the gateway.
+- Elevation of privilege. The registry is read-only until an operator enables authenticated publication on loopback. A downloaded questionnaire cannot authorize a regulated action.
 
 ### Plugin registry
 
-`servePluginRegistry` uses `resolveRegistryRequest` for the published file set. `storeRegistryKey` keeps signing material outside that tree. The publisher must protect local storage and distribute the expected signer separately. A signature establishes integrity under that signer. Review a plugin’s permissions and behavior before activation.
+- Spoofing. Check the publisher against a signer pinned independently. A key received with the download can come from the wrong publisher.
+- Tampering. Validate the artifact signature and contents before use. A valid signature cannot establish safe behavior.
+- Repudiation. Record the reviewed digest and signer at installation. A download by itself does not identify the installer.
+- Information disclosure. `servePluginRegistry` uses `resolveRegistryRequest` to limit reads. `storeRegistryKey` keeps signing material outside the served directory. Protect copies separately.
+- Denial of service. Restrict read volume and storage at the deployment boundary. The published file list does not bound concurrent demand.
+- Elevation of privilege. Review plugin permissions before activation. Serving a signed package places no limits on the code after installation.
 
 ### Benchmark registry
 
-`serveBenchRegistry` serves a published benchmark index and its artifacts through the same file-selection boundary. Treat those artifacts as visible to anyone who can reach the listener. Keep private evaluation cases and customer evidence elsewhere. Check the pinned signer, contents and methodology independently.
+- Spoofing. Require the approved signer for each benchmark. Check the fingerprint through a separate channel.
+- Tampering. Check signatures and contents. Review the methodology separately because even an intact benchmark can mismeasure an agent.
+- Repudiation. Retain the signed version and evaluation run together. A public download leaves the evaluator’s identity unresolved.
+- Information disclosure. `serveBenchRegistry` limits requests to published files. Treat these files as visible to everyone who can reach the listener. Keep private cases and customer evidence elsewhere.
+- Denial of service. Bound download rates and storage externally. The artifact selection rule alone cannot ensure availability.
+- Elevation of privilege. Loading a benchmark gives no approval to act on its results. Keep execution permissions separate from distribution.
 
 ### CLI
 
@@ -275,9 +295,9 @@ The titles below come from the program's research (published 9 December 2025) an
 | Id | Title (re-verify) | Channels | Controls today | Owners |
 | --- | --- | --- | --- | --- |
 | ASI01 | Agent Goal Hijack | `tool-pipeline`, `imports`, `native-tool-breadth` | Guards and approvals refuse effects regardless of what the model was told; imported text is `SELF_REPORTED` | P1-02, P1-48 |
-| ASI02 | Tool Misuse | `tool-pipeline`, `native-shell`, `fs-tools`, `network-egress`, `native-tool-breadth`, `mcp-stdio`, `mcp-http`, `sdk-acp`, `managed-hooks` | Signed tools policy, guards, approval before guards, catalog pins | P1-02, P1-12 |
-| ASI03 | Identity and Privilege Abuse | `studio`, `cli`, `notary` | Studio authentication, notary HMAC, signed approvals | P1-02, P2-25 |
-| ASI04 | Agentic Supply Chain | `mcp-stdio`, `mcp-http`, `provider-calls`, `extensions`, `helm-compose` | MCP catalog digests, pinned routes, extension pins, pinned issuer keys (P0-09) | P1-38, P1-39, P2-15 |
+| ASI02 | Tool Misuse | `tool-pipeline`, `native-shell`, `fs-tools`, `network-egress`, `native-tool-breadth`, `mcp-stdio`, `mcp-http`, `sdk-acp`, `managed-hooks`, `cli-bridge` | Signed tools policy, guards, approval before guards, catalog pins | P1-02, P1-12 |
+| ASI03 | Identity and Privilege Abuse | `studio`, `cli`, `notary`, `cli-bridge` | Studio authentication, notary HMAC, signed approvals | P1-02, P2-25 |
+| ASI04 | Agentic Supply Chain | `mcp-stdio`, `mcp-http`, `provider-calls`, `extensions`, `helm-compose`, `pack-registry`, `plugin-registry`, `bench-registry` | MCP catalog digests, pinned routes, extension pins, pinned issuer keys (P0-09) | P1-38, P1-39, P2-15 |
 | ASI05 | Unexpected Code Execution | `native-shell`, `network-egress`, `mcp-stdio`, `extensions` | Bubblewrap on Linux and Seatbelt on macOS; the shell absent elsewhere without an opt-in; executable extensions refused outside Linux | P0-06, P1-05 |
 | ASI06 | Memory and Context Poisoning | `imports`, `native-tool-breadth` | Provenance-derived trust tiers; import limits | P1-37, P1-24 |
 | ASI07 | Insecure Inter-Agent Communication | `sdk-acp` | In-process session binding only | P2-25 |
@@ -312,7 +332,7 @@ Each identifier names one review item. **Checked locally** means a source-level 
 | S17 | Agent lookup • `studioAgentTokenIndex.test.ts` | checked locally | Credential owner | Rebuild using trusted operator tools when changing credentials. |
 | S18 | Ingestion order • `outcomeIngestTrust.test.ts` | checked locally | Ingestion owner | Signed webhooks require bounded bytes before signature verification. |
 | S19 | Approval defaults • `approvalModeCli.test.ts` | by design | Policy owner | Confirm the selected profile and actual gates before each release. |
-| S20 | Login and write limits • `loginThrottle.test.ts`, `rateLimiter.test.ts` | operational | Deployment owner | Counters are process-local. Enforce a shared limit across replicas. |
+| S20 | Login and write limits • `loginThrottle.test.ts`, `loginHardening.test.ts`, `rateLimiter.test.ts` | operational | Deployment owner | Password failure windows persist on one volume. Write and signing limits remain process-local. Enforce a shared limit across replicas. |
 
 ## Proposed follow-ups
 

@@ -1,13 +1,13 @@
 {
   "S1": [["cliBridgeLeastPrivilege", "on /cli/exec and /cli/batch with 403"], ["studioCliBridgeAuthz", "refuses /cli/exec presented with an agent token"]],
-  "S2": [["security/tenant-isolation", "workspace session tokens cannot be replayed across tenants"], ["cliBridgeLeastPrivilege", "on /cli/exec and /cli/batch with 403", "host list"]],
+  "S2": [["security/tenant-isolation", "the four bridge routes answer 404"], ["security/tenant-isolation", "workspace session tokens cannot be replayed across tenants"], ["cliBridgeLeastPrivilege", "on /cli/exec and /cli/batch with 403", "host list"]],
   "S3": [["userPassword", "a login that checked the old password"], ["cliUserCommands", "all account commands refuse a"], ["cliBridgeLeastPrivilege", "on /cli/exec and /cli/batch with 403", "user list"]],
   "S4": [["cliBridgeChildEnv", "cannot unlock the vault"]],
-  "S5": [["cliBridgeLeastPrivilege", "guards every alias spelling of a guarded command"]],
+  "S5": [["cliBridgeLeastPrivilege", "the confirm list", "S5: every guarded phrase", "the %s list"], ["cliBridgeLeastPrivilege", "the interactive list", "S5: every guarded phrase", "the %s list"], ["cliBridgeLeastPrivilege", "guards every alias spelling of a guarded command"]],
   "S6": [["packRegistryWrites", "the default registry is read-only even if a requester supplies credentials"], ["packRegistryWrites", "only the configured host and publisher can add a bounded, new version"]],
   "S7": [["registryKeyNotServed", "serves the published files and answers 404 for everything else", "'plugin' registry server"]],
   "S8": [["registryKeyNotServed", "serves the published files and answers 404 for everything else", "'bench' registry server"]],
-  "S9": [["studioAdminTokenApprovals", "refuses an admin actor in the shared decision function"]],
+  "S9": [["studioAdminTokenApprovals", "refuses an admin actor in the shared decision function"], ["studioAdminRotation", "rotate-admin-token takes effect immediately"]],
   "S10": [["studioAgentTokenIndex", "A copied verifier is never a credential"]],
   "S11": [["audit/auditRequestCliAuthentication", "refuses a typed name or a missing role"]],
   "S12": [["customAssertionEngine", "refuses the text and runs nothing in it"]],
@@ -18,5 +18,5 @@
   "S17": [["studioAgentTokenIndex", "warm requests read no files"]],
   "S18": [["outcomeIngestTrust", "Studio refuses anonymous bodies before reading them"]],
   "S19": [["approvalModeCli", "without a mode the same call executes"], ["approvalModeCli", "default asks about fs.write"]],
-  "S20": [["loginThrottle", "10 failures from one address refuse that pair"], ["rateLimiter", "requests per window and refuses the next"]]
+  "S20": [["loginThrottle", "10 failures from one address refuse that pair"], ["rateLimiter", "requests per window and refuses the next"], ["loginHardening", "Studio preserves a refused login across restart"], ["loginHardening", "Host preserves a refused login across restart"]]
 }

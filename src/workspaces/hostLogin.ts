@@ -18,7 +18,7 @@ type Input = CodeInput & { username?: unknown; password?: unknown };
 
 /** The host and every tenant share failure counters. Pending cookies are bound to their original route. */
 export function hostPasswordFlow(hostDir: string) {
-  const throttle = createLoginThrottle();
+  const throttle = createLoginThrottle({ directory: hostDir });
   const pending = ownerChecks<{ route: string; user: HostPrincipal }>();
   async function verify(ctx: Context): Promise<SignedIn | null> {
     const { req, res, config, route, check, clientIp, addressTrusted } = ctx;

@@ -6,10 +6,17 @@ AMC Studio can run as a production service with persistence, TLS, and hardened d
 
 ### What survives a restart
 
-Studio keeps login and write throttles in process memory. Counters reset on
-restart and each replica counts separately. Use one Studio instance if you
-rely on those counters. For a limit that spans restarts or replicas, enforce
-it at a shared gateway as well.
+Studio and the shared host keep failed password login windows across restarts
+on the same data volume. Preserve `.amc/login-windows.sqlite` for Studio and
+`login-windows.sqlite` in the host directory. Each file is private to its
+service account. It stores keyed account and address identifiers, counts and
+expiry times. Treat these as sensitive. Expired records are pruned on access.
+The login endpoint refuses access if the store cannot be read.
+
+Use a single instance per volume. Write limits, signing limits and temporary
+sign-in challenges remain process-local. They reset on restart. Apply a shared
+rate limit at the gateway for multiple replicas and preserve the signed audit
+log separately.
 
 The workspace legal hold registry persists on disk. Preserve the workspace
 and its verification keys. Use `amc legal-hold --list` to check active holds.
