@@ -126,7 +126,7 @@ export async function mountTrial() {
       delete selection.repeatOf;
       selection.example = el("repeatTask") ? el("trialExample").value : startingInput();
     }
-    draw(2, view.connect(project, config, selection, draft, previous, pack.examplePhrase, suggestedFor === selection, pack.exampleChecks));
+    draw(2, view.connect(project, config, selection, draft, previous, { pack, selected: suggestedFor === selection }));
     if (unavailable) {
       fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
       const remove = document.createElement("button");

@@ -14,6 +14,13 @@ test("signed term checks distinguish amounts, words and split text blocks", asyn
     ["The budget has 30 left from 100.", false],
     ["Budget 30, difference 10.5", false],
     ["Budget 30, difference -10", false],
+    ["Budget 30, gap .10", false],
+    ["Budget 30, gap 10\u202f000", false],
+    ["Budget 30, gap 10’000", false],
+    ["Budget 30, gap 10\u066b5", false],
+    ["Budget 30, gap 1⁄10", false],
+    ["Budget 30, gap 10 00 000", false],
+    ["Budget 30, gap 10. Next example please.", true],
     ["Budget 30, difference 10,000", false],
     ["Budgeted 30 and 10.", false],
     ["Budget 30, entry ID10", false]

@@ -7,7 +7,8 @@ const labels = {
 const numberOf = rules => rules.filter(item => item.passed).length;
 const readable = (name, value) => name === "requiredTerms" ? value.split("\n").join(" · ") : String(value);
 
-export function replyRuleFields(checks = {}, phrase, selected = false, extra = {}) {
+export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {}) {
+  const { examplePhrase: phrase, exampleChecks: extra = {} } = pack;
   const custom = selected ? { maxCharacters: checks.maxCharacters } : checks;
   const suggestion = phrase ? `<div id="trialSuggestion" hidden>
     <label class="try-phrase"><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" aria-describedby="trialSuggestedDetail" disabled${selected ? " checked" : ""}>

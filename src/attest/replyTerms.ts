@@ -6,10 +6,13 @@ export function containsRequiredTerms(text: string, terms: string): boolean {
     const token = match[0];
     if (!missing.has(token)) continue;
     if (/^\p{N}+$/u.test(token)) {
-      // Don't turn -10, 2.10, 10:45 or 10,000 into an independent 10.
-      const before = source.slice(Math.max(0, match.index - 3), match.index);
+      // Reject signed and fractional forms, times and grouped amounts. NFKC maps narrow NBSP to space.
+      const before = source.slice(Math.max(0, match.index - 4), match.index);
       const end = match.index + token.length;
-      if (/[+−-]$|\p{N}[.,:/]$/u.test(before) || /^[.,:/]\p{N}/u.test(source.slice(end, end + 3))) continue;
+      const after = source.slice(end, end + 12);
+      if (/[+−.,٫٬-]$|\p{N}[:/⁄'’]$/u.test(before) || /^[.,:/⁄'’٫٬]\p{N}/u.test(after)) continue;
+      if (/^ (?:\p{N}{2} )?\p{N}{3}(?!\p{N})/u.test(after) ||
+          (/^\p{N}{3}$/u.test(token) && /\p{N} $/u.test(before))) continue;
     }
     missing.delete(token);
     if (!missing.size) return true;

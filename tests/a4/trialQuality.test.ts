@@ -56,6 +56,15 @@ test("all starter checklists require consent and match the written examples, inc
   }
 });
 
+test("the amount check does not count part of a fraction or grouped number", () => {
+  for (const part of [".10", "10\u202f000", "10’000", "10\u066b5", "1⁄10", "10 00 000", "10,00,000"]) {
+    expect(containsRequiredTerms("Budget 30, gap "+part, "30\n10"), part).toBe(false);
+  }
+  for (const list of ["30 and 10.", "30 10", "30. Gap: 10", "30, 10"]) {
+    expect(containsRequiredTerms(list, "30\n10"), list).toBe(true);
+  }
+});
+
 test("the review form explains invalid word lists before asking Studio for a review", () => {
   const fields = new FormData();
   for (const invalid of ["10.5", "client reference", "time\nＴＩＭＥ", "a\nb\nc\nd\ne\nf\ng\nh\ni", "1\n\n3"]) {
