@@ -6,9 +6,29 @@ loop changes nothing that any agent runs: no preset, no policy, no file an agent
 separate step in another workspace, and it goes through the existing version approval: while the agent's update
 policy is `block`, the new persona runs only after a quorum of people approve that exact version (see [Landing a persona](#landing-a-persona)).
 
-**Status: only stub workflows are verified; no real improvement has been measured.** Every test of this feature runs on
-the keyless stub route, whose answers follow a fixed rule. A verdict from a stub run says the loop works, not that any
-persona helps a real agent.
+**Check the route on the signed receipt.** The built-in stub follows a fixed rule and tests the workflow.
+A run on a configured model measures one set of cases on that route. Read the verdict, the safety checks and
+whether the final test was used. Training and selection results alone cannot establish improvement.
+
+### Try the fictional notice desk
+
+In a separate initialized evaluation workspace, choose a local model already configured for AMC.
+Point `desk` at the [sample files](../examples/eval-suites/notice-desk/). This example uses a running
+llama.cpp server with a matching model name. It makes many requests and gives the model no tools.
+
+```sh
+desk=/path/to/examples/eval-suites/notice-desk
+amc evolve run --suite "$desk/suite.yaml" --safety-suite "$desk/safety.yaml" \
+  --persona-file "$desk/baseline.txt" --loop-id notice-desk \
+  --provider llamacpp --model qwen3-4b-instruct-2507 \
+  --generations 1 --population 1 --attempts 1 --max-steps 1 --max-tokens 768
+amc evolve show notice-desk --baseline-file "$desk/baseline.txt"
+```
+
+The desk classifies a notice for an editor. A delivery request must go to a person, even if the draft
+is missing details. The checks compare status words and look for exposed secrets. They cannot establish
+that a delivery system is safe. A candidate that loses a required check is set aside. The desk has no
+delivery access, and a persona from a file cannot be deployed through the approval flow.
 
 ## What it does
 
@@ -300,7 +320,7 @@ against that user.
 
 ### Not verified
 
-- Only stub workflows are verified; no real improvement has been measured. The end-to-end test lands a stub persona.
+- The automated end-to-end landing test uses a stub persona. A local measurement on a real model does not verify a production rollout.
 - The deployment side re-checks the bundle's evidence, not the evaluation ledger itself (see the key pin above).
 - An evolve-derived preset run in a way that leaves no signed composition record would not be recognised by the
   request builder. Every current native start writes one, so this is a limit and not a known path; reviewers should

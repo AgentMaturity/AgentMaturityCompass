@@ -46,7 +46,7 @@ describe("amc evolve", () => {
     await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "cli");
     expect(process.exitCode).toBeUndefined();
     expect(out.join("\n")).toContain("verdict: TEST_SPENT");
-    expect(out.join("\n")).toContain("Only stub workflows are verified; no real improvement has been measured.");
+    expect(out.join("\n")).toContain("This loop used the built-in stub. It cannot show a real model improved.");
     out = [];
     await amc("evolve", "show", "cli", "--json");
     expect(JSON.parse(out.join("\n"))).toMatchObject({ verdict: "TEST_SPENT", isolation: "same-user", claimKind: "synthetic_example" });
