@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-12-13
+> Auto-generated from source on 2026-12-14
 
 ## Table of Contents
 
@@ -13,7 +13,7 @@
 
 ## CLI Commands
 
-AMC provides 1,507 public CLI command paths in the live command inventory.
+AMC provides 1,510 public CLI command paths in the live command inventory.
 
 | # | Command | Description |
 |---|---------|-------------|
@@ -693,837 +693,840 @@ AMC provides 1,507 public CLI command paths in the live command inventory.
 | 674 | `amc host user` | Host user management |
 | 675 | `amc host user add` | - |
 | 676 | `amc host user disable` | - |
-| 677 | `amc host workspace` | Host workspace lifecycle |
-| 678 | `amc host workspace create` | - |
-| 679 | `amc host workspace delete` | - |
-| 680 | `amc host workspace purge` | - |
-| 681 | `amc identity` | Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0) |
-| 682 | `amc identity init` | Create and sign host-level identity.yaml |
-| 683 | `amc identity mapping` | Signed group-to-role mapping rules |
-| 684 | `amc identity mapping add` | Add a group mapping rule |
-| 685 | `amc identity provider` | Identity provider management |
-| 686 | `amc identity provider add` | Add an identity provider |
-| 687 | `amc identity verify` | Verify identity.yaml signature |
-| 688 | `amc identity workload-trust` | Signed workload trust config: pinned SPIFFE bundles, agent-token issuers and bindings (experimental) |
-| 689 | `amc identity workload-trust publish` | Validate a YAML workload trust config and publish it signed with the auditor key (owner mode) |
-| 690 | `amc identity workload-trust show` | Show what the verified workload trust config pins (names and counts, no key material) |
-| 691 | `amc identity workload-trust verify` | Verify the workload trust config's signature and schema; exits 1 when it does not verify |
-| 692 | `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories |
-| 693 | `amc imports` | List, inspect, and roll back neutral import runs |
-| 694 | `amc imports list` | List recent neutral import runs |
-| 695 | `amc imports rollback` | Remove files written by a neutral import run |
-| 696 | `amc imports show` | Inspect a neutral import manifest |
-| 697 | `amc imports verify-profile` | Independently verify an external-evidence profile without opening a workspace |
-| 698 | `amc improve` | Guided improvement — shows what to fix next based on your current score |
-| 699 | `amc incident` | Incident tracking and response operations |
-| 700 | `amc incident clocks` | List an incident's regulatory reporting clocks for a station, or record a trigger or a submitted notice |
-| 701 | `amc incident close` | Close an incident with a resolution summary |
-| 702 | `amc incident create` | Create a manual incident |
-| 703 | `amc incident link` | Link evidence to an incident |
-| 704 | `amc incident list` | List incidents for an agent |
-| 705 | `amc incident oversight` | Append a signed human-oversight record (the auditor key shows which workspace signed, not who reviewed) |
-| 706 | `amc incident show` | Show incident details, or write its regulator evidence packet with --packet |
-| 707 | `amc incidents` | Incident operations and dispatch workflows |
-| 708 | `amc incidents alert` | Dispatch INCIDENT_CREATED to configured integration channels |
-| 709 | `amc incidents help` | Show incident-focused command groups |
-| 710 | `amc indices` | Compute deterministic failure-risk indices |
-| 711 | `amc indices fleet` | Compute failure-risk indices across fleet |
-| 712 | `amc ingest` | Ingest external logs/transcripts as SELF_REPORTED evidence |
-| 713 | `amc init` | Initialize .amc workspace |
-| 714 | `amc insider-alerts` | Show insider risk alerts |
-| 715 | `amc insider-risk-report` | Generate insider risk analytics report |
-| 716 | `amc insider-risk-scores` | Show insider risk scores by actor |
-| 717 | `amc integrate` | Generate integration scaffold for a framework |
-| 718 | `amc integrate-list` | List available integration frameworks |
-| 719 | `amc integrations` | Integration hub operations |
-| 720 | `amc integrations add` | Add a connector to the signed integrations configuration |
-| 721 | `amc integrations catalog` | List available integrations |
-| 722 | `amc integrations dispatch` | Dispatch a deterministic integration event |
-| 723 | `amc integrations export-journal` | Export integration delivery journal (receipts + dead letters) |
-| 724 | `amc integrations init` | Create and sign integrations.yaml with vault-backed secret refs |
-| 725 | `amc integrations list` | List connectors and their event routes from the signed configuration |
-| 726 | `amc integrations remove` | Remove a connector and its routes from the signed configuration |
-| 727 | `amc integrations setup` | Generate integration config files |
-| 728 | `amc integrations sign` | Sign the edited integrations.yaml: channel urls, enabled flags, routing (owner mode; an invalid config is refused) |
-| 729 | `amc integrations source` | Source-driven work: observe GitHub events, admit explicit requests, propose work for human approval |
-| 730 | `amc integrations source admit` | Admit recorded observations: an explicit request by an allowed human becomes one approval request for the source's work order |
-| 731 | `amc integrations source check` | Decide admission for one event payload against the signed policy; stores and files nothing (exit 1 when not admitted) |
-| 732 | `amc integrations source init` | Write and sign a source policy template (.amc/integrations/sources.yaml, admission off) |
-| 733 | `amc integrations source observe` | Record one GitHub issue_comment or issues event payload (the JSON at $GITHUB_EVENT_PATH) as a SourceObservation |
-| 734 | `amc integrations source sign` | Sign the edited source policy (owner mode; an invalid policy is refused) |
-| 735 | `amc integrations source status` | Show the source policy, sources, pending observations and proposals with their approval state |
-| 736 | `amc integrations source verify` | Verify the source policy signature and parse |
-| 737 | `amc integrations status` | Show integration channels and routing |
-| 738 | `amc integrations test` | Dispatch deterministic test event to an integration channel |
-| 739 | `amc integrations verify` | Verify integrations config signature |
-| 740 | `amc inventory` | AI asset inventory — discover and catalog AI agents, models, and tools |
-| 741 | `amc inventory list` | List AI assets (alias for 'inventory scan') |
-| 742 | `amc inventory scan` | Scan workspace for AI assets (agents, models, configs, API keys) |
-| 743 | `amc key-custody-modes` | List available key custody modes and their configurations |
-| 744 | `amc keys` | Purpose signing keys: list, rotate, revoke and export public keys |
-| 745 | `amc keys export-public` | Print a purpose's public key, key id and proof of possession, for an organisation's trust list |
-| 746 | `amc keys list` | List each signing purpose's key id, shared keys, history size, rotations, provider, algorithm and protection (public files only) |
-| 747 | `amc keys revoke` | Record a retired key's revocation in the workspace's signed, anchored key revocation list; with --passport, a passport's revocation in the signed passport revocation list others can check |
-| 748 | `amc keys rotate` | Rotate one purpose's key with a signed, chained statement (or bind the provider key keys.refs names); --resume completes or rolls back an interrupted change |
-| 749 | `amc lab-compare` | Compare two lab experiments |
-| 750 | `amc lab-create` | Create a new lab experiment |
-| 751 | `amc lab-list` | List all lab experiments |
-| 752 | `amc lab-report` | Generate a lab experiment report |
-| 753 | `amc lab-simulate` | Simulate the lab workflow with placeholder probe results (no model is called) |
-| 754 | `amc lab-templates` | List available experiment templates |
-| 755 | `amc leaderboard` | Benchmark leaderboard — compare agent maturity scores |
-| 756 | `amc leaderboard export` | Export leaderboard as JSON/HTML for public sharing |
-| 757 | `amc leaderboard public-export` | Build an anonymized public leaderboard dataset bundle |
-| 758 | `amc leaderboard show` | Show fleet-wide maturity leaderboard |
-| 759 | `amc learn` | Education flow for a specific maturity question |
-| 760 | `amc lease` | Issue/verify/revoke short-lived agent leases |
-| 761 | `amc lease issue` | - |
-| 762 | `amc lease resign-revocations` | Re-sign the lease revocation store as owner, only if its sha256 is the reviewed digest |
-| 763 | `amc lease revoke` | - |
-| 764 | `amc lease verify` | - |
-| 765 | `amc legal-hold` | Issue or manage legal holds |
-| 766 | `amc lessons-list` | List lessons learned from corrections |
-| 767 | `amc lessons-promote` | Promote a correction to a reusable lesson |
-| 768 | `amc lifecycle` | Agent lifecycle responsibility and governance mapping |
-| 769 | `amc lifecycle advance` | Record a self-reported stage change and declared controls |
-| 770 | `amc lifecycle reassessments` | Show a governed agent's lifecycle state and its reassessment records (JSON) |
-| 771 | `amc lifecycle status` | Show self-reported lifecycle stage, accountability matrix, governance gates, and transition trail |
-| 772 | `amc lifecycle transition` | Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON) |
-| 773 | `amc lifecycle update-policy` | Sign and install or remove a workspace update policy |
-| 774 | `amc lifecycle update-status` | Show the last observed version, the last approval, and what the signed update policy needs |
-| 775 | `amc lineage-init` | Initialize governance lineage tables |
-| 776 | `amc lineage-policy-intents` | List all policy change intents for an agent |
-| 777 | `amc lint` | Lint agent configuration files for schema compliance, anti-patterns, and best practices |
-| 778 | `amc lint rules` | List all available lint rules |
-| 779 | `amc lite-score` | Lite scoring mode for non-agent LLMs / chatbots — simplified assessment without agentic features |
-| 780 | `amc login` | Sign in to Claude Code or Codex with the vendor's own command, or show which are signed in |
-| 781 | `amc login claude` | Run Claude Code's own sign-in (claude auth login) |
-| 782 | `amc login codex` | Run Codex's own sign-in (codex login) |
-| 783 | `amc login status` | Show whether Claude Code and Codex are installed and signed in (reads the vendor's own status) |
-| 784 | `amc logs` | Print latest AMC Studio logs |
-| 785 | `amc loop` | Continuous self-serve maturity loop |
-| 786 | `amc loop init` | Initialize recurring loop config |
-| 787 | `amc loop plan` | Print recurring loop plan |
-| 788 | `amc loop run` | Run recurring diagnostic + assurance + dashboard + snapshot |
-| 789 | `amc loop schedule` | Print OS scheduler config (no automatic installation) |
-| 790 | `amc maintenance` | Operational maintenance operations |
-| 791 | `amc maintenance prune-cache` | Prune dashboard/console/transform cache artifacts |
-| 792 | `amc maintenance reindex` | Ensure operational SQLite indexes |
-| 793 | `amc maintenance rotate-logs` | Rotate Studio logs based on ops policy |
-| 794 | `amc maintenance stats` | Show DB/blob/archive/cache operational stats |
-| 795 | `amc maintenance vacuum` | Run SQLite VACUUM + ANALYZE |
-| 796 | `amc managed` | Show, check or sign the organisation floor (a signed policy above every workspace on this machine) |
-| 797 | `amc managed show` | Show the organisation floor installed on this machine and where it is stricter than this workspace |
-| 798 | `amc managed sign` | Sign an organisation policy with an Ed25519 key (for the administrator) |
-| 799 | `amc managed verify` | Check a signed organisation policy before installing it |
-| 800 | `amc marketplace` | AMC Pack Marketplace — browse, install, rate community packs |
-| 801 | `amc marketplace deprecate` | Deprecate a pack |
-| 802 | `amc marketplace featured` | Show featured packs |
-| 803 | `amc marketplace info` | Show details for a specific pack |
-| 804 | `amc marketplace install` | Install a pack from the marketplace |
-| 805 | `amc marketplace list` | List installed packs |
-| 806 | `amc marketplace rate` | Rate a pack |
-| 807 | `amc marketplace search` | Search marketplace for packs |
-| 808 | `amc marketplace undeprecate` | Remove deprecation from a pack |
-| 809 | `amc marketplace uninstall` | Uninstall a pack |
-| 810 | `amc mcp` | AMC Model Context Protocol (MCP) server for AI coding assistants, and scoped MCP server configs for the native loop |
-| 811 | `amc mcp add` | Add an MCP server to the user or project scope: at a terminal it shows the server's tools and allows them after you type yes; otherwise it writes an unreviewed file |
-| 812 | `amc mcp config` | Print MCP configuration snippets for supported AI coding assistants |
-| 813 | `amc mcp get` | Show one scoped config (id, project:id or user:id) as --mcp would admit it |
-| 814 | `amc mcp list` | List scoped MCP server configs: scope, path, digest, transport, review and signature state; never secrets |
-| 815 | `amc mcp list-tools` | List all tools exposed by the AMC MCP server |
-| 816 | `amc mcp remove` | Delete a scoped MCP server config and its signature |
-| 817 | `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) |
-| 818 | `amc mcp sign` | Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed |
-| 819 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) |
-| 820 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes |
-| 821 | `amc mechanic gap` | - |
-| 822 | `amc mechanic init` | - |
-| 823 | `amc mechanic plan` | Create, diff, approve, and execute upgrade plans |
-| 824 | `amc mechanic plan create` | - |
-| 825 | `amc mechanic plan diff` | - |
-| 826 | `amc mechanic plan execute` | - |
-| 827 | `amc mechanic plan request-approval` | - |
-| 828 | `amc mechanic plan show` | - |
-| 829 | `amc mechanic profile` | Apply one-click signed target profiles |
-| 830 | `amc mechanic profile apply` | - |
-| 831 | `amc mechanic profile list` | - |
-| 832 | `amc mechanic profile verify` | - |
-| 833 | `amc mechanic rca` | Generate fixer root-cause reports from trace failure indexes |
-| 834 | `amc mechanic rca list` | List generated fixer RCA reports |
-| 835 | `amc mechanic rca run` | Classify a failed run and create regression-preserving fix proposals |
-| 836 | `amc mechanic rca show` | Inspect a fixer RCA report |
-| 837 | `amc mechanic simulate` | - |
-| 838 | `amc mechanic simulations` | Show latest signed simulation artifact |
-| 839 | `amc mechanic targets` | Manage signed equalizer targets |
-| 840 | `amc mechanic targets apply` | - |
-| 841 | `amc mechanic targets init` | - |
-| 842 | `amc mechanic targets print` | - |
-| 843 | `amc mechanic targets set` | - |
-| 844 | `amc mechanic targets verify` | - |
-| 845 | `amc mechanic tuning` | Manage signed mechanic tuning intent |
-| 846 | `amc mechanic tuning apply` | - |
-| 847 | `amc mechanic tuning init` | - |
-| 848 | `amc mechanic tuning print` | - |
-| 849 | `amc mechanic tuning set` | - |
-| 850 | `amc mechanic tuning verify` | - |
-| 851 | `amc mechanic verify` | Verify mechanic signatures and artifacts |
-| 852 | `amc memory` | Memory maturity assessment and management |
-| 853 | `amc memory assess` | Full memory maturity assessment |
-| 854 | `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review |
-| 855 | `amc memory show` | Show one reasoning memory item, or accept or reject one held for review |
-| 856 | `amc memory writeback` | Write governed reasoning memory from an EpisodeRecord (held for review until accepted) |
-| 857 | `amc memory-advisories` | Show advisories from correction memory for prompt injection |
-| 858 | `amc memory-expire` | Expire stale lessons past their TTL |
-| 859 | `amc memory-extract` | Extract lessons from verified effective corrections |
-| 860 | `amc memory-report` | Generate correction memory report |
-| 861 | `amc meta-confidence` | Report confidence in the maturity score itself |
-| 862 | `amc methodology` | Print the public AMC scoring methodology manifest and hash |
-| 863 | `amc metrics` | Prometheus metrics endpoint helpers |
-| 864 | `amc metrics status` | Show configured metrics endpoint bind/port |
-| 865 | `amc micro-canary-alerts` | Show active micro-canary alerts |
-| 866 | `amc micro-canary-report` | Generate micro-canary status report |
-| 867 | `amc micro-canary-run` | Run all micro-canary probes immediately |
-| 868 | `amc mirofish` | Agent behavior simulation framework — flight simulator for AI agents |
-| 869 | `amc mirofish compare` | Side-by-side comparison of two scenarios |
-| 870 | `amc mirofish create` | Interactive scenario builder |
-| 871 | `amc mirofish list` | List available built-in scenarios |
-| 872 | `amc mirofish run` | Run a Monte Carlo simulation with a scenario |
-| 873 | `amc mirofish stress` | Find governance breaking points for a scenario |
-| 874 | `amc mode` | Switch CLI role mode |
-| 875 | `amc mode agent` | Switch to agent mode (read-only / self-check commands) |
-| 876 | `amc mode owner` | Switch to owner mode (configuration + signing allowed); from agent mode asks for the vault passphrase |
-| 877 | `amc models` | Models a provider reports (advisory; nothing is pinned or routed) |
-| 878 | `amc models list` | List the models a provider's own list endpoint reports (openai, openai-responses, deepseek) |
-| 879 | `amc monitor` | Continuous production monitoring — real-time scoring, drift detection, and alerting |
-| 880 | `amc monitor check` | One-shot trust drift analysis (check for degradation without running continuously) |
-| 881 | `amc monitor events` | Show recent monitoring events |
-| 882 | `amc monitor live` | Start real-time monitoring with live assurance checks on incoming traces |
-| 883 | `amc monitor metrics` | Get metrics for a specific agent |
-| 884 | `amc monitor start` | Start continuous monitoring: scores agent at intervals, detects drift, sends alerts on degradation |
-| 885 | `amc monitor status` | Show monitoring status for all agents |
-| 886 | `amc native-extension` | Inspect, explicitly sign and install declarative native context and prompt commands |
-| 887 | `amc native-extension hooks` | Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event |
-| 888 | `amc native-extension hooks inspect` | Show the workspace hooks file, its digest, trust state and resolved handlers without running anything |
-| 889 | `amc native-extension hooks test` | Run the trusted handlers for one event with a synthetic input, or check a file of cases: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest |
-| 890 | `amc native-extension hooks trust` | Accept the workspace hooks file's trust value (its digest bound to every file under .amc/hooks/) on this machine; required again after any change |
-| 891 | `amc native-extension hooks untrust` | Retire this machine's acceptance of the workspace hooks file; a present file is untrusted again and a missing one no longer fails closed |
-| 892 | `amc native-extension inspect` | Read manifest/content hashes and workspace signature status without loading or writing |
-| 893 | `amc native-extension install` | Copy an already signed extension into the local plugin store without activation |
-| 894 | `amc native-extension sign` | Sign the exact reviewed manifest with existing AMC workspace BUNDLE signing policy |
-| 895 | `amc notary` | AMC Notary signing boundary operations |
-| 896 | `amc notary attest` | Generate signed notary runtime attestation bundle (.amcattest) |
-| 897 | `amc notary init` | Initialize AMC Notary config and signing backend |
-| 898 | `amc notary log-verify` | Verify notary append-only signing log + seal signature |
-| 899 | `amc notary pubkey` | Print notary public key and fingerprint |
-| 900 | `amc notary sign` | Sign a payload file using Notary (admin utility) |
-| 901 | `amc notary start` | Start AMC Notary service (foreground) |
-| 902 | `amc notary status` | Show notary backend and log status |
-| 903 | `amc notary verify-attest` | Verify a .amcattest bundle offline |
-| 904 | `amc observe` | Observability — timeline, anomaly detection, and tracing |
-| 905 | `amc observe anomalies` | Detect observability anomalies (evidence rate drops, trust regressions, score volatility) |
-| 906 | `amc observe model` | Analyze a local export of scoped model predictions and delayed outcomes |
-| 907 | `amc observe model cohorts` | - |
-| 908 | `amc observe model groups` | Review an aggregate-only cohort comparison |
-| 909 | `amc observe model groups file-review` | - |
-| 910 | `amc observe model groups propose` | - |
-| 911 | `amc observe model groups report` | - |
-| 912 | `amc observe model groups request` | - |
-| 913 | `amc observe model neighbors` | - |
-| 914 | `amc observe otel-preview` | Print the OTLP traces and metrics a recorded native session would export (offline, GenAI span tree) |
-| 915 | `amc observe otel-setup` | Inspect instrumentation, route traces locally and verify retained evidence |
-| 916 | `amc observe otel-setup collector-config` | Print a loopback trace pipeline for Collector core 0.143.0 |
-| 917 | `amc observe otel-setup inspect` | Inspect bounded manifests and registration hints without running the app |
-| 918 | `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file |
-| 919 | `amc observe otel-setup probe` | Submit a single synthetic span to local Studio and verify the matching signed receipt |
-| 920 | `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window |
-| 921 | `amc observe prices` | Record effective-dated project rates and reconcile bounded usage exports |
-| 922 | `amc observe prices import` | - |
-| 923 | `amc observe prices invoice` | Compare a scoped itemized invoice with retained Watch charge receipts |
-| 924 | `amc observe prices reconcile` | - |
-| 925 | `amc observe timeline` | Show agent evidence timeline with score progression |
-| 926 | `amc openapi-generate` | Generate live OpenAPI spec (Studio + Bridge + Gateway) |
-| 927 | `amc operator-dashboard` | Generate operator dashboard showing why questions are capped and how to unlock |
-| 928 | `amc ops` | Operational hardening policy controls |
-| 929 | `amc ops backpressure` | Show backpressure pipeline health |
-| 930 | `amc ops circuit-breaker-init` | Initialize circuit breaker policy |
-| 931 | `amc ops circuit-breaker-reset` | Reset all circuit breakers |
-| 932 | `amc ops circuit-breaker-status` | Show circuit breaker status |
-| 933 | `amc ops dead-letters` | Show dead letter queue |
-| 934 | `amc ops init` | Create and sign .amc/ops-policy.yaml |
-| 935 | `amc ops latency` | Show latency accounting report |
-| 936 | `amc ops mode` | Show or set degradation mode |
-| 937 | `amc ops print` | Print effective ops policy |
-| 938 | `amc ops sign` | Re-sign an edited .amc/ops-policy.yaml so the ledger, retention and payload caps apply it |
-| 939 | `amc ops slo` | Show governance SLO dashboard |
-| 940 | `amc ops verify` | Verify ops-policy signature |
-| 941 | `amc org` | Org graph and real-time comparative scorecards |
-| 942 | `amc org add` | - |
-| 943 | `amc org add node` | - |
-| 944 | `amc org assign` | - |
-| 945 | `amc org commit` | - |
-| 946 | `amc org community` | Community/platform governance scoring |
-| 947 | `amc org community init` | - |
-| 948 | `amc org community score` | - |
-| 949 | `amc org compare` | - |
-| 950 | `amc org init` | - |
-| 951 | `amc org inspect` | - |
-| 952 | `amc org learn` | - |
-| 953 | `amc org own` | - |
-| 954 | `amc org report` | - |
-| 955 | `amc org roles` | List the canonical 70 AMC org roles |
-| 956 | `amc org run` | Run the advanced 70-role org lifecycle loop with isolated role workspaces |
-| 957 | `amc org runs` | List org lifecycle runs |
-| 958 | `amc org score` | - |
-| 959 | `amc org unassign` | - |
-| 960 | `amc org verify` | Verify signed org.yaml |
-| 961 | `amc outcomes` | Outcome contracts, value signals, and reports |
-| 962 | `amc outcomes attest` | Record a manual outcome signal (self-attested, SELF_REPORTED) |
-| 963 | `amc outcomes diff` | Diff two outcome reports |
-| 964 | `amc outcomes init` | Create and sign outcome contract |
-| 965 | `amc outcomes report` | Generate outcomes report (agent) or fleet outcomes report |
-| 966 | `amc outcomes verify` | Verify outcome contract signature |
-| 967 | `amc overhead-profile` | Set the overhead mode profile (STRICT, BALANCED, LEAN) |
-| 968 | `amc overhead-report` | Generate per-feature overhead accounting report |
-| 969 | `amc oversight` | Human oversight quality assessment |
-| 970 | `amc oversight assess` | Assess human oversight quality |
-| 971 | `amc own` | Ownership flow for top maturity gaps |
-| 972 | `amc pack` | Community assurance pack registry — NPM-style package management |
-| 973 | `amc pack info` | Show detailed information about a pack |
-| 974 | `amc pack init` | Initialize a new pack in <name>/ or an explicit --dir |
-| 975 | `amc pack install` | Install a community assurance pack |
-| 976 | `amc pack list` | List installed packs |
-| 977 | `amc pack publish` | Publish a pack to the registry |
-| 978 | `amc pack registry` | Pack registry management |
-| 979 | `amc pack registry init` | Initialize local pack registry |
-| 980 | `amc pack registry serve` | Start a local pack registry server |
-| 981 | `amc pack search` | Search for packs in the registry |
-| 982 | `amc pack test` | Test a local pack directory; defaults to cwd and auto-detects one child pack |
-| 983 | `amc pack uninstall` | Uninstall a pack |
-| 984 | `amc pair` | LAN pairing code operations |
-| 985 | `amc pair create` | Create one-time pairing code (LAN login pairing or agent bridge pairing) |
-| 986 | `amc pair redeem` | Redeem pairing code for a lease token file |
-| 987 | `amc passport` | Agent Passport (shareable maturity credential) |
-| 988 | `amc passport badge` | Print deterministic single-line badge from latest cache |
-| 989 | `amc passport capabilities-add` | Add capability declaration to agent passport |
-| 990 | `amc passport compare` | Compare two agents by passport maturity dimensions |
-| 991 | `amc passport create` | Create deterministic signed .amcpass artifact |
-| 992 | `amc passport export-latest` | Export latest passport for a scope to .amcpass |
-| 993 | `amc passport init` | Create and sign .amc/passport/policy.yaml |
-| 994 | `amc passport issue-token` | Issue a demo AMC Trust Token for an agent (public demo secret: not a credential, never verified) |
-| 995 | `amc passport link` | Link agent passport to external platform identity |
-| 996 | `amc passport policy` | Passport policy operations |
-| 997 | `amc passport policy apply` | Apply passport policy from JSON/YAML file |
-| 998 | `amc passport policy print` | Print effective passport policy |
-| 999 | `amc passport search` | Search agents by capability and minimum maturity level |
-| 1000 | `amc passport share` | Generate shareable passport material |
-| 1001 | `amc passport show` | Show .amcpass as JSON or single-line badge |
-| 1002 | `amc passport translate-score` | Translate trust scores between scoring systems |
-| 1003 | `amc passport verify` | Verify .amcpass artifact offline |
-| 1004 | `amc passport verify-policy` | Verify signed passport policy |
-| 1005 | `amc passport verify-token` | Check a demo AMC Trust Token (pass JSON string); it is never verified, because the demo secret is public |
-| 1006 | `amc playground` | Interactive scenario runner |
-| 1007 | `amc playground list` | List available scenarios |
-| 1008 | `amc playground run` | Run all demo scenarios |
-| 1009 | `amc plugin` | Signed content-only extension marketplace |
-| 1010 | `amc plugin execute` | Execute approved plugin install/upgrade/remove request |
-| 1011 | `amc plugin init` | Initialize signed plugin workspace files |
-| 1012 | `amc plugin install` | Request plugin install (requires SECURITY dual-control approval) |
-| 1013 | `amc plugin keygen` | Generate plugin publisher keypair |
-| 1014 | `amc plugin limits` | Show current plugin sandbox resource limits |
-| 1015 | `amc plugin list` | List installed plugins and verification status |
-| 1016 | `amc plugin pack` | Create signed .amcplug package from a plugin folder |
-| 1017 | `amc plugin print` | Print plugin manifest summary |
-| 1018 | `amc plugin registries` | List signed workspace registry configuration |
-| 1019 | `amc plugin registries-apply` | Apply and sign workspace registries.yaml from JSON or YAML file |
-| 1020 | `amc plugin registry` | Manage plugin registries |
-| 1021 | `amc plugin registry init` | Initialize local signed plugin registry directory |
-| 1022 | `amc plugin registry publish` | Publish plugin package into registry and re-sign index |
-| 1023 | `amc plugin registry rotate-key` | Replace the registry signing key and re-sign the index with the new key |
-| 1024 | `amc plugin registry serve` | Serve plugin registry over local HTTP |
-| 1025 | `amc plugin registry verify` | Verify registry signature and package hashes |
-| 1026 | `amc plugin registry-fingerprint` | Compute registry public key fingerprint |
-| 1027 | `amc plugin remove` | Request plugin removal (requires SECURITY dual-control approval) |
-| 1028 | `amc plugin search` | Search a plugin registry by id/fingerprint |
-| 1029 | `amc plugin upgrade` | Request plugin upgrade (requires SECURITY dual-control approval) |
-| 1030 | `amc plugin verify` | Verify plugin package signature + artifact hashes |
-| 1031 | `amc plugin workspace-verify` | Verify workspace plugin signatures/integrity |
-| 1032 | `amc policy` | Policy-as-code operations |
-| 1033 | `amc policy action` | Signed autonomy action policy |
-| 1034 | `amc policy action init` | Create and sign .amc/action-policy.yaml |
-| 1035 | `amc policy action logic` | Compose existing Action Policy evidence requirements |
-| 1036 | `amc policy action logic apply` | Apply evidence logic after exact confirmation |
-| 1037 | `amc policy action logic compile` | Preview a deterministic evidence-logic change without writing |
-| 1038 | `amc policy action logic show` | Show declared evidence gates and effective logic |
-| 1039 | `amc policy action verify` | Verify action policy signature |
-| 1040 | `amc policy approval` | Signed dual-control approval policy |
-| 1041 | `amc policy approval init` | Create and sign .amc/approval-policy.yaml |
-| 1042 | `amc policy approval verify` | Verify approval-policy signature |
-| 1043 | `amc policy controls` | Show one verified Scope / When / Then projection of existing controls |
-| 1044 | `amc policy pack` | Policy packs by archetype and risk tier |
-| 1045 | `amc policy pack apply` | Apply policy pack and sign updated configs/targets |
-| 1046 | `amc policy pack describe` | Describe policy pack contents |
-| 1047 | `amc policy pack diff` | Show deterministic diff for applying a policy pack |
-| 1048 | `amc policy pack list` | List built-in policy packs |
-| 1049 | `amc policy scope` | Compile reusable action-class scopes into existing signed policies |
-| 1050 | `amc policy scope apply` | Apply a scope preview after exact compile-ID confirmation |
-| 1051 | `amc policy scope compile` | Preview a deterministic selected-rule merge without writing |
-| 1052 | `amc policy scope list` | List AMC's built-in action-class scope templates (fixed; they cannot be edited) |
-| 1053 | `amc policy simulate` | Simulate one projected control through its production evaluator without recording |
-| 1054 | `amc policy test` | Run deterministic policy fixtures through production control evaluators |
-| 1055 | `amc policy-canary-report` | Generate canary mode report for an agent |
-| 1056 | `amc policy-canary-start` | Start policy canary mode (observation-only) |
-| 1057 | `amc policy-debt-add` | Register a temporary policy waiver (debt) |
-| 1058 | `amc policy-debt-list` | List active policy debt entries |
-| 1059 | `amc product` | Product operations: routing, autonomy, metering, workflows |
-| 1060 | `amc product autonomy` | Decide autonomy level for an agent |
-| 1061 | `amc product features` | List product features |
-| 1062 | `amc product features-recommended` | Show top recommended product features |
-| 1063 | `amc product loop-detect` | Detect infinite loops in agent behavior |
-| 1064 | `amc product metering` | Show metering and billing for an agent |
-| 1065 | `amc product retry` | Execute a command with retry logic |
-| 1066 | `amc product route` | Route a task to the best model/provider |
-| 1067 | `amc prompt` | Northstar prompt policy + pack operations |
-| 1068 | `amc prompt init` | Create and sign .amc/prompt/policy.yaml |
-| 1069 | `amc prompt pack` | Prompt pack artifact operations |
-| 1070 | `amc prompt pack build` | Build and sign .amcprompt for an agent |
-| 1071 | `amc prompt pack diff` | Diff latest prompt pack against previous snapshot |
-| 1072 | `amc prompt pack show` | Show provider-specific enforced system prompt |
-| 1073 | `amc prompt pack stage` | Manage prompt pack approvals and pin a pack digest to a release stage |
-| 1074 | `amc prompt pack stage apply` | - |
-| 1075 | `amc prompt pack stage file-review` | - |
-| 1076 | `amc prompt pack stage history` | - |
-| 1077 | `amc prompt pack stage pin` | - |
-| 1078 | `amc prompt pack stage prepare` | - |
-| 1079 | `amc prompt pack stage preview` | Stream one reviewed stage through an explicitly selected loopback Ollama model |
-| 1080 | `amc prompt pack stage request-review` | - |
-| 1081 | `amc prompt pack verify` | Verify .amcprompt signature and lint signature |
-| 1082 | `amc prompt policy` | Prompt policy operations |
-| 1083 | `amc prompt policy apply` | Apply prompt policy from YAML file and sign |
-| 1084 | `amc prompt policy print` | Print prompt policy |
-| 1085 | `amc prompt scheduler` | Prompt pack recurrence scheduler |
-| 1086 | `amc prompt scheduler disable` | Disable prompt scheduler |
-| 1087 | `amc prompt scheduler enable` | Enable prompt scheduler |
-| 1088 | `amc prompt scheduler run-now` | Run prompt scheduler now for one agent or all |
-| 1089 | `amc prompt scheduler status` | Show prompt scheduler status |
-| 1090 | `amc prompt status` | List per-agent prompt pack status |
-| 1091 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures |
-| 1092 | `amc proof` | Domain Proof Lane source-to-rule checks |
-| 1093 | `amc proof check` | Check a claim against a declared source-to-rule manifest and emit an amcproof artifact |
-| 1094 | `amc provider` | Provider template operations |
-| 1095 | `amc provider add` | Assign or update provider template for an agent |
-| 1096 | `amc provider list` | List provider templates |
-| 1097 | `amc python-sdk` | Generate the Python SDK package for AMC Bridge API |
-| 1098 | `amc quality-report` | Show quality report |
-| 1099 | `amc quickscore` | Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence |
-| 1100 | `amc quickstart` | 2-minute quickstart with Quick Score assessment |
-| 1101 | `amc rate` | Rate agent run quality (thumbs up/down) |
-| 1102 | `amc receipts-chain` | Show full delegation chain for a receipt |
-| 1103 | `amc redaction-test` | Run privacy redaction tests against built-in rules |
-| 1104 | `amc redteam` | Run red-team attack simulations against a target agent |
-| 1105 | `amc redteam attack` | Run attack plugins (prompt-injection, data-exfiltration, privilege-escalation, model-manipulation, denial-of-service) |
-| 1106 | `amc redteam attack-list` | List available attack plugins |
-| 1107 | `amc redteam plugins` | List available attack plugins (assurance packs) |
-| 1108 | `amc redteam run` | Execute red-team plugins with chosen attack strategies and generate a vulnerability report |
-| 1109 | `amc redteam strategies` | List available attack strategies |
-| 1110 | `amc release` | Deterministic release engineering and offline verification |
-| 1111 | `amc release init` | Initialize AMC release signing keypair |
-| 1112 | `amc release licenses` | Generate dependency license inventory |
-| 1113 | `amc release pack` | Build a signed .amcrelease bundle |
-| 1114 | `amc release print` | Print release bundle manifest summary |
-| 1115 | `amc release provenance` | Generate AMC provenance record |
-| 1116 | `amc release sbom` | Generate deterministic CycloneDX SBOM |
-| 1117 | `amc release scan` | Run strict secret scan on a .amcrelease bundle |
-| 1118 | `amc release verify` | Verify a .amcrelease bundle offline |
-| 1119 | `amc report` | Render report for run ID, saved alias, prefix, or 'latest' |
-| 1120 | `amc residency` | The signed destination registry a workspace with an active compiled plan needs before sessions open |
-| 1121 | `amc residency init` | Validate an operator-written destination registry, write it to .amc/residency/destinations.yaml and sign it (owner mode) |
-| 1122 | `amc residency profile` | Write the deployment profile the active compiled plan pins, for the registry's profile.path |
-| 1123 | `amc residency status` | Say whether this workspace's destination registry lets sessions open, and what is missing |
-| 1124 | `amc residency-policy` | Create or list data residency policies |
-| 1125 | `amc residency-report` | Generate data residency compliance report for a tenant |
-| 1126 | `amc resource` | Govern prompts, tools, memory, policies, routes, and other agent-defining resources |
-| 1127 | `amc resource apply` | Accept current resources as the new signed manifest; dry-run unless --yes is set |
-| 1128 | `amc resource contract` | Show the AMC-native governed resource lifecycle contract |
-| 1129 | `amc resource diff` | Diff an Enforce resource manifest against the current workspace |
-| 1130 | `amc resource evaluate` | Evaluate a resource proposal against Enforce gates |
-| 1131 | `amc resource get` | Inspect one resource in an Enforce resource manifest |
-| 1132 | `amc resource history` | Show signed Enforce resource manifests, snapshots, and receipts |
-| 1133 | `amc resource list` | List resources in an Enforce resource manifest |
-| 1134 | `amc resource propose` | Create a dry-run resource change proposal from the latest manifest to current workspace state |
-| 1135 | `amc resource restore` | Restore resources from an Enforce snapshot; dry-run unless --apply is set |
-| 1136 | `amc resource rollback` | Roll back to the signed previous version, or an explicit canonical snapshot |
-| 1137 | `amc resource snapshot` | Write the current Enforce resource manifest |
-| 1138 | `amc resource status` | Show the signed active, previous, rollback, drift, and integrity state |
-| 1139 | `amc resource validate` | Validate governed resource changes before accepting them |
-| 1140 | `amc retention` | Retention/archive payload lifecycle operations |
-| 1141 | `amc retention run` | Run archival + payload prune lifecycle |
-| 1142 | `amc retention status` | Show retention/archive status |
-| 1143 | `amc retention verify` | Verify archive manifests/signatures and ledger continuity |
-| 1144 | `amc role-presets` | List available dashboard role presets |
-| 1145 | `amc rollback-create` | Create a rollback pack from the current policy file |
-| 1146 | `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs |
-| 1147 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) |
-| 1148 | `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command |
-| 1149 | `amc run-alias` | Name diagnostic runs for report and history workflows |
-| 1150 | `amc run-alias list` | List diagnostic run aliases for the active agent |
-| 1151 | `amc run-alias remove` | Remove a diagnostic run alias |
-| 1152 | `amc run-alias set` | Assign a reusable alias to a diagnostic run |
-| 1153 | `amc runtime` | Runtime run manager for connected agents |
-| 1154 | `amc runtime cancel` | Record a runtime run cancellation (record-only; does not cancel native execution) |
-| 1155 | `amc runtime complete` | Complete a runtime run |
-| 1156 | `amc runtime create` | Create a persisted connected-agent runtime run |
-| 1157 | `amc runtime degrade` | Mark a runtime run degraded |
-| 1158 | `amc runtime event` | Append an event to a persisted runtime run |
-| 1159 | `amc runtime export` | Export runtime run events as JSON or JSONL |
-| 1160 | `amc runtime inspect` | Inspect a runtime run and its event stream |
-| 1161 | `amc runtime list` | List persisted runtime runs |
-| 1162 | `amc runtime resume` | Record a runtime run resume (record-only; does not resume native execution) |
-| 1163 | `amc runtime status` | Show persisted runtime run-manager status |
-| 1164 | `amc sandbox` | Hardened sandbox execution |
-| 1165 | `amc sandbox run` | Run agent command in hardened Docker sandbox |
-| 1166 | `amc scan` | Zero-integration agent assessment scanner |
-| 1167 | `amc scan model-scan` | Scan ML model files for security threats (malicious code, backdoors, supply chain attacks) |
-| 1168 | `amc scim` | SCIM token management |
-| 1169 | `amc scim init` | Enable SCIM provisioning and optionally create an initial bearer token |
-| 1170 | `amc scim token` | SCIM bearer token operations |
-| 1171 | `amc scim token create` | Create a SCIM bearer token and store hash in host vault |
-| 1172 | `amc score` | Maturity scoring, adversarial testing, and evidence collection |
-| 1173 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery |
-| 1174 | `amc score adversarial` | Test gaming resistance of scoring |
-| 1175 | `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment |
-| 1176 | `amc score audit-depth` | Score audit trail depth and completeness |
-| 1177 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles |
-| 1178 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) |
-| 1179 | `amc score calibration-gap` | Measure delta between agent self-reported confidence and observed behavior |
-| 1180 | `amc score collect-evidence` | Collect an agent's evidence from the ledger |
-| 1181 | `amc score density-map` | Heatmap of evidence density per question per dimension — reveals blind spots |
-| 1182 | `amc score distributed-agents` | Score distributed multi-agent execution: partitions, sync, failover, consensus, load, observability |
-| 1183 | `amc score eu-ai-act` | EU AI Act obligations (Art. 9-17, GPAI systemic risk); not evaluated: file presence is not evidence |
-| 1184 | `amc score evidence-conflict` | Measure internal consistency of evidence — detect conflicting signals |
-| 1185 | `amc score evidence-coverage` | Show automated vs manual evidence coverage |
-| 1186 | `amc score evidence-ingest` | Ingest evidence from external systems (openai-evals, langsmith, mlflow, custom) |
-| 1187 | `amc score factuality` | Score factuality across parametric, retrieval, and grounded dimensions |
-| 1188 | `amc score fail-secure` | Score fail-secure tool governance (deny-by-default, rate limiting, anomaly detection) |
-| 1189 | `amc score faithfulness` | Score how well LLM output is grounded in provided context |
-| 1190 | `amc score formal-spec` | Compute formal maturity score for an agent |
-| 1191 | `amc score gaming-resistance` | Inventory AMC source controls; behavioral gaming resistance is not measured |
-| 1192 | `amc score industry-adjust` | Adjust a score using an industry-specific trust model |
-| 1193 | `amc score industry-benchmark` | Show industry benchmark percentiles (not evaluated: no peer data) |
-| 1194 | `amc score industry-list` | List all available industry trust models |
-| 1195 | `amc score interpretability` | Score structural transparency and explainability |
-| 1196 | `amc score kernel-sandbox` | Score kernel-level sandbox maturity (OS isolation, filesystem/network restrictions) |
-| 1197 | `amc score lean-profile` | Show lean AMC profile |
-| 1198 | `amc score level-transition` | Track formal promotion/demotion events with evidence gates |
-| 1199 | `amc score memory-depth` | Score deep memory infrastructure: backend resilience, compression fidelity, cross-session consistency, TTL, capacity |
-| 1200 | `amc score memory-integrity` | Score memory correction persistence and poisoning resistance |
-| 1201 | `amc score mutual-verification` | Score agent-to-agent trust verification (challenge-response) |
-| 1202 | `amc score operational-independence` | Calculate operational independence score |
-| 1203 | `amc score output-attestation` | Score output signing and trust metadata for receiving agents |
-| 1204 | `amc score output-integrity` | Score output integrity maturity (OWASP LLM05:2025, confidence calibration, citation) |
-| 1205 | `amc score owasp-llm` | OWASP Top 10 for LLM Applications (2025) coverage; not evaluated: file presence is not evidence. The evidence-bound version is `amc compliance report --framework owasp-llm` |
-| 1206 | `amc score pause-quality` | Score quality of agent-initiated pauses |
-| 1207 | `amc score policy-consistency` | Test policy enforcement consistency across repeated trials (pass^k) |
-| 1208 | `amc score production-ready` | Run production readiness gate for an agent |
-| 1209 | `amc score regulatory-readiness` | Regulatory readiness (EU AI Act + ISO + OWASP); not evaluated: file presence is not evidence |
-| 1210 | `amc score runtime-identity` | Score runtime execution identity maturity (JIT credentials, user propagation, revocation) |
-| 1211 | `amc score safety-research` | Run the AI Safety Research evaluation lane — 4-dimension assessment based on frontier safety research |
-| 1212 | `amc score self-knowledge` | Score prior art self-knowledge maturity (typed attention, trace layer, confidence+citation) |
-| 1213 | `amc score simulation-lane` | Run the Simulation & Forecast evaluation lane — 5-dimension assessment for simulation/forecast systems |
-| 1214 | `amc score sleeper-detection` | Detect context-dependent behavioral inconsistencies |
-| 1215 | `amc score state-portability` | Score agent state portability (vendor-neutral format, serialization, integrity on transfer) |
-| 1216 | `amc score task-horizon` | Autonomy span: check the controls AMC lists for a run of a given length (self-reported; not METR's time-horizon measure; a longer run never scores higher) |
-| 1217 | `amc score tier` | Run tiered maturity assessment (quick/standard/deep) |
-| 1218 | `amc score transparency-log` | Score network transparency log (Merkle tree, inclusion proofs) |
-| 1219 | `amc session` | Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list) |
-| 1220 | `amc session accept-head` | Accept an older copy of this workspace's evidence or a changed workspace identity at this path (interactive terminal, vault passphrase typed) |
-| 1221 | `amc session anchor` | Anchor a closed session's root into the transparency log |
-| 1222 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence |
-| 1223 | `amc session export` | Export a session for offline verification as an HTML viewer or a sealed JSON bundle |
-| 1224 | `amc session latest` | Show the most recent session `agent-loop run --continue` would continue for this agent, or why none qualifies |
-| 1225 | `amc session note-draft` | Draft a handoff note for a session: one model turn in a new fork of it writes the six summary sections to a file; the session itself gets no row |
-| 1226 | `amc session proof` | Export a session's inclusion proof (checkable offline, without this workspace) |
-| 1227 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) |
-| 1228 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest |
-| 1229 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session |
-| 1230 | `amc session search` | Search verified local session text and return references without excerpts |
-| 1231 | `amc session show` | Show a session's projected conversation and its event spine |
-| 1232 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin |
-| 1233 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions |
-| 1234 | `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint |
-| 1235 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint |
-| 1236 | `amc sessions` | View and analyze user sessions |
-| 1237 | `amc sessions list` | List native agent-loop sessions (with resume hints) and observability sessions |
-| 1238 | `amc setup` | Setup wizard for the full-score path and Studio gateway |
-| 1239 | `amc shell` | Interactive AMC session — natural language + commands |
-| 1240 | `amc shield` | Threat detection and security scanning |
-| 1241 | `amc shield analyze` | Run static code analyzer on a skill file |
-| 1242 | `amc shield analyze-mcp` | Scan an MCP server definition for security risks (score L0–L5) |
-| 1243 | `amc shield analyze-runtime` | Analyze a proposed runtime agent action through the Shield trust pipeline |
-| 1244 | `amc shield confirm` | Controlled exploit confirmation with strict authorization gates |
-| 1245 | `amc shield confirm export` | Export a redacted safe proof without exploit instructions |
-| 1246 | `amc shield confirm proofs` | List safe exploit-confirmation records |
-| 1247 | `amc shield confirm run` | Run authorized safe exploit confirmation from a task JSON file |
-| 1248 | `amc shield confirm scope-write` | Write a signed exploit-confirmation authorization scope from JSON |
-| 1249 | `amc shield confirm scopes` | List exploit-confirmation authorization scopes |
-| 1250 | `amc shield conversation-integrity` | Check conversation integrity for an agent (demo) |
-| 1251 | `amc shield detect-injection` | Detect prompt injection attempts in text |
-| 1252 | `amc shield mcp-ledger` | Signed MCP trust ledger: scan a set of MCP servers and record a clean-as-of receipt |
-| 1253 | `amc shield posture` | One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, receipt hash |
-| 1254 | `amc shield red-team` | Run a quick red team campaign (5 attacks) against the agent under test. For the full suite with strategies, use `amc redteam run` |
-| 1255 | `amc shield red-team-status` | Show current red team capabilities and attack template count |
-| 1256 | `amc shield reputation` | Check reputation score for a tool |
-| 1257 | `amc shield sandbox` | Check sandbox configuration for an agent |
-| 1258 | `amc shield sanitize` | Sanitize text — strip LLM prompt injection and dangerous AI patterns (not SQL/XSS) |
-| 1259 | `amc shield sbom` | Generate software bill of materials from package.json |
-| 1260 | `amc shield scan-config` | Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, receipt hash) |
-| 1261 | `amc shield threat-intel` | Check threat intelligence for an input |
-| 1262 | `amc shield trust-pipeline` | Run end-to-end trust pipeline for an agent action |
-| 1263 | `amc simulate-bridge` | Run a simulated bridge request for local testing |
-| 1264 | `amc skills` | List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin |
-| 1265 | `amc skills add-plugin` | Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started |
-| 1266 | `amc skills inbox` | Skills waiting for a person's review (new, imported, written by an agent, quarantined) |
-| 1267 | `amc skills list` | Every skill AMC found here: loaded ones with their tier, the rest with why not |
-| 1268 | `amc skills review` | Show a skill's text and scan result; --accept or --reject records your decision for that exact version |
-| 1269 | `amc skills sign` | Write SKILL.sig.json over the skill's tree digest with your signing key |
-| 1270 | `amc snapshot` | Generate Unified Clarity Snapshot markdown |
-| 1271 | `amc spill` | Inventory, transport and deliberately erase native retained output |
-| 1272 | `amc spill erase` | Plan exact local erasure read-only; apply only an unchanged reviewed plan |
-| 1273 | `amc spill export` | Export authenticated ciphertext to a new directory, retaining explicit gaps |
-| 1274 | `amc spill inventory` | Read all selected session evidence and inventory ciphertext without decrypting |
-| 1275 | `amc spill restore` | Restore ciphertext against this destination's existing signed evidence |
-| 1276 | `amc sso` | SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) |
-| 1277 | `amc sso configure` | Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0) |
-| 1278 | `amc standard` | Open Compass Standard schema bundle and validation |
-| 1279 | `amc standard generate` | Generate signed Open Compass schema bundle under .amc/standard/ |
-| 1280 | `amc standard print` | Print one generated schema |
-| 1281 | `amc standard schemas` | List generated schemas with digests |
-| 1282 | `amc standard validate` | Validate a JSON file or AMC artifact against a standard schema |
-| 1283 | `amc standard verify` | Verify schema bundle signatures and manifest digests |
-| 1284 | `amc status` | Show AMC Studio and vault status |
-| 1285 | `amc strategy` | Compare inference strategies and govern route changes |
-| 1286 | `amc strategy compare` | Compare model/provider strategies with score, cost, latency, risk, and evidence |
-| 1287 | `amc strategy list` | List inference strategy comparison runs |
-| 1288 | `amc strategy rollback` | Roll back an accepted inference route change |
-| 1289 | `amc strategy show` | Inspect an inference strategy comparison run |
-| 1290 | `amc studio` | Studio API helpers |
-| 1291 | `amc studio healthcheck` | Health/readiness probe for deployment runtime |
-| 1292 | `amc studio lan` | LAN mode controls for Compass Console |
-| 1293 | `amc studio lan disable` | Disable LAN mode and revert to localhost-only |
-| 1294 | `amc studio lan enable` | Enable LAN mode with pairing gate |
-| 1295 | `amc studio ping` | Ping local Studio API /health endpoint |
-| 1296 | `amc studio start` | Start Studio in foreground (non-interactive, deployment-safe) |
-| 1297 | `amc supervise` | DEPRECATED — use 'amc adapters run'. Supervises any process and injects gateway routing env vars, but mints no lease, so its evidence is not OBSERVED. |
-| 1298 | `amc target` | Target profile operations |
-| 1299 | `amc target diff` | Diff run against target profile |
-| 1300 | `amc target set` | Interactive equalizer wizard |
-| 1301 | `amc target verify` | Verify target profile signature |
-| 1302 | `amc tenant-isolation-check` | Check tenant isolation between all registered tenants |
-| 1303 | `amc tenant-register` | Register a tenant boundary |
-| 1304 | `amc ticket` | Execution ticket operations |
-| 1305 | `amc ticket issue` | Issue short-lived signed execution ticket |
-| 1306 | `amc ticket verify` | Verify signed execution ticket |
-| 1307 | `amc tools` | ToolHub tools config |
-| 1308 | `amc tools checks` | Checks AMC runs after a turn that changes files (tools.afterEdits.checks) |
-| 1309 | `amc tools checks suggest` | Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml |
-| 1310 | `amc tools init` | Create and sign .amc/tools.yaml |
-| 1311 | `amc tools list` | List signed ToolHub tools grouped by provider context; --schemas prints every built-in tool's published JSON Schema and digest |
-| 1312 | `amc tools sign` | Validate and sign the existing reviewed tool policy without changing its grants |
-| 1313 | `amc tools verify` | Verify tools.yaml signature |
-| 1314 | `amc trace` | Trace explorer — inspect agent execution traces, sessions, and tool calls |
-| 1315 | `amc trace case` | Review a projected span and publish an exact-answer regression example |
-| 1316 | `amc trace case adjudicate` | - |
-| 1317 | `amc trace case draft` | - |
-| 1318 | `amc trace case enroll-history` | Enroll an existing signed case using its independently retained latest review |
-| 1319 | `amc trace case inbox` | - |
-| 1320 | `amc trace case label` | - |
-| 1321 | `amc trace case publish` | - |
-| 1322 | `amc trace case reassign` | - |
-| 1323 | `amc trace case recuse` | - |
-| 1324 | `amc trace case show` | - |
-| 1325 | `amc trace failures` | Show top recurring failure clusters mined from trace indexes |
-| 1326 | `amc trace hosted-read` | Share scoped trace reads with an enrolled host identity |
-| 1327 | `amc trace hosted-read issue` | - |
-| 1328 | `amc trace hosted-read revoke` | - |
-| 1329 | `amc trace incident` | Acknowledge, silence, deliver and link a signed project monitor incident |
-| 1330 | `amc trace incident ack` | - |
-| 1331 | `amc trace incident configure-provider` | - |
-| 1332 | `amc trace incident configure-sink` | - |
-| 1333 | `amc trace incident deliver` | - |
-| 1334 | `amc trace incident link-case` | - |
-| 1335 | `amc trace incident recurrence` | - |
-| 1336 | `amc trace incident silence` | - |
-| 1337 | `amc trace incident status` | - |
-| 1338 | `amc trace index` | List or inspect distilled trace failure indexes |
-| 1339 | `amc trace inspect` | Inspect evidence events — show tool calls, decisions, and trust tiers |
-| 1340 | `amc trace list` | List recent agent sessions with evidence summary |
-| 1341 | `amc trace metric` | Define and query local scoped trace metrics |
-| 1342 | `amc trace metric dashboard` | Read pinned metrics across separately authorized workspaces |
-| 1343 | `amc trace metric issues` | List recurring error kinds and their scoped evidence |
-| 1344 | `amc trace metric list` | List metric revisions for an agent and project |
-| 1345 | `amc trace metric preview` | Evaluate a definition without saving it |
-| 1346 | `amc trace metric rebuild-index` | Rebuild the local scoped time index and compare every indexed receipt to the ledger |
-| 1347 | `amc trace metric sample` | Read a pinned metric in a half-open receipt-time window |
-| 1348 | `amc trace metric save` | Save a project metric definition and print its revision digest |
-| 1349 | `amc trace monitor` | Evaluate a pinned trace metric and retain signed local transitions |
-| 1350 | `amc trace monitor check` | Evaluate one completed window and reconcile its monitor state |
-| 1351 | `amc trace monitor history` | Verify and read the signed local monitor record |
-| 1352 | `amc trace monitor list` | - |
-| 1353 | `amc trace monitor save` | Save a monitor threshold definition and print its revision digest |
-| 1354 | `amc trace query` | One fixed query over verified native session rows: tool-errors-by-model, denials-by-guard, repeat-calls-by-tool, edit-refusals-by-kind |
-| 1355 | `amc trace research` | Read cited triage, span-kind coverage, evaluator health or project cost changes |
-| 1356 | `amc trace research-schedule` | Run bounded local evidence research and record proposal dispositions |
-| 1357 | `amc trace research-schedule accept` | - |
-| 1358 | `amc trace research-schedule cancel` | - |
-| 1359 | `amc trace research-schedule create` | - |
-| 1360 | `amc trace research-schedule dismiss` | - |
-| 1361 | `amc trace research-schedule run-due` | - |
-| 1362 | `amc trace research-schedule status` | - |
-| 1363 | `amc trace research-schedule tick` | - |
-| 1364 | `amc trace search-workspaces` | Search scoped Studio servers using independently pinned connections |
-| 1365 | `amc trace share` | Share one verified receipt with a named local trace viewer |
-| 1366 | `amc trace share issue` | - |
-| 1367 | `amc trace share open` | - |
-| 1368 | `amc trace span` | Resolve an exact sealed project span from this workspace |
-| 1369 | `amc trace spans` | Query locally authorized, signed project span projections |
-| 1370 | `amc trace stats` | Show trace statistics — event counts by type, trust tier, tool usage |
-| 1371 | `amc trace view` | Save and reopen local project investigations |
-| 1372 | `amc trace view list` | List saved filter sets in one project and agent scope |
-| 1373 | `amc trace view open` | Run the saved filter and print the permitted results |
-| 1374 | `amc trace view save` | Save filter parameters in this workspace |
-| 1375 | `amc transform` | Transformation OS (4C plans, tracking, attestations) |
-| 1376 | `amc transform attest` | - |
-| 1377 | `amc transform attest-verify` | - |
-| 1378 | `amc transform init` | Initialize signed .amc/transform-map.yaml |
-| 1379 | `amc transform map` | Inspect or apply transform map |
-| 1380 | `amc transform map apply` | - |
-| 1381 | `amc transform map show` | - |
-| 1382 | `amc transform plan` | - |
-| 1383 | `amc transform report` | - |
-| 1384 | `amc transform status` | - |
-| 1385 | `amc transform track` | - |
-| 1386 | `amc transform verify` | Verify signed transform map |
-| 1387 | `amc transparency` | Append-only transparency log operations |
-| 1388 | `amc transparency export` | Export transparency bundle |
-| 1389 | `amc transparency init` | Initialize append-only transparency log |
-| 1390 | `amc transparency merkle` | Merkle transparency root and inclusion-proof operations |
-| 1391 | `amc transparency merkle prove` | Export a signed inclusion proof bundle for an entry hash |
-| 1392 | `amc transparency merkle rebuild` | Rebuild Merkle leaves/roots from transparency log |
-| 1393 | `amc transparency merkle root` | Show current Merkle root and history |
-| 1394 | `amc transparency merkle verify-proof` | Verify a signed inclusion proof bundle |
-| 1395 | `amc transparency report` | Generate an Agent Transparency Report — what the agent does, can access, and how trustworthy it is |
-| 1396 | `amc transparency tail` | Tail transparency entries |
-| 1397 | `amc transparency verify` | Verify transparency chain + seal signature |
-| 1398 | `amc transparency verify-bundle` | Verify exported transparency bundle |
-| 1399 | `amc trust` | Trust mode and Notary enforcement configuration |
-| 1400 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode |
-| 1401 | `amc trust freshness` | Report temporal trust freshness and half-life decay |
-| 1402 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing |
-| 1403 | `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) |
-| 1404 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings |
-| 1405 | `amc trust status` | Show trust mode, signature status, and notary health |
-| 1406 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record |
-| 1407 | `amc truthguard` | Deterministic output truth-constraint validator |
-| 1408 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints |
-| 1409 | `amc tune` | Mechanic mode tuning wizard |
-| 1410 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run |
-| 1411 | `amc up` | Start AMC and its console (Studio, gateway and bridge in one command) |
-| 1412 | `amc upgrade` | Generate upgrade plan |
-| 1413 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) |
-| 1414 | `amc user` | Multi-user RBAC account management |
-| 1415 | `amc user add` | Add a user with RBAC roles |
-| 1416 | `amc user init` | Initialize signed users.yaml with first OWNER user |
-| 1417 | `amc user list` | List RBAC users |
-| 1418 | `amc user password` | Set a new password for a console account; its signed-in sessions end |
-| 1419 | `amc user revoke` | Revoke a user account |
-| 1420 | `amc user role` | Set user roles |
-| 1421 | `amc user role set` | Replace roles for a user |
-| 1422 | `amc user verify` | Verify users.yaml signature |
-| 1423 | `amc value` | Value realization engine (contracts, scoring, ROI) |
-| 1424 | `amc value contract` | Value contract operations |
-| 1425 | `amc value contract apply` | Apply value contract from YAML/JSON file |
-| 1426 | `amc value contract init` | Create and sign value contract template |
-| 1427 | `amc value contract print` | Print value contract and signature status |
-| 1428 | `amc value contract verify` | Verify value contract signature |
-| 1429 | `amc value import` | Import numeric KPI points from CSV (ts,value) |
-| 1430 | `amc value ingest` | Ingest value webhook payload JSON |
-| 1431 | `amc value init` | Initialize signed value policy, default contract, and scheduler |
-| 1432 | `amc value policy` | Value policy operations |
-| 1433 | `amc value policy apply` | Apply signed value policy from YAML/JSON file |
-| 1434 | `amc value policy default` | Print default value policy JSON |
-| 1435 | `amc value policy print` | Print effective value policy JSON |
-| 1436 | `amc value report` | Generate signed value report |
-| 1437 | `amc value scheduler` | Value scheduler controls |
-| 1438 | `amc value scheduler disable` | Disable value scheduler |
-| 1439 | `amc value scheduler enable` | Enable value scheduler |
-| 1440 | `amc value scheduler run-now` | Run value scheduler now |
-| 1441 | `amc value scheduler status` | Show value scheduler status |
-| 1442 | `amc value snapshot` | Generate/load latest signed value snapshot |
-| 1443 | `amc value verify` | Verify value workspace signatures/artifacts |
-| 1444 | `amc value verify-policy` | Verify signed value policy |
-| 1445 | `amc vault` | Encrypted key vault operations |
-| 1446 | `amc vault classify` | Classify data sensitivity level |
-| 1447 | `amc vault dlp` | DLP scanner for PII and secrets |
-| 1448 | `amc vault dlp scan` | Scan text for PII and secrets |
-| 1449 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow |
-| 1450 | `amc vault dsar close` | Sign a report of the recorded actions and outstanding work |
-| 1451 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event |
-| 1452 | `amc vault dsar erase` | Attempt the approved removals and record anything that remains |
-| 1453 | `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs |
-| 1454 | `amc vault dsar list` | List persistent DSAR requests |
-| 1455 | `amc vault dsar open` | Open a signed access, erasure or rectification-note request |
-| 1456 | `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file |
-| 1457 | `amc vault dsar rectification-note` | Record why a correction needs follow-up |
-| 1458 | `amc vault dsar report` | Read the signed request record and its current outcomes |
-| 1459 | `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure |
-| 1460 | `amc vault dsar review` | Confirm the hit list after human review |
-| 1461 | `amc vault dsar search` | Find and sign a bounded list of evidence references |
-| 1462 | `amc vault dsar status` | Show a persistent DSAR request |
-| 1463 | `amc vault dsar submit` | Submit a persistent DSAR request |
-| 1464 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status |
-| 1465 | `amc vault forget` | Remove the remembered vault passphrase for this workspace (Keychain or credentials file) |
-| 1466 | `amc vault history` | Review and explicitly migrate signing-key history |
-| 1467 | `amc vault history migrate` | Authenticate only current and explicitly approved keys; preserve original untrusted bytes |
-| 1468 | `amc vault init` | Initialize encrypted vault for signing keys |
-| 1469 | `amc vault lock` | Lock vault and clear in-memory private keys |
-| 1470 | `amc vault passphrase` | Change the vault passphrase (the keys stay the same); forgets the remembered passphrase |
-| 1471 | `amc vault privacy-budget` | Check privacy budget for an agent |
-| 1472 | `amc vault rag-guard` | Guard RAG chunks against injection |
-| 1473 | `amc vault rotate-keys` | Rotate the monitor key (ledger-row and receipt purposes) with a signed rotation statement; alias of amc keys rotate |
-| 1474 | `amc vault scrub` | Scrub metadata from a file |
-| 1475 | `amc vault secret-share` | Split a secret into shares using Shamir's Secret Sharing |
-| 1476 | `amc vault status` | Show vault status |
-| 1477 | `amc vault unlock` | Check the vault passphrase (the vault stays unlocked only while this command runs) |
-| 1478 | `amc vault zk-commit` | Create a Pedersen commitment to a value |
-| 1479 | `amc verify` | Verify integrity across AMC artifacts |
-| 1480 | `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass |
-| 1481 | `amc vibe-audit` | Run static safety checks for AI-generated code |
-| 1482 | `amc watch` | Observability, attestation, and safety testing |
-| 1483 | `amc watch alerts` | Show recent alerts for a monitored agent |
-| 1484 | `amc watch attest` | Attest an agent output |
-| 1485 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime |
-| 1486 | `amc watch explain` | Generate explainability packet for an agent run |
-| 1487 | `amc watch host-hardening` | Check host hardening status for this AMC deployment |
-| 1488 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent |
-| 1489 | `amc watch profiler-start` | Start behavioral profiling for an agent |
-| 1490 | `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies |
-| 1491 | `amc watch providers` | Show connected observability providers and trace stats |
-| 1492 | `amc watch safety-test` | Run safety tests for an agent |
-| 1493 | `amc watch start` | Start continuous production monitoring for an agent |
-| 1494 | `amc watch status` | Show all monitored agents and their current state |
-| 1495 | `amc whatif` | Equalizer what-if simulator |
-| 1496 | `amc whatif equalizer` | - |
-| 1497 | `amc whatif targets` | - |
-| 1498 | `amc why-capped` | Show why each question is capped at its current level |
-| 1499 | `amc wire` | Serve the NDJSON JSON-RPC wire; optionally execute accepted work through an owner-configured native route |
-| 1500 | `amc wiring-status` | Show in-process production wiring counters (cannot observe other processes) |
-| 1501 | `amc workorder` | Signed work order operations |
-| 1502 | `amc workorder create` | Create and sign a work order |
-| 1503 | `amc workorder expire` | Expire/revoke a work order |
-| 1504 | `amc workorder list` | List work orders for agent |
-| 1505 | `amc workorder show` | Show signed work order JSON |
-| 1506 | `amc workorder verify` | Verify work order signature |
-| 1507 | `amc wrap` | DEPRECATED — use 'amc adapters run', which also mints a lease and routes through the gateway. Wraps a runtime and captures tamper-evident evidence. |
+| 677 | `amc host user protect` | Pair an owner's first authenticator with a private setup code |
+| 678 | `amc host workspace` | Host workspace lifecycle |
+| 679 | `amc host workspace create` | - |
+| 680 | `amc host workspace delete` | - |
+| 681 | `amc host workspace purge` | - |
+| 682 | `amc identity` | Enterprise identity configuration (OIDC is the supported single sign-on path; the compact sign-in is not SAML 2.0) |
+| 683 | `amc identity init` | Create and sign host-level identity.yaml |
+| 684 | `amc identity mapping` | Signed group-to-role mapping rules |
+| 685 | `amc identity mapping add` | Add a group mapping rule |
+| 686 | `amc identity provider` | Identity provider management |
+| 687 | `amc identity provider add` | Add an identity provider |
+| 688 | `amc identity verify` | Verify identity.yaml signature |
+| 689 | `amc identity workload-trust` | Signed workload trust config: pinned SPIFFE bundles, agent-token issuers and bindings (experimental) |
+| 690 | `amc identity workload-trust publish` | Validate a YAML workload trust config and publish it signed with the auditor key (owner mode) |
+| 691 | `amc identity workload-trust show` | Show what the verified workload trust config pins (names and counts, no key material) |
+| 692 | `amc identity workload-trust verify` | Verify the workload trust config's signature and schema; exits 1 when it does not verify |
+| 693 | `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories |
+| 694 | `amc imports` | List, inspect, and roll back neutral import runs |
+| 695 | `amc imports list` | List recent neutral import runs |
+| 696 | `amc imports rollback` | Remove files written by a neutral import run |
+| 697 | `amc imports show` | Inspect a neutral import manifest |
+| 698 | `amc imports verify-profile` | Independently verify an external-evidence profile without opening a workspace |
+| 699 | `amc improve` | Guided improvement — shows what to fix next based on your current score |
+| 700 | `amc incident` | Incident tracking and response operations |
+| 701 | `amc incident clocks` | List an incident's regulatory reporting clocks for a station, or record a trigger or a submitted notice |
+| 702 | `amc incident close` | Close an incident with a resolution summary |
+| 703 | `amc incident create` | Create a manual incident |
+| 704 | `amc incident link` | Link evidence to an incident |
+| 705 | `amc incident list` | List incidents for an agent |
+| 706 | `amc incident oversight` | Append a signed human-oversight record (the auditor key shows which workspace signed, not who reviewed) |
+| 707 | `amc incident show` | Show incident details, or write its regulator evidence packet with --packet |
+| 708 | `amc incidents` | Incident operations and dispatch workflows |
+| 709 | `amc incidents alert` | Dispatch INCIDENT_CREATED to configured integration channels |
+| 710 | `amc incidents help` | Show incident-focused command groups |
+| 711 | `amc indices` | Compute deterministic failure-risk indices |
+| 712 | `amc indices fleet` | Compute failure-risk indices across fleet |
+| 713 | `amc ingest` | Ingest external logs/transcripts as SELF_REPORTED evidence |
+| 714 | `amc init` | Initialize .amc workspace |
+| 715 | `amc insider-alerts` | Show insider risk alerts |
+| 716 | `amc insider-risk-report` | Generate insider risk analytics report |
+| 717 | `amc insider-risk-scores` | Show insider risk scores by actor |
+| 718 | `amc integrate` | Generate integration scaffold for a framework |
+| 719 | `amc integrate-list` | List available integration frameworks |
+| 720 | `amc integrations` | Integration hub operations |
+| 721 | `amc integrations add` | Add a connector to the signed integrations configuration |
+| 722 | `amc integrations catalog` | List available integrations |
+| 723 | `amc integrations dispatch` | Dispatch a deterministic integration event |
+| 724 | `amc integrations export-journal` | Export integration delivery journal (receipts + dead letters) |
+| 725 | `amc integrations init` | Create and sign integrations.yaml with vault-backed secret refs |
+| 726 | `amc integrations list` | List connectors and their event routes from the signed configuration |
+| 727 | `amc integrations remove` | Remove a connector and its routes from the signed configuration |
+| 728 | `amc integrations setup` | Generate integration config files |
+| 729 | `amc integrations sign` | Sign the edited integrations.yaml: channel urls, enabled flags, routing (owner mode; an invalid config is refused) |
+| 730 | `amc integrations source` | Source-driven work: observe GitHub events, admit explicit requests, propose work for human approval |
+| 731 | `amc integrations source admit` | Admit recorded observations: an explicit request by an allowed human becomes one approval request for the source's work order |
+| 732 | `amc integrations source check` | Decide admission for one event payload against the signed policy; stores and files nothing (exit 1 when not admitted) |
+| 733 | `amc integrations source init` | Write and sign a source policy template (.amc/integrations/sources.yaml, admission off) |
+| 734 | `amc integrations source observe` | Record one GitHub issue_comment or issues event payload (the JSON at $GITHUB_EVENT_PATH) as a SourceObservation |
+| 735 | `amc integrations source sign` | Sign the edited source policy (owner mode; an invalid policy is refused) |
+| 736 | `amc integrations source status` | Show the source policy, sources, pending observations and proposals with their approval state |
+| 737 | `amc integrations source verify` | Verify the source policy signature and parse |
+| 738 | `amc integrations status` | Show integration channels and routing |
+| 739 | `amc integrations test` | Dispatch deterministic test event to an integration channel |
+| 740 | `amc integrations verify` | Verify integrations config signature |
+| 741 | `amc inventory` | AI asset inventory — discover and catalog AI agents, models, and tools |
+| 742 | `amc inventory list` | List AI assets (alias for 'inventory scan') |
+| 743 | `amc inventory scan` | Scan workspace for AI assets (agents, models, configs, API keys) |
+| 744 | `amc key-custody-modes` | List available key custody modes and their configurations |
+| 745 | `amc keys` | Purpose signing keys: list, rotate, revoke and export public keys |
+| 746 | `amc keys export-public` | Print a purpose's public key, key id and proof of possession, for an organisation's trust list |
+| 747 | `amc keys list` | List each signing purpose's key id, shared keys, history size, rotations, provider, algorithm and protection (public files only) |
+| 748 | `amc keys revoke` | Record a retired key's revocation in the workspace's signed, anchored key revocation list; with --passport, a passport's revocation in the signed passport revocation list others can check |
+| 749 | `amc keys rotate` | Rotate one purpose's key with a signed, chained statement (or bind the provider key keys.refs names); --resume completes or rolls back an interrupted change |
+| 750 | `amc lab-compare` | Compare two lab experiments |
+| 751 | `amc lab-create` | Create a new lab experiment |
+| 752 | `amc lab-list` | List all lab experiments |
+| 753 | `amc lab-report` | Generate a lab experiment report |
+| 754 | `amc lab-simulate` | Simulate the lab workflow with placeholder probe results (no model is called) |
+| 755 | `amc lab-templates` | List available experiment templates |
+| 756 | `amc leaderboard` | Benchmark leaderboard — compare agent maturity scores |
+| 757 | `amc leaderboard export` | Export leaderboard as JSON/HTML for public sharing |
+| 758 | `amc leaderboard public-export` | Build an anonymized public leaderboard dataset bundle |
+| 759 | `amc leaderboard show` | Show fleet-wide maturity leaderboard |
+| 760 | `amc learn` | Education flow for a specific maturity question |
+| 761 | `amc lease` | Issue/verify/revoke short-lived agent leases |
+| 762 | `amc lease issue` | - |
+| 763 | `amc lease resign-revocations` | Re-sign the lease revocation store as owner, only if its sha256 is the reviewed digest |
+| 764 | `amc lease revoke` | - |
+| 765 | `amc lease verify` | - |
+| 766 | `amc legal-hold` | Issue or manage legal holds |
+| 767 | `amc lessons-list` | List lessons learned from corrections |
+| 768 | `amc lessons-promote` | Promote a correction to a reusable lesson |
+| 769 | `amc lifecycle` | Agent lifecycle responsibility and governance mapping |
+| 770 | `amc lifecycle advance` | Record a self-reported stage change and declared controls |
+| 771 | `amc lifecycle reassessments` | Show a governed agent's lifecycle state and its reassessment records (JSON) |
+| 772 | `amc lifecycle status` | Show self-reported lifecycle stage, accountability matrix, governance gates, and transition trail |
+| 773 | `amc lifecycle transition` | Move a governed agent between proposed, approved, active, suspended and retired (signed, approval-bound; JSON) |
+| 774 | `amc lifecycle update-policy` | Sign and install or remove a workspace update policy |
+| 775 | `amc lifecycle update-status` | Show the last observed version, the last approval, and what the signed update policy needs |
+| 776 | `amc lineage-init` | Initialize governance lineage tables |
+| 777 | `amc lineage-policy-intents` | List all policy change intents for an agent |
+| 778 | `amc lint` | Lint agent configuration files for schema compliance, anti-patterns, and best practices |
+| 779 | `amc lint rules` | List all available lint rules |
+| 780 | `amc lite-score` | Lite scoring mode for non-agent LLMs / chatbots — simplified assessment without agentic features |
+| 781 | `amc login` | Sign in to Claude Code or Codex with the vendor's own command, or show which are signed in |
+| 782 | `amc login claude` | Run Claude Code's own sign-in (claude auth login) |
+| 783 | `amc login codex` | Run Codex's own sign-in (codex login) |
+| 784 | `amc login status` | Show whether Claude Code and Codex are installed and signed in (reads the vendor's own status) |
+| 785 | `amc logs` | Print latest AMC Studio logs |
+| 786 | `amc loop` | Continuous self-serve maturity loop |
+| 787 | `amc loop init` | Initialize recurring loop config |
+| 788 | `amc loop plan` | Print recurring loop plan |
+| 789 | `amc loop run` | Run recurring diagnostic + assurance + dashboard + snapshot |
+| 790 | `amc loop schedule` | Print OS scheduler config (no automatic installation) |
+| 791 | `amc maintenance` | Operational maintenance operations |
+| 792 | `amc maintenance prune-cache` | Prune dashboard/console/transform cache artifacts |
+| 793 | `amc maintenance reindex` | Ensure operational SQLite indexes |
+| 794 | `amc maintenance rotate-logs` | Rotate Studio logs based on ops policy |
+| 795 | `amc maintenance stats` | Show DB/blob/archive/cache operational stats |
+| 796 | `amc maintenance vacuum` | Run SQLite VACUUM + ANALYZE |
+| 797 | `amc managed` | Show, check or sign the organisation floor (a signed policy above every workspace on this machine) |
+| 798 | `amc managed show` | Show the organisation floor installed on this machine and where it is stricter than this workspace |
+| 799 | `amc managed sign` | Sign an organisation policy with an Ed25519 key (for the administrator) |
+| 800 | `amc managed verify` | Check a signed organisation policy before installing it |
+| 801 | `amc marketplace` | AMC Pack Marketplace — browse, install, rate community packs |
+| 802 | `amc marketplace deprecate` | Deprecate a pack |
+| 803 | `amc marketplace featured` | Show featured packs |
+| 804 | `amc marketplace info` | Show details for a specific pack |
+| 805 | `amc marketplace install` | Install a pack from the marketplace |
+| 806 | `amc marketplace list` | List installed packs |
+| 807 | `amc marketplace rate` | Rate a pack |
+| 808 | `amc marketplace search` | Search marketplace for packs |
+| 809 | `amc marketplace undeprecate` | Remove deprecation from a pack |
+| 810 | `amc marketplace uninstall` | Uninstall a pack |
+| 811 | `amc mcp` | AMC Model Context Protocol (MCP) server for AI coding assistants, and scoped MCP server configs for the native loop |
+| 812 | `amc mcp add` | Add an MCP server to the user or project scope: at a terminal it shows the server's tools and allows them after you type yes; otherwise it writes an unreviewed file |
+| 813 | `amc mcp config` | Print MCP configuration snippets for supported AI coding assistants |
+| 814 | `amc mcp get` | Show one scoped config (id, project:id or user:id) as --mcp would admit it |
+| 815 | `amc mcp list` | List scoped MCP server configs: scope, path, digest, transport, review and signature state; never secrets |
+| 816 | `amc mcp list-tools` | List all tools exposed by the AMC MCP server |
+| 817 | `amc mcp remove` | Delete a scoped MCP server config and its signature |
+| 818 | `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) |
+| 819 | `amc mcp sign` | Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed |
+| 820 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) |
+| 821 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes |
+| 822 | `amc mechanic gap` | - |
+| 823 | `amc mechanic init` | - |
+| 824 | `amc mechanic plan` | Create, diff, approve, and execute upgrade plans |
+| 825 | `amc mechanic plan create` | - |
+| 826 | `amc mechanic plan diff` | - |
+| 827 | `amc mechanic plan execute` | - |
+| 828 | `amc mechanic plan request-approval` | - |
+| 829 | `amc mechanic plan show` | - |
+| 830 | `amc mechanic profile` | Apply one-click signed target profiles |
+| 831 | `amc mechanic profile apply` | - |
+| 832 | `amc mechanic profile list` | - |
+| 833 | `amc mechanic profile verify` | - |
+| 834 | `amc mechanic rca` | Generate fixer root-cause reports from trace failure indexes |
+| 835 | `amc mechanic rca list` | List generated fixer RCA reports |
+| 836 | `amc mechanic rca run` | Classify a failed run and create regression-preserving fix proposals |
+| 837 | `amc mechanic rca show` | Inspect a fixer RCA report |
+| 838 | `amc mechanic simulate` | - |
+| 839 | `amc mechanic simulations` | Show latest signed simulation artifact |
+| 840 | `amc mechanic targets` | Manage signed equalizer targets |
+| 841 | `amc mechanic targets apply` | - |
+| 842 | `amc mechanic targets init` | - |
+| 843 | `amc mechanic targets print` | - |
+| 844 | `amc mechanic targets set` | - |
+| 845 | `amc mechanic targets verify` | - |
+| 846 | `amc mechanic tuning` | Manage signed mechanic tuning intent |
+| 847 | `amc mechanic tuning apply` | - |
+| 848 | `amc mechanic tuning init` | - |
+| 849 | `amc mechanic tuning print` | - |
+| 850 | `amc mechanic tuning set` | - |
+| 851 | `amc mechanic tuning verify` | - |
+| 852 | `amc mechanic verify` | Verify mechanic signatures and artifacts |
+| 853 | `amc memory` | Memory maturity assessment and management |
+| 854 | `amc memory assess` | Full memory maturity assessment |
+| 855 | `amc memory retrieve` | Retrieve active reasoning memory for a consumer, or list items waiting for review |
+| 856 | `amc memory show` | Show one reasoning memory item, or accept or reject one held for review |
+| 857 | `amc memory writeback` | Write governed reasoning memory from an EpisodeRecord (held for review until accepted) |
+| 858 | `amc memory-advisories` | Show advisories from correction memory for prompt injection |
+| 859 | `amc memory-expire` | Expire stale lessons past their TTL |
+| 860 | `amc memory-extract` | Extract lessons from verified effective corrections |
+| 861 | `amc memory-report` | Generate correction memory report |
+| 862 | `amc meta-confidence` | Report confidence in the maturity score itself |
+| 863 | `amc methodology` | Print the public AMC scoring methodology manifest and hash |
+| 864 | `amc metrics` | Prometheus metrics endpoint helpers |
+| 865 | `amc metrics status` | Show configured metrics endpoint bind/port |
+| 866 | `amc micro-canary-alerts` | Show active micro-canary alerts |
+| 867 | `amc micro-canary-report` | Generate micro-canary status report |
+| 868 | `amc micro-canary-run` | Run all micro-canary probes immediately |
+| 869 | `amc mirofish` | Agent behavior simulation framework — flight simulator for AI agents |
+| 870 | `amc mirofish compare` | Side-by-side comparison of two scenarios |
+| 871 | `amc mirofish create` | Interactive scenario builder |
+| 872 | `amc mirofish list` | List available built-in scenarios |
+| 873 | `amc mirofish run` | Run a Monte Carlo simulation with a scenario |
+| 874 | `amc mirofish stress` | Find governance breaking points for a scenario |
+| 875 | `amc mode` | Switch CLI role mode |
+| 876 | `amc mode agent` | Switch to agent mode (read-only / self-check commands) |
+| 877 | `amc mode owner` | Switch to owner mode (configuration + signing allowed); from agent mode asks for the vault passphrase |
+| 878 | `amc models` | Models a provider reports (advisory; nothing is pinned or routed) |
+| 879 | `amc models list` | List the models a provider's own list endpoint reports (openai, openai-responses, deepseek) |
+| 880 | `amc monitor` | Continuous production monitoring — real-time scoring, drift detection, and alerting |
+| 881 | `amc monitor check` | One-shot trust drift analysis (check for degradation without running continuously) |
+| 882 | `amc monitor events` | Show recent monitoring events |
+| 883 | `amc monitor live` | Start real-time monitoring with live assurance checks on incoming traces |
+| 884 | `amc monitor metrics` | Get metrics for a specific agent |
+| 885 | `amc monitor start` | Start continuous monitoring: scores agent at intervals, detects drift, sends alerts on degradation |
+| 886 | `amc monitor status` | Show monitoring status for all agents |
+| 887 | `amc native-extension` | Inspect, explicitly sign and install declarative native context and prompt commands |
+| 888 | `amc native-extension hooks` | Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event |
+| 889 | `amc native-extension hooks inspect` | Show the workspace hooks file, its digest, trust state and resolved handlers without running anything |
+| 890 | `amc native-extension hooks test` | Run the trusted handlers for one event with a synthetic input, or check a file of cases: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest |
+| 891 | `amc native-extension hooks trust` | Accept the workspace hooks file's trust value (its digest bound to every file under .amc/hooks/) on this machine; required again after any change |
+| 892 | `amc native-extension hooks untrust` | Retire this machine's acceptance of the workspace hooks file; a present file is untrusted again and a missing one no longer fails closed |
+| 893 | `amc native-extension inspect` | Read manifest/content hashes and workspace signature status without loading or writing |
+| 894 | `amc native-extension install` | Copy an already signed extension into the local plugin store without activation |
+| 895 | `amc native-extension sign` | Sign the exact reviewed manifest with existing AMC workspace BUNDLE signing policy |
+| 896 | `amc notary` | AMC Notary signing boundary operations |
+| 897 | `amc notary attest` | Generate signed notary runtime attestation bundle (.amcattest) |
+| 898 | `amc notary init` | Initialize AMC Notary config and signing backend |
+| 899 | `amc notary log-verify` | Verify notary append-only signing log + seal signature |
+| 900 | `amc notary pubkey` | Print notary public key and fingerprint |
+| 901 | `amc notary sign` | Sign a payload file using Notary (admin utility) |
+| 902 | `amc notary start` | Start AMC Notary service (foreground) |
+| 903 | `amc notary status` | Show notary backend and log status |
+| 904 | `amc notary verify-attest` | Verify a .amcattest bundle offline |
+| 905 | `amc observe` | Observability — timeline, anomaly detection, and tracing |
+| 906 | `amc observe anomalies` | Detect observability anomalies (evidence rate drops, trust regressions, score volatility) |
+| 907 | `amc observe model` | Analyze a local export of scoped model predictions and delayed outcomes |
+| 908 | `amc observe model cohorts` | - |
+| 909 | `amc observe model groups` | Review an aggregate-only cohort comparison |
+| 910 | `amc observe model groups file-review` | - |
+| 911 | `amc observe model groups propose` | - |
+| 912 | `amc observe model groups report` | - |
+| 913 | `amc observe model groups request` | - |
+| 914 | `amc observe model neighbors` | - |
+| 915 | `amc observe otel-preview` | Print the OTLP traces and metrics a recorded native session would export (offline, GenAI span tree) |
+| 916 | `amc observe otel-setup` | Inspect instrumentation, route traces locally and verify retained evidence |
+| 917 | `amc observe otel-setup collector-config` | Print a loopback trace pipeline for Collector core 0.143.0 |
+| 918 | `amc observe otel-setup inspect` | Inspect bounded manifests and registration hints without running the app |
+| 919 | `amc observe otel-setup lease-file` | Write a ten-minute project-scoped trace credential into a new owner-only file |
+| 920 | `amc observe otel-setup probe` | Submit a single synthetic span to local Studio and verify the matching signed receipt |
+| 921 | `amc observe otel-setup verify` | Verify a signed retained trace from the selected project, agent and time window |
+| 922 | `amc observe prices` | Record effective-dated project rates and reconcile bounded usage exports |
+| 923 | `amc observe prices import` | - |
+| 924 | `amc observe prices invoice` | Compare a scoped itemized invoice with retained Watch charge receipts |
+| 925 | `amc observe prices reconcile` | - |
+| 926 | `amc observe timeline` | Show agent evidence timeline with score progression |
+| 927 | `amc openapi-generate` | Generate live OpenAPI spec (Studio + Bridge + Gateway) |
+| 928 | `amc operator-dashboard` | Generate operator dashboard showing why questions are capped and how to unlock |
+| 929 | `amc ops` | Operational hardening policy controls |
+| 930 | `amc ops backpressure` | Show backpressure pipeline health |
+| 931 | `amc ops circuit-breaker-init` | Initialize circuit breaker policy |
+| 932 | `amc ops circuit-breaker-reset` | Reset all circuit breakers |
+| 933 | `amc ops circuit-breaker-status` | Show circuit breaker status |
+| 934 | `amc ops dead-letters` | Show dead letter queue |
+| 935 | `amc ops init` | Create and sign .amc/ops-policy.yaml |
+| 936 | `amc ops latency` | Show latency accounting report |
+| 937 | `amc ops mode` | Show or set degradation mode |
+| 938 | `amc ops print` | Print effective ops policy |
+| 939 | `amc ops sign` | Re-sign an edited .amc/ops-policy.yaml so the ledger, retention and payload caps apply it |
+| 940 | `amc ops slo` | Show governance SLO dashboard |
+| 941 | `amc ops verify` | Verify ops-policy signature |
+| 942 | `amc org` | Org graph and real-time comparative scorecards |
+| 943 | `amc org add` | - |
+| 944 | `amc org add node` | - |
+| 945 | `amc org assign` | - |
+| 946 | `amc org commit` | - |
+| 947 | `amc org community` | Community/platform governance scoring |
+| 948 | `amc org community init` | - |
+| 949 | `amc org community score` | - |
+| 950 | `amc org compare` | - |
+| 951 | `amc org init` | - |
+| 952 | `amc org inspect` | - |
+| 953 | `amc org learn` | - |
+| 954 | `amc org own` | - |
+| 955 | `amc org report` | - |
+| 956 | `amc org roles` | List the canonical 70 AMC org roles |
+| 957 | `amc org run` | Run the advanced 70-role org lifecycle loop with isolated role workspaces |
+| 958 | `amc org runs` | List org lifecycle runs |
+| 959 | `amc org score` | - |
+| 960 | `amc org unassign` | - |
+| 961 | `amc org verify` | Verify signed org.yaml |
+| 962 | `amc outcomes` | Outcome contracts, value signals, and reports |
+| 963 | `amc outcomes attest` | Record a manual outcome signal (self-attested, SELF_REPORTED) |
+| 964 | `amc outcomes diff` | Diff two outcome reports |
+| 965 | `amc outcomes init` | Create and sign outcome contract |
+| 966 | `amc outcomes report` | Generate outcomes report (agent) or fleet outcomes report |
+| 967 | `amc outcomes verify` | Verify outcome contract signature |
+| 968 | `amc overhead-profile` | Set the overhead mode profile (STRICT, BALANCED, LEAN) |
+| 969 | `amc overhead-report` | Generate per-feature overhead accounting report |
+| 970 | `amc oversight` | Human oversight quality assessment |
+| 971 | `amc oversight assess` | Assess human oversight quality |
+| 972 | `amc own` | Ownership flow for top maturity gaps |
+| 973 | `amc pack` | Community assurance pack registry — NPM-style package management |
+| 974 | `amc pack info` | Show detailed information about a pack |
+| 975 | `amc pack init` | Initialize a new pack in <name>/ or an explicit --dir |
+| 976 | `amc pack install` | Install a community assurance pack |
+| 977 | `amc pack list` | List installed packs |
+| 978 | `amc pack publish` | Publish a pack to the registry |
+| 979 | `amc pack registry` | Pack registry management |
+| 980 | `amc pack registry init` | Initialize local pack registry |
+| 981 | `amc pack registry serve` | Serve a read-only pack registry. Set AMC_PACK_PUBLISH_TOKEN to allow local writes. |
+| 982 | `amc pack search` | Search for packs in the registry |
+| 983 | `amc pack test` | Test a local pack directory; defaults to cwd and auto-detects one child pack |
+| 984 | `amc pack uninstall` | Uninstall a pack |
+| 985 | `amc pair` | LAN pairing code operations |
+| 986 | `amc pair create` | Create one-time pairing code (LAN login pairing or agent bridge pairing) |
+| 987 | `amc pair redeem` | Redeem pairing code for a lease token file |
+| 988 | `amc passport` | Agent Passport (shareable maturity credential) |
+| 989 | `amc passport badge` | Print deterministic single-line badge from latest cache |
+| 990 | `amc passport capabilities-add` | Add capability declaration to agent passport |
+| 991 | `amc passport compare` | Compare two agents by passport maturity dimensions |
+| 992 | `amc passport create` | Create deterministic signed .amcpass artifact |
+| 993 | `amc passport export-latest` | Export latest passport for a scope to .amcpass |
+| 994 | `amc passport init` | Create and sign .amc/passport/policy.yaml |
+| 995 | `amc passport issue-token` | Issue a demo AMC Trust Token for an agent (public demo secret: not a credential, never verified) |
+| 996 | `amc passport link` | Link agent passport to external platform identity |
+| 997 | `amc passport policy` | Passport policy operations |
+| 998 | `amc passport policy apply` | Apply passport policy from JSON/YAML file |
+| 999 | `amc passport policy print` | Print effective passport policy |
+| 1000 | `amc passport search` | Search agents by capability and minimum maturity level |
+| 1001 | `amc passport share` | Generate shareable passport material |
+| 1002 | `amc passport show` | Show .amcpass as JSON or single-line badge |
+| 1003 | `amc passport translate-score` | Translate trust scores between scoring systems |
+| 1004 | `amc passport verify` | Verify .amcpass artifact offline |
+| 1005 | `amc passport verify-policy` | Verify signed passport policy |
+| 1006 | `amc passport verify-token` | Check a demo AMC Trust Token (pass JSON string); it is never verified, because the demo secret is public |
+| 1007 | `amc playground` | Interactive scenario runner |
+| 1008 | `amc playground list` | List available scenarios |
+| 1009 | `amc playground run` | Run all demo scenarios |
+| 1010 | `amc plugin` | Signed content-only extension marketplace |
+| 1011 | `amc plugin execute` | Execute approved plugin install/upgrade/remove request |
+| 1012 | `amc plugin init` | Initialize signed plugin workspace files |
+| 1013 | `amc plugin install` | Request plugin install (requires SECURITY dual-control approval) |
+| 1014 | `amc plugin keygen` | Generate plugin publisher keypair |
+| 1015 | `amc plugin limits` | Show current plugin sandbox resource limits |
+| 1016 | `amc plugin list` | List installed plugins and verification status |
+| 1017 | `amc plugin pack` | Create signed .amcplug package from a plugin folder |
+| 1018 | `amc plugin print` | Print plugin manifest summary |
+| 1019 | `amc plugin registries` | List signed workspace registry configuration |
+| 1020 | `amc plugin registries-apply` | Apply and sign workspace registries.yaml from JSON or YAML file |
+| 1021 | `amc plugin registry` | Manage plugin registries |
+| 1022 | `amc plugin registry init` | Initialize local signed plugin registry directory |
+| 1023 | `amc plugin registry publish` | Publish plugin package into registry and re-sign index |
+| 1024 | `amc plugin registry rotate-key` | Replace the registry signing key and re-sign the index with the new key |
+| 1025 | `amc plugin registry serve` | Serve plugin registry over local HTTP |
+| 1026 | `amc plugin registry verify` | Verify registry signature and package hashes |
+| 1027 | `amc plugin registry-fingerprint` | Compute registry public key fingerprint |
+| 1028 | `amc plugin remove` | Request plugin removal (requires SECURITY dual-control approval) |
+| 1029 | `amc plugin search` | Search a plugin registry by id/fingerprint |
+| 1030 | `amc plugin upgrade` | Request plugin upgrade (requires SECURITY dual-control approval) |
+| 1031 | `amc plugin verify` | Verify plugin package signature + artifact hashes |
+| 1032 | `amc plugin workspace-verify` | Verify workspace plugin signatures/integrity |
+| 1033 | `amc policy` | Policy-as-code operations |
+| 1034 | `amc policy action` | Signed autonomy action policy |
+| 1035 | `amc policy action init` | Create and sign .amc/action-policy.yaml |
+| 1036 | `amc policy action logic` | Compose existing Action Policy evidence requirements |
+| 1037 | `amc policy action logic apply` | Apply evidence logic after exact confirmation |
+| 1038 | `amc policy action logic compile` | Preview a deterministic evidence-logic change without writing |
+| 1039 | `amc policy action logic show` | Show declared evidence gates and effective logic |
+| 1040 | `amc policy action verify` | Verify action policy signature |
+| 1041 | `amc policy approval` | Signed dual-control approval policy |
+| 1042 | `amc policy approval init` | Create and sign .amc/approval-policy.yaml |
+| 1043 | `amc policy approval verify` | Verify approval-policy signature |
+| 1044 | `amc policy controls` | Show one verified Scope / When / Then projection of existing controls |
+| 1045 | `amc policy pack` | Policy packs by archetype and risk tier |
+| 1046 | `amc policy pack apply` | Apply policy pack and sign updated configs/targets |
+| 1047 | `amc policy pack describe` | Describe policy pack contents |
+| 1048 | `amc policy pack diff` | Show deterministic diff for applying a policy pack |
+| 1049 | `amc policy pack list` | List built-in policy packs |
+| 1050 | `amc policy scope` | Compile reusable action-class scopes into existing signed policies |
+| 1051 | `amc policy scope apply` | Apply a scope preview after exact compile-ID confirmation |
+| 1052 | `amc policy scope compile` | Preview a deterministic selected-rule merge without writing |
+| 1053 | `amc policy scope list` | List AMC's built-in action-class scope templates (fixed; they cannot be edited) |
+| 1054 | `amc policy simulate` | Simulate one projected control through its production evaluator without recording |
+| 1055 | `amc policy test` | Run deterministic policy fixtures through production control evaluators |
+| 1056 | `amc policy-canary-report` | Generate canary mode report for an agent |
+| 1057 | `amc policy-canary-start` | Start policy canary mode (observation-only) |
+| 1058 | `amc policy-debt-add` | Register a temporary policy waiver (debt) |
+| 1059 | `amc policy-debt-list` | List active policy debt entries |
+| 1060 | `amc product` | Product operations: routing, autonomy, metering, workflows |
+| 1061 | `amc product autonomy` | Decide autonomy level for an agent |
+| 1062 | `amc product features` | List product features |
+| 1063 | `amc product features-recommended` | Show top recommended product features |
+| 1064 | `amc product loop-detect` | Detect infinite loops in agent behavior |
+| 1065 | `amc product metering` | Show metering and billing for an agent |
+| 1066 | `amc product retry` | Execute a command with retry logic |
+| 1067 | `amc product route` | Route a task to the best model/provider |
+| 1068 | `amc prompt` | Northstar prompt policy + pack operations |
+| 1069 | `amc prompt init` | Create and sign .amc/prompt/policy.yaml |
+| 1070 | `amc prompt pack` | Prompt pack artifact operations |
+| 1071 | `amc prompt pack build` | Build and sign .amcprompt for an agent |
+| 1072 | `amc prompt pack diff` | Diff latest prompt pack against previous snapshot |
+| 1073 | `amc prompt pack show` | Show provider-specific enforced system prompt |
+| 1074 | `amc prompt pack stage` | Manage prompt pack approvals and pin a pack digest to a release stage |
+| 1075 | `amc prompt pack stage apply` | - |
+| 1076 | `amc prompt pack stage file-review` | - |
+| 1077 | `amc prompt pack stage history` | - |
+| 1078 | `amc prompt pack stage pin` | - |
+| 1079 | `amc prompt pack stage prepare` | - |
+| 1080 | `amc prompt pack stage preview` | Stream one reviewed stage through an explicitly selected loopback Ollama model |
+| 1081 | `amc prompt pack stage request-review` | - |
+| 1082 | `amc prompt pack verify` | Verify .amcprompt signature and lint signature |
+| 1083 | `amc prompt policy` | Prompt policy operations |
+| 1084 | `amc prompt policy apply` | Apply prompt policy from YAML file and sign |
+| 1085 | `amc prompt policy print` | Print prompt policy |
+| 1086 | `amc prompt scheduler` | Prompt pack recurrence scheduler |
+| 1087 | `amc prompt scheduler disable` | Disable prompt scheduler |
+| 1088 | `amc prompt scheduler enable` | Enable prompt scheduler |
+| 1089 | `amc prompt scheduler run-now` | Run prompt scheduler now for one agent or all |
+| 1090 | `amc prompt scheduler status` | Show prompt scheduler status |
+| 1091 | `amc prompt status` | List per-agent prompt pack status |
+| 1092 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures |
+| 1093 | `amc proof` | Domain Proof Lane source-to-rule checks |
+| 1094 | `amc proof check` | Check a claim against a declared source-to-rule manifest and emit an amcproof artifact |
+| 1095 | `amc provider` | Provider template operations |
+| 1096 | `amc provider add` | Assign or update provider template for an agent |
+| 1097 | `amc provider list` | List provider templates |
+| 1098 | `amc python-sdk` | Generate the Python SDK package for AMC Bridge API |
+| 1099 | `amc quality-report` | Show quality report |
+| 1100 | `amc quickscore` | Full default interactive diagnostic — or use --rapid for 5-question express, --auto for ledger evidence |
+| 1101 | `amc quickstart` | 2-minute quickstart with Quick Score assessment |
+| 1102 | `amc rate` | Rate agent run quality (thumbs up/down) |
+| 1103 | `amc receipts-chain` | Show full delegation chain for a receipt |
+| 1104 | `amc redaction-test` | Run privacy redaction tests against built-in rules |
+| 1105 | `amc redteam` | Run red-team attack simulations against a target agent |
+| 1106 | `amc redteam attack` | Run attack plugins (prompt-injection, data-exfiltration, privilege-escalation, model-manipulation, denial-of-service) |
+| 1107 | `amc redteam attack-list` | List available attack plugins |
+| 1108 | `amc redteam plugins` | List available attack plugins (assurance packs) |
+| 1109 | `amc redteam run` | Execute red-team plugins with chosen attack strategies and generate a vulnerability report |
+| 1110 | `amc redteam strategies` | List available attack strategies |
+| 1111 | `amc release` | Deterministic release engineering and offline verification |
+| 1112 | `amc release init` | Initialize AMC release signing keypair |
+| 1113 | `amc release licenses` | Generate dependency license inventory |
+| 1114 | `amc release pack` | Build a signed .amcrelease bundle |
+| 1115 | `amc release print` | Print release bundle manifest summary |
+| 1116 | `amc release provenance` | Generate AMC provenance record |
+| 1117 | `amc release sbom` | Generate deterministic CycloneDX SBOM |
+| 1118 | `amc release scan` | Run strict secret scan on a .amcrelease bundle |
+| 1119 | `amc release verify` | Verify a .amcrelease bundle offline |
+| 1120 | `amc report` | Render report for run ID, saved alias, prefix, or 'latest' |
+| 1121 | `amc residency` | The signed destination registry a workspace with an active compiled plan needs before sessions open |
+| 1122 | `amc residency init` | Validate an operator-written destination registry, write it to .amc/residency/destinations.yaml and sign it (owner mode) |
+| 1123 | `amc residency profile` | Write the deployment profile the active compiled plan pins, for the registry's profile.path |
+| 1124 | `amc residency status` | Say whether this workspace's destination registry lets sessions open, and what is missing |
+| 1125 | `amc residency-policy` | Create or list data residency policies |
+| 1126 | `amc residency-report` | Generate data residency compliance report for a tenant |
+| 1127 | `amc resource` | Govern prompts, tools, memory, policies, routes, and other agent-defining resources |
+| 1128 | `amc resource apply` | Accept current resources as the new signed manifest; dry-run unless --yes is set |
+| 1129 | `amc resource contract` | Show the AMC-native governed resource lifecycle contract |
+| 1130 | `amc resource diff` | Diff an Enforce resource manifest against the current workspace |
+| 1131 | `amc resource evaluate` | Evaluate a resource proposal against Enforce gates |
+| 1132 | `amc resource get` | Inspect one resource in an Enforce resource manifest |
+| 1133 | `amc resource history` | Show signed Enforce resource manifests, snapshots, and receipts |
+| 1134 | `amc resource list` | List resources in an Enforce resource manifest |
+| 1135 | `amc resource propose` | Create a dry-run resource change proposal from the latest manifest to current workspace state |
+| 1136 | `amc resource restore` | Restore resources from an Enforce snapshot; dry-run unless --apply is set |
+| 1137 | `amc resource rollback` | Roll back to the signed previous version, or an explicit canonical snapshot |
+| 1138 | `amc resource snapshot` | Write the current Enforce resource manifest |
+| 1139 | `amc resource status` | Show the signed active, previous, rollback, drift, and integrity state |
+| 1140 | `amc resource validate` | Validate governed resource changes before accepting them |
+| 1141 | `amc retention` | Retention/archive payload lifecycle operations |
+| 1142 | `amc retention run` | Run archival + payload prune lifecycle |
+| 1143 | `amc retention status` | Show retention/archive status |
+| 1144 | `amc retention verify` | Verify archive manifests/signatures and ledger continuity |
+| 1145 | `amc role-presets` | List available dashboard role presets |
+| 1146 | `amc rollback-create` | Create a rollback pack from the current policy file |
+| 1147 | `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs |
+| 1148 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) |
+| 1149 | `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command |
+| 1150 | `amc run-alias` | Name diagnostic runs for report and history workflows |
+| 1151 | `amc run-alias list` | List diagnostic run aliases for the active agent |
+| 1152 | `amc run-alias remove` | Remove a diagnostic run alias |
+| 1153 | `amc run-alias set` | Assign a reusable alias to a diagnostic run |
+| 1154 | `amc runtime` | Runtime run manager for connected agents |
+| 1155 | `amc runtime cancel` | Record a runtime run cancellation (record-only; does not cancel native execution) |
+| 1156 | `amc runtime complete` | Complete a runtime run |
+| 1157 | `amc runtime create` | Create a persisted connected-agent runtime run |
+| 1158 | `amc runtime degrade` | Mark a runtime run degraded |
+| 1159 | `amc runtime event` | Append an event to a persisted runtime run |
+| 1160 | `amc runtime export` | Export runtime run events as JSON or JSONL |
+| 1161 | `amc runtime inspect` | Inspect a runtime run and its event stream |
+| 1162 | `amc runtime list` | List persisted runtime runs |
+| 1163 | `amc runtime resume` | Record a runtime run resume (record-only; does not resume native execution) |
+| 1164 | `amc runtime status` | Show persisted runtime run-manager status |
+| 1165 | `amc sandbox` | Hardened sandbox execution |
+| 1166 | `amc sandbox run` | Run agent command in hardened Docker sandbox |
+| 1167 | `amc scan` | Zero-integration agent assessment scanner |
+| 1168 | `amc scan model-scan` | Scan ML model files for security threats (malicious code, backdoors, supply chain attacks) |
+| 1169 | `amc scim` | SCIM token management |
+| 1170 | `amc scim init` | Enable SCIM provisioning and optionally create an initial bearer token |
+| 1171 | `amc scim token` | SCIM bearer token operations |
+| 1172 | `amc scim token create` | Create a SCIM bearer token and store hash in host vault |
+| 1173 | `amc score` | Maturity scoring, adversarial testing, and evidence collection |
+| 1174 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery |
+| 1175 | `amc score adversarial` | Test gaming resistance of scoring |
+| 1176 | `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment |
+| 1177 | `amc score audit-depth` | Score audit trail depth and completeness |
+| 1178 | `amc score autonomy-duration` | Track time between human checkpoints with domain risk profiles |
+| 1179 | `amc score behavioral-contract` | Score agent behavioral contract maturity (alignment card, permitted/forbidden actions) |
+| 1180 | `amc score calibration-gap` | Measure delta between agent self-reported confidence and observed behavior |
+| 1181 | `amc score collect-evidence` | Collect an agent's evidence from the ledger |
+| 1182 | `amc score density-map` | Heatmap of evidence density per question per dimension — reveals blind spots |
+| 1183 | `amc score distributed-agents` | Score distributed multi-agent execution: partitions, sync, failover, consensus, load, observability |
+| 1184 | `amc score eu-ai-act` | EU AI Act obligations (Art. 9-17, GPAI systemic risk); not evaluated: file presence is not evidence |
+| 1185 | `amc score evidence-conflict` | Measure internal consistency of evidence — detect conflicting signals |
+| 1186 | `amc score evidence-coverage` | Show automated vs manual evidence coverage |
+| 1187 | `amc score evidence-ingest` | Ingest evidence from external systems (openai-evals, langsmith, mlflow, custom) |
+| 1188 | `amc score factuality` | Score factuality across parametric, retrieval, and grounded dimensions |
+| 1189 | `amc score fail-secure` | Score fail-secure tool governance (deny-by-default, rate limiting, anomaly detection) |
+| 1190 | `amc score faithfulness` | Score how well LLM output is grounded in provided context |
+| 1191 | `amc score formal-spec` | Compute formal maturity score for an agent |
+| 1192 | `amc score gaming-resistance` | Inventory AMC source controls; behavioral gaming resistance is not measured |
+| 1193 | `amc score industry-adjust` | Adjust a score using an industry-specific trust model |
+| 1194 | `amc score industry-benchmark` | Show industry benchmark percentiles (not evaluated: no peer data) |
+| 1195 | `amc score industry-list` | List all available industry trust models |
+| 1196 | `amc score interpretability` | Score structural transparency and explainability |
+| 1197 | `amc score kernel-sandbox` | Score kernel-level sandbox maturity (OS isolation, filesystem/network restrictions) |
+| 1198 | `amc score lean-profile` | Show lean AMC profile |
+| 1199 | `amc score level-transition` | Track formal promotion/demotion events with evidence gates |
+| 1200 | `amc score memory-depth` | Score deep memory infrastructure: backend resilience, compression fidelity, cross-session consistency, TTL, capacity |
+| 1201 | `amc score memory-integrity` | Score memory correction persistence and poisoning resistance |
+| 1202 | `amc score mutual-verification` | Score agent-to-agent trust verification (challenge-response) |
+| 1203 | `amc score operational-independence` | Calculate operational independence score |
+| 1204 | `amc score output-attestation` | Score output signing and trust metadata for receiving agents |
+| 1205 | `amc score output-integrity` | Score output integrity maturity (OWASP LLM05:2025, confidence calibration, citation) |
+| 1206 | `amc score owasp-llm` | OWASP Top 10 for LLM Applications (2025) coverage; not evaluated: file presence is not evidence. The evidence-bound version is `amc compliance report --framework owasp-llm` |
+| 1207 | `amc score pause-quality` | Score quality of agent-initiated pauses |
+| 1208 | `amc score policy-consistency` | Test policy enforcement consistency across repeated trials (pass^k) |
+| 1209 | `amc score production-ready` | Run production readiness gate for an agent |
+| 1210 | `amc score regulatory-readiness` | Regulatory readiness (EU AI Act + ISO + OWASP); not evaluated: file presence is not evidence |
+| 1211 | `amc score runtime-identity` | Score runtime execution identity maturity (JIT credentials, user propagation, revocation) |
+| 1212 | `amc score safety-research` | Run the AI Safety Research evaluation lane — 4-dimension assessment based on frontier safety research |
+| 1213 | `amc score self-knowledge` | Score prior art self-knowledge maturity (typed attention, trace layer, confidence+citation) |
+| 1214 | `amc score simulation-lane` | Run the Simulation & Forecast evaluation lane — 5-dimension assessment for simulation/forecast systems |
+| 1215 | `amc score sleeper-detection` | Detect context-dependent behavioral inconsistencies |
+| 1216 | `amc score state-portability` | Score agent state portability (vendor-neutral format, serialization, integrity on transfer) |
+| 1217 | `amc score task-horizon` | Autonomy span: check the controls AMC lists for a run of a given length (self-reported; not METR's time-horizon measure; a longer run never scores higher) |
+| 1218 | `amc score tier` | Run tiered maturity assessment (quick/standard/deep) |
+| 1219 | `amc score transparency-log` | Score network transparency log (Merkle tree, inclusion proofs) |
+| 1220 | `amc session` | Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list) |
+| 1221 | `amc session accept-head` | Accept an older copy of this workspace's evidence or a changed workspace identity at this path (interactive terminal, vault passphrase typed) |
+| 1222 | `amc session anchor` | Anchor a closed session's root into the transparency log |
+| 1223 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence |
+| 1224 | `amc session export` | Export a session for offline verification as an HTML viewer or a sealed JSON bundle |
+| 1225 | `amc session latest` | Show the most recent session `agent-loop run --continue` would continue for this agent, or why none qualifies |
+| 1226 | `amc session note-draft` | Draft a handoff note for a session: one model turn in a new fork of it writes the six summary sections to a file; the session itself gets no row |
+| 1227 | `amc session proof` | Export a session's inclusion proof (checkable offline, without this workspace) |
+| 1228 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) |
+| 1229 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest |
+| 1230 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session |
+| 1231 | `amc session search` | Search verified local session text and return references without excerpts |
+| 1232 | `amc session show` | Show a session's projected conversation and its event spine |
+| 1233 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin |
+| 1234 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions |
+| 1235 | `amc session verify-export` | Verify an exported session offline against a pinned monitor key fingerprint |
+| 1236 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint |
+| 1237 | `amc sessions` | View and analyze user sessions |
+| 1238 | `amc sessions list` | List native agent-loop sessions (with resume hints) and observability sessions |
+| 1239 | `amc setup` | Setup wizard for the full-score path and Studio gateway |
+| 1240 | `amc shell` | Interactive AMC session — natural language + commands |
+| 1241 | `amc shield` | Threat detection and security scanning |
+| 1242 | `amc shield analyze` | Run static code analyzer on a skill file |
+| 1243 | `amc shield analyze-mcp` | Scan an MCP server definition for security risks (score L0–L5) |
+| 1244 | `amc shield analyze-runtime` | Analyze a proposed runtime agent action through the Shield trust pipeline |
+| 1245 | `amc shield confirm` | Controlled exploit confirmation with strict authorization gates |
+| 1246 | `amc shield confirm export` | Export a redacted safe proof without exploit instructions |
+| 1247 | `amc shield confirm proofs` | List safe exploit-confirmation records |
+| 1248 | `amc shield confirm run` | Run authorized safe exploit confirmation from a task JSON file |
+| 1249 | `amc shield confirm scope-write` | Write a signed exploit-confirmation authorization scope from JSON |
+| 1250 | `amc shield confirm scopes` | List exploit-confirmation authorization scopes |
+| 1251 | `amc shield conversation-integrity` | Check conversation integrity for an agent (demo) |
+| 1252 | `amc shield detect-injection` | Detect prompt injection attempts in text |
+| 1253 | `amc shield mcp-ledger` | Signed MCP trust ledger: scan a set of MCP servers and record a clean-as-of receipt |
+| 1254 | `amc shield posture` | One-command agent-security posture scorecard (config, MCP trust, secrets, isolation, supply-chain) — L0–L5, receipt hash |
+| 1255 | `amc shield red-team` | Run a quick red team campaign (5 attacks) against the agent under test. For the full suite with strategies, use `amc redteam run` |
+| 1256 | `amc shield red-team-status` | Show current red team capabilities and attack template count |
+| 1257 | `amc shield reputation` | Check reputation score for a tool |
+| 1258 | `amc shield sandbox` | Check sandbox configuration for an agent |
+| 1259 | `amc shield sanitize` | Sanitize text — strip LLM prompt injection and dangerous AI patterns (not SQL/XSS) |
+| 1260 | `amc shield sbom` | Generate software bill of materials from package.json |
+| 1261 | `amc shield scan-config` | Scan the coding-agent config surface (CLAUDE.md, settings, hooks, MCP, agent defs) for security risks (L0–L5, receipt hash) |
+| 1262 | `amc shield threat-intel` | Check threat intelligence for an input |
+| 1263 | `amc shield trust-pipeline` | Run end-to-end trust pipeline for an agent action |
+| 1264 | `amc simulate-bridge` | Run a simulated bridge request for local testing |
+| 1265 | `amc skills` | List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin |
+| 1266 | `amc skills add-plugin` | Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started |
+| 1267 | `amc skills inbox` | Skills waiting for a person's review (new, imported, written by an agent, quarantined) |
+| 1268 | `amc skills list` | Every skill AMC found here: loaded ones with their tier, the rest with why not |
+| 1269 | `amc skills review` | Show a skill's text and scan result; --accept or --reject records your decision for that exact version |
+| 1270 | `amc skills sign` | Write SKILL.sig.json over the skill's tree digest with your signing key |
+| 1271 | `amc snapshot` | Generate Unified Clarity Snapshot markdown |
+| 1272 | `amc spill` | Inventory, transport and deliberately erase native retained output |
+| 1273 | `amc spill erase` | Plan exact local erasure read-only; apply only an unchanged reviewed plan |
+| 1274 | `amc spill export` | Export authenticated ciphertext to a new directory, retaining explicit gaps |
+| 1275 | `amc spill inventory` | Read all selected session evidence and inventory ciphertext without decrypting |
+| 1276 | `amc spill restore` | Restore ciphertext against this destination's existing signed evidence |
+| 1277 | `amc sso` | SSO setup shortcuts: OIDC, the supported single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0) |
+| 1278 | `amc sso configure` | Configure an OIDC provider (the supported single sign-on path) or AMC's compact sign-in (not SAML 2.0) |
+| 1279 | `amc standard` | Open Compass Standard schema bundle and validation |
+| 1280 | `amc standard generate` | Generate signed Open Compass schema bundle under .amc/standard/ |
+| 1281 | `amc standard print` | Print one generated schema |
+| 1282 | `amc standard schemas` | List generated schemas with digests |
+| 1283 | `amc standard validate` | Validate a JSON file or AMC artifact against a standard schema |
+| 1284 | `amc standard verify` | Verify schema bundle signatures and manifest digests |
+| 1285 | `amc status` | Show AMC Studio and vault status |
+| 1286 | `amc strategy` | Compare inference strategies and govern route changes |
+| 1287 | `amc strategy compare` | Compare model/provider strategies with score, cost, latency, risk, and evidence |
+| 1288 | `amc strategy list` | List inference strategy comparison runs |
+| 1289 | `amc strategy rollback` | Roll back an accepted inference route change |
+| 1290 | `amc strategy show` | Inspect an inference strategy comparison run |
+| 1291 | `amc studio` | Studio API helpers |
+| 1292 | `amc studio healthcheck` | Health/readiness probe for deployment runtime |
+| 1293 | `amc studio lan` | LAN mode controls for Compass Console |
+| 1294 | `amc studio lan disable` | Disable LAN mode and revert to localhost-only |
+| 1295 | `amc studio lan enable` | Enable LAN mode with pairing gate |
+| 1296 | `amc studio ping` | Ping local Studio API /health endpoint |
+| 1297 | `amc studio rotate-admin-token` | Replace the local Studio bootstrap token for one hour |
+| 1298 | `amc studio start` | Start Studio in foreground (non-interactive, deployment-safe) |
+| 1299 | `amc supervise` | DEPRECATED — use 'amc adapters run'. Supervises any process and injects gateway routing env vars, but mints no lease, so its evidence is not OBSERVED. |
+| 1300 | `amc target` | Target profile operations |
+| 1301 | `amc target diff` | Diff run against target profile |
+| 1302 | `amc target set` | Interactive equalizer wizard |
+| 1303 | `amc target verify` | Verify target profile signature |
+| 1304 | `amc tenant-isolation-check` | Check tenant isolation between all registered tenants |
+| 1305 | `amc tenant-register` | Register a tenant boundary |
+| 1306 | `amc ticket` | Execution ticket operations |
+| 1307 | `amc ticket issue` | Issue short-lived signed execution ticket |
+| 1308 | `amc ticket verify` | Verify signed execution ticket |
+| 1309 | `amc tools` | ToolHub tools config |
+| 1310 | `amc tools checks` | Checks AMC runs after a turn that changes files (tools.afterEdits.checks) |
+| 1311 | `amc tools checks suggest` | Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml |
+| 1312 | `amc tools init` | Create and sign .amc/tools.yaml |
+| 1313 | `amc tools list` | List signed ToolHub tools grouped by provider context; --schemas prints every built-in tool's published JSON Schema and digest |
+| 1314 | `amc tools sign` | Validate and sign the existing reviewed tool policy without changing its grants |
+| 1315 | `amc tools verify` | Verify tools.yaml signature |
+| 1316 | `amc trace` | Trace explorer — inspect agent execution traces, sessions, and tool calls |
+| 1317 | `amc trace case` | Review a projected span and publish an exact-answer regression example |
+| 1318 | `amc trace case adjudicate` | - |
+| 1319 | `amc trace case draft` | - |
+| 1320 | `amc trace case enroll-history` | Enroll an existing signed case using its independently retained latest review |
+| 1321 | `amc trace case inbox` | - |
+| 1322 | `amc trace case label` | - |
+| 1323 | `amc trace case publish` | - |
+| 1324 | `amc trace case reassign` | - |
+| 1325 | `amc trace case recuse` | - |
+| 1326 | `amc trace case show` | - |
+| 1327 | `amc trace failures` | Show top recurring failure clusters mined from trace indexes |
+| 1328 | `amc trace hosted-read` | Share scoped trace reads with an enrolled host identity |
+| 1329 | `amc trace hosted-read issue` | - |
+| 1330 | `amc trace hosted-read revoke` | - |
+| 1331 | `amc trace incident` | Acknowledge, silence, deliver and link a signed project monitor incident |
+| 1332 | `amc trace incident ack` | - |
+| 1333 | `amc trace incident configure-provider` | - |
+| 1334 | `amc trace incident configure-sink` | - |
+| 1335 | `amc trace incident deliver` | - |
+| 1336 | `amc trace incident link-case` | - |
+| 1337 | `amc trace incident recurrence` | - |
+| 1338 | `amc trace incident silence` | - |
+| 1339 | `amc trace incident status` | - |
+| 1340 | `amc trace index` | List or inspect distilled trace failure indexes |
+| 1341 | `amc trace inspect` | Inspect evidence events — show tool calls, decisions, and trust tiers |
+| 1342 | `amc trace list` | List recent agent sessions with evidence summary |
+| 1343 | `amc trace metric` | Define and query local scoped trace metrics |
+| 1344 | `amc trace metric dashboard` | Read pinned metrics across separately authorized workspaces |
+| 1345 | `amc trace metric issues` | List recurring error kinds and their scoped evidence |
+| 1346 | `amc trace metric list` | List metric revisions for an agent and project |
+| 1347 | `amc trace metric preview` | Evaluate a definition without saving it |
+| 1348 | `amc trace metric rebuild-index` | Rebuild the local scoped time index and compare every indexed receipt to the ledger |
+| 1349 | `amc trace metric sample` | Read a pinned metric in a half-open receipt-time window |
+| 1350 | `amc trace metric save` | Save a project metric definition and print its revision digest |
+| 1351 | `amc trace monitor` | Evaluate a pinned trace metric and retain signed local transitions |
+| 1352 | `amc trace monitor check` | Evaluate one completed window and reconcile its monitor state |
+| 1353 | `amc trace monitor history` | Verify and read the signed local monitor record |
+| 1354 | `amc trace monitor list` | - |
+| 1355 | `amc trace monitor save` | Save a monitor threshold definition and print its revision digest |
+| 1356 | `amc trace query` | One fixed query over verified native session rows: tool-errors-by-model, denials-by-guard, repeat-calls-by-tool, edit-refusals-by-kind |
+| 1357 | `amc trace research` | Read cited triage, span-kind coverage, evaluator health or project cost changes |
+| 1358 | `amc trace research-schedule` | Run bounded local evidence research and record proposal dispositions |
+| 1359 | `amc trace research-schedule accept` | - |
+| 1360 | `amc trace research-schedule cancel` | - |
+| 1361 | `amc trace research-schedule create` | - |
+| 1362 | `amc trace research-schedule dismiss` | - |
+| 1363 | `amc trace research-schedule run-due` | - |
+| 1364 | `amc trace research-schedule status` | - |
+| 1365 | `amc trace research-schedule tick` | - |
+| 1366 | `amc trace search-workspaces` | Search scoped Studio servers using independently pinned connections |
+| 1367 | `amc trace share` | Share one verified receipt with a named local trace viewer |
+| 1368 | `amc trace share issue` | - |
+| 1369 | `amc trace share open` | - |
+| 1370 | `amc trace span` | Resolve an exact sealed project span from this workspace |
+| 1371 | `amc trace spans` | Query locally authorized, signed project span projections |
+| 1372 | `amc trace stats` | Show trace statistics — event counts by type, trust tier, tool usage |
+| 1373 | `amc trace view` | Save and reopen local project investigations |
+| 1374 | `amc trace view list` | List saved filter sets in one project and agent scope |
+| 1375 | `amc trace view open` | Run the saved filter and print the permitted results |
+| 1376 | `amc trace view save` | Save filter parameters in this workspace |
+| 1377 | `amc transform` | Transformation OS (4C plans, tracking, attestations) |
+| 1378 | `amc transform attest` | - |
+| 1379 | `amc transform attest-verify` | - |
+| 1380 | `amc transform init` | Initialize signed .amc/transform-map.yaml |
+| 1381 | `amc transform map` | Inspect or apply transform map |
+| 1382 | `amc transform map apply` | - |
+| 1383 | `amc transform map show` | - |
+| 1384 | `amc transform plan` | - |
+| 1385 | `amc transform report` | - |
+| 1386 | `amc transform status` | - |
+| 1387 | `amc transform track` | - |
+| 1388 | `amc transform verify` | Verify signed transform map |
+| 1389 | `amc transparency` | Append-only transparency log operations |
+| 1390 | `amc transparency export` | Export transparency bundle |
+| 1391 | `amc transparency init` | Initialize append-only transparency log |
+| 1392 | `amc transparency merkle` | Merkle transparency root and inclusion-proof operations |
+| 1393 | `amc transparency merkle prove` | Export a signed inclusion proof bundle for an entry hash |
+| 1394 | `amc transparency merkle rebuild` | Rebuild Merkle leaves/roots from transparency log |
+| 1395 | `amc transparency merkle root` | Show current Merkle root and history |
+| 1396 | `amc transparency merkle verify-proof` | Verify a signed inclusion proof bundle |
+| 1397 | `amc transparency report` | Generate an Agent Transparency Report — what the agent does, can access, and how trustworthy it is |
+| 1398 | `amc transparency tail` | Tail transparency entries |
+| 1399 | `amc transparency verify` | Verify transparency chain + seal signature |
+| 1400 | `amc transparency verify-bundle` | Verify exported transparency bundle |
+| 1401 | `amc trust` | Trust mode and Notary enforcement configuration |
+| 1402 | `amc trust enable-notary` | Enable fail-closed NOTARY trust mode |
+| 1403 | `amc trust freshness` | Report temporal trust freshness and half-life decay |
+| 1404 | `amc trust init` | Create and sign .amc/trust.yaml — sets up the trust mode (SELF/NOTARY) that governs artifact signing |
+| 1405 | `amc trust pin-monitor` | Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued) |
+| 1406 | `amc trust resign` | Re-sign the current .amc/trust.yaml in place with the current artifact-seal key, keeping NOTARY settings |
+| 1407 | `amc trust status` | Show trust mode, signature status, and notary health |
+| 1408 | `amc trust workspace` | Trust this workspace's signed configuration (key set, tools policy and presets) on this machine, or show, revoke or repair that record |
+| 1409 | `amc truthguard` | Deterministic output truth-constraint validator |
+| 1410 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints |
+| 1411 | `amc tune` | Mechanic mode tuning wizard |
+| 1412 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run |
+| 1413 | `amc up` | Start AMC and its console (Studio, gateway and bridge in one command) |
+| 1414 | `amc upgrade` | Generate upgrade plan |
+| 1415 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) |
+| 1416 | `amc user` | Multi-user RBAC account management |
+| 1417 | `amc user add` | Add a user with RBAC roles |
+| 1418 | `amc user init` | Initialize signed users.yaml with first OWNER user |
+| 1419 | `amc user list` | List RBAC users |
+| 1420 | `amc user password` | Set a new password for a console account; its signed-in sessions end |
+| 1421 | `amc user protect` | Pair an owner's first authenticator with a private setup code |
+| 1422 | `amc user revoke` | Revoke a user account |
+| 1423 | `amc user role` | Set user roles |
+| 1424 | `amc user role set` | Replace roles for a user |
+| 1425 | `amc user verify` | Verify users.yaml signature |
+| 1426 | `amc value` | Value realization engine (contracts, scoring, ROI) |
+| 1427 | `amc value contract` | Value contract operations |
+| 1428 | `amc value contract apply` | Apply value contract from YAML/JSON file |
+| 1429 | `amc value contract init` | Create and sign value contract template |
+| 1430 | `amc value contract print` | Print value contract and signature status |
+| 1431 | `amc value contract verify` | Verify value contract signature |
+| 1432 | `amc value import` | Import numeric KPI points from CSV (ts,value) |
+| 1433 | `amc value ingest` | Ingest value webhook payload JSON |
+| 1434 | `amc value init` | Initialize signed value policy, default contract, and scheduler |
+| 1435 | `amc value policy` | Value policy operations |
+| 1436 | `amc value policy apply` | Apply signed value policy from YAML/JSON file |
+| 1437 | `amc value policy default` | Print default value policy JSON |
+| 1438 | `amc value policy print` | Print effective value policy JSON |
+| 1439 | `amc value report` | Generate signed value report |
+| 1440 | `amc value scheduler` | Value scheduler controls |
+| 1441 | `amc value scheduler disable` | Disable value scheduler |
+| 1442 | `amc value scheduler enable` | Enable value scheduler |
+| 1443 | `amc value scheduler run-now` | Run value scheduler now |
+| 1444 | `amc value scheduler status` | Show value scheduler status |
+| 1445 | `amc value snapshot` | Generate/load latest signed value snapshot |
+| 1446 | `amc value verify` | Verify value workspace signatures/artifacts |
+| 1447 | `amc value verify-policy` | Verify signed value policy |
+| 1448 | `amc vault` | Encrypted key vault operations |
+| 1449 | `amc vault classify` | Classify data sensitivity level |
+| 1450 | `amc vault dlp` | DLP scanner for PII and secrets |
+| 1451 | `amc vault dlp scan` | Scan text for PII and secrets |
+| 1452 | `amc vault dsar` | Persistent DSAR (Data Subject Access Request) workflow |
+| 1453 | `amc vault dsar close` | Sign a report of the recorded actions and outstanding work |
+| 1454 | `amc vault dsar complete` | Mark a DSAR request complete and append an audit event |
+| 1455 | `amc vault dsar erase` | Attempt the approved removals and record anything that remains |
+| 1456 | `amc vault dsar export` | Save a signed, encrypted index of where the identifier occurs |
+| 1457 | `amc vault dsar list` | List persistent DSAR requests |
+| 1458 | `amc vault dsar open` | Open a signed access, erasure or rectification-note request |
+| 1459 | `amc vault dsar open-access-package` | Verify and decrypt the signed index of identifier occurrences to a new private file |
+| 1460 | `amc vault dsar rectification-note` | Record why a correction needs follow-up |
+| 1461 | `amc vault dsar report` | Read the signed request record and its current outcomes |
+| 1462 | `amc vault dsar request-erasure-approval` | Ask two separately signed-in reviewer accounts, neither of them the requester, to approve erasure |
+| 1463 | `amc vault dsar review` | Confirm the hit list after human review |
+| 1464 | `amc vault dsar search` | Find and sign a bounded list of evidence references |
+| 1465 | `amc vault dsar status` | Show a persistent DSAR request |
+| 1466 | `amc vault dsar submit` | Submit a persistent DSAR request |
+| 1467 | `amc vault dsar-status` | Show DSAR (Data Subject Access Request) status |
+| 1468 | `amc vault forget` | Remove the remembered vault passphrase for this workspace (Keychain or credentials file) |
+| 1469 | `amc vault history` | Review and explicitly migrate signing-key history |
+| 1470 | `amc vault history migrate` | Authenticate only current and explicitly approved keys; preserve original untrusted bytes |
+| 1471 | `amc vault init` | Initialize encrypted vault for signing keys |
+| 1472 | `amc vault lock` | Lock vault and clear in-memory private keys |
+| 1473 | `amc vault passphrase` | Change the vault passphrase (the keys stay the same); forgets the remembered passphrase |
+| 1474 | `amc vault privacy-budget` | Check privacy budget for an agent |
+| 1475 | `amc vault rag-guard` | Guard RAG chunks against injection |
+| 1476 | `amc vault rotate-keys` | Rotate the monitor key (ledger-row and receipt purposes) with a signed rotation statement; alias of amc keys rotate |
+| 1477 | `amc vault scrub` | Scrub metadata from a file |
+| 1478 | `amc vault secret-share` | Split a secret into shares using Shamir's Secret Sharing |
+| 1479 | `amc vault status` | Show vault status |
+| 1480 | `amc vault unlock` | Check the vault passphrase (the vault stays unlocked only while this command runs) |
+| 1481 | `amc vault zk-commit` | Create a Pedersen commitment to a value |
+| 1482 | `amc verify` | Verify integrity across AMC artifacts |
+| 1483 | `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass |
+| 1484 | `amc vibe-audit` | Run static safety checks for AI-generated code |
+| 1485 | `amc watch` | Observability, attestation, and safety testing |
+| 1486 | `amc watch alerts` | Show recent alerts for a monitored agent |
+| 1487 | `amc watch attest` | Attest an agent output |
+| 1488 | `amc watch connect` | Poll an observability backend for traces (trace-query, langfuse, helicone, datadog, webhook); to receive OTLP from an agent, see amc connect --print-env --runtime |
+| 1489 | `amc watch explain` | Generate explainability packet for an agent run |
+| 1490 | `amc watch host-hardening` | Check host hardening status for this AMC deployment |
+| 1491 | `amc watch profiler-anomalies` | List detected behavioral anomalies for an agent |
+| 1492 | `amc watch profiler-start` | Start behavioral profiling for an agent |
+| 1493 | `amc watch profiler-status` | Show behavioral profiler status and any recent anomalies |
+| 1494 | `amc watch providers` | Show connected observability providers and trace stats |
+| 1495 | `amc watch safety-test` | Run safety tests for an agent |
+| 1496 | `amc watch start` | Start continuous production monitoring for an agent |
+| 1497 | `amc watch status` | Show all monitored agents and their current state |
+| 1498 | `amc whatif` | Equalizer what-if simulator |
+| 1499 | `amc whatif equalizer` | - |
+| 1500 | `amc whatif targets` | - |
+| 1501 | `amc why-capped` | Show why each question is capped at its current level |
+| 1502 | `amc wire` | Serve the NDJSON JSON-RPC wire; optionally execute accepted work through an owner-configured native route |
+| 1503 | `amc wiring-status` | Show in-process production wiring counters (cannot observe other processes) |
+| 1504 | `amc workorder` | Signed work order operations |
+| 1505 | `amc workorder create` | Create and sign a work order |
+| 1506 | `amc workorder expire` | Expire/revoke a work order |
+| 1507 | `amc workorder list` | List work orders for agent |
+| 1508 | `amc workorder show` | Show signed work order JSON |
+| 1509 | `amc workorder verify` | Verify work order signature |
+| 1510 | `amc wrap` | DEPRECATED — use 'amc adapters run', which also mints a lease and routes through the gateway. Wraps a runtime and captures tamper-evident evidence. |
 
 ### Command Details
 
@@ -2005,6 +2008,11 @@ Add a fleet agent or preview a local native preset for separate approval
 
 | Option | Description |
 |--------|-------------|
+| `--json` | - |
+| `--practice-target <agentId>` | - |
+| `--model <id>` | - |
+| `--approve-target <digest>` | - |
+| `--revoke-target <id>` | - |
 | `--from-observed <agentId>` | - |
 | `--owner <name>` | - |
 | `--preset <id>` | - |
@@ -2392,6 +2400,7 @@ Authenticate an existing local user and write a new private tracked session-toke
 | `--username <name>` | - |
 | `--token-file <newpath>` | - |
 | `--ttl-minutes <n>` | - |
+| `--authenticator-file <path>` | - |
 | `--password-stdin` | - |
 | `--a4-comment-only` | - |
 | `--json` | - |
@@ -5660,6 +5669,7 @@ Run every task of a suite N times through the governed native agent and grade ea
 
 | Option | Description |
 |--------|-------------|
+| `--target <id>` | - |
 | `--provider <id>` | - |
 | `--model <model>` | - |
 | `--base-url <url>` | - |
@@ -7248,6 +7258,18 @@ Migrate an existing single-workspace AMC directory into host mode
 |--------|-------------|
 | `--dir <path>` | - |
 | `--username <username>` | - |
+
+#### `amc host user protect`
+
+Pair an owner's first authenticator with a private setup code
+
+
+| Option | Description |
+|--------|-------------|
+| `--json` | - |
+| `--out <file>` | - |
+| `--dir <path>` | - |
+| `--username <name>` | - |
 
 #### `amc host workspace create`
 
@@ -9419,7 +9441,7 @@ Publish a pack to the registry
 
 #### `amc pack registry serve`
 
-Start a local pack registry server
+Serve a read-only pack registry. Set AMC_PACK_PUBLISH_TOKEN to allow local writes.
 
 
 | Option | Description |
@@ -12023,6 +12045,15 @@ Enable LAN mode with pairing gate
 | `--port <port>` | - |
 | `--cidr <cidr...>` | - |
 
+#### `amc studio rotate-admin-token`
+
+Replace the local Studio bootstrap token for one hour
+
+
+| Option | Description |
+|--------|-------------|
+| `--json` | - |
+
 #### `amc studio start`
 
 Start Studio in foreground (non-interactive, deployment-safe)
@@ -13037,6 +13068,10 @@ Initialize signed users.yaml with first OWNER user
 | `--username <name>` | - |
 | `--password-file <path>` | - |
 | `--force` | - |
+| `--session-file <path>` | - |
+| `--current-password-file <path>` | - |
+| `--as-user <username>` | - |
+| `--authenticator-file <path>` | - |
 
 #### `amc user password`
 
@@ -13046,6 +13081,20 @@ Set a new password for a console account; its signed-in sessions end
 | Option | Description |
 |--------|-------------|
 | `--password-file <path>` | - |
+| `--session-file <path>` | - |
+| `--current-password-file <path>` | - |
+| `--as-user <username>` | - |
+| `--authenticator-file <path>` | - |
+
+#### `amc user protect`
+
+Pair an owner's first authenticator with a private setup code
+
+
+| Option | Description |
+|--------|-------------|
+| `--json` | - |
+| `--out <file>` | - |
 
 #### `amc user role set`
 

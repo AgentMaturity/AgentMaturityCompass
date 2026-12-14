@@ -53,7 +53,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc advisory list` | List advisories for scope | `--scope <scope>`<br>`--id <targetId>` | - |
 | `amc advisory show` | Show one advisory by ID | - | - |
 | `amc agent` | Agent registry operations | - | - |
-| `amc agent add` | Add a fleet agent or preview a local native preset for separate approval | `--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
+| `amc agent add` | Add a fleet agent or preview a local native preset for separate approval | `--json`<br>`--practice-target <agentId>`<br>`--model <id>`<br>`--approve-target <digest>`<br>`--revoke-target <id>`<br>`--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) | `--token-file <file>`<br>`--studio <url>` | - |
 | `amc agent harness` | Run the autonomous improvement harness loop | `--type <type>`<br>`--iterations <n>`<br>`--target <score>` | - |
 | `amc agent list` | List fleet agents | - | - |
@@ -89,7 +89,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc approvals approve` | - | `--agent <agentId>`<br>`--mode <simulate|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals deny` | - | `--agent <agentId>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals list` | - | `--agent <agentId>`<br>`--status <status>`<br>`--query <requestId>`<br>`--action-class <class>`<br>`--risk-tier <tier>`<br>`--effective-mode <mode>`<br>`--created-after <timestamp>`<br>`--created-before <timestamp>`<br>`--order <order>`<br>`--limit <count>`<br>`--json` | - |
-| `amc approvals login` | Authenticate an existing local user and write a new private tracked session-token file for native approvals | `--username <name>`<br>`--token-file <newpath>`<br>`--ttl-minutes <n>`<br>`--password-stdin`<br>`--a4-comment-only`<br>`--json` | - |
+| `amc approvals login` | Authenticate an existing local user and write a new private tracked session-token file for native approvals | `--username <name>`<br>`--token-file <newpath>`<br>`--ttl-minutes <n>`<br>`--authenticator-file <path>`<br>`--password-stdin`<br>`--a4-comment-only`<br>`--json` | - |
 | `amc approvals show` | - | `--agent <agentId>` | - |
 | `amc archetype` | Archetype packs | - | - |
 | `amc archetype apply` | Apply archetype context/targets/guardrails/evals to an agent | `--agent <agentId>` | - |
@@ -486,7 +486,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval suite calibrate` | Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--accept-labels <digest>`<br>`--json` | - |
 | `amc eval suite compare` | Gate a results file against a baseline: pass (0), fail (1) or inconclusive (2) | `--gate <path>`<br>`--json` | - |
 | `amc eval suite rank` | Rank variants (results files of one suite) by verified criteria; time only breaks ties | `--json` | - |
-| `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--judge-provider <id>`<br>`--judge-model <model>`<br>`--judge-base-url <url>`<br>`--judge-credential <ref>`<br>`--attempts <n>`<br>`--variant <file>`<br>`--out <path>`<br>`--html <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--fresh`<br>`--json` | - |
+| `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--target <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--judge-provider <id>`<br>`--judge-model <model>`<br>`--judge-base-url <url>`<br>`--judge-credential <ref>`<br>`--attempts <n>`<br>`--variant <file>`<br>`--out <path>`<br>`--html <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--fresh`<br>`--json` | - |
 | `amc eval suite validate` | Grade each task's bare fixture and its reference solution: a task must not pass without work, and its reference must pass. Only required checks decide. | `--unsafe-unconfined-graders`<br>`--json` | - |
 | `amc eval suite verify` | Re-derive every verdict, score and summary number of results files and check their signed rows | `--all` | - |
 | `amc evidence` | Evidence lifecycle workflows | - | - |
@@ -680,6 +680,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc host user` | Host user management | - | - |
 | `amc host user add` | - | `--dir <path>`<br>`--username <username>`<br>`--password-file <path>`<br>`--host-admin` | - |
 | `amc host user disable` | - | `--dir <path>`<br>`--username <username>` | - |
+| `amc host user protect` | Pair an owner's first authenticator with a private setup code | `--json`<br>`--out <file>`<br>`--dir <path>`<br>`--username <name>` | - |
 | `amc host workspace` | Host workspace lifecycle | - | - |
 | `amc host workspace create` | - | `--dir <path>`<br>`--id <workspaceId>`<br>`--name <name>` | - |
 | `amc host workspace delete` | - | `--dir <path>`<br>`--id <workspaceId>` | - |
@@ -983,7 +984,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc pack publish` | Publish a pack to the registry | `--registry <url>`<br>`--dry-run`<br>`--access <level>`<br>`--json` | - |
 | `amc pack registry` | Pack registry management | - | - |
 | `amc pack registry init` | Initialize local pack registry | - | - |
-| `amc pack registry serve` | Start a local pack registry server | `--port <port>`<br>`--host <host>` | - |
+| `amc pack registry serve` | Serve a read-only pack registry. Set AMC_PACK_PUBLISH_TOKEN to allow local writes. | `--port <port>`<br>`--host <host>` | - |
 | `amc pack search` | Search for packs in the registry | `--category <category>`<br>`--author <author>`<br>`--keywords <keywords>`<br>`--limit <n>`<br>`--offset <n>`<br>`--json` | - |
 | `amc pack test` | Test a local pack directory; defaults to cwd and auto-detects one child pack | `--agent <agentId>`<br>`--json`<br>`--unsafe-unconfined-pack` | - |
 | `amc pack uninstall` | Uninstall a pack | `--save`<br>`--json` | - |
@@ -1299,6 +1300,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc studio lan disable` | Disable LAN mode and revert to localhost-only | - | - |
 | `amc studio lan enable` | Enable LAN mode with pairing gate | `--bind <host>`<br>`--port <port>`<br>`--cidr <cidr...>` | - |
 | `amc studio ping` | Ping local Studio API /health endpoint | - | - |
+| `amc studio rotate-admin-token` | Replace the local Studio bootstrap token for one hour | `--json` | - |
 | `amc studio start` | Start Studio in foreground (non-interactive, deployment-safe) | `--workspace <path>`<br>`--bind <host>`<br>`--port <port>`<br>`--dashboard-port <port>` | - |
 | `amc supervise` | DEPRECATED — use 'amc adapters run'. Supervises any process and injects gateway routing env vars, but mints no lease, so its evidence is not OBSERVED. | `--provider-route <routeBase>`<br>`--route <routeBase>`<br>`--proxy <proxyUrl>` | - |
 | `amc target` | Target profile operations | - | - |
@@ -1419,9 +1421,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) | `--since <when>`<br>`--until <iso>`<br>`--by <key>`<br>`--agent <agentId>`<br>`--utc`<br>`--expect-monitor <sha256>`<br>`--include-eval`<br>`--json` | - |
 | `amc user` | Multi-user RBAC account management | - | - |
 | `amc user add` | Add a user with RBAC roles | `--username <name>`<br>`--role <roles>`<br>`--password-file <path>`<br>`--full-name <name>` | - |
-| `amc user init` | Initialize signed users.yaml with first OWNER user | `--username <name>`<br>`--password-file <path>`<br>`--force` | - |
+| `amc user init` | Initialize signed users.yaml with first OWNER user | `--username <name>`<br>`--password-file <path>`<br>`--force`<br>`--session-file <path>`<br>`--current-password-file <path>`<br>`--as-user <username>`<br>`--authenticator-file <path>` | - |
 | `amc user list` | List RBAC users | - | - |
-| `amc user password` | Set a new password for a console account; its signed-in sessions end | `--password-file <path>` | - |
+| `amc user password` | Set a new password for a console account; its signed-in sessions end | `--password-file <path>`<br>`--session-file <path>`<br>`--current-password-file <path>`<br>`--as-user <username>`<br>`--authenticator-file <path>` | - |
+| `amc user protect` | Pair an owner's first authenticator with a private setup code | `--json`<br>`--out <file>` | - |
 | `amc user revoke` | Revoke a user account | - | - |
 | `amc user role` | Set user roles | - | - |
 | `amc user role set` | Replace roles for a user | `--roles <roles>` | - |
