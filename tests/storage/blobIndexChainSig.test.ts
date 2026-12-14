@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { linkSync, renameSync, mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -93,6 +93,53 @@ describe("blob index chain-head signature", () => {
       const forged = { ...last, blobId: "blob_forged", prev: last.hash, hash: "e".repeat(64) };
       writeFileSync(indexPath(workspace), lines.join("\n") + "\n" + JSON.stringify(forged) + "\n");
       expect(verifyBlobIndexSignature(workspace).valid).toBe(false);
+    });
+  });
+
+  it("adds a row without rewriting the file and leaves the existing bytes intact", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 18);
+      const path = indexPath(workspace);
+      const before = statSync(path, { bigint: true });
+      const prefix = readFileSync(path);
+      expect(prefix.length).toBeGreaterThan(4096);
+      storeN(workspace, 1);
+      expect(statSync(path, { bigint: true }).ino).toEqual(before.ino);
+      expect(readFileSync(path).subarray(0, prefix.length)).toEqual(prefix);
+      expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: true, rows: 19 });
+    });
+  });
+
+  it("refuses to sign over a shorter index, a damaged last row or a missing sidecar", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 2);
+      const path = indexPath(workspace);
+      const bytes = readFileSync(path, "utf8");
+      const sidecar = readFileSync(path + ".sig");
+      const lines = bytes.trimEnd().split("\n");
+      const last = JSON.parse(lines[1]!);
+      last.ts += 1;
+      for (const broken of [lines[0] + "\n", bytes.slice(0, -7), lines[0] + "\n" + JSON.stringify(last) + "\n"]) {
+        writeFileSync(path, broken);
+        expect(() => storeN(workspace, 1)).toThrow();
+        expect(readFileSync(path, "utf8")).toBe(broken);
+        expect(readFileSync(path + ".sig")).toEqual(sidecar);
+      }
+      writeFileSync(path, bytes);
+      renameSync(path + ".sig", path + ".sig.saved");
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path, "utf8")).toBe(bytes);
+    });
+  });
+
+  it("refuses to publish onto a linked index", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const path = indexPath(workspace);
+      const before = readFileSync(path);
+      linkSync(path, path + ".another");
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path + ".another")).toEqual(before);
     });
   });
 

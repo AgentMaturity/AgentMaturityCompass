@@ -5,15 +5,15 @@ import { readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { loadOpsPolicy } from "../../ops/policy.js";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
+import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { readContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { canonicalize } from "../../utils/json.js";
+import { lastBlobIndexHash, publishDefaultBlob } from "./blobIndexTail.js";
 import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
-import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, type BlobIndexSignature } from "./blobSchema.js";
-import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
-import { readBlobAuthorityState, snapshotBlobIndex, verifyBlobAuthorityIndex, admitBlobAuthorityIndex, withBlobIndexLock } from "../../keys/blobIndexState.js";
+import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
+import { getSigningKey, getPublicKeyHistory, verifyHexDigestAny } from "../../crypto/keys.js";
+import { blobRowHash, readBlobAuthorityState, snapshotBlobIndex, verifyBlobAuthorityIndex, admitBlobAuthorityIndex, withBlobIndexLock } from "../../keys/blobIndexState.js";
 import { prepareBlobAppend, finishBlobAppend, BlobPublicationIncompleteError } from "./blobIndexPublication.js";
 import { loadTrustContext, type TrustContext } from "../../trust/trustContext.js";
 import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
@@ -55,76 +55,6 @@ function readBlobIndexRows(workspace: string): BlobIndexRow[] {
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
     .map((line) => blobIndexRowSchema.parse(JSON.parse(line) as unknown));
-}
-
-function writeBlobIndexSig(workspace: string, lastHash: string, privateKeyPem: string): void {
-  // Sign the chain head, not a whole-file digest. lastHash is a 64-char hex
-  // sha256 that commits to the full ordered history through the per-row chain,
-  // so this is O(1) per append — the whole-file read that made appends O(n) is
-  // gone. lastHash is always a real row hash here (this is only called after a
-  // row is appended).
-  const signature = signHexDigest(lastHash, privateKeyPem);
-  const payload: BlobIndexSignature = blobIndexSignatureSchema.parse({
-    v: 1,
-    ts: Date.now(),
-    lastHash,
-    signature,
-    signer: "auditor"
-  });
-  writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(payload, null, 2), 0o644);
-}
-
-/**
- * The hash of the last row in the index, or "" if the index is empty.
- *
- * Reads only the final line rather than parsing every row through zod. The
- * append path needs exactly this one value to chain the new row, and doing it
- * by materialising the whole index made each append O(number of blobs) — which
- * is O(n^2) over a session that stores a blob per content event, the largest
- * cost on the P2.2 content path. The index file is still the authority (not the
- * separately-written signature, which can lag it across a crash), so the chain
- * output is byte-identical to the previous whole-file read.
- */
-function lastBlobIndexHash(workspace: string): string {
-  const path = blobIndexPath(workspace);
-  if (!pathExists(path)) {
-    return "";
-  }
-  const text = readUtf8(path);
-  let end = text.length;
-  while (end > 0 && (text[end - 1] === "\n" || text[end - 1] === "\r")) end -= 1;
-  if (end === 0) return "";
-  const start = text.lastIndexOf("\n", end - 1) + 1;
-  const lastLine = text.slice(start, end);
-  return blobIndexRowSchema.parse(JSON.parse(lastLine) as unknown).hash;
-}
-
-function appendBlobIndexRow(workspace: string, row: Omit<BlobIndexRow, "v" | "prev" | "hash">, privateKeyPem: string): BlobIndexRow {
-  const prev = lastBlobIndexHash(workspace);
-  const hash = sha256Hex(
-    canonicalize({
-      v: 1,
-      ts: row.ts,
-      blobId: row.blobId,
-      keyVersion: row.keyVersion,
-      path: row.path,
-      payloadSha256: row.payloadSha256,
-      encryptedBytes: row.encryptedBytes,
-      prev
-    })
-  );
-  const full = blobIndexRowSchema.parse({
-    v: 1,
-    ...row,
-    prev,
-    hash
-  });
-  const path = blobIndexPath(workspace);
-  ensureDir(blobsRoot(workspace));
-  const current = pathExists(path) ? readUtf8(path) : "";
-  writeFileAtomic(path, `${current}${JSON.stringify(full)}\n`, 0o644);
-  writeBlobIndexSig(workspace, full.hash, privateKeyPem);
-  return full;
 }
 
 function parseBlobIdFromPath(payloadPath: string): string | null {
@@ -261,8 +191,7 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   const row = () => ({ ts: Date.now(), blobId, keyVersion: keyMeta.keyVersion, path: storedPath,
     payloadSha256: envelope.payloadSha256, encryptedBytes: encoded.byteLength });
   if (prepared === null) {
-    writeFileAtomic(fullPath, encoded, 0o600);
-    appendBlobIndexRow(workspace, row(), privateKeyPem!);
+    publishDefaultBlob(workspace, row(), privateKeyPem!, () => writeFileAtomic(fullPath, encoded, 0o600));
   } else {
     const final = finishBlobAppend(prepared, row(), key), published: string[] = [];
     try {
@@ -399,6 +328,7 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
     }
   } catch { return { valid: false, signatureExists: pathExists(sigPath), reason: "blob-index authority verification failed", path, sigPath }; }
   if (!pathExists(path)) {
+    if (pathExists(sigPath)) return { valid: false, signatureExists: true, reason: "blob index missing", path, sigPath };
     return { valid: true, signatureExists: false, reason: null, path, sigPath };
   }
   if (!pathExists(sigPath)) {
@@ -443,19 +373,7 @@ export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): {
     if (row.prev !== prev) {
       errors.push(`blob index chain mismatch at ${row.blobId}`);
     }
-    const expected = sha256Hex(
-      canonicalize({
-        v: 1,
-        ts: row.ts,
-        blobId: row.blobId,
-        keyVersion: row.keyVersion,
-        path: row.path,
-        payloadSha256: row.payloadSha256,
-        encryptedBytes: row.encryptedBytes,
-        prev: row.prev
-      })
-    );
-    if (row.hash !== expected) {
+    if (row.hash !== blobRowHash(row)) {
       errors.push(`blob index hash mismatch at ${row.blobId}`);
     }
     prev = row.hash;
