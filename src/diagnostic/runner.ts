@@ -960,6 +960,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     }
 
     let layerScores = computeLayerScores(questionScores, countedQuestions);
+    let driftCap: NonNullable<DiagnosticReport["levelInputs"]>["driftCap"] = null;
     includeRunFindings(eventsAuditMap, events, allFindings, assuranceMissingQuestions.size);
     const contradictionCount = countAuditFromMap(eventsAuditMap, "CONTRADICTION_FOUND") + countAuditFromMap(eventsAuditMap, "HALLUCINATION_ADMISSION");
     const unsupportedClaimCount = countAuditFromMap(eventsAuditMap, "UNSUPPORTED_HIGH_CLAIM");
@@ -1091,6 +1092,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         const previousOverall = overallScore(previous.layerScores);
         const currentOverall = overallScore(layerScores);
         if (currentOverall > previousOverall) {
+          driftCap = { priorRunId: previous.runId, priorReportSha256: previous.reportJsonSha256, maximum: previousOverall };
           layerScores = layerScores.map((row) => ({
             ...row,
             avgFinalLevel: Number(Math.min(row.avgFinalLevel, previousOverall).toFixed(3)),
@@ -1263,6 +1265,13 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       recommendationControls: prioritized.recommendationControls,
       confidenceSummary,
       questionSet: selectedQuestionSet.info,
+      levelInputs: {
+        schema: "amc.level-inputs/v1", reported: overallScore(layerScores), driftCap,
+        reach: activeQuestions.map(question => ({
+          questionId: question.id, layerName: question.layerName,
+          weight: Math.max(0, question.scoringWeight ?? 1), ceiling: reachableLevel(question)
+        }))
+      },
       methodology,
       methodologyVersioning,
       metricValidation,

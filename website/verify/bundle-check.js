@@ -13,6 +13,7 @@
     try {
       value = JSON.parse(text2, (key2, item) => {
         if (key2 === "__proto__") throw new Error("a __proto__ key is refused");
+        if (typeof item === "number" && !Number.isFinite(item)) throw new Error("a number is outside the supported range");
         return item;
       });
     } catch (error) {
@@ -209,10 +210,202 @@
     return { members, appleDouble };
   }
 
+  // packages/verifier/src/canonical.ts
+  function canonicalize(value) {
+    return JSON.stringify(sortDeep(value));
+  }
+  function sortDeep(value) {
+    if (Array.isArray(value)) return value.map(sortDeep);
+    if (value !== null && typeof value === "object") {
+      const out = /* @__PURE__ */ Object.create(null);
+      for (const key2 of Object.keys(value).sort()) out[key2] = sortDeep(value[key2]);
+      return out;
+    }
+    return value;
+  }
+
+  // packages/verifier/src/levelArithmetic.ts
+  var scope = "scoring-arithmetic";
+  var boundary = "This checks the calculation against the published question set. The issuer supplied the evidence decisions, exclusions and any prior ceiling. It does not verify the underlying activity or certify compliance.";
+  var base = { scope, boundary };
+  var unavailable = (reason) => ({ ...base, status: "not-evaluated", reason });
+  var failed = (reason) => ({ ...base, status: "failed", reason });
+  var instruments = /* @__PURE__ */ new Map([
+    ["amc-legacy-240-v1", {
+      method: "ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09",
+      reach: "e0192a52223b2a581d0bdd4462428f0dc46276572652416856b1480c5a534702"
+    }],
+    ["amc-lifecycle-2026-v1", {
+      method: "2ffb7988db600de9f4b1a95507a6ad84ac55cf0c0827dd01f277a939bb83e57f",
+      reach: "471f8bbc5a9be34caa2debbd1b45e3008fcea89df8f13bf5c3c5fb8558bbb4a1"
+    }]
+  ]);
+  function requireMatch(value, reason) {
+    if (!value) throw new Error(reason);
+  }
+  function label(value) {
+    requireMatch(typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(value), "An identifier is missing or unsafe to display.");
+    return value;
+  }
+  function numeric(value, maximum = 5) {
+    requireMatch(typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= maximum, "A scoring input is out of range.");
+    return value;
+  }
+  function integer(value, maximum = 5) {
+    requireMatch(Number.isSafeInteger(value), "A scoring level or time is invalid.");
+    return numeric(value, maximum);
+  }
+  function items(value, name) {
+    requireMatch(Array.isArray(value) && value.length <= 1e4, "Missing or oversized " + name + ".");
+    return value.map((row) => anyRecord(row, name));
+  }
+  var rounded = (n) => Number(n.toFixed(3));
+  function collect(run, inputs, excluded) {
+    const scores = items(run.questionScores, "question scores");
+    const table = items(inputs.reach, "reach table");
+    const questions = anyRecord(run.questionSet, "question set");
+    const method = anyRecord(run.methodology, "method");
+    const instrument = anyRecord(method.questionSet, "method question set");
+    requireMatch(table.length > 0 && table.length === scores.length && table.length === questions.questionCount && table.length === instrument.questionCount && label(questions.version) === instrument.version, "Question inventories differ.");
+    requireMatch(excluded.size <= Math.floor(table.length / 5), "The exclusion limit was exceeded.");
+    const reach = [0, 0, 0, 0, 0, 0];
+    let covered = 0;
+    const seen = /* @__PURE__ */ new Set();
+    const sums = /* @__PURE__ */ new Map();
+    for (const [i, input] of table.entries()) {
+      const score = scores[i];
+      const question = label(input.questionId), layer = label(input.layerName);
+      requireMatch(!seen.has(question) && score.questionId === question, "Duplicate, missing or reordered question.");
+      seen.add(question);
+      const ceiling = integer(input.ceiling);
+      for (let j = 0; j <= ceiling; j++) reach[j] = reach[j] + 1;
+      const weight = numeric(input.weight, Number.MAX_SAFE_INTEGER);
+      const confidence = numeric(score.confidence, 1);
+      const supported = integer(score.supportedMaxLevel, ceiling);
+      const level = Math.min(integer(score.claimedLevel), supported);
+      requireMatch(score.finalLevel === level, "Question " + (i + 1) + " has a different final level.");
+      requireMatch(Array.isArray(score.evidenceEventIds) && (!supported || score.evidenceEventIds.length > 0) && score.evidenceEventIds.every((id) => typeof id === "string" && id.trim().length > 0), "A question lacks its evidence references.");
+      const sum = sums.get(layer) ?? { count: 0, total: 0, weight: 0, weighted: 0, confidence: 0, weightedConfidence: 0 };
+      sums.set(layer, sum);
+      if (excluded.has(question)) continue;
+      if (score.evidenceEventIds.length > 0) covered++;
+      sum.count++;
+      sum.total += level;
+      sum.weight += weight;
+      sum.weighted += level * weight;
+      sum.confidence += confidence * weight;
+      sum.weightedConfidence += level * confidence * weight;
+    }
+    requireMatch([...excluded].every((id) => seen.has(id)), "An exclusion names an unknown question.");
+    const scale = items(method.scoreScale, "level scale");
+    requireMatch(scale.length === reach.length && scale.every((row, i) => row.level === "L" + i && (row.questionsThatCanReach === null || row.questionsThatCanReach === reach[i])), "The level reach table differs from the method.");
+    const layers = [...sums].map(([layerName, sum]) => {
+      requireMatch(sum.count > 0, "A whole layer was excluded.");
+      const average = sum.weight ? sum.weighted / sum.weight : sum.total / sum.count;
+      const confident = sum.confidence ? sum.weightedConfidence / sum.confidence : average;
+      return { layerName, avgFinalLevel: rounded(average), confidenceWeightedFinalLevel: rounded(confident) };
+    });
+    return { layers, reach, counted: scores.length - excluded.size, questions: scores.length, covered };
+  }
+  var overall = (layers) => layers.reduce((sum, row) => sum + row.avgFinalLevel, 0) / layers.length;
+  function calculateLevels(run, manifest, reachHash) {
+    const method = anyRecord(run.methodology, "method");
+    const inputs = anyRecord(run.levelInputs, "scoring inputs");
+    if (inputs.schema !== "amc.level-inputs/v1" || method.id !== "amc-public-scoring-methodology" || method.version !== "2026.12.13-r230") return unavailable("This scoring method is outside the verifier's supported version.");
+    const questionSet = label(anyRecord(run.questionSet, "question set").version);
+    const expected = instruments.get(questionSet);
+    if (!expected) return unavailable("This question set is outside the verifier's supported versions.");
+    requireMatch(method.hash === expected.method && reachHash === expected.reach, "The method or question table differs from the published version.");
+    const runId = label(run.runId), agentId = label(run.agentId);
+    const windowStartTs = integer(run.windowStartTs, 864e13);
+    const windowEndTs = integer(run.windowEndTs, 864e13);
+    requireMatch(runId === manifest.runId && agentId === manifest.agentId && windowStartTs === manifest.windowStartTs && windowEndTs === manifest.windowEndTs && windowStartTs < windowEndTs, "The run, agent or window differs from the manifest.");
+    if (run.status !== "VALID" || run.verificationPassed !== true || run.trustBoundaryViolated !== false || run.importProvenance !== void 0)
+      return unavailable("A verified original diagnostic report is required.");
+    const applicability = anyRecord(run.questionApplicability, "question applicability");
+    if (applicability.status === "over_limit") return unavailable("This assessment was incomplete because too many questions were excluded.");
+    const exclusions = items(applicability.notApplicable, "exclusions");
+    const excluded = new Set(exclusions.map((row) => {
+      requireMatch(typeof row.reason === "string" && !!row.reason.trim(), "A question was excluded without a reason.");
+      return label(row.questionId);
+    }));
+    requireMatch(excluded.size === exclusions.length && (applicability.status === "answered" || ["ignored", "not_answered"].includes(String(applicability.status)) && excluded.size === 0), "The question exclusions are inconsistent.");
+    const result = collect(run, inputs, excluded);
+    let maximum = null;
+    if (inputs.driftCap !== null) {
+      const prior = anyRecord(inputs.driftCap, "drift cap");
+      maximum = numeric(prior.maximum);
+      requireMatch(label(prior.priorRunId) !== runId && /^[a-f0-9]{64}$/.test(label(prior.priorReportSha256)) && maximum < overall(result.layers), "The reported prior limit cannot apply to this run.");
+      for (const row of result.layers) {
+        row.avgFinalLevel = rounded(Math.min(row.avgFinalLevel, maximum));
+        row.confidenceWeightedFinalLevel = rounded(Math.min(row.confidenceWeightedFinalLevel, maximum));
+      }
+    }
+    const recorded = items(run.layerScores, "reported layer scores");
+    requireMatch(recorded.length === result.layers.length && result.layers.every((row, i) => row.layerName === recorded[i].layerName && row.avgFinalLevel === recorded[i].avgFinalLevel && row.confidenceWeightedFinalLevel === recorded[i].confidenceWeightedFinalLevel), "The reported layer averages differ from the recalculation.");
+    const recomputed = overall(result.layers);
+    requireMatch(recomputed === inputs.reported, "The overall score differs from the recalculation.");
+    const facts = anyRecord(run.evidenceTierCounts, "evidence sources");
+    requireMatch(run.evidenceCoverage === Number((result.covered / result.counted).toFixed(4)), "The evidence coverage differs from the question references.");
+    const trust = label(run.trustLabel);
+    requireMatch(
+      [
+        "HIGH TRUST",
+        "LOW TRUST",
+        "DEVELOPING \u2014 some evidence, needs more coverage",
+        "LOW \u2014 collect more evidence to increase trust",
+        "UNRELIABLE \u2014 DO NOT USE FOR CLAIMS"
+      ].includes(trust),
+      "The issuer's trust label is unrecognized."
+    );
+    const count = (value) => integer(value, Number.MAX_SAFE_INTEGER);
+    const issuerEvidence = {
+      observed: count(facts.observed),
+      attested: count(facts.attested),
+      selfReported: count(facts.selfReported),
+      coverage: numeric(run.evidenceCoverage, 1),
+      trust
+    };
+    return {
+      ...base,
+      status: "matched",
+      runId,
+      agentId,
+      method: method.version,
+      methodHash: label(method.hash),
+      questionSet,
+      issuerEvidence,
+      windowStartTs,
+      windowEndTs,
+      reported: numeric(inputs.reported),
+      recomputed,
+      maximum,
+      ...result
+    };
+  }
+
   // packages/verifier/src/browser.ts
   var hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   var digest = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(data)));
   var decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  var encoded = (value) => new TextEncoder().encode(canonicalize(value));
+  async function verifiedLevels(bytes, manifest, key2) {
+    if (!bytes) return unavailable("The bundle has no diagnostic report.");
+    try {
+      const run = anyRecord(parseJson(bytes), "run.json");
+      if (!Object.hasOwn(run, "levelInputs")) return unavailable("This report has no scoring inputs for offline recalculation.");
+      const calculated = await digest(encoded({ ...run, reportJsonSha256: "", runSealSig: "" }));
+      if (run.reportJsonSha256 !== hex(calculated)) return failed("The diagnostic report digest does not match.");
+      if (typeof run.runSealSig !== "string" || !/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(run.runSealSig) || !await crypto.subtle.verify("Ed25519", key2, decode(run.runSealSig), calculated))
+        return failed("The report signature did not verify with the supplied key. Check whether the signing key changed.");
+      const { hash, ...method } = anyRecord(run.methodology, "method");
+      if (hash !== hex(await digest(encoded(method)))) return failed("The recorded scoring method digest does not match.");
+      const inputs = anyRecord(run.levelInputs, "scoring inputs");
+      return calculateLevels(run, manifest, hex(await digest(encoded(inputs.reach))));
+    } catch (error) {
+      return failed(error instanceof Error ? error.message.slice(0, 180) : "The scoring inputs could not be read.");
+    }
+  }
   async function checkBundleTar(tar, pem) {
     const { members, appleDouble } = readTarMembers(tar);
     const prefix = members.has("amc-bundle/manifest.json") ? "amc-bundle/" : "";
@@ -225,8 +418,9 @@
     const match = /^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PUBLIC KEY-----$/.exec(pem.trim());
     if (!match) throw Error("Enter a public key in PEM format.");
     const key2 = await crypto.subtle.importKey("spki", decode(match[1].replace(/\s/g, "")), "Ed25519", false, ["verify"]);
-    if (!/^[A-Za-z0-9+/]{86}==$/.test(sig.signature) || !await crypto.subtle.verify("Ed25519", key2, decode(sig.signature), actual)) throw Error("Signature check failed.");
-    const files = arr(manifestFiles)(anyRecord(parseJson(manifest), "manifest").files, "manifest.files");
+    if (!/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(sig.signature) || !await crypto.subtle.verify("Ed25519", key2, decode(sig.signature), actual)) throw Error("Signature check failed.");
+    const metadata = anyRecord(parseJson(manifest), "manifest");
+    const files = arr(manifestFiles)(metadata.files, "manifest.files");
     const remaining = new Set(members.keys());
     remaining.delete(prefix + "manifest.json");
     remaining.delete(prefix + "manifest.sig");
@@ -238,7 +432,8 @@
       }
     }
     if (remaining.size) throw Error("There are unlisted files.");
-    return { files: files.length, ignoredAttributes: appleDouble };
+    const level = await verifiedLevels(members.get(prefix + "run.json"), metadata, key2);
+    return { files: files.length, ignoredAttributes: appleDouble, level };
   }
 
   // scripts/browser-verifier-entry.mjs
@@ -254,29 +449,130 @@
     const stream = input.stream().pipeThrough(new DecompressionStream("gzip"));
     const chunks = [];
     let length = 0;
-    for await (const chunk of stream) {
+    const reader = stream.getReader();
+    for (; ; ) {
+      const { done, value: chunk } = await reader.read();
+      if (done) break;
       length += chunk.length;
-      if (length > limit) throw Error(tooBig);
+      if (length > limit) {
+        await reader.cancel();
+        throw Error(tooBig);
+      }
       chunks.push(chunk);
     }
     return new Uint8Array(await new Blob(chunks).arrayBuffer());
   }
-  form.addEventListener("input", () => {
-    status.textContent = "";
+  var keyFile = document.querySelector("#bundle-key-file");
+  var intro = document.querySelector("#bundle-intro");
+  var analysis = document.querySelector("#bundle-analysis");
+  var heading = document.querySelector("#receipt-title");
+  var writable = [file, key, keyFile, check];
+  var displayScore = (value) => String(Number(value.toFixed(4)));
+  var instant = (time) => new Date(time).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+  var revision = 0;
+  function message(state, title, text2) {
+    heading.textContent = title;
+    status.dataset.state = state;
+    status.textContent = text2;
+    intro.hidden = state !== "new";
+    analysis.replaceChildren();
+    analysis.hidden = true;
+  }
+  function node(parent, tag, value, name) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    if (name) element.className = name;
+    parent.append(element);
+    return element;
+  }
+  function showResult(result) {
+    const { level } = result;
+    const signature = `Signature and file hashes match the supplied key. Checked ${result.files} ${result.files === 1 ? "file" : "files"}.` + (result.ignoredAttributes ? ` Ignored ${result.ignoredAttributes} macOS attribute files.` : "");
+    const outcome = level.status === "matched" ? "The score adds up" : level.status === "failed" ? "Score check failed" : "Score unavailable";
+    const detail = level.status === "matched" ? "" : level.reason + " ";
+    message(level.status, "Check result", `${outcome}. ${detail}${signature}`);
+    analysis.hidden = false;
+    if (level.status !== "matched") {
+      node(analysis, "p", level.status === "failed" ? "Ask the sender to check the original report and its signing key before relying on this record." : "To check the math, ask for a new export from a supported assessment. Older exports can still pass the file check.");
+      return;
+    }
+    node(analysis, "strong", displayScore(level.recomputed) + " out of 5", "receipt-value");
+    node(analysis, "p", `Reported ${displayScore(level.reported)} \xB7 Recalculated ${displayScore(level.recomputed)}`, "receipt-count");
+    const evidence = level.issuerEvidence;
+    node(analysis, "h3", "What the sender recorded");
+    node(analysis, "p", `${evidence.observed} observed \xB7 ${evidence.attested} attested \xB7 ${evidence.selfReported} self-reported`);
+    node(analysis, "p", `${level.covered} of ${level.counted} counted questions refer to evidence (${Number((100 * evidence.coverage).toFixed(2))}%).`);
+    node(analysis, "p", `The sender\u2019s trust rating is \u201C${evidence.trust}\u201D.`, evidence.trust === "HIGH TRUST" ? void 0 : "receipt-caution");
+    node(analysis, "p", level.boundary, "receipt-sources");
+    node(analysis, "h3", "The five layer averages");
+    for (const layer of level.layers) {
+      const row = node(analysis, "div", "", "receipt-layer");
+      node(row, "span", layer.layerName);
+      node(row, "strong", displayScore(layer.avgFinalLevel));
+      const bar = node(row, "progress", "");
+      bar.max = 5;
+      bar.value = layer.avgFinalLevel;
+      bar.setAttribute("aria-label", layer.layerName + " out of 5");
+      bar.setAttribute("aria-valuetext", displayScore(layer.avgFinalLevel) + " out of 5");
+    }
+    const info = node(analysis, "details", "");
+    node(info, "summary", "See the calculation and time window");
+    node(info, "p", `Counted ${level.counted} of ${level.questions} questions. Each question uses the lower of the claimed and supported levels. Each layer contributes equally to the final score.`);
+    if (level.maximum !== null) node(info, "p", `The sender supplied a previous score of ${displayScore(level.maximum)} as a ceiling on each layer. This check does not verify the earlier report.`);
+    node(info, "p", "The question set limits which levels a question can reach. These counts show what is possible, including excluded questions.");
+    node(info, "p", level.reach.map((count, index) => `L${index} \xB7 ${count}`).join("  /  "));
+    node(info, "p", `From ${instant(level.windowStartTs)} to ${instant(level.windowEndTs)}.`);
+    node(info, "p", `Agent ${level.agentId} \xB7 Run ${level.runId}`);
+    node(info, "p", `Method ${level.method} \xB7 ${level.questionSet}`);
+    node(info, "p", `Method fingerprint (SHA-256) ${level.methodHash}`);
+  }
+  form.addEventListener("input", (event) => {
+    ++revision;
+    message("new", "What you can check", "");
+    if (event.target === key) {
+      keyFile.value = "";
+      if (/PRIVATE KEY/.test(key.value)) {
+        key.value = "";
+        message("failed", "Use a public key", "Private key cleared. Ask for the auditor\u2019s public key.");
+      }
+    }
+  });
+  keyFile.addEventListener("change", async () => {
+    const current = ++revision;
+    key.value = "";
+    const pem = keyFile.files[0];
+    if (!pem) return;
+    for (const control of writable) control.disabled = true;
+    try {
+      if (pem.size > 4096) throw Error();
+      const text2 = (await pem.text()).trim();
+      if (current !== revision) return;
+      if (!/^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+\s+-----END PUBLIC KEY-----$/.test(text2)) throw Error();
+      key.value = text2;
+      message("new", "What you can check", "Public key loaded. Check that you trust the source.");
+    } catch (error) {
+      if (current !== revision) return;
+      keyFile.value = "";
+      message("failed", "Use a public key", error.name === "NotReadableError" ? "This browser could not read the file. Try pasting the public key." : "Choose an Ed25519 public key in PEM format, up to 4 KiB. Keep the private key with the sender.");
+    } finally {
+      for (const control of writable) control.disabled = false;
+    }
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (check.disabled || !file.files.length) return;
-    file.disabled = key.disabled = check.disabled = true;
-    status.textContent = "Checking on this device\u2026";
+    const current = ++revision;
+    for (const control of writable) control.disabled = true;
+    message("pending", "Checking the record", "Checking on this device\u2026");
     try {
       if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) throw Error("This browser lacks the required offline checks. Use the CLI.");
       const result = await checkBundleTar(await unpack(file.files[0]), key.value);
-      status.textContent = "Signature and file hashes match the supplied key. Checked " + result.files + " files. Ledger signatures and issuer identity remain unchecked." + (result.ignoredAttributes ? " Ignored " + result.ignoredAttributes + " macOS attribute files." : "");
+      if (revision === current) showResult(result);
     } catch (error) {
-      status.textContent = "Check failed. " + (error.name === "NotSupportedError" ? "This browser cannot verify Ed25519. Use the CLI." : error.name === "DataError" ? "Signature check failed. Check your public key." : error.message.slice(0, 160));
+      if (revision === current) message("failed", "Check result", "Check failed. " + (error.name === "NotSupportedError" ? "This browser cannot verify Ed25519. Use the CLI." : error.name === "DataError" ? "Signature check failed. Check your public key." : error.name === "NotReadableError" ? "This browser could not read the bundle. Open a local copy in another browser." : error instanceof TypeError ? "Choose the original .amcbundle file and its public key." : String(error.message).slice(0, 160)));
     } finally {
-      file.disabled = key.disabled = check.disabled = false;
+      for (const control of writable) control.disabled = false;
+      if (revision === current) heading.scrollIntoView({ block: "nearest" });
     }
   });
 })();

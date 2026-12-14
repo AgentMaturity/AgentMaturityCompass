@@ -13,6 +13,7 @@ export function parseJson(bytes: Uint8Array): unknown {
   try {
     value = JSON.parse(text, (key, item: unknown) => {
       if (key === "__proto__") throw new Error("a __proto__ key is refused");
+      if (typeof item === "number" && !Number.isFinite(item)) throw new Error("a number is outside the supported range");
       return item;
     }) as unknown;
   } catch (error) {

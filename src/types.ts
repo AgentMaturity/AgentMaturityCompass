@@ -3355,6 +3355,13 @@ export interface DiagnosticReport {
   recommendationControls?: RecommendationConfidenceControl[];
   confidenceSummary?: DiagnosticConfidenceSummary;
   questionSet?: DiagnosticQuestionSetInfo;
+  /** Inputs for independent arithmetic only. Evidence admission remains the issuer's assessment. */
+  levelInputs?: {
+    schema: "amc.level-inputs/v1";
+    reported: number;
+    reach: Array<{ questionId: string; layerName: LayerName; weight: number; ceiling: number }>;
+    driftCap: { priorRunId: string; priorReportSha256: string; maximum: number } | null;
+  };
   methodology?: DiagnosticMethodologyManifest;
   methodologyVersioning?: DiagnosticMethodologyVersioningReceipt;
   metricValidation?: MetricValidationReport;

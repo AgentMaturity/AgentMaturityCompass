@@ -1,5 +1,6 @@
 /** Canonical bytes, strict JSON, digests, constant-time compares and Ed25519 keys. Node built-ins only. */
 import { createHash, createPublicKey, timingSafeEqual, verify } from "node:crypto";
+import { canonicalize } from "./canonical.js";
 
 export function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -12,24 +13,7 @@ export function same(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/**
- * AMC's canonical form (spec/ACCEPTANCE_RULES.md "Canonical form"): JSON.stringify over a copy whose object keys were
- * re-inserted in Array.prototype.sort() order, recursively. JavaScript then emits integer-like keys first; this is not
- * RFC 8785.
- */
-export function canonicalize(value: unknown): string {
-  return JSON.stringify(sortDeep(value));
-}
-
-function sortDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortDeep);
-  if (value !== null && typeof value === "object") {
-    const out = Object.create(null) as Record<string, unknown>;
-    for (const key of Object.keys(value).sort()) out[key] = sortDeep((value as Record<string, unknown>)[key]);
-    return out;
-  }
-  return value;
-}
+export { canonicalize };
 
 /** The external-evidence profile's canonical form: keys sorted by UTF-16 code units, integer-like keys included. */
 export function profileCanonical(value: unknown): string {

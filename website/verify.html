@@ -8,18 +8,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="manifest" href="manifest.json">
   <title>Check a signed AMC record yourself | Agent Maturity Compass</title>
-  <meta name="description" content="Download a real signed AMC bundle and check it yourself, offline, with one command. No account needed.">
+  <meta name="description" content="Check a signed agent record and recalculate its score on your device. No account or upload needed.">
   <meta name="theme-color" content="#0a0a0a">
   <link rel="canonical" href="https://agentmaturity.co/verify.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Check a signed AMC record yourself | Agent Maturity Compass">
-  <meta property="og:description" content="Download a real signed AMC bundle and check it yourself, offline, with one command. No account needed.">
+  <meta property="og:description" content="Check a signed agent record and recalculate its score on your device. No account or upload needed.">
   <meta property="og:url" content="https://agentmaturity.co/verify.html">
   <meta property="og:image" content="https://agentmaturity.co/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css?v=14">
-  <style>
-    .plain-page{min-height:100vh;padding:8rem 0 4rem}
+  <style id="receipt-style">
+    .plain-page{min-height:100vh;padding:clamp(6rem,10vw,8rem) 0 4rem}
     .plain-page .label{margin-bottom:.75rem}
     .plain-page h1{white-space:normal;margin-bottom:1.5rem}
     .plain-page p,.plain-page li{max-width:760px;color:var(--text-muted);line-height:1.75}
@@ -29,12 +29,48 @@
     .plain-page pre{max-width:760px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:1rem;overflow-x:auto;margin:0 0 1.5rem}
     .plain-page code{font-size:.9rem;overflow-wrap:anywhere}
     .plain-page pre code{overflow-wrap:normal}
-    #bundle-form{display:grid;gap:.8rem;max-width:760px;padding:clamp(1rem,4vw,2rem);border:1px solid var(--text-muted);border-radius:12px}
-    #bundle-form input,#bundle-form textarea{box-sizing:border-box;min-width:0;width:100%;background:transparent;color:var(--text);padding:.75rem;border:1px solid var(--text-muted);border-radius:6px}
-    #bundle-form textarea{font: .88rem/1.5 monospace;resize:vertical}
-    #bundle-form button{justify-self:start;cursor:pointer;border-radius:6px;font-weight:bold;padding:.75rem 1.2rem;color:var(--bg);background:var(--accent)}
-    #bundle-form :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-    #bundle-result{line-height:1.5;overflow-wrap:anywhere}
+    .receipt{color:var(--text);margin:1.5rem 0 2rem}
+    .receipt-intro{font-size:1.06rem;margin-bottom:1.3rem}
+    .receipt-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);border:1px solid #48524d;border-radius:16px;overflow:hidden;background:var(--bg-alt)}
+    #bundle-form,.receipt-check{padding:clamp(1.1rem,3.6vw,2.4rem);min-width:0}
+    #bundle-form{display:grid;gap:.75rem;align-content:start;grid-template-columns:minmax(0,1fr)}
+    #bundle-form fieldset{border:0;padding:0;min-width:0;margin:.55rem 0 0}
+    #bundle-form legend{margin-bottom:.3rem}
+    #bundle-form label,#bundle-form legend{font-weight:650;line-height:1.45}
+    .receipt-step{color:var(--accent);font:600 .87rem var(--mono);margin-right:.45rem}
+    #bundle-form input,#bundle-form textarea{display:block;min-width:0;width:100%;background:var(--bg);color:var(--text);padding:.68rem;border:1px solid #727a77;border-radius:8px;font-size:.94rem}
+    #bundle-form input::file-selector-button{font:inherit;cursor:pointer;background:#dde7e2;color:#101c16;border:0;border-radius:5px;margin-right:.6rem;padding:.66rem}
+    #bundle-form textarea{font:.82rem/1.5 var(--mono);resize:vertical;min-height:7rem;overflow-wrap:anywhere}
+    #bundle-form fieldset label,#bundle-form small,.receipt small{display:block;color:var(--text-muted);font-size:.91rem;font-weight:400;line-height:1.52}
+    #bundle-form fieldset label{margin:.72rem 0 .4rem}
+    #bundle-form button{font:600 1rem var(--sans);border:0;cursor:pointer;border-radius:8px;padding:1rem .8rem;color:#071d10;background:var(--accent);min-height:48px}
+    #bundle-form button:disabled{opacity:.7;cursor:progress}
+    .receipt :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+    .receipt-check{border-left:1px solid #48524d;background:linear-gradient(155deg,#13231d,#101513 80%);overflow-wrap:anywhere}
+    .receipt-check h2,.receipt-check h3{color:var(--text);font-size:1.27rem;line-height:1.25;margin:0 0 .9rem}
+    .receipt-check h3{font-size:1rem;margin:1.3rem 0 .5rem}
+    .receipt-check p,.receipt-check li{color:#c3d2ca;font-size:.94rem;line-height:1.6}
+    .receipt-check p+p{margin-top:.7rem}
+    .receipt-check ol{padding-left:1.25rem;margin:1rem 0 1.3rem}
+    .receipt-check li{padding-left:.35rem;margin:.7rem 0}
+    .receipt-check li::marker,.receipt-value{color:var(--accent)}
+    #bundle-result{display:block;line-height:1.5;font-size:1rem;font-weight:600}
+    #bundle-result:not(:empty){margin-bottom:1rem}
+    #bundle-result[data-state="failed"]{color:#ffbcad}
+    .receipt-value{display:block;color:var(--text);font-weight:650;line-height:1.22;font-size:clamp(1.9rem,3.8vw,2.7rem);font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin:.55rem 0}
+    .receipt-check .receipt-caution{color:#ffda93}
+    .receipt-count{font-size:.9rem;color:#c3d2ca}
+    .receipt-sources{border-top:1px solid #45564e;margin-top:1rem;padding-top:.8rem}
+    .receipt-check details{margin-top:1rem}
+    .receipt summary{cursor:pointer;line-height:1.55;padding:.6rem 0;text-decoration:underline;text-underline-offset:.2em}
+    .receipt-layer{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:center;margin:.6rem 0;font-size:.91rem}
+    .receipt-layer strong{font:600 .93rem var(--mono)}
+    .receipt-layer progress{display:block;grid-column:1/-1;width:100%;height:.52rem;margin:.18rem 0;accent-color:var(--accent)}
+    #bundle-limits{margin:.85rem 0;font-size:.9rem}
+    .receipt-check [hidden]{display:none}
+    .receipt-footer{font-size:.92rem;line-height:1.6}
+    @media(max-width:820px){.receipt-grid{grid-template-columns:minmax(0,1fr)}.receipt-check{border:0;border-top:1px solid #48524d}#bundle-form textarea{font-size:.87rem;min-height:9.5rem}.receipt-check h2{font-size:1.15rem}}
+
   </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
 </head>
@@ -61,69 +97,95 @@
   <span id="main-content" tabindex="-1"></span>
   <main class="plain-page">
     <div class="container">
-      <p class="label">check it yourself</p>
-      <h1>Don't trust us. Check us.</h1>
-
-      <p>Every AMC score comes in a bundle: one signed file that holds the score and the records behind it. Anyone can check a bundle offline. You need no account and no AMC server, only the sender's public key, which you get from them some other way than the bundle. You can try it now on a real bundle we made and published.</p>
-
-      <h2>Check a bundle in this browser</h2>
-      <p>Save the <a href="verify/amc-sample-evidence.amcbundle" download>sample bundle</a> and select it below. The sample key is already filled in. For another bundle, replace it with the auditor public key from a source you trust. Keep the private signing key with its owner.</p>
-      <form id="bundle-form">
-        <label for="bundle-file">Evidence bundle (.amcbundle)</label>
-        <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
-        <label for="bundle-key">Auditor public key (Ed25519)</label>
-        <textarea id="bundle-key" spellcheck="false" autocomplete="off" rows="4" required>-----BEGIN PUBLIC KEY-----
+      <!-- checker-start -->
+      <p class="label">AMC &nbsp; / &nbsp; Evidence</p>
+      <h1>Check an agent’s record</h1>
+      <p class="receipt-intro">Find out if the signed files changed and whether the score adds up. Choose a record and the sender’s public key. Your files stay on this device.</p>
+      <!-- online-start -->
+      <p>To practice, save the <a href="verify/amc-sample-evidence.amcbundle" download>sample bundle</a> and choose it below. The sample key is filled in. This older example checks signatures only. You can also <a href="verify/score-check.html" download>save the checker for offline use</a>.</p>
+      <!-- online-end -->
+      <section class="receipt" aria-label="Check evidence">
+        <div class="receipt-grid">
+          <form id="bundle-form">
+            <label for="bundle-file"><span class="receipt-step">01</span>Choose the evidence bundle</label>
+            <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
+            <fieldset>
+              <legend><span class="receipt-step">02</span>Use a trusted public key</legend>
+              <small id="key-advice">Get the auditor’s public key separately, for example from a known contact. A key inside the bundle cannot establish who sent it. Never use a private key here.</small>
+              <label for="bundle-key-file">Open a public key file (.pub or .pem)</label>
+              <input id="bundle-key-file" type="file" accept=".pub,.pem,text/plain" aria-describedby="key-advice">
+              <label for="bundle-key">Or paste the public key</label>
+              <textarea id="bundle-key" spellcheck="false" autocomplete="off" autocapitalize="none" rows="4" maxlength="4096" required aria-describedby="key-advice" placeholder="-----BEGIN PUBLIC KEY-----">-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
 -----END PUBLIC KEY-----</textarea>
-        <button type="submit" id="check-bundle">Check on this device</button>
-        <output role="status" id="bundle-result" aria-live="polite"></output>
-      </form>
-      <p id="bundle-limits">Your file stays on this device. The browser checks an Ed25519 signature over the SHA-256 digest of the manifest, then checks each listed file’s size and hash. The limit is 32 MiB before and after decompression. Use the CLI below for the ledger chain and monitor signatures. A match cannot establish the truth of the recorded actions.</p>
+            </fieldset>
+            <button type="submit" id="check-bundle">Check on this device</button>
+          </form>
+          <section class="receipt-check" aria-labelledby="receipt-title">
+            <h2 id="receipt-title">What you can check</h2>
+            <output role="status" id="bundle-result" aria-live="polite" aria-atomic="true"></output>
+            <div id="bundle-intro">
+              <ol>
+                <li>Does the signature match the key you trust?</li>
+                <li>Do all the files match the signed list?</li>
+                <li>For supported reports, do the question scores add up to the reported result?</li>
+              </ol>
+              <p>The record can show a genuine signature and a low score. Look at what the recorder observed, what people reported and where evidence is missing.</p>
+              <p>A signature cannot tell you whether an agent made the right decision. Use a separate review for safety or compliance.</p>
+            </div>
+            <div id="bundle-analysis" hidden></div>
+          </section>
+        </div>
+        <p id="bundle-limits">Choose a .amcbundle file up to 32 MiB before and after unpacking. This checker uses Ed25519 public keys. It does not check key ownership, revocation or individual ledger signatures.</p>
+        <noscript>Enable JavaScript in this browser to run the checks on your device.</noscript>
+      </section>
+      <!-- checker-end -->
 
-      <h2>Check a real bundle in two minutes</h2>
-      <p>1. Install AMC (free, open source). The current version is the source build; the <a href="./#install">install</a> section has the commands. Check that it works:</p>
+      <h2>Check the sample’s ledger signatures too</h2>
+      <p>1. Follow the <a href="./#install">install guide</a> for the source build. Confirm the version with this command.</p>
+
       <pre><code>amc --version</code></pre>
-      <p>2. Download the sample bundle we published:</p>
+      <p>2. Download the same sample bundle.</p>
       <pre><code>curl -fsSLO https://agentmaturity.co/verify/amc-sample-evidence.amcbundle</code></pre>
-      <p>3. Save the sample's auditor public key. We publish it here, outside the bundle, because a key packed inside a bundle cannot vouch for that bundle. Its fingerprint (SHA-256 of the key file) is <code>eb6f84cc395175206962b8054442619563ceca075ff38a746739cd6df2031945</code>.</p>
+      <p>3. Save the sample’s auditor public key. The SHA-256 fingerprint of this key file is <code>eb6f84cc395175206962b8054442619563ceca075ff38a746739cd6df2031945</code>.</p>
       <pre><code>cat &gt; amc-sample-auditor.pub &lt;&lt;'EOF'
 -----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
 -----END PUBLIC KEY-----
 EOF</code></pre>
-      <p>4. Check it. The command pins (names in advance) that key and the fingerprint of the sample's monitor key, the key that signs its log of records:</p>
+      <p>4. Tell AMC which auditor key and monitor fingerprint to trust. The monitor key signs the ledger entries.</p>
       <pre><code>amc bundle verify amc-sample-evidence.amcbundle \
   --pubkey amc-sample-auditor.pub \
   --expect-monitor 93a2ad7bebb2e8b93a0de857710f9c39205f3dd29e23c8557291a0c4a470610f</code></pre>
-      <p>The first line should be this, and the exit code 0:</p>
+      <p>Expect exit code 0 and this first line.</p>
       <pre><code>Bundle verification PASSED</code></pre>
-      <p>The lines after it describe the sample: a first run on a new workspace, self-reported, with no accepted records yet.</p>
+      <p>This is a self-reported first run in a new workspace. There are no accepted activity records yet.</p>
       <p>Without the two pins, the same command prints <code>Bundle verification FAILED</code>, lists each signing key as <code>not-pinned</code> with its fingerprint, and exits 1. Anyone can sign a fake bundle with a new key and put that key inside it. So AMC trusts only keys you got from outside the bundle. With <code>--allow-unpinned --allow-unanchored</code> it only checks that nothing changed: exit code 2 and an <code>UNTRUSTED:</code> line, never a pass.</p>
 
-      <p>AMC checks the bundle's signatures, the chain of fingerprints that links its records, and its list of contents, all offline. If one byte changed after signing, the check fails. Try it: change one character anywhere in the file and run the command again. The check fails.</p>
+      <p>The command checks the signed files and the links between ledger entries. An altered signed file fails verification.</p>
 
-      <p>To check the download itself, here is the sample's SHA-256:</p>
+      <p>Compare the sample file’s SHA-256 fingerprint with this value.</p>
       <pre><code>b5860614cf52ef621693e41241c0c608c455538431263ac58aa1e18bb6029441</code></pre>
 
       <h2>What this shows, and what it does not</h2>
       <ul>
-        <li><strong>It shows who signed it and that nothing changed.</strong> The bundle you checked is exactly what was signed. Nobody edited the score, the records, or the times afterward. A signature does not show that the records are true.</li>
-        <li><strong>It does not show the agent is good.</strong> A signed bundle of weak records is still weak. So AMC reports whether there are enough records separately from the signature check. A score can back a claim only when that report says <code>READY</code>. The published sample is a first run on a new workspace: valid and signed, and it says it holds no accepted records yet.</li>
+        <li><strong>Integrity.</strong> The signed file list matches your public key. Confirm who controls that key independently.</li>
+        <li><strong>Evidence quality.</strong> Check which activities were actually recorded and which were self-reported. A correct total can still be based on too little evidence.</li>
       </ul>
 
       <h2>Check anyone's agent the same way</h2>
-      <p>When a vendor, contractor, or teammate sends you an AMC bundle, ask for their auditor public key and monitor key fingerprint. They got these when they set up AMC. Get them some other way than the bundle: their website, your contract, or a signed trust list. Then run the same commands. You need only those two keys, not their systems:</p>
+      <p>For a full record check, get the sender’s auditor public key and monitor key fingerprint through a separate channel you trust. You might find them on a trusted website, in a contract, or in a signed trust list. You can run these checks without access to the sender’s systems.</p>
       <pre><code>amc bundle verify their-agent-evidence.amcbundle \
   --pubkey their-auditor.pub \
   --expect-monitor &lt;their monitor key sha256&gt;
 amc bundle inspect their-agent-evidence.amcbundle</code></pre>
-      <p>To pin keys for many senders at once, use a signed trust list (<code>--trust-list</code> and <code>--trust-root</code>); see <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md">the trust-list guide</a>.</p>
+      <p>For several senders, see the <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TRUST_LIST.md">signed trust list guide</a>.</p>
 
       <h2>Check our releases too</h2>
       <p>You can check the installer too. It downloads one fixed GitHub Release, checks every archive against the published <code>SHA256SUMS</code>, and refuses anything that does not match.</p>
 
       <h2>How the scoring works</h2>
-      <p>The full scoring method is public: the levels, which records count and for how long, and how records line up with frameworks: <a href="methodology.html">methodology</a> · <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/METHODOLOGY_CROSSWALK.md">framework crosswalk</a>.</p>
+      <p>Read the <a href="methodology.html">scoring method</a> for the rules, limits and evidence behind each level.</p>
     </div>
   </main>
   <script src="verify/bundle-check.js"></script>
