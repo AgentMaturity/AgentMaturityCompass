@@ -101,9 +101,9 @@ test("a search token goes to one authorized service only after a non-secret ledg
       const provider = searxngSearchProvider(main.origin);
       return agentToolset({ workspace, agentId: "default", sessionId: id,
         ...(writer && { recorder: { recordProjectedEvidence: row => writer().recordProjectedEvidence(row) } }),
-        webSearchProvider: { ...provider, search(request) {
+        webSearchProvider: { ...provider, async search(request) {
           if (interrupt) withdrawn = true;
-          if (interrupt) activateKillSwitch({ workspace, issuedBy: "fixture-owner",
+          if (interrupt) await activateKillSwitch({ workspace, issuedBy: "fixture-owner",
             scope: { kind: "workspace", id: "workspace" }, mode: "stop_new_effects",
             reason: "Withdraw during search", incidentId: "inc-search" });
           return provider.search(request);
