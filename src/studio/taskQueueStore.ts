@@ -4,7 +4,7 @@ import { z } from "zod";
 import { permitRecord } from "../autonomy/workflowPermit.js";
 import { MAX_REQUEST_SCAN_CHARS, protectedWalk } from "../dataflow/detectors.js";
 import { verifyHexDigestAny } from "../crypto/keys.js";
-import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
+import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { fileSetup, fileProof, fileReview, verifyFileProof, inspectStoredFileProof, type FileVerdict } from "../attest/fileCheck.js";
 import { checkReservation } from "../attest/replyCheckSchema.js";
@@ -42,7 +42,7 @@ const draftAdmission = z.strictObject({
   role: z.enum(["parent", "first", "second"]), level: z.enum(["separate", "review-merge"]),
   reviewDigest: hex, policyDigest: hex, inputDigest: hex, children: z.tuple([hex, hex]).optional()
 });
-const draftStage = z.strictObject({ name: z.string().regex(/^amc-drafts-[a-zA-Z0-9]{6}$/), fingerprint: hex, mergeDigest: hex });
+const draftStage = z.strictObject({ parent: z.string().min(1).max(4096).optional(), name: z.string().regex(/^amc-drafts-[a-zA-Z0-9]{6}$/), fingerprint: hex, mergeDigest: hex });
 export interface DraftStop {
   sessionId: string | null;
   teardown: "sealed" | "released" | "not-started" | "unconfirmed";
@@ -117,7 +117,8 @@ function assertChange(workspace: string, old: QueueHead | null, row: Body, archi
   if (old === null) {
     const a = row.admission;
     if (a?.draft && (a.input.detached || a.input.tools !== "none" || a.input.maxSteps !== 1 || a.input.maxTokens !== 1024 ||
-        a.workflow || a.scheduleId || a.occurrence || (a.draft.role === "parent") !== (a.parentTaskId === null))) refuse();
+        a.workflow || a.scheduleId || a.occurrence || (a.draft.role === "parent") !== (a.parentTaskId === null) ||
+        (!archived && (a.draft.role === "parent") !== !!a.draft.children))) refuse();
     if (!row.admission || (!a?.draft && !a?.input.detached) || row.seq || row.previous || row.state !== "QUEUED" || row.attempt || row.sessionId || row.claimId ||
       nativeTaskId(row.admission.principalId, row.admission.input.clientRequestId) !== row.taskId) refuse();
   } else {
@@ -136,14 +137,22 @@ function assertChange(workspace: string, old: QueueHead | null, row: Body, archi
   }
   const draft = old?.admission.draft;
   const isParent = draft?.role === "parent";
-  if (row.stage && (!isParent || draft.level !== "review-merge" || row.state !== "RUNNING" || old?.state !== "CLAIMED" ||
+  if (row.stage && ((!archived && !row.stage.parent) || !isParent || !draft.children || draft.level !== "review-merge" || row.state !== "RUNNING" || old?.state !== "CLAIMED" ||
       row.sessionId || row.epoch)) refuse();
   if (draft && (old?.state === "QUEUED" ? row.state !== "CLAIMED" :
       !row.stage && row.state !== "FAILED" && row.state !== "NOT_CHECKABLE")) refuse();
-  if (isParent && (row.sessionId || (queueTerminal(row.state) && row.teardown !== "not-started"))) refuse();
+  // The first preview sealed a delivery on the parent without a staging event. Only read
+  // these old transitions after signature verification. They cannot authorize a new delivery.
+  const historical = archived && isParent && !draft.children && old?.state === "CLAIMED" && !old.stage &&
+    !row.stage && !row.sessionId && !row.epoch && (
+      (row.teardown === "unconfirmed" && !row.delivery && row.state === "FAILED" && row.reason === "DRAFT_FAILED") ||
+      (row.teardown === "sealed" && row.delivery && (
+        (row.state === "FAILED" && row.reason === "MERGE_CONFLICT" && !row.delivery.combined) ||
+        (row.state === "NOT_CHECKABLE" && row.reason === (row.delivery.combined ? "DRAFTS_COMBINED" : "DRAFTS_SEPARATE")))));
+  if (isParent && (row.sessionId || (queueTerminal(row.state) && row.teardown !== "not-started" && !historical))) refuse();
   if (row.delivery && (!draft || draft.role !== "parent" || !queueTerminal(row.state) ||
       (row.delivery.combined && (draft.level !== "review-merge" || row.state !== "NOT_CHECKABLE" ||
-        old?.stage?.mergeDigest !== row.delivery.mergeDigest)))) refuse();
+        (!historical && old?.stage?.mergeDigest !== row.delivery.mergeDigest))))) refuse();
   const unlinked = assertFileCheck(workspace, old, row, archived);
   if (queueTerminal(row.state) !== (row.teardown !== null))
     throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
@@ -163,7 +172,8 @@ function project(ledger: Ledger, head: QueueHead): void {
 }
 
 const session = (taskId: string, seq: number | "*") => `task-queue-${taskId}-${seq}`;
-function authenticate(ledger: Ledger, taskId: string, forAgent?: string): QueueHead | null {
+function authenticate(ledger: Ledger, taskId: string, forAgent?: string,
+    verifier?: ReturnType<typeof createOperationalEvidenceVerifier>): QueueHead | null {
   if (!hex.safeParse(taskId).success) refuse();
   const { workspace, db } = ledger, pattern = session(taskId, "*");
   // Count sessions too. Losing only an event (or only the index) must never rewind a task.
@@ -172,7 +182,7 @@ function authenticate(ledger: Ledger, taskId: string, forAgent?: string): QueueH
   if (events.length !== count.n || events.length > 256) refuse();
   if (!events.length) return forAgent === undefined ? null : refuse();
   const keys = legacyLedgerRowKeys(workspace);
-  if (operationalEvidenceProblems(workspace, events, { ledger }).length) refuse();
+  if ((verifier ?? createOperationalEvidenceVerifier(workspace, { ledger }))(events).length) refuse();
   let head: QueueHead | null = null;
   for (const [seq, event] of events.entries()) {
     const id = session(taskId, seq), record = ledger.getSessionById(id);
@@ -278,9 +288,10 @@ export function taskQueue(workspace: string) {
     series(taskIds: readonly string[]): QueueHead[] {
       if (taskIds.length > 32) refuse();
       return using(false, ledger => {
+        const verify = createOperationalEvidenceVerifier(workspace, { ledger });
         const heads: QueueHead[] = [];
         for (const id of taskIds) {
-          const head = authenticate(ledger, id);
+          const head = authenticate(ledger, id, undefined, verify);
           if (!head) break;
           heads.push(head);
         }
@@ -322,6 +333,34 @@ export function taskQueue(workspace: string) {
         return advance(ledger, head, "CLAIMED");
       }));
     },
+    /** Rebuild missing or inconsistent draft entries once on startup. The index cannot tell
+     * us which admissions survived. Reading sealed history also works with no task_queue rows. */
+    repairDraftIndex(): void {
+      const repair = using(false, ledger => {
+        const ids = ledger.db.prepare("SELECT session_id FROM sessions WHERE session_id GLOB 'task-queue-*-0' AND binary_path=?")
+          .all(TASK_QUEUE_BINARY) as { session_id: string }[];
+        if (!ids.length) return [];
+        const consistent = ledger.db.prepare(`SELECT 1 FROM task_queue WHERE task_id=? AND head_digest=? AND state=?
+          AND parent_task_id IS ? AND session_id IS ? AND schedule_id IS NULL AND updated_ts=?`);
+        const verify = createOperationalEvidenceVerifier(workspace, { ledger });
+        const changes: string[] = [];
+        for (const { session_id } of ids) {
+          const id = session_id.slice("task-queue-".length, -2);
+          const head = authenticate(ledger, id, undefined, verify);
+          if (head?.admission.draft && !consistent.get(id, head.digest, head.state, head.admission.parentTaskId, head.sessionId, head.ts))
+            changes.push(id);
+        }
+        return changes;
+      });
+      if (repair.length) using(true, ledger => {
+        const verify = createOperationalEvidenceVerifier(workspace, { ledger });
+        for (const id of repair) {
+          const head = authenticate(ledger, id, undefined, verify);
+          if (!head?.admission.draft) refuse();
+          project(ledger, head);
+        }
+      });
+    },
     /** The index only locates candidates. Read all three signed heads before cleanup. */
     oldDraftParents(before: number): string[] {
       return using(false, ledger => {
@@ -331,11 +370,11 @@ export function taskQueue(workspace: string) {
       });
     },
     stageDrafts(parent: QueueHead, stage: z.infer<typeof draftStage>) {
-      if (parent.admission.draft?.role !== "parent") refuse();
+      if (parent.admission.draft?.role !== "parent" || !parent.admission.draft.children) refuse();
       return using(true, ledger => advance(ledger, parent, "RUNNING", { stage }));
     },
     stopDrafts(heads: readonly QueueHead[], reason: "DRAFT_FAILED" | "REVIEW_EXPIRED", stops: readonly DraftStop[]) {
-      assertPair(heads);
+      assertDraftPair(heads);
       if (stops.length !== 2) refuse();
       return using(true, ledger => heads.map((head, i) => {
         if (!i) return advance(ledger, head, "FAILED", { reason, teardown: "not-started" });
@@ -348,7 +387,8 @@ export function taskQueue(workspace: string) {
     /** Finish all three or none. The parent never runs a session. A conflict cannot invalidate a recorded reply. */
     finishDrafts(heads: readonly QueueHead[], outcome: "COMBINED" | "SEPARATE" | "MERGE_CONFLICT",
         evidence: { sessionIds: [string, string]; delivery: DraftDelivery }) {
-      assertPair(heads);
+      assertDraftPair(heads);
+      if (!heads[0]!.admission.draft?.children) refuse();
       const { sessionIds, delivery } = evidence;
       const blocked = outcome === "MERGE_CONFLICT";
       if (delivery.children.some((id, i) => id !== heads[i + 1]!.taskId) || sessionIds[0] === sessionIds[1] ||
@@ -363,10 +403,26 @@ export function taskQueue(workspace: string) {
   };
 }
 
-function assertPair(heads: readonly QueueHead[]) {
+export function draftChildId(parent: string, index: number) {
+  const h = sha256Hex("amc/child-draft/v1/" + parent + "/" + index);
+  return [h.slice(0, 8), h.slice(8, 12), "4" + h.slice(13, 16), "b" + h.slice(17, 20), h.slice(20, 32)].join("-");
+}
+
+/** Older draft requests derived the child IDs from the parent's signed request key. */
+export function draftChildren(parent: QueueHead): string[] {
+  const { draft, principalId, input } = parent.admission;
+  if (draft?.role !== "parent") refuse();
+  return draft.children ?? [0, 1].map(i => nativeTaskId(principalId, draftChildId(input.clientRequestId, i)));
+}
+
+export function assertDraftPair(heads: readonly QueueHead[]) {
   const parent = heads[0], approval = parent?.admission.draft;
-  if (!parent || !approval?.children || heads.length !== 3 || heads.some((h, i) =>
+  if (!parent || !approval || heads.length !== 3) refuse();
+  const children = draftChildren(parent);
+  if (heads.some((h, i) =>
       h.state !== (!i && h.stage ? "RUNNING" : "CLAIMED") || h.admission.draft?.role !== ["parent", "first", "second"][i] ||
       h.admission.draft?.reviewDigest !== approval.reviewDigest || h.admission.principalId !== parent.admission.principalId ||
-      h.admission.parentTaskId !== (i ? parent.taskId : null) || (i > 0 && approval.children![i - 1] !== h.taskId))) refuse();
+      h.admission.draft.policyDigest !== approval.policyDigest || h.admission.draft.level !== approval.level ||
+      h.admission.input.agentId !== parent.admission.input.agentId ||
+      h.admission.parentTaskId !== (i ? parent.taskId : null) || (i > 0 && children[i - 1] !== h.taskId))) refuse();
 }

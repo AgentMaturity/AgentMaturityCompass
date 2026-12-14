@@ -334,8 +334,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     if (closing) return;
     if (enabled) workflows.tick();
     if (!recovering && Date.now() >= nextDraftCheck) {
+      const startup = !nextDraftCheck || draftWarning;
       nextDraftCheck = Date.now() + 60_000;
-      recovering = recoverDrafts(workspace, settleChild).then(() => { draftWarning = false; }, () => {
+      recovering = recoverDrafts(workspace, settleChild, Date.now(), startup).then(() => { draftWarning = false; }, () => {
         if (!draftWarning) process.stderr.write("Could not check old draft records. Review the local SQLite ledger and recorder.\n");
         draftWarning = true;
       }).finally(() => { recovering = undefined; });

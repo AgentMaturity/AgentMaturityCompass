@@ -10,7 +10,7 @@ import { readTrialReply } from "../studio/nativePractice.js";
 import { nativeTaskId, NativeTaskDescriptors, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
 import { NativeTaskServiceError, STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { matchesTrialConnection } from "../studio/nativeTrial.js";
-import { assertQueueText, taskQueue, type DraftDelivery } from "../studio/taskQueueStore.js";
+import { assertQueueText, draftChildId, taskQueue, type DraftDelivery } from "../studio/taskQueueStore.js";
 import { actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
 import { sha256Hex } from "../utils/hash.js";
 import { a4Fail, readJson, type A4Route } from "./a4Router.js";
@@ -45,11 +45,6 @@ function checkApproval(workspace: string, requested: Request["level"]) {
   throw blocked();
 }
 
-function childId(parent: string, index: number) {
-  const h = sha256Hex("amc/child-draft/v1/" + parent + "/" + index);
-  return [h.slice(0, 8), h.slice(8, 12), "4" + h.slice(13, 16), "b" + h.slice(17, 20), h.slice(20, 32)].join("-");
-}
-
 function prepare(route: A4Route, project: string, body: Request) {
   const { level, connection, provider, model, clientRequestId, expectedHeadSeq } = body;
   if (!matchesTrialConnection(provider, connection) || (model === undefined) !== (provider === "stub"))
@@ -58,7 +53,7 @@ function prepare(route: A4Route, project: string, body: Request) {
   const one = (index: 0 | 1) => {
     const { file, example } = body.drafts[index];
     const reviewed = prepareReview(route, project, { provider, connection, model, expectedHeadSeq,
-      clientRequestId: childId(clientRequestId, index), example });
+      clientRequestId: draftChildId(clientRequestId, index), example });
     // Check the fictional text separately. The user's complete brief is kept in the trial, never copied into the queue.
     assertQueueText({ ...reviewed.input, prompt: example });
     const taskId = nativeTaskId(reviewed.actor.principalId, reviewed.input.clientRequestId);

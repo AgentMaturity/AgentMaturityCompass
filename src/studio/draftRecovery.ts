@@ -5,7 +5,7 @@ import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
-import { taskQueue, type DraftStop, type QueueHead } from "./taskQueueStore.js";
+import { assertDraftPair, draftChildren, taskQueue, type DraftStop, type QueueHead } from "./taskQueueStore.js";
 
 export const reviewWindow = 30 * 60_000;
 type Settle = (child: QueueHead) => Promise<DraftStop>;
@@ -52,12 +52,11 @@ export function settleDraft(hooks: Owner): Settle {
 export async function stopPair(workspace: string, parentId: string, settle: Settle, expiredBefore?: number) {
   const queue = taskQueue(workspace), parent = queue.read(parentId);
   const approval = parent?.admission.draft;
-  if (!parent || approval?.role !== "parent" || !approval.children || !["CLAIMED", "RUNNING"].includes(parent.state) ||
+  if (!parent || approval?.role !== "parent" || !["CLAIMED", "RUNNING"].includes(parent.state) ||
       (expiredBefore !== undefined && parent.ts > expiredBefore)) return;
-  const heads = queue.series([parentId, ...approval.children]);
-  if (heads.length !== 3 || heads[0]?.digest !== parent.digest || heads.slice(1).some(h => h.state !== "CLAIMED" ||
-      h.admission.parentTaskId !== parentId || h.admission.principalId !== parent.admission.principalId ||
-      h.admission.draft?.reviewDigest !== approval.reviewDigest)) return unresolved();
+  const heads = queue.series([parentId, ...draftChildren(parent)]);
+  if (heads[0]?.digest !== parent.digest) return unresolved();
+  assertDraftPair(heads);
   if (parent.stage) discardDraftDirectory(parent.stage);
   const results = await Promise.allSettled([settle(heads[1]!), settle(heads[2]!)]);
   if (results[0].status !== "fulfilled" || results[1].status !== "fulfilled") return unresolved();
@@ -65,12 +64,17 @@ export async function stopPair(workspace: string, parentId: string, settle: Sett
 }
 
 /** Independent of browser polling and the detached-execution switch. Never sends another model request. */
-export async function recoverDrafts(workspace: string, settle: Settle, now = Date.now()) {
+export async function recoverDrafts(workspace: string, settle: Settle, now = Date.now(), startup = true) {
   // A workspace without a signed SQLite ledger cannot have a signed draft queue.
   if (!statSync(join(workspace, ".amc", "evidence.sqlite"), { throwIfNoEntry: false })) return;
   const before = now - reviewWindow;
   let failed = false;
-  for (const parent of taskQueue(workspace).oldDraftParents(before)) {
+  const queue = taskQueue(workspace);
+  if (startup) {
+    try { queue.repairDraftIndex(); }
+    catch { failed = true; }
+  }
+  for (const parent of queue.oldDraftParents(before)) {
     try { await stopPair(workspace, parent, settle, before); }
     catch { failed = true; }
   }

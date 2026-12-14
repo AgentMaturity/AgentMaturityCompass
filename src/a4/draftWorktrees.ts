@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -10,7 +10,7 @@ export const draftName = z.string().regex(/^[a-z][a-z0-9-]{0,35}\.txt$/)
   .refine(name => !/^(con|prn|aux|nul|com\d|lpt\d)\./.test(name));
 const exec = promisify(execFile);
 const id = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-export interface DraftDirectory { name: string; fingerprint: string }
+export interface DraftDirectory { parent?: string; name: string; fingerprint: string }
 function identify(root: string): string {
   const info = lstatSync(root, { bigint: true });
   if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077n) !== 0n ||
@@ -20,19 +20,24 @@ function identify(root: string): string {
 }
 
 export function createDraftDirectory() {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "amc-drafts-"));
-  const identity = { name: basename(root), fingerprint: identify(root) };
+  const parent = realpathSync(tmpdir());
+  const root = mkdtempSync(join(parent, "amc-drafts-"));
+  const identity = { parent, name: basename(root), fingerprint: identify(root) };
   return { root, identity };
 }
 
 /** A name alone never authorizes removing a checkout. Only a directory created for this exact operation qualifies. */
 export function discardDraftDirectory(identity: DraftDirectory): void {
   if (!/^amc-drafts-[a-zA-Z0-9]{6}$/.test(identity.name)) throw new Error("Invalid private draft directory.");
-  const root = join(realpathSync(tmpdir()), identity.name);
+  // TMPDIR can change between Studio launches. Never search elsewhere for a matching basename.
+  const parent = identity.parent ?? realpathSync(tmpdir());
+  if (!isAbsolute(parent) || realpathSync(parent) !== parent) throw new Error("Private draft location changed.");
+  const root = join(parent, identity.name);
   try {
     if (identify(root) !== identity.fingerprint) throw new Error("Private draft directory identity changed.");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    // Older records lack the original parent path. A miss there cannot confirm disposal.
+    if (identity.parent && (error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
   rmSync(root, { recursive: true, force: true });

@@ -141,9 +141,19 @@ test("a restarted supervisor closes abandoned drafts and disposes only of the si
   writeFileSync(join(scratch.root, "draft-one.txt"), "made-up example");
   expect(() => discardDraftDirectory({ ...scratch.identity, fingerprint: sha256Hex("elsewhere") })).toThrow();
   const none = async () => ({ sessionId: null, teardown: "not-started" as const });
-  await recoverDrafts(workspace, none, Date.now());
+  // The index can be absent or stale. Neither case can hide a signed admission across restarts.
+  const ledger = openLedger(workspace);
+  try {
+    ledger.db.prepare("DELETE FROM task_queue WHERE task_id=?").run(parent.taskId);
+    ledger.db.prepare("UPDATE task_queue SET state='FAILED' WHERE task_id=?").run(waiting[0]!.taskId);
+    await recoverDrafts(workspace, none, Date.now());
+    const lookup = ledger.db.prepare("SELECT state FROM task_queue WHERE task_id=?");
+    expect.soft(lookup.get(parent.taskId)).toEqual({ state: "RUNNING" });
+    expect.soft(lookup.get(waiting[0]!.taskId)).toEqual({ state: "CLAIMED" });
+  } finally { ledger.close(); }
   expect(existsSync(scratch.root)).toBe(true);
   expect(queue.read(parent.taskId)?.state).toBe("RUNNING");
+  vi.stubEnv("TMPDIR", mkdtempSync(join(tmpdir(), "amc-different-temp-")));
   const later = Date.now() + reviewWindow + 1;
   await recoverDrafts(workspace, none, later);
   await recoverDrafts(workspace, none, later);
