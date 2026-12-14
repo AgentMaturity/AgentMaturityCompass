@@ -10,7 +10,7 @@ const labels = {
   unavailable: "This account did not allow plan use. Check your OpenAI settings or use an API key."
 };
 
-export function mountChatGPT(post, previous) {
+export function mountChatGPT(post, previous, { savedTask = false } = {}) {
   const host = document.getElementById("trialPlan");
   if (!host) return;
   const submit = host.closest("form").querySelector("button[type=submit]");
@@ -70,6 +70,12 @@ export function mountChatGPT(post, previous) {
     const action = event.target.closest("[data-plan]")?.dataset.plan;
     if (action) void update(action);
   });
+  if (savedTask) {
+    // Even a model list can refresh an account token. Reading history needs neither.
+    render("<p>Check your connection to run this task again. You can review earlier runs without signing in to ChatGPT.</p>" +
+      button("Check ChatGPT connection", "status"));
+    return;
+  }
   submit.disabled = true;
   void update("status");
 }

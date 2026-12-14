@@ -413,6 +413,47 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await click("Check recent runs");
       await check(page.locator("#trialHistory")).toContainText("No repeats");
       expect(dispatches).toHaveLength(2);
+      if (scripted && !repeatSuggestion) {
+        // Same saved setup surface with a connected ChatGPT fixture. Observe requests before explicit consent.
+        const viewDraft = page.url();
+        const calls: string[] = [];
+        const planApi = "**/api/v1/a4/connections/chatgpt";
+        await page.route(planApi, async route => {
+          const { action } = route.request().postDataJSON();
+          calls.push(action);
+          await route.fulfill({ json: { ok: true, data: action === "models"
+            ? { models: [{ id: "fixture-gpt", name: "Fixture GPT" }] } : { state: "connected" } } });
+        });
+        await page.route("**/api/v1/native-tasks?agentId=*", async route => {
+          const response = await route.fetch();
+          const json = await response.json();
+          for (const row of json.data.tasks) if (row.trial && row.provider === "llamacpp") {
+            row.provider = "chatgpt"; row.model = "fixture-gpt"; row.trial.connection = "chatgpt";
+          }
+          await route.fulfill({ response, json });
+        }, { times: 1 });
+        await page.goto(viewDraft);
+        await check(page.locator("#trialPlan")).toBeVisible({ timeout: 15_000 });
+        await click("Check recent runs");
+        await check(page.locator("#trialHistory")).toContainText("No repeats");
+        expect.soft(calls).toEqual([]);
+        await page.route("**/api/v1/a4/options", async route => {
+          const response = await route.fetch();
+          const json = await response.json();
+          json.data.workspace.readOnly = true;
+          await route.fulfill({ response, json });
+        }, { times: 1 });
+        const prompt = page.getByRole("button", { name: "Check ChatGPT connection" });
+        await check(prompt).toBeVisible();
+        await check(page.getByRole("button", { name: "Review this run" })).toBeDisabled();
+        await prompt.click();
+        await check(page.locator("#trialModel")).toHaveValue("fixture-gpt");
+        expect(calls).toEqual(["status", "models"]);
+        await page.unroute(planApi);
+        await page.goto(f.base + "/console/home");
+        await check(page.getByRole("link", { name: "Continue", exact: true }).first()).toBeVisible({ timeout: 20_000 });
+        await check(page.getByRole("link", { name: "Try this draft", exact: true })).toHaveCount(0);
+      }
       await page.goto(f.base + "/console/home");
       await page.locator("#homeBuildTile").click({ timeout: 15_000 });
       await page.locator("#trialDrafts summary").click({ timeout: 15_000 });

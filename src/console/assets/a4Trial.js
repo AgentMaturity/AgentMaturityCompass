@@ -121,7 +121,7 @@ export async function mountTrial() {
         suggestedFor = fromStarter ? selection : undefined;
         const plan = current.provider === "chatgpt" ? view.connectionOptions({ id: "chatgpt" }) : "";
         draw(2, view.frame(2, "Run your saved task", repeatForm(project, draft, current, example, plan), project));
-        if (plan) mountChatGPT(post, current.model);
+        if (plan) mountChatGPT(post, current.model, { savedTask: true });
         return;
       }
       unavailable = !!current || mode === "return";

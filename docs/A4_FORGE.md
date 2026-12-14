@@ -128,6 +128,8 @@ The files need the same recorder, signing key, Studio user, agent, job, pack, co
 
 **Who can read the setup?** Saving is optional. It puts a link to the recorded run and the text of any checks in an encrypted project note. People with project access can read that note. An **Exact reply** check shares the full expected answer. Use fictional checks and keep sensitive information out. **Remove shortcut** blocks new uses of the saved setup. The notes, recorded runs and earlier comparisons stay in project history.
 
+You can read a saved ChatGPT task and check its recent runs without contacting OpenAI. To run it again, choose **Check ChatGPT connection**. If connected, Studio asks OpenAI for your available models. You still review the input before sending it.
+
 The shortcut stores no account access or API key. You may need to sign in again or provide a new one-time key. The model name can stay the same while an account or model version changes. This feature is for your own active Aspire draft. A sample, a manually pasted reply or a practice batch cannot become a saved setup. A personal assessment leaves all release approvals in place.
 
 ### Test whether the agent follows a rule
