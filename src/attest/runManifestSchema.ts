@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { replyCheck } from "./replyCheckSchema.js";
+export { REPLY_TYPE, checkReservation, checkVerdict, withoutReplyProof } from "./replyCheckSchema.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 
 export class UnsupportedRunSummary extends Error {
@@ -56,7 +58,7 @@ export const runManifestSchema = z.strictObject({
   sessionRoot: hash, startedAt: z.number().int(), endedAt: z.number().int(), eventCount: z.number().int().positive(),
   identity, harnesses: z.array(harness).min(1), requests: z.array(request).min(1),
   trial: z.strictObject({ reviewDigest: hash, headDigest: hash, answersDigest: hash, packDigest: hash.nullable(),
-    connection: z.enum(["sample", "key", "configured", "local", "chatgpt"]) }).nullable(),
+    connection: z.enum(["sample", "key", "configured", "local", "chatgpt"]), check: replyCheck.optional() }).nullable(),
   replies: z.array(hash),
   endings: z.array(z.enum(["complete", "cancelled", "error", "interrupted", "max_steps", "max_tokens", "blocked", "unknown"]))
 }).refine(run => {

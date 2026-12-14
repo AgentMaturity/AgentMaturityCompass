@@ -26,7 +26,9 @@ function makeWriteCheck(config) {
   const roots = paths([operator, ...config.protectedRoots, process.env.AMC_TEST_EXTRA_PROTECTED_HOME]);
   // A scratch exception can never expose the account's actual AMC or Claude data.
   const sealed = operator ? [".amc", ".claude", ".config/amc"].map(name => path.join(operator, name)) : [];
-  const allowed = paths([realpath(path.join(__dirname, "../..")), ...config.allowedRoots]);
+  const project = path.join(__dirname, "../..");
+  const allowed = paths([...(process.permission && !process.permission.has("fs.read", project) ? [] : [realpath(project)]),
+    ...config.allowedRoots]);
   const writeReceipt = fs.writeFileSync;
   let violation;
   function assertAllowed(target) {
@@ -95,7 +97,9 @@ function wrapFs(api, method, indexes, baseMethod, check, restorers) {
 // remains sealed, including NODE_OPTIONS, and it can report a refusal to the owning test file.
 function guardChildren(preload, restorers) {
   const isNode = file => typeof file === "string" && (file === process.execPath || /^node(?:\.exe)?$/i.test(path.basename(file)));
-  const guardedArgs = args => args.includes(preload) ? args : ["--require", preload, ...args];
+  // A read-restricted child still needs this exact test guard. Leave its write permissions untouched.
+  const guardedArgs = args => args.includes(preload) ? args : ["--require", preload,
+    ...(args.includes("--permission") || args.includes("--experimental-permission") ? ["--allow-fs-read=" + __filename] : []), ...args];
   const spawn = cp.ChildProcess.prototype.spawn;
   cp.ChildProcess.prototype.spawn = function (options) {
     if (!isNode(options.file)) return spawn.call(this, options);

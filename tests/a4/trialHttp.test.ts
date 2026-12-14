@@ -9,7 +9,7 @@ import { readEventPayload } from "../../src/session/eventPayload.js";
 import { foldSurfaceEntries } from "../../src/session/surfaceProjection.js";
 import { aspireAnswers } from "./a4Harness.js";
 
-test("real Studio admits a new A4 draft through its own owner session and verifies a tool-free sample without a second dispatch", async () => {
+test.each([true, false])("real Studio verifies a tool-free A4 sample without a second dispatch (reply rules %s)", async checked => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {
     const create = await f.request("/api/v1/a4/projects", { body: { clientRequestId: randomUUID(), name: "Invoice desk", expertise: "novice" } });
@@ -19,7 +19,9 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     const save = await f.request(path + "/stages/aspire/answers",
       { body: { clientRequestId: randomUUID(), expectedHeadSeq: create.body.data.seq, answers: aspireAnswers() } });
     expect(save.status, JSON.stringify(save.body)).toBe(201);
+    const checks = { include: "secret-free-purple-lantern", avoid: "medieval castle", maxCharacters: 4000 };
     const body = { expectedHeadSeq: save.body.data.seq, clientRequestId: randomUUID(), provider: "stub",
+      ...(checked ? { checks } : {}),
       connection: "sample", example: "A fictional invoice is missing a date." };
     const local = await f.request(path + "/trial/review", { body: { ...body, provider: "ondevice", connection: "local",
       model: "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c" } });
@@ -37,6 +39,19 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     }
     const review = await f.request(path + "/trial/review", { body });
     expect(review.status, JSON.stringify(review.body)).toBe(200);
+    if (checked) {
+      expect(review.body.data.prompt).not.toContain(checks.include);
+      expect(review.body.data.checksDigest).toMatch(/^[0-9a-f]{64}$/);
+      for (const invalid of [{}, { include: " " }, { command: "example" }, { maxCharacters: 0 }, { maxCharacters: 8193 }]) {
+        const res = await f.request(path + "/trial/review", { body: { ...body, checks: invalid } });
+        expect(res.status).toBe(400);
+      }
+      for (const changed of [undefined, { ...checks, maxCharacters: 2000 }]) {
+        const res = await f.request(path + "/trial/run", { body: { ...body, checks: changed, confirmed: true,
+          reviewDigest: review.body.data.reviewDigest } });
+        expect(res.status).toBe(409);
+      }
+    }
     const submit = () => f.request(path + "/trial/run", { body: { ...body, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
     const start = await submit();
     expect(start.status, JSON.stringify(start.body)).toBe(200);
@@ -76,6 +91,24 @@ test("real Studio admits a new A4 draft through its own owner session and verifi
     expect(keyFingerprint).toBe(pin);
     const { verifyRunManifest } = await import("../../src/attest/runManifestVerification.js");
     const run = verifyRunManifest(manifest, pin);
+    if (checked) {
+      const proof = run.trial?.check?.proof;
+      expect(proof).toBeDefined();
+      const verdict = JSON.parse(Buffer.from(proof!.payload, "base64").toString("utf8"));
+      expect(verdict).toMatchObject({ role: "verifier", status: "did-not-pass", rules: [
+        { kind: "include", passed: false }, { kind: "avoid", passed: true }, { kind: "maxCharacters", passed: true }
+      ] });
+      expect(response.body.data.replyCheck).toEqual(verdict);
+      expect(JSON.stringify(task)).not.toContain(checks.include);
+      expect(JSON.stringify(response.body.data)).not.toContain(checks.include);
+      expect((await download()).body.data.runCode).toBe(response.body.data.runCode);
+      const rows = openLedger(f.workspace, { readonly: true });
+      try {
+        const ordered = rows.db.prepare("SELECT DISTINCT session_id FROM evidence_events WHERE session_id GLOB 'reply-check-*' OR session_id=? ORDER BY rowid").all(current.sessionId);
+        expect(ordered).toEqual([{ session_id: expect.stringMatching(/^reply-check-begin-/) },
+          { session_id: current.sessionId }, { session_id: expect.stringMatching(/^reply-check-result-/) }]);
+      } finally { rows.close(); }
+    } else expect(run.trial?.check).toBeUndefined();
     expect(run).toMatchObject({ schema: "amc.run-manifest/v2", sessionSha256: sha256Hex(current.sessionId),
       identity: { agentId, trigger: { kind: "studio", provider: "LOCAL_USER" } },
       trial: { reviewDigest: review.body.data.reviewDigest, connection: "sample" } });

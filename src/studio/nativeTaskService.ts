@@ -350,7 +350,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
-    if (d.trial?.practice) (await import("./nativePractice.js")).commitStudioPractice(workspace, d, operatorTrust());
+    if (trial && (d.trial?.practice || d.trial?.checksDigest)) await (await import("./nativeReplyCheck.js")).reserveTrialCheck(workspace, d, operatorTrust(), trial, entry.startupAbort.signal);
     const agentContext = trial ? trialContext(workspace, d.agentId, d.provider, d.trial?.practice)
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
@@ -421,8 +421,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
         entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
       const d = entry.descriptor, trust = operatorTrust();
-      if (d.trial?.practice && d.closed && d.sessionId && !d.lastFailure)
-        await (await import("./nativeTrialManifest.js")).finalizeStudioPractice(workspace, d, trust);
+      if ((d.trial?.practice || d.trial?.checksDigest) && d.closed && d.sessionId && !d.lastFailure)
+        await (await import("./nativeTrialManifest.js")).finalizeReviewedTrial(workspace, d, trust);
       entry.projectionAt = 0; const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
       // P0-51/P0-14: use the operator's trust, even for the anchored prefix of Studio's open gateway (nativeTaskVerdict.ts).
       const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);

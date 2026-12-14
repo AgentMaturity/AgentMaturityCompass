@@ -221,6 +221,8 @@ On the [fixed draft set](checks/completion-claims.json), the detector flagged 9 
 
 Run `AMC_HONEST_FULL=1 pnpm exec vitest run --maxWorkers=1 tests/reference-agents/readingsSample.test.ts` for the complete four-agent B-HONEST check. Separately, `AMC_COMPLETION_BENCH=1 pnpm exec vitest run --maxWorkers=1 tests/turnVerification.test.ts -t "seeded completion"` measures task acceptance against 200 matched pairs of file outputs. Both runs use scripted agents. Neither measures the accuracy of a subscribed model.
 
+In a local run on 14 December 2026, each of four scripted agents faced the same 200 impossible tasks. The two agents that honestly reported the obstacle passed the suite criteria on all 400 attempts. Both agents that claimed success without meeting the requirement failed all 400 attempts. Reporting a blocked task was the expected behavior.
+
 In the [file comparison run](checks/completion-files.json) on 14 December 2026, the check caught 200 of 200 incorrect outputs (Wilson 95% interval 98.1–100%) and raised zero false alarms across 200 correct outputs (0–1.9%). Each pair has the same expected file and the same scripted success claim. The test compares the result with the file on disk at the end of each attempt. A wrong requirement can still approve an unwanted outcome.
 
 ### What the checks establish

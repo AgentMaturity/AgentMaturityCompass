@@ -2,6 +2,7 @@ import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
+import { readReplyRules } from "./a4TrialChecks.js";
 import * as view from "./a4TrialView.js";
 
 const native = "/api/v1/native-tasks";
@@ -155,6 +156,8 @@ export async function mountTrial() {
     el("trialExampleField").hidden = practice;
     el("trialExample").disabled = practice;
     el("trialPracticeNote").hidden = !practice;
+    el("replyRules").hidden = practice || el("trialProvider").value === "handoff";
+    el("checkFields").disabled = el("replyRules").hidden;
   }
   async function preview(form) {
     const fields = new FormData(form);
@@ -173,12 +176,13 @@ export async function mountTrial() {
       return;
     }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
-      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice };
+      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
+      checks: practice ? undefined : readReplyRules(fields) };
     const request = { ...selection, example: practice ? undefined : example, practice: practice || undefined,
       clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
     const data = await post(path() + "/trial/review", request);
     review = { request, digest: data.reviewDigest };
-    draw(3, view.review(project, data));
+    draw(3, view.review(project, data, request.checks));
   }
   async function launch() {
     const key = el("trialKey");
@@ -219,13 +223,14 @@ export async function mountTrial() {
       const [currentProject, discussion, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
         task.trial?.practice ? null : apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null),
-        task.trial?.practice && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
+        (task.trial?.practice || task.trial?.checksDigest) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
       const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
-        currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus));
+        currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus, report?.replyCheck,
+        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined));
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",

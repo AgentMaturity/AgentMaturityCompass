@@ -84,21 +84,36 @@ async function verify(file, code) {
   const [signature] = envelope.signatures;
   if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
   if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
+  const run = AMCManifest.runManifestSchema.parse(await signedPayload(envelope, publicKeyPem, type));
+  const check = run.trial?.check;
+  if (!check) return { run };
+  const { setup, proof } = check;
+  const id = await digest(setup.verifierKeyPem);
+  AMCManifest.checkReservation(setup, id, match[1], run.monitorFingerprint, run.trial.reviewDigest, run.startedAt);
+  if (!proof) return { run };
+  if (proof.signatures[0].keyid !== id) return invalid;
+  const checked = await signedPayload(proof, setup.verifierKeyPem, AMCManifest.REPLY_TYPE);
+  const original = await digest(canonical(AMCManifest.withoutReplyProof(run)));
+  return { run, verdict: AMCManifest.checkVerdict(checked, original, run.endedAt, setup) };
+}
+async function signedPayload(envelope, publicKeyPem, type) {
+  const [signature] = envelope.signatures;
+  if (envelope.payloadType !== type) throw new Error();
   const pem = /^-----BEGIN PUBLIC KEY-----\n([a-zA-Z0-9+/=\n]+)\n-----END PUBLIC KEY-----\n$/.exec(publicKeyPem);
-  if (!pem) return invalid;
+  if (!pem) throw new Error();
   const key = await crypto.subtle.importKey("spki", decode(pem[1].replaceAll("\n", "")), { name: "Ed25519" }, false, ["verify"]);
   const payload = decode(envelope.payload);
   const prefix = bytes(`DSSEv1 ${bytes(type).length} ${type} ${payload.length} `);
   const message = new Uint8Array(prefix.length + payload.length);
   message.set(prefix);
   message.set(payload, prefix.length);
-  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) return invalid;
+  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) throw new Error();
   const body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
   const run = JSON.parse(body);
-  if (canonical(run) !== body) return invalid;
-  return AMCManifest.runManifestSchema.parse(run);
+  if (canonical(run) !== body) throw new Error();
+  return run;
 }
-function show(run) {
+function show({ run, verdict }) {
   const { identity, requests } = run;
   const toolNames = requests.some(request => request.offeredTools === null) ? "Unavailable for one or more requests" :
     [...new Set(requests.flatMap(request => request.offeredTools.map(t => t.name)))].join(", ") || "None";
@@ -110,6 +125,11 @@ function show(run) {
     ["Tools offered", toolNames],
     ["Model requests", requests.length],
     ["Turn outcomes", run.endings.join(", ") || "Not recorded"],
+    ...(run.trial?.check ? [
+      ["Separate reply check", !verdict ? "No signed result" : verdict.status === "passed" ? "Passed" : "Did not pass"],
+      ...(verdict ? [["Text rules passed", verdict.rules.filter(item => item.passed).length + " of " + verdict.rules.length],
+        ["Completion language", verdict.claimed ? "Detected by a word match" : "No word match"]] : [])
+    ] : []),
     ["Finished", new Date(run.endedAt).toLocaleString()],
     ["Record", run.trial?.connection === "sample" ? "Fixed sample" : "Run through AMC"]
   ];
@@ -120,7 +140,7 @@ function show(run) {
     description.textContent = String(value);
     el("facts").append(term, description);
   }
-  el("full").textContent = JSON.stringify(run, null, 2);
+  el("full").textContent = JSON.stringify(verdict ? { run, verdict } : run, null, 2);
   el("report").hidden = false;
 }
 let sequence = 0;

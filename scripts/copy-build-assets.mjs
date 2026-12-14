@@ -7,6 +7,11 @@ import { build } from "esbuild";
 // Use Node filesystem operations so a source build does not require POSIX utilities on Windows.
 const root = fileURLToPath(new URL("../", import.meta.url));
 await build({
+  entryPoints: [join(root, "src/attest/replyCheckerWorker.ts")],
+  outfile: join(root, "dist/reply-checker.cjs"),
+  bundle: true, platform: "node", format: "cjs", target: "node20", legalComments: "inline"
+});
+await build({
   entryPoints: [join(root, "packages/verifier/src/index.ts")],
   outfile: join(root, "dist/diagnostic-verifier.mjs"),
   bundle: true, platform: "node", format: "esm", target: "node20"

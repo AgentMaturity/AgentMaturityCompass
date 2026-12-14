@@ -1,6 +1,8 @@
 import jcs from "canonicalize";
 import { sha256Hex } from "../utils/hash.js";
 import { verifyDsse } from "./dsse.js";
+import { signingKeyIdentity } from "../keys/algorithmPolicy.js";
+import { checkReservation, checkVerdict, REPLY_TYPE, withoutReplyProof } from "./replyCheckSchema.js";
 import { fileSchema, runDigest, MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
 export { MANIFEST_PAYLOAD, runManifestSchema, type RunManifest } from "./runManifestSchema.js";
 
@@ -24,5 +26,22 @@ export function verifyRunManifest(input: unknown, expectedKeyFingerprint: string
   if (!result.ok) throw new Error("The run signature did not verify.");
   const run = runManifestSchema.parse(JSON.parse(result.payload.toString("utf8")));
   if (!result.payload.equals(Buffer.from(jcs(run)!))) throw new Error("The signed content is not canonical.");
+  verifyReplyCheck(run, key);
   return run;
+}
+
+/** The operator authenticates the reservation. Only the separate, reserved key can issue a result. */
+export function verifyReplyCheck(run: RunManifest, artifactFingerprint: string) {
+  if (!run.trial?.check) return null;
+  const { setup, proof } = run.trial.check;
+  const key = signingKeyIdentity(setup.verifierKeyPem);
+  if (key?.algorithm !== "ed25519" || key.pem !== setup.verifierKeyPem)
+    throw new Error("The checker key is not canonical.");
+  checkReservation(setup, key.keyId, artifactFingerprint, run.monitorFingerprint, run.trial.reviewDigest, run.startedAt);
+  if (!proof) return null;
+  const result = verifyDsse(proof, REPLY_TYPE, new Map([[key.keyId, key.pem]]));
+  if (!result.ok) throw new Error("The reply checker signature did not verify.");
+  const verdict = checkVerdict(JSON.parse(result.payload.toString("utf8")), sha256Hex(jcs(withoutReplyProof(run))!), run.endedAt, setup);
+  if (!result.payload.equals(Buffer.from(jcs(verdict)!))) throw new Error("The signed reply check is not canonical.");
+  return verdict;
 }

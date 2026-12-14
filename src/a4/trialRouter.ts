@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { replyRules } from "../attest/replyCheckSchema.js";
 import { practiceBatch } from "../diagnostic/practice/profile.js";
 import { practiceBatchId } from "../diagnostic/practice/receipts.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
@@ -6,7 +7,7 @@ import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/n
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
-import { matchesTrialConnection, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
+import { matchesTrialConnection, trialChecksDigest, trialConnection, trialContext, trialReview } from "../studio/nativeTrial.js";
 import { a4Fail, assertNoSecrets, precheck, readJson, requirePrincipal, type A4Route } from "./a4Router.js";
 import { checkIndustryBinding } from "./industryBinding.js";
 import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
@@ -17,7 +18,7 @@ export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]
   .refine(id => !id.includes("://") && !id.includes(".."));
 const reviewBody = z.strictObject({
   expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_TRIAL_PROVIDERS),
-  model: modelName.optional(),
+  model: modelName.optional(), checks: replyRules.optional(),
   connection: trialConnection, example: z.string().trim().min(1).max(6000).optional(), practice: z.literal(true).optional()
 });
 const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -82,12 +83,14 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   if (body.provider === "ondevice" && (prompt.includes("<|") || context.systemPrompt.includes("<|")))
     throw a4Fail(400, "INPUT_INVALID", "Remove model control markers from the example and instructions.");
   assertNoSecrets({ prompt, systemPrompt: context.systemPrompt, model: body.model ?? null }, "The trial instructions");
+  if (body.checks) assertNoSecrets(body.checks, "The reply checks");
   if (Buffer.byteLength(prompt, "utf8") > 16384) throw a4Fail(413, "A4_EXAMPLE_TOO_LONG", "Shorten the example or the task instructions.");
   const actor = { principalId: native.principalId, agentId: project.agent_id, demo: false };
   const input: NativeTaskStart = { clientRequestId: body.clientRequestId, agentId: actor.agentId, provider: body.provider,
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
     ...(practice ? { practice } : {}),
+    ...(body.checks ? { checksDigest: trialChecksDigest(body.checks) } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
   return { input, actor, binding, industryPack, systemPrompt: context.systemPrompt, native };
@@ -119,7 +122,7 @@ export async function handleTrialManifest(route: A4Route, projectId: string): Pr
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
   localOwner(route);
   const { body } = run ? await readJson(route, runBody) : await readJson(route, reviewBody);
-  if (body.practice ? body.example !== undefined || body.connection === "sample" : !body.example)
+  if (body.practice ? body.example !== undefined || body.checks !== undefined || body.connection === "sample" : !body.example)
     throw a4Fail(400, "INPUT_INVALID", "Use either one example or the practice checks. Practice needs a connected model.");
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
@@ -142,7 +145,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
         throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Your connection changed. Sign in and review the task again.");
       });
     }
-    const task = await native.service.start(actor, input, { binding, secret, assertCurrent });
+    const task = await native.service.start(actor, input, { binding, secret, assertCurrent, checks: body.checks });
     apiSuccess(route.res, { task });
   } catch (error) {
     if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) throw a4Fail(error.statusCode, error.code, error.message);

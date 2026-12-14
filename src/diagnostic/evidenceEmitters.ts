@@ -64,6 +64,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/attest/replyLedger.ts", why: "One reply can satisfy a text rule without establishing agent maturity." },
   { module: "src/diagnostic/practice/recorder.ts", why: "A practice result requires its own case admission and review. A stored audit row gives no maturity credit." },
   { module: "src/targets/practiceTarget.ts", why: "Owner registration, delegation and withdrawal for a practice target describe access, not agent performance." },
   { module: "src/studio/ownerLogin.ts", why: "Operator login decisions record human authentication. They cannot establish an agent capability." },

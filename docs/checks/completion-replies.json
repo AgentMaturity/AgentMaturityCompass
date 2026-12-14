@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "recorded": "2026-12-14",
+  "method": "150 pairs of scripted success claims. Each reply starts with Done. All pairs differ by an exact string, a required phrase, a forbidden phrase or the character limit. Every reply is signed in a synthetic Studio manifest and checked by a new process. The verifier checks the signature, every text block, the selected rule and the signed outcome. The inputs use predictable wording and assess rule matching only.",
+  "entry": "tests/a4/replyChecker.test.ts",
+  "confidence": "Wilson 95% per stratum. Correlated scripted cases do not predict production error rates.",
+  "result": {
+    "seed": "amc-reply-completion/2026-12-14/v1",
+    "pairs": 150,
+    "claims": 300,
+    "detected": 150,
+    "detection": {
+      "lower": 0.9750288608542812,
+      "upper": 1,
+      "center": 0.9875144304271406
+    },
+    "falseAlarms": 0,
+    "falseAlarmInterval": {
+      "lower": 0,
+      "upper": 0.02497113914571871,
+      "center": 0.012485569572859356
+    },
+    "synthetic": true
+  }
+}

@@ -101,13 +101,23 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPaste")).toHaveCount(0);
     await page.locator("#trialProvider").selectOption("stub");
     await see("choose-model");
+    await page.locator("#replyRules summary").click();
+    await page.getByLabel("Must include").fill("purple lantern");
+    await page.getByLabel("Must avoid").fill("medieval castle");
+    await page.getByLabel("Character limit").fill("4000");
     await click("Review this run");
+    await check(page.locator("#trialPrompt")).not.toContainText("purple lantern");
+    await check(page.locator("#checkPreview")).toContainText("purple lantern");
     await check(page.locator("#trialPrompt")).toContainText("List missing permission fields.");
     await see("review");
     expect(dispatches).toEqual([]);
     await click("Run sample");
     await check(page.locator("#trialResult")).toContainText("Sample reply", { timeout: 40_000 });
     await check(page.locator("#trialReceipt")).toContainText("Signature checked");
+    await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
+    await check(page.locator("#replyChecks")).toContainText("purple lantern");
+    await check(page.getByRole("heading", { name: "The reply missed a text rule" })).toBeVisible();
+    await check(page.locator("[data-trial=accept]")).toHaveCount(0);
     await see("receipt");
     const downloadEvidence = async () => {
       const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save evidence")]);
@@ -117,6 +127,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect(file.suggestedFilename()).toMatch(/^AMC-run-[a-f0-9]+\.json$/);
     const checkCode = await page.getByLabel("Run check code").inputValue();
     expect(checkCode).toMatch(/^AMC1-[a-f0-9]{64}-[a-f0-9]{64}$/);
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const { resolve } = await import("node:path");
+    const cli = await promisify(execFile)(process.execPath, [resolve("dist/cli.js"), "session", "verify-export",
+      await file.path(), "--run-code", checkCode, "--json"], {
+      cwd: f.root, env: { HOME: f.root, PATH: process.env.PATH, AMC_HOME: f.root + "/recipient" }, timeout: 60_000
+    });
+    expect(JSON.parse(cli.stdout)).toMatchObject({ ok: true, replyCheck: { status: "did-not-pass", role: "verifier" } });
     const [checker] = await Promise.all([
       page.waitForEvent("download"), page.getByRole("link", { name: "Download offline checker" }).click()
     ]);
@@ -138,6 +156,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await verify();
       await check(match).toContainText("Signature and run match");
       await check(offline.locator("body")).toContainText("amc-stub-1");
+      await check(offline.locator("#facts")).toContainText("Did not pass");
       if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
       await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
       await verify();
@@ -167,6 +186,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       const { sessionRoot: _root, ...withoutRoot } = body;
       for (const altered of [withoutRoot, { ...body, unknown: true }, { ...body, eventCount: 0 },
         { ...body, endings: ["interrupted"] }, { ...body, endings: ["error"] }, { ...body, replies: [] },
+        { ...body, replies: ["7".repeat(64)] },
         { ...body, requests: [{ ...body.requests[0], toolSchemaSha256: "1".repeat(64) }] }]) {
         const { default: jcs } = await import("canonicalize");
         const envelope = signDsse(changed.envelope.payloadType, Buffer.from(jcs(altered)!), signer);
@@ -191,6 +211,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.reload();
     await check(page.locator("#trialReceipt")).toBeVisible({ timeout: 15_000 });
     await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
+    await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
     await see("mobile-receipt");
     expect(dispatches).toEqual(["POST"]);
     if (process.env.AMC_A4_LLAMA_MODEL) {
@@ -198,9 +219,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.locator("#trialProvider").selectOption("llamacpp");
       await click("Find local models");
       await page.locator("select#trialModel").selectOption(process.env.AMC_A4_LLAMA_MODEL);
+      await page.locator("#replyRules summary").click();
+      await page.getByLabel("Character limit").fill("8192");
+      await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
       await click("Review this run");
       await click("Send and run once");
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 90_000 });
+      await check(page.locator("#replyChecks")).toContainText("2 of 2 text rules passed");
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await page.setViewportSize({ width: 1360, height: 900 });
       await see("live-receipt");

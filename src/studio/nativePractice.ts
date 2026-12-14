@@ -30,35 +30,42 @@ export function commitStudioPractice(workspace: string, task: NativeTaskDescript
 
 /** signedTrial has verified the task and its one complete, tool-free request. Join the exact prompt and
  * assistant blocks to that sealed session. Never grade a browser event, cached display string or upload. */
-export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
-  const selection = scope(task);
+export function readTrialReply(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
   const { sessionId, agentId, principalId, provider, model } = task;
   const { reviewDigest, ...binding } = task.trial!;
-  if (!sessionId || !run.trial || run.trial.reviewDigest !== reviewDigest || run.sessionSha256 !== sha256Hex(sessionId) ||
+  if (!sessionId || task.submissions.length !== 1 || task.demo || task.tools !== "none" || !run.trial || run.trial.reviewDigest !== reviewDigest || run.sessionSha256 !== sha256Hex(sessionId) ||
       run.identity.trigger?.kind !== "studio" || run.identity.agentId !== agentId || run.requests.length !== 1 ||
       run.requests[0]?.toolSchemaSha256 !== null || run.harnesses[0]?.tools?.length !== 0)
-    throw new Error("Practice identity or request changed.");
+    throw new Error("Trial identity or request changed.");
   const history = loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
   const events = history.events.map(row => evidenceWithOpenedMetadata(workspace, row));
   const users = foldSurfaceEntries(events).filter(entry => entry.role === "user");
   const blocks = events.filter(row => row.event_type === "assistant/block");
   if (users.length !== 1 || events.at(-1)?.event_hash !== run.sealEventHash ||
       commitment(blocks.map(row => row.payload_sha256)) !== commitment(run.replies))
-    throw new Error("Practice evidence changed.");
+    throw new Error("Trial evidence changed.");
   const text = (row: EvidenceEvent) => {
     const data = readEventPayload(workspace, row);
-    if (data.status !== "ok" || sha256Hex(data.bytes) !== row.payload_sha256) throw new Error("Missing practice content.");
+    if (data.status !== "ok" || sha256Hex(data.bytes) !== row.payload_sha256) throw new Error("Missing reply content.");
     return data.bytes.toString("utf8");
   };
   const prompt = text(events.find(row => row.id === users[0]!.sourceEventId)!);
   const submission = task.submissions[0]!;
-  const input = { agentId, clientRequestId: submission.clientRequestId, provider, model: model!,
+  const input = { agentId, clientRequestId: submission.clientRequestId, provider, ...(model ? { model } : {}),
     tools: "none", maxSteps: 1, maxTokens: 1024, prompt } as const;
-  if (taskBodyHash(input) !== submission.bodyHash || !prompt.endsWith("\n" + practiceBatch(selection.batch).prompt) ||
+  if (taskBodyHash(input) !== submission.bodyHash ||
       trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest)
     throw new Error("The recorded challenge differs from the reviewed one.");
-  const reply = blocks.filter(row => (JSON.parse(row.meta_json) as { blockKind?: string }).blockKind === "text").map(text).join("");
-  return { selection, head: history.storeHeadEventHash, observation: {
+  const textBlocks = blocks.filter(row => (JSON.parse(row.meta_json) as { blockKind?: string }).blockKind === "text").map(text);
+  return { textBlocks, head: history.storeHeadEventHash, prompt };
+}
+
+export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
+  const selection = scope(task);
+  const { textBlocks, head, prompt } = readTrialReply(workspace, task, run);
+  if (!prompt.endsWith("\n" + practiceBatch(selection.batch).prompt)) throw new Error("The practice challenge changed.");
+  const reply = textBlocks.join("");
+  return { selection, head, observation: {
     startedAt: run.startedAt, endedAt: run.endedAt, sourceId: run.sessionSha256,
     record: commitment(run), picks: decodePicks(selection.batch, reply)
   } };

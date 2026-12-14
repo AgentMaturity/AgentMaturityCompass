@@ -1,4 +1,5 @@
 import { esc } from "./a4View.js";
+import { previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
 import { providerLabel } from "./nativeTasksView.js";
@@ -122,7 +123,8 @@ export function connect(project, config, selection, draft, previous) {
     <option value="practice"${selection.practice ? " selected" : ""}>Practice 10 decisions in a fictional inbox</option></select></div>
     <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
     AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
-    <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p></div></div></div>
+    <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>
+      ${replyRuleFields(selection.checks)}</div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
     ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
       `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);
@@ -151,11 +153,11 @@ export function manualResult(project, example, reply, check) {
       ${btn("Choose another connection", "again")}</div></div>`, project);
 }
 
-export function review(project, data) {
+export function review(project, data, checks) {
   const sample = data.connection === "sample", cloud = !sample && data.connection !== "local";
   return frame(3, "Review exactly what will be sent", `<form id="trialRun" autocomplete="off">
     <div class="try-columns"><div><h3>Instructions and fictional input</h3>
-    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div></div>
+    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks)}</div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
     ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
@@ -175,7 +177,7 @@ export function waiting(project, task, message) {
 }
 
 const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
-export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus) {
+export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
@@ -188,21 +190,27 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : task.error?.startsWith("NOT PINNED") ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
-  return frame(4, !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" : "Review the reply and its record", `<div class="try-columns">
+  const checked = verified && tools && answered && replyCheck;
+  const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
+  const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
+    !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
+  return frame(4, title, `<div class="try-columns">
     <div id="trialResult">${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
       `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
     ${!sample && output ? compareInput(events, output) : ""}
+    ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
     ${matched ? `<div class="try-assess"><h4>Your success check</h4><p>${esc(criterion)}</p>
       ${assessment ? `<p>Saved as a personal assessment</p><small>${esc(assessment)}</small>` :
+      needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
     <p><a href="${linked(project, task)}">Open full task record</a></p></div>
-    <div class="try-note" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>
+    <div class="try-note${needsReview ? " try-unmet" : ""}" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>
       <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
       <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
       ${verified && answered && tools ? `<div class="try-export">

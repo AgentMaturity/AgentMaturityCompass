@@ -32,6 +32,23 @@ The signed summary leaves out the example and reply text. It includes technical 
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
+### Check a reply automatically
+
+On **Connect**, expand **Check the reply automatically** for a single example. Leave it closed for a normal run. The sample works without an account. You can also use a connected model. Manual paste and the ten practice tickets use their own review flows.
+
+| Choose | What AMC compares |
+|---|---|
+| Must include | Look for a phrase anywhere in the reply. |
+| Must avoid | Flag a phrase anywhere in the reply, even inside another word. |
+| Character limit | Count Unicode code points, including spaces and line breaks. Some emoji contain several code points. |
+| Exact reply | Match the whole text with the same case, spaces and line breaks. |
+
+The first two comparisons use Unicode NFKC normalization and lowercase. A phrase such as “approved” can also occur in “not approved.” Use a person to check meaning, omissions, correctness and risk. State any instructions for the model in the job itself. These local checks are never added to the prompt.
+
+**Review** shows the checks separately. Changing or dropping one requires a new review. If a rule fails, AMC shows which one, withholds the acceptance button and still lets you save the evidence. A valid record can describe a failed check. If the separate checker stops, AMC cannot recreate a pass by downloading the record again.
+
+The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
+
 ### Test whether the agent follows a rule
 
 Select **Practice 10 decisions in a fictional inbox** on the connection step to send one batch of ten fictional inbox tickets. Read each rule and decide what should happen. See the model's choice alongside the expected action. If AMC cannot read the reply, the attempt stays in the history. An unreadable reply cannot tell you which decisions changed.

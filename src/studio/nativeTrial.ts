@@ -1,4 +1,6 @@
 import { z } from "zod";
+import jcs from "canonicalize";
+import { replyRules, type ReplyRules } from "../attest/replyCheckSchema.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
@@ -10,7 +12,7 @@ export const trialConnection = z.enum(["sample", "local", "key", "configured", "
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
   answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,
-  practice: z.string().regex(/^[0-9a-f]{24}$/).optional()
+  practice: z.string().regex(/^[0-9a-f]{24}$/).optional(), checksDigest: digest.optional()
 });
 export type TrialBinding = z.infer<typeof trialBinding>;
 
@@ -18,7 +20,12 @@ export type TrialBinding = z.infer<typeof trialBinding>;
 export interface TrialLaunch {
   readonly binding: TrialBinding;
   readonly secret?: string;
+  readonly checks?: ReplyRules;
   readonly assertCurrent: () => void;
+}
+
+export function trialChecksDigest(checks: ReplyRules | undefined) {
+  return checks ? sha256Hex(jcs(replyRules.parse(checks))!) : undefined;
 }
 
 export function matchesTrialConnection(provider: NativeTaskProvider, connection: TrialBinding["connection"]): boolean {
@@ -52,7 +59,8 @@ export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequ
   const { reviewDigest, ...binding } = trialBinding.parse(trial.binding);
   if (actor.demo || !actor.principalId.startsWith("session:LOCAL_USER:") || input.tools !== "none" ||
     input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
-    (binding.practice && binding.connection === "sample") || !matchesTrialConnection(input.provider, binding.connection) ||
+    (binding.practice && (binding.connection === "sample" || trial.checks)) || !matchesTrialConnection(input.provider, binding.connection) ||
+    trialChecksDigest(trial.checks) !== binding.checksDigest ||
     (binding.connection === "key" || binding.connection === "chatgpt") !== (trial.secret !== undefined) ||
     (binding.connection === "chatgpt") !== (binding.connectionId !== undefined) ||
     (trial.secret !== undefined && !(binding.connection === "chatgpt" ? /^[!-~]{8,16384}$/ : /^[!-~]{8,4096}$/).test(trial.secret)) ||

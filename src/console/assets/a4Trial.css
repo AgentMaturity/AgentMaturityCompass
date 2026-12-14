@@ -67,6 +67,12 @@
 
 .try-forge [hidden] { display: none !important; }
 #trialPracticeNote, #trialExampleField { margin-top: 16px; }
+#checkFields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+#checkFields legend { padding: 0; font-weight: 650; }
+#checkPreview span { white-space: pre-wrap; overflow-wrap: anywhere; }
+#checkPreview, #replyChecks { margin-block-start: 18px; }
+#replyChecks small { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+#trialReceipt.try-unmet { border-color: var(--wait); background: transparent; }
 #trialPracticeScore .try-ticket { padding: 8px 2px; margin: 0; border-block-start: 1px solid var(--line); }
 #trialPracticeScore .try-ticket summary { line-height: 1.4; cursor: pointer; }
 #trialPracticeScore .try-ticket summary span { display: inline-block; font-size: .84rem; margin-inline-end: 8px; color: var(--accent); }

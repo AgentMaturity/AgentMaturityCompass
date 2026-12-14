@@ -177,10 +177,17 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 }
 
 export function a4Schemas(): Record<string, unknown> {
+  const phrase = { type: "string", minLength: 1, maxLength: 240 };
+  const checks = { ...object({ include: phrase, avoid: phrase, exact: { type: "string", minLength: 1, maxLength: 2000 },
+    maxCharacters: { type: "integer", minimum: 1, maximum: 8192 } }, []), minProperties: 1,
+    description: "Optional local reply checks. The model receives no rule fields. Send the same rules for review and run." };
+  const exampleOrPractice = { oneOf: [{ required: ["example"], not: { required: ["practice"] } },
+    { required: ["practice"], not: { anyOf: [{ required: ["example"] }, { required: ["checks"] }] } }] };
   const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
+    checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a connected model." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
     connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
-  const trialRequired = ["clientRequestId", "expectedHeadSeq", "example", "connection", "provider"];
+  const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
     A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string, code: string,
@@ -190,16 +197,23 @@ export function a4Schemas(): Record<string, unknown> {
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
-    A4TrialReview: object(trial, trialRequired),
+    A4TrialReview: { ...object(trial, trialRequired), ...exampleOrPractice },
     A4SignedTrial: object({ ok: { type: "boolean", enum: [true] }, data: object({
       manifest: object({ kind: { type: "string", enum: ["amc.signed-run/v2"] }, publicKeyPem: string,
         envelope: object({ payloadType: string, payload: string, signatures: { type: "array", minItems: 1, maxItems: 1, items: object({ keyid: digest, sig: string }) } }) }),
-      keyFingerprint: digest, runCode: { type: "string", pattern: "^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$" }
-    }) }),
+      keyFingerprint: digest, runCode: { type: "string", pattern: "^AMC1-[0-9a-f]{64}-[0-9a-f]{64}$" },
+      replyCheck: { ...object({ schema: { type: "string", enum: ["amc.reply-verdict/v1"] }, role: { type: "string", enum: ["verifier"] },
+        scope: { type: "string", enum: ["reply-text"] }, recordedAt: integer, runDigest: digest, textDigest: digest,
+        detector: string, claimed: { type: "boolean" }, rules: { type: "array", minItems: 1, maxItems: 4,
+          items: object({ kind: { type: "string", enum: ["include", "avoid", "maxCharacters", "exact"] }, passed: { type: "boolean" } }) },
+        status: { type: "string", enum: ["passed", "did-not-pass"] } }), nullable: true,
+        description: "Derived from the separate checker signature in the run. Null means no signed result." },
+      practiceStatus: { type: "string", enum: ["available", "expired", "unavailable"] }, practice: { type: "object" }
+    }, ["manifest", "keyFingerprint", "runCode"]) }),
     A4TrialManifest: object({ taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } }),
-    A4TrialRun: object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
+    A4TrialRun: { ...object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
       apiKey: { type: "string", writeOnly: true, description: "One-time key, required only for the key connection. Never part of the signed task." } },
-      [...trialRequired, "confirmed", "reviewDigest"]),
+      [...trialRequired, "confirmed", "reviewDigest"]), ...exampleOrPractice },
     A4CreateProject: object({ clientRequestId: requestId, name: { type: "string", minLength: 1, maxLength: 200 },
       agentId: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,127}$" }, archetype: { type: "string", minLength: 1, maxLength: 128 },
       packId: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,80}$" }, packDigest: digest,
