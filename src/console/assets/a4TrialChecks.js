@@ -1,6 +1,6 @@
 import { esc } from "./a4View.js";
 
-const labels = {
+export const replyRuleLabels = {
   include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit", exact: "Exact reply",
   requiredTerms: "Required words or numbers"
 };
@@ -37,7 +37,7 @@ export function replyRuleFields(checks = {}, { pack = {}, selected = false } = {
 
 export function readReplyRules(fields, extra = {}) {
   const checks = {};
-  for (const key of Object.keys(labels)) {
+  for (const key of Object.keys(replyRuleLabels)) {
     const text = fields.get(key);
     if (!text?.trim()) continue;
     checks[key] = key === "maxCharacters" ? Number(text) : key === "exact" ? text : text.trim();
@@ -61,7 +61,7 @@ export function readReplyRules(fields, extra = {}) {
 export function previewReplyRules(checks, saved = false) {
   if (!checks) return "";
   return `<section id="checkPreview"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
-    `<li><strong>${esc(labels[name])}</strong> <span>${esc(readable(name, value))}</span></li>`).join("")}</ul>
+    `<li><strong>${esc(replyRuleLabels[name])}</strong> <span>${esc(readable(name, value))}</span></li>`).join("")}</ul>
     <p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p></section>`;
 }
 
@@ -69,7 +69,7 @@ export function replyResults(data, wording) {
   if (!data) return '<div id="replyChecks" class="try-warn"><h4>No signed text result</h4><p>Review the reply yourself. AMC could not confirm the text checks for this run.</p></div>';
   return `<div id="replyChecks" class="try-assess"><h4>${numberOf(data.rules)} of ${data.rules.length} text rules passed</h4>
     <ul class="try-checks">${data.rules.map(item =>
-      `<li class="${item.passed ? "" : "try-warn"}"><span aria-hidden="true">${item.passed ? "✓" : "×"}</span> ${esc(labels[item.kind])} · ${item.passed ? "Passed" : "Failed"}
+      `<li class="${item.passed ? "" : "try-warn"}"><span aria-hidden="true">${item.passed ? "✓" : "×"}</span> ${esc(replyRuleLabels[item.kind])} · ${item.passed ? "Passed" : "Failed"}
       ${wording?.[item.kind] !== undefined ? `<small>${esc(readable(item.kind, wording[item.kind]))}</small>` : ""}</li>`).join("")}</ul>
     ${data.claimed ? `<p${data.status !== "passed" ? ' class="try-warn"' : ""}>The reply contains words that may claim success. Check what it actually says.</p>` : ""}
     <p>A separate checker signed these results. A person still needs to check the facts.</p></div>`;

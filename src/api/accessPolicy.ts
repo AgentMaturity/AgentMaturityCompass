@@ -132,7 +132,7 @@ function isPassportRevocation(pathname: string): boolean {
 
 // P1-60: an engine request named on the project (an effect gate, an outcome_unknown resolution) is decided from the A4 card too.
 const A4_APPROVAL = /^\/api\/v1\/a4\/projects\/[^/]+\/(gates|approvals)\/[^/]+\/(approve|deny)$/;
-const A4_REVIEW = /^\/api\/v1\/a4\/projects\/[^/]+\/gates\/[^/]+\/request-changes$/;
+const A4_REVIEW = /^\/api\/v1\/a4\/projects\/[^/]+\/(?:gates\/[^/]+\/request-changes|trial\/handoff\/(?:open|decide|inbox))$/;
 const A4_MEMBER = /^\/api\/v1\/a4\/projects\/[^/]+\/(comments|presence)$/;
 // `retire` is not here: the creator of a never-proposed draft may retire it (retireProject enforces owner-or-creator).
 // Aspire's build signs an agent config, a target profile and an Enforce manifest (what `agent add`, `target set` and the

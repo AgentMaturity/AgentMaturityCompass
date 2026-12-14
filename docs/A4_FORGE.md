@@ -87,6 +87,29 @@ For the Circular Economy example the budget is 100, spending is 70 and the claim
 
 The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
 
+### Ask someone to check one reply
+
+You can keep a draft private. If you want a second opinion, use a fictional example and an existing
+account on the same computer. This step records feedback. It cannot release the agent, change its
+permissions, or count as independent approval.
+
+1. As the project creator and a local owner, use a connected model for one example with a text check.
+   When the check passes, select **Preview what to share**. Read the full input, including the job
+   instructions, and the reply. Check the model name and which kinds of text checks passed.
+2. Choose one person. They need a local approver account and a reviewer or approver role on this project.
+   Adding someone changes project access and may end self-approval. If no one qualifies, you can keep working alone.
+3. If everything shown is safe to share, confirm and select **Ask for feedback**. AMC sends no message.
+   Ask the person to sign in with their own account, open the project and select **Open draft**.
+4. The reviewer can choose **Return for changes** or **Keep as draft**. They should check the facts
+   against the input. A text check can pass even when an answer is wrong.
+5. Select **Check for feedback** to see their choice. Use **Withdraw request** to close a pending request.
+
+Access ends after the first decision, withdrawal, another project change (even a comment), or 24 hours,
+whichever comes first. AMC rechecks permissions before showing the reply or accepting feedback.
+Someone who already saw the text may still have a copy. The signed project history keeps the request
+and decision. The input and reply stay in the original task record. Opening the request does not run
+the model again.
+
 ### Run the same task with another example
 
 1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.

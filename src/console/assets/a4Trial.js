@@ -8,6 +8,7 @@ import { readReplyRules } from "./a4TrialChecks.js";
 import { pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
 import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
+import { mountDraftReview } from "./a4DraftReview.js";
 
 const native = "/api/v1/native-tasks";
 const post = (path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: me.nativeCsrfToken, body });
@@ -405,6 +406,7 @@ export async function mountTrial() {
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
         currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus, report?.replyCheck,
         task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison));
+      mountDraftReview(root.querySelector("[data-review-draft]"), currentProject, task);
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",

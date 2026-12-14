@@ -295,6 +295,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
+    ${!sample && matched && output && checked?.status === "passed" ? '<section data-review-draft hidden></section>' : ""}
     ${canSave ? savePanel(wording) : ""}
     ${matched && task.trial?.repeatOf ? btn("Use saved task", "repeat", true) : ""}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}

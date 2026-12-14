@@ -20,7 +20,7 @@ import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
 import { approvalPeopleHtml } from "./dailyView.js";
-
+import { mountProjectReview } from "./a4DraftReview.js";
 // A second request's people, read with the route that writes nothing; the last answer is drawn at once on each render.
 const secondPeople = new Map(), WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 function showSecondPeople() {
@@ -296,6 +296,7 @@ function mountProject(projectId, options) {
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople();
+    mountProjectReview(root, state, stage, load);
     renderPresenceChips();
     foldAway();
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
@@ -337,7 +338,6 @@ function mountProject(projectId, options) {
     root.append(more);
     more.append(...rest);
   }
-
   function renderPresenceChips() {
     const target = root.querySelector("#a4Presence");
     if (target) target.innerHTML = view.renderPresence(presence, presenceError);

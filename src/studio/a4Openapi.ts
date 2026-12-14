@@ -61,6 +61,8 @@ const write = (summary: string, body: string, parameters: Array<Record<string, u
 export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> {
   const p = "/api/v1/a4/projects/{projectId}";
   const stagePath = path("stage", stage);
+  const handoff = (body: string, summary: string, localOwnerResponse: string) =>
+    ({ post: operation(summary, "A4Response", { write: true, parameters: [project], body, localOwnerResponse }) });
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
@@ -108,6 +110,18 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Parent task ID and both replies. This pair cannot be merged later.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",
       { write: true, localOwnerResponse: "Either a blocked task or a base64 ZIP with its SHA-256, commit IDs and ledger event ID.", body: "A4DraftMerge", parameters: [project] }) },
+    [`${p}/trial/handoff/preview`]: handoff("A4HandoffPreview", "Preview one checked draft before sharing it on this computer.",
+      "Creator only. Original prompt and reply, model, check types and time, eligible reviewers and digest. No model call."),
+    [`${p}/trial/handoff/request`]: handoff("A4HandoffRequest", "Ask one local project reviewer for feedback on the exact preview.",
+      "Creator only. The request expires in 24 hours or on the next project change."),
+    [`${p}/trial/handoff/inbox`]: handoff("A4HandoffInbox", "Check the current local feedback request without opening its content.",
+      "Creator or assigned reviewer. Status only. No prompt or reply."),
+    [`${p}/trial/handoff/open`]: handoff("A4HandoffOpen", "Open the checked draft once access has been verified again.",
+      "Assigned reviewer only. Original prompt and reply, model, check types, check time and digest."),
+    [`${p}/trial/handoff/decide`]: handoff("A4HandoffDecide", "Record feedback and close access. This never grants approval.",
+      "Assigned reviewer only. The recorded choice and updated project sequence."),
+    [`${p}/trial/handoff/withdraw`]: handoff("A4HandoffWithdraw", "Close access to the current draft review.",
+      "Creator only. The updated project sequence. Copies already seen cannot be recalled."),
     [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",
       { write: true, localOwnerResponse: "Signed run summary, artifact key fingerprint and independent check code.", body: "A4TrialManifest", parameters: [project] }) },
     [`${p}/members`]: { get: read("Members; owners also see who can be added"), post: write("Add, change or remove a member (owner)", "A4Members") },
@@ -217,6 +231,8 @@ export function a4Schemas(): Record<string, unknown> {
       file: { type: "string", pattern: "^[a-z][a-z0-9-]{0,35}\\.txt$", description: "Use a plain name. Device names are reserved." } }) } };
   const draftFields = ["clientRequestId", "expectedHeadSeq", "connection", "provider", "level", "drafts"];
   const draftRun = { ...draft, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
+  const trialRef = { taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } };
+  const reviewId = { type: "string", format: "uuid" };
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
@@ -252,7 +268,14 @@ export function a4Schemas(): Record<string, unknown> {
         description: "Status read from two run records when a saved setup was used. This comparison is outside the signed export." },
       practiceStatus: { type: "string", enum: ["available", "expired", "unavailable"] }, practice: { type: "object" }
     }, ["manifest", "keyFingerprint", "runCode"]) }),
-    A4TrialManifest: object({ taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } }),
+    A4TrialManifest: object(trialRef),
+    A4HandoffPreview: object({ ...trialRef, expectedHeadSeq: integer }),
+    A4HandoffRequest: control({ ...trialRef, digest, recipient: { type: "string", pattern: "^LOCAL_USER:.{1,220}$" },
+      confirmed: { type: "boolean", enum: [true] } }),
+    A4HandoffInbox: object({ expectedHeadSeq: integer }),
+    A4HandoffOpen: object({ expectedHeadSeq: integer, reviewId }),
+    A4HandoffDecide: control({ reviewId, digest, choice: { type: "string", enum: ["keep", "return"] } }),
+    A4HandoffWithdraw: control({ reviewId }),
     A4TrialRun: { ...object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
       apiKey: { type: "string", writeOnly: true, description: "One-time key, required only for the key connection. Never part of the signed task." } },
       [...trialRequired, "confirmed", "reviewDigest"]), ...exampleOrPractice },
