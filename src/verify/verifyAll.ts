@@ -8,6 +8,7 @@ import { A4_PROJECT_CREATED, FORECAST_SCHEDULER_CONFIGURED, PASSPORT_POLICY_WITN
 import { verifyTransparencyMerkle } from "../transparency/merkleIndexStore.js";
 import { publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 import { verifyLedgerIntegrity, type Ledger } from "../ledger/ledger.js";
+import { repairArchiveNote } from "../ledger/verifyRepair.js";
 import { LEDGER_UNANCHORED_MESSAGE } from "../ledger/ledgerVerification.js";
 import { describeOpenSessions } from "../ledger/sessionLiveness.js";
 import { describePayloadsNotEvaluated } from "./payloadsNotEvaluated.js";
@@ -82,6 +83,10 @@ export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "s
   checks: VerifyAllCheck[];
   /** With sessionQuarantine (the verify commands): the ledger's head anchor (src/session/ledgerHeadAnchor.ts). */
   headAnchor?: Awaited<ReturnType<typeof verifyLedgerIntegrity>>["headAnchor"];
+  /** What the signed ledger checkpoints say, the "Evidence end:" sentence included; absent in a workspace with none. */
+  checkpointNotes?: string[];
+  /** Present when a repair archived an earlier evidence store here: the ledger verified above began after it. */
+  repairArchiveNote?: string;
 }
 
 function recursiveFiles(root: string, matcher: (file: string) => boolean): string[] {
@@ -668,7 +673,9 @@ export async function verifyAll(params: {
   // T-107: whether a public log anchor exists. Non-critical: a workspace that never opted in keeps its headline; an
   // anchor that does not verify fails, as other stored evidence that does not verify does.
   const anchor = publicAnchorStatus(workspace, params.trust);
-  const anchorDetails = [publicAnchorLine(anchor), ...(anchor.status === "anchored" ? [anchor.detail] : [])];
+  const evidenceEnd = (ledger?.checkpointNotes ?? []).filter(note => note.startsWith("Evidence end:"));
+  const anchorDetails = [publicAnchorLine(anchor), ...(anchor.status === "anchored" ? [anchor.detail, ...evidenceEnd] : [])];
+  const archiveNote = repairArchiveNote(workspace);
   checks.push(anchor.status === "anchored" ? pass("public-anchor", false, anchorDetails)
     : anchor.status === "invalid" ? fail("public-anchor", false, anchorDetails)
     : anchor.reason === "not-configured" ? notConfigured("public-anchor", false, anchorDetails)
@@ -692,6 +699,8 @@ export async function verifyAll(params: {
     ...(ledger?.legacySealsWithoutPosition ? { legacySealsWithoutPosition: ledger.legacySealsWithoutPosition } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     ...(ledger?.headAnchor ? { headAnchor: ledger.headAnchor } : {}),
+    ...(ledger?.checkpointNotes ? { checkpointNotes: ledger.checkpointNotes } : {}),
+    ...(archiveNote ? { repairArchiveNote: archiveNote } : {}),
     criticalFail,
     skippedCritical,
     notConfigured: checks.filter((check) => check.status === "NOT_CONFIGURED").map((check) => check.id),

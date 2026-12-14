@@ -244,6 +244,27 @@ optionalAnchorTest("anchors only the covered prefix and verifies the receipt and
       expect(publicAnchorStatus(cut, trust)).toEqual({ status: "invalid", detail: "the ledger no longer holds the head of anchored checkpoint 1" });
       expect((await verifyAll({ workspace: cut, trust })).checks.find(check => check.id === "public-anchor")).toEqual({ id: "public-anchor", status: "FAIL",
         critical: false, details: ["Public log anchor: INVALID (the ledger no longer holds the head of anchored checkpoint 1)"] });
+      // Rows removed after the newest signed checkpoint's head (checkpoint 2, which no anchor covers): nothing the workspace
+      // holds covers them, so the anchor of checkpoint 1 still reads verified, and the verify commands say up to which
+      // event that anchor reaches, how many events follow it, and that the end is unproven.
+      const trimmed = join(consumer, "trimmed-copy");
+      cpSync(workspace, trimmed, { recursive: true });
+      const trimmedDb = new Database(join(trimmed, ".amc", "evidence.sqlite"));
+      try {
+        for (const trigger of ["no_delete_evidence", "no_delete_sessions"]) trimmedDb.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+        trimmedDb.prepare("DELETE FROM evidence_events WHERE rowid > (SELECT rowid FROM evidence_events WHERE event_hash = ?)")
+          .run(readCheckpointChain(workspace, trust).at(-1)!.checkpoint.ledger.headEventHash);
+        trimmedDb.exec("DELETE FROM sessions WHERE session_id NOT IN (SELECT session_id FROM evidence_events)");
+      } finally { trimmedDb.close(); }
+      const trimmedReport = await verifyAll({ workspace: trimmed, trust, sessionQuarantine: true });
+      const END = /^Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint 1 in fixture, up to event (\d+) of (\d+)\. The (\d+) later events? (?:is|are) covered by no record outside this workspace: end unproven\.$/;
+      expect(trimmedReport.checks.find(check => check.id === "ledger-hash-chain")).toMatchObject({ status: "PASS" });
+      expect(trimmedReport.checkpointNotes).toEqual([expect.stringMatching(END)]);
+      const [, coveredUpTo, held, following] = END.exec(trimmedReport.checkpointNotes![0]!)!.map(Number);
+      expect(coveredUpTo).toBeLessThan(held!);
+      expect(following).toBe(held! - coveredUpTo!);
+      expect(trimmedReport.checks.find(check => check.id === "public-anchor")).toEqual({ id: "public-anchor", status: "PASS", critical: false,
+        details: ["Public log anchor: verified, covers checkpoint 1 in fixture", expect.stringContaining("holds the checkpoint at index 1 of 2"), expect.stringMatching(END)] });
       const storedReceipt = anchorReceiptPath(workspace, checkpoint.sequence, "fixture");
       const tampered = structuredClone(response!);
       tampered.inclusionProof.hashes[0] = asB64(sha256Hex("changed sibling"));

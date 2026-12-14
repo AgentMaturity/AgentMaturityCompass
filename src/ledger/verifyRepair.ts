@@ -16,6 +16,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { listContainedDir, readContainedOrNull, ensureContainedDir } from "../utils/containedFs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { sha256Hex } from "../utils/hash.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { amcVersion } from "../version.js";
 import { verifyLedgerIntegrity } from "./ledgerVerification.js";
 import { openLedger } from "./ledger.js";
@@ -384,6 +385,19 @@ export async function prepareVerifyRepairAsync(workspace: string, input: RepairP
 }
 
 /** Receipts of archived stores (oldest first) and quarantine folders holding a plan but no receipt (interrupted). */
+/**
+ * The note verify all prints when this workspace holds a repair archive: the ledger it verified began after it. The date
+ * comes from the archive's folder name, which nothing signs, so the note says what is held and checks nothing.
+ */
+export function repairArchiveNote(workspace: string): string | undefined {
+  const { receipts } = archivedStores(workspace);
+  const newest = receipts.at(-1);
+  if (newest === undefined) return undefined;
+  const dated = /\/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-[0-9a-f]+\/repair-receipt\.json$/.exec(newest);
+  const when = dated ? ` (folder dated ${dated[1]}-${dated[2]}-${dated[3]}T${dated[4]}:${dated[5]}:${dated[6]}Z)` : "";
+  return `Note: this workspace holds ${receipts.length} repair archive(s) of an earlier evidence store; the newest${when} is at ${oneLineText(newest, 512)}`;
+}
+
 export function archivedStores(workspace: string): { receipts: string[]; interrupted: string[] } {
   const root = join(workspace, QUARANTINE_DIR);
   if (!fs.existsSync(root)) return { receipts: [], interrupted: [] };

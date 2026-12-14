@@ -156,7 +156,7 @@ export function registerSessionCommands(program: Command): void {
         process.exitCode = ledgerExitCode(result, trust, opts);
         return;
       }
-      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, headAnchor: undefined }, trust.allowUnanchored));
+      console.log(renderLedgerVerdict({ ...result, sealDowngradeChecked: undefined, headAnchor: undefined, checkpointNotes: undefined }, trust.allowUnanchored));
       // Say why, as amc verify does: a bare FAILED left the cause untraced (HP-51).
       const displayedErrors = result.errors.slice(0, 10);
       if (result.errors.length > 0) {

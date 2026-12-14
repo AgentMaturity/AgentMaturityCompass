@@ -234,6 +234,12 @@ of the AMC home. Only a record kept outside the machine gives you something to c
 signed ledger checkpoints with an RFC 3161 timestamp authority (`time.tsa`, see [Trusted time](TRUSTED_TIME.md)) and publish them to a public log
 (`transparency.anchors`, see [Public anchoring](PUBLIC_ANCHORING.md)).
 
+A signed checkpoint that stays in the workspace is not such a record, and it still narrows what can go unnoticed.
+On any machine, with or without a head record, the verify commands fail when the ledger no longer holds the head of
+its newest signed checkpoint. Rows removed after that head, or removed together with the checkpoint files that name
+them, are not detected without a head record or a public log entry that someone compares.
+[What verify can show, and what it cannot](security/verify-limits.md) lists these cases.
+
 A path is read as the file system stores it, so a different-case spelling of the same folder, or a symlink to it,
 reads the same record, and writes through either raise it. This machine also remembers, for each store it anchored
 (by the hash of its first evidence-ledger row), the paths it anchored it at. A folder that has no record of its own

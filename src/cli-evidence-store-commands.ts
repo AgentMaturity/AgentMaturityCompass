@@ -238,7 +238,7 @@ export function registerEvidenceStoreCommands(program: Command): void {
  */
 export function renderLedgerVerdict(result: Pick<VerifyResult, "ok" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "quarantinedSessions" | "rollbackChecked">
   & { status?: string } & Partial<SessionSealDowngradeStatus>
-  & Partial<Pick<VerifyResult, "errors" | "headAnchor">>, allowUnanchored = false): string {
+  & Partial<Pick<VerifyResult, "errors" | "headAnchor" | "checkpointNotes">>, allowUnanchored = false): string {
   const open = result.sessions.liveLegacy, notEvaluated = result.payloadsNotEvaluated ?? [];
   const rollback = (result.rollbackChecked === false ? `\n  ${QUARANTINE_ROLLBACK_UNCHECKED}` : "")
     + sealVerificationNotes(result).map(note => `\n  ${note}`).join("");

@@ -223,7 +223,8 @@ function copyNote(anchor: Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "reco
   return `This evidence is a copy of the store anchored at ${where} on this machine; this copy ${relation}. Removal of its newest evidence is not checked here.`;
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { checkpointNotes?: readonly string[];
+  headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
   const elsewhere = out.headAnchor?.otherPaths?.length
     ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
   const lost = out.headAnchor?.anchorLost?.length
@@ -231,7 +232,9 @@ export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> &
   const head = [...elsewhere, ...lost, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
     : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
     : out.headAnchor?.status === "copy" ? [copyNote(out.headAnchor)]
-    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : [])];
+    : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : []),
+    // What the signed checkpoints and the public log anchor say about the end; fixed text and escaped names only.
+    ...(out.checkpointNotes ?? [])];
   if (out.sealDowngradeChecked === undefined || out.legacySeals === undefined) return head;
   const seals = out.legacySeals === 1 ? "seal" : "seals";
   const check = out.sealDowngradeChecked ? "the local checkpoint covers seals at or after its position"
@@ -239,9 +242,9 @@ export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> &
   return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`, ...head];
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status"> }
-  & Partial<SessionSealDowngradeStatus>): string {
+export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status">;
+  checkpointNotes?: readonly string[]; repairArchiveNote?: string } & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
-  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out)];
+  const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out), out.repairArchiveNote ?? ""];
   return [headline, ...notes.filter(Boolean)].join("\n");
 }

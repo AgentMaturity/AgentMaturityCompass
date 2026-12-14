@@ -51,7 +51,8 @@ import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, type LiveLegacySession } from "./sessionLiveness.js";
 import { verifyEvents, verifySessions, type AuditCollector, type LiveScope, type SessionLifecycle } from "./ledgerEventChecks.js";
-import { checkpointComparisonErrors, compareLedgerWithCheckpoints } from "./sealRefusals.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints, type CheckpointComparison } from "./sealRefusals.js";
+import { evidenceEndSentence, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 import { checkpointsDir } from "../time/checkpoint.js";
 
 /**
@@ -461,6 +462,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   // A continuation or start preflight verifies a prefix for a writer; only a whole-ledger verdict compares checkpoints.
   const compareCheckpoints = continuation === undefined && options.checkpointComparison !== false;
   const checkpointNotes: string[] = [];
+  let checkpoints: CheckpointComparison | undefined;
   // An explicit monitor pin wins over the environment. Normalize both to lowercase hex.
   const expectedFingerprint =
     (options.expectedMonitorFingerprint ?? process.env["AMC_EXPECTED_MONITOR_FINGERPRINT"])?.trim().toLowerCase() || null;
@@ -516,7 +518,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         sessionLifecycle = verifySessions({ workspace: workspacePath, events: selected.getAllEvents(), sessions: selected.getAllSessions() }, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);
-        if (compareCheckpoints) chainErrors.push(...checkpointComparisonErrors(compareLedgerWithCheckpoints(workspacePath, selected.db, options.trust)));
+        if (compareCheckpoints) checkpoints = compareLedgerWithCheckpoints(workspacePath, selected.db, options.trust);
+        if (checkpoints) chainErrors.push(...checkpointComparisonErrors(checkpoints));
         if (marks) anchorSeen.sqlite = inspectSqliteHeadAnchor(workspacePath, monitorFingerprint, marks, selected.db);
         options.onVerifiedLedger?.(selected);
       };
@@ -547,6 +550,12 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   }
 
   const headAnchor = marks ? workspaceHeadAnchor(marker, marks, anchorSeen) : undefined;
+  // A verify command on a machine with no head record says how far the end is proven, for a ledger that agrees with its
+  // checkpoints; where the head record was checked its wording stays alone. The anchor is read after the handle closed.
+  const newest = checkpoints?.unverifiable === undefined && checkpoints?.problems.length === 0 ? checkpoints.newest : undefined;
+  if (headAnchor?.report.checked === false && options.trust && newest?.head) {
+    checkpointNotes.push(evidenceEndSentence(publicAnchorStatus(workspacePath, options.trust), { sequence: newest.sequence, position: newest.head.position, total: newest.head.total }));
+  }
   chainErrors.push(...headAnchor?.problems ?? []);
   const { rollbackChecked, sealStatus: sqliteSealStatus, ...sessions } = sessionLifecycle;
   const sealStatus = combinedSealDowngradeStatus(sqliteSealStatus, alternateSealStatus)

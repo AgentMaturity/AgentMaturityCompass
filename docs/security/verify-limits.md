@@ -1,0 +1,53 @@
+# What verify can show, and what it cannot
+
+`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` read a workspace offline. This page says what a passing result establishes about the evidence ledger, and which changes to a workspace those commands do not detect. It describes the ledger checks only; the other checks of `amc verify all` are listed in the [verifier inventory](verifier-inventory.md).
+
+## Who this is about
+
+The case that matters here is a person or process that can write the workspace files and holds no signing key. Such a writer can remove rows from the ledger file and can delete files under `.amc/`. It cannot sign a ledger row, a checkpoint or a repair receipt.
+
+Someone who holds the workspace's signing keys can rewrite and re-sign the whole history. No check inside the workspace detects that. Only a record kept outside the workspace does: see [Public anchoring](../PUBLIC_ANCHORING.md).
+
+## What a passing result establishes
+
+- Every row in the ledger is signed, and each row links to the row before it. A row that was changed, or removed from between two rows that remain, fails verification.
+- Every sealed session ends where its signed seal says it ends.
+- The ledger agrees with its own signed checkpoints, when the workspace has any ([Trusted time](../TRUSTED_TIME.md) describes checkpoints). Verify reads the newest checkpoint and checks three things:
+  - the ledger still holds the row that checkpoint names as its head;
+  - the number of rows up to that head is the number the checkpoint committed to;
+  - every checkpoint that the ledger itself records (a timestamped checkpoint leaves a signed row) still has its file.
+- When this machine has recorded where the evidence ended (the head record in AMC home, see [Session resume](../SESSION_RESUME.md)), the ledger is not shorter than that record.
+
+If one of the checkpoint checks fails, every verify command fails with exit code 1, on every machine, and the message starts with "Signed ledger checkpoints:". The scheduler signs no further checkpoint over that ledger and says so once in Studio's log. Evidence rows are still written, so recording does not stop during an incident.
+
+The line "Public log anchor: verified" is printed only when the stored receipt verifies and the ledger still holds the head of the anchored checkpoint. Otherwise the line reads `INVALID (the ledger no longer holds the head of anchored checkpoint N)`.
+
+## What verify says about the end of the evidence
+
+On a machine that holds no head record for the workspace, verify prints one sentence that starts with "Evidence end:" when the workspace has a signed checkpoint and the ledger agrees with it. Where this machine's head record is checked, verify reports against that record instead and adds no such sentence.
+
+- With a public log anchor that verifies, it names the checkpoint, the log, and the position K of the checkpoint's head among the T rows the ledger holds now. The rows after K are covered by no record outside the workspace. The sentence says "end unproven" for that reason.
+- With checkpoints and no verified public log anchor, it says that the checkpoint is signed with the workspace's own key and kept in the workspace. It is not an outside record, and it proves nothing about the end to a reader who doubts the workspace.
+
+The sentence speaks of "the newest public log anchor this workspace holds". Verify works offline and never asks the public log. If a newer anchor was made and its files were then removed, verify cannot see it.
+
+## What verify does not detect
+
+1. **Rows removed after the newest checkpoint's head.** Whole sessions at the end of the ledger can be removed and the remaining rows still link correctly. On a machine that holds no head record for the workspace, verify passes. The "Evidence end" sentence states how many rows no outside record covers.
+2. **Rows removed together with the checkpoint and anchor files that name them.** The workspace then reads as an older, consistent state. Verify alone does not detect that. Only a record outside the workspace does: this machine's head record, or a public log entry that someone compares with the workspace.
+3. **A checkpoint written by an earlier version over a ledger that had already lost rows.** A checkpoint commits to the ledger it saw. Earlier versions did not refuse to sign in that state.
+4. **Session logs kept outside the SQLite ledger.** Checkpoints commit to the SQLite ledger only. With a JSONL session log or a PostgreSQL session store, verify prints a note that the log was not compared with the checkpoints.
+5. **Exported copies.** An evidence bundle or a certificate carries a copy of the ledger and no checkpoint files, so verifying the copy does not include the checkpoint comparison.
+6. **Commands that write.** Starting, continuing, resuming or forking a session checks the ledger before it writes and does not run the checkpoint comparison, so that recording can go on. Run a verify command to get the comparison.
+
+## When verify fails with "Signed ledger checkpoints:"
+
+- If a backup holds the missing rows, restore them. The default backup includes `.amc`, so it holds the checkpoint files too.
+- If the rows are lost, `amc verify --repair` shows a plan and `amc verify --repair --apply` carries it out: the ledger, its signed checkpoints and its public log anchors move together into `.amc/quarantine/<id>/`, and a signed receipt lists each file with its digest. Nothing is deleted. The next checkpoint starts a new chain at sequence 1.
+- A workspace that an earlier version repaired still holds the checkpoint files of the archived ledger. Verify fails on it until `amc verify --repair --apply` archives the present ledger together with those files. There is no lighter command for this case yet.
+- After a repair archive, a public log may still hold entries for checkpoint numbers of the archived ledger. A new checkpoint with the same number has a different digest. A reader who compares the log with the workspace needs the repair receipt to tell the two chains apart.
+- Checkpoint files name the workspace id they were written under. In host mode that id comes from the folder path (`workspaces/<id>`). A copy of such a workspace under a path that no longer names the id fails with "the checkpoint files name another workspace id". Verify the copy under a path that ends in `workspaces/<id>`.
+
+## The limit, in one paragraph
+
+When rows are removed below the newest checkpoint's head, every verify command fails on every machine and no further checkpoint is signed. When rows are removed and the checkpoint and anchor files that name them are deleted as well, the workspace reads as an older, consistent state; verify alone does not detect that, and only a record outside the workspace does (this machine's head record, or a public log entry that someone compares).

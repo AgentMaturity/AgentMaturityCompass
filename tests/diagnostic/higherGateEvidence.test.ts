@@ -257,7 +257,9 @@ optionalTsaTest(["G5-ANCHORED-DIAGNOSTIC"])("scores native, anchored and indepen
       const checkpointFile = join(checkpointsDir(workspace), "1.json");
       const original = JSON.parse(readFileSync(checkpointFile, "utf8"));
       writeFileSync(checkpointFile, JSON.stringify({ ...original, checkpoint: { ...original.checkpoint, previousCheckpointSha256: "0".repeat(64) } }));
+      // Preview shows an unverified capped score. The recorded failure blocks issuance.
       expect(await score(true)).toBe(3);
+      expect(verifyLedgerForIssuance(workspace).errors).toEqual(["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"]);
 
       writeFileSync(checkpointFile, JSON.stringify(original));
       const shortWindow = { ...window, end: new Date(base - 4.5 * day).toISOString() };

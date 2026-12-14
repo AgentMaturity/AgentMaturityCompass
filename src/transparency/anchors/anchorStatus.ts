@@ -74,6 +74,24 @@ export function publicAnchorStatus(workspace: string, trust?: TrustContext): Pub
   }
 }
 
+/**
+ * How far the end of the evidence is proven, for a ledger that agrees with its signed checkpoints. `newest` is the
+ * newest signed checkpoint and where the ledger holds its head. A checkpoint is signed with the workspace's own key and
+ * kept in the workspace, so only a verified public log anchor is named as a record outside it, and then only up to the
+ * anchored head: offline, nobody can say what followed.
+ */
+export function evidenceEndSentence(anchor: PublicAnchorStatus, newest: { sequence: number; position: number; total: number }): string {
+  if (anchor.status !== "anchored") {
+    return `Evidence end: no public log anchor verifies here. Signed ledger checkpoint ${newest.sequence} (event ${newest.position} of ${newest.total}) is signed with this workspace's own key `
+      + "and kept in this workspace, so it is not an outside record: where the evidence ends is unproven.";
+  }
+  const later = anchor.eventCount - anchor.headPosition;
+  const after = later === 0 ? "No event follows it now, and no record outside this workspace says what followed it"
+    : `The ${later} later event${later === 1 ? " is" : "s are"} covered by no record outside this workspace`;
+  return `Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint ${anchor.sequence} in ${oneLineText(anchor.log, 256)}, `
+    + `up to event ${anchor.headPosition} of ${anchor.eventCount}. ${after}: end unproven.`;
+}
+
 function publicAnchorStateText(status: PublicAnchorStatus): string {
   if (status.status === "anchored") return `verified, covers checkpoint ${status.sequence} in ${status.log}`;
   if (status.status === "invalid") return `INVALID (${oneLineText(status.detail, 1024)})`;

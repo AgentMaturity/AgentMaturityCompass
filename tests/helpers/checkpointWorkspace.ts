@@ -37,7 +37,7 @@ export function appendSession(root: string, sessionId: string, lines: readonly s
   } finally { ledger.close(); closeAllSqlitePools(); }
 }
 
-export function enableCheckpoints(root: string): void {
+function enableCheckpoints(root: string): void {
   const config = loadAMCConfig(root);
   config.time = { required: false, tsa: [{ name: "unpinned", url: "https://tsa.invalid/", anchorIds: ["unpinned-anchor"] }] } as typeof config.time;
   saveAMCConfig(root, config);

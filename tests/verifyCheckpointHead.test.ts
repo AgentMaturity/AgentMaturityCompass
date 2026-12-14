@@ -22,7 +22,7 @@ import { checkpointLedger, checkpointsDir, timeCheckpointTick } from "../src/tim
 import { lockVault } from "../src/vault/vault.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
 import {
-  appendCheckpointRow, appendSession, checkpointedWorkspace, freshHome, removeSessions
+  appendCheckpointRow, appendSession, breakRowSignatures, checkpointedWorkspace, checkpointWorkspace, freshHome, removeSessions
 } from "./helpers/checkpointWorkspace.js";
 import { pinWorkspaceMonitor, workspaceKeyTrust } from "./helpers/trustContext.js";
 
@@ -194,7 +194,8 @@ test("a workspace whose session log is JSONL never reads as compared with its ch
   writeFileSync(join(root, ".amc", "session-store.json"), JSON.stringify({ backend: "jsonl" }));
   freshHome(roots);
   const result = verifyLedgerIntegrity(root, { trust: workspaceKeyTrust(root), headAnchor: true });
-  expect(result.checkpointNotes).toEqual([expect.stringContaining("commit to the SQLite evidence ledger only; the JSONL session log was not compared with them")]);
+  expect(result.checkpointNotes).toEqual([expect.stringContaining("commit to the SQLite evidence ledger only; the JSONL session log was not compared with them"),
+    expect.stringMatching(/^Evidence end: no public log anchor verifies here\. Signed ledger checkpoint 1 /)]);
 });
 
 test("a workspace with no checkpoint adds nothing to the result", async () => {
@@ -255,7 +256,7 @@ test("only the listed call sites switch the checkpoint comparison off", () => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".ts") && readFileSync(path, "utf8").includes("checkpointComparison: false")) sites.push(path);
+      else if (entry.name.endsWith(".ts")) sites.push(...Array.from(readFileSync(path, "utf8").matchAll(/checkpointComparison: false/g), () => path));
     }
   };
   walk("src");
@@ -265,4 +266,25 @@ test("only the listed call sites switch the checkpoint comparison off", () => {
     "src/assurance/certificate.ts", "src/bundles/bundle.ts", "src/ledger/ledgerVerification.ts", "src/ledger/verifyRepair.ts",
     "src/session/sessionResume.ts"
   ]);
+});
+
+test("checkpoint files that do not verify make repair plan the archive under the same kind", async () => {
+  const root = await checkpointedWorkspace(roots);
+  const path = join(checkpointsDir(root), "1.json");
+  const file = JSON.parse(readFileSync(path, "utf8")) as { signature: string };
+  writeFileSync(path, JSON.stringify({ ...file, signature: Buffer.from("not the monitor key's signature").toString("base64") }));
+  const plan = planVerifyRepair(root);
+  expect(plan).toMatchObject({ action: "archive_evidence_store", errorCounts: { checkpoint_contradiction: 1 },
+    errors: ["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints do not verify under the trust in use"] });
+});
+
+test("a workspace with no checkpoint fails the same transparency-log check after a repair archive", async () => {
+  const root = checkpointWorkspace(roots);
+  appendSession(root, "before", ["one"]);
+  breakRowSignatures(root, "before");
+  applyVerifyRepair(root, planVerifyRepair(root), { legalHolds: () => ({ state: "none" }), sign });
+  appendSession(root, "after", ["two"]);
+  const seen = await everyEntryPoint(root);
+  expect(seen.ledger).toEqual({ errors: [], exit: 0 });
+  expect(seen.failedChecks).toEqual(["transparency-log: the transparency log records WITNESSING_ENABLED but the evidence ledger does not: the records disagree"]);
 });

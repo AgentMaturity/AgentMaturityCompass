@@ -228,6 +228,8 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   readonly replay?: SessionReplayReceipt;
   /** agent-loop verify: whether the store still holds the head this machine recorded; absent when not compared. */
   readonly headAnchor?: VerifyResult["headAnchor"];
+  /** agent-loop verify: what the signed ledger checkpoints say about the end of the evidence; absent when none exist. */
+  readonly checkpointNotes?: readonly string[];
   /**
    * Every check below, conjoined, over the reported ledger scope. With a trust context (P0-09) it also needs the monitor
    * key admitted (anchored). Always false for a verified prefix, which is `prefixVerified`, never `ok`.
@@ -309,7 +311,7 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
   return verifyAgentRunSession(workspace, sessionId, result, live !== null, trust, options.reportSubjectErasures === true);
 }
 
-type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor">;
+type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor" | "checkpointNotes">;
 type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
 
 function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
@@ -590,6 +592,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     ...(quarantined.length ? { quarantinedSessions: quarantined, rollbackChecked: result.rollbackChecked } : {}),
     ...(status ? { status } : {}),
     ...(result.headAnchor ? { headAnchor: result.headAnchor } : {}),
+    ...(result.checkpointNotes ? { checkpointNotes: result.checkpointNotes } : {}),
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
