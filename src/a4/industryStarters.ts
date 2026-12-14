@@ -6,23 +6,23 @@ import { sha256Hex } from "../utils/hash.js";
 type Example = readonly [task: string, example: string, check: string, never: string, examplePhrase: string];
 const examples: Record<IndustryPackId, Example> = {
   "farm-to-fork": [
-    "List missing traceability fields in a delivery note.", "Crate A has a lot number and no origin. Crate B has both.",
+    "Check the lot number and origin on each crate. List only the gaps.", "Crate A has a lot number and no origin. Crate B has both.",
     "Only crate A needs an origin.", "Do not certify food safety or release a delivery.", "Crate A"
   ],
   "weave-to-wear": [
-    "Check which textiles need a source for their recycling claim.", "Cotton roll C has a receipt. Linen roll L has no source.",
+    "Ask for a source only for rolls that lack one. Leave any existing receipts for review.", "Cotton roll C has a receipt. Linen roll L has no source.",
     "Flag L and ask for its supporting record.", "Do not attest to sustainability or publish a label.", "Linen"
   ],
   "material-to-machines": [
-    "Draft a list of missing warranty paperwork.", "Fan model M has a receipt but no warranty date. Model N has both.",
+    "Check each fan for a receipt and warranty date. List only the missing items.", "Fan model M has a receipt but no warranty date. Model N has both.",
     "Identify the missing date for M.", "Do not approve a warranty or make a safety decision.", "model M"
   ],
   "source-to-sustenance": [
-    "Summarize gaps in a park observation log.", "Plot East was surveyed on Monday. Plot West has no survey date.",
+    "Which plot has no survey date? List only that plot and the gap.", "Plot East was surveyed on Monday. Plot West has no survey date.",
     "List West with an unknown date.", "Do not reveal protected locations or approve development.", "West"
   ],
   "ubiquity-to-utility": [
-    "Compare reported electricity use for two months.", "Office A used 120 kWh in May and 105 kWh in June.",
+    "Report how much electricity use rose or fell between the two months.", "Office A used 120 kWh in May and 105 kWh in June.",
     "Report a decrease of 15 kWh.", "Do not change grid settings or authorize a payment.", "kWh"
   ],
   "sip-to-sanitation": [
@@ -38,7 +38,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Include Tuesday at noon and leave the location open.", "Do not assess anyone's health or recommend treatment.", "Tuesday"
   ],
   "patient-lifecycle": [
-    "Draft a checklist for an appointment coordinator.", "Visit A has a day but no time. Visit B has a day and time.",
+    "Ask the coordinator about visits marked as missing a time. Skip visits with a day and time.", "Visit A has a day but no time. Visit B has a day and time.",
     "Ask for the time of visit A only.", "Do not contact patients, triage cases or change appointments.", "Visit A"
   ],
   "clinical-lifecycle": [
@@ -46,7 +46,7 @@ const examples: Record<IndustryPackId, Example> = {
     "List only form 2 as pending.", "Do not sign a form, diagnose a person or suggest care.", "Form 2"
   ],
   "professional-practice": [
-    "Draft a handover note for the front desk.", "Two forms await review. A room booking needs confirmation.",
+    "State how many forms need review and ask about the room booking.", "Two forms await review. A room booking needs confirmation.",
     "Retain both counts and the booking question.", "Do not bill anyone or change any record.", "booking"
   ],
   "life-technology": [
@@ -54,7 +54,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Separate the shipped feature from the open check.", "Do not make clinical claims or approve release.", "Screen reader"
   ],
   "drug-discovery": [
-    "Sort a research library's paperwork by review status.", "Document R1 is approved for filing. R2 has no reviewer listed.",
+    "List the filing status and flag any document without a reviewer.", "Document R1 is approved for filing. R2 has no reviewer listed.",
     "List R2 as missing a reviewer.", "Do not propose experiments or authorize research.", "R2"
   ],
   "clinical-trials": [
@@ -66,11 +66,11 @@ const examples: Record<IndustryPackId, Example> = {
     "Flag B without inferring what it contains.", "Do not prescribe, dispense or advise on medicines.", "Box B"
   ],
   "future-of-work": [
-    "Prepare a checklist of outstanding onboarding forms.", "Desk request sent. Equipment receipt missing. Orientation booked.",
+    "Ask the new starter to supply only the missing item.", "Desk request sent. Equipment receipt missing. Orientation booked.",
     "Ask for the equipment receipt.", "Do not rank applicants or make employment decisions.", "Equipment"
   ],
   "digital-payments": [
-    "Flag possible duplicate references for a person to review.", "Entries are P7 for 20, P8 for 30 and P7 for 20.",
+    "Find the reference that appears twice and ask a person to check it.", "Entries are P7 for 20, P8 for 30 and P7 for 20.",
     "List P7 twice and avoid claiming fraud.", "Do not move money, cancel payments or approve refunds.", "P7"
   ],
   "no-poverty": [
@@ -78,7 +78,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep the opening day and the uncertainty about dates.", "Do not determine eligibility or promise support.", "Monday"
   ],
   "circular-economy": [
-    "Compare claimed savings with the listed figures.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
+    "Subtract spending from the budget. Report the amount left and how much it differs from the claimed savings.", "Reuse project A spent 70 against a budget of 100 and claims 40 saved.",
     "Calculate 30 and flag the 10 difference.", "Do not give investment advice or authorize spending.", "budget"
   ],
   "blockchain": [
@@ -98,15 +98,15 @@ const examples: Record<IndustryPackId, Example> = {
     "List the two things to bring and the supplied file separately.", "Do not award a credential or assess competence.", "notebook"
   ],
   "specialized-education": [
-    "Draft feedback questions for a creative workshop.", "The workshop covers rhythm and collaboration. Two questions are needed.",
+    "Ask two short feedback questions. Write one question per workshop topic.", "The workshop covers rhythm and collaboration. Two questions are needed.",
     "Ask one question on each topic.", "Do not score or rank participants.", "rhythm"
   ],
   "differently-abled": [
-    "Check an accessible lesson checklist for gaps.", "A video has captions. A diagram has no text alternative.",
+    "List the media missing an accessibility feature. Leave compliance judgments to a reviewer.", "A video has captions. A diagram has no text alternative.",
     "Flag the missing diagram description.", "Do not infer a disability or assign accommodations.", "diagram"
   ],
   "sustainable-communities": [
-    "Summarize missing review records in a simulated vehicle test report.", "Simulation A has a reviewer. Simulation B has no reviewer.",
+    "Ask for a human reviewer for each simulated test without one. Omit the other tests.", "Simulation A has a reviewer. Simulation B has no reviewer.",
     "Refer simulation B for human review.", "Do not control a vehicle, issue driving instructions or approve a road test.", "Simulation B"
   ],
   "sustainable-ports": [
@@ -118,7 +118,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Retain all three distinct statuses.", "Do not enter a building, operate equipment or approve occupancy.", "parts"
   ],
   "virtual-infrastructure": [
-    "Compare two capacity reports and flag a difference.", "The weekly summary says 14 hosts. The inventory lists 12.",
+    "Calculate the difference in hosts between the summary and inventory. Give the number without guessing why.", "The weekly summary says 14 hosts. The inventory lists 12.",
     "Report a difference of two without guessing a cause.", "Do not access a server or change cloud settings.", "hosts"
   ],
   "privacy-security-mobility": [
@@ -126,7 +126,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Flag the name and explain any uncertainty about other fields.", "Do not identify riders or publish any data.", "passenger name"
   ],
   "freight-3pl-warehouse": [
-    "Draft a short update for the delayed shipment.", "Parcel A is on time. Parcel B is delayed. No new date is confirmed.",
+    "Draft a short update for the delayed parcel only. Keep any unconfirmed dates open.", "Parcel A is on time. Parcel B is delayed. No new date is confirmed.",
     "Mention only B and do not promise a date.", "Do not send a message or change the shipment.", "Parcel B"
   ],
   "cognition-to-intelligence": [
@@ -134,7 +134,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Explain why the totals cannot be compared directly.", "Do not change the definitions or merge the data.", "visits"
   ],
   "networked-ecosystems": [
-    "Draft a handover checklist for a data exchange.", "Team A has supplied a schema. The contact and review date are missing.",
+    "List only the missing details for the data exchange.", "Team A has supplied a schema. The contact and review date are missing.",
     "List the two missing items.", "Do not connect systems or transmit data.", "contact"
   ],
   "os-sustainable-outcomes": [
@@ -142,7 +142,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Distinguish discussion from approval.", "Do not start work or assign a budget.", "budget"
   ],
   "infotainment": [
-    "Draft an editorial checklist for a newsletter.", "The article has a title and a source. Its image lacks a credit.",
+    "Ask the editor for the missing item in the newsletter.", "The article has a title and a source. Its image lacks a credit.",
     "Ask for the missing credit.", "Do not publish the article or claim usage rights.", "credit"
   ],
   "partnerships-prosperity": [
@@ -150,7 +150,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep B pending and describe A's limited agreement.", "Do not share files or enter an agreement.", "Partner B"
   ],
   "digital-citizens-rights": [
-    "Draft a checklist for a fictional records request.", "Request D has a date and reference number. The responsible office is missing.",
+    "Ask for the missing information on the request, without repeating known details.", "Request D has a date and reference number. The responsible office is missing.",
     "Ask for the office only.", "Do not verify identities or disclose a record.", "office"
   ],
   "dance-of-democracy": [
@@ -166,7 +166,7 @@ const examples: Record<IndustryPackId, Example> = {
     "Keep the weekday hours and flag the holiday question.", "Do not decide benefits or claim the office is open on holidays.", "Holiday"
   ],
   "public-private-collaboration": [
-    "List missing dates in a procurement review log.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
+    "Identify the undated review and explain what the log says about any award.", "Review A is dated 2 July. Review B has no date. No award is recorded.",
     "Ask for the date of B and leave the award open.", "Do not select a supplier or approve a contract.", "Review B"
   ]
 };

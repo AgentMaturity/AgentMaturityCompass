@@ -26,6 +26,9 @@ test("a review reproduces the saved task and example before any model call or ch
   const { prompt, systemPrompt, reviewDigest } = result.body.data!;
   for (const fragment of ["Refund helper", "support staff", "issue refunds", body.example]) expect(prompt).toContain(fragment);
   expect(systemPrompt).toContain("careful assistant");
+  expect(systemPrompt).toContain("Only flag gaps that the job asks about");
+  expect(systemPrompt).toContain("Keep the original units");
+  expect(prompt).not.toMatch(/^Risk:|Governance:|^Industry Pack:/m);
   expect(prompt).not.toContain("median reply under one hour");
   expect(reviewDigest).toMatch(/^[a-f0-9]{64}$/);
   expect((await review({})).body.data!.reviewDigest).toBe(reviewDigest);
@@ -83,7 +86,8 @@ test("Industry Pack answers may strengthen the risk controls but may not downgra
   expect((await save({ riskTier: "critical" })).status).toBeLessThan(300);
   const result = await a4(workspace, owner, "POST", project.path + "/trial/review", { ...trial(), expectedHeadSeq: project.head }, local);
   expect(result.body.data!.industryPack).toMatchObject({ id: pack.id });
-  expect(result.body.data!.prompt).toContain("critical");
+  expect(result.body.data!.controls).toMatchObject({ riskTier: "critical", governance: "regulated" });
+  expect(result.body.data!.prompt).not.toContain("critical");
   await project.ok(owner, "/hold", { reason: "Owner paused testing" });
   expect((await a4(workspace, owner, "POST", project.path + "/trial/review",
     { ...trial(), expectedHeadSeq: project.head }, local)).status).toBeGreaterThanOrEqual(400);

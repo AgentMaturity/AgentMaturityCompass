@@ -77,11 +77,10 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   const brief = [
     "Agent and job: " + lines("agent"), "Audience: " + lines("audience"),
     ...(!lines("agent").endsWith(lines("goals")) ? ["Goal: " + lines("goals")] : []),
-    "Constraints: " + lines("constraints"), "Prohibited actions: " + lines("forbiddenActions"),
-    "Risk: " + lines("riskTier") + ". Governance: " + lines("governance") + ".",
-    ...(industryPack ? ["Industry Pack: " + industryPack.name + "."] : []),
-    ...(lines("markets") ? ["Markets for human review: " + lines("markets")] : [])
+    "Constraints: " + lines("constraints"), "Prohibited actions: " + lines("forbiddenActions")
   ].join("\n");
+  // Project controls are bound by answersDigest. They aren't observations about the sample.
+  const controls = { riskTier: lines("riskTier"), governance: lines("governance"), markets: lines("markets") };
   const prompt = practice ? "Job for context only: " + JSON.stringify(brief) + "\n" + practiceBatch(practice).prompt
     : brief + "\nFictional input: " + JSON.stringify(body.example);
   if (body.provider === "ondevice" && (prompt.includes("<|") || context.systemPrompt.includes("<|")))
@@ -100,7 +99,7 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
     ...(body.checks ? { checksDigest: trialChecksDigest(body.checks) } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
-  return { input, actor, binding, pricing, industryPack, systemPrompt: context.systemPrompt, native };
+  return { input, actor, binding, pricing, industryPack, controls, systemPrompt: context.systemPrompt, native };
 }
 
 function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
@@ -135,7 +134,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {
-    const { input, actor, binding, pricing, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
+    const { input, actor, binding, pricing, industryPack, controls, systemPrompt, native } = prepareReview(route, projectId, body);
     const assertCurrent = () => {
       if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
         throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
@@ -145,7 +144,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
       await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
       assertCurrent();
     }
-    if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt, ...(pricing ? { pricing } : {}) });
+    if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, controls, systemPrompt, ...(pricing ? { pricing } : {}) });
     if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions, model or price changed. Review the task again.");
     if ((body.connection === "key") !== (body.apiKey !== undefined))
       throw a4Fail(400, "INPUT_INVALID", "Provide a one-time key only for a run using your own API key.");

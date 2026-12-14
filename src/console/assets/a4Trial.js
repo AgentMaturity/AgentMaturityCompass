@@ -13,7 +13,7 @@ const split = value => value.split("\n").map(item => item.trim()).filter(Boolean
 const join = value => Array.isArray(value) ? value.join("\n") : String(value ?? "");
 const el = id => document.getElementById(id);
 const draftFor = pack => ({ name: pack.name + " helper", job: pack.task, audience: "A team member who reviews each draft",
-  style: "Write in simple language. Point out missing facts and ask for help if unsure.", never: pack.never, check: pack.check, market: "" });
+  style: "Use plain language. Keep to the requested facts. Ask if an essential detail is unclear.", never: pack.never, check: pack.check, market: "" });
 const draftOf = form => Object.fromEntries([...new FormData(form)].map(([key, value]) => [key.toLowerCase(), value.trim()]));
 
 export function answersFor(pack, draft, saved, prior) {

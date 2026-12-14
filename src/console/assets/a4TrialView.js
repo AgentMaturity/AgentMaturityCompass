@@ -215,6 +215,7 @@ export function review(project, data, checks) {
     <div class="try-columns"><div><h3>Instructions and fictional input</h3>
     <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks, !!data.repeatOf)}</div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
+    ${data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : ""}
     ${data.repeatOf ? "<p><strong>Matches your saved setup</strong></p><p>Check the new example and the account in use. A provider can update a model under the same name.</p>" : ""}
     ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a fixed reply. No AI model will read this example." :

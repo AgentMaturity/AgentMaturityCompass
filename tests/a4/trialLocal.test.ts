@@ -37,7 +37,7 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const saved = await post(path + "/stages/aspire/answers", { clientRequestId: randomUUID(), expectedHeadSeq: seq,
         answers: aspireAnswers({ agent: name + ": " + pack.task, problem: pack.task, goals: [pack.task],
           audience: ["A human reviewer"], expertise: "novice", successMetrics: [pack.check], forbiddenActions: [pack.never],
-          constraints: ["Use no more than three short sentences. Flag missing data without inventing details."],
+          constraints: ["Use plain language. Keep to the requested facts. Ask if an essential detail is unclear."],
           governance: pack.governance, riskTier: pack.riskTier, stations: [pack.stationId] }) });
       const body = { example: pack.example, expectedHeadSeq: saved.seq, clientRequestId: randomUUID(),
         provider: "llamacpp", connection: "local", model, checks: { include: pack.examplePhrase } };
