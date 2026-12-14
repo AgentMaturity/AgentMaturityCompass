@@ -98,6 +98,21 @@ test.each([
   ["question", (r: typeof measured) => { r.questionScores[0]!.finalLevel = 4; }],
   ["explanation", (r: typeof measured) => { r.questionExplainability!.rows[0]!.finalLevel = 4; }],
   ["missing explanation row", (r: typeof measured) => { r.questionExplainability!.rows.pop(); }],
+  ["empty explanation references", (r: typeof measured) => {
+    const row = r.questionExplainability!.rows.find(item => item.acceptedEvidenceIds.length)!;
+    row.acceptedEvidenceIds = [];
+    row.signedEvidenceRefs = [];
+  }],
+  ["wrong accepted event ID", (r: typeof measured) => {
+    r.questionExplainability!.rows.find(item => item.acceptedEvidenceIds.length)!.acceptedEvidenceIds[0] = "unrelated";
+  }],
+  ["wrong signed reference", (r: typeof measured) => {
+    r.questionExplainability!.rows.find(item => item.signedEvidenceRefs.length)!.signedEvidenceRefs[0]!.evidenceId = "unrelated";
+  }],
+  ["duplicate evidence ID", (r: typeof measured) => {
+    const row = r.questionScores.find(item => item.evidenceEventIds.length)!;
+    row.evidenceEventIds.push(row.evidenceEventIds[0]!);
+  }],
   ["manifest window", (r: typeof measured) => { r.windowEndTs++; }],
   ["method digest", (r: typeof measured) => { r.methodology!.hash = "0".repeat(64); }],
   ["invented uniform weight", (r: typeof measured) => { r.levelInputs!.reach.forEach(row => { row.weight = 2; }); }],

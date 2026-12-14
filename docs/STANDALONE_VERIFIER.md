@@ -77,6 +77,9 @@ amc-verify level run.amcbundle --public-key trusted-auditor.pub --json
 
 The checker verifies the signed file list and the report signature against the supplied key. It checks the method
 and reach table against known versions, then calculates the question levels, five layer scores and overall result.
+When the report includes question explanations, the checker compares each explanation’s levels and evidence IDs
+with the corresponding score. Missing, repeated or substituted IDs fail that check. The underlying event signatures
+still need a separate ledger check.
 It supports the 244 and 264 question sets for method `2026.12.13-r230`. Exit code 0 means the calculation matches.
 Code 1 means a check failed. Code 3 means the calculation is unavailable, for example on an older bundle without
 signed inputs. Code 64 means the command was used incorrectly.

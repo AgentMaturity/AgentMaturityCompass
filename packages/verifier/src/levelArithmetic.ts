@@ -46,6 +46,23 @@ interface Sum {
   count: number; total: number; weight: number; weighted: number; confidence: number; weightedConfidence: number;
 }
 
+/** Compare the issuer's three lists by identity. This does not verify source events or their signatures. */
+function checkReferences(ids: unknown, supported: number, explanation?: Record<string, unknown>): asserts ids is string[] {
+  requireMatch(Array.isArray(ids) && ids.length <= 64 && (!supported || ids.length > 0) &&
+    ids.every(id => typeof id === "string" && id.trim().length > 0) && new Set(ids).size === ids.length,
+    "A question has missing or repeated evidence references.");
+  if (!explanation) return;
+  const same = (values: unknown) => {
+    if (!Array.isArray(values) || values.length !== ids.length) return false;
+    const remaining = new Set(ids);
+    return values.every(id => remaining.delete(id));
+  };
+  requireMatch(same(explanation.acceptedEvidenceIds) && Array.isArray(explanation.signedEvidenceRefs) &&
+    explanation.signedEvidenceRefs.length === ids.length && same(explanation.signedEvidenceRefs.map(
+      entry => anyRecord(entry, "signed evidence reference").evidenceId)),
+    "A question explanation cites different evidence from the score.");
+}
+
 function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, excluded: Set<string>) {
   const scores = items(run.questionScores, "question scores");
   const explanations = run.questionExplainability === undefined ? null :
@@ -79,8 +96,7 @@ function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, 
       requireMatch(row.questionId === question && row.claimedLevel === score.claimedLevel &&
         row.supportedMaxLevel === supported && row.finalLevel === level, "A question explanation contradicts the score.");
     }
-    requireMatch(Array.isArray(score.evidenceEventIds) && (!supported || score.evidenceEventIds.length > 0) &&
-      score.evidenceEventIds.every(id => typeof id === "string" && id.trim().length > 0), "A question lacks its evidence references.");
+    checkReferences(score.evidenceEventIds, supported, explanations?.[i]);
     if (excluded.has(question)) continue;
     const sum = sums.get(layer) ?? { count: 0, total: 0, weight: 0, weighted: 0, confidence: 0, weightedConfidence: 0 };
     sums.set(layer, sum);
