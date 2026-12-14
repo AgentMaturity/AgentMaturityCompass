@@ -69,7 +69,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/targets/practiceTarget.ts", why: "Owner registration, delegation and withdrawal for a practice target describe access, not agent performance." },
   { module: "src/studio/ownerLogin.ts", why: "Operator login decisions record human authentication. They cannot establish an agent capability." },
   { module: "src/vault/secretsBroker.ts", why: "The credential broker logs an authorization decision, which does not establish a successful tool outcome." },
-  { module: "src/studio/taskQueueStore.ts", why: "Owner-authorized dispatch, file comparisons and cleanup records count toward no maturity level." },
+  { module: "src/studio/taskQueueStore.ts", why: "Owner-authorized dispatch, file comparisons and cleanup records do not contribute to maturity." },
   { module: "src/session/sessionSpine.ts", why: "Native inbox and steering refusal bookkeeping, never maturity evidence." },
   { module: "src/session/sessionNativeStart.ts", why: "A session start refused for evidence integrity, recorded for the operator; never maturity evidence." },
   { module: "src/session/sessionOrphanRepair.ts", why: "Owner acknowledgement of missing session lifecycle evidence." },

@@ -69,6 +69,16 @@ test("a single governed read qualifies a pinned file only after detached verific
     expect((await inspect()).queue?.verdict).toEqual(verdict);
     expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
     expect(f.operator.effect()).toBeNull();
+    const event = (await inspect()).queue!.eventId;
+    const ledger = openLedger(f.workspace);
+    try {
+      ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
+      expect(ledger.db.prepare("UPDATE evidence_events SET event_hash=? WHERE id=?").run("0".repeat(64), event).changes).toBe(1);
+    } finally { ledger.close(); }
+    const list = await f.request(API + "?agentId=default");
+    expect(list.status).toBe(200);
+    expect(list.body.data.tasks[0]).toMatchObject({ verification: "failed",
+      completion: { status: "not-verified", reason: "missing-record" } });
   } finally { await f.close(); }
 }, 120_000);
 

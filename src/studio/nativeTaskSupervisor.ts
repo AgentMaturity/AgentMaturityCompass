@@ -385,6 +385,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       try { return shown(task); } catch {
         const message = "The signed background history is unavailable. Check retention and evidence before continuing.";
         return { ...task, state: "failed" as const, canResume: false, verification: "failed" as const, verificationScope: null,
+          completion: { status: "not-verified" as const, reason: "missing-record" as const, turn: task.completion?.turn ?? null },
           error: message, resumeBlockedReason: message, approvals: [], approvalError: message };
       }
     }),

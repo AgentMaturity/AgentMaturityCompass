@@ -1,4 +1,5 @@
 import canonicalize from "canonicalize";
+import { normalizeArguments } from "../actions/normalizeArguments.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import { ed25519Signer, signDsse } from "../attest/dsse.js";
 import { FILE_INPUT, fileDigest, fileProof, fileReview, fileRules, fileSnapshot, verifyFileProof } from "../attest/fileCheck.js";
@@ -6,11 +7,11 @@ import { openFileChecker } from "../attest/replyChecker.js";
 import { checkKeys, recorderScope } from "../attest/replyLedger.js";
 import { getSigningKey } from "../crypto/keys.js";
 import { readVerifiedSessionSlice } from "../evidence/sessionExport.js";
-import { sessionReceipts } from "../execution/executionStatus.js";
+import { sessionJournal } from "../execution/executionStatus.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { resolveNativeValidationSelection } from "../setup/nativeValidationConfig.js";
-import { fileExpectation } from "../tools/builtin/fileAcceptance.js";
+import { fileCheckArguments, fileExpectation } from "../tools/builtin/fileAcceptance.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -47,7 +48,7 @@ function observedFiles(workspace: string, stored: readonly EvidenceEvent[], conf
     const end = check.outputEventId && results.get(check.outputEventId);
     if (!start || !end || start.toolName !== "fs.read" || start.checkId !== check.id || end.checkId !== check.id ||
         end.callId !== start.callId) return invalid();
-    return { checkId: start.checkId, expectedSha256: start.expectedSha256, argumentsSha256: start.argumentsSha256,
+    return { callId: start.callId, checkId: start.checkId, expectedSha256: start.expectedSha256, argumentsSha256: start.argumentsSha256,
       observedSha256: end.observedSha256 ?? null, completed: end.toolOutcome === "OK" && end.timedOut === false };
   });
   return { text, checks };
@@ -63,7 +64,12 @@ export async function reserveFiles(workspace: string, trust: TrustContext, valid
   if (!plan) return invalid();
   const entries = plan.checks.map(check => {
     const file = fileExpectation(check.command);
-    return file && { checkId: check.id, expectedSha256: file.expected, argumentsSha256: sha256Hex(JSON.stringify({ path: file.path, maxBytes: 1 })) };
+    if (!file) return null;
+    const args = fileCheckArguments(file.path);
+    const normal = normalizeArguments(null, "READ_ONLY", args);
+    if (!normal.ok) return invalid();
+    return { checkId: check.id, expectedSha256: file.expected, argumentsSha256: sha256Hex(JSON.stringify(args)),
+      agentId: input.agentId, argumentsDigest: normal.argumentsDigest };
   });
   if (entries.includes(null)) return null;
   const rules = fileRules.parse(entries);
@@ -78,11 +84,11 @@ export async function reserveFiles(workspace: string, trust: TrustContext, valid
     const { rows, descriptor } = readVerifiedSessionSlice({ workspace, sessionId, trust: operator, expectedMonitorFingerprint: setup.monitorFingerprint });
     if (descriptor.agentId !== input.agentId || descriptor.startedTs < setup.issuedAt) return invalid();
     const { text, checks } = observedFiles(workspace, rows, configSha256);
-    const receipts = sessionReceipts(workspace, sessionId);
+    const receipts = sessionJournal(workspace, sessionId, operator);
     const run = fileSnapshot.parse({ schema: "amc.file-observations/v1", reservation: fileDigest(setup), sessionSha256: sha256Hex(sessionId),
       sessionRoot: descriptor.sessionMerkleRoot, sealEventHash: descriptor.closeEventHash,
       startedAt: descriptor.startedTs, endedAt: descriptor.endedTs, textDigest: sha256Hex(text), checks,
-      receipts: receipts.states, rechecked: receipts.recheckFailures.length === 0 });
+      receipts: receipts.actions, rechecked: receipts.recheckFailures.length === 0 && receipts.actions.length === receipts.states.length });
     const signer = ed25519Signer(getSigningKey(workspace, "artifact-seal"));
     if (signer.keyid !== setup.artifactFingerprint) return invalid();
     const envelope = signDsse(FILE_INPUT, Buffer.from(canonicalize(run)!), signer);

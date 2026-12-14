@@ -28,8 +28,8 @@ test("the opt-in is explicit, and the queue status never invites a manual resume
   expect(renderTaskRecovery(check)).toContain("proof");
   const declared = { role: "verifier", status: "passed", scope: "file-digests", claimed: true, count: 2 };
   const report = renderTaskRecovery({ ...check, queue: { ...check.queue, verdict: declared } });
-  expect(report).toContain("The agent said the work was done");
-  expect(report).toContain("A separate checker matched 2 files");
+  expect(report).toContain("AMC detected a possible completion claim");
+  expect(report).toContain("A separate checker confirmed 2 file comparisons");
   const failed = renderTaskRecovery({ ...check, queue: { ...check.queue, state: "NOT_VERIFIED",
     verdict: { ...declared, status: "did-not-pass" } } });
   expect(failed).toContain("could not confirm every file");

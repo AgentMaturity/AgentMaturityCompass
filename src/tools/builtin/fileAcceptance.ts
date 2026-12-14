@@ -9,6 +9,8 @@ export function fileExpectation(command: string) {
   return { expected: match[1]!, path: match[2]! };
 }
 
+export const fileCheckArguments = (path: string) => ({ path, maxBytes: 1 });
+
 interface ReadRequest {
   readonly workspace: string;
   readonly sessionId: string;

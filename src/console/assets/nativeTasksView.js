@@ -167,9 +167,9 @@ export function renderTaskRecovery(task) {
   if (task?.queue) {
     const q = task.queue;
     const check = q.verdict;
-    const claim = check?.claimed ? "The agent said the work was done." : "AMC did not detect a completion claim in the answer.";
+    const claim = check?.claimed ? "AMC detected a possible completion claim." : "AMC did not detect a completion claim in the answer.";
     const verdict = q.state === "VERIFIED" && check?.status === "passed"
-      ? `A separate checker matched ${check.count} ${check.count === 1 ? "file" : "files"} against the expected contents at check time.`
+      ? `A separate checker confirmed ${check.count} file ${check.count === 1 ? "comparison" : "comparisons"} at read time.`
       : "A separate checker could not confirm every file. Check the result before relying on it.";
     const detail = check?.scope === "file-digests" ? `<p>${esc(claim)} ${esc(verdict)}</p>` : "";
     const cleanup = { sealed: "Session sealed", released: "Writer released", "not-started": "No session opened", unconfirmed: "Cleanup unconfirmed" }[q.teardown];

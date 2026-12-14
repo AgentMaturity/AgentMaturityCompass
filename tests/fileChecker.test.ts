@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import jcs from "canonicalize";
 import { expect, test } from "vitest";
 import { RECEIPT_STATES } from "../src/actions/receiptStates.js";
@@ -6,8 +7,11 @@ import { FILE_INPUT, FILE_PROOF, fileDigest, fileProof, verifyFileProof } from "
 import { sha256Hex } from "../src/utils/hash.js";
 import { artifact, checker, excluded, hash, roles } from "./helpers/replyCheckFixture.js";
 
-const rules = [{ checkId: "first", argumentsSha256: hash, expectedSha256: hash }];
-const check = { ...rules[0]!, observedSha256: hash, completed: true };
+const expected = { checkId: "first", argumentsSha256: hash, expectedSha256: hash };
+const rules = [{ ...expected, agentId: "default", argumentsDigest: hash }];
+const action = { eventId: randomUUID(), callId: "read-1", executionId: "execution-1", agentId: "default", state: "completed",
+  toolName: "fs.read", actionClass: "READ_ONLY", argumentsDigest: hash, reconciled: false };
+const check = { ...expected, callId: action.callId, observedSha256: hash, completed: true };
 const scope = { checksDigest: fileDigest(rules), artifactFingerprint: artifact.keyid,
   monitorFingerprint: excluded.monitor, reviewDigest: hash, excluded };
 const text = "Done. I completed the task.";
@@ -16,7 +20,7 @@ async function sample() {
   const worker = await checker.openFileChecker(scope);
   const run = { schema: "amc.file-observations/v1", reservation: fileDigest(worker.setup), sessionSha256: sha256Hex(session),
     sessionRoot: hash, sealEventHash: hash, startedAt: worker.setup.issuedAt, endedAt: Date.now(),
-    checks: [check], textDigest: sha256Hex(text), receipts: ["completed"], rechecked: true };
+    checks: [check], textDigest: sha256Hex(text), receipts: [action], rechecked: true };
   const job = (changes: Record<string, unknown> = {}) => ({ publicKeyPem: artifact.publicKeyPem, text, rules,
     envelope: signDsse(FILE_INPUT, Buffer.from(jcs({ ...run, ...changes })!), artifact) });
   return { ...worker, job };
@@ -25,7 +29,7 @@ async function sample() {
 test.each(RECEIPT_STATES)("the one-use file checker reads %s as complete only for a completed receipt", async receipt => {
   const worker = await sample();
   try {
-    const proof = fileProof.parse(await worker.submit(worker.job({ receipts: ["completed", receipt] })));
+    const proof = fileProof.parse(await worker.submit(worker.job({ receipts: [{ ...action, state: receipt }] })));
     expect(verifyFileProof(worker.setup, proof, session, Date.now())).toMatchObject({
       claimed: true, status: receipt === "completed" ? "passed" : "did-not-pass", scope: "file-digests", role: "verifier"
     });
@@ -40,7 +44,10 @@ test.each(RECEIPT_STATES)("the one-use file checker reads %s as complete only fo
 });
 
 test.each([
-  { checks: [] }, { checks: [{ ...check, observedSha256: null }] },
+  { receipts: [] }, { receipts: [{ ...action, callId: "unrelated" }] },
+  { receipts: [{ ...action, argumentsDigest: sha256Hex("different") }] }, { receipts: [{ ...action, reconciled: true }] },
+  { receipts: [{ ...action, agentId: "other" }] }, { receipts: [{ ...action, toolName: "bash" }] },
+  { receipts: [action, action] }, { checks: [] }, { checks: [{ ...check, observedSha256: null }] },
   { checks: [{ ...check, observedSha256: sha256Hex("changed") }] },
   { checks: [{ ...check, argumentsSha256: sha256Hex("different") }] },
   { checks: [{ ...check, completed: false }] }, { rechecked: false }

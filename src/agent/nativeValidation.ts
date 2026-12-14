@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
-import { beginFileCheck, fileExpectation } from "../tools/builtin/fileAcceptance.js";
+import { beginFileCheck, fileCheckArguments, fileExpectation } from "../tools/builtin/fileAcceptance.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { AgentToolSeam, ToolCallOutcome } from "./toolSeam.js";
 
@@ -164,7 +164,7 @@ export class NativeValidationTurn {
       this.checks[index] = { ...this.checks[index]!, callId };
       const file = fileExpectation(check.command);
       const toolName = file ? "fs.read" : "bash";
-      const rawArguments = JSON.stringify(file ? { path: file.path, maxBytes: 1 } : { command: check.command, timeoutMs: check.timeoutMs });
+      const rawArguments = JSON.stringify(file ? fileCheckArguments(file.path) : { command: check.command, timeoutMs: check.timeoutMs });
       this.record("check-start", { checkId: check.id, callId, toolName, argumentsSha256: createHash("sha256").update(rawArguments).digest("hex"),
         ...(file ? { expectedSha256: file.expected } : {}) });
       const finishRead = file ? beginFileCheck({ workspace: this.input.session.workspace, sessionId: this.input.session.sessionId,
