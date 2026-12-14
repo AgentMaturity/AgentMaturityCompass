@@ -11,7 +11,7 @@ async function upg1(ctx) {
   const pin = pinMonitor(ctx);
   ctx.state.upgradeMonitor = pin;
   criteria.push(criterion("N-1 monitor key pinned (trust on first use)", pin !== null, pin?.fingerprint ?? null));
-  const seed = governedTurn(ctx);
+  const seed = await governedTurn(ctx);
   criteria.push(criterion("workload fixture seeded on N-1", seed.ok, seed));
   const before = ledgerSnapshot(ctx);
   criteria.push(criterion("pre-upgrade ledger snapshot", before !== null, summary(before)));
@@ -33,7 +33,7 @@ async function upg1(ctx) {
   criteria.push(criterion("new migrations applied once", after !== null && new Set(after.migrations).size === after.migrations.length
     && before.migrations.every((version) => after.migrations.includes(version)), { added }));
   criteria.push(criterion("ledger chain links and PRAGMA integrity_check", after?.linked === true && after?.integrity === "ok", summary(after)));
-  const turn = governedTurn(ctx);
+  const turn = await governedTurn(ctx);
   criteria.push(criterion("helm test passes on N", turn.ok, turn));
   ctx.state.upgradeReceipts = [seed.taskId, turn.taskId].filter(Boolean);
   const report = pin ? await deployVerify(ctx, "UPG-1", pin.pem) : { pass: false, error: "no pinned monitor key" };

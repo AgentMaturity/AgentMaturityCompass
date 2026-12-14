@@ -1,7 +1,7 @@
 // BR-1, BR-2 and BR-3 (docs/deploy/reference/BACKUP_RESTORE.md).
 import { spawn } from "node:child_process";
 import { createBackup, criterion, imageUnderTest, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, pair, restoreInPod, restoreNamespace, restoreWarnings,
-  startToolPod, summary, verdict } from "./lib.mjs";
+  startToolPod, summary, verdict, withDeploymentOperator } from "./lib.mjs";
 
 /** The restore namespace with its own volume and the bootstrap Secret copied in (created out of band, as at install). */
 function prepareRestoreNamespace(ctx) {
@@ -26,16 +26,26 @@ function turnInBackground(ctx) {
   if (!pair(ctx)) return Promise.resolve({ exit: 1, paired: false });
   return new Promise((done) => {
     const child = spawn("helm", ["--kube-context", ctx.kubeContext, "-n", ctx.namespace, "test", ctx.release, "--timeout", "10m"], { stdio: "ignore" });
-    child.on("close", (code) => done({ exit: code, paired: true }));
+    child.once("error", () => done({ exit: 1, paired: true }));
+    child.once("close", (code) => done({ exit: code, paired: true }));
   });
 }
 
 async function br1(ctx) {
   const criteria = [];
-  const load = turnInBackground(ctx);
-  await new Promise((done) => setTimeout(done, 3_000));
-  const backup = createBackup(ctx, "under-load");
-  const turn = await load;
+  const { backup, turn } = await withDeploymentOperator(ctx, async () => {
+    const load = turnInBackground(ctx);
+    let turn;
+    let backup;
+    try {
+      await new Promise((done) => setTimeout(done, 3_000));
+      backup = createBackup(ctx, "under-load");
+    } finally {
+      turn = await load;
+    }
+    return { backup, turn };
+  });
+
   ctx.state.loadBackup = backup.ok ? backup : null;
   criteria.push(criterion("amc backup create during a governed turn", backup.ok && turn.exit === 0, { backup: backup.ok ? backup.backupId : backup.error, turn }));
   if (!backup.ok) return verdict(criteria);

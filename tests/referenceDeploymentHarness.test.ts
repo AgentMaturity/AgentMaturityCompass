@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
 import { checks as backupChecks } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
-import { isPrefix, isRestoredPrefix } from "../qualification/reference-deployment/checks/lib.mjs";
+import { governedTurn, isPrefix, isRestoredPrefix } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
 import { checks as upgradeChecks } from "../qualification/reference-deployment/checks/upgrade.mjs";
 import { buildReceipt, evaluateResults, loadMatrix, main, MATRIX_DIR, parseArgs, runChecks, targetProblems } from "../scripts/qualify-reference-deployment.mjs";
@@ -22,6 +22,58 @@ const AGREED = { schema: "amc.recovery-targets/1", rpoSeconds: 900, rtoSeconds: 
   agreedOn: "2026-11-01", partner: "P2-03 partner", status: "agreed" };
 const matrix = loadMatrix();
 const passedAll = () => IDS.map((id) => ({ id, status: "passed" }));
+
+describe("reference deployment operator", () => {
+  function fixture(mode: "pass" | "helm" | "taken" | "revoke" | "external") {
+    const events: string[] = [];
+    const password = "synthetic".padEnd(32, "_");
+    const run = (cmd: string, args: string[], opts: { input?: string; quiet?: boolean } = {}) => {
+      expect(args.join(" ")).not.toContain(password);
+      const reply = (stdout = "", status = 0) => ({ stdout, status });
+      if (cmd === "helm") {
+        events.push("test");
+        return reply('{"kind": "amc.governed-turn-probe/1","status": "verified","taskId": "fake"}', mode === "helm" ? 1 : 0);
+      }
+      if (args.includes("node")) {
+        expect(opts.quiet).toBe(true);
+        expect(opts.input).toContain("OPERATOR");
+        const [action, name] = args.slice(-2);
+        events.push(action!);
+        return reply(action === "create" ? name + "\n" + password + "\n" : "", action === "revoke" && mode === "revoke" ? 1 : 0);
+      }
+      if (args.includes("create") && args.includes("-f")) {
+        expect(opts.quiet).toBe(true);
+        expect(JSON.parse(opts.input!).metadata.name).toBe("probe-amc-test-operator");
+        events.push("attach");
+        return reply("", mode === "taken" ? 1 : 0);
+      }
+      if (args.includes("delete") && args.includes("probe-amc-test-operator")) events.push("detach");
+      return reply("Pairing code: 111111");
+    };
+    return { events, turn: () => governedTurn({ kubeContext: "kind-local", namespace: "lab", release: "probe",
+      ephemeralSecrets: mode !== "external", run }) };
+  }
+  it.each(["pass", "helm"] as const)("revokes its own operator after helm %s", async (mode) => {
+    const { turn, events } = fixture(mode);
+    expect((await turn()).ok).toBe(mode === "pass");
+    expect(events).toEqual(["create", "attach", "test", "detach", "revoke"]);
+  });
+  it("never overwrites or removes a pre-existing operator secret", async () => {
+    const { turn, events } = fixture("taken");
+    await expect(turn()).rejects.toThrow(/operator secret/i);
+    expect(events).toEqual(["create", "attach", "revoke"]);
+  });
+  it("cannot pass without confirming revocation", async () => {
+    const { turn, events } = fixture("revoke");
+    await expect(turn()).rejects.toThrow(/revoke/i);
+    expect(events).toContain("detach");
+  });
+  it("leaves a pre-provisioned operator account alone", async () => {
+    const { turn, events } = fixture("external");
+    expect((await turn()).ok).toBe(true);
+    expect(events).toEqual(["test"]);
+  });
+});
 
 async function silenced<T>(run: () => Promise<T>): Promise<T> {
   const { error, log } = console;
@@ -146,6 +198,9 @@ function fakeCluster() {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
     if (cmd === "helm" && args.includes("install")) return { status: 1, stdout: "", stderr: "fake install refused", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("secret") && args.includes("json")) return { status: 0, stdout: '{"type":"Opaque","data":{}}', stderr: "", durationMs: 0 };
+    if (cmd === "kubectl" && args.includes("--input-type=module") && args.at(-2) === "create") {
+      return { status: 0, stdout: args.at(-1) + "\n" + "x".repeat(32) + "\n", stderr: "", durationMs: 0 };
+    }
     return { status: 0, stdout: "", stderr: "", durationMs: 0 };
   };
   const ctx = { kubeContext: "kind-x", namespace: "default", release: "amc-rd", imageA: A, imageB: B, chartDir: "chart", ephemeralSecrets: true,

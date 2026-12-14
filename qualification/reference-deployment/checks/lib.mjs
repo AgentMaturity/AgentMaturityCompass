@@ -1,5 +1,6 @@
 // Shared helpers for the P2-06 check modules. Every cluster call goes through ctx.run with an
 // argument array. Secret values travel on stdin or stay inside the pod; they are never arguments.
+import { withProbeAccount } from "../../../scripts/deploy/probe-account.mjs";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -66,16 +67,38 @@ export function pair(ctx) {
   return kubectl(ctx, ["apply", "-f", "-"], { input: manifest, quiet: true }).status === 0;
 }
 
-/**
- * The workload fixture: one governed synthetic turn through `helm test` (the governed-turn probe; the P1-19
- * finance fixture replaces it once merged). Returns the probe status and its task id.
- */
-export function governedTurn(ctx) {
-  if (!pair(ctx)) return { ok: false, status: "pairing-failed", taskId: null };
-  const run = helm(ctx, ["test", ctx.release, "--logs", "--timeout", "10m"]);
-  const status = /"kind": "amc\.governed-turn-probe\/1",\s*"status": "([a-z-]+)"/.exec(run.stdout)?.[1] ?? null;
-  const taskId = /"taskId": "([^"]+)"/.exec(run.stdout)?.[1] ?? null;
-  return { ok: run.status === 0 && PROBE_PASSES.has(status), status, taskId, exit: run.status };
+/** The Helm hook logs in as an OPERATOR. Never pass the bootstrap owner's password to it. */
+export async function withDeploymentOperator(ctx, use) {
+  const name = `${fullname(ctx)}-test-operator`;
+  if (!ctx.ephemeralSecrets) {
+    if (kubectl(ctx, ["get", "secret", name, "-o", "name"], { quiet: true }).status !== 0)
+      throw new Error(`Provision the operator secret ${name} before running this check.`);
+    return use();
+  }
+  return withProbeAccount((action, username, source) =>
+    kubectl(ctx, ["exec", "-i", `deploy/${fullname(ctx)}`, "-c", "amc-studio", "--", "node", "--input-type=module", "-", action, username],
+      { input: source, quiet: true }), async ({ username, password }) => {
+    const input = JSON.stringify({ apiVersion: "v1", kind: "Secret", metadata: { name, namespace: ctx.namespace },
+      type: "Opaque", stringData: { username, password } });
+    if (kubectl(ctx, ["create", "-f", "-"], { input, quiet: true }).status !== 0)
+      throw new Error(`Could not create operator secret ${name}. Check for an existing secret or a permission error.`);
+    try { return await use(); }
+    finally {
+      if (kubectl(ctx, ["delete", "secret", name, "--ignore-not-found"], { quiet: true }).status !== 0)
+        throw new Error(`Could not retire the test operator secret ${name}.`);
+    }
+  });
+}
+
+/** One governed synthetic turn through the same Helm hook operators use after installation. */
+export async function governedTurn(ctx) {
+  return withDeploymentOperator(ctx, () => {
+    if (!pair(ctx)) return { ok: false, status: "pairing-failed", taskId: null };
+    const run = helm(ctx, ["test", ctx.release, "--logs", "--timeout", "10m"]);
+    const status = /"kind": "amc\.governed-turn-probe\/1",\s*"status": "([a-z-]+)"/.exec(run.stdout)?.[1] ?? null;
+    const taskId = /"taskId": "([^"]+)"/.exec(run.stdout)?.[1] ?? null;
+    return { ok: run.status === 0 && PROBE_PASSES.has(status), status, taskId, exit: run.status };
+  });
 }
 
 /** Pin the monitor key's sha256 (trust on first use: read through the cluster API from the workspace volume). */

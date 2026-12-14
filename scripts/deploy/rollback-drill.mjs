@@ -12,10 +12,11 @@
 // steps are skipped). Exit 2: usage error or "docker daemon unavailable".
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withProbeAccount } from "./probe-account.mjs";
 import { governedTurnProbe } from "./governed-turn-probe.mjs";
 
 export const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
@@ -26,20 +27,8 @@ export class DrillUnavailable extends Error {}
 
 /** A throwaway operator for the isolated rehearsal. No credential enters the command line or receipt. */
 export async function withProbeOperator(docker, container, use) {
-  const source = readFileSync(new URL("./probe-operator.mjs", import.meta.url), "utf8");
-  const run = (...args) => docker(["exec", container, "node", "--input-type=module", "-e", source, "amc-probe", ...args]);
-  const username = "amc-probe-" + randomBytes(12).toString("hex");
-  try {
-    const create = run("create", username);
-    const [returned, password] = create.stdout.trim().split("\n");
-    if (create.status !== 0 || returned !== username)
-      throw new Error("The rehearsal could not create its temporary operator.");
-    if (!/^[A-Za-z0-9_-]{32}$/.test(password ?? "")) throw new Error("Invalid test credential.");
-    return await use({ username, password });
-  } finally {
-    if (run("revoke", username).status !== 0)
-      throw new Error(`Revoke test account ${username} before continuing. The rehearsal could not confirm revocation.`);
-  }
+  return withProbeAccount((action, username, source) =>
+    docker(["exec", container, "node", "--input-type=module", "-e", source, "amc-probe", action, username]), use);
 }
 
 /** Default docker runner: synchronous CLI call returning {status, stdout, stderr}. */

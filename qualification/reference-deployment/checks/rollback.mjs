@@ -14,7 +14,7 @@ async function rb1(ctx) {
   const before = ledgerSnapshot(ctx);
   const rollback = helm(ctx, ["rollback", ctx.release, String(target), "--wait", "--timeout", "10m"]);
   criteria.push(criterion("helm rollback from N to N-1", rollback.status === 0, { to: target, exit: rollback.status }));
-  const turn = governedTurn(ctx);
+  const turn = await governedTurn(ctx);
   criteria.push(criterion("governed turn passes after the rollback", turn.ok, turn));
   const after = ledgerSnapshot(ctx);
   // Each receipt binds an event hash; an unchanged chain prefix keeps every earlier receipt's event verifiable.
@@ -56,7 +56,7 @@ async function rb2(ctx) {
   criteria.push(criterion("N-1 serves the restored workspace", back.ready, { readyMs: back.ms }));
   criteria.push(criterion("PRAGMA integrity_check returns ok", snapshot?.integrity === "ok" && snapshot.linked, summary(snapshot)));
   criteria.push(criterion("restored chain starts with the pre-upgrade chain", isPrefix(ctx.state.preUpgradeSnapshot, snapshot)));
-  const turn = governedTurn(ctx);
+  const turn = await governedTurn(ctx);
   criteria.push(criterion("governed turn passes on the restored N-1", turn.ok, turn));
   return verdict(criteria);
 }
