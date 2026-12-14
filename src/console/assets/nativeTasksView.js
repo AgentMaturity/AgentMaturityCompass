@@ -76,6 +76,7 @@ export function renderTaskRoute(task, options) {
 /** The chips under a finished answer: each opens its full sentence. */
 export function completionWords(task) {
   const check = task.completion;
+  if (!check) return "Check the answer";
   if (check?.status === "checks-passed") {
     return check.reason === "workspace-checks" ? "Checks passed after the last change" : "Selected checks passed";
   }

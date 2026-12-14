@@ -109,6 +109,7 @@ describe("result chips and the page", () => {
     const stub = renderOutcomeChips({ provider: "stub" });
     expect(stub).toContain(STAND_IN_NOTICE.replaceAll("'", "&#39;"));
     expect(stub).toContain(CORRECTNESS_NOTICE);
+    expect(stub).toContain("Check the answer");
     expect(renderOutcomeChips({ provider: "openai" })).not.toContain("Stand-in model");
     expect(stub).not.toMatch(/certif|compliant|guarantee|verified/i);
   });
