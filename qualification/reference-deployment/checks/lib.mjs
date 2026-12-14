@@ -228,7 +228,7 @@ export function createBackup(ctx, label, monitor) {
 const OPERATOR = "/data/amc/.p206-operator";
 
 /** A pod running the release image with `claim` mounted at /data/amc and the bootstrap Secret at /run/secrets. */
-export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, image }) {
+export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, image, stateClaim }) {
   const pod = { apiVersion: "v1", kind: "Pod", metadata: { name, namespace, labels: { "app.kubernetes.io/component": "p206-tool" } },
     spec: { restartPolicy: "Never", automountServiceAccountToken: false,
       securityContext: { fsGroup: 10001, runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 },
@@ -238,7 +238,14 @@ export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, imag
         volumeMounts: [{ name: "data", mountPath: "/data/amc" }, { name: "secrets", mountPath: "/run/secrets", readOnly: true }] }],
       volumes: [{ name: "data", persistentVolumeClaim: { claimName: claim } },
         { name: "secrets", secret: { secretName: "amc-bootstrap", items: [{ key: "vaultPassphrase", path: "amc_vault_passphrase" }] } }] } };
-  if (kubectl(ctx, ["apply", "-f", "-"], { namespace, input: JSON.stringify(pod) }).status !== 0) return false;
+  if (stateClaim) {
+    const mountPath = "/home/amc/.config/amc/state";
+    const tool = pod.spec.containers[0];
+    pod.spec.volumes.push({ name: "state", persistentVolumeClaim: { claimName: stateClaim } });
+    tool.volumeMounts.push({ name: "state", mountPath });
+    tool.env.push({ name: "AMC_CONTROL_CHECKPOINT_DIR", value: mountPath + "/control-checkpoints" });
+  }
+  if (kubectl(ctx, ["create", "-f", "-"], { namespace, input: JSON.stringify(pod) }).status !== 0) return false;
   if (kubectl(ctx, ["wait", "--for=condition=Ready", `pod/${name}`, "--timeout=180s"], { namespace }).status !== 0) return false;
   return kubectl(ctx, ["exec", name, "--", "sh", "-c",
     `umask 077; mkdir ${OPERATOR} && cd ${OPERATOR} && AMC_WORKSPACE_DIR=${OPERATOR} ${VAULT_ENV} amc init --trust-boundary isolated`],

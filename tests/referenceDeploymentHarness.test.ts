@@ -215,10 +215,13 @@ describe("receipt verdict", () => {
  * A fake cluster: records every command and stdin, answers 0 with empty output, and fails `helm install` so a check
  * stops right after choosing its image. `kubectl get secret … -o json` returns an empty Secret.
  */
-function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "clean" = "refused") {
+function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "head" | "clean" = "refused") {
   const calls: { args: string[]; input: string }[] = [];
   const run = (cmd: string, args: string[], opts: { input?: string | Buffer } = {}) => {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
+    if (cmd === "kubectl" && args.some(arg => arg.includes("amc verify --json")))
+      return { status: stage === "head" ? 1 : 0, stdout: JSON.stringify({ ok: stage !== "head", headAnchor: {
+        checked: true, status: stage === "head" ? "store-shorter" : "matched", position: 125 } }), stderr: "", durationMs: 0 };
     if ((stage === "warning-failed" && args.some(arg => arg.includes("RESTORE_WARNING.txt"))) ||
         (stage === "transfer-failed" && args.some(arg => arg.includes("cat > /tmp/restore.amcbackup"))))
       return { status: 1, stdout: "", stderr: "unavailable", durationMs: 0 };
@@ -276,6 +279,22 @@ describe("which image each check qualifies (H1, H2)", () => {
     const cluster = fakeCluster();
     await silenced(() => upgradeChecks["UPG-1"](cluster.ctx));
     expect(cluster.installs()).toEqual([{ release: "amc-rd-upg", digest: digestOf(A) }]);
+  });
+
+  it("checks the original state claim with the pinned key and leaves Studio stopped for an earlier head", async () => {
+    const cluster = fakeCluster("head");
+    Object.assign(cluster.ctx.state, { preUpgradeRevision: 2, preUpgradeBackup: { bytes: Buffer.from("b"), auditorPem: "k", monitor: "a".repeat(64) },
+      preUpgradeSnapshot: { hashes: ["seed"] } });
+    const result = await silenced(() => rollbackChecks["RB-2"](cluster.ctx));
+    const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
+    const pod = JSON.parse(cluster.calls.find(call => call.input.includes('"kind":"Pod"'))!.input);
+    expect(pod.spec.volumes.some((item: { persistentVolumeClaim?: { claimName: string } }) =>
+      item.persistentVolumeClaim?.claimName === "amc-rd-upg-amc-state")).toBe(true);
+    expect(commands).toMatch(/cd \/data\/amc .*AMC_EXPECTED_MONITOR_FINGERPRINT=a{64} amc verify --json/);
+    expect(commands).not.toMatch(/--replicas=1|accept-head/);
+    expect(result).toMatchObject({ status: "failed", criteria: expect.arrayContaining([
+      expect.objectContaining({ ok: false, detail: expect.objectContaining({ head: "store-shorter", position: 125 }) })
+    ]) });
   });
 
   it("BR restore pods run N", async () => {
