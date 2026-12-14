@@ -70,3 +70,44 @@ describe("Run the full score and Run baseline in host mode", () => {
     expect(app).toContain('if (!replaceInHostMode(document.getElementById("studioRunOnboarding"), window.location.pathname, getCurrentUser()?.userId === "local-demo")) onAction(document.getElementById("studioRunOnboarding"), "click", async (event) => {');
   });
 });
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the full score from Studio without the CLI bridge", async () => {
+  const { chromium, expect: check } = await import("@playwright/test");
+  const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
+  const { addUser } = await import("../../src/auth/authApi.js");
+  const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  const browser = await chromium.launch({ headless: true,
+    ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  try {
+    const credentials = { username: "fixture-operator", password: "fixture-" + crypto.randomUUID() };
+    addUser({ workspace: f.workspace, ...credentials, roles: ["OPERATOR"] });
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    const bridge: string[] = [];
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.startsWith("/cli/")) bridge.push(url.pathname);
+      return url.origin === f.base ? route.continue() : route.abort();
+    });
+    await page.goto(f.base + "/console/login");
+    await submitFixtureLogin(page, credentials);
+    await page.waitForURL(url => !url.pathname.endsWith("login"));
+    await page.goto(f.base + "/console/home");
+    const action = page.locator("#studioRunFullScore");
+    await page.locator("#homeMore > summary").click({ timeout: 20_000 });
+    await page.locator("details.advanced-section", { has: action }).locator(":scope > summary").click({ timeout: 20_000 });
+    await check(action).toBeEnabled({ timeout: 20_000 });
+    const [response] = await Promise.all([
+      page.waitForResponse(res => res.url().endsWith("/agents/default/full-score") && res.request().method() === "POST",
+        { timeout: 90_000 }),
+      action.click({ timeout: 10_000 })
+    ]);
+    const result = await response.json();
+    expect({ status: response.status(), ok: result.ok }).toEqual({ status: 200, ok: true });
+    await check(page.locator("#status")).toContainText("Full score generated", { timeout: 5000 });
+    expect(bridge).toEqual([]);
+  } finally {
+    await browser.close();
+    await f.close();
+  }
+}, 180_000);
