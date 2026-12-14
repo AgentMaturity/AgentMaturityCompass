@@ -107,7 +107,8 @@ describe("Domain Proof API filesystem boundary", () => {
     expect(studioDoc).toContain("protected routes require a signed Studio session");
     expect(studioDoc).not.toContain("not RBAC-gated today");
     expect(surfacesDoc).toContain("agent and lease credentials cannot access internal `/api/v1` routes");
-    expect(surfacesDoc).toContain("not an accepted Studio HTTP auth carrier");
+    expect(surfacesDoc).toContain("a protected `/api/v1` route accepts only a console session");
+    expect(surfacesDoc).toContain("no Studio route checks their keys");
   });
 
   test.each([

@@ -15,7 +15,7 @@ export const SHARED_OFFICIAL_HOSTS = [
   "healthit.gov", "fda.gov", "nerc.com", "ferc.gov", "sec.gov", "ed.gov", "nhtsa.gov",
   "transportation.gov", "leg.colorado.gov", "capitol.texas.gov", "leginfo.legislature.ca.gov",
   "gov.ca.gov", "cppa.ca.gov", "msit.go.kr", "law.go.kr", "cac.gov.cn", "planalto.gov.br",
-  "pib.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk",
+  "pib.gov.in", "www.meity.gov.in", "indiacode.nic.in", "ppc.go.jp", "japaneselawtranslation.go.jp", "gov.uk",
   "ico.org.uk", "cao.go.jp", "korea.kr", "imda.gov.sg", "mddi.gov.sg", "coe.int", "oecd.ai",
   "etsi.org", "whitehouse.gov", "reginfo.gov", "ftc.gov", "fcc.gov", "cisa.gov", "epa.gov",
   "eeoc.gov", "ada.gov", "federalreserve.gov", "finra.org", "nyc.gov", "coag.gov",

@@ -218,7 +218,8 @@
         { "path": "src/studio/cliBridge.ts", "symbol": "isCliBridgePath" },
         { "path": "src/studio/cliBridge.ts", "symbol": "cliExecRefusal" },
         { "path": "src/studio/cliBridge.ts", "symbol": "cliBatchRefusal" },
-        { "path": "src/studio/studioServer.ts", "symbol": "isCliBridgePath" },
+        { "path": "src/studio/cliBridge.ts", "symbol": "isHostModeRefusedPath" },
+        { "path": "src/studio/studioServer.ts", "symbol": "isHostModeRefusedPath" },
         { "path": "src/utils/providerKeys.ts", "symbol": "bridgedCliChildEnv" }
       ],
       "evidence": "Route refusals and command outcomes. Individual commands can leave their own signed records.",

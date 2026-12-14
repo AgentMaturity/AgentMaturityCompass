@@ -29,6 +29,7 @@ import { agentTypedMultiAgentGraphPath, typedMultiAgentGraphDigest, typedMultiAg
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { pathWithin, workspaceRelative } from "./resourceProjection.js";
 
 export type EnforceResourceKind =
   | "prompt"
@@ -507,31 +508,7 @@ function enforceResourceLifecycleReceiptsDir(workspace: string, agentId: string)
   return join(enforceResourceDir(workspace, agentId), "lifecycle-receipts");
 }
 
-function workspaceRelative(workspace: string, path: string): string {
-  const rel = relative(resolve(workspace), resolve(path)).replaceAll("\\", "/");
-  return rel.length === 0 ? "." : rel;
-}
-
-export function projectEnforceResourcePublicValue(value: unknown, workspace: string): unknown {
-  const root = resolve(workspace);
-  const project = (current: unknown): unknown => {
-    if (typeof current === "string" && isAbsolute(current)) {
-      return pathWithin(root, current) ? workspaceRelative(root, current) : "[redacted-path]";
-    }
-    if (Array.isArray(current)) {
-      return current.map((entry) => project(entry));
-    }
-    if (current && typeof current === "object") {
-      const output: Record<string, unknown> = {};
-      for (const [key, nested] of Object.entries(current as Record<string, unknown>)) {
-        output[key] = key === "workspace" ? "." : project(nested);
-      }
-      return output;
-    }
-    return current;
-  };
-  return project(value);
-}
+export { projectEnforceResourcePublicValue } from "./resourceProjection.js";
 
 function resourceId(kind: EnforceResourceKind, relativePath: string): string {
   return `${kind}:${relativePath.replace(/[^A-Za-z0-9._/-]+/g, "-")}`;
@@ -557,11 +534,6 @@ function resolveWorkspaceResource(workspace: string, relativePath: string): stri
     integrityError("MANIFEST_PATH_INVALID");
   }
   return full;
-}
-
-function pathWithin(root: string, path: string): boolean {
-  const rel = relative(resolve(root), resolve(path));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 function canonicalExistingPath(path: string): string {

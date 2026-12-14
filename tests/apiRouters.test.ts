@@ -778,7 +778,8 @@ vi.mock("../src/mode/mode.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/mode/mode.js")>()), getMode: m.getMode, setMode: m.setMode
 }));
 
-vi.mock("../src/identity/identityCli.js", () => ({
+vi.mock("../src/identity/identityCli.js", async (importOriginal) => ({
+  OidcSettingError: (await importOriginal<typeof import("../src/identity/identityCli.js")>()).OidcSettingError,
   identityInitCli: m.identityInitCli,
   identityVerifyCli: m.identityVerifyCli,
   identityProviderAddOidcCli: m.identityProviderAddOidcCli,

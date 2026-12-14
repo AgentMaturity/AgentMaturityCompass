@@ -109,10 +109,16 @@ const RECHECK = "re-checks at export: assertLedgerCleanForIssuance refuses the s
 const recheck = (what: string): Decision => ({ decision: RECHECK, reason: what, mustContain: "assertLedgerCleanForIssuance(" });
 const through = (what: string): Decision => ({ decision: "issues through a producer that re-checks at export", reason: what });
 
+const prerequisite = (reason: string): Decision => ({ decision: "requires a clean ledger before starting work", reason, mustContain: "assertLedgerCleanForIssuance(" });
+
 const DECISIONS: Record<string, Decision> = {
+  "src/fleet/trustComposition.ts": recheck("signed fleet trust composition carries integrity indexes from recorded runs"),
+  "src/experiments/executedExperiment.ts": prerequisite("an executed experiment checks the ledger before the first trial"),
+  "src/experiments/improvementLoop.ts": prerequisite("the improvement loop checks the ledger before writing or running a candidate"),
+  "src/experiments/architectureTrials.ts": prerequisite("an architecture comparison checks the ledger before starting trials"),
   // Issuers that now verify the live ledger themselves.
   "src/attest/runManifest.ts": issues("run summary export requires the operator's monitor and the authenticated sealed run"),
-  "src/diagnostic/practice/recorder.ts": issues("practice reservations and result summaries require anchored issuance and verified history"),
+  "src/attest/recordingMonitor.ts": issues("practice and reply reservations require the operator’s trusted monitor and an anchored ledger"),
   "src/transparency/sessionAnchorProof.ts": issues("session proof bundle: refuses on a not-clean verdict"),
   "src/transparency/sessionAnchor.ts": issues("amc session anchor: the SESSION_ROOT entry is refused on a not-clean verdict"),
   "src/evidence/auditPacket.ts": issues("audit packet: one trust context for both verdicts; the signed manifest carries integrityStatus and the CLI exits 1 when not verified"),
@@ -197,6 +203,7 @@ const DECISIONS: Record<string, Decision> = {
   "src/org/orgCommitments.ts": published("organisation commitments"),
   "src/org/orgEngine.ts": recheck("organisation scorecard carries stored runs' integrity indexes"),
   "src/outcomes/outcomeContractEngine.ts": published("outcome contract signed"),
+  "src/outcomes/observedWork.ts": provenance("checks individual signed replies and file observations before the outcome report verifies the ledger"),
   "src/outcomes/outcomeReport.ts": recheck("outcome report built from recorded outcome events"),
   "src/outcomes/outcomeCli.ts": through("outcome commands sign through runOutcomeReport"),
   "src/passport/passportArtifact.ts": { decision: "passport created or exported: the artefact comes from passportCollector, which applies the fresh verdict", reason: "issues through passportCollector" },
@@ -215,7 +222,6 @@ const DECISIONS: Record<string, Decision> = {
   // Signers in files that read ledger evidence.
   "src/artifact/artifactProvenance.ts": { decision: "artefact provenance: signs what it recorded and returns its own verification result", reason: "a record of an artefact, not a ledger verdict" },
   "src/budgets/budgets.ts": { decision: "budget configuration signer", reason: "configuration, not a ledger verdict" },
-  "src/fleet/trustComposition.ts": recheck("signed fleet trust composition carries stored runs' integrity indexes"),
   "src/incidents/oversightRecord.ts": { decision: "oversight record: refuses to append on a failed chain", reason: "a record, refuses on failure" },
   "src/ingest/ingest.ts": { decision: "ingest signs what it ingests as ledger rows", reason: "the writer" },
   "src/operator/reviewPacket.ts": { decision: "review packet: its verifier report is the build-time report against the builder's trust list, and the packet says so", reason: "labelled with what it attests" },
@@ -258,7 +264,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-const VERIFIER = /\b(verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation|verifyLedgerForIssuance|ledgerIssuanceVerdict|issuanceContext|ledgerVerdictCode)\b/;
+const VERIFIER = /\b(verifyLedgerIntegrity|verifyAll|verifyAgentRuns?|verifyNativeSessionContinuation|verifyLedgerForIssuance|assertLedgerCleanForIssuance|ledgerIssuanceVerdict|issuanceContext|ledgerVerdictCode)\b/;
 const TRANSPARENCY = /\bappendTransparencyEntry\s*\(/;
 const POSITIVE = /\b(verified|verificationPassed|integrityOk|ledgerVerified)\s*:\s*true\b|verification\s*:\s*"verified"|"SIGNED_VALID"/;
 const SIGNS = /\b(signWithPurposeKey|signDigestWithPolicy|signDigestWithPolicyAsync|signRunHash|createManifestSignature)\s*\(/;

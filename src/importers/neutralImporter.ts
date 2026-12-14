@@ -190,28 +190,20 @@ export interface NeutralCollaborationTelemetryRef {
 
 const MAX_SCAN_FILES = 200, MAX_FILE_BYTES = 1_500_000;
 
-function importsRoot(workspace: string): string {
-  return join(resolve(workspace), ".amc", "imports");
-}
-
-function importRunsDir(workspace: string): string {
-  return join(importsRoot(workspace), "runs");
+function importsRoot(workspace: string, child: "manifests" | "runs" | "rollbacks" | "" = ""): string {
+  return join(resolve(workspace), ".amc", "imports", child);
 }
 
 function importRunDir(workspace: string, importId: string): string {
-  return containedPath(importRunsDir(workspace), "the import runs folder", importId);
+  return containedPath(importsRoot(workspace, "runs"), "the import runs folder", importId);
 }
 
 function importManifestsDir(workspace: string): string {
-  return join(importsRoot(workspace), "manifests");
+  return importsRoot(workspace, "manifests");
 }
 
 function importManifestPath(workspace: string, importId: string): string {
   return containedPath(importManifestsDir(workspace), "the import manifests folder", `${importId}.json`);
-}
-
-function rollbackDir(workspace: string): string {
-  return join(importsRoot(workspace), "rollbacks");
 }
 
 function workspaceRelative(workspace: string, path: string): string {
@@ -943,7 +935,7 @@ export function rollbackNeutralImport(input: { workspace: string; importId: stri
     importId: input.importId,
     rolledBackAt: new Date().toISOString(),
     manifestPath,
-    receiptPath: join(rollbackDir(workspace), `${input.importId}-${Date.now()}.json`),
+    receiptPath: join(importsRoot(workspace, "rollbacks"), `${input.importId}-${Date.now()}.json`),
     removed,
     originalsKept: "Retained original bytes are kept; retention policy, not rollback, governs their deletion."
   };
