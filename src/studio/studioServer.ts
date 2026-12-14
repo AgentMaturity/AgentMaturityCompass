@@ -95,6 +95,7 @@ import {
   readStudioState,
   updateStudioLastLease
 } from "./studioState.js";
+import { studioAdminAuthority } from "./adminToken.js";
 import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
@@ -1069,13 +1070,14 @@ function pickAgentApproval(workspace: string, approvalId: string): { agentId: st
   return null;
 }
 
-export async function startStudioApiServer(options: StudioApiOptions): Promise<{
+export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   server: Server;
   host: string;
   port: number;
   url: string;
   close: () => Promise<void>;
 }> {
+  const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
   prepareAgentTokenIndex(options.workspace);
   const passportStartup = capturePassportInitialization(options.workspace);
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
@@ -1711,15 +1713,16 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/auth/me" && req.method === "GET") {
-        const auth = authenticate(req, options.workspace, options.token);
-        if (auth?.isAdmin) {
+        const bootstrap = bootstrapAuthority();
+        const auth = authenticate(req, options.workspace, bootstrap?.token ?? "");
+        if (auth?.isAdmin && bootstrap) {
           json(res, 200, {
             userId: "bootstrap-admin",
             nativeCsrfToken: null,
             username: auth.username ?? "bootstrap-admin",
             roles: [...auth.roles],
-            issuedTs: Date.now(),
-            expiresTs: Date.now() + 8 * 60 * 60_000
+            issuedTs: bootstrap.issuedTs,
+            expiresTs: bootstrap.expiresTs
           });
           return;
         }

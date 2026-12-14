@@ -38,7 +38,8 @@ For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or
 
 - No external CDNs; console assets are local.
 - Session cookies are `HttpOnly` + `SameSite=Strict`.
-- Admin token is fallback-only and should not be shared with agents.
+- The local bootstrap token is for initial setup or recovery. It expires after one hour. Keep it away from agents and scripts that run on their behalf. Sign in with your own account for regular work.
+- On upgrade, Studio replaces tokens issued before expiry checks were available. Use `amc studio rotate-admin-token` in the workspace to invalidate the old token immediately, even while Studio runs. The command prints the expiry and keeps the secret in `.amc/studio/admin.token`. Use `amc doctor` to check its status.
 - The admin token cannot approve: on the approvals and evidence request pages an admin-token session sees a sentence that says to sign in as a user, in place of the approve controls. It can still deny.
 - RBAC enforced per endpoint (`OWNER`, `AUDITOR`, `APPROVER`, `OPERATOR`, `VIEWER`, `AGENT`).
 - Console never displays provider keys, vault passphrases, or full lease tokens after initial issue.

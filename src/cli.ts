@@ -445,6 +445,7 @@ import { ensureBlobKey, verifyBlobCurrentKeySignature } from "./storage/blobs/bl
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { registerBootstrapCommands } from "./cli-bootstrap-commands.js";
 import { accountPassword, registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
 import {
@@ -4190,6 +4191,7 @@ program
   });
 
 const studio = program.command("studio").description("Studio API helpers");
+registerBootstrapCommands(studio);
 studio
   .command("ping")
   .description("Ping local Studio API /health endpoint")

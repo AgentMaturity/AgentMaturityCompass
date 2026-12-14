@@ -1,5 +1,5 @@
 import { indexedGrant, matchAgent, mintToken, tokenPaths } from "./agentTokenIndex.js";
-import { randomBytes } from "node:crypto";
+export { ensureAdminToken, readAdminToken } from "./adminToken.js";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
@@ -52,10 +52,6 @@ export function studioHumanAuditPath(workspace: string): string {
 
 function studioStatePath(workspace: string): string {
   return join(studioDir(workspace), "state.json");
-}
-
-function studioTokenPath(workspace: string): string {
-  return join(studioDir(workspace), "admin.token");
 }
 
 export function studioAgentTokenPath(workspace: string, agentId: string): string {
@@ -121,28 +117,6 @@ export function clearStudioState(workspace: string): void {
   if (pathExists(file)) {
     rmSync(file, { force: true });
   }
-}
-
-export function ensureAdminToken(workspace: string): string {
-  const tokenFile = studioTokenPath(workspace);
-  ensureDir(studioDir(workspace));
-  if (pathExists(tokenFile)) {
-    const existing = readFileSync(tokenFile, "utf8").trim();
-    // LIVE-VAULT-12: only a 64-hex token is valid (an empty file matched an empty header); anything else is replaced.
-    if (/^[0-9a-f]{64}$/.test(existing)) return existing;
-    process.stderr.write("Replaced a malformed .amc/studio/admin.token\n");
-  }
-  const token = randomBytes(32).toString("hex");
-  writeFileAtomic(tokenFile, `${token}\n`, 0o600);
-  return token;
-}
-
-export function readAdminToken(workspace: string): string {
-  const file = studioTokenPath(workspace);
-  if (!pathExists(file)) {
-    throw new Error("Studio admin token not found. Start studio with `amc up` first.");
-  }
-  return readFileSync(file, "utf8").trim();
 }
 
 /**

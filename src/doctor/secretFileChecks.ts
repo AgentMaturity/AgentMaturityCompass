@@ -1,6 +1,7 @@
 /**
  * Doctor checks on the secret files inside a workspace's .amc directory.
  */
+import { readAdminToken } from "../studio/adminToken.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +47,11 @@ export function adminTokenCheck(workspace: string): DoctorCheck | null {
   }
   if (!/^[0-9a-f]{64}$/.test(readFileSync(file, "utf8").trim())) {
     return { id, status: "FAIL", message: ".amc/studio/admin.token is not 64 hexadecimal characters",
-      fixHint: "Run: amc down, delete .amc/studio/admin.token, then amc up (a new token is written)" };
+      fixHint: "Run amc studio rotate-admin-token." };
   }
-  return { id, status: "PASS", message: ".amc/studio/admin.token is private and well formed" };
+  try { readAdminToken(workspace); } catch {
+    return { id, status: "FAIL", message: "The Studio bootstrap credential expired or cannot be verified.",
+      fixHint: "Run amc studio rotate-admin-token." };
+  }
+  return { id, status: "PASS", message: ".amc/studio/admin.token is private, well formed and current" };
 }
