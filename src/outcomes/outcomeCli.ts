@@ -1,6 +1,6 @@
 import { assertOwnerMode } from "../mode/mode.js";
 import { captureRunHashAuthority } from "../ledger/runHashSignature.js";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 import YAML from "yaml";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { outcomeContractSchema } from "./outcomeContractSchema.js";
@@ -10,7 +10,8 @@ import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { vaultStatus } from "../vault/vault.js";
 import { parseWindowToMs } from "../utils/time.js";
-import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, readUtf8 } from "../utils/fs.js";
+import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
 import { getSigningKey, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { sha256Hex } from "../utils/hash.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -129,7 +130,13 @@ export function outcomesFleetReportCli(params: { workspace: string; window: stri
     ...report.agents.map((row) => `- ${row.agentId}: ValueScore=${row.valueScore.toFixed(2)} EconomicSignificanceIndex=${row.economicSignificanceIndex.toFixed(2)} (${row.trustLabel})`),
     ""
   ].join("\n");
-  writeFileAtomic(params.outFile, output, 0o644);
+  ensureDir(dirname(params.outFile));
+  try {
+    writeFileAtomicSync(params.outFile, output, { createOnly: true, mode: 0o644 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("A fleet report file already exists. Choose a new name.");
+    throw error;
+  }
   return {
     outFile: params.outFile,
     agentCount: report.agents.length

@@ -4496,6 +4496,7 @@ components:
                     - passed
                     - did-not-pass
                     - no-automatic-check
+                    - unavailable
               description: Status read from two run records when a saved setup was used. This comparison is outside the
                 signed export.
             practiceStatus:

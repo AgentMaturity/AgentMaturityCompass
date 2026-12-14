@@ -93,3 +93,5 @@ amc outcomes report fleet --window 30d --out .amc/reports/fleet-outcomes.md
 amc outcomes diff <reportA.json> <reportB.json>
 amc outcomes attest --agent <agentId> --metric <metricId> --value <value> --reason "..."
 ```
+
+Choose a new output name for each CLI export. The single-agent command creates a JSON report and its Markdown companion. The fleet command creates one file in the requested format. Both commands refuse to replace existing files.

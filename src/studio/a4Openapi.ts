@@ -211,7 +211,7 @@ export function a4Schemas(): Record<string, unknown> {
         description: "Derived from the separate checker signature in the run. Null means no signed result." },
       comparison: { ...object({ taskId: digest,
         earlier: { type: "string", enum: ["passed", "no-automatic-check", "unavailable"] },
-        now: { type: "string", enum: ["passed", "did-not-pass", "no-automatic-check"] }
+        now: { type: "string", enum: ["passed", "did-not-pass", "no-automatic-check", "unavailable"] }
       }, ["earlier", "now"]),
         description: "Status read from two run records when a saved setup was used. This comparison is outside the signed export." },
       practiceStatus: { type: "string", enum: ["available", "expired", "unavailable"] }, practice: { type: "object" }

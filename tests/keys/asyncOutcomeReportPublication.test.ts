@@ -9,7 +9,7 @@ import YAML from "yaml";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import * as reports from "../../src/outcomes/outcomeReport.js";
 import * as files from "../../src/utils/fs.js";
-import { outcomesReportCliAsync } from "../../src/outcomes/outcomeCli.js";
+import { outcomesFleetReportCli, outcomesReportCliAsync } from "../../src/outcomes/outcomeCli.js";
 import { initOutcomeContract, outcomeContractPath } from "../../src/outcomes/outcomeContractEngine.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { initWorkspace } from "../../src/workspace.js";
@@ -293,6 +293,17 @@ test("the requested Markdown name has a signed JSON partner in the same director
   expect(out.mdPath).toBe(f.mdPath);
   expect(out.jsonPath).toBe(f.jsonPath);
   expect(readFileSync(f.mdPath, "utf8")).toBe(reports.renderOutcomeReportMarkdown(verified(f)));
+});
+
+test("fleet exports create a new report without replacing an existing file", () => {
+  const f = fixture();
+  writeFileSync(f.mdPath, SENTINEL);
+  expect(() => outcomesFleetReportCli({ ...f.params, outFile: f.mdPath })).toThrow(/new name/u);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(SENTINEL);
+  const path = f.jsonPath + ".nested/recent.json";
+  const report = outcomesFleetReportCli({ ...f.params, outFile: path });
+  expect(JSON.parse(readFileSync(path, "utf8")).agents).toHaveLength(report.agentCount);
+  expect(() => outcomesFleetReportCli({ ...f.params, outFile: path })).toThrow(/new name/u);
 });
 
 test("a new CLI export preserves an existing partner and keeps supplied labels on one text line", async () => {

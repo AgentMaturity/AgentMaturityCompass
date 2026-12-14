@@ -13,7 +13,7 @@ import { checkIndustryBinding } from "./industryBinding.js";
 import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
 import { headSeqSchema } from "./a4Schema.js";
 import { loadA4State } from "./a4Gates.js";
-import { checkTrialReference, trialComparison } from "./trialReference.js";
+import { checkTrialReference, requireActiveShortcut, trialComparison } from "./trialReference.js";
 
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
@@ -131,20 +131,19 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {
     const { input, actor, binding, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
-    if (binding.repeatOf) {
-      await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
-      localOwner(route);
+    const assertCurrent = () => {
       if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
-        throw a4Fail(409, "A4_REVIEW_CHANGED", "The project changed. Review it again.");
+        throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
+    };
+    if (binding.repeatOf) {
+      requireActiveShortcut(route, requirePrincipal(route).key, binding);
+      await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
+      assertCurrent();
     }
     if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt });
     if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions or model changed. Review the task again.");
     if ((body.connection === "key") !== (body.apiKey !== undefined))
       throw a4Fail(400, "INPUT_INVALID", "Provide a one-time key only for a run using your own API key.");
-    const assertCurrent = () => {
-      if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
-        throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
-    };
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });
     let secret = body.apiKey;
     if (binding.connection === "chatgpt") {

@@ -18,8 +18,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
   const browser = await chromium.launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  const reply = "Please check the missing code with a person.";
   const server = scripted && model ? localTaskModel(model, prompt =>
-    prompt.includes("Batch ") ? inboxReference("good", prompt) : "Please check the missing code with a person.") : null;
+    prompt.includes("Batch ") ? inboxReference("good", prompt) : reply) : null;
   try {
     if (server) { server.listen(9931, "127.0.0.1"); await once(server, "listening"); }
     const page = await browser.newPage({ viewport: { width: 1360, height: 864 }, serviceWorkers: "block" });
@@ -253,10 +254,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.locator("#replyRules summary").click();
       await page.getByLabel("Character limit").fill("8192");
       await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
+      if (scripted) await page.getByLabel("Exact reply").fill(reply);
+      const passed = scripted ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
       await click("Review this run");
       await click("Send and run once");
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 90_000 });
-      await check(page.locator("#replyChecks")).toContainText("2 of 2 text rules passed");
+      await check(page.locator("#replyChecks")).toContainText(passed);
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
       await page.setViewportSize({ width: 1360, height: 900 });
       await see("live-receipt");
@@ -271,10 +274,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment", { timeout: 20_000 });
       await see("save-setup");
       await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
-      await check(page.locator("#replyChecks")).toContainText("2 of 2 text rules passed");
+      await check(page.locator("#replyChecks")).toContainText(passed);
       expect(dispatches).toEqual(["POST", "POST"]);
       await page.locator("#trialSaveTask summary").click();
       await check(page.locator("#trialSaveTask")).toContainText("People on this project can read the checks");
+      await check(page.locator("#trialSaveTask")).toContainText("Removing a shortcut later keeps this note");
+      if (scripted) await check(page.locator("#trialSaveTask")).toContainText("shares the full expected answer");
+      await check(page.locator("#trialSaveTask")).not.toContainText("Checks saved with the task");
       await click("Save task for next time");
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await page.reload();

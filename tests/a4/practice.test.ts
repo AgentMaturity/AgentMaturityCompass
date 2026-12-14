@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test, vi } from "vitest";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
 import { signedTrial } from "../../src/studio/nativeTrialManifest.js";
+import { trialComparison } from "../../src/a4/trialReference.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../../src/ledger/ledger.js";
@@ -183,6 +184,33 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh 
     const first = await run(input, (await review(input)).body.data.reviewDigest);
     expect(first.result.replyCheck.status).toBe("passed");
     const repeat = { ...input, repeatOf: first.task.taskId, clientRequestId: randomUUID(), example: "Fictional record B lacks a date." };
+    const note = async (cardId: string, text: string) => {
+      const res = await f.request(path + "/comments", { body: { cardId, body: text, clientRequestId: randomUUID() } });
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+      repeat.expectedHeadSeq = res.body.data.seq;
+    };
+    const decision = (label: string) => note("trial-" + repeat.repeatOf, "My assessment of trial " + repeat.repeatOf + " — " + label);
+    const save = () => note("trial-shortcut-v1", JSON.stringify({ taskId: repeat.repeatOf, checks }));
+    expect((await review(repeat)).status).toBe(409);
+    await decision("Needs changes");
+    await save();
+    expect((await review(repeat)).status).toBe(409);
+    await decision("Meets my check");
+    expect((await review(repeat)).status).toBe(409);
+    await note("trial-shortcut-v1", JSON.stringify({ taskId: repeat.repeatOf, checks: { maxCharacters: 12 } }));
+    expect((await review(repeat)).status).toBe(409);
+    await save();
+    const prior = await review(repeat);
+    expect(prior.status, JSON.stringify(prior.body)).toBe(200);
+    await note("trial-shortcut-v1", "Shortcut removed");
+    expect((await review(repeat)).status).toBe(409);
+    const withdrawn = await f.request(path + "/trial/run", { body: { ...repeat, confirmed: true, reviewDigest: prior.body.data.reviewDigest } });
+    expect(withdrawn.status).toBe(409);
+    await save();
+    await decision("Needs changes");
+    expect((await review(repeat)).status).toBe(409);
+    await decision("Meets my check");
+    await save();
     const approved = await review(repeat);
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect(approved.body.data.repeatOf).toBe(first.task.taskId);
@@ -197,6 +225,12 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh 
     expect(stripped.status).toBe(409);
     expect(sent).toHaveLength(1);
     const next = await run(repeat, approved.body.data.reviewDigest);
+    // Even if the source is now archived, a missing signed check is distinct from choosing no checks.
+    const unavailable = { poll() { return { task: next.task }; } } as unknown as Parameters<typeof trialComparison>[0];
+    const owner = { agentId, principalId: "session:LOCAL_USER:owner", demo: false };
+    const snapshot = { manifest: next.result.manifest, keyFingerprint: next.result.keyFingerprint, runCode: next.result.runCode };
+    expect((await trialComparison(unavailable, owner, next.task.taskId, { ...snapshot, replyCheck: null }))?.now).toBe("unavailable");
+    expect((await trialComparison(unavailable, owner, next.task.taskId, snapshot))?.now).toBe("no-automatic-check");
     expect(next.task.trial.repeatOf).toBe(first.task.taskId);
     expect(next.result.replyCheck.status).toBe("did-not-pass");
     expect(next.result.comparison).toMatchObject({ earlier: "passed", now: "did-not-pass", taskId: first.task.taskId });
@@ -205,5 +239,8 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh 
     expect(sent[1]).not.toContain(checks.include);
     expect(sent[1]).not.toContain(example);
     expect((await review({ ...repeat, repeatOf: next.task.taskId, clientRequestId: randomUUID() })).status).toBe(409);
+    await note("trial-shortcut-v1", "Shortcut removed");
+    const record = await f.request(path + "/trial/manifest", { body: { taskId: next.task.taskId, sessionId: next.task.sessionId } });
+    expect(record.body.data.comparison).toEqual(next.result.comparison);
   } finally { await f.close(); server.closeAllConnections(); server.close(); }
 }, 240_000);

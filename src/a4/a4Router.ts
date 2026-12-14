@@ -25,7 +25,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditA4 } from "./a4Audit.js";
 import { conformanceView } from "./a4Conformance.js";
-import { A4BlobError, getPrivate } from "./a4Blobs.js";
+import { projectComments } from "./a4Comments.js";
 import { eraseProjectPrivate } from "./a4Erasure.js";
 import { liveLedgerRowAgent } from "./a4Evidence.js";
 import { LEDGER_BACKEND_INCOMPLETE_MESSAGE, ledgerBackendGap } from "./a4LedgerBackend.js";
@@ -582,21 +582,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
   if (rest === "/comments") {
     assertQuery(params, params.has("card") ? ["card"] : []);
     const card = params.get("card");
-    const snapshot = store.snapshot(projectId);
-    const rows = snapshot.rows.a4_comments.filter((row) => card === null || row.card_id === card);
-    // `via` lives in the signed COMMENT body; a comment recorded before it existed answers null (not recorded).
-    const via = new Map(snapshot.links.filter((link) => link.kind === "COMMENT").map((link) => [link.body.commentId, link.body.via ?? null]));
-    apiSuccess(route.res, { comments: rows.map((row) => {
-      let body: string | null = null;
-      let reasonCode: string | null = null;
-      try {
-        body = getPrivate(route.workspace, projectId, String(row.blob_ref), String(row.body_sha256)).toString("utf8");
-      } catch (error) {
-        reasonCode = error instanceof A4BlobError ? error.code : "BLOB_UNREADABLE";
-      }
-      return { commentId: row.comment_id, cardId: row.card_id, revisionNo: row.revision_no, stage: row.stage, authorKey: row.author_key,
-        inReplyTo: row.in_reply_to, via: via.get(row.comment_id) ?? null, body, reasonCode, ts: row.ts };
-    }) });
+    apiSuccess(route.res, { comments: projectComments(route, projectId, card === null ? undefined : [card]) });
     return true;
   }
   if (rest === "/evidence") {

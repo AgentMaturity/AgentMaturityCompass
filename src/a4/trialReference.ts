@@ -1,13 +1,37 @@
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
+import { replyRules } from "../attest/replyCheckSchema.js";
+import { z } from "zod";
 import type { NativeTaskActor, NativeTaskService, NativeTaskView } from "../studio/nativeTaskTypes.js";
-import type { TrialBinding } from "../studio/nativeTrial.js";
-import { a4Fail } from "./a4Router.js";
+import { trialChecksDigest, type TrialBinding } from "../studio/nativeTrial.js";
+import { projectComments } from "./a4Comments.js";
+import { a4Fail, type A4Route } from "./a4Router.js";
 
 type Setup = Pick<NativeTaskView, "provider" | "model">;
 type Result = Awaited<ReturnType<NonNullable<NativeTaskService["trialManifest"]>>>;
 
 function changed(): never {
   throw a4Fail(409, "A4_REPEAT_CHANGED", "This saved setup no longer matches a verified run. Open the draft to review the job, connection and checks again.");
+}
+
+const shortcut = "trial-shortcut-v1";
+const note = z.strictObject({ taskId: z.string(), checks: replyRules.optional() });
+
+/** Only the creator's latest assessment and later opt-in are eligible.
+ * Withdrawing either blocks new requests without rewriting earlier comparisons. */
+export function requireActiveShortcut(route: A4Route, creator: string, trial: TrialBinding) {
+  if (!trial.repeatOf) return;
+  const decision = "trial-" + trial.repeatOf;
+  const comments = projectComments(route, trial.projectId, [decision, shortcut])
+    .filter(row => row.authorKey === creator && row.via === "studio");
+  const latest = comments.at(-1);
+  const assessment = comments.filter(row => row.cardId === decision).at(-1);
+  if (latest?.cardId !== shortcut || !latest.body ||
+      assessment?.body !== `My assessment of trial ${trial.repeatOf} — Meets my check`) return changed();
+  try {
+    const saved = note.parse(JSON.parse(latest.body));
+    if (saved.taskId === trial.repeatOf && trialChecksDigest(saved.checks) === trial.checksDigest) return;
+  } catch { /* Removed, unavailable or invalid notes are not reusable. */ }
+  return changed();
 }
 
 /** The shortcut carries no authority. Reopen the original owner's signed task and verify its run.
@@ -33,7 +57,7 @@ export async function checkTrialReference(service: NativeTaskService, actor: Nat
 }
 
 function outcome(result: Result) {
-  return "replyCheck" in result && result.replyCheck ? result.replyCheck.status : "no-automatic-check" as const;
+  return "replyCheck" in result ? result.replyCheck?.status ?? "unavailable" as const : "no-automatic-check" as const;
 }
 
 /** This comparison is derived from two records. Failure to reopen an older record never blocks export of the new one. */

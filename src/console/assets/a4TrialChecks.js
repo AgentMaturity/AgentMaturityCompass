@@ -34,9 +34,9 @@ export function readReplyRules(fields) {
 
 export function previewReplyRules(checks, saved = false) {
   if (!checks) return "";
-  return `<section id="checkPreview"><h4>${saved ? "Checks saved with the task" : "Only on this computer"}</h4><ul>${Object.entries(checks).map(([name, value]) =>
+  return `<section id="checkPreview"><h4>Text checks</h4><ul>${Object.entries(checks).map(([name, value]) =>
     `<li><strong>${esc(labels[name])}</strong> <span>${esc(String(value))}</span></li>`).join("")}</ul>
-    <p>${saved ? "AMC keeps these checks out of the model request." : "The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p></section>`;
+    <p>AMC keeps these checks out of the model request.${saved ? "" : " The signed result includes a fingerprint of these rules. Keep your wording or save the task after review."}</p></section>`;
 }
 
 export function replyResults(data, wording) {

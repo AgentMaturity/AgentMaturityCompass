@@ -2,7 +2,7 @@ import { esc } from "./a4Html.js";
 import { previewReplyRules } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
-// One encrypted owner note points to an existing signed run. No request text, credentials or account IDs.
+// The encrypted note holds an ID and any shared rules. Exact checks can include a whole reply.
 // The comment is a convenience only. Studio checks the original signed run on every review and submission.
 export const shortcutCard = "trial-shortcut-v1";
 export const assessmentNote = (id, accepted) => `My assessment of trial ${id} — ${accepted ? "Meets my check" : "Needs changes"}`;
@@ -90,7 +90,8 @@ export function savePanel(checks) {
     <p>Return to this project to try a new example with the same settings. Each run needs a fresh review.</p>
     <p>AMC will save a link to the run${checks ? " and your text checks" : ""} in an encrypted project note.
       ${checks ? "People on this project can read the checks." : "People on this project can read the note."}
-      The shortcut leaves out your example, reply and sign-in details.</p>
+      ${checks?.exact ? "<strong>The Exact reply check shares the full expected answer.</strong>" : ""}
+      Removing a shortcut later keeps this note in the project. Your sign-in details stay out of the note.</p>
     ${checks ? previewReplyRules(checks, true) : ""}
     <button type="button" data-trial="save-setup">Save task for next time</button></details>`;
 }
