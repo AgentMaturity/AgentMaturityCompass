@@ -88,15 +88,8 @@ Move with the arrow keys and press Enter. The menu only lists what can work righ
 
 Four short paths:
 
-- **Build an agent for my industry.** Choose "Build an agent for my industry (A4 Forge preview)". In the run above, AMC printed:
+- **Build an agent for my industry.** Start here to try a small task without writing code. AMC asks to open `/console/a4?try=1` in your browser. For a new workspace, enter the private setup code from your terminal, pair your authenticator and save your backup codes. Pick one of the seven fields or write your own task. Review exactly what you will send. Try a fixed reply for free or [choose a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). You can check the result and save signed evidence on your own. A trial cannot use tools or deploy to a live system. [A4 Forge](#a4-forge-preview) explains the release steps.
 
-  ```text
-  Starting AMC on this Mac...
-  ✓ AMC is running. (agent: default)
-    Open your report card:  http://127.0.0.1:3660/console
-  ```
-
-  followed by the console sign-in hint and `? Open http://127.0.0.1:3660/console/a4?new=1 in your browser now? (Y/n)` (3660 because this run set `AMC_STUDIO_PORT`; yours may differ). Create your owner account once with `amc user init --username <you>`, sign in, pick your industry and start an agent project. [A4 Forge](#a4-forge-preview) has the stages and who approves them.
 - **Watch my coding agent.** Choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC starts on this computer, asks before it adds a watch hook to this project's settings, and offers to start the agent here. AMC uses the agent's own sign-in; it never sees a password or a plan. Codex records nothing until you trust the folder and the AMC hook inside Codex ([sign-in and trust steps](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
 - **Chat or run a task.** "Try a demo chat" needs no account or key: the stand-in model gives canned replies, and every turn is recorded. A result on the stand-in model says nothing about a real agent. With an API key in your shell, "Chat with a model" talks to that provider. In the console, "Run a task" (called "Try a demo task" in the demo workspace) runs a task from the browser.
 - **Score what I have.** "Just show my score" prints the score for the evidence AMC holds. A first score is low, because AMC has not seen your agent work yet. The report is signed, which shows it was not changed afterwards; it does not show that your agent is good.
@@ -141,7 +134,7 @@ In the current source build `amc start` is another name for `amc up`. In the run
 
 `amc down` stops the background services. A second `amc up` in the same workspace reuses it, prints the latest run and skips the baseline, because the workspace already has a run (in the 2026-10-11 recorded run it did not yet find that run and ran the baseline again). `amc up --no-baseline` skips the baseline; `amc up --demo` starts a no-vault demo instead. The installers give the published 1.1.1 release: its `amc up` starts Studio and the gateway but runs no baseline, and it has no `amc start` (use [From source](#from-source) for the current build).
 
-To sign in to the Compass Console, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.) `amc user init` refuses when `.amc/users.yaml` already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login). Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the Studio admin token (`.amc/studio/`), the evidence ledger and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
+When the local terminal shows a setup code, enter it on the Compass Console sign-in page and pair an authenticator. If the page offers a command instead and no owner exists, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.) `amc user init` refuses when `.amc/users.yaml` already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login). Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the Studio admin token (`.amc/studio/`), the evidence ledger and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
 
 **What you get:**
 
@@ -500,7 +493,7 @@ A4 Forge takes one agent from a brief to a recorded, customer-controlled deploym
 
 ```bash
 amc up                                      # starts Studio with the A4 page
-amc user init --username <you>              # first console login (OWNER); with existing logins use amc user add
+amc user init --username <you>              # fallback only if the sign-in page offers this command
                                             # then sign in to the Compass Console and start a project on its A4 page
 amc a4 list                                 # the projects this identity may read
 amc a4 guide <projectId>                    # the next action, the head seq, and the pins each open gate's decision needs

@@ -581,7 +581,7 @@ export async function runStudioForeground(params: {
 /** How long a live Studio daemon may take to write its state file. */
 const STUDIO_DAEMON_START_MS = 60_000;
 
-export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState> {
+export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState & { firstOwnerOffered?: true }> {
   if (!options.hostDir) {
     await ensureWorkspace(workspace);
   }
@@ -641,6 +641,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
     if (state && state.pid > 0 && processRunning(state.pid)) {
       if (terminal && state.pid === child.pid && setupCode) {
         process.stdout.write(`\nFirst owner setup code (valid for 10 minutes): ${setupCode}\nEnter it only on your local Studio sign-in page. Keep it private.\n`);
+        return { ...state, firstOwnerOffered: true };
       }
       return state;
     }

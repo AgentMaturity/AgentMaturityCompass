@@ -205,12 +205,17 @@ describe("runFrontDoor", () => {
   });
 
 
-  it("build an agent: starts AMC (the A4 preview is on by default) and opens the new-project page; a running AMC is left as it is", async () => {
+  it("build an agent: starts AMC (the A4 preview is on by default) and opens the guided trial; a running AMC is left as it is", async () => {
     const f = fake(["build"]);
     await runFrontDoor(f.io);
     expect(f.amc).toEqual([["(chat env)", "up", "--no-baseline"]]);
-    expect(f.opened).toEqual(["http://127.0.0.1:4000/console/a4?new=1"]);
-    expect(f.lines.join("\n")).toContain("pick your industry");
+    expect(f.opened).toEqual(["http://127.0.0.1:4000/console/a4?try=1"]);
+    const instructions = f.lines.join("\n");
+    expect(instructions).toContain("pick your industry");
+    expect(instructions).toContain("setup code");
+    expect(instructions).toContain("authenticator");
+    expect(instructions).toContain("without a key");
+    expect(instructions).not.toContain("amc user init");
     const running = fake(["build"], { origin: ["http://127.0.0.1:4000"], states: [state({ studioRunning: true })] });
     await runFrontDoor(running.io);
     expect(running.amc).toEqual([]);
@@ -275,7 +280,7 @@ describe("runFrontDoor", () => {
     expect(open.opened).toEqual(["http://127.0.0.1:4000/console"]);
   });
   it("asks before opening a browser, and on a no prints the address and opens nothing", async () => {
-    for (const [pick, path] of [["console", "/console"], ["build", "/console/a4?new=1"]] as const) {
+    for (const [pick, path] of [["console", "/console"], ["build", "/console/a4?try=1"]] as const) {
       const asked: string[] = [];
       const f = fake([pick], { origin: ["http://127.0.0.1:4000"], confirm: async (message) => { asked.push(message); return false; } });
       await runFrontDoor(f.io);

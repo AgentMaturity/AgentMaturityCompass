@@ -58,7 +58,7 @@ AMC set up this folder (.amc/).
 The menu shows only what can work now:
 
 - **Watch Claude Code as it works** / **Watch Codex as it works**: starts AMC (`amc up`), asks before it adds an observe-mode watch hook to this project's settings (`amc connect hooks install --provider claude-code --mode observe --agent default`, or `--provider codex`), then offers to start the agent in this folder. A signed-out agent shows "Sign in to … first" instead, which runs the vendor's own sign-in (`amc login claude` or `amc login codex`). An agent that is not installed is not listed.
-- **Build an agent for my industry (A4 Forge preview)**: starts AMC (`amc up`, without the first baseline score), prints the console address and the sign-in hint, and asks `Open http://127.0.0.1:<port>/console/a4?new=1 in your browser now?`. Sign in as the workspace owner (create the account once with `amc user init --username <you>`), pick your industry and start an agent project. Alone you can get as far as building the agent in Assemble; [A4 Forge](A4_FORGE.md) says who approves each later step.
+- **Build an agent for my industry (A4 Forge preview)** opens `/console/a4?try=1` after asking permission. Sign in as the local owner, choose a field, edit a task and review its first run. You can try a fixed sample without a model or key and save the record on your own. [A4 Forge](A4_FORGE.md) explains the separate approvals for a release.
 - **Chat with a model**: listed when an API key such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set in your shell. It runs `amc agent-loop chat` for that provider and passes the key's name, never its value.
 - **Try a demo chat**: `amc agent-loop chat --provider stub`, the stand-in model with canned replies. No account or key; every turn is recorded. A result on the stand-in model says nothing about a real agent.
 - **Open the console in my browser**: starts AMC if needed and opens the Compass Console.
@@ -375,7 +375,9 @@ amc status
 amc down
 ```
 
-The Compass Console asks you to sign in. Create the first login, an OWNER:
+For the first local owner, use the setup code that `amc up` prints in an interactive terminal. Open the local sign-in page, enter that code within ten minutes, create a password and pair an authenticator app. Save the backup codes privately.
+
+If the page offers a command instead and the workspace has no owner, use this fallback in the same workspace.
 
 ```bash
 amc user init --username <you>    # asks for a password; signs .amc/users.yaml

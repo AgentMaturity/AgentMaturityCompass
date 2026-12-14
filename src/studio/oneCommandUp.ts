@@ -185,16 +185,21 @@ function nonInteractivePassphraseError(lead?: string): Error {
  * The Compass Console signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
  * it. Without a terminal the remembered passphrase is not used (operatorContext.ts), so that shell needs the passphrase too.
  */
-export function printConsoleSignInStep(workspace: string, consoleUrl: string): void {
+export function printConsoleSignInStep(workspace: string, consoleUrl: string, firstOwnerOffered = false): void {
   if (existsSync(usersConfigPath(workspace))) return;
+  if (firstOwnerOffered) {
+    console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}). Use the setup code above to create your account. `
+      + "Pair an authenticator app and save the backup codes somewhere private.");
+    return;
+  }
   console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}): create your owner account once with `
     + `${chalk.bold("amc user init --username <you>")}; it asks for the password you will sign in with. Without a terminal, export `
     + "AMC_VAULT_PASSPHRASE (or set AMC_VAULT_PASSPHRASE_FILE) first, then run amc user init --username <you> --password-file <file>.");
 }
 
 /** The end of a fresh amc up: the sign-in step, then the monitor pin offer last, because the offer clears AMC_VAULT_PASSPHRASE. */
-export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean): Promise<void> {
-  printConsoleSignInStep(workspace, consoleUrl);
+export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean, firstOwnerOffered = false): Promise<void> {
+  printConsoleSignInStep(workspace, consoleUrl, firstOwnerOffered);
   await offerMonitorPin(workspace, pinPromptAllowed(typedPassphrase));
 }
 

@@ -113,7 +113,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
     const browser = await chromium.launch({ executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
     try {
       const page = await browser.newPage();
-      await page.goto(base + "/console/login");
+      // The terminal menu sends a first-time owner here before a console account exists.
+      await page.goto(base + "/console/a4?try=1");
+      await page.locator('a[href*="login?next="]').click({ timeout: 12_000 });
       await page.locator("#firstOwnerCode").fill(code, {timeout: 7000});
       await page.locator("#loginUser").fill("first");
       await page.locator("#loginPass").fill(randomUUID());
@@ -159,8 +161,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       await shot("backup-mobile");
       await page.locator("#ownerKept").check();
       await page.locator("#ownerConfirm").click();
+      await page.waitForURL(base + "/console/a4?try=1", { timeout: 12000 });
+      const fields = page.locator("#trialStation");
+      await fields.waitFor({ timeout: 12_000 });
+      expect(await fields.locator("option").count()).toBe(8);
+      await fields.selectOption("health");
+      expect(await fields.inputValue()).toBe("health");
+      await shot("setup-guided-stations");
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.waitForURL(base + "/console/home", { timeout: 12000 });
+      await page.goto(base + "/console/home");
       const me = await page.request.get(base + "/auth/me");
       expect((await me.json()).roles).toEqual(["OWNER"]);
       expect((await claim(base, code)).status).toBe(403);

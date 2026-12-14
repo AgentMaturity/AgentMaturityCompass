@@ -70,34 +70,37 @@ From the menu, AMC skips the first full check, so no report card is printed yet.
 
 The console is AMC's web page on your own computer. Choose "Open the console in my browser", or open the address AMC printed (it ends in `/console`).
 
-The console asks you to sign in. The first time, create your account in the terminal:
+If you chose **Build an agent for my industry**, select **Sign in** on the project page. When AMC displays a private setup code in your terminal, you can create the first owner account on that page.
 
-```bash
-amc user init --username <you>
-```
+1. Enter the setup code within ten minutes. Use it only on the local AMC page you just opened.
+2. Choose your username and password.
+3. Scan the square code with an authenticator app. On the same phone, you can enter the setup key by hand.
+4. Type the six digits from the authenticator. Save your backup codes somewhere private. You can use each once.
 
-It signs your account with the vault keys. If it asks `Use the vault passphrase saved in … to sign amc user init?`, type `y` (the default is No); otherwise it asks you to type the vault passphrase. Then it asks for a password. That password is for the console only. If the workspace already has accounts, an owner adds yours with `amc user add` instead.
+When you sign in again, use your password and a current code. Never share your setup key, backup codes or a screenshot of them. If AMC already has an owner, ask them to add you.
 
-After you sign in, the home page shows:
+If no account exists and the page offers a terminal command, run `amc user init --username <you>` in the workspace. Replace `<you>` with your chosen name. Follow the pairing instructions. [Account recovery and manual pairing](DESKTOP_PACKAGES.md) cover other setups.
 
-- the question "What would you like to do?" with three tiles: **Build an agent**, **Run a task** (runs a task right here, with no model or tools) and **Check my agent**;
-- **Waiting for you**, with how many approval requests are open;
-- your latest agent project drawn as a route, with **Continue**;
-- your **First steps** as a route, with one button for the next step: **Connect an agent** shows the terminal command, `amc connect`, that connects your agent (in a terminal it first offers to watch the Claude Code or Codex you are signed in to, and for any other agent it writes the settings to a private file, `.amc/studio/connect/<agent>.env`, and prints one `source` line to run);
-- the workspace status as a dot and two words at the top; press it for the full status;
-- everything else under **Other ways in** and **More**.
+AMC returns to the task you chose. You can also open **Home**.
+
+On Home, select **Build an agent** to try a task with your own rules. **Try a sample task** lets you see how a fixed demonstration works. **Check my agent** helps you assess an agent you already use. You can return to unfinished work and see requests waiting for a decision.
 
 The **?** button at the top of the page, "How AMC works", opens a three-step guide whenever you want it.
 
 ## Step 4: build an agent for your industry
 
-Choose "Build an agent for my industry (A4 Forge preview)" in the menu. AMC starts (Step 2) and asks:
+Select **Build an agent for my industry (A4 Forge preview)** in the terminal menu. If AMC needs to start, it asks before opening the browser. The local address ends in `/console/a4?try=1`.
 
-```text
-? Open http://127.0.0.1:<port>/console/a4?new=1 in your browser now? (Y/n)
-```
+1. Pick a field and an example from one of 41 free Industry Packs. Select **Write my own task** to start with a blank brief.
+2. Edit the task. Describe what the agent may do and when it must stop for help. Use fictional data.
+3. Choose a sample reply to try the controls for free. To get a real reply, choose an available model. [Connection options](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) explain which accounts and keys work.
+4. Read the exact request before running it. Check what came back and save the evidence. Keep the check code separately.
 
-Press Enter to open the A4 page, sign in (Step 3), pick your industry and start an agent project. **A4 Forge** takes the agent through four stages: Aspire (what the agent is for), Assemble (building it), Adapt (the rules for its markets and data) and Activate (getting it ready for an operator to run). Each step stops at a **gate** until an **approver** says yes.
+You can do this alone. The trial has no tools and cannot change live systems. A check that finds a phrase tells you only that the words appeared. Review the facts before relying on the reply.
+
+### Moving from a trial to a release
+
+A4 Forge separates your brief (Aspire), the build (Assemble), the evaluation (Adapt) and the release decision (Activate).
 
 - Alone, on a practice project (chosen on the start form under "Who approves each step?"), you can get as far as building the agent in Assemble. Assemble's final approval, Adapt and Activate each need two approvers who did not write, build or ask for that step: three people in all. A project started from an Industry Pack always needs a second person.
 - On a laptop the walk ends after Adapt: Activate's release approval is refused when AMC does not run under Docker Compose or Helm.

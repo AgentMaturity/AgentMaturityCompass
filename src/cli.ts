@@ -3738,7 +3738,7 @@ program
     if (state.untrustedConfig) {
       console.log(chalk.yellow("UNTRUSTED CONFIG: one or more signed config files are invalid."));
     }
-    await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase);
+    await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase, state.firstOwnerOffered);
   });
 
 const hostCmd = program.command("host").description("Multi-workspace host mode operations");
