@@ -76,16 +76,24 @@ describe("helm chart KeyProvider and ledger encryption (P2-06 D5)", () => {
     refused({ ledgerEncryption: { enabled: true, keyRef: "x' ; rm -rf / ; '" } });
   });
 
-  it("stops before Studio when bootstrap fails and keeps a custom workspace path intact", () => {
+  it("requires the configured workspace and a successful bootstrap before Studio", () => {
+    expect(deployment).toContain('amc bootstrap --workspace "${AMC_WORKSPACE_DIR:?}" || exit 1;');
+    expect(deployment).toContain('exec amc studio start --workspace "${AMC_WORKSPACE_DIR:?}"');
+  });
+
+  it("stops before Studio when bootstrap fails and keeps a custom workspace path intact", (ctx) => {
     const path = "/data/agent drafts";
-    const rendered = spawnSync("helm", ["template", "amc", chartDir, "--show-only", "templates/deployment.yaml",
+    const rendered = spawnSync("helm", ["template", "amc", chartDir,
       "--set-string", `workspace.mountPath=${path}`], { cwd: root, encoding: "utf8" });
     if (rendered.error && "code" in rendered.error && rendered.error.code === "ENOENT") {
-      expect(deployment).toMatch(/amc bootstrap --workspace "\$\{AMC_WORKSPACE_DIR:\?\}" \|\| exit 1;/);
-      return;
+      return ctx.skip("The deployment render and launcher test requires Helm.");
     }
     expect(rendered.status, rendered.stderr).toBe(0);
-    const container = YAML.parse(rendered.stdout).spec.template.spec.containers[0];
+    const docs = YAML.parseAllDocuments(rendered.stdout).map(doc => doc.toJS());
+    const container = docs.find(doc => doc.kind === "Deployment").spec.template.spec.containers[0];
+    const config = docs.find(doc => doc.kind === "ConfigMap" && doc.metadata.name === container.envFrom[0].configMapRef.name);
+    expect(config.data.AMC_WORKSPACE_DIR).toBe(path);
+    expect(container.volumeMounts).toContainEqual(expect.objectContaining({ name: "workspace", mountPath: path }));
     const dir = mkdtempSync(join(tmpdir(), "amc-helm-boot-"));
     try {
       writeFileSync(join(dir, "amc"), `#!/bin/sh
@@ -97,7 +105,7 @@ fi
 [ "$#" -eq 8 ] && [ "$4" = "$AMC_WORKSPACE_DIR" ]
 `, { mode: 0o700 });
       const run = (status: string, enabled = "1") => spawnSync(container.command[0], [...container.command.slice(1), ...container.args], {
-        encoding: "utf8", env: { PATH: dir, AMC_WORKSPACE_DIR: path, AMC_BOOTSTRAP: enabled, BOOT_STATUS: status }
+        encoding: "utf8", env: { PATH: dir, AMC_WORKSPACE_DIR: config.data.AMC_WORKSPACE_DIR, AMC_BOOTSTRAP: enabled, BOOT_STATUS: status }
       });
       expect(run("17")).toMatchObject({ status: 1, stdout: "bootstrap\n" });
       expect(run("0")).toMatchObject({ status: 0, stdout: "bootstrap\nstudio\n" });
