@@ -283,6 +283,7 @@ export async function adaptersRunCli(params: {
   workOrderId?: string;
   mode?: AdapterRunMode;
   command: string[];
+  cliProgram?: boolean;
 }): Promise<Awaited<ReturnType<typeof runAdapterCommand>>> {
   return runAdapterCommand({
     workspace: params.workspace,
@@ -290,6 +291,7 @@ export async function adaptersRunCli(params: {
     adapterId: params.adapterId,
     workOrderId: params.workOrderId,
     mode: params.mode,
+    cliProgram: params.cliProgram,
     command: params.command
   });
 }

@@ -4650,6 +4650,7 @@ adapters
     ) => {
       const out = await adaptersRunCli({
         workspace: process.cwd(),
+        cliProgram: process.argv.at(-cmd.length - 1) === "--",
         agentId: opts.agent,
         adapterId: opts.adapter,
         workOrderId: opts.workorder,

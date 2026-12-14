@@ -14,6 +14,7 @@ import { ensureDir } from "../utils/fs.js";
 import { studioStatus } from "../studio/studioSupervisor.js";
 import { getAdapterDefinition } from "./catalog.js";
 import { detectAdapter } from "./adapterDetection.js";
+import { frameworkProgram } from "./frameworkProgram.js";
 import { loadAdaptersConfig, verifyAdaptersConfigSignature } from "./adapterConfigStore.js";
 import { assembleAdapterEnv, redactSecretsInText } from "./envAssembler.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
@@ -50,6 +51,7 @@ export interface AdapterRunInput {
   workOrderId?: string;
   mode?: AdapterRunMode;
   command: string[];
+  cliProgram?: boolean;
 }
 
 export interface AdapterRunResult {
@@ -130,11 +132,12 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   const profile = adaptersCfg.adapters.perAgent[agentId];
   const adapterId = input.adapterId ?? profile?.preferredAdapter ?? "generic-cli";
   const adapter = getAdapterDefinition(workspace, adapterId);
+  const runtime = frameworkProgram(input);
   const isDsh = adapter.id === "deepseek-harness";
   // DSH execution probes only the explicitly approved artifact, never a different PATH candidate.
   const detection = isDsh
     ? { installed: false, command: null as string | null, version: null as string | null }
-    : detectAdapter(adapter);
+    : detectAdapter(runtime ? { ...adapter, detection: { ...adapter.detection, commandCandidates: [runtime] } } : adapter);
   const runtimeConfig = loadAMCConfig(workspace);
   const gatewayConfig = loadGatewayConfig(workspace);
   const activeGatewayBase = `http://${status.state.host}:${status.state.gatewayPort}`;
@@ -162,7 +165,11 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   const userCommand = input.command ?? [];
   let executable = "";
   let args: string[] = [];
-  if (adapter.id === "generic-cli") {
+  if (runtime) {
+    if (!detection.installed || detection.command !== runtime) throw new Error(`Could not start ${runtime}. Check that it is on PATH.`);
+    executable = runtime;
+    args = userCommand.slice(1);
+  } else if (adapter.id === "generic-cli") {
     if (userCommand.length === 0) {
       throw new Error("generic-cli requires a command after `--`.");
     }

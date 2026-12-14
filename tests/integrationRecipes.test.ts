@@ -1,0 +1,219 @@
+import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, cpSync, constants, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { adaptersRunCli } from "../src/adapters/adapterCli.js";
+import { frameworkProgram } from "../src/adapters/frameworkProgram.js";
+import { listBuiltInAdapters } from "../src/adapters/registry.js";
+import { pickFreePort } from "../src/e2e/smokeSteps.js";
+import { initGatewayConfig } from "../src/gateway/config.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { runStudioForeground } from "../src/studio/studioSupervisor.js";
+import { initWorkspace } from "../src/workspace.js";
+
+// Stand-ins exercise the actual launcher, lease, gateway, process observations and ledger.
+// They do not import a framework or run a vendor program. An ordinary user supplies their own script.
+const runtimes: Record<string, string> = {
+  "generic-cli": "node", "langchain-node": "node", "openai-agents-sdk": "node", "semantic-kernel": "node",
+  "langchain-python": "python3", "langgraph-python": "python3", "crewai-cli": "python3",
+  "autogen-cli": "python3", "llamaindex-python": "python3", "python-amc-sdk": "python3"
+};
+const names = [...Object.keys(runtimes), "openhands-cli"];
+const routes = listBuiltInAdapters().filter(item => names.includes(item.id)).map(item => item.id);
+const workspace = mkdtempSync(join(tmpdir(), "amc-recipe-"));
+const script = (runtime: string) => join(workspace, runtime === "node" ? "agent with spaces.mjs" : "agent with spaces.py");
+const hits: string[] = [];
+const upstream = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
+    res.writeHead(404).end();
+    return;
+  }
+  const packet = JSON.parse(body);
+  if (!Array.isArray(packet.messages) || !packet.messages.length || packet.stream) {
+    res.writeHead(400).end();
+    return;
+  }
+  hits.push(packet.messages[0].content);
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ id: "chatcmpl-test", object: "chat.completion", created: 1767225600, model: packet.model,
+    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "test only" } }],
+    usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }));
+});
+let studio: Awaited<ReturnType<typeof runStudioForeground>> | undefined;
+
+beforeAll(async () => {
+  expect(routes.sort()).toEqual(names.sort());
+  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  writeFileSync(script("node"), `const env = process.env;
+const base = new URL(env.OPENAI_BASE_URL);
+if (base.hostname !== "127.0.0.1") throw Error("loopback only");
+const body = {model:"demo-model", messages:[{role:"user",content:process.argv[2]}]};
+const response = await fetch(base.href + "/v1/chat/completions", {method:"POST", redirect:"error", signal:AbortSignal.timeout(10000),
+  headers:{"content-type":"application/json","x-amc-agent-id":env.AMC_AGENT_ID,authorization:"Bearer "+env.OPENAI_API_KEY},
+  body:JSON.stringify(body)});
+if(!response.ok) throw Error("gateway rejected local example " + response.status);
+console.log("demo request received");`);
+  writeFileSync(script("python3"), `import http.client, json, os, sys, urllib.parse
+base = urllib.parse.urlsplit(os.environ["OPENAI_BASE_URL"])
+if base.hostname != "127.0.0.1": raise ValueError("loopback only")
+client = http.client.HTTPConnection(base.hostname, base.port, timeout=10)
+payload = {"model":"demo-model", "messages":[{"role":"user","content":sys.argv[1]}]}
+headers = {"Content-Type":"application/json", "x-amc-agent-id":os.environ["AMC_AGENT_ID"], "Authorization":"Bearer "+os.environ["OPENAI_API_KEY"]}
+client.request("POST",base.path+"/v1/chat/completions",json.dumps(payload),headers)
+response = client.getresponse()
+if response.status != 200: raise ValueError("gateway rejected local example " + str(response.status))
+response.read()
+print("demo request received")
+`);
+  // Keep real vendor executables off this test path even when installed on the developer's machine.
+  const python = process.env.AMC_TEST_SDK_PYTHON;
+  vi.stubEnv("PATH", [workspace, ...(python ? [dirname(python)] : []), process.env.PATH].join(delimiter));
+  vi.stubEnv("PYTHONPATH", workspace);
+  vi.stubEnv("PYTHONDONTWRITEBYTECODE", "1");
+  if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
+    // Copy the disposable npm installation. The workspace must never point cleanup at the user's packages.
+    cpSync(resolve(process.env.AMC_TEST_SDK_NODE_PACKAGES), join(workspace, "node_modules"), {
+      recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE
+    });
+    mkdirSync(join(workspace, "frameworks"));
+    writeFileSync(join(workspace, "package.json"), '{"type":"module","private":true}');
+  }
+  // Check SDK traffic in a separate environment. Never contact a vendor during this qualification.
+  writeFileSync(join(workspace, "sitecustomize.py"), `import os,sys
+def local_only(event, args):
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        host = args[1][0] if event == "socket.connect" else args[0]
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            raise PermissionError("local fixtures only")
+sys.addaudithook(local_only)
+os.environ["AMC_TEST_LOCAL_ONLY"] = "1"
+`);
+  writeFileSync(join(workspace, "autogen.py"), "raise SystemExit(3)\n");
+  for (const cli of ["openhands", "crewai"]) {
+    writeFileSync(join(workspace, cli), `#!/usr/bin/env node
+if(process.argv[2]==="--version")console.log("0.0.0");
+else if(process.argv[2]==="openhands-cli")import(${JSON.stringify(script("node"))});
+else process.exitCode=3;
+`, { mode: 0o700 });
+  }
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  const address = upstream.address();
+  if (!address || typeof address === "string") throw Error("No local upstream");
+  initGatewayConfig(workspace, {
+    listen: { host: "127.0.0.1", port: await pickFreePort() },
+    redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: ["$.api_key"], textRegexDenylist: [] },
+    upstreams: { local: { baseUrl: "http://127.0.0.1:" + address.port, auth: { type: "none" }, allowLocalhost: true } },
+    routes: [{ prefix: "/openai", upstream: "local", stripPrefix: true, openaiCompatible: true }],
+    streamPassthrough: false, proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
+    lease: { allowQueryCarrier: false }
+  });
+  studio = await runStudioForeground({ workspace, apiPort: await pickFreePort(), dashboardPort: await pickFreePort() });
+}, 120_000);
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await studio?.stop();
+  if (upstream.listening) await new Promise<void>(done => upstream.close(() => done()));
+  rmSync(workspace, { recursive: true, force: true });
+}, 60_000);
+
+function ledgerRows() {
+  const ledger = openLedger(workspace);
+  try { return ledger.getAllEvents(); } finally { ledger.close(); }
+}
+
+async function execute(adapterId: string, command: string[]) {
+  const previous = ledgerRows().length;
+  let sessionId: string;
+  if (process.env.AMC_TEST_SDK_CLI === "1") {
+    const cli = resolve("dist/cli.js");
+    const { stdout } = await promisify(execFile)(process.execPath,
+      [cli, "adapters", "run", "--agent", "default", "--adapter", adapterId, "--", ...command],
+      { cwd: workspace, timeout: 90_000, env: { ...process.env, NO_COLOR: "1" } });
+    expect(stdout).not.toContain("forced SIMULATE");
+    expect(stdout).toContain("exit code: 0");
+    sessionId = stdout.match(/^session: (.+)$/mu)?.[1]?.trim() ?? "";
+    expect(sessionId).not.toBe("");
+  } else {
+    const result = await adaptersRunCli({ workspace, agentId: "default", adapterId, command, cliProgram: true });
+    expect(result.exitCode).toBe(0);
+    expect(result.forcedSimulate).toBe(false);
+    sessionId = result.sessionId;
+  }
+  const rows = ledgerRows().slice(previous);
+  for (const type of ["agent_process_started", "agent_process_exited"]) {
+    const processRows = rows.filter(row => row.session_id === sessionId && row.event_type === type);
+    expect(processRows).toHaveLength(1);
+    expect(JSON.parse(processRows[0]!.meta_json)).toMatchObject({ adapterId, agentId: "default" });
+  }
+  return rows.filter(row => row.event_type === "llm_request");
+}
+
+test.each(routes)("the %s recipe runs the supplied program and observes one local gateway request", async adapterId => {
+  const runtime = runtimes[adapterId];
+  const before = hits.length;
+  const requests = await execute(adapterId, runtime ? [runtime, script(runtime), adapterId] : [adapterId]);
+  expect(hits.slice(before)).toEqual([adapterId]);
+  expect(requests).toHaveLength(1);
+  expect(JSON.parse(requests[0]!.meta_json)).toMatchObject({ lease_carrier: "authorization" });
+}, 60_000);
+
+test("a child that makes no request leaves only process evidence", async () => {
+  const before = hits.length;
+  expect(await execute("generic-cli", ["node", "-e", "console.log('offline')"])).toHaveLength(0);
+  expect(hits).toHaveLength(before);
+}, 60_000);
+
+test("only explicit matching built-in framework runtimes replace the sample", () => {
+  const command = ["python3", "agent.py"];
+  expect(frameworkProgram({ adapterId: "langgraph-python", command })).toBeUndefined();
+  expect(frameworkProgram({ cliProgram: true, command })).toBeUndefined();
+  for (const adapterId of ["deepseek-harness", "custom-agent", "claude-cli", "generic-cli", "openhands-cli"]) {
+    expect(frameworkProgram({ adapterId, cliProgram: true, command })).toBeUndefined();
+  }
+  expect(() => frameworkProgram({ adapterId: "langchain-node", cliProgram: true, command })).toThrow(/node/);
+  expect(() => frameworkProgram({ adapterId: "langgraph-python", cliProgram: true, command: ["python3"] })).toThrow(/program/);
+});
+
+if (process.env.AMC_TEST_SDK_PYTHON) {
+  test.each([
+    ["langchain-python", "langchain-python/main.py", 2],
+    ["langgraph-python", "langgraph-python/main.py", 2],
+    ["generic-cli", "openai-agents-sdk/main.py", 1],
+    ["generic-cli", "frameworks/pydantic_agent.py", 1],
+    ["generic-cli", "frameworks/strands_agent.py", 1],
+    ["generic-cli", "frameworks/microsoft_agent.py", 1],
+    ["llamaindex-python", "llamaindex-python/main.py", 1]
+  ] as const)("the installed SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
+    const before = hits.length;
+    const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
+    expect(requests).toHaveLength(expected);
+    expect(hits.length - before).toBe(expected);
+    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
+  }, 120_000);
+}
+
+if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
+  test.each([
+    ["langchain-node", "index.ts", 2],
+    ["openai-agents-sdk", "index.mjs", 1]
+  ] as const)("the installed Node SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
+    const folder = join(workspace, adapterId);
+    mkdirSync(folder, { recursive: true });
+    const program = join(folder, basename(file));
+    copyFileSync(resolve("examples", adapterId, file), program);
+    copyFileSync(resolve("examples/frameworks/gateway.mjs"), join(workspace, "frameworks/gateway.mjs"));
+    const before = hits.length;
+    const requests = await execute(adapterId, ["node", program]);
+    expect(requests).toHaveLength(expected);
+    expect(hits.length - before).toBe(expected);
+    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
+  }, 120_000);
+}
