@@ -5,9 +5,8 @@ import type { ReplyProof } from "../attest/replyCheckSchema.js";
 import { finishReplyCheck } from "./nativeReplyCheck.js";
 import { practiceWindow } from "../diagnostic/practice/receipts.js";
 import { completePractice, readPractice } from "../diagnostic/practice/recorder.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
-import { observeStudioPractice } from "./nativePractice.js";
+import { observeStudioPractice, trialHistory } from "./nativePractice.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
@@ -33,20 +32,20 @@ function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: s
 
 /** A reservation stays incomplete if reconstruction fails or the verified snapshot changes. */
 export async function finalizeReviewedTrial(workspace: string, task: NativeTaskDescriptor, trust: TrustContext) {
-  const { sessionId, agentId, trial } = task;
+  const { sessionId, trial } = task;
   if (!sessionId || !trial || Date.now() - task.createdAt > 30 * 60_000) return;
   try {
-    const before = loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true }).storeHeadEventHash;
+    const before = trialHistory(workspace, task, trust);
     const verdict = await verifyNativeTaskEvidence(workspace, sessionId, trust);
     if (verdict.verification !== "externally-anchored" && verdict.verification !== "anchored-prefix") return;
     const { manifest, keyFingerprint } = trialRecord(workspace, task, sessionId, trial.projectId, trust);
     if (trial.checksDigest) {
-      await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before,
+      await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before, trust,
         proof => trialRecord(workspace, task, sessionId, trial.projectId, trust, { proof }).manifest);
       return;
     }
-    const { selection, observation, head } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint));
-    if (before === head) completePractice(workspace, trust, selection, observation);
+    const { selection, observation } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint), trust, before);
+    completePractice(workspace, trust, selection, observation);
   } catch { /* Keep the reservation as a visible gap. The signed task is verified separately. */ }
 }
 
@@ -59,7 +58,7 @@ export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessi
   const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);
   if (Date.now() - run.startedAt > practiceWindow) return { ...exported, practiceStatus: "expired" as const };
   try {
-    const { selection, observation } = observeStudioPractice(workspace, task, run);
+    const { selection, observation } = observeStudioPractice(workspace, task, run, trust);
     return { ...exported, practiceStatus: "available" as const, practice: readPractice(workspace, trust, selection, observation) };
   } catch { return { ...exported, practiceStatus: "unavailable" as const }; }
 }

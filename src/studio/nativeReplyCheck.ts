@@ -3,9 +3,9 @@ import { openReplyChecker, type ReplyChecker } from "../attest/replyChecker.js";
 import { checkerLifetime, type ReplyProof } from "../attest/replyCheckSchema.js";
 import { recorderScope, saveReplyCheck } from "../attest/replyLedger.js";
 import { verifyRunManifest } from "../attest/runManifestVerification.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import type { SessionEventHistory } from "../session/sessionEventHistory.js";
 import type { TrustContext } from "../trust/trustContext.js";
-import { commitStudioPractice, readTrialReply } from "./nativePractice.js";
+import { commitStudioPractice, readTrialReply, trialHistory } from "./nativePractice.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 import type { TrialLaunch } from "./nativeTrial.js";
@@ -45,7 +45,7 @@ export async function reserveTrialCheck(workspace: string, task: NativeTaskDescr
 
 /** A lost process cannot be recreated after the fact. A later download can only verify what was recorded. */
 export async function finishReplyCheck(workspace: string, task: NativeTaskDescriptor, exported: { manifest: unknown; keyFingerprint: string },
-  before: string, sign: (proof: ReplyProof) => unknown) {
+  before: SessionEventHistory, trust: TrustContext, sign: (proof: ReplyProof) => unknown) {
   const id = scope(workspace, task);
   const reserved = pending.get(id);
   if (!reserved || !task.sessionId) return;
@@ -54,10 +54,10 @@ export async function finishReplyCheck(workspace: string, task: NativeTaskDescri
     const { worker } = reserved;
     const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);
     if (jcs(run.trial?.check?.setup) !== jcs(worker.setup) || run.trial?.check?.proof) return;
-    const { head, textBlocks } = readTrialReply(workspace, task, run);
-    if (head !== before || run.replies.length !== textBlocks.length) return;
+    const { history, textBlocks } = readTrialReply(workspace, task, run, { trust, before });
+    if (run.replies.length !== textBlocks.length) return;
     const { proof } = await worker.finish(exported.manifest, textBlocks);
-    const after = loadSessionEventHistory({ workspace, sessionId: task.sessionId, agentId: task.agentId, requireSealed: true });
-    if (before === after.storeHeadEventHash) saveReplyCheck(workspace, worker.setup, { proof, manifest: sign(proof) });
+    trialHistory(workspace, task, trust, history);
+    saveReplyCheck(workspace, worker.setup, { proof, manifest: sign(proof) });
   } finally { reserved.dispose(); }
 }

@@ -9,7 +9,7 @@ A model can describe work it never performed. A workspace signature can authenti
 1. The local owner reviews a single input and optional text rules. The request digest covers the project head, provider, model, connection, instructions, input and SHA-256 of the canonical rules. The model request omits the rule fields.
 2. Before dispatch, Studio opens a new process with an empty initial environment, a fixed entry file and Node permissions. The process creates an Ed25519 key in memory. Only the public key leaves the process. A separate sealed session records `REPLY_CHECK_RESERVED` with this key, the pinned recorder, the artifact key, excluded role keys, request and rules digests. The workspace key store refuses retrieval of the verifier private key.
 3. After the run finishes, Studio verifies the signed session against the operator's monitor. It joins the one user prompt and all assistant blocks to the exact reviewed task, session and request. The checker verifies the operator-signed snapshot, its reservation and all reply block hashes. It receives a copy of the local rules, checks their digest and recomputes every selected comparison. Missing text, additional blocks, an incomplete turn or a changed snapshot cannot earn a pass.
-4. The checker accepts one job, signs a domain-separated DSSE verdict and exits. The verdict names the snapshot digest and text digest. Its success-claim word match is advisory. Studio compares the authenticated head again before recording the verdict in a second sealed session. Expiry after ten minutes, cancellation, lost process or failed validation leaves no signed success. No retry uses a fresh key after the reply is known.
+4. The checker accepts one job, signs a domain-separated DSSE verdict and exits. The verdict names the snapshot digest and text digest. Its success-claim word match is advisory. Studio verifies the ledger again before recording the verdict in a second sealed session. Another task may append entries during the check. The earlier head must still appear at its original position, and the sealed session, lifecycle record, storage backend and monitor fingerprint must still match. Expiry after ten minutes, cancellation, lost process or failed validation leaves no signed success. No retry uses a fresh key after the reply is known.
 5. Studio signs the final summary containing the reservation and optional proof. The verifier reconstructs the first snapshot by omitting only the proof. It checks both signatures, the original digest, the role exclusions, the time bounds and the pass calculation. The optional proof extends version 2 of the signed run. Older files remain readable. An older strict reader may require an update to understand a checked run.
 
 ## What a recipient can verify
@@ -36,7 +36,7 @@ With Node 22.23.1 and a built checkout, run the following locally.
 
 ```sh
 AMC_REPLY_BENCH=1 pnpm exec vitest run --maxWorkers=1 tests/a4/replyChecker.test.ts --reporter=verbose
-pnpm exec vitest run --maxWorkers=1 tests/a4/trialHttp.test.ts
+pnpm exec vitest run --maxWorkers=1 tests/a4/trialHttp.test.ts tests/a4/trialHistory.test.ts
 pnpm exec vitest run --maxWorkers=1 tests/fileChecker.test.ts tests/nativeQueueStore.test.ts tests/nativeDetachedHttp.test.ts
 AMC_PUBLIC_TASK_BROWSER=1 pnpm exec vitest run --maxWorkers=1 tests/a4/trialBrowser.test.ts
 ```

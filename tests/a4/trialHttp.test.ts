@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { SessionService } from "../../src/session/sessionService.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { getSigningPublicKeyPem } from "../../src/crypto/keys.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -56,6 +57,18 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       }
     }
     const submit = () => f.request(path + "/trial/run", { body: { ...body, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
+    // A scheduler may publish its own valid entry while the run verifier yields.
+    // The earlier verified history must still be present, and no model call may be retried.
+    const verifier = await import(pathToFileURL(resolve("dist/agent/runReport.js")).href) as typeof import("../../src/agent/runReport.js");
+    const verify = verifier.verifyAgentRun;
+    const interleave = checked ? vi.spyOn(verifier, "verifyAgentRun").mockImplementationOnce(async (...args) => {
+      const report = await verify(...args);
+      const audit = new SessionService(f.workspace);
+      audit.open({ agentId: "scheduler", harnessVersion: "timer", compositionDigest: sha256Hex("timer"), policyDigest: sha256Hex("read") });
+      audit.recordProjectedEvidence({ eventType: "audit", payload: "timer", meta: { auditType: "SCHEDULED_OBSERVATION" } });
+      audit.close({ reason: "completed" });
+      return report;
+    }) : null;
     const start = await submit();
     expect(start.status, JSON.stringify(start.body)).toBe(200);
     const task = start.body.data.task;
@@ -66,6 +79,10 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
     const query = "?agentId=" + agentId;
     const poll = () => f.request(taskPath + query);
     await expect.poll(async () => (await poll()).body.data?.task.state, { timeout: 25_000 }).toBe("closed");
+    if (interleave) {
+      expect(interleave).toHaveBeenCalled();
+      interleave.mockRestore();
+    }
     const closed = await f.request(taskPath + "/verify" + query, { body: { expectedRevision: 1 } });
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
     expect(closed.body.data.verification, JSON.stringify(closed.body.data)).toMatch(/^(externally-anchored|anchored-prefix)$/);
@@ -152,7 +169,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(corrupt.run(current.sessionId).changes).toBe(1);
     } finally { ledger.close(); }
     expect((await download()).status).toBe(409);
-  } finally { await f.close(); }
+  } finally { vi.restoreAllMocks(); await f.close(); }
 }, 90_000);
 
 test("leaving Studio closes a pending ChatGPT browser sign-in", async () => {

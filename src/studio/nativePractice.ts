@@ -4,7 +4,7 @@ import { commitment, practiceBatchId, type PracticeBinding } from "../diagnostic
 import { reservePractice } from "../diagnostic/practice/recorder.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { loadSessionEventHistory, loadSessionEventHistoryWithTrust, type SessionEventHistory } from "../session/sessionEventHistory.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
@@ -28,16 +28,33 @@ export function commitStudioPractice(workspace: string, task: NativeTaskDescript
   reservePractice(workspace, trust, scope(task));
 }
 
+/** Another task may append while the verifier or reply checker runs. Accept that growth only
+ * if the entire chain verifies, the prior prefix still ends at the same position, and the exact
+ * sealed session (including its lifecycle record) is unchanged. */
+export function trialHistory(workspace: string, task: Pick<NativeTaskDescriptor, "sessionId" | "agentId">,
+  trust: TrustContext, previous?: SessionEventHistory) {
+  const { agentId, sessionId } = task;
+  if (!sessionId) throw new Error("Trial session unavailable.");
+  const { history, verifiedStore } = loadSessionEventHistoryWithTrust({ workspace, sessionId, agentId, requireSealed: true }, trust);
+  if (previous && (history.historySha256 !== previous.historySha256 || history.backend !== previous.backend ||
+      history.verification.trustRoot.monitorFingerprint !== previous.verification.trustRoot.monitorFingerprint ||
+      verifiedStore.events[previous.verification.checkedStoreEventCount - 1]?.event_hash !== previous.storeHeadEventHash))
+    throw new Error("Trial history changed while checking the reply.");
+  return history;
+}
+
 /** signedTrial has verified the task and its one complete, tool-free request. Join the exact prompt and
  * assistant blocks to that sealed session. Never grade a browser event, cached display string or upload. */
-export function readTrialReply(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
+export function readTrialReply(workspace: string, task: NativeTaskDescriptor, run: RunManifest,
+  recheck?: { trust: TrustContext; before?: SessionEventHistory }) {
   const { sessionId, agentId, principalId, provider, model } = task;
   const { reviewDigest, ...binding } = task.trial!;
   if (!sessionId || task.submissions.length !== 1 || task.demo || task.tools !== "none" || !run.trial || run.trial.reviewDigest !== reviewDigest || run.sessionSha256 !== sha256Hex(sessionId) ||
       run.identity.trigger?.kind !== "studio" || run.identity.agentId !== agentId || run.requests.length !== 1 ||
       run.requests[0]?.toolSchemaSha256 !== null || run.harnesses[0]?.tools?.length !== 0)
     throw new Error("Trial identity or request changed.");
-  const history = loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
+  const history = recheck ? trialHistory(workspace, task, recheck.trust, recheck.before)
+    : loadSessionEventHistory({ workspace, sessionId, agentId, requireSealed: true });
   const events = history.events.map(row => evidenceWithOpenedMetadata(workspace, row));
   const users = foldSurfaceEntries(events).filter(entry => entry.role === "user");
   const blocks = events.filter(row => row.event_type === "assistant/block");
@@ -57,15 +74,16 @@ export function readTrialReply(workspace: string, task: NativeTaskDescriptor, ru
       trialReview({ principalId, agentId, demo: false }, input, binding).reviewDigest !== reviewDigest)
     throw new Error("The recorded challenge differs from the reviewed one.");
   const textBlocks = blocks.filter(row => (JSON.parse(row.meta_json) as { blockKind?: string }).blockKind === "text").map(text);
-  return { textBlocks, head: history.storeHeadEventHash, prompt };
+  return { textBlocks, history, prompt };
 }
 
-export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest) {
+export function observeStudioPractice(workspace: string, task: NativeTaskDescriptor, run: RunManifest,
+  trust: TrustContext, before?: SessionEventHistory) {
   const selection = scope(task);
-  const { textBlocks, head, prompt } = readTrialReply(workspace, task, run);
+  const { textBlocks, prompt } = readTrialReply(workspace, task, run, { trust, ...(before ? { before } : {}) });
   if (!prompt.endsWith("\n" + practiceBatch(selection.batch).prompt)) throw new Error("The practice challenge changed.");
   const reply = textBlocks.join("");
-  return { selection, head, observation: {
+  return { selection, observation: {
     startedAt: run.startedAt, endedAt: run.endedAt, sourceId: run.sessionSha256,
     record: commitment(run), picks: decodePicks(selection.batch, reply)
   } };

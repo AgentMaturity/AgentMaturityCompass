@@ -1,0 +1,35 @@
+import { expect, test } from "vitest";
+import { SessionService } from "../../src/session/sessionService.js";
+import { trialHistory } from "../../src/studio/nativePractice.js";
+import { sha256Hex } from "../../src/utils/hash.js";
+import { lockVault } from "../../src/vault/vault.js";
+import { workspaceKeyTrust } from "../helpers/trustContext.js";
+import { stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+
+test("a reply check allows verified appends without accepting a different session or missing checkpoint", () => {
+  const ws = stubWorkspace("amc-trial-append-", { defaultActionPolicy: true });
+  const task = { sessionId: "first", agentId: "default" };
+  const write = (sessionId: string) => {
+    const recorder = new SessionService(ws);
+    recorder.open({ agentId: task.agentId, sessionId, harnessVersion: "test",
+      compositionDigest: sha256Hex("test"), policyDigest: sha256Hex("test") });
+    recorder.recordUserMessage("An example");
+    recorder.close({ reason: "done" });
+  };
+  try {
+    write(task.sessionId);
+    const trust = workspaceKeyTrust(ws);
+    const first = trialHistory(ws, task, trust);
+    write("second");
+    const next = trialHistory(ws, task, trust, first);
+    expect(next.storeHeadEventHash).not.toBe(first.storeHeadEventHash);
+    expect(next.historySha256).toBe(first.historySha256);
+    const moved = { ...first, verification: { ...first.verification, checkedStoreEventCount: next.verification.checkedStoreEventCount } };
+    for (const prior of [moved, { ...first, storeHeadEventHash: next.storeHeadEventHash },
+      { ...first, historySha256: sha256Hex("other") }, trialHistory(ws, { ...task, sessionId: "second" }, trust)]) {
+      expect(() => trialHistory(ws, task, trust, prior)).toThrow(/history changed/);
+    }
+    expect(() => trialHistory(ws, { ...task, agentId: "other" }, trust, first)).toThrow();
+    expect(() => trialHistory(ws, { ...task, sessionId: null }, trust)).toThrow();
+  } finally { lockVault(ws); }
+}, 60_000);
