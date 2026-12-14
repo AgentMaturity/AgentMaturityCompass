@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync, renameSync, symlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
@@ -240,6 +240,18 @@ describe("release bundles, gates, archetypes, badges", () => {
     const verified = await verifyEvidenceBundle(bundlePath, workspaceKeyTrust(workspace));
     expect(verified.errors).toEqual([]);
     expect(verified.ok).toBe(true);
+
+    const assess = () => runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto", agentId: "default" });
+    const original = readFileSync(artifactPath);
+    writeFileSync(artifactPath, "changed after signing");
+    await expect(assess()).rejects.toThrow(/tampered-payload/);
+    writeFileSync(artifactPath, original);
+    if (process.platform !== "win32") {
+      const moved = join(workspace, "moved-payload.json");
+      renameSync(artifactPath, moved);
+      symlinkSync(moved, artifactPath);
+      await expect(assess()).rejects.toThrow(/unsafe-payload/);
+    }
   });
 
   test("bundle export scopes assurance rows to the bundled agent", async () => {
