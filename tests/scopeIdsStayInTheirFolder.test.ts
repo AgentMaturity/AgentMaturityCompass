@@ -6,6 +6,7 @@ import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultPassportPolicy } from "../src/passport/passportPolicySchema.js";
 import { passportLatestCachePath, savePassportPolicy } from "../src/passport/passportStore.js";
+import { studioInputError } from "../src/studio/studioInputErrors.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { valueContractInitForApi, valueInitForApi } from "../src/value/valueApi.js";
 import { valueContractTemplate } from "../src/value/valueContracts.js";
@@ -79,13 +80,15 @@ describe("a scope id stays inside its own store", () => {
   test("the value report route refuses a node id that leaves the snapshots folder and writes nothing outside", async () => {
     const f = await studio();
     const id = relative(nodesSnapshotDir(f.workspace), f.scratch);
-    const before = filesUnder(f.base).filter((path) => !path.startsWith(`workspace${sep}`));
+    const valueFolders = [join(snapshotsDir(f.workspace)), join(f.workspace, ".amc", "value", "reports")];
+    const outsideValue = () => filesUnder(f.base).filter((path) => !valueFolders.some((dir) => join(f.base, path).startsWith(`${dir}${sep}`)));
+    const before = outsideValue();
     const response = await call(`${f.url}/value/report?scope=node&id=${q(id)}`, f.viewer);
     expect(response.status, response.text).toBe(400);
     expect(JSON.parse(response.text)).toMatchObject(NOT_VALID);
     expect(response.text).not.toContain("scratch-outside");
     expect(readdirSync(f.scratch)).toEqual([]);
-    expect(filesUnder(f.base).filter((path) => !path.startsWith(`workspace${sep}`))).toEqual(before);
+    expect(outsideValue()).toEqual(before);
   }, 120_000);
 
   test("an external file with a matching scope is still outside both snapshot readers", async () => {
@@ -119,6 +122,32 @@ describe("a scope id stays inside its own store", () => {
     mkdirSync(dirname(moved), { recursive: true });
     renameSync(valueSnapshotLatestPath(workspace, requested), moved);
     expect(loadValueSnapshot(workspace, destination)).toBeNull();
+  });
+
+  test("a node id that aliases or nests inside another node's folder is refused and leaves that node intact", async () => {
+    const f = await studio();
+    expect((await call(`${f.url}/value/report?scope=node&id=node-1`, f.viewer)).status).toBe(200);
+    for (const id of [`other-node${sep}${relative("other-node", "node-1")}`, join("node-1", "nested.json")]) {
+      const response = await call(`${f.url}/value/report?scope=node&id=${q(id)}`, f.viewer);
+      expect(response.status, `${id} ${response.text}`).toBe(400);
+      expect(JSON.parse(response.text)).toMatchObject(NOT_VALID);
+    }
+    const again = await call(`${f.url}/value/report?scope=node&id=node-1`, f.viewer);
+    expect(again.status, again.text).toBe(200);
+    const stored = await call(`${f.url}/value/snapshot/latest?scope=node&id=node-1`, f.viewer);
+    expect(stored.status, stored.text).toBe(200);
+    expect(stored.text).toContain('"id":"node-1"');
+    expect(filesUnder(join(f.workspace, ".amc", "value")).filter((path) => path.includes("nested.json"))).toEqual([]);
+  }, 120_000);
+
+  test("Studio maps only the store refusals to 400 and does not echo the id", () => {
+    for (const label of ["the value scope folder", "the value contracts folder", "the passport cache folder"]) {
+      const mapped = studioInputError("/value/report", new Error(`path escapes ${label}: "made-up-id"`));
+      expect(mapped?.status).toBe(400);
+      expect(JSON.stringify(mapped?.body)).not.toContain("made-up-id");
+    }
+    expect(studioInputError("/federation/import", new Error("path escapes the federation package: \"x\""))).toBeNull();
+    expect(studioInputError("/x", new Error("path escapes the workspace: x"))).toBeNull();
   });
 
   test("the value snapshot route does not read a snapshot moved outside the snapshots folder", async () => {

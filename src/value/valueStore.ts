@@ -67,8 +67,9 @@ export function valueSchedulerPath(workspace: string): string {
 }
 
 /**
- * The scope's folder under `base`. A node or agent id is checked against the folder of its own type, so it can neither
- * leave the store nor name another type's folder (a node id that points at an agent's snapshots).
+ * The scope's folder under `base`. A node or agent id must name one folder directly inside the folder of its own type,
+ * unchanged by resolution, so it can neither leave the store, name another type's folder, alias another scope's folder
+ * nor nest inside it.
  */
 function scopeFolder(base: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
   if (scope.type === "WORKSPACE") {
