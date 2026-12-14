@@ -2231,6 +2231,46 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:openSync:b37de1e7ce21bd08:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 40,
+      "call": "openSync",
+      "source": "const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The append handle is restricted to an unchanged regular file with one link. The workspace destination could still be a mount. The final open needs signed storage admission."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeSync:40ac36a407bcc6cf:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 51,
+      "call": "writeSync",
+      "source": "if (writeSync(fd, bytes) !== bytes.length) throw new Error(\"The blob index write was incomplete. Check storage and restore its last intact record.\");",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "The index append checks the descriptor and path identities before and after writing evidence metadata. Those checks leave storage destination authorization unresolved."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeFileAtomic:7e608c715064424f:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 92,
+      "call": "writeFileAtomic",
+      "source": "if (!appended) writeFileAtomic(path, bytes, unsigned ? 0o600 : 0o644);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "First publication writes an index for signed evidence or separate unsigned development captures. Neither final destination has a signed mount authorization here."
+    },
+    {
+      "siteId": "src/storage/blobs/blobIndexTail.ts:writeFileAtomic:b1b1dc219de13d91:1",
+      "path": "src/storage/blobs/blobIndexTail.ts",
+      "line": 95,
+      "call": "writeFileAtomic",
+      "source": "writeFileAtomic(join(workspace, sidecar), JSON.stringify(signature, null, 2), 0o644);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "This publishes the auditor signature for a signed index. Verification of the previous signature does not authorize the filesystem destination."
+    },
+    {
       "siteId": "src/storage/blobs/blobKeys.ts:writeFileAtomic:31cc85843e81b1ed:1",
       "path": "src/storage/blobs/blobKeys.ts",
       "line": 56,
@@ -2261,31 +2301,11 @@
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
     },
     {
-      "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a433002c865721fb:1",
-      "path": "src/storage/blobs/blobStore.ts",
-      "line": 92,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(payload, null, 2), 0o644);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
-      "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:aff6964e6a4ea772:1",
-      "path": "src/storage/blobs/blobStore.ts",
-      "line": 143,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(path, `${current}${JSON.stringify(full)}\\n`, 0o644);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
-    },
-    {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 282,
+      "line": 189,
       "call": "writeFileAtomic",
-      "source": "writeFileAtomic(fullPath, encoded, 0o600);",
+      "source": "publishDefaultBlob(workspace, row(), privateKeyPem!, postgres, () => writeFileAtomic(fullPath, encoded, 0o600));",
       "status": "blocked-pending",
       "targetPR": "R2b",
       "reason": "A workspace-local record/blob publication writes its selected bytes to the filesystem location at this call, but no signed storage destination is revalidated at the final write (including mounts)."
@@ -2293,7 +2313,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:a937a8ca0d937a01:2",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 287,
+      "line": 193,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(fullPath, encoded, 0o600); published.push(storedPath);",
       "status": "blocked-pending",
@@ -2303,7 +2323,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:09418f280a6554cf:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 288,
+      "line": 194,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexPath(workspace), `${final.indexBytes?.toString(\"utf8\") ?? \"\"}${JSON.stringify(final.row)}\\n`, 0o644); published.push(\".amc/blobs/index.jsonl\");",
       "status": "blocked-pending",
@@ -2313,7 +2333,7 @@
     {
       "siteId": "src/storage/blobs/blobStore.ts:writeFileAtomic:e1a5aea3285aa835:1",
       "path": "src/storage/blobs/blobStore.ts",
-      "line": 289,
+      "line": 195,
       "call": "writeFileAtomic",
       "source": "writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(final.signature, null, 2), 0o644); published.push(\".amc/blobs/index.jsonl.sig\");",
       "status": "blocked-pending",

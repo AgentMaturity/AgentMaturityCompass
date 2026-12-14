@@ -162,6 +162,16 @@
       "reason": "The assembleConnect.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(temp, { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/a4/draftWorktrees.ts:rmSync:277b24bb66a872df:1",
+      "path": "src/a4/draftWorktrees.ts",
+      "line": 43,
+      "call": "rmSync",
+      "source": "rmSync(root, { recursive: true, force: true });",
+      "status": "blocked-pending",
+      "targetPR": "R3b",
+      "reason": "Assembly and recovery discard the temporary repository only after rechecking its saved parent and file identity. It contains both reviewed drafts. The retention model for temporary copies still needs review."
+    },
+    {
       "siteId": "src/a4/stages/adapt.ts:rmSync:cc3aa1a5a82a34be:1",
       "path": "src/a4/stages/adapt.ts",
       "line": 353,
@@ -971,9 +981,19 @@
       "reason": "pruneGuardEvents resolves its workspace and performs this SQL deletion inside a fresh withDeletionGate call for guard-events. The same callback covers the selected DUAL_WRITE or CUTOVER store; the gate requires an acknowledged DELETION_ALLOWED ops audit row before the effect. R4 must still qualify explicit product workspace propagation and stage isolation; nonregulated cwd fallback is not workspace authority."
     },
     {
+      "siteId": "src/enforce/inferenceStrategy.ts:removeContained:17853f2e07245b0f:1",
+      "path": "src/enforce/inferenceStrategy.ts",
+      "line": 334,
+      "call": "removeContained",
+      "source": "if (signed) removeContained(dir, \"strategy-run.json.sig\");",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "A failed publication removes the detached signature made for this strategy run. Path containment alone does not establish that the record falls outside retention or hold rules."
+    },
+    {
       "siteId": "src/enforce/inferenceStrategy.ts:removeContained:8a8da809ded1b6a5:1",
       "path": "src/enforce/inferenceStrategy.ts",
-      "line": 398,
+      "line": 406,
       "call": "removeContained",
       "source": "? removeContained(root, \"model-routes.json\")",
       "status": "blocked-pending",
