@@ -37,14 +37,17 @@ async def main():
                 "NO_PROXY": "localhost,127.0.0.1,::1",
             },
         )
+        # The SDK closes its transport and session files after yielding the result.
+        # Exhaust the stream before reporting success or releasing this profile.
+        result = None
         async for message in query(prompt=PROMPT, options=options):
             if isinstance(message, ResultMessage):
-                if message.is_error:
-                    raise RuntimeError("Claude did not finish. Check the gateway and model settings.")
-                show_reply(message.result)
-                return
-        raise RuntimeError("Claude stopped before returning a reply.")
-
+                result = message
+        if result is None:
+            raise RuntimeError("Claude stopped before returning a reply.")
+        if result.is_error:
+            raise RuntimeError("Claude did not finish. Check the gateway and model settings.")
+    show_reply(result.result)
 
 if __name__ == "__main__":
     asyncio.run(main())

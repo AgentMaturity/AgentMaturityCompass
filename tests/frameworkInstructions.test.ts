@@ -87,3 +87,9 @@ test("the website distinguishes the historic launcher and keeps repository links
     expect(guide.toLowerCase().replace(/ /g, "-")).toContain("###-" + anchor);
   }
 });
+
+test("the Claude example drains the SDK stream before printing or releasing its disposable profile", () => {
+  const result = spawnSync("python3", ["-I", "-B", resolve("tests/fixtures/claudeExampleStream.py")],
+    { encoding: "utf8", timeout: 20_000 });
+  expect(result.status, result.stderr).toBe(0);
+}, 30_000);
