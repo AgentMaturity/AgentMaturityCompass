@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import { initWorkspace } from "../src/workspace.js";
 
 // Coordinator section 9 (P1): on a fresh signed-in workspace the console's calls answered 500, 403 and 404. A missing
@@ -25,7 +25,7 @@ async function freshStudio(): Promise<{ url: string; cookie: string; agentToken:
   closers.push(() => api.close());
   const login = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: "owner", password: "owner-password" }) });
-  return { url: api.url, cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!, agentToken: ensureAgentToken(workspace, "default").token };
+  return { url: api.url, cookie: String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!, agentToken: issueAgentToken(workspace, "default").token };
 }
 
 const call = async (url: string, headers: Record<string, string>, method = "GET", body?: unknown) => {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 
 /**
@@ -68,7 +68,7 @@ async function studio(): Promise<{ url: string; workspace: string; agentToken: s
   const port = await pickFreePort();
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port, token: "admin-secret" });
   servers.push(api);
-  return { url: api.url, workspace, agentToken: ensureAgentToken(workspace, "default").token };
+  return { url: api.url, workspace, agentToken: issueAgentToken(workspace, "default").token };
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string>) =>

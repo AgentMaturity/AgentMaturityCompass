@@ -18,6 +18,7 @@ export interface AgentTokenAuth {
   readonly isAdmin: boolean;
   readonly agentId: string | null;
   readonly username: string | null;
+  readonly staticGrantId?: string;
 }
 
 /** A scope refusal names the token grant that refused and how an operator widens it. */
@@ -56,6 +57,8 @@ export function agentExecuteClassCheck(params: {
   let record: ReturnType<typeof readAgentToken>;
   try {
     record = readAgentToken(workspace, agentId);
+    if (agentId !== auth.agentId || record.staticGrantId !== auth.staticGrantId)
+      return { ok: false, body: { error: "The agent grant changed. Authenticate again before executing." } };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return { ok: false, body: { error: `agent token grant unreadable: ${reason}`, refusedBy: { kind: "agent-token", metaPath, reason } } };

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import { valuePolicyPath } from "../src/value/valueStore.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -42,7 +42,7 @@ describe("Studio readiness detail", () => {
     expect(owner).toHaveProperty("checks");
     expect(owner.reasons.some((reason) => reason.startsWith("VALUE_POLICY_UNTRUSTED:"))).toBe(true);
 
-    const agent = await fetch(`${api.url}/readyz`, { headers: { "x-amc-agent-token": ensureAgentToken(workspace, "default").token } });
+    const agent = await fetch(`${api.url}/readyz`, { headers: { "x-amc-agent-token": issueAgentToken(workspace, "default").token } });
     expect(agent.status).toBe(503);
     expect(await agent.json()).not.toHaveProperty("checks");
   }, 60_000);

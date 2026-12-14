@@ -95,6 +95,7 @@ import {
   readStudioState,
   updateStudioLastLease
 } from "./studioState.js";
+import { prepareAgentTokenIndex } from "./agentTokenIndex.js";
 import { agentExecuteClassCheck, scopeRefusal } from "./agentTokenScopeGuard.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { getVaultSecret, vaultStatus } from "../vault/vault.js";
@@ -1075,6 +1076,7 @@ export async function startStudioApiServer(options: StudioApiOptions): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
+  prepareAgentTokenIndex(options.workspace);
   const passportStartup = capturePassportInitialization(options.workspace);
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;
   await promptInitForApi(options.workspace);

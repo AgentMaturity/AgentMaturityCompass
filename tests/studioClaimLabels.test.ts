@@ -17,7 +17,7 @@ import { getPublicMethodologyManifest } from "../src/methodology/publicMethodolo
 import { bindStudioResultRoute, ENTITLEMENT_NOTE, studioStoredRunReport, withClaimBody } from "../src/studio/studioClaimOutput.js";
 import { studioInputError } from "../src/studio/studioInputErrors.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import type { DiagnosticReport } from "../src/types.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -310,7 +310,7 @@ describe("Studio claims over actual authenticated loopback HTTP (P0-23)", () => 
   test.each(["default", "p023-other-agent"])("preserves stored-report scope for a real %s bearer token", async agentId => {
     const fixture = await studioFixture();
     const report = storeRun(fixture.workspace, { runId: "studio-agent-scope", version: "1.2.0", seal: true, storedReadiness: true });
-    const token = ensureAgentToken(fixture.workspace, agentId).token;
+    const token = issueAgentToken(fixture.workspace, agentId).token;
     const response = await get(fixture, `/runs/${report.runId}/report`, `studio-scope-${agentId}`, null, token);
     if (agentId === report.agentId) {
       requireReport(response, report);
@@ -338,7 +338,7 @@ describe("Studio claims over actual authenticated loopback HTTP (P0-23)", () => 
       expect(refused.status, bad).toBe(400);
       expect(refused.json).toEqual({ error: "invalid agent id" });
     }
-    const other = await get(fixture, `/runs/${report.runId}/report?agentId=helper-1`, "studio-helper-scope", null, ensureAgentToken(fixture.workspace, "default").token);
+    const other = await get(fixture, `/runs/${report.runId}/report?agentId=helper-1`, "studio-helper-scope", null, issueAgentToken(fixture.workspace, "default").token);
     expect(other.status).toBe(403);
   });
 
@@ -352,7 +352,7 @@ describe("Studio claims over actual authenticated loopback HTTP (P0-23)", () => 
     writeFileSync(join(fixture.workspace, ".amc", "runs", `${report.runId}.json`), JSON.stringify(report));
     mkdirSync(getAgentPaths(fixture.workspace, "helper-2").runsDir, { recursive: true });
     writeFileSync(join(getAgentPaths(fixture.workspace, "helper-2").runsDir, `${report.runId}.json`), JSON.stringify(report));
-    const scoped = ensureAgentToken(fixture.workspace, "default").token;
+    const scoped = issueAgentToken(fixture.workspace, "default").token;
     expect((await get(fixture, `/runs/${report.runId}/report?agentId=helper-2`, "studio-mismatch-folder", null, scoped)).status).toBe(404);
     expect((await get(fixture, `/runs/${report.runId}/report?agentId=helper-1`, "studio-mismatch-legacy")).status).toBe(404);
     expect((await get(fixture, `/runs/${report.runId}/report?agentId=default`, "studio-mismatch-own")).status).toBe(200);

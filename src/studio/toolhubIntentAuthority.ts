@@ -25,6 +25,7 @@ export interface AuthContext {
   username: string | null;
   userId: string | null;
   nativeCsrfToken: string | null;
+  staticGrantId?: string;
   sessionAuthSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
 }
 
@@ -73,7 +74,7 @@ export function authenticate(req: IncomingMessage, workspace: string, adminToken
     allowQueryCarrier: leaseQueryCarrierEnabled(workspace)
   });
   return agent === null ? null : {
-    isAdmin: false, agentId: agent.agentId, scopes: agent.scopes,
+    isAdmin: false, agentId: agent.agentId, scopes: agent.scopes, staticGrantId: agent.staticGrantId,
     roles: new Set(["AGENT"]), username: agent.username,
     userId: null, nativeCsrfToken: null
   };

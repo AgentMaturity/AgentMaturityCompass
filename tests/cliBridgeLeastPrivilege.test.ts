@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { initWorkspace } from "../src/workspace.js";
 import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { ensureAgentToken } from "../src/studio/studioState.js";
+import { issueAgentToken } from "../src/studio/studioState.js";
 import {
   CLI_BRIDGE_MAX_BATCH, CLI_BRIDGE_MAX_TIMEOUT_MS, DANGEROUS_COMMANDS, INTERACTIVE_COMMANDS, RESTRICTED_CLI_COMMANDS,
   cliExecRefusal, validateCliExec
@@ -79,7 +79,7 @@ beforeAll(async () => {
   operatorCookie = `amc_session=${createSession({ workspace, user: operator }).token}`;
   const viewer = addUser({ workspace, username: "viewer", password: "fixture-viewer-password", roles: ["VIEWER", "AUDITOR"] });
   viewerCookie = `amc_session=${createSession({ workspace, user: viewer }).token}`;
-  agentToken = ensureAgentToken(workspace, "default").token;
+  agentToken = issueAgentToken(workspace, "default").token;
   api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-secret" });
 }, 60_000);
 
