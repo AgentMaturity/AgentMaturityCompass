@@ -26,6 +26,7 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
   if (!relevant.length) return empty;
   let configSha256: string | null = null;
   let checks: NativeValidationCheckResult[] = [];
+  const comparisons = new Map<string, string>();
   const unavailable = (): NativeValidationResult => ({ status: "unavailable", turn, configSha256,
     checks: checks.map(check => ({ ...check, status: "unavailable", reason: "validation-evidence-incomplete" })) });
   try {
@@ -83,13 +84,21 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
       const check = checks[index]!;
       if (check.status !== "pending" || typeof meta.callId !== "string" || !meta.callId) return unavailable();
       if (parsed.phase === "check-start") {
-        if (check.callId !== null || meta.toolName !== "bash" || typeof meta.argumentsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.argumentsSha256)) return unavailable();
+        if (check.callId !== null || typeof meta.argumentsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.argumentsSha256)) return unavailable();
+        if (meta.toolName === "fs.read" && typeof meta.expectedSha256 === "string" && /^[a-f0-9]{64}$/.test(meta.expectedSha256)) {
+          comparisons.set(meta.callId, meta.expectedSha256);
+        } else if (meta.toolName !== "bash" || meta.expectedSha256 !== undefined) return unavailable();
         const priorArguments = argumentsByCheck.get(check.id);
         if (priorArguments !== undefined && priorArguments !== meta.argumentsSha256) return unavailable();
         argumentsByCheck.set(check.id, meta.argumentsSha256);
         checks[index] = { ...check, callId: meta.callId };
       } else {
         if (check.callId !== meta.callId) return unavailable();
+        const expected = comparisons.get(meta.callId);
+        if (expected && (meta.status === "passed" || meta.status === "failed")) {
+          if (typeof meta.observedSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.observedSha256)
+            || (meta.status === "passed") !== (expected === meta.observedSha256)) return unavailable();
+        } else if (!expected && meta.observedSha256 !== undefined) return unavailable();
         const next = result.parse({ id: check.id, title: check.title, status: meta.status, callId: meta.callId,
           exitCode: meta.exitCode, timedOut: meta.timedOut, reason: meta.reason, outputEventId: row.id });
         if (next.status === "pending" || (next.status === "passed" && (next.exitCode !== 0 || next.timedOut || next.reason !== null || meta.toolOutcome !== "OK"))

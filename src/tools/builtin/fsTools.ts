@@ -12,6 +12,7 @@ import { commitOne, readBeforeWrite, refuseBeforeWrite, refuseRedactionPlacehold
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation } from "./fsReadPresentation.js";
+import { recordCheckedDigest } from "./fileAcceptance.js";
 import { confinedRoot, insideWorkspace } from "./workspacePath.js";
 
 export { insideWorkspace } from "./workspacePath.js";
@@ -111,6 +112,10 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         const shown = execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
           : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range });
         // The streamed digest covers bytes outside the retained prefix/range too.
+        if (recordCheckedDigest(execution, args.path, shown.digest)) {
+          // A validation read reveals no content and grants no read-before-edit authority.
+          return { ok: true, output: "Read the file for an operator comparison.", bytes: 0 };
+        }
         ledger.recordReadDigest(execution.agentId, full, shown.digest, shown.seen);
         return { ok: true, output: shown.output, bytes: shown.retainedBytes };
       }

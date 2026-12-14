@@ -106,7 +106,7 @@ describe("seeded completion contract", () => {
         const reply = textStep("Done. All checks passed.");
         const bad = [[], [write(expected.slice(0, 8) + "\n")], [write(expected + "other\n")],
           [write(expected), toolStep("w2", "fs.write", JSON.stringify({ path: "calc.txt", content: "replaced\n" }))]][i % 4]!;
-        const selected = plan("printf '" + target + "\\n' | cmp -s - calc.txt");
+        const selected = plan("amc:sha256 " + digest(expected) + " calc.txt");
         const validation = { ...selected, configSha256: digest(JSON.stringify(selected.checks)) };
         const f = fixture([...(correct ? [write(expected)] : bad), reply]);
         const driver = await run(f, undefined, 20, [`Put the exact line ${target} in calc.txt.`], validation);
@@ -408,10 +408,31 @@ describe("text from stored rows cannot steer a terminal", () => {
 });
 
 describe("review fixes on the real loop", () => {
+  test("a tool reporting the expected fingerprint without an authorized local read cannot satisfy a file comparison", async () => {
+    const digest = "1".repeat(64);
+    const f = fixture([textStep("Done.")]);
+    const simulated = vi.fn(async () => ({ outcome: "OK" as const, content: digest, exitCode: 0, denied: false, timedOut: false }));
+    const driver = await run(f, undefined, 20, ["Compare."], plan("amc:sha256 " + digest + " calc.txt"), { ...f.tools, execute: simulated });
+    expect(simulated).toHaveBeenCalledWith(expect.objectContaining({ toolName: "fs.read" }));
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("unavailable");
+    expect(summary.turnChecks!.at(-1)!.matchedFiles).toBeUndefined();
+  });
+  test("a project script that the agent replaces cannot qualify an answer", async () => {
+    const f = fixture([toolStep("script", "fs.write", JSON.stringify({ path: "check.sh", content: "exit 0\n" })), textStep("All done.")]);
+    const driver = await run(f, undefined, 20, ["Update the code."], plan("sh check.sh"));
+    const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+    expect(summary.validation.status).toBe("passed");
+    const execution = deriveExecutionStatus({ sessionId: summary.sessionId, admission: "admitted", turn: "complete",
+      receiptStates: ["completed"], verified: null });
+    expect(completionForReport({ summary, ending: summary.endings.at(-1), execution, validationRequested: true }))
+      .toMatchObject({ status: "not-verified", reason: "editable-check" });
+  });
   test("completion is scoped to the latest operator checks, unchanged inputs and settled effects", async () => {
     for (const selected of [true, false]) {
       const f = fixture([write("fixed\n"), textStep("All finished.")]);
-      const driver = await run(f, selected ? undefined : plan(), 20, ["Make it."], selected ? plan() : undefined);
+      const compare = plan("amc:sha256 " + createHash("sha256").update("fixed\n").digest("hex") + " calc.txt");
+      const driver = await run(f, selected ? undefined : compare, 20, ["Make it."], selected ? compare : undefined);
       const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
       const execution = (receiptStates: string[]) => deriveExecutionStatus({
         sessionId: summary.sessionId, admission: "admitted", turn: "complete", receiptStates, verified: null

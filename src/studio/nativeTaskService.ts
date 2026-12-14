@@ -535,12 +535,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         // attachment policy changed. Only genuinely new work is re-admitted.
         preparedInput = prepareNativeTaskInput(input, input.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
-        assertNativeTaskValidationPin(validationConfig, input.validation);
+        const needed = assertNativeTaskValidationPin(validationConfig, input.validation);
         if (input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
           if (actor.demo || input.tools !== "workspace" || !tools.signatureValid || tools.digestSha256 !== input.toolsDigest
-            || !selectSupportedNativeTools(tools).some(tool => tool.name === "bash"))
-            throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks require signed workspace bash and an authenticated operator; selecting a check creates no grant.");
+            || !needed?.every(name => selectSupportedNativeTools(tools).some(tool => tool.name === name)))
+            throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
         }
         assertNativeStorageAdmission(workspace); capacity();
         if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 current tasks. Close and explicitly archive a reviewed task before creating more tasks.");

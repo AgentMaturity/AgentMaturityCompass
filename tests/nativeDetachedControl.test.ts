@@ -21,6 +21,7 @@ test("an owner can stop a background task, and revoking another owner or stoppin
     const id = await start("owner");
     expect((await f.control(id, "cancel", 1)).status).toBe(202);
     await wait(id);
+    expect((await f.poll(id)).task.completion).toMatchObject({ status: "not-verified" });
     expect(queue.read(id)?.reason).toBe("OWNER_CANCELLED");
     expect(queue.read(id)?.teardown).toBeTruthy();
     const revoked = await start("other");

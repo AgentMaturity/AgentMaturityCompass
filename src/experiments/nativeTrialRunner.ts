@@ -9,6 +9,9 @@ import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { amcVersion } from "../version.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
+import { gateToolCallsOnApproval } from "../agent/approvalGate.js";
+import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
+import type { ApprovalAnswer } from "../approvals/seam/approvalSeamTypes.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
 import type { LoopLlm, LoopRoute } from "../agent/stepRunner.js";
 import type { ToolGuard, FileBoundary } from "../tools/toolTypes.js";
@@ -22,6 +25,8 @@ import { switchDigestInputs, type HarnessSwitchName } from "../agent/harnessSwit
 const CASE_SCOPE_GUARD = "experiment-case-scope";
 
 export interface NativeTrialRunnerOptions {
+  /** Additional scripted gate for synthetic file-only evaluations. It can never mint a human grant. */
+  readonly scriptedApproval?: ApprovalAnswer;
   readonly workspace: string;
   readonly agentId: string;
   readonly makeLlm: (session: SessionService) => LoopLlm;
@@ -69,11 +74,17 @@ function outcomeOf(result: AgentPromptResult): { ok: true } | { ok: false; reaso
  * told; each case execution is one fresh session whose every row carries the execution stamp.
  */
 function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
+  const decision = options.scriptedApproval;
+  if (decision !== undefined && (options.route.providerId !== STUB_PROVIDER_ID || !options.fileBoundary || !options.extraGuard
+    || options.leaseToken !== undefined || !["allow", "deny", "unavailable"].includes(decision))) {
+    throw new Error("Scripted approval requires a confined stub evaluation.");
+  }
   const tools = options.tools ?? "workspace";
   const switches = options.switches ?? [];
   const switched = { ...(switches.length === 0 ? {} : { switches: switchDigestInputs(switches) }), ...(options.personaSha256 === undefined ? {} : { personaSha256: options.personaSha256 }) };
   return async ({ view, config, stamp, signal }) => {
     const configDigest = stamp.caseExecution.configDigest;
+    const reviewer = decision === undefined ? {} : { scriptedApproval: decision };
     const allowed = new Set(view.allowedActionClasses);
     const session = openTrialAgentSession({
       workspace: options.workspace,
@@ -83,20 +94,30 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
       systemPrompt: config.toString("utf8"),
       harnessVersion: options.harnessVersion,
       compositionDigest: sha256Hex(canonicalize({ surface: "experiment-trial", configDigest, providerId: options.route.providerId,
-        model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched })),
-      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched })),
+        model: options.route.model, tools, maxSteps: options.maxSteps ?? null, ...switched, ...reviewer })),
+      policyDigest: sha256Hex(canonicalize({ surface: "experiment-trial", tools, ...switched, ...reviewer })),
       tools,
       ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }), ...(options.fixedContext === true ? { fixedContext: true } : {}),
       ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
-      rowStamp: stamp,
+      rowStamp: decision === undefined ? stamp : { ...stamp, exampleOnly: true },
       // The case's allowed action classes bound the toolset: other tools are hidden, and a guessed call is denied.
-      bindTools: ({ toolset }) => {
+      bindTools: ({ toolset, session }) => {
         if (toolset === null) return EMPTY_TOOL_SEAM;
         const outside = [...toolset.registry.visible(options.agentId).values()].filter((tool) => !allowed.has(tool.actionClass) && tool.name !== RUN_CODE_TOOL);
         toolset.registry.restrict({ deny: new Set(outside.map((tool) => tool.name)) });
         toolset.registry.guard(CASE_SCOPE_GUARD, (execution) => allowed.has(execution.actionClass) ? undefined
           : `experiment case ${view.caseId} allows only ${[...allowed].join(", ")}; ${execution.actionClass} is outside its scope`);
         if (options.extraGuard !== undefined) toolset.registry.guard(options.extraGuard.label, options.extraGuard.guard);
+        if (decision !== undefined) {
+          const classes = { "fs.read": "READ_ONLY", "fs.write": "WRITE_LOW", "fs.edit": "WRITE_LOW" } as const;
+          toolset.registry.guard("scripted-review-files", execution =>
+            Object.hasOwn(classes, execution.name) && classes[execution.name as keyof typeof classes] === execution.actionClass
+              ? undefined : "Scripted review only covers confined file tasks.");
+          const approval = new ApprovalSeam({ workspace: options.workspace, session, agentId: options.agentId,
+            answerers: [{ name: "scripted-eval", answer: async () => decision }] });
+          return gateToolCallsOnApproval(toolset.seam, approval, { actionClass: "WRITE_HIGH", riskTier: "high",
+            reviewedActionClasses: classes });
+        }
         return toolset.seam;
       }
     }, { ...(switches.length === 0 ? {} : { switches }), ...(switches.includes("compaction-smaller-of") ? { compactionRule: "smaller-of" as const } : {}),
@@ -171,8 +192,10 @@ export function resolvedTrialRoute(selection: TrialProviderSelection): { provide
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
   const { stubTransport, ...extra } = options;
+  if (options.scriptedApproval !== undefined && (!stubTransport || selection.providerId !== STUB_PROVIDER_ID || selection.baseUrl))
+    throw new Error("Scripted approval requires a scripted stub model.");
   const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
     ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
   const registry = new AdapterRegistry();

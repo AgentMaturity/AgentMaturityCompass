@@ -44,9 +44,11 @@ export interface TurnVerification {
   readonly baselineFailed?: readonly string[];
   /** HL-09: present only when above zero: the turn's `native-verification-changed` rows (watched files changed). */
   readonly verificationChanged?: number;
+  /** Successful built-in comparisons, identified by the output event referenced by validation. */
+  readonly matchedFiles?: readonly string[];
 }
 /** Optional status keys, written only when they apply; this build recomputes and compares each. */
-const OPTIONAL_KEYS = ["repaired", "baselineFailed", "verificationChanged"] as const;
+const OPTIONAL_KEYS = ["repaired", "baselineFailed", "verificationChanged", "matchedFiles"] as const;
 export interface TurnCheckRow extends TurnVerification {
   readonly turn: number;
   readonly verifyOnStop: VerifyOnStopSetting;
@@ -107,9 +109,25 @@ export function computeTurnVerification(allRows: readonly EvidenceEvent[], turn:
   const deciding = runs.findIndex(run => run.eventId === verification.checkEventId);
   const repaired = verification.status === "changed-and-checked-pass" && runs.slice(0, deciding).some(run => run.status === "failed");
   const baselineFailed = baselineFailures(rows, turn);
+  const matchedFiles = matchedFileResults(rows, turn);
   const verificationChanged = rows.filter(row => row.event_type === "audit" && metaOf(row).kind === "native-verification-changed" && metaOf(row).turn === turn).length;
   return { ...verification, ...(repaired ? { repaired: true } : {}), ...(baselineFailed.length > 0 ? { baselineFailed } : {}),
-    ...(verificationChanged > 0 ? { verificationChanged } : {}) };
+    ...(matchedFiles.length ? { matchedFiles } : {}), ...(verificationChanged > 0 ? { verificationChanged } : {}) };
+}
+
+function matchedFileResults(rows: readonly EvidenceEvent[], turn: number): string[] {
+  const expected = new Map<string, string>();
+  const results: string[] = [];
+  for (const row of rows) {
+    if (row.event_type !== "audit") continue;
+    const meta = metaOf(row);
+    if (meta.kind !== "native-validation" || meta.turn !== turn || typeof meta.callId !== "string") continue;
+    if (meta.phase === "check-start" && meta.toolName === "fs.read" && typeof meta.expectedSha256 === "string"
+      && /^[a-f0-9]{64}$/.test(meta.expectedSha256)) expected.set(meta.callId, meta.expectedSha256);
+    if (meta.phase === "check-result" && meta.status === "passed" && meta.exitCode === 0 && meta.toolOutcome === "OK" &&
+      expected.has(meta.callId) && expected.get(meta.callId) === meta.observedSha256) results.push(row.id);
+  }
+  return results;
 }
 
 /** HL-08: the failed check ids in the turn's first finished baseline run (`native-verify-baseline` rows). */
@@ -204,6 +222,7 @@ export function turnCheckFrom(value: unknown, eventId: unknown): TurnCheckRow | 
     lastChangeEventId: text(meta.lastChangeEventId), checkEventId: text(meta.checkEventId),
     reason: meta.reason === null || meta.reason === undefined ? null : REASON_CODES.has(String(meta.reason)) ? String(meta.reason) : "unknown-reason", eventId,
     ...(meta.repaired === true ? { repaired: true } : {}),
+    ...(Array.isArray(meta.matchedFiles) && meta.matchedFiles.every(id => typeof id === "string") ? { matchedFiles: meta.matchedFiles } : {}),
     ...(Array.isArray(meta.baselineFailed) ? { baselineFailed: meta.baselineFailed.filter((id): id is string => typeof id === "string") } : {}),
     ...(Number.isSafeInteger(meta.verificationChanged) ? { verificationChanged: meta.verificationChanged as number } : {}) };
 }

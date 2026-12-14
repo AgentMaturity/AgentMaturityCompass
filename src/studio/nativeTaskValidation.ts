@@ -1,3 +1,4 @@
+import { fileExpectation } from "../tools/builtin/fileAcceptance.js";
 import { z } from "zod";
 import { lstatSync } from "node:fs";
 import { resolve, sep } from "node:path";
@@ -16,22 +17,25 @@ export const nativeTaskValidationSelectionSchema = z.object({
 
 /** Operator file only. Public inspection never returns commands, file paths or output. */
 export function inspectNativeTaskValidation(path: string | undefined, demo: boolean): NativeTaskValidationConfiguration {
-  if (demo) return { ready: false, configSha256: null, checks: [], message: "Public validation checks are not available in the demo workspace: demo tasks run with no tools, and checks need signed workspace bash. Use a workspace you operate to select them." };
+  if (demo) return { ready: false, configSha256: null, checks: [], message: "Public validation checks are not available in the demo workspace: demo tasks run with no tools, and checks need signed workspace tools. Use a workspace you operate to select them." };
   if (!path) return { ready: false, configSha256: null, checks: [], message: "No public checks are configured by the Studio operator. Validation will be not requested." };
   try {
     const loaded = loadNativeValidationConfiguration(path);
     return { ready: true, configSha256: loaded.sha256, checks: loaded.config.checks.map(({ id, title }) => ({ id, title })),
-      message: "Select optional public checks. They run after a completed turn using signed bash policy, budgets and approvals; passing checks do not prove general correctness." };
+      message: "Select optional public checks. They run after a completed turn using signed tool policy, budgets and approvals. A pass covers only the checks you chose." };
   } catch {
     return { ready: false, configSha256: null, checks: [], message: "The operator's public-check configuration is unavailable. No check commands were exposed or executed." };
   }
 }
 
 /** Checked before admission, every follow-up and process resume; core also verifies the exact file bytes. */
-export function assertNativeTaskValidationPin(path: string | undefined, selection: NativeTaskValidationSelection | undefined): void {
+export function assertNativeTaskValidationPin(path: string | undefined, selection: NativeTaskValidationSelection | undefined) {
   if (!selection) return;
   if (!path) throw new NativeTaskServiceError("VALIDATION_CHANGED", 409, "The task's public-check configuration is no longer available. Review setup and create a new task.");
-  try { selectNativeValidationChecks(loadNativeValidationConfiguration(path, selection.configSha256), selection.checkIds); }
+  try {
+    const plan = selectNativeValidationChecks(loadNativeValidationConfiguration(path, selection.configSha256), selection.checkIds);
+    return plan.checks.map(check => fileExpectation(check.command) ? "fs.read" : "bash");
+  }
   catch { throw new NativeTaskServiceError("VALIDATION_CHANGED", 409, "The selected checks no longer match their pinned configuration. Review setup and create a new task; no replacement check was executed."); }
 }
 

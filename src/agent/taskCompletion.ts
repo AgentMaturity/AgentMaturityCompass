@@ -5,7 +5,7 @@ import type { TurnCheckRow } from "./turnVerification.js";
 export const completionStatuses = ["checks-passed", "not-verified", "not-checkable"] as const;
 export const completionReasons = [
   "selected-checks", "workspace-checks", "no-checks", "turn-incomplete", "effects-unsettled", "missing-record",
-  "checks-unavailable", "checks-failed", "checks-modified", "checks-outdated", "multiple-turns"
+  "checks-unavailable", "checks-failed", "checks-modified", "checks-outdated", "multiple-turns", "editable-check"
 ] as const;
 export interface TaskCompletion {
   readonly status: typeof completionStatuses[number];
@@ -50,6 +50,7 @@ export function taskCompletion({ turn, check, validation, requested, execution, 
       validation.configSha256 !== null && validation.checks.length > 0 &&
       validation.checks.every(c => c.status === "passed" && c.exitCode === 0 && !c.timedOut && c.outputEventId !== null);
     if (!passed) return unverified("checks-unavailable");
+    if (!validation.checks.every(item => item.outputEventId && check.matchedFiles?.includes(item.outputEventId))) return unverified("editable-check");
     if (check.status !== "no-changes" && (check.status !== "changed-and-checked-pass" || !check.checkEventId)) return unverified("checks-outdated");
     return { status: "checks-passed", reason: workspace ? "workspace-checks" : "selected-checks", turn };
   }
@@ -63,6 +64,7 @@ export function describeCompletion(value: TaskCompletion): string {
     return `Checks passed for the ${scope}. Review the answer before relying on it.`;
   }
   if (value.reason === "multiple-turns") return "No check available for the whole run. Review each child and its checks.";
+  if (value.reason === "editable-check") return "Not verified. A command passed, but it can depend on files the agent could change.";
   if (value.status === "not-checkable") return "No check available. Choose how to test the result before the next run.";
   return "Not verified. Review the task record, actions and checks before using the answer.";
 }

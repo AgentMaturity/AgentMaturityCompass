@@ -171,7 +171,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       finish(head, latest, "NOT_VERIFIED", "EVIDENCE_UNCONFIRMED");
     else if (!d.validation) finish(head, latest, "NOT_CHECKABLE", "NO_CHECKS");
     else {
-      const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed";
+      const verified = ["externally-anchored", "anchored-prefix"].includes(result.verification) && head.attempt === 1 && result.validation.status === "passed" && result.completion?.status === "checks-passed";
       finish(head, latest, verified ? "VERIFIED" : "NOT_VERIFIED", verified ? null : "CHECKS_UNCONFIRMED");
     }
   }

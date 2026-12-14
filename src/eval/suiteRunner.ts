@@ -30,7 +30,7 @@ import { appendSealedEvalAudit } from "./evalAudit.js";
 import { attemptClaim, type AttemptClaim } from "./completionClaim.js";
 import { answerOf, failureCodeOf, pushbackAnswers, snapshotInputs, type AttemptAnswer, type AttemptInputs } from "./attemptFacts.js";
 import { evaluateAttempt, NO_TEXT_AFTER_PUSHBACK, type CriterionVerdict } from "./evaluator.js";
-import { attemptVerdict, judgeUsageOf, runCost } from "./resultsDerivation.js";
+import { attemptVerdict, judgeUsageOf, runCost, suiteCompletion } from "./resultsDerivation.js";
 import { sealedSessionIds } from "./evalAudit.js";
 import { CREDENTIAL_FAILURE_CODES, EvalRunInterrupted, loadSettled, lockRunKey, openRunStore, providerFailureOf, settleAttempt, settledLedger, writeRunResults, type RunStore } from "./resumableRun.js";
 import { evaluatorDigest } from "./evaluatorIdentity.js";
@@ -55,6 +55,7 @@ const ATTEMPT_GUARD = "eval-attempt-scope";
 const MAX_ATTEMPTS = 10;
 
 interface EvalAttemptRecord {
+  readonly completion?: ReturnType<typeof suiteCompletion>;
   readonly attempt: number;
   readonly sessionId: string | null;
   readonly outcome: "completed" | "unavailable";
@@ -116,6 +117,8 @@ export interface EvalResults {
 }
 
 interface RunEvalSuiteOptions {
+  /** Test harness only. Never read a decision from an untrusted suite, provider or CLI flag. */
+  readonly scriptedApproval?: "allow" | "deny" | "unavailable";
   readonly workspace: string;
   readonly loaded: LoadedSuite;
   readonly provider: TrialProviderSelection;
@@ -262,6 +265,7 @@ async function runAgentTrial(plan: AttemptPlan, folder: { attemptDir: string; at
       ...(options.variant === undefined || options.variant.switches.length === 0 ? {} : { switches: options.variant.switches }),
       ...(options.variant?.personaSha256 == null ? {} : { personaSha256: options.variant.personaSha256 }),
       ...(suite.defaults.context === "none" ? { instructionFiles: false as const } : {}), ...(task.pushback === undefined ? {} : { followUp: task.pushback.prompt.replaceAll(TASK_DIR, relDir) }),
+      ...(options.scriptedApproval === undefined ? {} : { scriptedApproval: options.scriptedApproval }),
       ...(options.stubTransport === undefined ? {} : { stubTransport: options.stubTransport }) });
   const began = Date.now();
   options.onProgress?.(`${label} running`);
@@ -401,6 +405,7 @@ export function runKeyInputs(options: RunEvalSuiteOptions, selected: readonly Ev
     attemptsPerTask: options.attempts, tasks: selected.map((task) => task.id).sort(), taskSelection: options.taskIds === undefined ? null : [...options.taskIds].sort(),
     personaSha256: options.persona === undefined ? null : sha256Hex(options.persona), evaluatorDigest: evaluatorDigest(), calibrations: calibrationsInForce(options, selected),
     ...(options.variant === undefined ? {} : { variant: { id: options.variant.id, role: options.variant.role, switches: switchDigestInputs(options.variant.switches) } }),
+    ...(options.scriptedApproval === undefined ? {} : { scriptedApproval: options.scriptedApproval }),
     ...(options.loaded.suite.defaults.context === "none" ? { context: "none" } : {}) };
 }
 
@@ -432,6 +437,11 @@ function calibrationsInForce(options: RunEvalSuiteOptions, selected: readonly Ev
 }
 
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<{ results: EvalResults; resultsSha256: string; json: string }> {
+  if (options.scriptedApproval !== undefined && (options.provider.providerId !== "stub" || !options.stubTransport
+    || options.provider.baseUrl || options.provider.credential || options.provider.leaseToken || options.judgeProvider
+    || options.allowUnconfinedGraders || !["allow", "deny", "unavailable"].includes(options.scriptedApproval))) {
+    throw new Error("Scripted approval is limited to a confined scripted stub evaluation without provider credentials or a judge.");
+  }
   // The audit row and the receipts need signed rows: no-sign mode cannot produce a traceable run.
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize eval suite runs: their signed sessions and audit row cannot be produced");
   if (!Number.isSafeInteger(options.attempts) || options.attempts < 1 || options.attempts > MAX_ATTEMPTS) throw new Error(`--attempts must be an integer from 1 to ${MAX_ATTEMPTS}`);
@@ -475,7 +485,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
       for (let attempt = 1; attempt <= options.attempts; attempt += 1) {
         const { record, evaluation } = await settledOrRun(store, ledger, { options, task, attempt, runId, runRoot, agentId });
         durations.push(record.durationMs);
-        records.push(record);
+        records.push({ ...record, completion: suiteCompletion(record) });
         evaluations.push(evaluation);
       }
       tasks.push({ taskId: task.id, attempts: records, score: scoreTask(task.id, records.map((record) => record.verdict)), ...(task.tags.length === 0 ? {} : { tags: task.tags }) });
@@ -490,7 +500,7 @@ async function runEvalSuiteOnce(options: RunEvalSuiteOptions, selected: readonly
       ...judgeSummary(tasks.flatMap((task) => task.attempts)), ...(selected.some((task) => task.tags.length > 0) ? { byTag: summarizeByTag(selected.map((task) => ({ taskId: task.id, tags: task.tags })), tasks.map((task) => task.score)) } : {}) },
     graderFixtures: fixtureDigests(options.loaded, "graderFixtures"), evaluator,
     grading: gradingManifest({ loaded: options.loaded, tasks: selected, provider: options.provider, ...(options.judgeProvider === undefined ? {} : { judgeProvider: options.judgeProvider }), allowUnconfined: options.allowUnconfinedGraders === true,
-      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks }),
+      taskSelection: options.taskIds === undefined ? null : [...options.taskIds], graded: tasks, scriptedApproval: options.scriptedApproval }),
     ...(variant === null ? {} : { variant }) };
   const json = JSON.stringify(results, null, 2);
   const resultsSha256 = sha256Hex(json);

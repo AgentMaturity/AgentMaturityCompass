@@ -69,7 +69,12 @@ describe("HL-47 (b): deriveRun", () => {
   it("a file from before HL-47 (no turnStarted or failureCode) re-derives through the reason prefix", async () => {
     const { results } = await run();
     const old = JSON.parse(JSON.stringify(results)) as Json;
-    for (const task of old.tasks) for (const attempt of task.attempts) { delete attempt.turnStarted; delete attempt.failureCode; delete attempt.answer; delete attempt.inputs; }
+    for (const task of old.tasks) for (const attempt of task.attempts) {
+      delete attempt.turnStarted; delete attempt.failureCode; delete attempt.answer; delete attempt.inputs;
+    }
+    // A new result cannot keep checks-passed after its recorded inputs disappear.
+    expect(deriveRun(old as EvalResults)).toContain("tasks.write.attempts.1.completion");
+    for (const task of old.tasks) for (const attempt of task.attempts) delete attempt.completion;
     expect(deriveRun(old as EvalResults)).toEqual([]);
   });
 });

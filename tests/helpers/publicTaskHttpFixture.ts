@@ -21,7 +21,7 @@ type Identity = { ownerCode?: () => string | undefined; username: string; passwo
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; protectedLedger?: boolean } = {}) {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
@@ -55,7 +55,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     limits: [options.localInference ? "Opt-in loopback inference with fictional inputs and automated identities" : "No human participant or real model", "Not installed-package or release acceptance", "Fixture workspaces retained privately"],
   }, null, 2) + "\n", { mode: 0o600 });
   try {
-    const operator = validationOperatorFixture(workspace, mode);
+    const operator = validationOperatorFixture(workspace, mode, options.fileCheck);
     if (options.protectedLedger) {
       const policy = loadOpsPolicy(workspace);
       policy.opsPolicy.encryption.protectedLedger = true;
@@ -123,7 +123,9 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
         const { task } = await poll(id);
         if (decide) for (const approval of task.approvals) {
           if (decided.has(approval.approvalRequestId)) continue;
-          assert.equal(approval.toolName, "bash"); assert.equal(approval.actionClass, "WRITE_HIGH"); assert.equal(approval.required, 2);
+          assert.equal(approval.toolName, options.fileCheck ? "fs.read" : "bash");
+          assert.equal(approval.actionClass, options.fileCheck ? "READ_ONLY" : "WRITE_HIGH");
+          assert.equal(approval.required, 2);
           for (const identity of mode === "denied" ? ["ada"] : ["ada", "grace"]) {
             const response = await request(`/approvals/${approval.approvalRequestId}/${mode === "denied" ? "deny" : "approve"}?agentId=default`,
               { identity, body: { ...(mode === "denied" ? {} : { decision: "APPROVE_EXECUTE" }),

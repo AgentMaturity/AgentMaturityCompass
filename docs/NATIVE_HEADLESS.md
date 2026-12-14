@@ -106,11 +106,30 @@ Read `completion.status` on the JSON summary or the final `result` event of the 
 
 | Value | How to use it |
 | --- | --- |
-| `checks-passed` | The checks identified by `completion.reason` passed for `completion.turn`. Check their scope. A spelling check says nothing about factual accuracy. |
+| `checks-passed` | The built-in comparisons for `completion.turn` matched the file fingerprints set before the turn. This says nothing about whether the expected content is correct. |
 | `not-verified` | An action did not settle, a check failed or changed, or the record was insufficient. Read the reason and inspect the action history before retrying. |
 | `not-checkable` | No applicable check ran for this answer. For a workflow or a group of goal rounds, inspect the individual runs. |
 
-The model's wording cannot turn any of these into a pass. Use `--validate` to select reviewed checks up front. A configured workspace can also run signed checks after an edit. A command receives a new process and reads the same workspace, so keep the check definitions and expected data under operator control. Results here come from the local harness. A readable receipt, a passing check and independent review each answer a different question.
+The model's wording cannot turn any of these into a pass. Use `--validate` to select reviewed checks up front. A configured workspace can also run signed checks after an edit. A shell command still gets its own result under `validation`. A successful command can depend on files the agent could edit, so its completion reason is `editable-check`. The same limit applies to a mix of commands and file comparisons.
+
+### Compare a file without a shell
+
+Keep the check definition under operator control, outside the agent's write scope. This example expects the six bytes of `ready` followed by a newline in `workspace/receipt.txt`.
+
+```json
+{
+  "schemaVersion": 1,
+  "checks": [{
+    "id": "receipt",
+    "title": "Compare the approved receipt",
+    "command": "amc:sha256 ed1a545bb85e55816bbf9566b028b2a0bc456b88f49f6f266c0401048824194b workspace/receipt.txt"
+  }]
+}
+```
+
+Select it with `--validation-config /path/to/checks.json --validation-config-sha256 DIGEST --validate receipt`. Replace `DIGEST` with the SHA-256 of the reviewed JSON file. The digest inside the file describes the expected output. Studio takes its configuration path from `AMC_NATIVE_VALIDATION_CONFIG` and pins the selected configuration.
+
+AMC needs the signed `fs.read` permission for that path. Normal approvals and limits still apply. The built-in reader compares the entire regular file, including its line endings. It returns no file text and grants no read-before-edit credit. An unavailable local reader, a refusal, a mismatch or a timeout cannot qualify the result. The comparison records a point in time. Verify the receipt and recheck the artifact if it may have changed afterward.
 
 Existing exit codes describe execution. Software that depends on a checked outcome should also require `completion.status === "checks-passed"` and verify the receipt against the expected monitor.
 

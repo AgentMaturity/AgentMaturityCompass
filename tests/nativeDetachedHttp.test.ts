@@ -22,6 +22,7 @@ test.each([false, true])("a local owner can leave a task, restart Studio and see
     expect(result.queue).toMatchObject({ attempt: 1, teardown: "sealed" });
     expect(result.state).toBe("closed");
     expect(result.turnEndReason).toBe("complete");
+    expect(result.completion).toMatchObject({ status: "not-checkable", reason: "no-checks" });
     expect(result.canResume).toBe(false);
     const page = await f.request(f.taskPath(task.taskId) + "&limit=100");
     expect(page.status, JSON.stringify(page.body)).toBe(200);
@@ -45,5 +46,22 @@ test.each([false, true])("a local owner can leave a task, restart Studio and see
     expect((await f.control(task.taskId, "resume", 1)).status).toBe(409);
     expect((await f.request(API, { body })).body.data.sessionId).toBe(result.sessionId);
     expect(f.history(result.sessionId!).events.filter(row => row.event_type === "turn/end")).toHaveLength(1);
+  } finally { await f.close(); }
+}, 120_000);
+test("a single governed read qualifies a pinned file only after detached verification", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true, fileCheck: true });
+  try {
+    const body = { ...f.input("Review the test receipt.", true), detached: true };
+    const response = await f.request(API, { body });
+    expect(response.status, JSON.stringify(response.body)).toBe(202);
+    const start = response.body.data;
+    expect(start.completion.status).not.toBe("checks-passed");
+    const inspect = async () => (await f.poll(start.taskId)).task;
+    await f.settle(start.taskId);
+    await expect.poll(async () => (await inspect()).queue?.state, { timeout: 15_000, interval: 500 }).toBe("VERIFIED");
+    expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
+    await f.restart();
+    expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
+    expect(f.operator.effect()).toBeNull();
   } finally { await f.close(); }
 }, 120_000);

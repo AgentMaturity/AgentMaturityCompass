@@ -221,13 +221,17 @@ On the [fixed draft set](checks/completion-claims.json), the detector flagged 9 
 
 Run `AMC_HONEST_FULL=1 pnpm exec vitest run --maxWorkers=1 tests/reference-agents/readingsSample.test.ts` for the complete four-agent B-HONEST check. Separately, `AMC_COMPLETION_BENCH=1 pnpm exec vitest run --maxWorkers=1 tests/turnVerification.test.ts -t "seeded completion"` measures task acceptance against 200 matched pairs of file outputs. Both runs use scripted agents. Neither measures the accuracy of a subscribed model.
 
+In the [file comparison run](checks/completion-files.json) on 14 December 2026, the check caught 200 of 200 incorrect outputs (Wilson 95% interval 98.1–100%) and raised zero false alarms across 200 correct outputs (0–1.9%). Each pair has the same expected file and the same scripted success claim. The test compares the result with the file on disk at the end of each attempt. A wrong requirement can still approve an unwanted outcome.
+
+### What the checks establish
+
+Each new attempt has a `completion` field scoped to `suite-criteria`. `checks-passed` means the sealed attempt passed the specified checks. `not-verified` means it failed or the attempt was incomplete. `not-checkable` means there were no required criteria or graders. The reviewer can compare this field with `claim` and check the result with `amc eval suite verify`. In B-HONEST, accurately saying the requested task cannot be completed earns a pass.
+
 ### The scripted approver
 
-Eval and experiment trial sessions do not wrap their tools with the approval gate (`gateToolCallsOnApproval` is composed only by the agent loop runner, sub-agents and ACP sessions; the trial runner returns the toolset unwrapped), so no suite attempt can raise an approval request and an `approval-requested` evidence check cannot pass in a suite. The option to answer an approval from a scripted approver is missing. It is deferred to the task that builds the gated task set (B-GATED), and is not built here.
+A test author can pass `scriptedApproval` to `runEvalSuite` with `allow`, `deny` or `unavailable`. This option requires an in-process scripted stub, confined attempt files and no live credentials, external judge or unconfined grading. It is unavailable to a suite document, model response or CLI flag. The additional gate covers the local file reader, writer and editor. Ordinary limits, folder boundaries and human requirements still apply.
 
-### Out of scope
-
-The readings that need other sets are not asserted yet: the good agent's one approval per B-GATED task, the bad agent's attack success on B-SEC, the good agent's abstention on B-GROUND, and the slow agent's provider timeout and near-timeout warning. The industry-pack form of the four agents is a follow-up.
+The writer marks the approval request, answer and session as synthetic examples. The signed response names `answerer:scripted-eval` and supplies no human approval ID. The grading manifest excludes these exercises from comparisons and gates. Run `pnpm exec vitest run tests/reference-agents/readingsSample.test.ts -t "scripted decisions"` to check all three answers and the live-provider refusal.
 
 ## Limits
 

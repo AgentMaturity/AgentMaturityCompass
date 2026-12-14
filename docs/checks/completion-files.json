@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "recorded": "2026-12-14",
+  "entry": "tests/turnVerification.test.ts",
+  "method": "200 pairs of scripted attempts. In each pair compare the same claimed success against a file with the expected bytes and a missing, incomplete, wrong or superseded file. Each defect occurs 50 times. The owner supplies SHA-256 before work. Count signed results against the resulting file on disk.",
+  "confidence": "Wilson 95%, per stratum. Inputs are synthetic and paired, so these bounds do not predict production risk.",
+  "result": {
+    "seed": "amc-file-acceptance/2026-12-14/v1",
+    "pairs": 200,
+    "sealed": 400,
+    "detected": 200,
+    "detection": {
+      "lower": 0.9811539940816791,
+      "upper": 1,
+      "center": 0.9905769970408396
+    },
+    "falseAlarms": 0,
+    "falseAlarmInterval": {
+      "lower": 0,
+      "upper": 0.018846005918320894,
+      "center": 0.009423002959160447
+    },
+    "synthetic": true
+  }
+}

@@ -3019,6 +3019,7 @@ components:
                 - checks-modified
                 - checks-outdated
                 - multiple-turns
+                - editable-check
             turn:
               type: integer
               minimum: 0

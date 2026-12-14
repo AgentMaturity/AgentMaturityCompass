@@ -82,6 +82,7 @@ export function completionWords(task) {
   if (check?.status === "not-checkable") return "No check available";
   if (check?.reason === "checks-failed") return "Not verified. A check failed";
   if (check?.reason === "checks-modified") return "Not verified. The checks changed";
+  if (check?.reason === "editable-check") return "Not verified. A command can use files the agent could change";
   if (check?.reason === "effects-unsettled") return "Not verified. An action still needs review";
   return "Not verified";
 }
@@ -187,7 +188,7 @@ export function renderTaskValidationSetup(config, selectedIds, task) {
   return `<fieldset class="native-task-validation-selection"><legend>Public validation checks (optional)</legend>
     <p class="muted">${esc(catalogue.message)}</p>
     ${catalogue.checks.map(check => `<label><input type="checkbox" data-native-validation-id="${esc(check.id)}" ${selectedIds.includes(check.id) ? "checked" : ""}><span>${esc(check.title)} <code>${esc(check.id)}</code></span></label>`).join("")}
-    <p class="muted">Checks use the existing bash grant and approval inbox. They run only after a completed turn. A read-only or no-tools task cannot select them.</p>
+    <p class="muted">Checks use existing tool permissions and approvals. They run only after a completed turn. A read-only or no-tools task cannot select them.</p>
     ${pinned ? `<p>Pinned checks: ${pinned.checkIds.map(id => `<code>${esc(id)}</code>`).join(", ")}</p><details><summary>Accepted configuration</summary><code>${esc(pinned.configSha256)}</code></details>` : ""}
     ${changed ? '<p class="status-bad">The operator configuration changed. Review setup and create a new task; this task cannot silently run replacement checks.</p>' : ""}
     </fieldset>`;

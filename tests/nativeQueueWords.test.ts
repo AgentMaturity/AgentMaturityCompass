@@ -1,5 +1,18 @@
 import { expect, test } from "vitest";
-import { nativeTasksShell, renderTaskRecovery, taskStateLabel } from "../src/console/assets/nativeTasksView.js";
+import { completionWords, nativeTasksShell, renderTaskRecovery, taskStateLabel } from "../src/console/assets/nativeTasksView.js";
+import { describeCompletion, type TaskCompletion } from "../src/agent/taskCompletion.js";
+
+test("Studio and the CLI both qualify a successful command and distinguish it from a protected comparison", () => {
+  for (const [status, reason, expected] of [
+    ["not-verified", "editable-check", /not verified.*files/i],
+    ["not-checkable", "no-checks", /no check available/i],
+    ["checks-passed", "workspace-checks", /checks passed.*last change|passed.*checks after the last change/i],
+    ["checks-passed", "selected-checks", /selected checks/i]
+  ] as const) {
+    const completion: TaskCompletion = { status, reason, turn: 1 };
+    for (const words of [describeCompletion(completion), completionWords({ completion })]) expect(words).toMatch(expected);
+  }
+});
 
 test("the opt-in is explicit, and the queue status never invites a manual resume or implies answer accuracy", () => {
   expect(nativeTasksShell("default")).toMatch(/id="nativeTaskDetachedChoice" hidden[\s\S]+id="nativeTaskDetached" type="checkbox"/);
