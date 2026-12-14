@@ -12,7 +12,7 @@ export const trialConnection = z.enum(["sample", "local", "key", "configured", "
 export const trialBinding = z.strictObject({
   projectId: z.string().regex(/^a4p_[0-9a-f]{32}$/), headSeq: z.number().int().nonnegative(), headDigest: digest,
   answersDigest: digest, packDigest: digest.nullable(), connection: trialConnection, connectionId: z.string().uuid().optional(), contextDigest: digest, reviewDigest: digest,
-  practice: z.string().regex(/^[0-9a-f]{24}$/).optional(), checksDigest: digest.optional(), repeatOf: digest.optional()
+  practice: z.string().regex(/^[0-9a-f]{24}$/).optional(), checksDigest: digest.optional(), priceDigest: digest.optional(), repeatOf: digest.optional()
 });
 export type TrialBinding = z.infer<typeof trialBinding>;
 

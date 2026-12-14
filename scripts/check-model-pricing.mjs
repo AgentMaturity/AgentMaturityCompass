@@ -3,16 +3,44 @@ import { pathToFileURL } from "node:url";
 import { verifyGateReceipt } from "./lib/releaseGateReceipt.mjs";
 
 const day = 86400000;
+const dateOf = value => {
+  const parsed = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value ? parsed : NaN;
+};
+const validPrice = n => Number.isFinite(n) && n >= 0;
+const validRates = rate => rate && validPrice(rate.inputPer1kTokens) && validPrice(rate.outputPer1kTokens)
+  && [rate.cacheReadPer1kTokens, rate.cacheWritePer1kTokens].every(n => n == null || validPrice(n));
+function validSchedule(row, date, now) {
+  if (!validRates(row) || (row.pricingFreshness !== undefined && row.pricingFreshness !== "verified")) return false;
+  if (row.tiers != null) {
+    if (row.peak != null || !Array.isArray(row.tiers) || !row.tiers.length) return false;
+    let previous = 0;
+    for (const [index, tier] of row.tiers.entries()) {
+      if (!validRates(tier)) return false;
+      const ceiling = tier.upToInputTokens;
+      if (index === row.tiers.length - 1) {
+        if (ceiling !== null) return false;
+      } else if (!Number.isSafeInteger(ceiling) || ceiling <= previous) return false;
+      previous = ceiling;
+    }
+  }
+  if (row.peak != null && !validRates(row.peak)) return false;
+  if (row.through == null) return row.successor == null;
+  const end = dateOf(row.through);
+  if (!(end >= date)) return false;
+  if (row.successor == null) return now < end + day;
+  return !row.tiers && !row.peak && validRates(row.successor) && dateOf(row.successor.effective) === end + day;
+}
+
 function checkDates(catalogue, now) {
   if (catalogue?.schema !== "amc-model-pricing/1" || !Object.keys(catalogue.models ?? {}).length || !Number.isFinite(now)) {
     throw Error("No dated catalogue to check");
   }
   for (const [id, row] of Object.entries(catalogue.models)) {
-    const date = Date.parse(row.pricingAsOf + "T00:00:00Z");
-    if (row.model !== id || !row.pricingSource?.trim() || !Number.isFinite(date) ||
-        new Date(date).toISOString().slice(0, 10) !== row.pricingAsOf ||
-        ![row.inputPer1kTokens, row.outputPer1kTokens].every(n => Number.isFinite(n) && n >= 0)) {
-      throw Error("Invalid pricing metadata for " + id);
+    const date = dateOf(row?.pricingAsOf);
+    if (!id || row?.model !== id || typeof row.pricingSource !== "string" || !row.pricingSource.trim() ||
+        !Number.isFinite(date) || !validSchedule(row, date, now)) {
+      throw Error("Invalid or expired pricing metadata for " + id);
     }
     if (date > now) throw Error("Pricing is dated in the future for " + id);
     if (Math.floor((now - date) / day) > 90) throw Error("Pricing older than 90 days for " + id);

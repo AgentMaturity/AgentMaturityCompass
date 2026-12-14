@@ -3,7 +3,7 @@ import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { shortcutNote, repeatForm, savedSetup } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
-import { inputWarnings } from "../../src/console/assets/a4TrialView.js";
+import { inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
 test("an owner sees dates, times, amounts and links introduced by an answer, with no claim of general accuracy", () => {
   const source = "Workshop A is Tuesday. Budget $12. No time or room is listed.";
@@ -57,4 +57,18 @@ test("a saved starter phrase needs a new choice and a custom rule with identical
     expect(html.includes('id="trialConfirmPhrase"')).toBe(suggested);
     if (suggested) expect(html).toMatch(/id="trialConfirmPhrase"[^>]*required/);
   }
+});
+
+test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {
+  const view = (apiCost: object, confirmed = true, connection = "key") =>
+    recordedPrice({ trial: { connection }, usage: { apiCost } }, confirmed);
+  const reported = { basis: "provider-reported", usd: 0.123 };
+  expect(view(reported)).toContain("Provider reported $0.123 USD");
+  expect(view(reported, false)).not.toContain("$");
+  for (const path of ["local", "sample", "chatgpt"]) expect(view(reported, true, path)).toBe("");
+  expect(view({ basis: "catalog-estimate", usd: 0.000002 }, true, "configured")).toContain("Estimated token cost · $0.000002");
+  expect(view({ basis: "catalog-range", low: 0.03, high: 0.06 })).toContain("$0.03 to $0.06");
+  expect(view({ basis: "unknown", reason: "pricing" })).toContain("no price");
+  expect(view({ basis: "catalog-range", low: 0.06, high: 0.03 })).toContain("Cost unknown");
+  expect(view({ basis: "provider-reported", usd: "<img>" })).not.toContain("<img>");
 });

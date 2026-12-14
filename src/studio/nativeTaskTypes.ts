@@ -110,7 +110,9 @@ export interface NativeTaskEvent {
   /** Output comes from the native authenticated committed-row projector; full verification is separate. */
   readonly evidence: "committed";
 }
-export type NativeTaskUsage = AcpSessionUpdatePage["state"]["usage"];
+export type NativeTaskUsage = AcpSessionUpdatePage["state"]["usage"] & {
+  readonly apiCost?: ReturnType<typeof import("../budgets/nativeCostProjection.js").singleRequestPrice>;
+};
 export interface NativeTaskPlan {
   readonly kind: "todo" | "plan"; readonly revision: number; readonly recordSha256: string; readonly text: string;
   readonly evidence: "committed"; readonly scope: "current-record";

@@ -25,6 +25,24 @@ describe("release gate receipt authentication", () => {
     prices.models.example.inputPer1kTokens = 0;
     await expect(checkPrices(prices, auth, signer.publicKey, today)).rejects.toThrow(/signature/);
   });
+  it("requires complete, nonnegative, unambiguous tariff schedules even with a genuine signature", async () => {
+    const signer = keys();
+    const today = Date.parse("2026-12-14T12:00:00Z");
+    const rates = { inputPer1kTokens: 1, outputPer1kTokens: 2, cacheReadPer1kTokens: 0.5, cacheWritePer1kTokens: null };
+    const tier = { ...rates, upToInputTokens: 100000 }, last = { ...rates, upToInputTokens: null };
+    for (const invalid of [
+      { cacheReadPer1kTokens: -1 }, { peak: { ...rates, outputPer1kTokens: -1 } },
+      { tiers: [tier] }, { tiers: [tier, tier, last] }, { tiers: [last, tier] }, { tiers: [tier, last], peak: rates },
+      { through: "2026-12-31", successor: { ...rates, effective: "2027-01-02" } },
+      { through: "2026-12-13" }, { pricingFreshness: "indicative-legacy" }
+    ]) {
+      const prices = { schema: "amc-model-pricing/1", models: { example: {
+        ...rates, model: "example", pricingAsOf: "2026-12-14", pricingSource: "fixture", ...invalid
+      } } };
+      const auth = await signGateReceipt(prices, signer.privateKey, signer.publicKey);
+      await expect(checkPrices(prices, auth, signer.publicKey, today)).rejects.toThrow(/example/);
+    }
+  });
   it("signs and verifies using an externally supplied trust root", async () => {
     const pair = keys();
     const auth = await signGateReceipt(receipt, pair.privateKey, pair.publicKey);

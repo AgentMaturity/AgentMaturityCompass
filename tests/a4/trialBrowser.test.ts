@@ -130,6 +130,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialKey")).toHaveCount(0);
     await click("Review this run");
     await check(page.locator(".try-note")).toContainText("claude-haiku-5-5");
+    await check(page.locator("#trialPricing")).toContainText("$0.000225");
+    await check(page.locator("#trialPricing")).toContainText("100,000");
+    await check(page.locator("#trialPricing a")).toHaveAttribute("href", "https://platform.claude.com/docs/en/about-claude/pricing");
     await page.locator("#trialKey").fill("fake-only-never-send");
     await click("Back");
     await check(page.locator("#trialKey")).toHaveCount(0);
@@ -138,6 +141,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#trialModel").fill("my-own-model");
     await click("Review this run");
     await check(page.locator(".try-note")).toContainText("my-own-model");
+    await check(page.locator("#trialPricing")).toContainText("Price unknown");
     await check(page.locator("#trialKey")).toHaveValue("");
     await click("Back");
     await page.locator("#trialProvider").selectOption("handoff", { timeout: 4000 });

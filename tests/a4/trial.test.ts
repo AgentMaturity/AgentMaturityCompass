@@ -38,6 +38,15 @@ test("a review reproduces the saved task and example before any model call or ch
   }
   const cloud = await review({ provider: "anthropic", model: "example-model", connection: "key" });
   expect(cloud.status).toBe(200);
+  expect(cloud.body.data!.pricing).toMatchObject({ status: "unknown", reason: "no-exact-rate" });
+  expect(result.body.data!.pricing).toBeUndefined();
+  const response = await review({ provider: "openai-responses", model: "gpt-5.4-mini", connection: "key" });
+  expect(response.body.data!.pricing).toMatchObject({ status: "listed", asOf: "2026-12-14",
+    source: "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+    rates: [{ inputPer1kTokens: 0.00075, outputPer1kTokens: 0.0045 }] });
+  expect(response.body.data!.priceDigest).toMatch(/^[a-f0-9]{64}$/);
+  const otherProvider = await review({ provider: "openrouter", model: "gpt-5.4-mini", connection: "configured" });
+  expect(otherProvider.body.data!.pricing).toMatchObject({ status: "unknown", reason: "no-exact-rate" });
   const run = (changes: object) => a4(workspace, owner, "POST", project.path + "/trial/run",
     { ...body, reviewDigest, confirmed: true, ...changes }, local);
   expect((await run({ example: "Changed input" })).body.code).toBe("A4_REVIEW_CHANGED");

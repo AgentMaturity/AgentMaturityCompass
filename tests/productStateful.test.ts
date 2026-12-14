@@ -254,7 +254,8 @@ describe('ToolCostEstimator', () => {
   test('listModels returns known models', () => {
     const models = listModels();
     expect(models).toContain('gpt-4o');
-    expect(models).toContain('claude-3.5-sonnet');
+    expect(models).not.toContain('claude-3.5-sonnet');
+    expect(models).toContain('claude-sonnet-4-6');
   });
 
   test('getModelPricing returns pricing', () => {

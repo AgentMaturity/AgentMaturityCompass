@@ -164,6 +164,29 @@ export function manualResult(project, example, reply, check) {
       ${btn("Choose another connection", "again")}</div></div>`, project);
 }
 
+function apiPricing(pricing) {
+  if (!pricing) return "";
+  if (pricing.status !== "listed") return `<div id="trialPricing"><h4>Price unknown</h4><p>${pricing.reason === "no-current-rate"
+    ? "AMC has no current price for this model." : "AMC could not match this provider and model to a published price."}
+    Check your provider’s charges before sending.</p></div>`;
+  const usd = amount => "$" + Number(amount.toFixed(9));
+  const example = rate => usd(rate.inputPer1kTokens + rate.outputPer1kTokens / 4);
+  const [first, second] = pricing.rates;
+  const amount = second?.period ? example(first) + " to " + example(second) : example(first);
+  const lines = pricing.rates.map((rate, i) => {
+    const label = rate.period === "peak" ? "Peak hours" : rate.period ? "Off-peak hours"
+      : rate.upToInputTokens ? `Up to ${Number(rate.upToInputTokens).toLocaleString("en-US")} input tokens`
+      : i ? "Larger requests" : "Standard rate";
+    return `<p>${label} · ${usd(rate.inputPer1kTokens)} in and ${usd(rate.outputPer1kTokens)} out per 1,000 tokens.</p>`;
+  });
+  return `<div id="trialPricing"><h4>Example cost · ${amount} USD</h4>
+    <p>For 1,000 tokens sent and 250 returned. Tokens are pieces of text. Your actual charge can differ.</p>
+    <details><summary>See API rates</summary>${lines.join("")}
+    <p>AMC requests up to 1,024 output tokens. Your provider counts usage and may charge extra.
+    ${pricing.source.startsWith("https://") ? `<a target="_blank" rel="noopener noreferrer" href="${esc(pricing.source)}">Provider prices</a>` : ""}
+    Checked ${esc(pricing.asOf)}.</p></details></div>`;
+}
+
 export function review(project, data, checks) {
   const sample = data.connection === "sample", cloud = !sample && data.connection !== "local";
   return frame(3, "Review exactly what will be sent", `<form id="trialRun" autocomplete="off">
@@ -177,6 +200,7 @@ export function review(project, data, checks) {
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
     <p>${limit}</p><p>One turn. No automatic retries. ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
+    ${apiPricing(data.pricing)}
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
       <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
     ${actions(sample ? "Run sample" : data.provider === "ondevice" ? "Run on this Mac" : "Send and run once")}</div></div></form>`, project);
@@ -189,6 +213,20 @@ export function waiting(project, task, message) {
 }
 
 const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
+export function recordedPrice(task, confirmed) {
+  if (!["key", "configured"].includes(task.trial?.connection)) return "";
+  const cost = confirmed ? task.usage?.apiCost : undefined;
+  const valid = n => Number.isFinite(n) && n >= 0;
+  const usd = n => n > 0 && n < 0.000000001 ? "&lt;$0.000000001" : "$" + Number(n.toFixed(9));
+  const note = valid(cost?.usd) && cost.basis === "provider-reported" ? `Provider reported ${usd(cost.usd)} USD.`
+    : valid(cost?.usd) && cost.basis === "catalog-estimate" ? `Estimated token cost · ${usd(cost.usd)} USD. Check the final charge with your provider.`
+    : cost?.basis === "catalog-range" && valid(cost.low) && valid(cost.high) && cost.high >= cost.low
+      ? `Estimated token cost · ${usd(cost.low)} to ${usd(cost.high)} USD. Your provider decides which billing period applies.`
+    : cost?.reason === "pricing" ? "Cost unknown. AMC has no price for this model in the record."
+    : "Cost unknown. The record lacks complete, verified usage and rates. Check your provider’s bill.";
+  return `<p id="trialCost">${note}</p>`;
+}
+
 export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
@@ -209,7 +247,7 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
-    <div id="trialResult">${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
+    <div id="trialResult">${recordedPrice(task, verified && answered && tools)}${task.trial?.practice ? practicePanel(task, practice, matched, output, practiceStatus) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :

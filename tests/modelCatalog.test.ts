@@ -39,16 +39,16 @@ describe("provider-aware model metadata catalog", () => {
     const snapshot = createModelMetadataSnapshot("openai", "openai-chat-completions", "gpt-4o")!;
     expect(snapshot).toMatchObject({ schemaVersion: 1, providerId: "openai", canonicalProviderId: "openai",
       protocol: "openai-chat-completions", model: "gpt-4o", canonicalModel: "gpt-4o",
-      asOf: "2026-10-29", contextWindowTokens: legacy.contextWindow, modelSupport: "catalog-not-probed",
+      asOf: "2026-12-14", contextWindowTokens: legacy.contextWindow, modelSupport: "catalog-not-probed",
       maxOutputTokens: 16384, modalities: { input: ["text", "image"], output: ["text"] },
       reasoning: null, freshness: "verified" });
     expect(snapshot.pricing).toMatchObject({ currency: "USD", unit: "per-1000-tokens", kind: "indicative", scope: "reported-token-components-only",
       inputPer1kTokens: legacy.inputPer1kTokens, outputPer1kTokens: legacy.outputPer1kTokens,
       cacheReadPer1kTokens: 0.00125, cacheWritePer1kTokens: null, tiers: null,
-      asOf: "2026-10-29", freshness: "verified" });
+      asOf: "2026-12-14", freshness: "verified" });
     expect(snapshot.source).toBe("https://developers.openai.com/api/docs/models/gpt-4o");
     expect(legacy).toMatchObject({ providerId: "openai", protocol: "openai-chat-completions",
-      cacheReadPer1kTokens: 0.00125, cacheWritePer1kTokens: null, pricingAsOf: "2026-10-29",
+      cacheReadPer1kTokens: 0.00125, cacheWritePer1kTokens: null, pricingAsOf: "2026-12-14",
       pricingFreshness: "verified" });
     expect(legacy.inputPer1kTokens).toBe(0.0025);
     expect(legacy.outputPer1kTokens).toBe(0.01);
@@ -57,7 +57,7 @@ describe("provider-aware model metadata catalog", () => {
     expect(unverified).toMatchObject({ asOf: MODEL_PRICING_AS_OF, maxOutputTokens: null,
       modalities: null, reasoning: null, freshness: "indicative-legacy" });
     expect(unverified.source).toContain("src/product/modelPricing.ts");
-    expect(unverified.pricing).toMatchObject({ cacheReadPer1kTokens: null, cacheWritePer1kTokens: null });
+    expect(unverified.pricing).toBeNull();
     expect(createModelMetadataSnapshot("openai", "openai-chat-completions", "gpt-4o-mini")!.pricing)
       .toMatchObject({ cacheReadPer1kTokens: 0.000075, cacheWritePer1kTokens: null });
   });
@@ -91,7 +91,7 @@ describe("provider-aware model metadata catalog", () => {
 
   it("lists only matching provider/protocol catalog entries for discovery", () => {
     const snapshots = listModelMetadata("openai-responses", "openai-responses");
-    expect(snapshots.map((snapshot) => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-4-turbo"]);
+    expect(snapshots.map((snapshot) => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-5.4-mini"]);
     expect(snapshots.every((snapshot) => snapshot.providerId === "openai-responses"
       && snapshot.protocol === "openai-responses")).toBe(true);
     expect(listModelMetadata("unknown-compatible", "openai-chat-completions")).toEqual([]);

@@ -148,7 +148,22 @@ Prompt cache: the provider cache stays with the route the session left. The firs
 
 ## Model catalog and cost
 
-Every pinned route carries a model-metadata snapshot (`modelMetadata` in the header): context window, max output, modalities, reasoning, tiered pricing, source, as-of date and freshness, from the single table in `src/product/modelPricing.ts`. Cost is projected per request and per session from that snapshot; a provider-reported cost takes precedence, and a missing component keeps the estimate `partial` or `unavailable` rather than becoming zero. The table has ten rows with legacy dates, so for most current models the run report says `unavailable (model-price)`; that is the honest state. Adding current rows is deferred: the table's schema requires routing heuristics (`qualityScore`, `typicalLatencyMs`) that no pricing page states, so new rows would have to invent them, and the DeepSeek/OpenAI/Gemini protocols never report a cache-write count, which the projection lists as missing. Both are product-schema changes recorded in the providers plan (SH-03). Operator-reviewed snapshots can be attached to a route through `LlmRouteConfig.reviewedModels` (library seam; no command-line loader yet).
+In Studio, **Review this run** shows an example cost before you enter a one-time API key. The example uses 1,000 tokens sent and 250 returned. The provider counts your actual text, reasoning, cache and other services. Check the bill in your account. A ChatGPT plan, a local server and a pasted answer have no API quote in this flow.
+
+We reviewed these ten standard text listings on 14 December 2026. AMC matches the provider, protocol and model. An account may have a different rate or lack access to a listed model.
+
+| Provider | Exact model names | Sources and limits |
+|---|---|---|
+| OpenAI | `gpt-5.4-mini`, `gpt-4o`, `gpt-4o-mini` | [5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini), [4o](https://developers.openai.com/api/docs/models/gpt-4o) and [4o mini](https://developers.openai.com/api/docs/models/gpt-4o-mini). Both 4o listings end before the [announced shutdown](https://developers.openai.com/api/docs/deprecations) on 14 January 2027. |
+| Anthropic | `claude-haiku-5-5`, `claude-sonnet-4-6`, `claude-sonnet-5-5`, `claude-opus-5-5` | [Claude API prices](https://platform.claude.com/docs/en/about-claude/pricing). Haiku uses the lower band through 100,000 input tokens including cache reads and writes. A cache write without a known rate leaves the cost incomplete. |
+| Google | `gemini-3.8-flash` | [Standard paid prices](https://aistudio.google.com/docs/pricing#gemini-3.8-flash). The second listing starts on 1 January 2027. |
+| DeepSeek | `deepseek-flash`, `deepseek-v4-pro` | [Peak and off-peak prices](https://api-docs.deepseek.com/quick_start/pricing/). When the API reports [cache hits and misses](https://api-docs.deepseek.com/guides/kv_cache) for the whole prompt, AMC can give a range. The provider determines the billing period. |
+
+A matching request header records the model metadata, date, source and digest. Replay uses the saved rates. Older models may retain context hints for compaction. A missing, future, expired or over-90-day listing has no price for a new request. Review again if the quote or task changes.
+
+A complete charge from the provider takes precedence. AMC labels estimates separately. Missing counts stay unknown. A partial subtotal never becomes the price for a whole request. Estimates grant no spending authority. Use signed budget policy and provider limits. Offline routing helpers skip unknown latency or quality when they need those values. A live session follows the signed fallback rules above.
+
+`src/product/modelPricing.catalog.json` supplies the rates. After building, run `node scripts/check-model-pricing.mjs` with an external Ed25519 signature in `AMC_PRICING_SIGNATURE_FILE` and a separately trusted public key in `AMC_PRICING_PUBLIC_KEY_FILE`. The signature covers the catalogue’s canonical data. It cannot establish what the provider charged. Library integrations can attach operator-reviewed facts through `LlmRouteConfig.reviewedModels`.
 
 ## Listing a provider's models
 

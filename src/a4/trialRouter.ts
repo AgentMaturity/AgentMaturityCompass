@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { canonicalize } from "../utils/json.js";
+import { sha256Hex } from "../utils/hash.js";
+import { trialPrice } from "./trialPrice.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { practiceBatch } from "../diagnostic/practice/profile.js";
 import { practiceBatchId } from "../diagnostic/practice/receipts.js";
@@ -89,13 +92,15 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   const actor = { principalId: native.principalId, agentId: project.agent_id, demo: false };
   const input: NativeTaskStart = { clientRequestId: body.clientRequestId, agentId: actor.agentId, provider: body.provider,
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
+  const pricing = body.connection === "key" || body.connection === "configured" ? trialPrice(body.provider, body.model!) : undefined;
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
+    ...(pricing ? { priceDigest: sha256Hex(canonicalize(pricing)) } : {}),
     ...(practice ? { practice } : {}),
     ...(body.repeatOf ? { repeatOf: body.repeatOf } : {}),
     ...(body.checks ? { checksDigest: trialChecksDigest(body.checks) } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
-  return { input, actor, binding, industryPack, systemPrompt: context.systemPrompt, native };
+  return { input, actor, binding, pricing, industryPack, systemPrompt: context.systemPrompt, native };
 }
 
 function confirmedRun(body: z.infer<typeof reviewBody>): body is z.infer<typeof runBody> {
@@ -130,7 +135,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {
-    const { input, actor, binding, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
+    const { input, actor, binding, pricing, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
     const assertCurrent = () => {
       if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
         throw a4Fail(409, "A4_REVIEW_CHANGED", "The task changed during startup. Review it again.");
@@ -140,8 +145,8 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
       await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
       assertCurrent();
     }
-    if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt });
-    if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions or model changed. Review the task again.");
+    if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt, ...(pricing ? { pricing } : {}) });
+    if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions, model or price changed. Review the task again.");
     if ((body.connection === "key") !== (body.apiKey !== undefined))
       throw a4Fail(400, "INPUT_INVALID", "Provide a one-time key only for a run using your own API key.");
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });

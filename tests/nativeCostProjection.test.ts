@@ -309,3 +309,16 @@ describe("native versioned cost projection", () => {
     }
   });
 });
+
+describe("a single trial's bounded API cost", () => {
+  it("prefers a reported amount, keeps incomplete usage unknown and omits evidence identifiers", async () => {
+    const { singleRequestPrice } = await import("../src/budgets/nativeCostProjection.js");
+    const get = (...events: EvidenceEvent[]) => singleRequestPrice(projectNativeCost(events, sessionId));
+    expect(get(header("a"), outcome("a", usage({ costUsd: 0.7 })))).toEqual({ basis: "provider-reported", usd: 0.7 });
+    expect(get(header("a"), outcome("a"))).toEqual({ basis: "catalog-estimate", usd: expect.closeTo(0.00475, 10) });
+    expect(get(header("a"), outcome("a", usage({ cacheReadTokens: null })))).toEqual({ basis: "unknown", reason: "usage" });
+    expect(get(header("a", null), outcome("a"))).toEqual({ basis: "unknown", reason: "pricing" });
+    expect(get(header("a"), outcome("a"), header("b"), outcome("b"))).toBeUndefined();
+    expect(get(header("a"), outcome("a"), outcome("a"))).toBeUndefined();
+  });
+});

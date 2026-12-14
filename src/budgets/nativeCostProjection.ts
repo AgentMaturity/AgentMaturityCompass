@@ -26,6 +26,8 @@ function invalidUsage(usage: Record<string, unknown>): boolean {
 export interface NativeCostEstimate {
   /** Known component subtotal only; completeness must accompany any cost claim. */
   readonly estimatedCostUsd: number | null;
+  /** Bounds only when all counters are known and the provider has two billing periods. */
+  readonly estimatedRangeUsd?: { readonly low: number; readonly high: number };
   readonly estimateComplete: boolean;
   readonly missingComponents: readonly string[];
   readonly catalogDigest: string | null;
@@ -51,19 +53,36 @@ export function estimateNativeUsage(metadata: unknown, value: unknown): NativeCo
     if (!tier) return unavailable("price-tier");
     rates = { ...rates, ...tier };
   }
-  let subtotal = 0, priced = 0;
-  const missing: string[] = [];
-  for (const [field, rateField] of COMPONENTS) {
-    const tokens = count(usage[field]);
-    const rate = rates[rateField];
-    if (tokens === null) { missing.push(field); continue; }
-    // A measured zero needs no rate. Missing counters are never replaced by zero.
-    if (tokens !== 0 && rate === null) { missing.push(rateField); continue; }
-    subtotal += tokens * (rate ?? 0) / 1000;
-    priced++;
-  }
+  const rateCost = (table: Pick<typeof rates, (typeof COMPONENTS)[number][1]>) => {
+    let subtotal = 0, priced = 0;
+    const missing: string[] = [];
+    for (const [field, rateField] of COMPONENTS) {
+      const tokens = count(usage[field]);
+      const rate = table[rateField];
+      // DeepSeek's native decoder accepts a hit count only with a matching miss count
+      // partitioning the whole prompt. A write is not a third class on that tariff.
+      if (field === "cacheWriteTokens" && tokens === null && rates.peak &&
+          snapshot.canonicalProviderId === "deepseek" && snapshot.protocol === "deepseek-chat-completions" &&
+          count(usage.cacheReadTokens) !== null) continue;
+      if (tokens === null) { missing.push(field); continue; }
+      // A measured zero needs no rate. Missing counters are never replaced by zero.
+      if (tokens !== 0 && rate === null) { missing.push(rateField); continue; }
+      subtotal += tokens * (rate ?? 0) / 1000;
+      priced++;
+    }
+    if (usage.complete !== true) missing.push("final-usage");
+    return { subtotal, priced, missing };
+  };
+  const { subtotal, priced, missing } = rateCost(rates);
   if (!Number.isFinite(subtotal)) return unavailable("cost-overflow");
-  if (usage.complete !== true) missing.push("final-usage");
+  if (rates.peak) {
+    const peak = rateCost(rates.peak);
+    if (!Number.isFinite(peak.subtotal)) return unavailable("cost-overflow");
+    if (missing.length || peak.missing.length) return { ...unavailable("billing-period"),
+      missingComponents: [...new Set([...missing, ...peak.missing, "billing-period"])] };
+    if (peak.subtotal !== subtotal) return { ...unavailable("billing-period"),
+      estimatedRangeUsd: { low: Math.min(subtotal, peak.subtotal), high: Math.max(subtotal, peak.subtotal) } };
+  }
   return { estimatedCostUsd: priced === 0 ? null : subtotal, estimateComplete: priced > 0 && missing.length === 0,
     missingComponents: missing, catalogDigest: snapshot.digest };
 }
@@ -141,9 +160,20 @@ export function projectNativeCost(events: readonly EvidenceEvent[], sessionId: s
       outcomeEventId: displayIdentifier(event.id), reportedCostUsd, attributedCostUsd,
       costBasis: final && reportedCostUsd !== null ? "provider-reported" : estimateComplete ? "catalog-estimate" : "unavailable" });
   }
-  const requests: NativeRequestCost[] = [...reports.values()].map(report => invalid ? { ...report, estimatedCostUsd: null,
+  const requests: NativeRequestCost[] = [...reports.values()].map(report => invalid ? { ...report, estimatedRangeUsd: undefined, estimatedCostUsd: null,
     reportedCostUsd: null, attributedCostUsd: null, estimateComplete: false, costBasis: "unavailable", missingComponents: ["invalid-evidence"] } : report);
   return foldNativeRequestCosts(requests, invalid);
+}
+
+/** A bounded view for the one-request Studio flow. Never expose headers, user text, or a partial sum as the price. */
+export function singleRequestPrice(cost: NativeCostProjection | undefined) {
+  if (!cost || cost.status === "invalid" || cost.requests.length !== 1) return undefined;
+  const request = cost.requests[0]!;
+  if (request.costBasis !== "unavailable" && request.attributedCostUsd !== null)
+    return { basis: request.costBasis, usd: request.attributedCostUsd } as const;
+  if (request.estimatedRangeUsd && request.missingComponents.length === 1 && request.missingComponents[0] === "billing-period")
+    return { basis: "catalog-range", ...request.estimatedRangeUsd } as const;
+  return { basis: "unknown", reason: request.missingComponents.includes("model-price") ? "pricing" : "usage" } as const;
 }
 
 /** Coverage and subtotals over request rows; invalid evidence yields no subtotal. */

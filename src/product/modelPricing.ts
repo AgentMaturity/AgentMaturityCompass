@@ -13,6 +13,8 @@ import catalog from "./modelPricing.catalog.json" with { type: "json" };
 
 /** Legacy review date; per-model provenance records any later review. */
 export const MODEL_PRICING_AS_OF = catalog.legacyReviewDate;
+export const MODEL_PRICING_REVIEWED_ON = catalog.reviewDate;
+export const LEGACY_CONTEXTS: Readonly<Record<string, { providerId: string; protocol: string; contextWindow: number }>> = catalog.legacyContexts;
 
 type ModelCatalogFreshness = "indicative-legacy" | "verified" | "unknown";
 type ModelModality = "text" | "image" | "audio" | "video";
@@ -20,24 +22,31 @@ interface ModelModalities {
   readonly input: readonly ModelModality[];
   readonly output: readonly ModelModality[];
 }
-interface ModelPriceTier {
-  /** Inclusive input-token ceiling. The last tier has no ceiling (null). */
-  readonly upToInputTokens: number | null;
+export interface ModelRates {
   readonly inputPer1kTokens: number | null;
   readonly outputPer1kTokens: number | null;
   readonly cacheReadPer1kTokens: number | null;
   readonly cacheWritePer1kTokens: number | null;
 }
 
-export interface ModelPrice {
+interface ModelPriceTier extends ModelRates {
+  /** Inclusive prompt-token ceiling. The last tier has no ceiling (null). */
+  readonly upToInputTokens: number | null;
+}
+
+export interface ModelPrice extends ModelRates {
+  /** Inclusive UTC day. Without a successor, the listing ends. */
+  through?: string;
+  successor?: ModelRates & { effective: string; inputPer1kTokens: number; outputPer1kTokens: number };
+  peak?: ModelRates;
   model: string;
   inputPer1kTokens: number;
   outputPer1kTokens: number;
   contextWindow: number;
   /** Rough end-to-end latency for a short completion, for routing heuristics. */
-  typicalLatencyMs: number;
+  typicalLatencyMs: number | null;
   /** Relative capability, 0-1, for routing heuristics only. */
-  qualityScore: number;
+  qualityScore: number | null;
   providerId: string | null;
   /** Primary native protocol; the catalog declares any alternate protocol explicitly. */
   protocol: string | null;
@@ -66,6 +75,15 @@ export function blendedCostPer1k(price: ModelPrice): number {
 }
 
 /** Looks up a model, returning null rather than guessing at an unknown one. */
-export function lookupModelPrice(model: string): ModelPrice | null {
-  return Object.hasOwn(MODEL_PRICING, model) ? MODEL_PRICING[model]! : null;
+export function lookupModelPrice(model: string, now = Date.now()): ModelPrice | null {
+  if (!Object.hasOwn(MODEL_PRICING, model) || !Number.isFinite(now)) return null;
+  const row = MODEL_PRICING[model]!;
+  const days = Math.floor((now - Date.parse(row.pricingAsOf ?? "")) / 86400000);
+  if (!(days >= 0 && days <= 90) || row.pricingFreshness !== "verified") return null;
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (!row.through || today <= row.through) return row;
+  const { through: _end, successor, ...base } = row;
+  if (!successor || today < successor.effective) return null;
+  const { effective: _start, ...rates } = successor;
+  return { ...base, ...rates };
 }

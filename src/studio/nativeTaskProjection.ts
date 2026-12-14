@@ -1,6 +1,7 @@
 import { projectTurnChecks, type TurnCheckRow } from "../agent/turnVerification.js";
 import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
+import { singleRequestPrice } from "../budgets/nativeCostProjection.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
@@ -190,10 +191,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }
   const validation = projectNativeValidation(workspace, history.stored);
-  const { requestReports: _reports, cost: _cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
+  const { requestReports: _reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
+  const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
   return { history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
-    storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
+    storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
     events, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }

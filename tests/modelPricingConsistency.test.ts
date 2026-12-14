@@ -38,8 +38,8 @@ describe("model pricing has one source", () => {
     expect(estimateCost("search", {}, "no-such-model-v9")).toMatchObject({ estimatedCost: null, reason: "model-price-unavailable" });
   });
 
-  it("keeps the models the estimator relied on", () => {
-    for (const model of ["gpt-4o", "gpt-4o-mini", "claude-3.5-sonnet", "claude-3-haiku", "gemini-1.5-flash"]) {
+  it("includes reviewed active models and drops obsolete prices", () => {
+    for (const model of ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4-6", "claude-haiku-5-5", "gemini-3.8-flash"]) {
       expect(MODEL_PRICING).toHaveProperty(model);
     }
   });
@@ -49,7 +49,7 @@ describe("model pricing has one source", () => {
     const viaEstimator = getModelPricing("gpt-4o");
     expect(viaEstimator?.inputPer1kTokens).toBe(shared.inputPer1kTokens);
     expect(viaEstimator?.outputPer1kTokens).toBe(shared.outputPer1kTokens);
-    // And it can still see every model it previously shipped.
+    expect(listModels()).not.toContain("gemini-1.5-flash");
     expect(listModels().length).toBeGreaterThanOrEqual(8);
   });
 

@@ -51,9 +51,9 @@ export interface ModelSpec {
   /** Immutable reviewed catalog pin; absent facts stay unknown. */
   modelMetadata?: ModelMetadataSnapshot | null;
   /** Average latency in ms */
-  avgLatencyMs: number;
+  avgLatencyMs: number | null;
   /** Quality tier (1-5, 5=best) */
-  qualityTier: number;
+  qualityTier: number | null;
 }
 
 export type ModelCapability =
@@ -95,7 +95,7 @@ export interface RoutingDecision {
   reason: string;
   alternativeModels: ModelSpec[];
   estimatedCost: { inputPer1K: number | null; outputPer1K: number | null };
-  estimatedLatencyMs: number;
+  estimatedLatencyMs: number | null;
   timestamp: number;
 }
 
@@ -105,7 +105,7 @@ export interface RoutingStats {
   requestsByModel: Record<string, number>;
   requestsByStrategy: Record<string, number>;
   avgCostPer1K: number | null;
-  avgLatencyMs: number;
+  avgLatencyMs: number | null;
   failoverCount: number;
 }
 
@@ -116,7 +116,7 @@ export interface RoutingStats {
 const DEFAULT_MODELS: ModelSpec[] = [
   { id: 'gpt-4o', name: 'GPT-4o', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 800, qualityTier: 5 },
   { id: 'gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openai', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 400, qualityTier: 3 },
-  { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 700, qualityTier: 5 },
+  { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: null, qualityTier: null },
   { id: 'claude-haiku-3.5', name: 'Claude 3.5 Haiku', provider: 'anthropic', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 300, qualityTier: 3 },
   { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'vision', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 600, qualityTier: 5 },
   { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'google', capabilities: ['text-generation', 'code-generation', 'function-calling', 'json-mode', 'streaming', 'long-context'], avgLatencyMs: 250, qualityTier: 3 },
@@ -201,7 +201,9 @@ export class ModelRouter {
       if (request.strategy === 'cheapest' && cost === null) return false;
       if (request.maxCostPer1K !== undefined && (cost === null || cost > request.maxCostPer1K)) return false;
       // Check latency
-      if (request.maxLatencyMs && m.avgLatencyMs > request.maxLatencyMs) return false;
+      if (request.strategy === 'fastest' && m.avgLatencyMs === null) return false;
+      if (request.strategy === 'best-quality' && m.qualityTier === null) return false;
+      if (request.maxLatencyMs !== undefined && (m.avgLatencyMs === null || m.avgLatencyMs > request.maxLatencyMs)) return false;
       // Check excluded providers
       if (request.excludeProviders?.includes(m.provider)) return false;
       // Check provider health
@@ -234,12 +236,12 @@ export class ModelRouter {
         reason = `Cheapest model: $${knownCost(selected)!.toFixed(5)}/1K tokens`;
         break;
       case 'fastest':
-        candidates.sort((a, b) => a.avgLatencyMs - b.avgLatencyMs);
+        candidates.sort((a, b) => a.avgLatencyMs! - b.avgLatencyMs!);
         selected = candidates[0]!;
         reason = `Fastest model: ${selected.avgLatencyMs}ms avg latency`;
         break;
       case 'best-quality':
-        candidates.sort((a, b) => b.qualityTier - a.qualityTier);
+        candidates.sort((a, b) => b.qualityTier! - a.qualityTier!);
         selected = candidates[0]!;
         reason = `Best quality: tier ${selected.qualityTier}/5`;
         break;
@@ -286,8 +288,9 @@ export class ModelRouter {
 
     const costs = this.routingHistory.map(({ estimatedCost: cost }) => cost.inputPer1K === null || cost.outputPer1K === null ? null : cost.inputPer1K + cost.outputPer1K);
     this.stats.avgCostPer1K = costs.some(cost => cost === null) ? null : costs.reduce<number>((sum, cost) => sum + cost!, 0) / this.stats.totalRequests;
-    const totalLatency = this.routingHistory.reduce((s, d) => s + d.estimatedLatencyMs, 0);
-    this.stats.avgLatencyMs = totalLatency / this.stats.totalRequests;
+    const latencies = this.routingHistory.map(decision => decision.estimatedLatencyMs);
+    this.stats.avgLatencyMs = latencies.some(latency => latency === null) ? null
+      : latencies.reduce<number>((sum, latency) => sum + latency!, 0) / this.stats.totalRequests;
   }
 
   /** Get routing history */
