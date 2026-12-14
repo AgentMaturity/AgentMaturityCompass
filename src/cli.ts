@@ -18939,75 +18939,17 @@ program
     }
   });
 
-/**
- * Build a minimal mock DiagnosticReport for the operator UX CLI commands.
- * In production, this would load from the ledger via `loadRunReport()`.
- */
 // ── SDK Parity & Integration Scaffold CLI ────────────────────────────
 program
   .command("integrate")
   .description("Generate integration scaffold for a framework")
   .argument("<framework>", "framework: express, fastapi, flask, langchain, llamaindex, generic-http")
-  .option("--output-dir <dir>", "output directory for generated files", ".")
+    .option("--output-dir <dir>", "output directory for generated files")
   .option("--project <path>", "project path for one-liner framework adapters")
-  .action(async (framework: string, opts: { outputDir: string; project?: string }) => {
-    if (framework === "langchain") {
-      const { createLangChainAdapter } = await import("./integrations/langchainAdapter.js");
-      const adapter = createLangChainAdapter({ projectPath: resolve(opts.project || process.cwd()), autoCapture: true });
-      console.log(chalk.green("✓ LangChain adapter configured"));
-      console.log(chalk.gray(`Project: ${adapter.config.projectPath}`));
-      console.log(chalk.hex('#4AEF79')("\nUsage in your code:"));
-      console.log('  import { createLangChainAdapter } from "@amc/integrations/langchainAdapter";');
-      console.log('  const adapter = createLangChainAdapter({ projectPath: "." });');
-      console.log('  const wrappedAgent = adapter.wrapAgent(yourAgent);');
-      return;
-    }
-    if (framework === "crewai") {
-      const { createCrewAIAdapter } = await import("./integrations/crewaiAdapter.js");
-      const adapter = createCrewAIAdapter({ projectPath: resolve(opts.project || process.cwd()), autoCapture: true });
-      console.log(chalk.green("✓ CrewAI adapter configured"));
-      console.log(chalk.gray(`Project: ${adapter.config.projectPath}`));
-      console.log(chalk.hex('#4AEF79')("\nUsage in your code:"));
-      console.log('  import { createCrewAIAdapter } from "@amc/integrations/crewaiAdapter";');
-      console.log('  const adapter = createCrewAIAdapter({ projectPath: "." });');
-      console.log('  const wrappedCrew = adapter.wrapCrew(yourCrew);');
-      return;
-    }
-    if (framework === "autogen") {
-      const { createAutoGenAdapter } = await import("./integrations/autogenAdapter.js");
-      const adapter = createAutoGenAdapter({ projectPath: resolve(opts.project || process.cwd()), autoCapture: true });
-      console.log(chalk.green("✓ AutoGen adapter configured"));
-      console.log(chalk.gray(`Project: ${adapter.config.projectPath}`));
-      console.log(chalk.hex('#4AEF79')("\nUsage in your code:"));
-      console.log('  import { createAutoGenAdapter } from "@amc/integrations/autogenAdapter";');
-      console.log('  const adapter = createAutoGenAdapter({ projectPath: "." });');
-      console.log('  const wrappedAgent = adapter.wrapAgent(yourAgent);');
-      return;
-    }
-
-    const is = await import("./setup/integrationScaffold.js");
-    const validFrameworks = ["express", "fastapi", "flask", "langchain", "llamaindex", "generic-http", "custom", "crewai", "autogen"];
-    if (!validFrameworks.includes(framework)) {
-      console.log(chalk.red(`Unknown framework: ${framework}`));
-      console.log("Available frameworks:");
-      for (const f of is.listAvailableFrameworks()) {
-        console.log(`  ${chalk.bold(f.id)} — ${f.language} — ${f.description}`);
-      }
-      return;
-    }
-    const scaffold = is.generateScaffold(framework as never);
-    console.log(chalk.bold(`\n📦 AMC Integration Scaffold: ${scaffold.framework} (${scaffold.language})\n`));
-    console.log(chalk.dim(`Scaffold ID: ${scaffold.scaffoldId}\n`));
-    console.log(chalk.bold("Generated files:"));
-    for (const f of scaffold.files) {
-      console.log(`  ${chalk.green(f.path)} — ${f.description}`);
-      console.log(chalk.dim(`    (${f.content.split("\n").length} lines)`));
-    }
-    console.log(chalk.bold("\nSetup instructions:"));
-    for (let i = 0; i < scaffold.instructions.length; i++) {
-      console.log(`  ${i + 1}. ${scaffold.instructions[i]}`);
-    }
-    console.log(chalk.dim(`\nTo write files to disk, use --output-dir and inspect the generated paths.`));
+  .action(async (framework: string, opts: { outputDir?: string; project?: string }) => {
+    const { integrateScaffoldCli } = await import("./setup/integrateScaffoldCli.js");
+    if (opts.project !== undefined) console.error("--project is retained for compatibility and has no effect.");
+    process.exitCode = integrateScaffoldCli(framework, opts.outputDir, console.log);
   });
 
 program

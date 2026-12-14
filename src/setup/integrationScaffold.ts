@@ -196,7 +196,6 @@ function generateExpressScaffold(): IntegrationScaffold {
       },
     ],
     instructions: [
-      "npm install @anthropic-ai/amc-sdk (when available)",
       "Import amcEvidenceMiddleware in your Express app",
       "app.use(amcEvidenceMiddleware('http://localhost:3212'))",
       "Set AMC_BRIDGE_URL environment variable",
