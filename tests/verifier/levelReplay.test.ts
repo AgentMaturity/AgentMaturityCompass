@@ -109,6 +109,10 @@ test.each([
   ["wrong signed reference", (r: typeof measured) => {
     r.questionExplainability!.rows.find(item => item.signedEvidenceRefs.length)!.signedEvidenceRefs[0]!.evidenceId = "unrelated";
   }],
+  ["accepted and rejected evidence overlap", (r: typeof measured) => {
+    const row = r.questionExplainability!.rows.find(item => item.signedEvidenceRefs.length)!;
+    row.rejectedEvidence.push({ ...row.signedEvidenceRefs[0]!, reason: "rejected" });
+  }],
   ["duplicate evidence ID", (r: typeof measured) => {
     const row = r.questionScores.find(item => item.evidenceEventIds.length)!;
     row.evidenceEventIds.push(row.evidenceEventIds[0]!);

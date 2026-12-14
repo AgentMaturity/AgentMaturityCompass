@@ -277,6 +277,12 @@
       )),
       "A question explanation cites different evidence from the score."
     );
+    const accepted = new Set(ids);
+    const rejected = items(explanation.rejectedEvidence, "rejected evidence");
+    requireMatch(
+      rejected.length <= 64 && rejected.every((entry) => typeof entry.evidenceId === "string" && entry.evidenceId.trim() && !accepted.has(entry.evidenceId)),
+      "A question has invalid rejected references or both accepts and rejects an event."
+    );
   }
   function collect(run, inputs, excluded) {
     const scores = items(run.questionScores, "question scores");

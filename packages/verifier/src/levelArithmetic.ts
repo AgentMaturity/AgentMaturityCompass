@@ -46,7 +46,7 @@ interface Sum {
   count: number; total: number; weight: number; weighted: number; confidence: number; weightedConfidence: number;
 }
 
-/** Compare the issuer's three lists by identity. This does not verify source events or their signatures. */
+/** Compare the issuer's explanations by identity. This does not verify the underlying source events. */
 function checkReferences(ids: unknown, supported: number, explanation?: Record<string, unknown>): asserts ids is string[] {
   requireMatch(Array.isArray(ids) && ids.length <= 64 && (!supported || ids.length > 0) &&
     ids.every(id => typeof id === "string" && id.trim().length > 0) && new Set(ids).size === ids.length,
@@ -61,6 +61,11 @@ function checkReferences(ids: unknown, supported: number, explanation?: Record<s
     explanation.signedEvidenceRefs.length === ids.length && same(explanation.signedEvidenceRefs.map(
       entry => anyRecord(entry, "signed evidence reference").evidenceId)),
     "A question explanation cites different evidence from the score.");
+  const accepted = new Set(ids);
+  const rejected = items(explanation.rejectedEvidence, "rejected evidence");
+  requireMatch(rejected.length <= 64 && rejected.every(entry =>
+    typeof entry.evidenceId === "string" && entry.evidenceId.trim() && !accepted.has(entry.evidenceId)),
+    "A question has invalid rejected references or both accepts and rejects an event.");
 }
 
 function collect(run: Record<string, unknown>, inputs: Record<string, unknown>, excluded: Set<string>) {

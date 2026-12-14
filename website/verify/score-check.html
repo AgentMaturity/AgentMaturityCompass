@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-fiXpQynSe5sYNT/7DYvX5xPbwS3fQApugOq9ixZ4lAs='; style-src 'sha256-SS8QCF6rbxdPE6cLigrC1t6yPIWP1xr5TRqjs/Bqoww='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'sha256-mvMwI21BKB/krfsST1X5cnKqvItjSERFOBjGNYcX684='; style-src 'sha256-SS8QCF6rbxdPE6cLigrC1t6yPIWP1xr5TRqjs/Bqoww='">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Check a signed record offline | AMC</title>
@@ -403,6 +403,12 @@ main.plain-page{padding:clamp(2rem,6vw,5rem) 0}
         (entry) => anyRecord(entry, "signed evidence reference").evidenceId
       )),
       "A question explanation cites different evidence from the score."
+    );
+    const accepted = new Set(ids);
+    const rejected = items(explanation.rejectedEvidence, "rejected evidence");
+    requireMatch(
+      rejected.length <= 64 && rejected.every((entry) => typeof entry.evidenceId === "string" && entry.evidenceId.trim() && !accepted.has(entry.evidenceId)),
+      "A question has invalid rejected references or both accepts and rejects an event."
     );
   }
   function collect(run, inputs, excluded) {
