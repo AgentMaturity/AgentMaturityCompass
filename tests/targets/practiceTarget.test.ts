@@ -1,3 +1,4 @@
+import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -339,9 +340,7 @@ async function practiceBrowser(f: Awaited<ReturnType<typeof publicTaskHttpFixtur
     page.setDefaultTimeout(12_000);
     await page.goto(f.base + "/console/a4?try=1");
     await page.locator('a[href*="login?next="]').click();
-    await page.locator("#loginUser").fill(f.identities.owner.username);
-    await page.locator("#loginPass").fill(f.identities.owner.password);
-    await page.locator("#loginBtn").click();
+    await submitFixtureLogin(page, f.identities.owner);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     await page.goto(f.base + "/console/a4?try=1");
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click();

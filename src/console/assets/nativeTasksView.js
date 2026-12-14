@@ -74,8 +74,20 @@ export function renderTaskRoute(task, options) {
 }
 
 /** The chips under a finished answer: each opens its full sentence. */
+export function completionWords(task) {
+  const check = task.completion;
+  if (check?.status === "checks-passed") {
+    return check.reason === "workspace-checks" ? "Checks passed after the last change" : "Selected checks passed";
+  }
+  if (check?.status === "not-checkable") return "No check available";
+  if (check?.reason === "checks-failed") return "Not verified. A check failed";
+  if (check?.reason === "checks-modified") return "Not verified. The checks changed";
+  if (check?.reason === "effects-unsettled") return "Not verified. An action still needs review";
+  return "Not verified";
+}
+
 export function renderOutcomeChips(task) {
-  return `${task?.provider === "stub" ? noticeChip("Stand-in model", STAND_IN_NOTICE) : ""}${noticeChip("Correctness not checked", CORRECTNESS_NOTICE)}`;
+  return `${task?.provider === "stub" ? noticeChip("Stand-in model", STAND_IN_NOTICE) : ""}${noticeChip(completionWords(task), CORRECTNESS_NOTICE)}`;
 }
 
 const more = (summary, html, id = "") => `<details class="more-info"${id ? ` id="${id}"` : ""}><summary>${esc(summary)}</summary><div class="more-info-body">${html}</div></details>`;

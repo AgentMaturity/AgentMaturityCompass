@@ -100,6 +100,20 @@ echo "Check the recording path." | amc agent-loop run --provider stub --output-f
 # "system" "turn_start" "step_start" ... "update" ... "turn_end" "result"
 ```
 
+## Did the agent finish the job?
+
+Read `completion.status` on the JSON summary or the final `result` event of the stream. Studio shows the same decision on the answer. A fresh workspace needs no setup for this field. If an older client omits it, treat completion as unknown.
+
+| Value | How to use it |
+| --- | --- |
+| `checks-passed` | The checks identified by `completion.reason` passed for `completion.turn`. Check their scope. A spelling check says nothing about factual accuracy. |
+| `not-verified` | An action did not settle, a check failed or changed, or the record was insufficient. Read the reason and inspect the action history before retrying. |
+| `not-checkable` | No applicable check ran for this answer. For a workflow or a group of goal rounds, inspect the individual runs. |
+
+The model's wording cannot turn any of these into a pass. Use `--validate` to select reviewed checks up front. A configured workspace can also run signed checks after an edit. A command receives a new process and reads the same workspace, so keep the check definitions and expected data under operator control. Results here come from the local harness. A readable receipt, a passing check and independent review each answer a different question.
+
+Existing exit codes describe execution. Software that depends on a checked outcome should also require `completion.status === "checks-passed"` and verify the receipt against the expected monitor.
+
 ## Exit codes
 
 Derived from the execution phases in `src/execution/executionContract.ts`, never restated beside them

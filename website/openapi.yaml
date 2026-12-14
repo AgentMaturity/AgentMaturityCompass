@@ -2991,6 +2991,38 @@ components:
           type: string
           pattern: ^[a-f0-9]{64}$
           nullable: true
+        completion:
+          type: object
+          additionalProperties: false
+          required:
+            - status
+            - reason
+            - turn
+          properties:
+            status:
+              type: string
+              enum:
+                - checks-passed
+                - not-verified
+                - not-checkable
+            reason:
+              type: string
+              enum:
+                - selected-checks
+                - workspace-checks
+                - no-checks
+                - turn-incomplete
+                - effects-unsettled
+                - missing-record
+                - checks-unavailable
+                - checks-failed
+                - checks-modified
+                - checks-outdated
+                - multiple-turns
+            turn:
+              type: integer
+              minimum: 0
+              nullable: true
         validationSelection:
           oneOf:
             - $ref: "#/components/schemas/NativeTaskValidationSelection"

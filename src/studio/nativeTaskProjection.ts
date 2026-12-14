@@ -1,3 +1,6 @@
+import { projectTurnChecks, type TurnCheckRow } from "../agent/turnVerification.js";
+import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
+import type { ExecutionStatus } from "../execution/executionContract.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
@@ -80,6 +83,8 @@ export interface NativeTaskProjection {
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly endingId: string | null;
+  readonly endingTurn: number | null;
+  readonly lastCheck: TurnCheckRow | undefined;
   readonly approvals: readonly NativeTaskApproval[]; readonly approvalError: string | null;
 }
 
@@ -135,11 +140,17 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
   const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();
+  let endingTurn: number | null = null;
   let bytes = 0, cursor = 0, droppedEvents = 0, ending: string | null = null, endingId: string | null = null, closed = false;
   for (const row of rows) {
     if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) requests.set(request.approvalId, request); }
     if (row.event_type === "approval/answer") { const answer = readApprovalAnswerMeta(row.meta_json); if (answer) requests.delete(answer.approvalId); }
-    if (row.event_type === "turn/end") { ending = readTurnEndMeta(row.meta_json)?.reason ?? null; endingId = row.id; }
+    if (row.event_type === "turn/end") {
+      const meta = readTurnEndMeta(row.meta_json);
+      endingTurn = meta?.turn ?? null;
+      ending = meta?.reason ?? null;
+      endingId = row.id;
+    }
     if (row.event_type === "session/close") closed = true;
   }
   const collectUpdate = (update: AcpSessionUpdate): void => {
@@ -183,5 +194,13 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   return { history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    events, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, closed, approvals, approvalError };
+    events, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
+}
+
+
+export function completionForTask(history: NativeTaskProjection | null | undefined, execution: ExecutionStatus | null,
+  validation: NativeValidationResult, requested: boolean, interrupted: boolean) {
+  return taskCompletion({ turn: history?.endingTurn ?? null, check: history?.lastCheck, execution,
+    requested, validation: requested ? validation : history?.validation ?? validation, interrupted });
 }

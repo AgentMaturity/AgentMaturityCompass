@@ -17,7 +17,7 @@ import { validationOperatorFixture, type OutcomeCase } from "./nativeValidationO
 import type { NativeTaskView, NativeTaskPoll } from "../../src/studio/nativeTaskTypes.js";
 
 const API = "/api/v1/native-tasks";
-type Identity = { username: string; password: string; cookie: string; csrf: string };
+type Identity = { ownerCode?: () => string | undefined; username: string; password: string; cookie: string; csrf: string };
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
@@ -89,6 +89,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
       assert.match(body.nativeCsrfToken, /^[a-f0-9]{64}$/); user.csrf = body.nativeCsrfToken;
     }
     for (const name of Object.keys(identities)) await login(name);
+    identities.owner!.ownerCode = () => fixtureLogin(workspace, identities.owner!.username).oneTimeCode;
     async function request(path: string, options: { method?: string; body?: unknown; identity?: string;
       headers?: Record<string, string | undefined> } = {}) {
       const identity = identities[options.identity ?? "owner"];

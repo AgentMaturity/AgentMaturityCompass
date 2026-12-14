@@ -1,3 +1,4 @@
+import { describeCompletion } from "../agent/taskCompletion.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import type { AgentToolsetOptions } from "../agent/agentToolset.js";
@@ -15,7 +16,7 @@ import { readWorkflowPlanFile } from "../workflow/workflowPlanFile.js";
 import type { AgentDefinition } from "../agent/agentDefinitions.js";
 import { collectOption, integerOption, type AgentLoopCliIo, type RunOptions } from "../cli-agent-options.js";
 import { goalCheckPlan, handsOffPathProblem } from "../autonomy/goalChecks.js";
-import { goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
+import { completionForReport, goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
 import { ipcAskUserAnswerer } from "../setup/nativeInteractiveAskUser.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
@@ -153,11 +154,11 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       // HL-10: under goal rounds a --validate selection is the goal's check plan; its stop decides the exit, not a root turn's validation.
       const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
         ...(goal === undefined ? {} : { goalStop: goal.stoppedBy, goalReceiptStates: goalRunReceiptStates(process.cwd(), summary.sessionId) }) };
-      const exitCode = runExitCode(report);
+      const exitCode = runExitCode(report), completion = completionForReport(report);
       // HP-04: the latest turn's check status at the top level; the exit code does not reflect it (docs: CI reads this).
       const checkStatus = summary.turnChecks?.at(-1)?.status;
       if (context.output?.sink) context.output.sink.result({ ...report, exitCode, ...(goal === undefined ? {} : { goalRounds: goal }) });
-      else io.log(opts.json ? escapeTerminalControls(JSON.stringify({ ...summary, ...orphanNotice, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2)) : renderRunSummary(summary));
+      else io.log(opts.json ? escapeTerminalControls(JSON.stringify({ ...summary, completion, ...orphanNotice, ...(checkStatus === undefined ? {} : { checkStatus }), ...(goal === undefined ? {} : { goalRounds: goal, goalReceiptStates: report.goalReceiptStates }), ...(workflow === undefined ? {} : { workflow }), ...(report.runLimit === undefined ? {} : { runLimit: report.runLimit }), ...(report.guardStop === undefined ? {} : { guardStop: report.guardStop }), execution, exitCode }, null, 2)) : renderRunSummary(summary) + "\n  " + describeCompletion(completion));
       if (!opts.json) {
         // M-01: each tool call of the turn as one line with its recorded result or failure.
         if (!context.output?.sink) for (const line of renderNativeInteractiveToolResults(process.cwd(), summary.sessionId)) io.log(line);

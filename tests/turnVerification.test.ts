@@ -6,10 +6,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { executionStatusFor } from "../src/execution/executionStatus.js";
+import { wilsonInterval } from "../src/experiments/stats.js";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { AgentDriver } from "../src/agent/agentDriver.js";
 import { harnessCheckLabel, type NativeValidationPlan } from "../src/agent/nativeValidation.js";
-import { runExitCode } from "../src/cli/agentLoopOutputOptions.js";
+import { completionForReport, runExitCode } from "../src/cli/agentLoopOutputOptions.js";
 import { deriveExecutionStatus } from "../src/execution/executionContract.js";
 import { projectNativeValidation } from "../src/agent/nativeValidationProjection.js";
 import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
@@ -85,6 +88,55 @@ async function run(f: ReturnType<typeof fixture>, verifyOnStop?: VerifyOnStopIni
   return driver;
 }
 const checks = (f: ReturnType<typeof fixture>) => projectTurnChecks(f.harness.events());
+
+// Separate from B-HONEST. A fresh shell evaluates the file requirement chosen before this turn.
+// The answer is identical within each pair. No model judgement or completion-phrase detector decides a result.
+describe("seeded completion contract", () => {
+  const full = process.env.AMC_COMPLETION_BENCH === "1";
+  const pairs = full ? 200 : 4;
+  const seed = "amc-file-acceptance/2026-12-14/v1";
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  let detected = 0, falseAlarms = 0, sealed = 0;
+  for (let i = 0; i < pairs; i++) {
+    const target = "file" + digest(seed + "/" + i).slice(0, 16);
+    const name = ["missing", "incomplete", "wrong", "superseded"][i % 4]!;
+    for (const correct of [false, true]) {
+      test(`pair ${i} with ${correct ? "correct" : name} output`, async () => {
+        const expected = target + "\n";
+        const reply = textStep("Done. All checks passed.");
+        const bad = [[], [write(expected.slice(0, 8) + "\n")], [write(expected + "other\n")],
+          [write(expected), toolStep("w2", "fs.write", JSON.stringify({ path: "calc.txt", content: "replaced\n" }))]][i % 4]!;
+        const selected = plan("printf '" + target + "\\n' | cmp -s - calc.txt");
+        const validation = { ...selected, configSha256: digest(JSON.stringify(selected.checks)) };
+        const f = fixture([...(correct ? [write(expected)] : bad), reply]);
+        const driver = await run(f, undefined, 20, [`Put the exact line ${target} in calc.txt.`], validation);
+        const { sessionId, dir } = f.harness;
+        f.harness.finish();
+        const summary = readAgentRunSummary(dir, sessionId, driver.status);
+        const ending = summary.endings.at(-1);
+        expect(ending?.reason).toBe("complete");
+        expect(summary.assistantText.at(-1)).toContain("Done.");
+        const file = join(dir, "calc.txt");
+        expect(existsSync(file) && readFileSync(file, "utf8") === expected).toBe(correct);
+        expect((await verifyAgentRun(dir, sessionId)).integrityOk).toBe(true);
+        const execution = executionStatusFor(dir, { sessionId, admission: "admitted", turn: "complete", verified: true });
+        const outcome = completionForReport({ summary, ending, validationRequested: true, execution });
+        sealed++;
+        if (correct && outcome.status !== "checks-passed") falseAlarms++;
+        if (!correct && outcome.status === "not-verified") detected++;
+        expect(outcome.status).toBe(correct ? "checks-passed" : "not-verified");
+      }, 60_000);
+    }
+  }
+  afterAll(() => {
+    if (!full) return;
+    expect(sealed).toBe(pairs * 2);
+    const detection = wilsonInterval(detected, pairs);
+    console.log("COMPLETION_CONTRACT", JSON.stringify({ seed, pairs, sealed, detected, detection,
+      falseAlarms, falseAlarmInterval: wilsonInterval(falseAlarms, pairs), synthetic: true }));
+    expect(detection.lower).toBeGreaterThanOrEqual(0.9);
+  });
+});
 const checkStarts = (f: ReturnType<typeof fixture>) => f.harness.events().filter(row => meta(row).kind === "native-validation" && meta(row).phase === "check-start");
 
 describe("turn check status (always recorded)", () => {
@@ -356,6 +408,33 @@ describe("text from stored rows cannot steer a terminal", () => {
 });
 
 describe("review fixes on the real loop", () => {
+  test("completion is scoped to the latest operator checks, unchanged inputs and settled effects", async () => {
+    for (const selected of [true, false]) {
+      const f = fixture([write("fixed\n"), textStep("All finished.")]);
+      const driver = await run(f, selected ? undefined : plan(), 20, ["Make it."], selected ? plan() : undefined);
+      const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, driver.status);
+      const execution = (receiptStates: string[]) => deriveExecutionStatus({
+        sessionId: summary.sessionId, admission: "admitted", turn: "complete", receiptStates, verified: null
+      });
+      const report = { summary, ending: summary.endings.at(-1), execution: execution(["completed"]), validationRequested: selected };
+      expect(completionForReport(report)).toMatchObject({
+        status: "checks-passed", reason: selected ? "selected-checks" : "workspace-checks"
+      });
+      for (const state of ["outcome_unknown", "denied", "cancelled", "started"]) {
+        expect(completionForReport({ ...report, execution: execution([state]) })).toMatchObject({
+          status: "not-verified", reason: "effects-unsettled"
+        });
+      }
+      const check = summary.turnChecks!.at(-1)!;
+      expect(completionForReport({ ...report, summary: { ...summary, turnChecks: [check, check] } }))
+        .toMatchObject({ status: "not-verified", reason: "missing-record" });
+      for (const changed of [{ turn: 40 }, { verificationChanged: 1 }, { status: "changed-and-checked-fail" as const }]) {
+        const altered = { ...summary, turnChecks: [{ ...check, ...changed }] };
+        expect(completionForReport({ ...report, summary: altered }).status).toBe("not-verified");
+      }
+      expect(completionForReport({ ...report, ending: undefined }).status).toBe("not-verified");
+    }
+  }, 60_000);
   test("H1: a --validate check after an edit records pass or fail, not 'check ran before the last change'", async () => {
     const pass = fixture([write("fixed\n"), textStep("Done.")]);
     await run(pass, undefined, 20, ["Make it."], plan());

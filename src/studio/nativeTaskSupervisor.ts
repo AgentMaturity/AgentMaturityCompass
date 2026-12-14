@@ -329,7 +329,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     const unattended = !queueTerminal(head.state);
     const state = head.state === "CANCELLING" ? "cancel-requested" : ["QUEUED", "CLAIMED"].includes(head.state) ? "starting" :
       ["RUNNING", "WAITING_APPROVAL"].includes(head.state) ? "running" : task.state;
-    return { ...task, queue: queueView(head), state, canResume: false,
+    const completion = task.completion?.status === "checks-passed" && head.state !== "VERIFIED"
+      ? { status: "not-verified" as const, reason: "missing-record" as const, turn: task.completion.turn } : task.completion;
+    return { ...task, ...(completion ? { completion } : {}), queue: queueView(head), state, canResume: false,
       error: unattended && task.verification !== "failed" ? null : task.error,
       resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
   }

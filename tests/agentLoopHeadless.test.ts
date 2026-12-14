@@ -48,6 +48,20 @@ describe("amc agent-loop run — headless", () => {
   const run = (program: Command, argv: string[]) => program.parseAsync(["agent-loop", "run", "--credentials-home", home, ...argv], { from: "user" });
   const events = (captured: Captured) => captured.out.map(line => JSON.parse(line) as Record<string, unknown>);
 
+  it.each(["text", "json", "stream-json"])("reports a fresh, unconfigured answer as not checkable in %s", async format => {
+    const { program, captured } = programWith();
+    await run(program, ["Done, all tests pass.", "--output-format", format]);
+    expect(captured.failures).toEqual([]);
+    expect(captured.exits).toEqual([]);
+    if (format === "text") {
+      expect(captured.out.join("\n")).toContain("No check available");
+    } else {
+      const last = JSON.parse(captured.out.at(-1)!);
+      expect(last.completion).toMatchObject({ status: "not-checkable", reason: "no-checks" });
+      expect(last.exitCode).toBe(0);
+    }
+  }, 30_000);
+
   it("reads the prompt from stdin for an explicit - and for a piped stdin with no positional prompt", async () => {
     const explicit = programWith("Check the recording path.");
     await run(explicit.program, ["-", "--output-format", "json"]);

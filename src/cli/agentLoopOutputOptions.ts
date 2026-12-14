@@ -1,3 +1,4 @@
+import { finalTurnCheck, taskCompletion, type TaskCompletion } from "../agent/taskCompletion.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import type { LoopNotification } from "../agent/loopTypes.js";
@@ -123,6 +124,15 @@ export interface RunReport {
   readonly runLimit?: import("../agent/runLimits.js").RunLimitBreach;
   /** A turn guard ended the turn (src/agent/turnGuards.ts): bounded, like the step cap. */
   readonly guardStop?: import("../agent/runLimits.js").RunLimitBreach;
+}
+
+export function completionForReport(report: RunReport): TaskCompletion {
+  const { ending, summary, execution } = report;
+  const turn = ending?.turn ?? null;
+  return taskCompletion({ turn, execution, requested: report.validationRequested, validation: summary.validation,
+    check: finalTurnCheck(summary.turnChecks),
+    interrupted: !!report.guardStop || !!report.runLimit || summary.driverStatus === "failed" || summary.unsignedRows > 0,
+    aggregate: report.goalStop !== undefined || report.workflow !== undefined });
 }
 
 /**
@@ -319,7 +329,7 @@ export function createRunEventSink(io: AgentLoopCliIo, workspace: string): RunEv
       if (handle !== null) flush(() => readNativeSessionEvents(workspace, handle!.sessionId));
       if (failed) return;
       const { summary, execution, exitCode, goalRounds, runLimit, guardStop, orphanSessions } = report;
-      emit({ type: "result", ...summary, ...(orphanSessions === undefined ? {} : { orphanSessions }), ...(goalRounds === undefined ? {} : { goalRounds }), ...(runLimit === undefined ? {} : { runLimit }), ...(guardStop === undefined ? {} : { guardStop }), execution, exitCode });
+      emit({ type: "result", ...summary, completion: completionForReport(report), ...(orphanSessions === undefined ? {} : { orphanSessions }), ...(goalRounds === undefined ? {} : { goalRounds }), ...(runLimit === undefined ? {} : { runLimit }), ...(guardStop === undefined ? {} : { guardStop }), execution, exitCode });
       terminal = true;
     },
     error(message, exitCode) {

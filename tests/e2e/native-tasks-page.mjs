@@ -1,3 +1,4 @@
+import { submitFixtureLogin } from "./fixture-login.mjs";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { join } from "node:path";
@@ -20,9 +21,7 @@ export class NativeTasksPage {
     await this.page.locator("#nativeTaskProvider, #loginUser").first().waitFor({ state: "visible" });
     if (await this.page.locator("#loginUser").count()) {
       assert.ok(credentials, "Owner login credentials are required");
-      await this.page.locator("#loginUser").fill(credentials.username);
-      await this.page.locator("#loginPass").fill(credentials.password);
-      await this.page.locator("#loginBtn").click();
+      await submitFixtureLogin(this.page, credentials);
     }
     await this.expect(this.page.locator("#nativeTaskProvider option[value=stub]")).toHaveCount(1);
     await this.expect(this.page.locator("#nativeTaskAgent")).toHaveValue(this.agent);

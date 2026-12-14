@@ -104,7 +104,8 @@ integration("first run: ?sample=1 focuses a prefilled prompt above the fold, and
     await check(page.locator("#nativeTaskAttachmentsDisclosure")).not.toHaveAttribute("open", "");
     await page.locator("#nativeTaskSubmit").click();
     await ui.ready();
-    await check(page.locator("#nativeTaskOutcome")).toContainText("Task finished");
+    await check(page.locator("#nativeTaskOutcome")).toContainText("No check available");
+    await check(page.locator("#nativeTaskOutcome")).not.toContainText("Task finished");
     await check(page.getByRole("link", { name: "See what AMC recorded" })).toHaveAttribute("href", "#nativeTaskRecord");
   });
 }, 120_000);

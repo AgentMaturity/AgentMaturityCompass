@@ -1,3 +1,4 @@
+import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
 import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -29,9 +30,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 10_000 });
     await page.goto(f.base + "/console/a4?try=1");
     await page.locator('a[href*="login?next="]').click({ timeout: 12_000 });
-    await page.locator("#loginUser").fill(f.identities.owner.username);
-    await page.locator("#loginPass").fill(f.identities.owner.password);
-    await page.locator("#loginBtn").click();
+    await submitFixtureLogin(page, f.identities.owner);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     await page.goto(f.base + "/console/home");
     await page.locator("#homeBuildTile").click({ timeout: 15_000 });

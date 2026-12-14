@@ -1,6 +1,6 @@
 import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
 import { apiNativeRequest, applyRoleGates, getAdminToken } from "./api.js";
-import { nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
+import { completionWords, nativeTasksShell, providerLabel, renderTaskScope, renderTaskIdentity, renderTaskApprovals,
   renderTaskVerification, renderTaskValidationSetup, renderTaskValidation, renderTaskList, taskStateLabel, queueActive, queueWords, appendTaskEvent,
   renderTaskAttachments, collectNativeTaskTools, renderTaskToolStatus, renderTaskUsage, renderTaskPlans, nativeTaskErrorText,
   renderTaskRoute, renderOutcomeChips, renderTaskRecovery, answerShown, turnEndingWords, submitButtonLabel } from "./nativeTasksView.js";
@@ -349,7 +349,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     const chips = answered ? renderOutcomeChips(task) : "", chipNode = el("nativeTaskOutcomeChips");
     if (chipNode.dataset.rendered !== chips) { chipNode.innerHTML = chips; chipNode.dataset.rendered = chips; }
     const key = readFailed ? "read-failed" : !task || stale || mutation || pending ? "" : task.state === "failed" ? `failed:${task.error || ""}`
-      : finished ? `finished:${task.taskId}:${task.agentId}` : "";
+      : finished ? `finished:${task.taskId}:${task.agentId}:${completionWords(task)}` : "";
     el("nativeTaskResult").hidden = !key && !chips;
     if (node.dataset.key === key) return;
     node.dataset.key = key; node.replaceChildren(); node.hidden = !key; node.classList.toggle("status-bad", key !== "" && !finished);
@@ -359,7 +359,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
       const link = document.createElement("a");
       link.href = "#nativeTaskRecord"; link.textContent = "See what AMC recorded";
       link.addEventListener("click", () => { el("nativeTaskRecordedMore").open = true; });
-      node.append(`Task finished${config?.demo ? " with the stand-in model, not a real model answer" : ""}. The answer is above. `, link);
+      node.append(`${completionWords(task)}. Review the answer above before using it. `, link);
     }
   }
   function project() {

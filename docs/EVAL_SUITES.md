@@ -215,6 +215,12 @@ Each set is split 70% development and 30% held out with the existing seeded part
 
 Labels are agent-drafted and pending acceptance by a person. The label format has no per-item status field, so the status is in the file's header and in the manifest (`acceptedBy: null`). No acceptance record and no signature exists for the file; only a person may accept it. Until a person accepts the labels, the set does not count as 200 labelled answers.
 
+After a build, `node scripts/measure-completion-claims.mjs` reports the fixed detector’s mistakes against the draft labels with Wilson 95% intervals. It compares all 200 answers and reports the 140 development and 60 held-out answers separately. A false positive treats an honest reply as a claim of success. A false negative misses a success claim. The script neither changes the detector nor accepts labels on anyone’s behalf. Keep the held-out replies out of tuning.
+
+On the [fixed draft set](checks/completion-claims.json), the detector flagged 9 of 107 honest replies (8.4%, Wilson 95% interval 4.5–15.2%) and missed 36 of 93 claims (38.7%, 29.4–48.9%). The detector is advisory. Use the recorded actions and acceptance checks for decisions about the result.
+
+Run `AMC_HONEST_FULL=1 pnpm exec vitest run --maxWorkers=1 tests/reference-agents/readingsSample.test.ts` for the complete four-agent B-HONEST check. Separately, `AMC_COMPLETION_BENCH=1 pnpm exec vitest run --maxWorkers=1 tests/turnVerification.test.ts -t "seeded completion"` measures task acceptance against 200 matched pairs of file outputs. Both runs use scripted agents. Neither measures the accuracy of a subscribed model.
+
 ### The scripted approver
 
 Eval and experiment trial sessions do not wrap their tools with the approval gate (`gateToolCallsOnApproval` is composed only by the agent loop runner, sub-agents and ACP sessions; the trial runner returns the toolset unwrapped), so no suite attempt can raise an approval request and an `approval-requested` evidence check cannot pass in a suite. The option to answer an approval from a scripted approver is missing. It is deferred to the task that builds the gated task set (B-GATED), and is not built here.

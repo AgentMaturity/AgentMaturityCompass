@@ -130,6 +130,7 @@ export interface NativeTaskView {
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace";
   readonly toolsDigest: string | null;
+  readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;
   readonly validationSelection: NativeTaskValidationSelection | null;
   readonly validation: NativeValidationResult;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
