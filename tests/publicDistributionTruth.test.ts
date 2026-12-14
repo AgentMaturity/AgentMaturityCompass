@@ -246,7 +246,9 @@ describe("truthful public distribution and brand contract", () => {
     expect(githubAction).toContain('node "$AMC_CLI" quickscore --auto');
     expect(githubAction).not.toMatch(/fallback=\{score:0|quickscore[^\n]*\|\|\s*true/);
     expect(reusableWorkflow).not.toContain('echo \'{"score":0,"level":"L0"}\'');
-    expect(exampleWorkflow).toContain("--answers ./amc-ci-answers.json --json");
+    expect(exampleWorkflow).toContain("pnpm run build");
+    expect(exampleWorkflow).toContain("pnpm exec vitest run --maxWorkers=1 tests/integrationRecipes.test.ts -t crewai-cli");
+    expect(exampleWorkflow).not.toContain("amc-ci-answers.json");
   });
 
   test("docs checks separate local archives from new docs and tracked records", () => {

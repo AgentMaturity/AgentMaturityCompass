@@ -7371,6 +7371,8 @@ Add an identity provider
 | `--authorization-endpoint <url>` | - |
 | `--token-endpoint <url>` | - |
 | `--jwks-uri <url>` | - |
+| `--required-acr <level>` | - |
+| `--required-amr <methods>` | - |
 | `--entry-point <url>` | - |
 | `--idp-cert-file <path>` | - |
 | `--sp-entity-id <id>` | - |
@@ -12100,6 +12102,8 @@ Configure an OIDC provider (the standards-based single sign-on path) or AMC's co
 | `--authorization-endpoint <url>` | - |
 | `--token-endpoint <url>` | - |
 | `--jwks-uri <url>` | - |
+| `--required-acr <level>` | - |
+| `--required-amr <methods>` | - |
 | `--entry-point <url>` | - |
 | `--idp-cert-file <path>` | - |
 | `--sp-entity-id <id>` | - |
