@@ -12553,6 +12553,8 @@ paths:
       responses:
         '200':
           description: Sandbox session
+        '400':
+          description: The command is missing, or the image is not a docker image reference
 
   /v1/sandbox/docker-args:
     post:
@@ -12570,6 +12572,8 @@ paths:
       responses:
         '200':
           description: Docker args preview
+        '400':
+          description: The command is missing, or the image is not a docker image reference
 
   # ── Product ────────────────────────────────────────────────────
   /v1/product/status:

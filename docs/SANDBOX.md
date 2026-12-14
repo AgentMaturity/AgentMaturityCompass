@@ -413,6 +413,8 @@ Live Windows containment is **not measured: no Windows host**. The proposed rese
 amc sandbox run --agent salesbot --route http://127.0.0.1:3210/openai -- node agent.js
 ```
 
+`--image` (and `image` on `POST /api/v1/sandbox/run` and `/docker-args`) chooses the container image, `node:20-alpine` by default; it must be a docker image reference that starts with a letter or digit and holds only letters, digits, `.`, `_`, `-`, `/`, `:` and `@`, and any other value is refused (400 from the API) before docker runs.
+
 Optional proxy:
 
 ```bash

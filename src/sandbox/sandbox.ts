@@ -58,9 +58,30 @@ function maybeContainerEndpoint(endpoint: string | undefined): string | undefine
   }
 }
 
+/**
+ * docker reads a value in the image position as one of its own options when it starts with a dash, so only a plain
+ * image reference may stand there: a letter or digit first, then the characters of names, tags, hosts and digests.
+ */
+const DOCKER_IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
+
+/** Named so the API can answer 400 for it alone; the router loads this module lazily and matches the name. */
+class SandboxImageError extends Error {
+  constructor() {
+    super("sandbox image must be a docker image reference");
+    this.name = "SandboxImageError";
+  }
+}
+
+/** The image to run: the default when none is given, otherwise the caller's value once it is a docker image reference. */
+function sandboxImage(image: unknown): string {
+  if (image === undefined) return "node:20-alpine";
+  if (typeof image !== "string" || !DOCKER_IMAGE_REFERENCE.test(image)) throw new SandboxImageError();
+  return image;
+}
+
 export function buildSandboxDockerArgs(opts: SandboxRunOptions): string[] {
+  const image = sandboxImage(opts.image);
   const agentId = resolveAgentId(opts.workspace, opts.agentId);
-  const image = opts.image ?? "node:20-alpine";
   const containerRoute = maybeContainerEndpoint(opts.gatewayRoute);
   const containerProxy = maybeContainerEndpoint(opts.gatewayProxyUrl);
   const useGatewayRoute = Boolean(containerRoute && containerRoute.length > 0);
@@ -177,13 +198,13 @@ export async function runSandboxCommand(opts: SandboxRunOptions, beforeLaunch?: 
   image: string;
   networkName: string;
 }> {
+  const image = sandboxImage(opts.image);
   beforeLaunch?.();
   const docker = dockerAvailable();
   if (!docker.ok) {
     throw new Error("Docker is required for sandbox mode. Install Docker Desktop or Docker Engine and retry.");
   }
 
-  const image = opts.image ?? "node:20-alpine";
   const agentId = resolveAgentId(opts.workspace, opts.agentId);
   const networkName = opts.networkName ?? `amc-sandbox-${randomUUID().slice(0, 12)}`;
   beforeLaunch?.();
