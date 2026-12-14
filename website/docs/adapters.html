@@ -368,7 +368,8 @@ curl -sS http://127.0.0.1:3212/bridge/hooks/aep/0.1/events \
           <tr><td><code>llm_response</code></td><td>Gateway response status and available usage</td><td>OBSERVED</td></tr>
           <tr><td><code>agent_stdout</code></td><td>Captured program output, subject to redaction and size limits</td><td>OBSERVED</td></tr>
           <tr><td><code>agent_stderr</code></td><td>Captured errors, subject to the adapter’s capture policy</td><td>OBSERVED</td></tr>
-          <tr><td><code>agent_process_exited</code></td><td>Termination or a refused launch. Check the recorded reason.</td><td>OBSERVED</td></tr>
+          <tr><td><code>ADAPTER_LAUNCH_REFUSED</code></td><td>The final launch check failed or the supervised process could not start.</td><td>OBSERVED</td></tr>
+          <tr><td><code>agent_process_exited</code></td><td>Process termination. Older records may include a refused launch. Check <code>spawnObserved</code>.</td><td>OBSERVED</td></tr>
           <tr><td><code>bridge-report</code></td><td>Source label for an application’s own report</td><td>SELF_REPORTED</td></tr>
         </tbody>
       </table>

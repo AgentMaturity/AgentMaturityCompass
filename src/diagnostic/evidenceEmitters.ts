@@ -64,6 +64,7 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/adapters/adapterRunner.ts", why: "Refusing to launch a process records the operator boundary. It grants no maturity credit." },
   { module: "src/attest/replyLedger.ts", why: "One reply can satisfy a text rule without establishing agent maturity." },
   { module: "src/diagnostic/practice/recorder.ts", why: "A practice result requires its own case admission and review. A stored audit row gives no maturity credit." },
   { module: "src/targets/practiceTarget.ts", why: "Owner registration, delegation and withdrawal for a practice target describe access, not agent performance." },
@@ -194,7 +195,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/watch/observabilityBridge.ts", why: "observability ingestion; external reports are self-reported" },
   { module: "src/watch/otlpReceiver.ts", why: "OTLP telemetry an agent runtime sends about itself; self-reported, digests only, never maturity evidence" },
   { module: "src/bridge/sessionObservations.ts", why: "session hook reports in Claude Code's or Codex's own words; self-reported, never maturity evidence" },
-  { module: "src/workspaces/workspaceRouter.ts", why: "workspace override refusal" }
+  { module: "src/workspaces/workspaceLeaseAdmission.ts", why: "workspace override refusal" }
 ];
 
 const EMITTERS_BY_ID = new Map(EVIDENCE_EMITTERS.map((entry) => [entry.id, entry]));

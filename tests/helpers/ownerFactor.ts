@@ -38,3 +38,14 @@ export function hostFixtureLogin(root: string, username = "admin"): { oneTimeCod
   if (!hostVaultExists(root)) initHostVault(root);
   return { oneTimeCode: nextFixtureCode({ kind: "host", root, username, userId: user.userId }) };
 }
+
+/** A real authenticated Studio cookie, including a paired authenticator when required. */
+export async function fixtureSessionCookie(workspace: string, url: string, username: string, password: string) {
+  const login = await fetch(`${url}/auth/login`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password, ...fixtureLogin(workspace, username) })
+  });
+  const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];
+  if (login.status !== 200 || !cookie) throw new Error(`Studio test sign-in failed for ${username} (HTTP ${login.status}).`);
+  return cookie;
+}

@@ -375,8 +375,8 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     });
 
     function recordRefusal(reason: "adapter_launch_failed" | "dsh_launch_changed"): void {
-      const refusal = { exitCode: null, spawnObserved: false, refused: reason };
-      ledger.appendEvidence({ sessionId, runtime: "any", eventType: "agent_process_exited", payload: JSON.stringify(refusal),
+      const refusal = { auditType: "ADAPTER_LAUNCH_REFUSED", exitCode: null, spawnObserved: false, refused: reason };
+      ledger.appendEvidence({ sessionId, runtime: "any", eventType: "audit", payload: JSON.stringify(refusal),
         payloadExt: "json", inline: true, meta: { adapterId: adapter.id, agentId, ...refusal, source: "adapters", trustTier: "OBSERVED" } });
       ledger.sealSession(sessionId);
     }

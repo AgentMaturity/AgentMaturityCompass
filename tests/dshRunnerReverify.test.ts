@@ -69,9 +69,11 @@ describe("AMC-1520 adapterRunner.ts — DSH launch files are re-verified at spaw
     expect(verifyLedgerIntegrity(workspace)).toMatchObject({ ok: true, errors: [] });
     const ledger = openLedger(workspace);
     try {
-      const exited = ledger.getAllEvents().filter((event) => event.event_type === "agent_process_exited");
-      expect(exited).toHaveLength(1);
-      expect(JSON.parse(exited[0]!.meta_json)).toMatchObject({ spawnObserved: false, refused: "dsh_launch_changed" });
+      const events = ledger.getAllEvents();
+      expect(events.some(row => row.event_type.startsWith("agent_process_"))).toBe(false);
+      const refusal = events.filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "ADAPTER_LAUNCH_REFUSED");
+      expect(refusal).toHaveLength(1);
+      expect(JSON.parse(refusal[0]!.meta_json)).toMatchObject({ spawnObserved: false, refused: "dsh_launch_changed" });
     } finally { ledger.close(); }
   });
   test.each(["agent_process_started", "agent_stdout"])("a failed %s write stops the command and fails the run", async eventType => {
@@ -99,8 +101,10 @@ describe("AMC-1520 adapterRunner.ts — DSH launch files are re-verified at spaw
     try {
       const processEvents = ledger.getAllEvents().filter(row => ["agent_process_started", "agent_stdout",
         "agent_stderr", "agent_process_exited"].includes(row.event_type));
-      expect(processEvents.map(row => row.event_type)).toEqual(["agent_process_exited"]);
-      expect(JSON.parse(processEvents[0]!.meta_json)).toMatchObject({
+      expect(processEvents).toHaveLength(0);
+      const refusal = ledger.getAllEvents().filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "ADAPTER_LAUNCH_REFUSED");
+      expect(refusal).toHaveLength(1);
+      expect(JSON.parse(refusal[0]!.meta_json)).toMatchObject({
         spawnObserved: false, exitCode: null, refused: "adapter_launch_failed"
       });
     } finally { ledger.close(); }

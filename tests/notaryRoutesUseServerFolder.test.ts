@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { NOTARY_DIR_REFUSED } from "../src/api/cryptoRouter.js";
 import { notaryInitCli, notaryStatusCliAsync } from "../src/notary/notaryCli.js";
@@ -32,12 +33,7 @@ interface Fixture {
   viewer: string;
 }
 
-async function login(url: string, username: string, password: string): Promise<string> {
-  const response = await fetch(`${url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username, password }) });
-  expect(response.status, username).toBe(200);
-  return String(response.headers.get("set-cookie") ?? "").split(";", 1)[0]!;
-}
+
 
 async function fixture(options: { externalServerSigner?: boolean } = {}): Promise<Fixture> {
   const base = mkdtempSync(join(tmpdir(), "amc-notary-routes-"));
@@ -75,9 +71,9 @@ async function fixture(options: { externalServerSigner?: boolean } = {}): Promis
   closers.push(() => api.close());
   return {
     url: api.url, workspace, serverNotary, scratch, marker,
-    owner: await login(api.url, "owner", "owner-password"),
-    operator: await login(api.url, "operator", "operator-password"),
-    viewer: await login(api.url, "viewer", "viewer-password")
+    owner: await fixtureSessionCookie(workspace, api.url, "owner", "owner-password"),
+    operator: await fixtureSessionCookie(workspace, api.url, "operator", "operator-password"),
+    viewer: await fixtureSessionCookie(workspace, api.url, "viewer", "viewer-password")
   };
 }
 

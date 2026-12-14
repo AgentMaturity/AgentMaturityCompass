@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultPassportPolicy } from "../src/passport/passportPolicySchema.js";
 import { passportLatestCachePath, savePassportPolicy } from "../src/passport/passportStore.js";
@@ -43,11 +44,7 @@ function prepareWorkspace(): { base: string; workspace: string; scratch: string 
   return { base, workspace, scratch };
 }
 
-async function signIn(url: string, username: string, password: string): Promise<string> {
-  const login = await fetch(`${url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username, password }) });
-  expect(login.status).toBe(200);
-  return String(login.headers.get("set-cookie") ?? "").split(";", 1)[0]!;
-}
+
 
 async function studio(): Promise<Fixture> {
   const prepared = prepareWorkspace();
@@ -55,7 +52,7 @@ async function studio(): Promise<Fixture> {
   addUser({ workspace: prepared.workspace, username: "viewer", roles: ["VIEWER"], password: "viewer-password" });
   const api = await startStudioApiServer({ workspace: prepared.workspace, host: "127.0.0.1", port: 0, token: "test-admin-token" });
   closers.push(() => api.close());
-  return { ...prepared, url: api.url, owner: await signIn(api.url, "owner", "owner-password"), viewer: await signIn(api.url, "viewer", "viewer-password") };
+  return { ...prepared, url: api.url, owner: await fixtureSessionCookie(prepared.workspace, api.url, "owner", "owner-password"), viewer: await fixtureSessionCookie(prepared.workspace, api.url, "viewer", "viewer-password") };
 }
 
 async function call(url: string, cookie: string, method = "GET", body?: unknown): Promise<{ status: number; text: string }> {

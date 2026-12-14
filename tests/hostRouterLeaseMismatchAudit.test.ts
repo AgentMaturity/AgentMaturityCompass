@@ -1,13 +1,13 @@
 import { createServer, request as httpRequest } from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { createHostUser, createWorkspaceRecord, initHostDb } from "../src/workspaces/hostDb.js";
+import { createHostUser, createWorkspaceRecord, initHostDb, setWorkspaceStatus } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 
@@ -144,6 +144,33 @@ describe("host router lease workspace mismatch", () => {
     expect(ledgerCounts(workspaceB)).toEqual(beforeB);
     expect(ledgerCounts(workspaceA)).toEqual(beforeA);
   }, 40_000);
+
+  test("a cached issuer loses authority immediately after suspension", async () => {
+    const { hostDir, workspaceA, workspaceB } = setupHost();
+    const token = issueLeaseOfA(workspaceA);
+    const before = ledgerCounts(workspaceB);
+    await withRouter(hostDir, async port => {
+      const first = await postIntent(port, "ws-b", token);
+      const after = ledgerCounts(workspaceB);
+      expect(after).not.toEqual(before);
+      setWorkspaceStatus(hostDir, "ws-a", "SUSPENDED");
+      expect(await postIntent(port, "ws-b", token)).toEqual(first);
+      expect(ledgerCounts(workspaceB)).toEqual(after);
+    });
+  }, 60_000);
+
+  test("a lease claim cannot initialize a workspace known only to the host directory", async () => {
+    const { hostDir, workspaceB } = setupHost();
+    const before = ledgerCounts(workspaceB);
+    await withRouter(hostDir, async port => {
+      createWorkspaceRecord({ hostDir, workspaceId: "ws-new", name: "Unused" });
+      const target = hostWorkspaceDir(hostDir, "ws-new");
+      expect(existsSync(target)).toBe(false);
+      expect((await postIntent(port, "ws-b", unsignedClaim("ws-new"))).status).toBe(403);
+      expect(existsSync(target)).toBe(false);
+      expect(ledgerCounts(workspaceB)).toEqual(before);
+    });
+  }, 60_000);
 
   test("a token naming a workspace with no host record is refused and writes no ledger row", async () => {
     const { hostDir, workspaceA, workspaceB } = setupHost();

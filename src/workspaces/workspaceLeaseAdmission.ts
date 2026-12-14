@@ -39,39 +39,38 @@ export function verifyWorkspaceLeaseToken(
   leaseToken: string
 ): LeaseAdmission {
   try {
-    return manager.withWorkspace(workspaceId, (context) => {
-      const revocations = readRevokedLeaseIds(context.workspaceDir);
-      if (!revocations.ok) {
-        return {
-          ok: false,
-          error: `lease revocation signature invalid: ${revocations.reason}`,
-          status: 401
-        };
-      }
-      const revokedLeaseIds = revocations.ids;
-      const verification = verifyLeaseToken({
-        workspace: context.workspaceDir,
-        token: leaseToken,
-        expectedWorkspaceId: workspaceId,
-        revokedLeaseIds
-      });
-      if (verification.ok) {
-        return { ok: true, status: 200 };
-      }
-      const error = verification.error ?? "lease verification failed";
-      const status = error.includes("scope denied") ||
-        error.includes("route denied") ||
-        error.includes("model denied") ||
-        error.includes("agent mismatch") ||
-        error.includes("workspace mismatch")
-        ? 403
-        : 401;
+    const workspace = manager.existingWorkspaceDir(workspaceId);
+    const revocations = readRevokedLeaseIds(workspace);
+    if (!revocations.ok) {
       return {
         ok: false,
-        error,
-        status
+        error: `lease revocation signature invalid: ${revocations.reason}`,
+        status: 401
       };
+    }
+    const revokedLeaseIds = revocations.ids;
+    const verification = verifyLeaseToken({
+      workspace: workspace,
+      token: leaseToken,
+      expectedWorkspaceId: workspaceId,
+      revokedLeaseIds
     });
+    if (verification.ok) {
+      return { ok: true, status: 200 };
+    }
+    const error = verification.error ?? "lease verification failed";
+    const status = error.includes("scope denied") ||
+      error.includes("route denied") ||
+      error.includes("model denied") ||
+      error.includes("agent mismatch") ||
+      error.includes("workspace mismatch")
+      ? 403
+      : 401;
+    return {
+      ok: false,
+      error,
+      status
+    };
   } catch (error) {
     return {
       ok: false,
@@ -83,50 +82,49 @@ export function verifyWorkspaceLeaseToken(
 
 function appendOverrideAudit(manager: WorkspaceManager, urlWorkspaceId: string, claimWorkspaceId: string, pathname: string): void {
   try {
-    manager.withWorkspace(urlWorkspaceId, (context) => {
-      const ledger = openLedger(context.workspaceDir);
-      try {
-        const sessionId = `host-router-${Date.now()}`;
-        const payload = JSON.stringify({
+    const workspace = manager.existingWorkspaceDir(urlWorkspaceId);
+    const ledger = openLedger(workspace);
+    try {
+      const sessionId = `host-router-${Date.now()}`;
+      const payload = JSON.stringify({
+        auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
+        severity: "HIGH",
+        leaseWorkspaceId: claimWorkspaceId,
+        requestedWorkspaceId: urlWorkspaceId,
+        path: pathname
+      });
+      ledger.startSession({
+        sessionId,
+        runtime: "unknown",
+        binaryPath: "amc-host-router",
+        binarySha256: sha256Hex("amc-host-router")
+      });
+      ledger.appendEvidenceWithReceipt({
+        sessionId,
+        runtime: "unknown",
+        eventType: "audit",
+        payload,
+        inline: true,
+        payloadExt: "json",
+        meta: {
           auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
           severity: "HIGH",
           leaseWorkspaceId: claimWorkspaceId,
           requestedWorkspaceId: urlWorkspaceId,
-          path: pathname
-        });
-        ledger.startSession({
-          sessionId,
-          runtime: "unknown",
-          binaryPath: "amc-host-router",
-          binarySha256: sha256Hex("amc-host-router")
-        });
-        ledger.appendEvidenceWithReceipt({
-          sessionId,
-          runtime: "unknown",
-          eventType: "audit",
-          payload,
-          inline: true,
-          payloadExt: "json",
-          meta: {
-            auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
-            severity: "HIGH",
-            leaseWorkspaceId: claimWorkspaceId,
-            requestedWorkspaceId: urlWorkspaceId,
-            trustTier: "OBSERVED"
-          },
-          receipt: {
-            kind: "guard_check",
-            agentId: "unknown",
-            providerId: "host-router",
-            model: null,
-            bodySha256: sha256Hex(Buffer.from(payload, "utf8"))
-          }
-        });
-        ledger.sealSession(sessionId);
-      } finally {
-        ledger.close();
-      }
-    });
+          trustTier: "OBSERVED"
+        },
+        receipt: {
+          kind: "guard_check",
+          agentId: "unknown",
+          providerId: "host-router",
+          model: null,
+          bodySha256: sha256Hex(Buffer.from(payload, "utf8"))
+        }
+      });
+      ledger.sealSession(sessionId);
+    } finally {
+      ledger.close();
+    }
   } catch {
     // best effort audit logging
   }
