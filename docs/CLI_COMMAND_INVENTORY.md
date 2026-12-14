@@ -78,8 +78,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc alerts verify` | - | - | - |
 | `amc api` | REST API management | - | - |
 | `amc api docs` | Show API reference documentation summary and link | - | - |
-| `amc api key` | Manage programmatic API keys | - | - |
-| `amc api key create` | Create a programmatic API key and show the secret once | `--scope <scope>`<br>`--label <label>`<br>`--expires-in <duration>`<br>`--json` | - |
+| `amc api key` | Manage a local API key store. Studio does not accept these keys. | - | - |
+| `amc api key create` | Create an API key and show the secret once. Studio does not accept API keys. | `--scope <scope>`<br>`--label <label>`<br>`--expires-in <duration>`<br>`--json` | - |
 | `amc api key list` | List programmatic API keys without printing secrets | `--json` | - |
 | `amc api key revoke` | Revoke a programmatic API key | `--json` | - |
 | `amc api routes` | List all available REST API route families | - | - |

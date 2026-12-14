@@ -91,8 +91,8 @@ AMC provides 1,522 public CLI command paths in the live command inventory.
 | 72 | `amc alerts verify` | - |
 | 73 | `amc api` | REST API management |
 | 74 | `amc api docs` | Show API reference documentation summary and link |
-| 75 | `amc api key` | Manage programmatic API keys |
-| 76 | `amc api key create` | Create a programmatic API key and show the secret once |
+| 75 | `amc api key` | Manage a local API key store. Studio does not accept these keys. |
+| 76 | `amc api key create` | Create an API key and show the secret once. Studio does not accept API keys. |
 | 77 | `amc api key list` | List programmatic API keys without printing secrets |
 | 78 | `amc api key revoke` | Revoke a programmatic API key |
 | 79 | `amc api routes` | List all available REST API route families |
@@ -2315,7 +2315,7 @@ Watch for anomalies and auto-send alerts to configured destinations
 
 #### `amc api key create`
 
-Create a programmatic API key and show the secret once
+Create an API key and show the secret once. Studio does not accept API keys.
 
 
 | Option | Description |
