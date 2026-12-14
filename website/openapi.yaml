@@ -9132,11 +9132,6 @@ paths:
     get:
       tags: [crypto]
       summary: Notary backend and log status
-      parameters:
-        - name: notaryDir
-          in: query
-          schema:
-            type: string
       responses:
         '200':
           description: Notary status
@@ -9161,8 +9156,6 @@ paths:
               required: [outFile]
               properties:
                 outFile:
-                  type: string
-                notaryDir:
                   type: string
       responses:
         '201':
@@ -9680,8 +9673,6 @@ paths:
               required: [outFile]
               properties:
                 outFile:
-                  type: string
-                notaryDir:
                   type: string
       responses:
         '200':

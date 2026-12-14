@@ -135,10 +135,11 @@ test("actual attestation and admin API producers await the provider and publish 
   const f = await prepared(), server = await startNotaryServer({ notaryDir: f.root }); closers.push(server.close);
   const attest = await call(f.config.notary.unixSocketPath!, "/attest/current"); expect(attest.status).toBe(200); expect(verifyNotaryAttestResponse(attest.body).ok).toBe(true);
   const input = join(f.root, "input.bin"), output = join(f.root, "api.sig.json"), bytes = Buffer.from("actual admin route owned input"); writeFileSync(input, bytes);
-  expect((await api("/api/v1/crypto/notary/sign", { notaryDir: f.root, kind: "BUNDLE", inFile: input, outFile: output }, f.root)).status).toBe(201);
+  vi.stubEnv("AMC_NOTARY_DIR", f.root);
+  expect((await api("/api/v1/crypto/notary/sign", { kind: "BUNDLE", inFile: input, outFile: output }, f.root)).status).toBe(201);
   expect(verifyNotarySignResponse(JSON.parse(readFileSync(output, "utf8")), bytes).ok).toBe(true);
-  expect((await api("/api/v1/crypto/notary/attest", { notaryDir: f.root, outFile: join(f.root, "crypto.amcattest") }, f.root)).status).toBe(201);
-  expect((await api("/api/v1/attest/notary", { notaryDir: f.root, outFile: join(f.root, "export.amcattest") }, f.root, true)).status).toBe(200);
+  expect((await api("/api/v1/crypto/notary/attest", { outFile: join(f.root, "crypto.amcattest") }, f.root)).status).toBe(201);
+  expect((await api("/api/v1/attest/notary", { outFile: join(f.root, "export.amcattest") }, f.root, true)).status).toBe(200);
   const trust = withPins(loadTrustContext({ amcHome: join(f.root, "owned-empty-operator"), env: {} }),
     [{ keyId: f.description.keyId, purposes: ["notary"], origin: "independent owned notary operator" }]);
   for (const file of ["crypto.amcattest", "export.amcattest"]) {

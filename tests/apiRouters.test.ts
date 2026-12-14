@@ -1525,8 +1525,8 @@ describe("AMC API routers", () => {
   test("crypto router covers notary, cert, merkle, and receipts chain routes", async () => {
     const ws = workspace();
     const cases = [
-      ["/api/v1/crypto/notary/status", "GET", undefined, "/api/v1/crypto/notary/status?notaryDir=notary", 200],
-      ["/api/v1/crypto/notary/pubkey", "GET", undefined, "/api/v1/crypto/notary/pubkey?notaryDir=notary", 200],
+      ["/api/v1/crypto/notary/status", "GET", undefined, undefined, 200],
+      ["/api/v1/crypto/notary/pubkey", "GET", undefined, undefined, 200],
       ["/api/v1/crypto/notary/attest", "POST", { outFile: "bundle.amcattest" }, undefined, 201],
       ["/api/v1/crypto/notary/verify-attest", "POST", { file: "bundle.amcattest" }, undefined, 200],
       ["/api/v1/crypto/notary/sign", "POST", { kind: "bundle", inFile: "in.txt", outFile: "out.sig" }, undefined, 201],
@@ -1546,6 +1546,9 @@ describe("AMC API routers", () => {
     for (const [pathname, method, body, url, status] of cases) {
       await assertJsonRoute(handleCryptoRoute, { pathname, method, body, url, workspace: ws }, status);
     }
+    // The notary routes use the server's own notary folder and refuse a request that names one.
+    expect((await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/notary/status", method: "GET", url: "/api/v1/crypto/notary/status?notaryDir=notary", workspace: ws })).status).toBe(400);
+    expect((await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/notary/attest", method: "POST", body: { outFile: "bundle.amcattest", notaryDir: "notary" }, workspace: ws })).status).toBe(400);
     // P0-51: prove writes only under .amc/transparency/proofs/.
     for (const outFile of ["proof.json", "../proof.amcproof", "/tmp/proof.amcproof", ".amc/transparency/proofs"]) {
       const refused = await callRoute(handleCryptoRoute, { pathname: "/api/v1/crypto/merkle/prove", method: "POST", body: { entryHash: "abc", outFile }, workspace: ws });

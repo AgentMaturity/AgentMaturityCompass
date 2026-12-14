@@ -7,6 +7,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
+import { refuseNotaryDir } from './cryptoRouter.js';
 
 function parseBadgeLevel(value: string): number | null {
   const level = Number(value);
@@ -122,12 +123,12 @@ export async function handleExportRoute(
   if (pathname === '/api/v1/attest/notary' && method === 'POST') {
     try {
       const body = await bodyJson<{ outFile: string; notaryDir?: string }>(req);
+      if (refuseNotaryDir(res, body.notaryDir !== undefined)) return true;
       if (!body.outFile) {
         apiError(res, 400, 'outFile required'); return true;
       }
       const { notaryAttestCliAsync } = await import('../notary/notaryCli.js');
       const result = await notaryAttestCliAsync({
-        notaryDir: body.notaryDir,
         workspace,
         outFile: body.outFile,
       });
