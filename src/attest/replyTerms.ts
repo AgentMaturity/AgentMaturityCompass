@@ -8,16 +8,18 @@ export function containsRequiredTerms(text: string, terms: string): boolean {
   // recognized in linear time. Only a space between adjacent digits can extend a group.
   const tokens = Array.from(source.matchAll(/[\p{L}\p{N}\p{M}_]+/gu));
   let groupStart = -1;
-  for (const match of tokens.reverse()) {
+  for (const [i, match] of tokens.reverse().entries()) {
     const token = match[0];
     const end = match.index + token.length;
     const before = source.slice(Math.max(0, match.index - 4), match.index);
     const grouped = end + 1 === groupStart;
-    groupStart = /\p{N} $/u.test(before) && (/^\p{N}{3}$/u.test(token) || (grouped && /^\p{N}{2}$/u.test(token)))
+    const followsNumber = before.endsWith(" ") && /^\p{N}+$/u.test(tokens[i + 1]?.[0] ?? "") &&
+      tokens[i + 1]!.index + tokens[i + 1]![0].length + 1 === match.index;
+    groupStart = followsNumber && (/^\p{N}{3}(?!\p{N})/u.test(token) || (grouped && /^\p{N}{2}$/u.test(token)))
       ? match.index : -1;
-    if (grouped || groupStart >= 0) continue;
     if (!missing.has(token)) continue;
     if (/^\p{N}+$/u.test(token)) {
+      if (grouped || groupStart >= 0) continue;
       // Reject signed and fractional forms, times and grouped amounts. NFKC maps narrow NBSP to space.
       const after = source.slice(end, end + 3);
       if (/[+−.,٫٬-]$|\p{N}[:/⁄'’]$/u.test(before) || /^[.,:/⁄'’٫٬]\p{N}/u.test(after)) continue;

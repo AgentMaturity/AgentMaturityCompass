@@ -10,6 +10,7 @@
  * A task is one run id, or one recorded session when no run id is set. A note says what changed in the numbers and
  * from which rows; it never names a cause and never says an agent is safe, unsafe, degraded or broken.
  */
+import { KeyProviderError } from "../keys/provider.js";
 import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { BRIDGE_COPY, excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -108,8 +109,10 @@ export function readObservedRows(workspace: string, input: { agentId: string; si
     const rows = events.slice(0, OBSERVED_ROW_LIMIT).reverse().map((event) =>
       rowOf({ ...event, meta_json: openedMetadataJson(workspace, event) }, input.agentId)).filter((row): row is ObservedRow => row !== null);
     return { rows, truncated: events.length > OBSERVED_ROW_LIMIT };
-  } catch {
-    return { rows: [], truncated: false };
+  } catch (error) {
+    if (error instanceof KeyProviderError)
+      throw new KeyProviderError(error.code, error.provider, "Cannot read protected activity. Check access to the ledger key.");
+    throw new Error("Cannot read recorded activity. Check the ledger before comparing traffic.");
   } finally {
     ledger.close();
   }

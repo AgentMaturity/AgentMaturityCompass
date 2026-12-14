@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, vi } from "vitest";
 import { verifyDsse } from "../src/attest/dsse.js";
-import { readerTrustFor } from "../src/claims/evidenceProvenance.js";
+import { evidenceProducer, readerTrustFor } from "../src/claims/evidenceProvenance.js";
 import { getSigningPublicKeyPem } from "../src/crypto/keys.js";
 import { diagnosticEvidenceWindow } from "../src/diagnostic/evidenceWindow.js";
 import { runNeutralImport } from "../src/importers/neutralImporter.js";
@@ -27,6 +27,21 @@ test("the standard importer cannot retain a voice report as an ordinary log or c
   const { plan } = runNeutralImport({ workspace: root, inputPath, mode: "dry-run" });
   expect(plan.candidateCount).toBe(0);
   expect(plan.unsupported[0]?.reason).toContain("--livekit");
+});
+
+test("a voice report stays private in batches and nested event files", () => {
+  const root = mkdtempSync(join(tmpdir(), "amc-voice-batch-"));
+  for (const [name, value] of [
+    ["events.json", JSON.stringify([sample])],
+    ["events.jsonl", JSON.stringify({ type: "example" }) + "\n" + JSON.stringify(sample)],
+    ["config.json", JSON.stringify({ events: [{ report: sample }] })]
+  ] as const) {
+    const inputPath = join(root, name);
+    writeFileSync(inputPath, value);
+    const { plan } = runNeutralImport({ workspace: root, inputPath, mode: "dry-run" });
+    expect(plan.candidateCount, name).toBe(0);
+    expect(plan.unsupported[0]?.reason).toContain("--livekit");
+  }
 });
 
 test("LiveKit import signs only a voice summary and message origins, never transcripts, audio locations or original bytes", async () => {
@@ -74,6 +89,17 @@ test("LiveKit import signs only a voice summary and message origins, never trans
     await expect(run()).rejects.toThrow(/changed/i);
     expect(entries()).toHaveLength(0);
     writeFileSync(path, original);
+    const barrier = (sql: string) => {
+      const ledger = openLedger(workspace);
+      try { ledger.db.exec(sql); } finally { ledger.close(); }
+    };
+    barrier(`CREATE TRIGGER fail_sealing BEFORE UPDATE OF session_seal_sig ON sessions
+      WHEN NEW.session_id LIKE 'voice-livekit-v1-%'
+      BEGIN SELECT RAISE(ABORT, 'unable to seal voice rows'); END`);
+    try {
+      await expect(run()).rejects.toThrow(/unable to seal voice rows/i);
+      expect(entries()).toHaveLength(0);
+    } finally { barrier("DROP TRIGGER fail_sealing"); }
     const result = await run();
     expect(result).toMatchObject({ applied: true, monitor, score: null, turns: 2, finalTranscripts: 1 });
     expect(entries()).toHaveLength(3);
@@ -96,6 +122,7 @@ test("LiveKit import signs only a voice summary and message origins, never trans
         const payload = readEventPayload(workspace, row);
         if (payload.status !== "ok") throw new Error("Voice row unreadable.");
         expect(payload.bytes.toString("utf8") + row.meta_json).not.toMatch(restricted);
+        expect(evidenceProducer(row)).toBe("import");
         expect(row.writer_sig).toBeTruthy();
       }
       const observed = diagnosticEvidenceWindow({ ledger, workspace, agentId: "default", reader: readerTrustFor(workspace),

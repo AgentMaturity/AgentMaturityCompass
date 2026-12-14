@@ -41,6 +41,7 @@ export const PRODUCER_BY_SOURCE: Readonly<Record<string, Exclude<EvidenceProduce
   sample: "synthetic",
   // P2-27 seeded fixture captures remain synthetic even if a claim flag is absent or mislabelled.
   "assurance.executed": "synthetic",
+  livekit: "import",
   eval_import: "import",
   import: "import",
   watch: "import",

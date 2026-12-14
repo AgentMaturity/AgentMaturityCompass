@@ -42,6 +42,20 @@ export type VoiceSummary = z.infer<typeof voiceSummary>;
 
 export function summaryId(summary: VoiceSummary): string { return sha256Hex(jcs(summary)!); }
 
+/** Inspect the whole document before generic retention, including JSONL batches and YAML aliases. */
+export function containsLiveKitReport(document: unknown): boolean {
+  const pending = [document];
+  const seen = new Set<object>();
+  while (pending.length) {
+    const item = pending.pop();
+    if (!item || typeof item !== "object" || seen.has(item)) continue;
+    seen.add(item);
+    if ("job_id" in item && "room_id" in item && ("chat_history" in item || "audio_recording_path" in item)) return true;
+    for (const child of Object.values(item)) if (child && typeof child === "object") pending.push(child);
+  }
+  return false;
+}
+
 function summarize(raw: Buffer, agentId: string): VoiceSummary {
   const source = new TextDecoder("utf-8", { fatal: true }).decode(raw);
   assertNoDuplicateJsonKeys(source);

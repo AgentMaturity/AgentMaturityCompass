@@ -18,6 +18,7 @@ import { parseDetectedCallbackTelemetry, parseCallbackTelemetry, callbackTelemet
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { containedPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
+import { containsLiveKitReport } from "./livekitReport.js";
 import { canonicalize } from "../utils/json.js";
 import { neutralExternalEvidenceProfiles } from "./externalEvidenceExport.js";
 import { buildImportedDiagnosticReport, renderImportedReportMarkdown, normalizedImportBody, type NeutralImportProjection } from "./neutralImportPresentation.js";
@@ -496,8 +497,7 @@ function parseCandidates(input: { workspace: string; inputPath: string; agentId?
         : `Could not parse ${format.toUpperCase()}. Inspect the source locally for malformed records or an unsupported version; parser excerpts are omitted to protect source values.` });
       continue;
     }
-    if (parsed && typeof parsed === "object" && "job_id" in parsed && "room_id" in parsed &&
-        ("chat_history" in parsed || "audio_recording_path" in parsed)) {
+    if (containsLiveKitReport(parsed)) {
       unsupported.push({ path: file, digest: sha256Hex(raw), format, kind: "unsupported-shape",
         reason: "Use amc import FILE --livekit for hash-only voice reports." });
       continue;

@@ -21,6 +21,7 @@ import {
 } from "../runtime/runManager.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { parseWindowToMs } from "../utils/time.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { observedRates, readObservedRows } from "../watch/observedTraffic.js";
 import { activateKillSwitch, killSwitchStatus, releaseKillSwitch, type KillSwitchRecord } from "../runtime/killSwitch.js";
 import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
@@ -116,7 +117,7 @@ export async function handleRuntimeRoute(
       const { rows, truncated } = readObservedRows(workspace, { agentId, sinceTs, untilTs });
       apiSuccess(res, { agentId, sinceTs, untilTs, rowsRead: rows.length, truncated, ...observedRates(rows) });
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "could not read tool rates");
+      apiError(res, err instanceof KeyProviderError ? err.status : 400, err instanceof Error ? err.message : "could not read tool rates");
     }
     return true;
   }

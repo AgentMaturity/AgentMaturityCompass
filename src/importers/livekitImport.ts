@@ -5,6 +5,7 @@ import { recordingMonitor } from "../attest/recordingMonitor.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
 import { openLedger } from "../ledger/ledger.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
@@ -71,9 +72,11 @@ export function importLiveKit(workspace: string, trust: TrustContext, file: stri
         eventType: "audit", ts: at, payload: jcs(data)!, inline: true, payloadExt: "json", meta: { ...meta, phase } });
       for (const origin of summary.origins) append("turn", { runId, ...origin });
       append("summary", envelope);
+      // A session is also the deduplication key. Admit it only if all rows and the seal commit together.
+      ledger.sealSession(sessionId);
       return true;
     });
-    if (applied) ledger.sealSession(sessionId);
+    if (applied) recordLedgerHead(workspace, "sqlite");
   } finally { ledger.close(); }
   return { ...readVoiceResult(workspace, trust, runId), reviewDigest: runId, applied };
 }

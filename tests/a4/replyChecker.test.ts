@@ -1,5 +1,6 @@
 import jcs from "canonicalize";
 import { expect, test } from "vitest";
+import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { signDsse } from "../../src/attest/dsse.js";
 import { verifyReplyCheck, verifyRunManifest } from "../../src/attest/runManifestVerification.js";
 import { REPLY_TYPE, replyProof, replyRules } from "../../src/attest/replyCheckSchema.js";
@@ -7,6 +8,10 @@ import { wilsonInterval } from "../../src/experiments/stats.js";
 import { getPrivateKeyPem, getPublicKeyPem } from "../../src/crypto/keys.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { artifact, hash, manifest, reserve, roles, sample, seed } from "../helpers/replyCheckFixture.js";
+
+test("a word ending in a digit stays a word before a three-digit count", () => {
+  expect(containsRequiredTerms("Model GPT4 123 tasks", "GPT4\n123")).toBe(true);
+});
 
 test("signed term checks distinguish amounts, words and split text blocks", async () => {
   for (const [text, passed] of [
@@ -19,6 +24,8 @@ test("signed term checks distinguish amounts, words and split text blocks", asyn
     ["Budget 30, gap 10’000", false],
     ["Budget 30, gap 10\u066b5", false],
     ["Budget 30, gap 1⁄10", false],
+    ["Budget 30, gap 10 000kg", false],
+    ["Budget 30, gap 10 00 000INR", false],
     ["Budget 30, gap 10 00 000", false],
     ["Budget 30, gap 10 00 00 000", false],
     ["Budget 30, gap 10\u202f00\u202f00\u202f00\u202f00\u202f000", false],

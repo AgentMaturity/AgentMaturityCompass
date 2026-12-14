@@ -3,6 +3,7 @@ import { once } from "node:events";
 import YAML from "yaml";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
+import { lockVault, unlockVault } from "../src/vault/vault.js";
 import { closeLedgerDataKeys } from "../src/ledger/encryption/dataKeys.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -92,6 +93,18 @@ test.each([false, true])("Bridge copies consume no lease requests and one Gatewa
     expect((await post(10, 43)).status).toBe(429);
     expect((await post(10, 44)).status).toBe(200);
     expect(calls).toBe(2);
+    if (protectedLedger) {
+      closeLedgerDataKeys(workspace);
+      vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+      lockVault(workspace);
+      try {
+        expect(() => readObservedRows(workspace, { agentId, sinceTs: 0, untilTs: Date.now() }))
+          .toThrow(/KEY_PROVIDER_UNAVAILABLE/);
+      } finally {
+        vi.stubEnv("AMC_VAULT_PASSPHRASE", "local-bridge-usage-fixture");
+        unlockVault(workspace, "local-bridge-usage-fixture");
+      }
+    }
   } finally {
     await bridge?.close();
     await gateway?.close();
