@@ -3306,6 +3306,8 @@ export interface DiagnosticReport {
     selfReported: number;
   };
   evidenceReadiness?: DiagnosticEvidenceReadiness;
+  /** Exact counts from the same rows as evidenceTrustCoverage. Older runs only recorded rounded shares. */
+  evidenceTierCounts?: { observed: number; attested: number; selfReported: number };
   /** Non-audit rows this agent recorded in the window, scored or not; absent in reports written before it. */
   recordedActivity?: { events: number; sessions: number };
   /** Questions a person marked as not applying to this agent, left out of the averages (P1); absent in older reports. */

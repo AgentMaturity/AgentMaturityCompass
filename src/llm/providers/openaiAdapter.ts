@@ -34,6 +34,7 @@
  * `AMC_LLM_STREAM_USAGE_MISSING`. Emitting zeros instead would sign a row saying
  * the step cost nothing.
  */
+import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId } from "../streamChunk.js";
 import type { ContentBlock, StreamChunk, StreamTokenUsage, SuccessfulFinishKind } from "../streamChunk.js";
@@ -169,6 +170,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 
     let parsed: unknown;
     try {
+      if (response.reportModel) assertNoDuplicateJsonKeys(event.data);
       parsed = JSON.parse(event.data);
     } catch {
       throw protocolFailure("received an event whose data is not JSON");

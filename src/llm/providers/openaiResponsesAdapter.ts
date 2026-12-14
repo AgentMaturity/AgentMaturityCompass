@@ -5,6 +5,7 @@
  * https://developers.openai.com/api/docs/guides/function-calling
  * https://github.com/openai/openai-node/blob/master/src/resources/responses/responses.ts
  */
+import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage } from "../streamChunk.js";
 import type { LlmAdapter } from "../adapter/adapterTypes.js";
@@ -84,7 +85,7 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
     }
   }
   for await (const event of sseEvents(response.body)) {
-    let parsed: unknown; try { parsed = JSON.parse(event.data); } catch { return fail("event is not JSON"); }
+    let parsed: unknown; try { if (response.reportModel) assertNoDuplicateJsonKeys(event.data); parsed = JSON.parse(event.data); } catch { return fail("event is not JSON"); }
     const frame = object(parsed); if (!frame) return fail("event is not an object");
     const model = object(frame.response)?.model;
     if (model !== undefined) response.reportModel?.(model);

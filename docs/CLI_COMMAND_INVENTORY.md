@@ -1007,6 +1007,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc passport` | Agent Passport (shareable maturity credential) | - | - |
 | `amc passport badge` | Print deterministic single-line badge from latest cache | `--scope <scope>`<br>`--id <agentId>` | - |
 | `amc passport capabilities-add` | Add capability declaration to agent passport | `--agent <id>`<br>`--capability <name>`<br>`--evidence <eventId>` | - |
+| `amc passport card` | Review an agent passport for signed A2A discovery. Only an approved command opens a local listener. | `--bundle <file>`<br>`--name <name>`<br>`--endpoint <url>`<br>`--replay-origin <origin>`<br>`--port <port>`<br>`--approve <digest>`<br>`--json` | - |
 | `amc passport compare` | Compare two agents by passport maturity dimensions | - | - |
 | `amc passport create` | Create deterministic signed .amcpass artifact | `--scope <scope>`<br>`--out <file.amcpass>`<br>`--id <id>` | - |
 | `amc passport export-latest` | Export latest passport for a scope to .amcpass | `--scope <scope>`<br>`--out <file.amcpass>`<br>`--id <id>` | - |

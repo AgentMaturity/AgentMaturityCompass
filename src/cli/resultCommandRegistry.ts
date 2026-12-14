@@ -187,6 +187,7 @@ export const RESULT_COMMANDS: readonly ResultCommand[] = [
   self("cert verify", "certificate"),
   self("enforce verify-certificate", "enforce:proofCertificate"),
   self("enforce formal-verify", "enforce:formalVerification"),
+  self("passport card", "passport"),
   self("passport create", "passport"),
   self("passport show", "passport"),
   self("passport verify", "passport"),

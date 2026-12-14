@@ -2135,6 +2135,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   if (path.length > 0) assertOwnerMode(process.cwd(), path);
+  if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.

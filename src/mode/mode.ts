@@ -129,6 +129,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "domain apply --sign-profile",
     "domain apply --activate-profile",
     "catalog compile",
+    "passport card",
     "control results sign",
     "alerts init",
     "alerts test",

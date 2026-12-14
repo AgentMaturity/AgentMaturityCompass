@@ -7,7 +7,7 @@ import { getSigningKey, getSigningPublicKeyPem } from "../crypto/keys.js";
 import { signingKeyIdentity } from "../keys/algorithmPolicy.js";
 import { sha256Hex } from "../utils/hash.js";
 import { cardEvidence, requireCardOwner } from "./cardEvidence.js";
-import { signedPassportRevocation } from "./passportRevocationList.js";
+import { passportRevocationStatus } from "./passportStore.js";
 
 const path = "/.well-known/agent-card.json";
 const extension = "urn:amc:agent-evidence:v1";
@@ -82,7 +82,7 @@ export async function openPassportCard(workspace: string, options: CardOptions) 
   const current = () => {
     requireCardOwner(workspace);
     if (Date.now() < now || Date.now() >= Math.floor(expires / 1000) * 1000 ||
-        cardKey(workspace).keyId !== preview.keyId || signedPassportRevocation(workspace, passportId))
+        cardKey(workspace).keyId !== preview.keyId || passportRevocationStatus(workspace, passportId))
       throw new Error("The card is no longer available.");
   };
   current();

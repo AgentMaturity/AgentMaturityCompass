@@ -35,6 +35,7 @@
  * path yet, and quietly ending the turn would be a behavioural bug wearing a
  * clean stop reason.
  */
+import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
 import { ANTHROPIC_CAPABILITIES } from "../adapter/providerCapabilities.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId } from "../streamChunk.js";
@@ -184,6 +185,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
   try {
   for await (const event of sseEvents(response.body)) {
     if (event.event === "ping") continue;
+    if (response.reportModel) assertNoDuplicateJsonKeys(event.data);
     const frame = parseFrame(event.data);
     const type = typeof frame.type === "string" ? frame.type : (event.event ?? "");
 

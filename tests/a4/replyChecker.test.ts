@@ -10,6 +10,9 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { artifact, hash, manifest, reserve, roles, sample, seed } from "../helpers/replyCheckFixture.js";
 
 test("a word ending in a digit stays a word before a three-digit count", () => {
+  expect(containsRequiredTerms("INR1 200", "200")).toBe(false);
+  expect(containsRequiredTerms("EUR55\u202f200", "200")).toBe(false);
+  expect(containsRequiredTerms("Rs5 20 200", "200")).toBe(false);
   expect(containsRequiredTerms("Model GPT4 123 tasks", "GPT4\n123")).toBe(true);
 });
 

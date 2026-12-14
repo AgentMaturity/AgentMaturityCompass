@@ -3,6 +3,7 @@
  * Output is the existing AMC stream contract; no network, keys, policy or retry
  * decisions occur here. Completed tools are withheld until the terminal sentinel.
  */
+import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { LlmStreamProtocolError } from "../streamProtocol.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage, type FinishReason } from "../streamChunk.js";
@@ -95,7 +96,7 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
       yield { type: "finish", reason }; return;
     }
     let parsed: unknown;
-    try { parsed = JSON.parse(event.data); } catch { fail("SSE data is not JSON"); }
+    try { if (response.reportModel) assertNoDuplicateJsonKeys(event.data); parsed = JSON.parse(event.data); } catch { fail("SSE data is not JSON"); }
     const frame = object(parsed, "frame");
     if (frame.model !== undefined) response.reportModel?.(frame.model);
     if (frame.error !== undefined) {

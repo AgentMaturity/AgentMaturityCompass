@@ -1,5 +1,11 @@
 import type { ReplyRules, ReplyVerdict } from "./replyCheckSchema.js";
 
+const currencies = new Set([...Intl.supportedValuesOf("currency").map(code => code.toLowerCase()), "rs"]);
+function startsAmount(word: string): boolean {
+  const match = /^([a-z]{2,3})?[\p{N}]+$/u.exec(word);
+  return !!match && (!match[1] || currencies.has(match[1]));
+}
+
 /** Literal tokens in reply text, without stemming or arithmetic. No caller-provided regular expressions. */
 export function containsRequiredTerms(text: string, terms: string): boolean {
   const source = text.normalize("NFKC").toLowerCase();
@@ -13,7 +19,7 @@ export function containsRequiredTerms(text: string, terms: string): boolean {
     const end = match.index + token.length;
     const before = source.slice(Math.max(0, match.index - 4), match.index);
     const grouped = end + 1 === groupStart;
-    const followsNumber = before.endsWith(" ") && /^\p{N}+$/u.test(tokens[i + 1]?.[0] ?? "") &&
+    const followsNumber = before.endsWith(" ") && startsAmount(tokens[i + 1]?.[0] ?? "") &&
       tokens[i + 1]!.index + tokens[i + 1]![0].length + 1 === match.index;
     groupStart = followsNumber && (/^\p{N}{3}(?!\p{N})/u.test(token) || (grouped && /^\p{N}{2}$/u.test(token)))
       ? match.index : -1;

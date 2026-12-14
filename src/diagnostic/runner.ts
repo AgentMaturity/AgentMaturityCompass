@@ -88,7 +88,7 @@ import {
   summarizeConfidenceControls
 } from "./confidenceControls.js";
 import { buildQuestionExplainabilityReport, type QuestionExplainabilityInputRow } from "./questionScoreExplainability.js";
-import { evaluateDiagnosticEvidenceReadiness, recordedActivityOf } from "./evidenceReadiness.js";
+import { evaluateDiagnosticEvidenceReadiness, evidenceMix, recordedActivityOf } from "./evidenceReadiness.js";
 import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./reportMarkdown.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
@@ -336,21 +336,7 @@ function missingGateReasonsFromFlags(flags: string[]): string[] {
   return flags.map((flag) => reasons[flag]).filter((reason): reason is string => Boolean(reason));
 }
 
-function computeEvidenceTrustCoverage(events: ParsedEvidenceEvent[]): {
-  observed: number;
-  attested: number;
-  selfReported: number;
-} {
-  if (events.length === 0) return { observed: 0, attested: 0, selfReported: 0 };
-  const observedCount = events.filter((event) => event.trustTier === "OBSERVED" || event.trustTier === "OBSERVED_HARDENED").length;
-  const attestedCount = events.filter((event) => event.trustTier === "ATTESTED").length;
-  const selfCount = events.filter((event) => event.trustTier === "SELF_REPORTED").length;
-  return {
-    observed: Number((observedCount / events.length).toFixed(4)),
-    attested: Number((attestedCount / events.length).toFixed(4)),
-    selfReported: Number((selfCount / events.length).toFixed(4))
-  };
-}
+
 
 function questionIsHighRiskCritical(questionId: string): boolean {
   return [
@@ -1010,7 +996,6 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const traceCorrelationLowCount = countAuditFromMap(eventsAuditMap, "TRACE_CORRELATION_LOW");
     const evidenceCoverage =
       questionScores.filter((score) => score.evidenceEventIds.length > 0 && countedQuestions.some((q) => q.id === score.questionId)).length / Math.max(countedQuestions.length, 1);
-    const trustCoverage = computeEvidenceTrustCoverage(events);
 
     const contradictionPenalty = Math.min(0.5, contradictionCount * 0.05);
     const unsupportedPenalty = Math.min(0.5, unsupportedClaimCount * 0.08);
@@ -1246,7 +1231,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       invalidReceiptsCount: correlation.invalidReceipts,
       correlationWarnings: correlationNotes,
       evidenceCoverage: Number(evidenceCoverage.toFixed(4)),
-      evidenceTrustCoverage: trustCoverage,
+      ...evidenceMix(events),
       recordedActivity: recordedActivityOf(events), questionApplicability: applicability,
       autonomyAllowanceIndex,
       dualityCompliance: {

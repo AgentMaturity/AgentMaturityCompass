@@ -204,3 +204,17 @@ export function summarizeDiagnosticEvidenceReadiness(report: DiagnosticEvidenceR
   const readiness = evaluateDiagnosticEvidenceReadiness(report);
   return { evidenceStatus: readiness.status, claimEligible: readiness.claimEligible };
 }
+
+/** Keep signed counts with their displayed shares. A rare tier can disappear after rounding. */
+export function evidenceMix(events: readonly Pick<ParsedEvidenceEvent, "trustTier">[]) {
+  const counts = { observed: 0, attested: 0, selfReported: 0 };
+  for (const row of events) {
+    if (row.trustTier === "OBSERVED" || row.trustTier === "OBSERVED_HARDENED") ++counts.observed;
+    else if (row.trustTier === "ATTESTED") ++counts.attested;
+    else ++counts.selfReported;
+  }
+  const share = (count: number) => events.length ? Number((count / events.length).toFixed(4)) : 0;
+  return { evidenceTierCounts: counts, evidenceTrustCoverage: {
+    observed: share(counts.observed), attested: share(counts.attested), selfReported: share(counts.selfReported)
+  } };
+}

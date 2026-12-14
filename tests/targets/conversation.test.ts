@@ -235,12 +235,14 @@ test("a reviewed native turn makes one request and uses the signed model ID even
       response.end(JSON.stringify({ error: { message: "Please wait", type: "rate_limit_error" } }));
       return;
     }
-    const frame = { id: "fixture", object: "chat.completion.chunk", created: 1, model: reported,
+    const frame = { id: "fixture", object: "chat.completion.chunk", created: 1,
+      model: reported === "duplicate" ? "local@q4" : reported,
       choices: [{ index: 0, delta: { role: "assistant", content: "Oak" }, finish_reason: null }] };
-    const done = { ...frame, model: reported === "changed-mid-stream" ? "local@q4" : reported, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+    const done = { ...frame, model: reported === "changed-mid-stream" ? "local@q4" : frame.model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
       usage: { prompt_tokens: 12, completion_tokens: 1, total_tokens: 13 } };
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(`data: ${JSON.stringify(frame)}\n\ndata: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`);
+    const data = reported === "duplicate" ? '{"model":"unexpected",' + JSON.stringify(frame).slice(1) : JSON.stringify(frame);
+    response.end(`data: ${data}\n\ndata: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`);
   });
   try {
     vi.stubEnv("AMC_HOME", join(root, "operator"));
@@ -261,7 +263,7 @@ test("a reviewed native turn makes one request and uses the signed model ID even
     const replies = await nativeConversation(workspace, provider, script, "local-name");
     expect(calls).toBe(3);
     expect(replies.map(item => item.text)).toEqual(["Oak", "Oak", "Oak"]);
-    for (const name of ["changed-mid-stream", "wrong-name", undefined]) {
+    for (const name of ["duplicate", "changed-mid-stream", "wrong-name", undefined]) {
       calls = 0;
       reported = name;
       await expect(nativeConversation(workspace, provider, script, name ?? "missing")).rejects.toThrow(/model/i);

@@ -1,3 +1,4 @@
+import { artifactClaim, printClaimResult, withClaimFields } from "./claimOutput.js";
 import type { Command } from "commander";
 
 export function registerPassportCard(passport: Command) {
@@ -16,7 +17,9 @@ export function registerPassportCard(passport: Command) {
       if (!/^\d{1,5}$/.test(opts.port)) throw new Error("Choose a local port or 0.");
       const { openPassportCard } = await import("../passport/agentCard.js");
       const result = await openPassportCard(process.cwd(), { ...opts, port: Number(opts.port), file });
-      if (opts.json) console.log(JSON.stringify(result));
+      const claim = artifactClaim("passport");
+      printClaimResult(claim, opts);
+      if (opts.json) console.log(JSON.stringify(withClaimFields(result, claim)));
       else if (result.phase === "review") {
         console.log("No listener is running. Review the fields that anyone with access to the card could see.");
         console.log(JSON.stringify({ ...result.card, evidence: result.evidence, keyId: result.keyId }, null, 2));

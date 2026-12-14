@@ -8,7 +8,7 @@ import { exportEvidenceBundle, verifyEvidenceBundle } from "../src/bundles/bundl
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { createPassportArtifact } from "../src/passport/passportArtifact.js";
 import { defaultPassportPolicy } from "../src/passport/passportPolicySchema.js";
-import { savePassportPolicy } from "../src/passport/passportStore.js";
+import { revokePassport, savePassportPolicy } from "../src/passport/passportStore.js";
 import { publishPassportRevocation } from "../src/passport/passportRevocationList.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -31,6 +31,7 @@ async function fixture() {
   exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
   const check = await verifyEvidenceBundle(bundle, workspaceSelfTrust(workspace));
   expect(check.ok, check.errors.join(" ")).toBe(true);
+  expect(run).toHaveProperty("evidenceTierCounts");
   const { passport } = createPassportArtifact({ workspace, scopeType: "AGENT", scopeId: "default", outFile: file });
   return { root, workspace, run, passport, args: { file, bundle, name: "Oak desk", endpoint: "https://desk.example/a2a",
     replayOrigin: "https://review.example", port: 0 } };
@@ -68,6 +69,8 @@ test("only the approved summary is served, and both signatures bind a private ve
     expect(summary).toMatchObject({ issuer: "self", passportSha256: sha256Hex(readFileSync(args.file)),
       tier: "UNMEASURED", reach: { scope: "AGENT", questions: run.questionScores.length, withEvidence: 0 },
       replay: { sha256: bundleSha256, url: args.replayOrigin + "/" + bundleSha256 + ".amcbundle" } });
+    revokePassport({ workspace, passportId: passport.passportId, reason: "local first" });
+    expect((await fetch(url)).status).toBe(404);
     publishPassportRevocation(workspace, { passportId: passport.passportId, reason: "fixture" });
     expect((await fetch(url)).status).toBe(404);
     await expect(openPassportCard(workspace, args)).rejects.toThrow(/passport/i);
@@ -104,3 +107,23 @@ test("discovery refuses an old replay, unapproved endpoints, agent mode and subs
   setMode(workspace, "agent");
   await expect(request()).rejects.toThrow(/owner mode/);
 }, 180_000);
+
+test("a mixed card states its weakest tier even when one event is smaller than the displayed precision", async () => {
+  const { cardTier } = await import("../src/passport/cardEvidence.js");
+  const { evidenceMix } = await import("../src/diagnostic/evidenceReadiness.js");
+  const events = Array.from({ length: 20_000 }, () => ({ trustTier: "OBSERVED" as const }));
+  const mixed = evidenceMix([...events, { trustTier: "SELF_REPORTED" }]);
+  expect(mixed.evidenceTrustCoverage.selfReported).toBe(0);
+  expect(cardTier(mixed.evidenceTierCounts, 1)).toBe("SELF_REPORTED");
+  expect(cardTier({ observed: 1, attested: 1, selfReported: 0 }, 1)).toBe("ATTESTED");
+  expect(cardTier({ observed: 3, attested: 0, selfReported: 0 }, 2)).toBe("OBSERVED");
+  expect(cardTier(undefined, 1)).toBe("UNMEASURED");
+  expect(cardTier({ observed: 1, attested: 1, selfReported: 0 }, 0)).toBe("UNMEASURED");
+});
+
+test("a publication requires the ordinary owner signing gate", async () => {
+  const { GOVERNANCE_SIGNING_PATHS } = await import("../src/vault/operatorContext.js");
+  const { OWNER_ONLY_COMMAND_PATHS } = await import("../src/mode/mode.js");
+  expect(GOVERNANCE_SIGNING_PATHS).toContain("passport card");
+  expect(OWNER_ONLY_COMMAND_PATHS).toContain("passport card");
+});

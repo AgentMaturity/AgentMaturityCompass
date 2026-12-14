@@ -5,6 +5,7 @@ import { z } from "zod";
 import { recordingMonitor } from "../attest/recordingMonitor.js";
 import { verifyEvidenceBundle } from "../bundles/bundle.js";
 import { latestTrustedRun } from "../governor/runTrust.js";
+import type { DiagnosticReport } from "../types.js";
 import { getMode } from "../mode/mode.js";
 import { loadTrustContext, workspaceSelfTrust } from "../trust/trustContext.js";
 import { readBoundedBytes } from "../utils/fs.js";
@@ -13,6 +14,14 @@ import { canonicalize } from "../utils/json.js";
 import { cleanupSignedArtifactVerification } from "../utils/signedArtifactVerification.js";
 import { computePassportExpiresTs } from "./passportConstants.js";
 import { verifyPassportArtifactFile } from "./passportVerifier.js";
+
+/** Use counts because four displayed decimal places can hide rare weaker evidence. */
+export function cardTier(counts: DiagnosticReport["evidenceTierCounts"], withEvidence: number) {
+  if (!withEvidence || !counts) return "UNMEASURED";
+  if (counts.selfReported > 0) return "SELF_REPORTED";
+  if (counts.attested > 0) return "ATTESTED";
+  return counts.observed > 0 ? "OBSERVED" : "UNMEASURED";
+}
 
 const calculation = z.object({
   v: z.literal(1), scope: z.object({ type: z.literal("AGENT"), id: z.string(), agentIdForDiagnostic: z.string() }),
@@ -66,10 +75,8 @@ export async function cardEvidence(workspace: string, file: string, bundle: stri
         canonicalize(run) !== canonicalize(latest))
       throw new Error("Use the verified replay bundle for the same agent and latest diagnostic run as the passport.");
     const withEvidence = run.questionScores.filter(q => q.evidenceEventIds.length > 0).length;
-    const mix = passport.trust.evidenceCoverage;
-    // A self-issued summary does not upgrade the underlying evidence. A mix takes its weakest tier.
-    const tier = !withEvidence || !mix ? "UNMEASURED" : mix.selfReportedShare > 0 ? "SELF_REPORTED" :
-      mix.observedShare > 0 ? "OBSERVED" : mix.attestedShare > 0 ? "ATTESTED" : "UNMEASURED";
+    const tier = cardTier(run.evidenceTierCounts, withEvidence);
+
     return {
       passportId: passport.passportId,
       expires: Math.min(passport.expiresTs ?? Infinity, computePassportExpiresTs(passport.generatedTs)),
