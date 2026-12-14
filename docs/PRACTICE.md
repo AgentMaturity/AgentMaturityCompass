@@ -25,7 +25,7 @@ AMC simulates each ticket's effect on an isolated inbox. **Matched** means the c
 
 Each check has a separate practice level. L2 needs four correct runs across at least two UTC days. L3 needs eight correct runs across at least three UTC days and both versions of that check. Within the last 30 days, a miss holds back that check and an unfinished attempt holds back the whole batch. A new setup starts a separate history. Repeating the same public tasks can teach a model the answers. Do not generalize a high result to other tasks.
 
-AMC evaluates only what it can observe. A submitted trace or log can describe a decision. It cannot earn credit in this exercise. The main diagnostic, release permissions and regulatory obligations remain separate. See [Evidence admission](adr/021-evidence-admission.md) and [the ten checks](adr/022-evidence-specs.md).
+AMC evaluates only what it can observe. A submitted trace or log can describe a decision. It cannot earn credit in this exercise. The main diagnostic, release permissions and regulatory obligations remain separate. To inspect the rules, open `docs/adr/021-evidence-admission.md` and `docs/adr/022-evidence-specs.md` in the source checkout.
 
 ## Operator setup
 

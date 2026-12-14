@@ -111,6 +111,8 @@ const through = (what: string): Decision => ({ decision: "issues through a produ
 
 const DECISIONS: Record<string, Decision> = {
   // Issuers that now verify the live ledger themselves.
+  "src/attest/runManifest.ts": issues("run summary export requires the operator's monitor and the authenticated sealed run"),
+  "src/diagnostic/practice/recorder.ts": issues("practice reservations and result summaries require anchored issuance and verified history"),
   "src/transparency/sessionAnchorProof.ts": issues("session proof bundle: refuses on a not-clean verdict"),
   "src/transparency/sessionAnchor.ts": issues("amc session anchor: the SESSION_ROOT entry is refused on a not-clean verdict"),
   "src/evidence/auditPacket.ts": issues("audit packet: one trust context for both verdicts; the signed manifest carries integrityStatus and the CLI exits 1 when not verified"),

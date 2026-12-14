@@ -138,7 +138,7 @@ Use a dedicated search token. Review the service and the exact workspace before 
     searchCredential: OFFICE_SEARCH
 ```
 
-The bare name grants the default HTTPS origin. If a test requires a nonstandard port, include both the exact origin and its bare hostname as described in [network controls](NATIVE_TOOLS.md#egress). The credential remains bound to one exact origin.
+The bare name grants the default HTTPS origin. If a test requires a nonstandard port, include both the exact origin and its bare hostname in the allowed hosts list. See `docs/NATIVE_TOOLS.md` in the source checkout for the network rules. The credential remains bound to one exact origin.
 
 3. Check the agent budget, firewall and signed action policy. A missing firewall policy blocks the request. Check `amc firewall status` and `amc governor check --agent default --action NETWORK_EXTERNAL --risk med --mode execute`. Keep a new workspace in simulation until its execution requirements are met. The grant alone cannot satisfy a required ticket or approval. A signed `executeOnApproval` rule can let a reviewer approve an exact call when maturity evidence is missing. Other restrictions continue to apply.
 4. Select `--tools workspace --web-search-searxng https://search.example.org` on a native run. The model supplies the query. The transport supplies the bearer only for the bound destination and agent. A `TOOL_SECRET_USE` audit row links the release decision to its authorization ID and digest before the network request. The transport rechecks the grant and live controls for each request. It cannot prove the service received it. AMC refuses redirects and direct echoes of the token. Use a service you trust with both queries and the token.

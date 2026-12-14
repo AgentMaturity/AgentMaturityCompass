@@ -28,7 +28,7 @@ rules are in `spec/ACCEPTANCE_RULES.md` ("A4 project record").
 
 6. Select **Save evidence**. Save the JSON file and copy the run check code to a different trusted place. Download the offline checker from the same panel. Open it in a recent browser, choose the file and paste your code. You can do this without internet access.
 
-The signed summary leaves out the example and reply text. It includes technical names and fingerprints that can reveal how you configured your agent. Check them before sharing. Give a reviewer the code through a separate channel they trust. A match confirms the signer and the contents of that summary. See [what a reviewer can check](AGENT_IDENTITY.md#check-a-saved-run).
+The signed summary leaves out the example and reply text. It includes technical names and fingerprints that can reveal how you configured your agent. Check them before sharing. Give a reviewer the code through a separate channel they trust. A match confirms the signer and the contents of that summary. A reviewer can run `amc session verify-export summary.json --run-code CODE --json` with the code they received separately.
 
 The guided route saves an Aspire project. To return, select **Try this draft** on your own active Aspire project. A guided Industry Pack choice records its version and digest. Aspire keeps its station first and enforces its minimum risk and governance settings. Review any experimental content, source dates and local requirements with the people accountable for the work. A pack is a starting point for that review.
 
