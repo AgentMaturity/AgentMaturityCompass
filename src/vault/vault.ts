@@ -3,7 +3,7 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ensureDir, pathExists, writeFileAtomic, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { decryptVaultPayload, encryptVaultPayload, storedVaultIterations, VAULT_ITERATIONS, type VaultEnvelope } from "./vaultCrypto.js";
+import { operatorStoreKey, decryptVaultPayload, encryptVaultPayload, storedVaultIterations, VAULT_ITERATIONS, type VaultEnvelope } from "./vaultCrypto.js";
 import { buildKeyHistoryEntry } from "../crypto/keyHistoryChain.js";
 import { publicKeyFromPrivate, sealKeyHistory, verifyKeyHistoryEnvelope, type KeyHistorySubject } from "../crypto/keyHistoryEnvelope.js";
 import { keyHistoryMarkKey, nextKeyHistoryRevision, recordHighWater } from "../keys/highWater.js";
@@ -17,7 +17,7 @@ import { RECEIPT_AUTHORITY_CURRENT, RECEIPT_CHILD_FILE, receiptAuthorityDigest, 
 import { canonicalize } from "../utils/json.js";
 import { captureVaultPurposeMaterial } from "./vaultPurposeContinuity.js";
 import {
-  LOCAL_PURPOSES, ROLE_PRIMARY_PURPOSE, assertSafeSecretKey, isLocalPurpose, parseVaultPayload, payloadFromRoleKeys, purposeKey, roleOfPurpose, safeSecrets,
+  LOCAL_PURPOSES, ROLE_PRIMARY_PURPOSE, assertSafeSecretKey, isLocalPurpose, parseVaultPayload, payloadFromRoleKeys, purposeKey, roleOfPurpose, withChangedSecret,
   type LocalPurpose, type VaultPayloadV2
 } from "./vaultPayload.js";
 import { noteCheckPassWrite } from "../utils/checkPass.js";
@@ -691,27 +691,29 @@ export function workspaceFactorKey(workspace: string, create: boolean): KeyObjec
   });
 }
 
-export function setVaultSecret(workspace: string, secretKey: string, value: string): void {
-  assertSafeSecretKey(secretKey);
-  withVaultEnvelopeLock(workspace, () => {
-    const payload = requireUnlockedPayload(workspace);
-    const next = { ...payload, secrets: safeSecrets({ ...payload.secrets, [secretKey]: value }) };
-    rewriteUnlockedVault(workspace, next);
-    const current = sessionFor(workspace); current.payload = next; purposeContinuity.set(current, {});
-  });
+/** Never export the remembered session passphrase. */
+export function unlockedOperatorStoreKey(workspace: string): string | null {
+  if (!sessionFor(workspace).unlocked) return null;
+  requireUnlockedPayload(workspace);
+  return operatorStoreKey(sessionFor(workspace).passphrase);
 }
 
-/** Rewrites the vault envelope without `secretKey`; refuses when the vault is locked. True when a secret was removed. */
-export function deleteVaultSecret(workspace: string, secretKey: string): boolean {
-  assertSafeSecretKey(secretKey);
+function changeVaultSecret(workspace: string, key: string, value: string | null, expected?: string | null): boolean {
   return withVaultEnvelopeLock(workspace, () => {
-    const payload = requireUnlockedPayload(workspace);
-    if (!Object.hasOwn(payload.secrets, secretKey)) return false;
-    const next = { ...payload, secrets: safeSecrets(Object.fromEntries(Object.entries(payload.secrets).filter(([key]) => key !== secretKey))) };
+    const next = withChangedSecret(requireUnlockedPayload(workspace), key, value, expected);
+    if (!next) return false;
     rewriteUnlockedVault(workspace, next);
     const current = sessionFor(workspace); current.payload = next; purposeContinuity.set(current, {});
     return true;
   });
+}
+
+export function setVaultSecret(workspace: string, secretKey: string, value: string, expected?: string | null): void {
+  changeVaultSecret(workspace, secretKey, value, expected);
+}
+
+export function deleteVaultSecret(workspace: string, secretKey: string, expected?: string | null): boolean {
+  return changeVaultSecret(workspace, secretKey, null, expected);
 }
 
 export function getVaultSecret(workspace: string, secretKey: string): string | null {

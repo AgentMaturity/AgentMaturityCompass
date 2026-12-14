@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { intersectDelegationScopes } from "../agent/delegationScope.js";
-import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { cliInitiator, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { assertContract } from "../contracts/index.js";
@@ -386,11 +386,7 @@ function recheckApproval(record: AuthorizationRecordV1, execution: ToolExecution
   return failures;
 }
 
-/**
- * Recheck the record as the last step before the body, then consume its approvals with its `executionId`.
- * Synchronous: nothing can run between the last check and the consume. Freezes and revocations are re-read every time.
- */
-export function recheckAuthorization(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext = {}): RecheckResult {
+function currentEffectFailures(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext) {
   const failures = new Set<RecheckFailure>();
   const add = (...found: readonly RecheckFailure[]): void => { for (const failure of found) failures.add(failure); };
   if (record.session.callId !== execution.callId || record.subject.governedAs !== execution.agentId) add("approval_intent_mismatch");
@@ -401,7 +397,6 @@ export function recheckAuthorization(record: AuthorizationRecordV1, execution: T
     if (canonicalize(record.policy) !== canonicalize(current.facts.policy)) add("policy_revision_changed");
     if (canonicalize(record.resource) !== canonicalize(current.facts.resource)) add("purpose_violation");
   }
-  for (const approval of record.authority.approvals) add(...recheckApproval(record, execution, approval));
   add(...deviationFailures(record, execution));
   if (ctx.leaseToken !== undefined || record.delegation.leaseId !== null) {
     const lease = ctx.leaseToken === undefined ? failed("scope_widened", "the record names a lease the call does not carry")
@@ -428,6 +423,33 @@ export function recheckAuthorization(record: AuthorizationRecordV1, execution: T
   // A child can only narrow: its class must be in scope, and a child must name the delegation that made it.
   if (!record.delegation.allowedActionClasses.includes(record.action.actionClass)
     || (record.delegation.depth > 0) !== (record.delegation.parentExecutionId !== null)) add("scope_widened");
+  return failures;
+}
+
+/** Inside an already admitted body, recheck mutable authority at a later effect without spending an approval twice.
+ * The record expiry includes the earliest approval expiry. This check alone never authorizes a new call. */
+export function activeEffectStillAllowed(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext): boolean {
+  if (execution.authorization?.record !== record || execution.executionId !== record.executionId) return false;
+  if (currentEffectFailures(record, execution, ctx).size > 0) return false;
+  return record.authority.approvals.every(approval => {
+    const failures = recheckApproval(record, execution, approval);
+    if (failures.length !== 1 || failures[0] !== "approval_consumed") return false;
+    try {
+      const spent = loadApprovalConsumed({ workspace: execution.workspace, agentId: execution.agentId,
+        approvalRequestId: approval.approvalRequestId });
+      return spent?.executionId === record.executionId;
+    } catch { return false; }
+  });
+}
+
+/**
+ * Recheck the record as the last step before the body, then consume its approvals with its `executionId`.
+ * Synchronous: nothing can run between the last check and the consume. Freezes and revocations are re-read every time.
+ */
+export function recheckAuthorization(record: AuthorizationRecordV1, execution: ToolExecution, ctx: AuthorizationContext = {}): RecheckResult {
+  const failures = currentEffectFailures(record, execution, ctx);
+  const add = (...found: readonly RecheckFailure[]): void => { for (const failure of found) failures.add(failure); };
+  for (const approval of record.authority.approvals) add(...recheckApproval(record, execution, approval));
   if (failures.size === 0) {
     for (const approval of record.authority.approvals) {
       try {

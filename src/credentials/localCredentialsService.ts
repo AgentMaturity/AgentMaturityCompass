@@ -11,7 +11,7 @@
  * against a freshly re-read disk, with the shadow question asked again at the
  * moment of writing rather than at the moment of asking.
  */
-import { CREDENTIALS_LOCK_NAME, migrateOperatorCredentials, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
+import { CREDENTIALS_LOCK_NAME, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
 import { withControlFileLock, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { denySessionSecretPaths } from "../sandbox/shellSecretPaths.js";
 import { type CredentialRef, credentialRef, credentialRefName } from "./credentialRef.js";
@@ -30,6 +30,7 @@ import type { CredentialsService } from "./credentialsService.js";
 import {
   type CredentialsSnapshot,
   credentialLayersFor,
+  reservedCredentialName,
   loadCredentialsSnapshot,
   type ProjectEnvAdmitted,
   type ProjectEnvSkip
@@ -133,7 +134,6 @@ export class LocalCredentialsService implements CredentialsService {
     this.onUpdate = options.onUpdate ?? null;
     this.onReloadError = options.onReloadError ?? null;
 
-    migrateOperatorCredentials(this.paths, this.env);
     this.snapshot = this.load();
     this.publish("boot");
 
@@ -207,12 +207,13 @@ export class LocalCredentialsService implements CredentialsService {
       ...this.snapshot.projectEnv.keys(),
       ...this.snapshot.userEnv.keys()
     ]);
-    return [...seen].sort().map((name) => credentialRef(name));
+    return [...seen].filter(name => !reservedCredentialName(name)).sort().map(name => credentialRef(name));
   }
 
   async set(ref: CredentialRef, value: string): Promise<void> {
     const normalized = assertSettableCredentialValue(ref, value);
     const name = credentialRefName(ref);
+    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     // Refused at the door as well as at the write, so the common case fails
     // immediately instead of after waiting behind an unrelated queue.
     assertUnshadowedWrite(ref, this.sourceOf(name));
@@ -221,6 +222,7 @@ export class LocalCredentialsService implements CredentialsService {
 
   async unset(ref: CredentialRef): Promise<boolean> {
     const name = credentialRefName(ref);
+    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     assertUnshadowedWrite(ref, this.sourceOf(name));
     return this.queue.run(() => this.writeUnderLock(ref, name, null));
   }
@@ -236,6 +238,7 @@ export class LocalCredentialsService implements CredentialsService {
   async modify<T>(ref: CredentialRef, compute: (current: string | null) => Promise<{ readonly value?: string; readonly result: T }>,
     options: { readonly lockTimeoutMs?: number } = {}): Promise<T> {
     const name = credentialRefName(ref);
+    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     assertUnshadowedWrite(ref, this.sourceOf(name));
     ensureCredentialsDirectory(this.paths.homeDir);
     return this.queue.run(() => lockTurn(this.paths.homeDir).run(() => withControlFileLockAsync({

@@ -103,3 +103,15 @@ export function parseVaultPayload(raw: string): { payload: VaultPayloadV2; sourc
   return { payload: { v: 2, keys, secrets: safeSecrets(parsed.secrets),
     ...(operatorRoot ? { operatorRoot } : {}) }, sourceVersion: 2 };
 }
+
+/** Evaluate the optional precondition against the authenticated payload read under the envelope lock. */
+export function withChangedSecret(payload: VaultPayloadV2, key: string, value: string | null, expected?: string | null): VaultPayloadV2 | null {
+  assertSafeSecretKey(key);
+  const existing = Object.hasOwn(payload.secrets, key) ? payload.secrets[key] : null;
+  if (expected !== undefined && existing !== expected) throw new Error("The vault entry changed. Review it and try again.");
+  if (value === null && existing === null) return null;
+  const secrets = { ...payload.secrets };
+  if (value === null) delete secrets[key];
+  else secrets[key] = value;
+  return { ...payload, secrets: safeSecrets(secrets) };
+}

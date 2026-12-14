@@ -5,7 +5,7 @@ import { authorizationRecordDigest } from "../actions/authorizationRecord.js";
 import { mintIdempotencyKey } from "../actions/idempotency.js";
 import { assertContract } from "../contracts/index.js";
 import {
-  authorizationIntentFor, bindAuthorization, carryBoundPrincipal, recheckAuthorization,
+  activeEffectStillAllowed, authorizationIntentFor, bindAuthorization, carryBoundPrincipal, recheckAuthorization,
   type AuthorizationContext, type AuthorizationIntentResult, type BindResult
 } from "../actions/authorize.js";
 import { ActionBlocked, blockReason, type BlockCode, type EffectState, type ReceiptState } from "../actions/receiptStates.js";
@@ -528,7 +528,7 @@ export class ToolPipeline {
     if (effectDenial !== null) return denialOutcome(effectDenial);
 
     try {
-      return this.bodyOutcome(execution, await dispatchWithSecretScope(execution, body));
+      return this.bodyOutcome(execution, await this.dispatch(execution, body, authorization));
     } catch (error: unknown) {
       return this.thrown(execution, error);
     }
@@ -645,12 +645,18 @@ export class ToolPipeline {
       if (error instanceof ActionBlocked) return blocked(error.blockedBy, error.code); // Unreconciled meanwhile, or a duplicate intent.
       return deny(unavailable(error), "journal_unavailable"); // The intent is not durable, so nothing is dispatched.
     }
-    return this.dispatchJournaled(journal, execution, body, action);
+    return this.dispatchJournaled(journal, execution, body, action, authorization);
+  }
+
+  private dispatch(execution: ToolExecution, body: ToolBody, { bound, context }: CallAuthorization): ReturnType<ToolBody> {
+    return dispatchWithSecretScope(execution, body, () => Boolean(bound?.ok && context &&
+      selectedAvailability.get(execution)?.() === true && activeEffectStillAllowed(bound.record, execution, context)));
   }
 
   /** Run the body after `started`, then record `completed` or `outcome_unknown`. Never retried, never replayed. */
   private async dispatchJournaled(journal: ActionJournal, execution: ToolExecution, body: ToolBody,
-    action: (state: ReceiptState, evidenceComplete?: boolean) => NonNullable<ToolOutcome["action"]>): Promise<ToolOutcome> {
+    action: (state: ReceiptState, evidenceComplete?: boolean) => NonNullable<ToolOutcome["action"]>,
+    authorization: CallAuthorization): Promise<ToolOutcome> {
     const executionId = action("started").executionId;
     const heartbeat = setInterval(() => {
       try {
@@ -662,7 +668,7 @@ export class ToolPipeline {
     heartbeat.unref();
     let settled: { readonly result: ToolBodyResult } | { readonly error: unknown };
     try {
-      settled = { result: await dispatchWithSecretScope(execution, body) };
+      settled = { result: await this.dispatch(execution, body, authorization) };
     } catch (error: unknown) {
       settled = { error };
     } finally {

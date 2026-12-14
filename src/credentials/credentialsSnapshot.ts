@@ -104,11 +104,15 @@ export function credentialLayersFor(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly name: string;
 }): readonly CredentialLayer[] {
-  if (/^AMC_(?:CREDENTIALS_PASSPHRASE_FILE|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(input.name)) return [];
+  if (reservedCredentialName(input.name)) return [];
   return [
     { source: "env", raw: input.env[input.name] },
     { source: "file", raw: input.snapshot.file.get(input.name) },
     { source: "project-env", raw: input.snapshot.projectEnv.get(input.name) },
     { source: "user-env", raw: input.snapshot.userEnv.get(input.name) }
   ];
+}
+
+export function reservedCredentialName(name: string): boolean {
+  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }

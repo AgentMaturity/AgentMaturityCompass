@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
@@ -8,6 +8,16 @@ import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { getVaultSecret, setVaultSecret, deleteVaultSecret } from "../src/vault/vault.js";
+import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { runComposedTurn, type ComposedToolSession } from "../src/kernel/agentLoopRunner.js";
+import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../src/agent/stubProvider.js";
+import { initBudgets } from "../src/budgets/budgets.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { activateKillSwitch } from "../src/runtime/killSwitch.js";
+import { agentToolset } from "../src/agent/agentToolset.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
@@ -28,6 +38,9 @@ test("a search token goes to one authorized service only after a non-secret ledg
   const token = randomBytes(30).toString("base64url");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   trustFolderForTest(workspace);
+  initBudgets(workspace, "default");
+  initApprovalPolicy(workspace);
+  writeRuntimeFirewallPolicy({ workspace, mode: "block" });
   const ledger = openLedger(workspace);
   const sessionId = "scope-check";
   ledger.startSession({ sessionId, runtime: "amc", binaryPath: "test", binarySha256: "test" });
@@ -52,7 +65,7 @@ test("a search token goes to one authorized service only after a non-secret ledg
     expect(installed.status, installed.stderr).toBe(0);
     const tools = YAML.parse(readFileSync(toolsConfigPath(workspace), "utf8"));
     tools.tools.allowedTools.push({ name: "web_search", actionClass: "NETWORK_EXTERNAL",
-      allow: { hostAllowlist: [main.origin, other.origin], searchCredential: "OFFICE_SEARCH" } });
+      allow: { hostAllowlist: [main.origin, other.origin, "127.0.0.1"], searchCredential: "OFFICE_SEARCH" } });
     writeFileSync(toolsConfigPath(workspace), YAML.stringify(tools));
     signToolsConfig(workspace);
     const pipeline = (origin: string, allowAudit = true) => {
@@ -83,9 +96,75 @@ test("a search token goes to one authorized service only after a non-secret ledg
     expect(rows).toHaveLength(3);
     expect(JSON.parse(rows[0]!.meta_json)).toMatchObject({ agentId: "default", tool: "web_search", origin: main.origin, method: "GET" });
     expect(JSON.stringify(ledger.getEventsBetween(0, Date.now() + 1000)).includes(token)).toBe(false);
+    let withdrawn = false;
+    const native = (interrupt = false, id = sessionId, writer?: () => ComposedToolSession) => {
+      const provider = searxngSearchProvider(main.origin);
+      return agentToolset({ workspace, agentId: "default", sessionId: id,
+        ...(writer && { recorder: { recordProjectedEvidence: row => writer().recordProjectedEvidence(row) } }),
+        webSearchProvider: { ...provider, search(request) {
+          if (interrupt) withdrawn = true;
+          if (interrupt) activateKillSwitch({ workspace, issuedBy: "fixture-owner",
+            scope: { kind: "workspace", id: "workspace" }, mode: "stop_new_effects",
+            reason: "Withdraw during search", incidentId: "inc-search" });
+          return provider.search(request);
+        } } });
+    };
+    const request = (n: number) => ({ callId: "search-" + n, toolName: "web_search", sessionId, turn: 1, step: n,
+      rawArguments: JSON.stringify({ query: "fictional local record" }),
+      dispatch: "native" as const, signal: new AbortController().signal, parentToken: null });
+    const policy = native();
+    try {
+      const simulation = await policy.seam.execute(request(0));
+      expect(simulation.content.toString()).toContain("SIMULATE");
+      expect(hits).toBe(3);
+    } finally { policy.close(); }
+    // Only this test workspace can trade missing maturity evidence for a per-request human approval.
+    const controls = loadActionPolicy(workspace);
+    const network = controls.actions.find(r => r.actionClass === "NETWORK_EXTERNAL")!;
+    Object.assign(network, { allowExecute: true, executeOnApproval: true, requireExecTicket: false });
+    initActionPolicy(workspace, controls);
+    const approved = async (id: string, interrupt = false) => {
+      let writer: ComposedToolSession | undefined;
+      const toolset = native(interrupt, id, () => writer!);
+      const asked: string[] = [];
+      const onRaised = (event: { approvalRequestId: string; toolName?: string | null }) => {
+        asked.push(event.toolName ?? "?");
+        setTimeout(() => {
+          for (const userId of ["fixture-reviewer-1", "fixture-reviewer-2"]) {
+            const vote = decideApprovalForIntent({ reviewerAuthentication: "authenticated", workspace, agentId: "default",
+              approvalId: event.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",
+              reason: "Local search fixture", userId, username: userId, userRoles: ["OWNER"] });
+            if (vote.approval.status !== "PENDING") break;
+          }
+        }, 50);
+      };
+      try {
+        await runComposedTurn({ workspace, agentId: "default", sessionId: id,
+          systemPrompt: "Local test", prompt: JSON.stringify({ tool: "web_search", arguments: { query: "fictional record" } }),
+          route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
+          routes: [stubProviderRoute()], transport: stubProviderTransport(), tools: toolset.seam, bindToolSession: selected => { writer = selected; },
+          credentials: { homeDir: join(workspace, "operator"), env: {}, watch: false, projectDir: null },
+          approvalGate: { actionClass: "NETWORK_EXTERNAL", riskTier: "high", onRaised } });
+        expect(asked).toEqual(["web_search"]);
+      } finally { toolset.close(); }
+    };
+    await approved("approved-search");
+    expect([hits, matches, recorded]).toEqual([4, 4, 4]);
+    expect(JSON.parse(audit()[3]!.meta_json)).toMatchObject({
+      authorizationId: expect.any(String), authorizationDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const slot = "tool/search/" + createHash("sha256").update(JSON.stringify(["default", "OFFICE_SEARCH"])).digest("hex");
+    const current = getVaultSecret(workspace, slot);
+    expect(Boolean(current)).toBe(true);
     expect(command(["--revoke"]).status).toBe(0);
+    expect(() => setVaultSecret(workspace, slot, current!, current)).toThrow(/entry changed/i);
     expect((await run(sender)).ok).toBe(false);
-    expect(hits).toBe(3);
+    expect(hits).toBe(4);
+    expect(command().status).toBe(0);
+    expect(() => deleteVaultSecret(workspace, slot, null)).toThrow(/entry changed/i);
+    await approved("interrupted-search", true);
+    expect(withdrawn).toBe(true);
+    expect([hits, audit().length]).toEqual([4, 4]);
+    expect(JSON.stringify(ledger.getEventsBetween(0, Date.now() + 1000)).includes(token)).toBe(false);
     ledger.sealSession(sessionId);
   } finally { ledger.close(); await Promise.all([main.stop(), other.stop()]); }
 }, 120000);

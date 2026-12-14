@@ -1,3 +1,4 @@
+import { isCredentialRefName } from "../credentials/credentialRef.js";
 import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
@@ -21,7 +22,7 @@ const CHECK_LAYERS = ["static", "runtime", "system"] as const;
 const toolAllowSchema = z.object({
   paths: z.array(z.string()).optional(),
   hostAllowlist: z.array(z.string()).optional(),
-  searchCredential: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).optional(),
+  searchCredential: z.string().max(128).refine(isCredentialRefName).optional(),
   binariesAllowlist: z.array(z.string()).optional(),
   // HP-16, native bash only: when listed, every simple command in a call must start with the words of one entry
   // (`git status` covers `git status --short`, never `git push`). It only narrows: a command it covers still meets every

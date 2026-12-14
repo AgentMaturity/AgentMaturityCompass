@@ -11582,11 +11582,11 @@ vault
   .command("unlock")
   .description("Check the vault passphrase (the vault stays unlocked only while this command runs)")
   .action(async () => {
-    const unlock = await unlockVaultInteractive(process.cwd());
-    const { migrateOperatorCredentials } = await import("./credentials/credentialsVault.js");
-    if (migrateOperatorCredentials(undefined, process.env, unlock)) console.log("Existing saved credentials moved to an encrypted operator vault.");
+    await unlockVaultInteractive(process.cwd());
     const status = vaultStatusNow(process.cwd());
     if (!status.unlocked) throw new Error("The passphrase did not open this workspace's vault. Nothing was changed.");
+    const { migrateOperatorCredentials } = await import("./credentials/credentialsVault.js");
+    if (migrateOperatorCredentials()) console.log("Existing saved credentials moved to an encrypted operator vault.");
     // CLI-02: AMC keeps no unlock between commands, so this must not read as if the next command will find the vault open.
     console.log(chalk.green("Passphrase accepted: it opens this workspace's vault."));
     console.log("The vault was unlocked only while this command ran; AMC keeps no unlock between commands, so `amc vault status` still says unlocked=no.");

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
 import { readSecretMountFile } from "../vault/secretMountFile.js";
-import { decryptVaultPayload, encryptVaultPayload, type VaultEnvelope, VAULT_ITERATIONS } from "../vault/vaultCrypto.js";
+import { unlockedOperatorStoreKey } from "../vault/vault.js";
+import { operatorStoreKey, decryptVaultPayload, encryptVaultPayload, type VaultEnvelope, VAULT_ITERATIONS } from "../vault/vaultCrypto.js";
 import { parseCredentialsFile } from "./credentialsFileFormat.js";
 import { assertOwnerOnly } from "./credentialsFilePermissions.js";
 import { writeCredentialsFileAtomic } from "./credentialsFileWriter.js";
@@ -12,14 +13,29 @@ import { resolveCredentialsPaths, type CredentialsPaths } from "./credentialsPat
 export const CREDENTIALS_LOCK_NAME = "credentials";
 const header = "AMC-CREDENTIALS-VAULT/1\n";
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
-const locked = () => new Error("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
+export class CredentialVaultLockedError extends Error {}
+const locked = () => new CredentialVaultLockedError("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
 
-/** The operator owns one store outside the workspaces. No signing key or model can address this passphrase by reference. */
-function password(env: NodeJS.ProcessEnv, fallback?: string) {
+function sameFile(path: string, other: string): boolean {
+  if (path === other) return true;
+  try {
+    const first = statSync(path), second = statSync(other);
+    return first.dev === second.dev && first.ino === second.ino;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** An injected environment never borrows an ambient unlocked session. */
+function password(env: NodeJS.ProcessEnv, paths: CredentialsPaths) {
   const mounted = env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim();
-  const phrase = mounted ? readSecretMountFile(mounted, "Credential vault passphrase") : fallback ?? vaultPassphraseFromEnv(env);
-  if (phrase && phrase.length < 8) throw locked();
-  return phrase ? header + phrase : null;
+  for (const source of [mounted, env.AMC_VAULT_PASSPHRASE_FILE?.trim()]) {
+    if (source && sameFile(paths.file, source)) throw new Error("Use separate files for the credential vault and its passphrase.");
+  }
+  const phrase = mounted ? readSecretMountFile(mounted, "Credential vault passphrase") : vaultPassphraseFromEnv(env);
+  if (phrase !== null) return operatorStoreKey(phrase);
+  return env === process.env ? unlockedOperatorStoreKey(process.cwd()) : null;
 }
 
 function readPrivate(path: string): string | null {
@@ -61,12 +77,15 @@ function checkedSource(paths: CredentialsPaths) {
 
 export function openCredentialDocument(paths: CredentialsPaths, env: NodeJS.ProcessEnv) {
   const source = checkedSource(paths);
-  const text = source?.startsWith(header) ? cleartext(source, password(env)) : source ?? "";
+  const text = source?.startsWith(header) ? cleartext(source, password(env, paths)) : source ?? "";
   return { text, digest: source === null ? null : sha(source), entries: parseCredentialsFile(paths.file, text) };
 }
 
 /** With the credentials lock held, prove the encrypted file can be read back before replacing the original. */
-function seal(paths: CredentialsPaths, text: string, key: string | null, expected: string | null) {
+function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
+  if (paths.fileName.toLowerCase() === ".env" || [paths.userEnvFile, paths.projectEnvFile].some(p => p && sameFile(paths.file, p)))
+    throw new Error("Use a separate credentials file. AMC will never encrypt your .env in place.");
+  const key = password(env, paths);
   if (!key) throw locked();
   parseCredentialsFile(paths.file, text);
   const plain = Buffer.from(text, "utf8");
@@ -74,7 +93,7 @@ function seal(paths: CredentialsPaths, text: string, key: string | null, expecte
     const stored = header + JSON.stringify(encryptVaultPayload(plain, key)) + "\n";
     writeCredentialsFileAtomic(paths.file, stored, temporary => {
       const staged = readPrivate(temporary);
-      if (staged !== stored || cleartext(staged, key) !== text)
+      if (staged !== stored || cleartext(staged, password(env, paths)) !== text)
         throw new Error("Credential vault read-back failed. The original file is unchanged.");
       const original = checkedSource(paths);
       if ((original === null ? null : sha(original)) !== expected)
@@ -84,21 +103,19 @@ function seal(paths: CredentialsPaths, text: string, key: string | null, expecte
 }
 
 export function writeCredentialDocument(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
-  seal(paths, text, password(env), expected);
+  seal(paths, text, env, expected);
 }
 
 /** Read-only legacy installations remain readable until their first operator unlock. Never modify .env layers. */
-export function migrateOperatorCredentials(paths: CredentialsPaths = resolveCredentialsPaths(), env: NodeJS.ProcessEnv = process.env,
-  fallback?: string): boolean {
+export function migrateOperatorCredentials(paths: CredentialsPaths = resolveCredentialsPaths(), env: NodeJS.ProcessEnv = process.env): boolean {
   const source = checkedSource(paths);
   if (!source || source.startsWith(header)) return false;
   if (parseCredentialsFile(paths.file, source).size === 0) return false;
-  const key = password(env, fallback);
-  if (!key) return false;
   return withControlFileLock({ root: paths.homeDir, name: CREDENTIALS_LOCK_NAME, timeoutMs: 5000, operation: () => {
     const text = checkedSource(paths);
     if (!text || text.startsWith(header)) return false;
-    seal(paths, text, key, sha(text));
+    if (text !== source) throw new Error("The credential store changed during this update. Try again.");
+    seal(paths, text, env, sha(text));
     return true;
   } });
 }

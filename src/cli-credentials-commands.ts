@@ -25,6 +25,9 @@ import { credentialRef, type CredentialRef } from "./credentials/credentialRef.j
 import type { CredentialDescription } from "./credentials/credentialSources.js";
 import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
+import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
+import { interactiveOperator } from "./vault/operatorContext.js";
+import { vaultExists, vaultStatus } from "./vault/vault.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
 
@@ -167,13 +170,26 @@ function withStoreOptions(command: Command): Command {
 async function runWithStore(
   io: CredentialsCliIo,
   options: StoreOptions,
-  body: (store: LocalCredentialsService) => Promise<void> | void
+  body: (store: LocalCredentialsService) => Promise<void> | void,
+  writes = false
 ): Promise<void> {
   let store: LocalCredentialsService;
   try {
     // Construction asserts the store's permissions, so a world-readable file
     // fails here with the chmod that fixes it rather than being listed as fine.
-    store = openStore(options);
+    const cwd = process.cwd();
+    const canAsk = () => !process.env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() &&
+      !process.env.AMC_VAULT_PASSPHRASE && !process.env.AMC_VAULT_PASSPHRASE_FILE?.trim() &&
+      interactiveOperator({ workspace: cwd }).ok && vaultExists(cwd) && !vaultStatus(cwd).unlocked;
+    const unlock = async () => (await import("./vault/vaultCli.js")).unlockVaultInteractive(cwd);
+    if (writes && canAsk()) await unlock();
+    try {
+      store = openStore(options);
+    } catch (error) {
+      if (!(error instanceof CredentialVaultLockedError) || !canAsk()) throw error;
+      await unlock();
+      store = openStore(options);
+    }
   } catch (error) {
     reportError(io, error);
     return;
@@ -314,7 +330,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       }
       io.log(chalk.green(`Stored ${ref} in ${store.paths.file}`));
       io.log(renderRow(entry));
-    });
+    }, true);
   });
 
   withStoreOptions(
@@ -337,6 +353,6 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       // key needs to know which one happened.
       io.log(removed ? chalk.green(`Removed ${ref}`) : chalk.yellow(`${ref} was not in the writable layer`));
       io.log(renderRow(entry));
-    });
+    }, true);
   });
 }

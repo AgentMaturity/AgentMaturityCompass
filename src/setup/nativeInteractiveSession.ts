@@ -156,9 +156,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   };
   // Asked before the line editor exists: a readline left on stdin would also take the keys of a masked question (the
   // credential, the vault passphrase) into its line and history.
+  const vaultPassphrase = await chatVaultPassphrase(cwd);
+  if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase);
   const setup = await resolveChatSetup({ ...options, workspace: cwd }, chatSetupDeps(io));
   if (setup === null) return;
-  const vaultPassphrase = await chatVaultPassphrase(cwd);
   let extensions: NativeExtensionManager;
   try {
     extensions = loadNativeExtensions({ workspace: cwd, manifestPaths: options.extension, expectedDigests: options.extensionPin,

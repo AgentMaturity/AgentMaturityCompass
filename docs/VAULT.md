@@ -116,9 +116,9 @@ The vault is the `file` key provider: the default, for development, and the only
 
 ## Saved model keys
 
-`amc credentials set OPENAI_API_KEY` reads a value at a masked prompt or from standard input. Supply an operator passphrase through a private `AMC_CREDENTIALS_PASSPHRASE_FILE`. If you use a single workspace, AMC can also use the vault passphrase from `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE`. The dedicated file takes precedence. Keep the unlock material outside the project and the credential directory. A missing passphrase stops a new write.
+`amc credentials set OPENAI_API_KEY` reads a value at a masked prompt or from standard input. Supply an operator passphrase through a private `AMC_CREDENTIALS_PASSPHRASE_FILE`. If you use a single workspace, AMC can also use the vault passphrase from `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE`. The dedicated file takes precedence. Keep the unlock material outside the project and the credential directory. When you run AMC from a trusted interactive terminal, it can use the verified workspace unlock for that command. If you did not save the passphrase, the credential commands can ask for it again. Automation needs an explicit source. A missing passphrase stops a new write.
 
-The operator store defaults to `$AMC_HOME/.credentials.yaml`. Its name stays the same for existing clients. Its bytes are a versioned AES-256-GCM envelope. On first unlock AMC reads the legacy file, stages an encrypted copy with owner-only permissions, opens it again and checks the original has not changed before replacing it. Run `amc vault unlock` with your normal home selected to migrate explicitly. Use `amc credentials list` to check the references. The operator file can serve several workspaces. Keep its original passphrase when rotating a workspace passphrase. Use a separate operator home and passphrase for each tenant.
+The operator store defaults to `$AMC_HOME/.credentials.yaml`. Its name stays the same for existing clients. Its bytes are a versioned AES-256-GCM envelope. On the first successful `amc vault unlock` with your normal home selected, AMC reads the legacy file, stages an encrypted copy with owner-only permissions, opens it again using the active passphrase source and checks the original has not changed before replacing it. An explicit credential update also writes the encrypted format. Opening `amc guide` or listing references preserves the original file. Use `amc credentials list` to check the references. The operator file can serve several workspaces. Keep its original passphrase when rotating a workspace passphrase. Use a separate operator home and passphrase for each tenant.
 
 Before first unlock an existing legacy file can still be read. Earlier copies and backups can contain plaintext. External environment variables and user-managed `.env` files remain separate and may contain plaintext. Private prompts, grant files and backups need their own access controls.
 
@@ -134,9 +134,12 @@ Use a dedicated search token. Review the service and the exact workspace before 
   actionClass: NETWORK_EXTERNAL
   allow:
     hostAllowlist:
-      - https://search.example.org
+      - search.example.org
     searchCredential: OFFICE_SEARCH
 ```
 
-3. Select `--tools workspace --web-search-searxng https://search.example.org` on a native run. Normal policy, approval and network restrictions still apply. The model supplies the query. The transport supplies the bearer only for the bound destination and agent. A `TOOL_SECRET_USE` audit row records the release decision before the network request. It cannot prove the service received it. AMC refuses redirects and direct echoes of the token. Use a service you trust with both queries and the token.
-4. To stop future releases, run `amc credentials bind-search OFFICE_SEARCH --agent default --origin https://search.example.org --revoke`. Also revoke the token at the service if necessary. Existing evidence stays intact.
+The bare name grants the default HTTPS origin. If a test requires a nonstandard port, include both the exact origin and its bare hostname as described in [network controls](NATIVE_TOOLS.md#egress). The credential remains bound to one exact origin.
+
+3. Check the agent budget, firewall and signed action policy. A missing firewall policy blocks the request. Check `amc firewall status` and `amc governor check --agent default --action NETWORK_EXTERNAL --risk med --mode execute`. Keep a new workspace in simulation until its execution requirements are met. The grant alone cannot satisfy a required ticket or approval. A signed `executeOnApproval` rule can let a reviewer approve an exact call when maturity evidence is missing. Other restrictions continue to apply.
+4. Select `--tools workspace --web-search-searxng https://search.example.org` on a native run. The model supplies the query. The transport supplies the bearer only for the bound destination and agent. A `TOOL_SECRET_USE` audit row links the release decision to its authorization ID and digest before the network request. The transport rechecks the grant and live controls for each request. It cannot prove the service received it. AMC refuses redirects and direct echoes of the token. Use a service you trust with both queries and the token.
+5. To stop future releases, run `amc credentials bind-search OFFICE_SEARCH --agent default --origin https://search.example.org --revoke`. Also revoke the token at the service if necessary. Existing evidence stays intact.
