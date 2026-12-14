@@ -53,7 +53,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc advisory list` | List advisories for scope | `--scope <scope>`<br>`--id <targetId>` | - |
 | `amc advisory show` | Show one advisory by ID | - | - |
 | `amc agent` | Agent registry operations | - | - |
-| `amc agent add` | Add a fleet agent or preview a local native preset for separate approval | `--json`<br>`--practice-target <agentId>`<br>`--model <id>`<br>`--approve-target <digest>`<br>`--revoke-target <id>`<br>`--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
+| `amc agent add` | Add a fleet agent or preview a local native preset for separate approval | `--json`<br>`--practice-target <agentId>`<br>`--conversation-target <agentId>`<br>`--model <id>`<br>`--approve-target <digest>`<br>`--revoke-target <id>`<br>`--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) | `--token-file <file>`<br>`--studio <url>` | - |
 | `amc agent harness` | Run the autonomous improvement harness loop | `--type <type>`<br>`--iterations <n>`<br>`--target <score>` | - |
 | `amc agent list` | List fleet agents | - | - |
@@ -457,6 +457,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc esign sign` | Sign an exported file or a validation package (password prompt on this terminal only) | `--file <path>`<br>`--validation-package <file>`<br>`--meaning <id>`<br>`--session-token-file <path>`<br>`--label <text>`<br>`--json` | - |
 | `amc esign verify` | Verify electronic signatures: exit 0 verified, 1 invalid, 3 esign-required-missing | `--agent <id>`<br>`--approval <id>`<br>`--file <path>`<br>`--validation-package <file>`<br>`--all`<br>`--since <date>`<br>`--json` | - |
 | `amc eval` | Eval interop import and coverage status | - | - |
+| `amc eval channel` | Check a signed voice import or text conversation within one channel | `--channel <name>`<br>`--json` | - |
 | `amc eval cross-review` | Review a session's final reply or a diff with a model from another vendor; advice only, it never approves anything | `--session <id>`<br>`--diff <file>`<br>`--author-provider <id>`<br>`--author-model <model>`<br>`--reviewer <route>`<br>`--reviewer-model <model>`<br>`--reviewer-base-url <url>`<br>`--reviewer-credential <ref>`<br>`--json` | - |
 | `amc eval import` | Import eval outputs (LangSmith, DeepEval, Promptfoo, OpenAI Evals, W&B, Langfuse, LangWatch) into signed AMC evidence | `--format <format>`<br>`--file <path>`<br>`--agent <agentId>`<br>`--historical`<br>`--json` | - |
 | `amc eval online` | Evaluate bounded samples from verified local span projections | - | - |
@@ -487,7 +488,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc eval suite calibrate` | Calibrate a suite's judge checks against their labelled sets; a judge is used only once calibrated | `--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--accept-labels <digest>`<br>`--json` | - |
 | `amc eval suite compare` | Gate a results file against a baseline: pass (0), fail (1) or inconclusive (2) | `--gate <path>`<br>`--json` | - |
 | `amc eval suite rank` | Rank variants (results files of one suite) by verified criteria; time only breaks ties | `--json` | - |
-| `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--target <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--judge-provider <id>`<br>`--judge-model <model>`<br>`--judge-base-url <url>`<br>`--judge-credential <ref>`<br>`--attempts <n>`<br>`--variant <file>`<br>`--out <path>`<br>`--html <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--fresh`<br>`--json` | - |
+| `amc eval suite run` | Run every task of a suite N times through the governed native agent and grade each attempt | `--target <id>`<br>`--conversation`<br>`--approve-conversation <digest>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--judge-provider <id>`<br>`--judge-model <model>`<br>`--judge-base-url <url>`<br>`--judge-credential <ref>`<br>`--attempts <n>`<br>`--variant <file>`<br>`--out <path>`<br>`--html <path>`<br>`--tasks <ids>`<br>`--agent <agentId>`<br>`--max-steps <n>`<br>`--unsafe-unconfined-graders`<br>`--keep-dirs`<br>`--fresh`<br>`--json` | - |
 | `amc eval suite validate` | Grade each task's bare fixture and its reference solution: a task must not pass without work, and its reference must pass. Only required checks decide. | `--unsafe-unconfined-graders`<br>`--json` | - |
 | `amc eval suite verify` | Re-derive every verdict, score and summary number of results files and check their signed rows | `--all` | - |
 | `amc evidence` | Evidence lifecycle workflows | - | - |
@@ -697,7 +698,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc identity workload-trust publish` | Validate a YAML workload trust config and publish it signed with the auditor key (owner mode) | - | - |
 | `amc identity workload-trust show` | Show what the verified workload trust config pins (names and counts, no key material) | `--json` | - |
 | `amc identity workload-trust verify` | Verify the workload trust config's signature and schema; exits 1 when it does not verify | - | - |
-| `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories | `--agent <agentId>`<br>`--dry-run`<br>`--validate`<br>`--json`<br>`--expected-digest <sha256>`<br>`--no-retain-original`<br>`--keep-text`<br>`--skills-and-settings`<br>`--write` | - |
+| `amc import` | Import neutral traces, runs, workflow graphs, configs, memory, evals, benchmarks, and agent sessions: Claude Code transcripts (experimental: the format is not published, AMC infers its fields), codex exec --json output, and ATIF v1 trajectories | `--agent <agentId>`<br>`--livekit`<br>`--hash-only`<br>`--dry-run`<br>`--validate`<br>`--json`<br>`--expected-digest <sha256>`<br>`--no-retain-original`<br>`--keep-text`<br>`--skills-and-settings`<br>`--write` | - |
 | `amc imports` | List, inspect, and roll back neutral import runs | - | - |
 | `amc imports list` | List recent neutral import runs | `--limit <n>`<br>`--json` | - |
 | `amc imports rollback` | Remove files written by a neutral import run | `--json` | - |
@@ -1082,7 +1083,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc product loop-detect` | Detect infinite loops in agent behavior | `--json` | - |
 | `amc product metering` | Show metering and billing for an agent | `--json` | - |
 | `amc product retry` | Execute a command with retry logic | `--json` | - |
-| `amc product route` | Route a task to the best model/provider | `--json` | - |
+| `amc product route` | Compare model prices and available quality estimates offline. Sends no request. | `--json` | - |
 | `amc prompt` | Northstar prompt policy + pack operations | - | - |
 | `amc prompt init` | Create and sign .amc/prompt/policy.yaml | - | - |
 | `amc prompt pack` | Prompt pack artifact operations | - | - |
