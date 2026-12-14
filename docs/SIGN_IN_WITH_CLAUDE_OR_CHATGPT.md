@@ -16,6 +16,10 @@ OpenAI decides which accounts and models can use this preview. The app cannot re
 
 The plan route uses the public Responses API with storage disabled, one turn, no tools and no automatic retries. The signed AMC record stays in your own workspace. Check the provider’s terms and your organization's data rules before sending anything. Start with invented details. See [OpenAI’s registration guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [model and request requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+## Run the same job again
+
+After a verified reply meets your checks, [save the task in Studio](A4_FORGE.md#run-the-same-task-with-another-example). Use **Build an agent → Open a saved task or draft** to enter a new fictional example. Make sure you are signed into the account you want to use. A shortcut remembers the connection method and model name. It gives no account access. When you use a one-time API key, enter it again at the final review.
+
 ## Use a Claude subscription in Claude
 
 In **Build an agent**, save your draft, then choose **Claude or another chat app · copy by hand**. Select **Prepare a prompt**. Check that it contains only made-up details you may share. Choose **Copy prompt** and **Open Claude**. Sign in there, turn off tools and connectors, and paste the prompt into a new chat.

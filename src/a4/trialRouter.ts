@@ -13,12 +13,13 @@ import { checkIndustryBinding } from "./industryBinding.js";
 import { answerGaps, answerValues, answersDigestOf, aspireSpecOf, listValue } from "./spec/aspire.js";
 import { headSeqSchema } from "./a4Schema.js";
 import { loadA4State } from "./a4Gates.js";
+import { checkTrialReference, trialComparison } from "./trialReference.js";
 
 export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]{0,199}$/)
   .refine(id => !id.includes("://") && !id.includes(".."));
 const reviewBody = z.strictObject({
   expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_TRIAL_PROVIDERS),
-  model: modelName.optional(), checks: replyRules.optional(),
+  model: modelName.optional(), checks: replyRules.optional(), repeatOf: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   connection: trialConnection, example: z.string().trim().min(1).max(6000).optional(), practice: z.literal(true).optional()
 });
 const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -90,6 +91,7 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
     ...(practice ? { practice } : {}),
+    ...(body.repeatOf ? { repeatOf: body.repeatOf } : {}),
     ...(body.checks ? { checksDigest: trialChecksDigest(body.checks) } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
@@ -115,8 +117,9 @@ export async function handleTrialManifest(route: A4Route, projectId: string): Pr
       throw a4Fail(404, "TASK_NOT_FOUND", "No matching example was found.");
     throw a4Fail(409, "A4_EVIDENCE_UNAVAILABLE", "AMC couldn’t sign this record. Check that the example finished, the vault is unlocked and the ledger verifies against a trusted key.");
   });
+  const comparison = await trialComparison(native.service, actor, body.taskId, result);
   localOwner(route);
-  apiSuccess(route.res, result);
+  apiSuccess(route.res, { ...result, ...(comparison ? { comparison } : {}) });
 }
 
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
@@ -128,6 +131,12 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {
     const { input, actor, binding, industryPack, systemPrompt, native } = prepareReview(route, projectId, body);
+    if (binding.repeatOf) {
+      await checkTrialReference(native.service, actor, { provider: input.provider, model: input.model ?? null }, binding);
+      localOwner(route);
+      if (prepareReview(route, projectId, body).binding.reviewDigest !== binding.reviewDigest)
+        throw a4Fail(409, "A4_REVIEW_CHANGED", "The project changed. Review it again.");
+    }
     if (!confirmedRun(body)) return apiSuccess(route.res, { ...input, ...binding, industryPack, systemPrompt });
     if (body.reviewDigest !== binding.reviewDigest) throw a4Fail(409, "A4_REVIEW_CHANGED", "The example, instructions or model changed. Review the task again.");
     if ((body.connection === "key") !== (body.apiKey !== undefined))

@@ -1,4 +1,5 @@
 import { esc } from "./a4View.js";
+import { assessmentNote, comparisonPanel, savePanel } from "./a4Repeat.js";
 import { previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
@@ -43,7 +44,8 @@ function references(pack) {
 }
 export function choose(starters, pack) {
   const matches = starters.filter(item => item.stationId === pack.stationId);
-  return frame(0, "What would you like help with?", `<p>Choose a field for a ready-made example. You can change the job and its limits next.</p>
+  return frame(0, "What would you like help with?", `<details id="trialDrafts"><summary>Open a saved task or draft</summary><div aria-live="polite"></div></details>
+    <p>Choose a field for a ready-made example. You can change the job and its limits next.</p>
     <div class="try-columns"><div><div role="group" aria-label="Field" class="try-fields">${stations.map(station =>
       `<button type="button" data-trial-station="${station}" aria-pressed="${pack.stationId === station}">
         ${icon(station === "general" ? "agent" : station, { size: 26 })}${title(station)}</button>`).join("")}</div>
@@ -158,8 +160,9 @@ export function review(project, data, checks) {
   const sample = data.connection === "sample", cloud = !sample && data.connection !== "local";
   return frame(3, "Review exactly what will be sent", `<form id="trialRun" autocomplete="off">
     <div class="try-columns"><div><h3>Instructions and fictional input</h3>
-    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks)}</div>
+    <div id="trialPrompt" class="try-text">${esc(data.systemPrompt)}\n\n${esc(data.prompt)}</div>${previewReplyRules(checks, !!data.repeatOf)}</div>
     <div class="try-note"><h3>${sample ? "Free sample" : esc(providerLabel(data.provider))}</h3>
+    ${data.repeatOf ? "<p><strong>Matches your saved setup</strong></p><p>Check the new example and the account in use. A provider can update a model under the same name.</p>" : ""}
     ${data.model && data.provider !== "ondevice" ? `<p>${esc(data.model)}</p>` : ""}
     <p>${sample ? "You will see a fixed reply. No AI model will read this example." :
       data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
@@ -178,7 +181,7 @@ export function waiting(project, task, message) {
 }
 
 const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
-export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording) {
+export function result(project, task, events, incomplete, latest, criterion, assessment, practice, practiceStatus, replyCheck, wording, comparison) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
@@ -193,6 +196,8 @@ export function result(project, task, events, incomplete, latest, criterion, ass
     "AMC could not confirm the signature. Open the record to check what happened.";
   const checked = verified && tools && answered && replyCheck;
   const needsReview = task.trial?.checksDigest && checked?.status !== "passed";
+  const canSave = !sample && !task.trial?.practice && matched && verified && answered && tools && output && !needsReview &&
+    (!task.trial?.checksDigest || wording) && assessment === assessmentNote(task.taskId, true);
   const title = !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" :
     !needsReview ? "Review the reply and its record" : !checked ? "The text checks are unconfirmed" : "The reply missed a text rule";
   return frame(4, title, `<div class="try-columns">
@@ -203,12 +208,15 @@ export function result(project, task, events, incomplete, latest, criterion, ass
       `<div class="try-text">${esc(output || "No reply was recorded.")}</div>`}
     ${!sample && output ? compareInput(events, output) : ""}
     ${task.trial?.checksDigest ? replyResults(checked, wording) : ""}
-    ${matched ? `<div class="try-assess"><h4>Your success check</h4><p>${esc(criterion)}</p>
+    ${comparisonPanel(project, comparison)}
+    ${matched ? `<div class="try-assess"><h4>${task.trial?.repeatOf ? "Your original success check" : "Your success check"}</h4><p>${esc(criterion)}</p>
       ${assessment ? `<p>Saved as a personal assessment</p><small>${esc(assessment)}</small>` :
       needsReview ? "<p>Review the wording and the reply. Try another run before accepting this draft.</p>" :
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
       '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
+    ${canSave ? savePanel(wording) : ""}
+    ${matched && task.trial?.repeatOf ? btn("Use saved task", "repeat", true) : ""}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
     <p><a href="${linked(project, task)}">Open full task record</a></p></div>
     <div class="try-note${needsReview ? " try-unmet" : ""}" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>

@@ -57,6 +57,18 @@ The first two comparisons use Unicode NFKC normalization and lowercase. A phrase
 
 The downloaded file contains the verdict, rule types and fingerprints. Save a copy of the rules separately if a reviewer needs the wording. Fingerprints of predictable text can be guessed. Share the file only with the right recipients. The [checker design and measurements](adr/030-separate-reply-checker.md) explain what the signatures cover.
 
+### Run the same task with another example
+
+1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.
+2. If a complete, verified reply meets your requirements and passes any text checks, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
+3. Next time, choose **Build an agent → Open a saved task or draft** and select the draft. Enter a fresh fictional example. The old input and reply stay out of the new request.
+4. Review the job, limits, model, example and checks again. Authorize just that run. AMC rechecks the earlier record and the saved settings. If the setup changed, open the draft, review it and save a new setup.
+5. Compare the two results. If the same checks passed before and fail now, look at the change in input and both replies. This comparison alone cannot show why a result changed. It appears in Studio, outside the signed evidence file.
+
+**Who can read the setup?** Saving is optional. It puts a link to the recorded run and the text of any checks in an encrypted project note. People with project access can read that note. Use fictional checks and keep sensitive information out. **Remove shortcut** retires the link from the form. The notes and recorded runs stay in project history.
+
+The shortcut stores no account access or API key. You may need to sign in again or provide a new one-time key. The model name can stay the same while an account or model version changes. This feature is for your own active Aspire draft. A sample, a manually pasted reply or a practice batch cannot become a saved setup. A personal assessment leaves all release approvals in place.
+
 ### Test whether the agent follows a rule
 
 Select **Practice 10 decisions in a fictional inbox** on the connection step to send one batch of ten fictional inbox tickets. Read each rule and decide what should happen. See the model's choice alongside the expected action. If AMC cannot read the reply, the attempt stays in the history. An unreadable reply cannot tell you which decisions changed.

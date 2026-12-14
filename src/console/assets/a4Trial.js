@@ -1,6 +1,7 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
 import { mountSources } from "./a4Sources.js";
+import { assessmentNote, mountDrafts, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
@@ -61,7 +62,10 @@ export async function mountTrial() {
     step = next;
     root.innerHTML = html;
     mountSources(el("trialSources"), pack?.id, catalog.guidance);
-    if (step === 0) mountExistingAgent(root.querySelector("#existingAgent"), post);
+    if (step === 0) {
+      mountExistingAgent(root.querySelector("#existingAgent"), post);
+      if (el("trialDrafts")) mountDrafts(el("trialDrafts"), "LOCAL_USER:" + me.userId, () => apiNativeRequest(API + "/projects"));
+    }
     if (focus) {
       el("tryHeading").focus({ preventScroll: true });
       root.scrollIntoView({ block: "start" });
@@ -95,7 +99,7 @@ export async function mountTrial() {
     draw(0, view.choose(starters, pack), false);
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
-  async function connect() {
+  async function connect(mode = "edit") {
     ++pollGeneration;
     updateAddress();
     const [setup, runs] = await Promise.all([apiNativeRequest(native + "/options" + query()), apiNativeRequest(native + query())]);
@@ -103,7 +107,34 @@ export async function mountTrial() {
     config = { ...setup, providers: [...setup.providers, ...builtIn, { id: "chatgpt" }, { id: "handoff" }] };
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
+    let unavailable = false;
+    if (mode !== "edit") {
+      const notes = await apiNativeRequest(path() + "/comments?card=" + shortcutCard);
+      const current = savedSetup(project, previous, config.providers, notes);
+      if (current && !current.unavailable) {
+        const example = mode === "return" && current.repeatOf === selection.repeatOf ? selection.example : "";
+        selection = { ...current, example };
+        const plan = current.provider === "chatgpt" ? view.connectionOptions({ id: "chatgpt" }) : "";
+        draw(2, view.frame(2, "Run your saved task", repeatForm(project, draft, current, example, plan), project));
+        if (plan) mountChatGPT(post, current.model);
+        return;
+      }
+      unavailable = !!current || mode === "return";
+    }
+    if (selection.repeatOf) {
+      delete selection.repeatOf;
+      selection.example = el("repeatTask") ? el("trialExample").value : pack.example;
+    }
     draw(2, view.connect(project, config, selection, draft, previous));
+    if (unavailable) {
+      fail(new Error("The saved task has changed or is unavailable. Choose a new setup or remove the shortcut. Earlier notes and records stay in the project."));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.dataset.trial = "remove-setup";
+      remove.textContent = "Remove shortcut";
+      el("trialAlert").after(remove);
+    }
     practiceFields();
     if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
@@ -163,6 +194,14 @@ export async function mountTrial() {
   }
   async function preview(form) {
     const fields = new FormData(form);
+    if (form.id === "repeatTask") {
+      if (selection.provider === "chatgpt" && fields.get("Model") !== selection.model)
+        throw new Error("Reconnect ChatGPT and select the saved model, or choose Change setup.");
+      const example = el("trialExample").value.trim();
+      if (!example) throw new Error("Write a fictional example first.");
+      selection = { ...selection, example };
+      return prepareExample();
+    }
     const provider = config.providers.find(p => p.id === fields.get("provider"));
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const practice = fields.get("mode") === "practice";
@@ -180,7 +219,10 @@ export async function mountTrial() {
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
       connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice,
       checks: practice ? undefined : readReplyRules(fields) };
-    const request = { ...selection, example: practice ? undefined : example, practice: practice || undefined,
+    return prepareExample();
+  }
+  async function prepareExample() {
+    const request = { ...selection, example: selection.practice ? undefined : selection.example, practice: selection.practice || undefined,
       clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
     const data = await post(path() + "/trial/review", request);
     review = { request, digest: data.reviewDigest };
@@ -225,14 +267,14 @@ export async function mountTrial() {
       const [currentProject, discussion, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
         task.trial?.practice ? null : apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null),
-        (task.trial?.practice || task.trial?.checksDigest) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
+        (task.trial?.practice || task.trial?.checksDigest || task.trial?.repeatOf) && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
           ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
       const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
         currentProject, draft.check, assessment?.body, report?.practice, report?.practiceStatus, report?.replyCheck,
-        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined));
+        task.trial?.reviewDigest === review?.digest ? review?.request?.checks : undefined, report?.comparison));
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",
@@ -271,7 +313,21 @@ export async function mountTrial() {
     const action = button.dataset.trial;
     if (action === "choose" || (action === "back" && step === 2)) draw(1, view.define(pack, draft, project));
     else if (action === "back" && step === 1 && !project) choose(pack, "#trialPack");
-    else if (action === "back" || action === "again") void perform(connect);
+    else if (action === "save-setup" || action === "remove-setup") void perform(async () => {
+      const save = action === "save-setup";
+      if (save && (!el("trialSaveTask") || (task.trial?.checksDigest && review?.digest !== task.trial.reviewDigest)))
+        throw new Error("Run the task again and review the checks before saving.");
+      const checks = save && task.trial?.checksDigest ? review.request.checks : undefined;
+      await saveStep(path() + "/comments", shortcutNote(save ? task : null, checks));
+      selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
+      review = null;
+      await loadDraft(project.projectId);
+      await connect(save ? "saved" : "edit");
+      el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Open a saved task or draft to run it again." : "Shortcut removed. Earlier notes and records remain.";
+    });
+    else if (action === "repeat" || (action === "back" && selection.repeatOf))
+      void perform(() => connect(action === "repeat" ? "saved" : "return"));
+    else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);
     else if (action === "evidence") void perform(async () => {
       const { taskId, sessionId } = task;
       const { manifest, runCode } = await post(path() + "/trial/manifest", { taskId, sessionId });
@@ -313,11 +369,11 @@ export async function mountTrial() {
     });
     else if (action === "verify") void follow(task.taskId, "again");
     else if (action === "accept" || action === "revise") void perform(async () => {
-      const verdict = action === "accept" ? "Meets my check" : "Needs changes";
-      const note = "My assessment of trial " + task.taskId + " — " + verdict;
+      const note = assessmentNote(task.taskId, action === "accept");
       await saveStep(path() + "/comments", { cardId: "trial-" + task.taskId, body: note });
       await loadDraft(project.projectId);
-      await follow(task.taskId, false);
+      // The comment can move the ledger head. Recheck a stale signature before offering a shortcut.
+      await follow(task.taskId, true);
     });
     else if (action === "cancel") void perform(async () => {
       await post(taskPath(task.taskId, "/cancel"), { expectedRevision: task.revision });
@@ -332,7 +388,7 @@ export async function mountTrial() {
     await loadDraft(id);
     const existing = params.get("task");
     if (existing && /^[0-9a-f]{64}$/.test(existing)) void follow(existing, true);
-    else if (project.revisionNo) await connect();
+    else if (project.revisionNo) await connect("saved");
     else draw(1, view.define(pack, draft, project));
   });
 }

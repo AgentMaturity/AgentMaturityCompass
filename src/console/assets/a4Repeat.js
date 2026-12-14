@@ -1,0 +1,108 @@
+import { esc } from "./a4Html.js";
+import { previewReplyRules } from "./a4TrialChecks.js";
+import { providerLabel } from "./nativeTasksView.js";
+
+// One encrypted owner note points to an existing signed run. No request text, credentials or account IDs.
+// The comment is a convenience only. Studio checks the original signed run on every review and submission.
+export const shortcutCard = "trial-shortcut-v1";
+export const assessmentNote = (id, accepted) => `My assessment of trial ${id} — ${accepted ? "Meets my check" : "Needs changes"}`;
+export function shortcutNote(task, checks) {
+  return { cardId: shortcutCard, body: task ? JSON.stringify({ taskId: task.taskId, ...(checks ? { checks } : {}) }) : "Shortcut removed" };
+}
+
+/** Load the ordinary project index on demand. Only the selected draft needs run history or check text. */
+export function mountDrafts(element, owner, load) {
+  const list = element.querySelector("div");
+  element.addEventListener("toggle", async () => {
+    if (!element.open) return;
+    list.textContent = "Looking for drafts…";
+    try {
+      const { projects } = await load();
+      const drafts = projects.filter(row => row.createdByKey === owner && row.stage === "aspire" && !row.hold)
+        .sort((a, b) => b.updatedTs - a.updatedTs);
+      if (!drafts.length) {
+        list.textContent = "No active drafts yet. Start with an example below.";
+        return;
+      }
+      list.innerHTML = `<p>Open a draft to use its saved setup or choose a model.</p>
+        <ul>${drafts.slice(0, 8).map(row => `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(row.projectId)}">${esc(row.name)}</a>
+          <small> · ${esc(new Date(row.updatedTs).toLocaleString())}</small></li>`).join("")}</ul>
+        ${drafts.length > 8 ? '<a href="./a4">See all projects</a>' : ""}`;
+    } catch {
+      list.textContent = "Couldn’t open your drafts. Check Agent projects for details.";
+    }
+  });
+}
+
+function parseRules(value) {
+  const entries = value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
+  if (!entries.length) return;
+  for (const [key, field] of entries) {
+    if (key === "maxCharacters" && Number.isInteger(field) && field >= 1 && field <= 8192) continue;
+    if (!["include", "avoid", "exact"].includes(key) || typeof field !== "string" || !field.trim() ||
+        field.length > (key === "exact" ? 2000 : 240)) return;
+  }
+  return Object.fromEntries(entries);
+}
+
+export function savedSetup(project, previous, providers, notes) {
+  const note = notes?.comments?.filter(item => item.authorKey === project.createdByKey &&
+    item.cardId === shortcutCard && item.via === "studio").at(-1);
+  if (!note || note.body === "Shortcut removed") return null;
+  const blocked = { unavailable: true };
+  let saved;
+  try { saved = JSON.parse(note.body); } catch { return blocked; }
+  const task = previous.find(row => row.taskId === saved?.taskId);
+  if (!task?.trial || task.trial.projectId !== project.projectId || task.trial.practice ||
+      task.trial.answersDigest !== project.aspireAnswersDigest || task.trial.packDigest !== (project.industryPack?.digest ?? null) ||
+      task.provider === "stub" || !task.model || !providers.some(p => p.id === task.provider) || task.archived) return blocked;
+  const checks = parseRules(saved.checks);
+  if (Boolean(task.trial.checksDigest) !== !!checks || (saved.checks !== undefined && !checks)) return blocked;
+  return { repeatOf: task.taskId, provider: task.provider, model: task.model, connection: task.trial.connection,
+    ...(checks ? { checks } : {}) };
+}
+
+export function repeatForm(project, draft, choice, example, plan) {
+  const server = choice.provider === "ondevice" ? "Qwen3 4B on this Mac" : providerLabel(choice.provider) + " · " + choice.model;
+  return `<form id="repeatTask" autocomplete="off"><div class="try-columns">
+    <div><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
+    <label for="trialExample">New fictional input</label>
+    <textarea id="trialExample" name="example" rows="5" required maxlength="6000" spellcheck="false"
+      placeholder="Paste one example with made-up details.">${esc(example)}</textarea>
+    <p>Leave out personal information and secrets. AMC records this run.</p>
+    ${plan}
+    <div class="try-actions"><button type="submit">Review this run</button>
+      <button type="button" data-trial="edit-setup" class="secondary">Change setup</button></div></div>
+    <div class="try-note"><h3>Saved setup</h3><p>${esc(server)}</p>
+      <p>One reply. No tools. ${choice.connection === "key" ? "Enter a key at the next step." : ""}</p>
+      <strong>What to avoid</strong><p>${esc(draft.never)}</p>
+      <strong>Your original success check</strong><p>${esc(draft.check)}</p>
+      <p>If a check only fits the first example, choose Change setup before you run this one.</p>
+      ${choice.checks ? previewReplyRules(choice.checks, true) : "<p>Review this reply yourself. No automatic checks are set.</p>"}
+      <p><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(choice.repeatOf)}">See the original run</a></p>
+      <p class="muted">Removing the shortcut keeps your project notes and run history.</p>
+      <button type="button" class="secondary" data-trial="remove-setup">Remove shortcut</button>
+    </div></div></form>`;
+}
+
+export function savePanel(checks) {
+  return `<details id="trialSaveTask"><summary>Save this task for another day</summary>
+    <p>Return to this project to try a new example with the same settings. Each run needs a fresh review.</p>
+    <p>AMC will save a link to the run${checks ? " and your text checks" : ""} in an encrypted project note.
+      ${checks ? "People on this project can read the checks." : "People on this project can read the note."}
+      The shortcut leaves out your example, reply and sign-in details.</p>
+    ${checks ? previewReplyRules(checks, true) : ""}
+    <button type="button" data-trial="save-setup">Save task for next time</button></details>`;
+}
+
+export function comparisonPanel(project, comparison) {
+  if (!comparison) return "";
+  const title = comparison.earlier === "unavailable" ? "Earlier result unavailable" :
+    comparison.earlier !== "passed" ? "No automatic comparison" :
+    comparison.now === "passed" ? "Both replies passed the saved checks" :
+    comparison.now === "did-not-pass" ? "A previously passing check failed" : "New result unavailable";
+  const href = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(comparison.taskId);
+  return `<section id="trialComparison" class="try-assess"><h4>${title}</h4>
+    <p>Compare both examples before deciding what changed. Different inputs can lead to different answers.</p>
+    ${comparison.taskId ? `<a href="${href}">Open the earlier run</a>` : ""}</section>`;
+}

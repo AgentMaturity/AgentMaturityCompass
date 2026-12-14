@@ -27,3 +27,4 @@ jobs:
           tests/nativeQueueWords.test.ts tests/a4/trialBrowser.test.ts
         env:
           AMC_PUBLIC_TASK_BROWSER: "1"
+          AMC_REPEAT_BROWSER: "1"

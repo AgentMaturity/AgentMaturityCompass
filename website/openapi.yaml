@@ -4256,6 +4256,11 @@ components:
         expectedHeadSeq:
           type: integer
           minimum: 0
+        repeatOf:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: A prior verified model task on this project. Keep its job, connection, requested model and
+            checks. Supply a new example and review again.
         checks:
           type: object
           additionalProperties: false
@@ -4469,6 +4474,30 @@ components:
                     - did-not-pass
               nullable: true
               description: Derived from the separate checker signature in the run. Null means no signed result.
+            comparison:
+              type: object
+              additionalProperties: false
+              required:
+                - earlier
+                - now
+              properties:
+                taskId:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                earlier:
+                  type: string
+                  enum:
+                    - passed
+                    - no-automatic-check
+                    - unavailable
+                now:
+                  type: string
+                  enum:
+                    - passed
+                    - did-not-pass
+                    - no-automatic-check
+              description: Status read from two run records when a saved setup was used. This comparison is outside the
+                signed export.
             practiceStatus:
               type: string
               enum:
@@ -4508,6 +4537,11 @@ components:
         expectedHeadSeq:
           type: integer
           minimum: 0
+        repeatOf:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: A prior verified model task on this project. Keep its job, connection, requested model and
+            checks. Supply a new example and review again.
         checks:
           type: object
           additionalProperties: false

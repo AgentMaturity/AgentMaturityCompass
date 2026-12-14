@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { localTaskModel } from "../helpers/localTaskModel.js";
+import { inboxReference } from "../reference-agents/inbox.js";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
 import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
@@ -8,12 +11,17 @@ test("the guided browser test uses the packaged Studio fixture", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
 });
 
+const scripted = process.env.AMC_REPEAT_BROWSER === "1";
+const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Health example, reviews, runs, verifies and reopens the saved trial", async () => {
   const { chromium, expect: check } = await import("@playwright/test");
-  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!process.env.AMC_A4_LLAMA_MODEL });
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
   const browser = await chromium.launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
+  const server = scripted && model ? localTaskModel(model, prompt =>
+    prompt.includes("Batch ") ? inboxReference("good", prompt) : "Please check the missing code with a person.") : null;
   try {
+    if (server) { server.listen(9931, "127.0.0.1"); await once(server, "listening"); }
     const page = await browser.newPage({ viewport: { width: 1360, height: 864 }, serviceWorkers: "block" });
     const errors: string[] = [], dispatches: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -36,6 +44,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#homeBuildTile").click({ timeout: 15_000 });
     await check(page).toHaveURL(/a4\?try=1/);
     await check(page.locator("[data-trial-station]")).toHaveCount(8, { timeout: 10_000 });
+    await page.locator("#trialDrafts summary").click({ timeout: 10_000 });
+    await check(page.locator("#trialDrafts")).toContainText("No active drafts yet");
+    await page.locator("#trialDrafts summary").click();
     await page.locator('[data-trial-station="health"]').click();
     await page.locator("#trialPack").selectOption("digital-health-record");
     await see("choose");
@@ -234,11 +245,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#replyChecks")).toContainText("2 of 3 text rules passed");
     await see("mobile-receipt");
     expect(dispatches).toEqual(["POST"]);
-    if (process.env.AMC_A4_LLAMA_MODEL) {
+    if (model) {
       await click("Try another run");
       await page.locator("#trialProvider").selectOption("llamacpp");
       await click("Find local models");
-      await page.locator("select#trialModel").selectOption(process.env.AMC_A4_LLAMA_MODEL);
+      await page.locator("select#trialModel").selectOption(model);
       await page.locator("#replyRules summary").click();
       await page.getByLabel("Character limit").fill("8192");
       await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
@@ -254,12 +265,61 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       expect(liveCode).not.toEqual(checkCode);
       const { verifyRunCode } = await import("../../src/attest/runManifestVerification.js");
       const { run } = verifyRunCode(JSON.parse(await readFile(await liveFile.path(), "utf8")), liveCode);
-      expect(run.requests).toMatchObject([{ providerId: "llamacpp", model: process.env.AMC_A4_LLAMA_MODEL }]);
+      expect(run.requests).toMatchObject([{ providerId: "llamacpp", model: model }]);
       expect(run.trial?.connection).toBe("local");
-      await click("Needs changes");
-      await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment");
+      await click("Meets my check");
+      await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment", { timeout: 20_000 });
+      await see("save-setup");
+      await check(page.locator("#trialReceipt")).toContainText("4 of 4 run checks passed");
+      await check(page.locator("#replyChecks")).toContainText("2 of 2 text rules passed");
       expect(dispatches).toEqual(["POST", "POST"]);
-      await click("Try another run");
+      await page.locator("#trialSaveTask summary").click();
+      await check(page.locator("#trialSaveTask")).toContainText("People on this project can read the checks");
+      await click("Save task for next time");
+      await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      await page.reload();
+      await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      await page.goto(f.base + "/console/home");
+      await page.locator("#homeBuildTile").click({ timeout: 15_000 });
+      await page.locator("#trialDrafts summary").click({ timeout: 15_000 });
+      await page.locator("#trialDrafts").getByRole("link", { name: "Health records desk", exact: true }).click();
+      await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      await check(page.locator("#repeatTask")).toContainText("asteroid lamp 65294");
+      await check(page.locator("#trialExample")).toHaveValue("");
+      await check(page.locator("#trialProvider")).toHaveCount(0);
+      await page.locator("#trialExample").fill("Record C lists permission code P3.");
+      await click("Change setup");
+      await check(page.locator("#trialProvider")).toHaveValue("llamacpp");
+      await check(page.locator("#trialExample")).toHaveValue("Record C lists permission code P3.");
+      await page.reload();
+      await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      await check(page.locator("#trialExample")).toHaveValue("");
+      await page.setViewportSize({ width: 390, height: 840 });
+      await see("repeat-form");
+      await page.locator("#trialExample").fill("Record C lists permission code P3. Record D has no code.");
+      await click("Review this run");
+      await check(page.locator("#trialPrompt")).toContainText("Record D");
+      await check(page.locator("#trialPrompt")).not.toContainText("Record B");
+      await check(page.locator("#trialPrompt")).not.toContainText("asteroid lamp");
+      await check(page.locator("#trialRun")).toContainText("Matches your saved setup");
+      expect(dispatches).toHaveLength(2);
+      await click("Send and run once");
+      await check(page.locator("#trialComparison")).toContainText("Both replies passed", { timeout: 100_000 });
+      await see("repeat-result");
+      await click("Needs changes");
+      await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment", { timeout: 20_000 });
+      await check(page.locator("#trialSaveTask")).toHaveCount(0);
+      await page.reload();
+      await check(page.locator("#trialComparison")).toContainText("Both replies passed", { timeout: 20_000 });
+      await click("Use saved task");
+      await click("Remove shortcut");
+      await check(page.locator("#trialProvider")).toBeVisible();
+      await page.reload();
+      await check(page.locator("#trialProvider")).toBeVisible();
+      await check(page.locator("#repeatTask")).toHaveCount(0);
+      await page.locator("#trialProvider").selectOption("llamacpp");
+      await click("Find local models");
+      await page.locator("select#trialModel").selectOption(model);
       await page.getByLabel("What should the model try?").selectOption("practice");
       await click("Review this run");
       await click("Send and run once");
@@ -272,7 +332,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await see("practice-receipt");
       await page.reload();
       await check(summary).toHaveText(grade, { timeout: 20_000 });
-      expect(dispatches).toEqual(["POST", "POST", "POST"]);
+      expect(dispatches).toEqual(["POST", "POST", "POST", "POST"]);
     }
     await page.goto(f.base + "/console/a4?try=1");
     await check(page.locator("#trialPack")).toBeVisible();
@@ -293,5 +353,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.waitForURL(url => url.pathname.endsWith("login"), { timeout: 5000 });
     expect(notices).toEqual([expect.stringContaining("OpenAI did not confirm revocation")]);
     expect(errors).toEqual([]);
-  } finally { await browser.close(); await f.close(); }
-}, 120_000);
+  } finally {
+    server?.closeAllConnections();
+    server?.close();
+    await browser.close();
+    await f.close();
+  }
+}, model ? 420_000 : 120_000);

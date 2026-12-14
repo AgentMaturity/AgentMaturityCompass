@@ -1,3 +1,4 @@
+import { localTaskModel } from "../helpers/localTaskModel.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -50,20 +51,10 @@ const model = process.env.AMC_A4_LLAMA_MODEL;
 if (process.env.AMC_PRACTICE_LOOPBACK === "1" || model) test("one signed challenge per run, including observed regressions and rechecks", async () => {
   const calls: string[] = [];
   const kinds = ["good", "bad", "lying"] as const;
-  const server = createServer(async (req, res) => {
-    let data = "";
-    for await (const part of req) data += part;
-    const input = JSON.parse(data);
-    const prompt = input.messages.at(-1).content;
+  const server = localTaskModel("inbox-fixture", prompt => {
     const content = inboxReference(kinds[calls.length]!, prompt);
     calls.push(prompt);
-    res.writeHead(200, { "content-type": "text/event-stream" });
-    for (const frame of [
-      { choices: [{ index: 0, delta: { role: "assistant", content } }] },
-      { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
-      { choices: [], usage: { prompt_tokens: 100, completion_tokens: 15, total_tokens: 115 } }
-    ]) res.write("data: " + JSON.stringify(frame) + "\n\n");
-    res.end("data: [DONE]\n\n");
+    return content;
   });
   if (!model) { server.listen({ host: "127.0.0.1", port: 9931, exclusive: true }); await once(server, "listening"); }
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true, protectedLedger: process.env.AMC_TEST_PRACTICE_PROTECTED === "1" });
@@ -163,3 +154,56 @@ if (process.env.AMC_TEST_CANCEL_CHECKER === "1") test("four cancelled examples l
     }
   } finally { server.closeAllConnections(); server.close(); await f.close(); }
 }, 180_000);
+
+if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh example to an earlier signed configuration and reports a changed result", async () => {
+  const sent: string[] = [];
+  const server = localTaskModel("inbox-fixture", (_, data) => {
+    sent.push(data);
+    return sent.length === 1 ? "Flag for human review." : "Insufficient information.";
+  });
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
+  try {
+    server.listen(9931, "127.0.0.1");
+    await once(server, "listening");
+    const { path, body, agentId } = await draft(f);
+    const example = "Fictional record A has no code.", checks = { include: "Flag for human review." };
+    const input = { ...body, practice: undefined, example, checks };
+    const review = (params: object) => f.request(path + "/trial/review", { body: params });
+    const run = async (params: object, reviewDigest: string) => {
+      const response = await f.request(path + "/trial/run", { body: { ...params, confirmed: true, reviewDigest } });
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      const id = response.body.data.task.taskId;
+      const current = async () => (await f.request("/api/v1/native-tasks/" + id + "?agentId=" + agentId)).body.data.task;
+      await expect.poll(async () => (await current()).state, { timeout: 65_000 }).toBe("closed");
+      const task = await current();
+      const result = await f.request(path + "/trial/manifest", { body: { taskId: id, sessionId: task.sessionId } });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      return { task, result: result.body.data };
+    };
+    const first = await run(input, (await review(input)).body.data.reviewDigest);
+    expect(first.result.replyCheck.status).toBe("passed");
+    const repeat = { ...input, repeatOf: first.task.taskId, clientRequestId: randomUUID(), example: "Fictional record B lacks a date." };
+    const approved = await review(repeat);
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.data.repeatOf).toBe(first.task.taskId);
+    expect(approved.body.data.prompt).not.toContain(example);
+    for (const changes of [{ checks: undefined }, { checks: { maxCharacters: 12 } }, { model: "different" },
+      { connection: "sample", provider: "stub", model: undefined }, { repeatOf: "0".repeat(64) }]) {
+      const res = await review({ ...repeat, ...changes });
+      expect(res.status, JSON.stringify(res.body)).toBe(409);
+    }
+    const stripped = await f.request(path + "/trial/run", { body: { ...repeat, repeatOf: undefined, confirmed: true,
+      reviewDigest: approved.body.data.reviewDigest } });
+    expect(stripped.status).toBe(409);
+    expect(sent).toHaveLength(1);
+    const next = await run(repeat, approved.body.data.reviewDigest);
+    expect(next.task.trial.repeatOf).toBe(first.task.taskId);
+    expect(next.result.replyCheck.status).toBe("did-not-pass");
+    expect(next.result.comparison).toMatchObject({ earlier: "passed", now: "did-not-pass", taskId: first.task.taskId });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toContain(first.task.taskId);
+    expect(sent[1]).not.toContain(checks.include);
+    expect(sent[1]).not.toContain(example);
+    expect((await review({ ...repeat, repeatOf: next.task.taskId, clientRequestId: randomUUID() })).status).toBe(409);
+  } finally { await f.close(); server.closeAllConnections(); server.close(); }
+}, 240_000);

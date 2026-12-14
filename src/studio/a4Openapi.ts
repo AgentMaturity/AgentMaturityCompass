@@ -184,6 +184,7 @@ export function a4Schemas(): Record<string, unknown> {
   const exampleOrPractice = { oneOf: [{ required: ["example"], not: { required: ["practice"] } },
     { required: ["practice"], not: { anyOf: [{ required: ["example"] }, { required: ["checks"] }] } }] };
   const trial = { clientRequestId: { type: "string", format: "uuid" }, expectedHeadSeq: integer,
+    repeatOf: { ...digest, description: "A prior verified model task on this project. Keep its job, connection, requested model and checks. Supply a new example and review again." },
     checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a connected model." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
     connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
@@ -208,6 +209,11 @@ export function a4Schemas(): Record<string, unknown> {
           items: object({ kind: { type: "string", enum: ["include", "avoid", "maxCharacters", "exact"] }, passed: { type: "boolean" } }) },
         status: { type: "string", enum: ["passed", "did-not-pass"] } }), nullable: true,
         description: "Derived from the separate checker signature in the run. Null means no signed result." },
+      comparison: { ...object({ taskId: digest,
+        earlier: { type: "string", enum: ["passed", "no-automatic-check", "unavailable"] },
+        now: { type: "string", enum: ["passed", "did-not-pass", "no-automatic-check"] }
+      }, ["earlier", "now"]),
+        description: "Status read from two run records when a saved setup was used. This comparison is outside the signed export." },
       practiceStatus: { type: "string", enum: ["available", "expired", "unavailable"] }, practice: { type: "object" }
     }, ["manifest", "keyFingerprint", "runCode"]) }),
     A4TrialManifest: object({ taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } }),
