@@ -49,7 +49,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Node examples install dependencies in their own example folders. Review dependencies before installing. The profile flag `--model-only` grants `gateway:llm` for the selected inference route and model. This excludes AMC tool execution and proxy connections. The supervised program remains a local process under your account. Only run code you trust. SDKs and local tools can have their own network and file access.
+Node examples install dependencies in their own example folders. Review dependencies before installing. The profile flag `--model-only` grants `gateway:inference` for one POST path and one case-sensitive model name. Only use `--allow-reports` with this flag to add `bridge:report` when you want an app to send self-reported events. This excludes AMC tool execution and proxy connections. The supervised program remains a local process under your account. Only run code you trust. SDKs and local tools can have their own network and file access.
 
 ### Python standard library
 
@@ -202,3 +202,39 @@ Framework steps such as graph branches, delegation, retrieval or local tools nee
 ### Reproduce the checks
 
 [The integration tests](../../tests/integrationRecipes.test.ts) run local processes and check the signed launcher, gateway and ledger. The ordinary suite uses stand-in programs and a loopback server. Optional checks load the pinned libraries. No paid API, production data or provider account is needed for the qualification run.
+
+To require **all 15 live-client cases across 14 programs**, use the qualification command below. It fails when an environment is missing, a test is skipped, the printed commands drift from the cases, or the recorded request and response do not match. The clients use a local test server with fixed answers. Passing these checks establishes protocol compatibility with the fixture. It does not verify a paid account, an answer’s quality or any framework’s internal tools.
+
+Start at the repository root in a clean development environment with Node 22.23.1, pnpm, npm and uv. The dependency installation step needs access to package registries. The checks need only loopback access. Run them in a disposable environment with no private credentials and with external network access blocked. Third-party SDKs may have their own discovery and telemetry settings.
+
+```bash
+set -eu
+pnpm install --frozen-lockfile
+pnpm run build
+kit=$(mktemp -d)
+for group in py claude crew hands
+do
+  uv --no-config venv --python 3.12 "$kit/$group"
+done
+uv --no-config pip install --python "$kit/py/bin/python3" \
+  -r examples/frameworks/requirements.txt \
+  -r examples/langchain-python/requirements.txt \
+  -r examples/langgraph-python/requirements.txt \
+  -r examples/llamaindex-python/requirements.txt \
+  -r examples/openai-agents-sdk/requirements.txt
+uv --no-config pip install --python "$kit/claude/bin/python3" \
+  -r examples/frameworks/requirements-claude.txt -r examples/gemini/requirements.txt
+uv --no-config pip install --python "$kit/crew/bin/python3" -r examples/crewai/requirements.txt
+uv --no-config pip install --python "$kit/hands/bin/python3" -r examples/openhands/requirements.txt
+mkdir "$kit/node"
+node - "$kit/node/package.json" <<'NODE'
+const { writeFileSync } = require("node:fs");
+const packages = ["langchain-node", "openai-agents-sdk"];
+const dependencies = Object.assign({}, ...packages.map(name => require("./examples/" + name + "/package.json").dependencies));
+writeFileSync(process.argv[2], JSON.stringify({private: true, type: "module", dependencies}), {flag: "wx"});
+NODE
+npm install --prefix "$kit/node" --ignore-scripts --no-audit --no-fund
+node scripts/qualify-frameworks.mjs "$kit"
+```
+
+Keep the directory printed by the script if you need the test results. The same Python standard library client runs on both the local and OpenAI-compatible routes. The other programs each have one case.

@@ -45,12 +45,16 @@ def _report():
 `;
 }
 
-const reports = [
-  "Start the local Studio with amc up. Run your program in that workspace with amc adapters run.",
-  "The adapter sets AMC_BRIDGE_URL and supplies AMC_LEASE to your program. The bridge requires a valid lease.",
-  "Only the framework and event name are reported. These reports are self-reported, and a reporting failure does not stop the app.",
-  "Review the report in Records. Check your own access controls and route model calls through the gateway separately."
-];
+function reportInstructions(agentId: string): string[] {
+  return [
+    "Start the local Studio with amc up. Run your program in that workspace with amc adapters run.",
+    "The workspace owner can sign the example profile below in a fresh test workspace. This replaces its agent profile. Change the route and model to match your approved client.",
+    `amc adapters configure --agent ${agentId} --adapter generic-cli --route /openai --model gpt-4o-mini --model-only --allow-reports`,
+    "The adapter sets AMC_BRIDGE_URL and supplies AMC_LEASE to your program. The bridge requires a valid lease.",
+    "Only the framework and event name are reported. These reports are self-reported, and a reporting failure does not stop the app.",
+    "Review the report in Records. Check your own access controls and route model calls through the gateway separately."
+  ];
+}
 
 const middleware = `import type { IncomingMessage, ServerResponse } from "node:http";
 import { reportResponse } from "./amcReport.ts";
@@ -188,6 +192,7 @@ class AMCLlamaIndexHandler(BaseCallbackHandler):
 export function bridgeTemplate(framework: IntegrationFramework, agentId: string): IntegrationScaffold {
   if (normalizeAgentId(agentId) !== agentId) throw Error("Choose an existing agent identifier.");
   const base = { scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`, createdTs: Date.now(), framework };
+  const reports = reportInstructions(agentId);
   if (framework === "express") {
     return {
       ...base, language: "typescript",

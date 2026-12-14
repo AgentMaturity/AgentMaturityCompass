@@ -552,7 +552,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       workspace: options.workspace,
       requestUrl: options.url,
       headers: options.req.headers,
-      model: null
+      requiredScope: "bridge:report", model: null
     });
     if (!auth.ok || !auth.payload) {
       writeControlError(options.res, auth.status, auth.error ?? "unauthorized");
@@ -593,7 +593,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       workspace: options.workspace,
       requestUrl: options.url,
       headers: options.req.headers,
-      model: null
+      requiredScope: "bridge:report", model: null
     });
     if (!auth.ok || !auth.payload) {
       writeControlError(options.res, auth.status, auth.error ?? "unauthorized");

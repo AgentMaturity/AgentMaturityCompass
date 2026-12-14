@@ -1,14 +1,14 @@
 # OpenAI Agents SDK through AMC
 
-These instructions apply to the current source checkout. Follow [workspace and credential setup](../../examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-**Evidence from 14 December 2026.** The optional [integration checks](../../tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
 Choose one runtime. The named adapter launches Node, and the Python example uses the generic launcher. Agent transfers and tool effects need separate records.
 
 ## Python
 
-[Read the program](../../examples/openai-agents-sdk/main.py).
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/main.py).
 
 ```bash
 python3 -m pip install -r "$AMC_EXAMPLES/openai-agents-sdk/requirements.txt"
@@ -18,7 +18,7 @@ amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES
 
 ## Node.js
 
-[Read the program](../../examples/openai-agents-sdk/index.mjs).
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/index.mjs).
 
 ```bash
 npm install --prefix "$AMC_EXAMPLES/openai-agents-sdk" --ignore-scripts --no-audit --no-fund --package-lock=false

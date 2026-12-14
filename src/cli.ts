@@ -4579,9 +4579,10 @@ adapters
   .requiredOption("--route <route>", "gateway route prefix, e.g. /openai")
   .requiredOption("--model <model>", "preferred model id")
   .option("--mode <mode>", "SUPERVISE|SANDBOX", "SUPERVISE")
+  .option("--allow-reports", "With --model-only, also let this program send self-reported events to Studio")
   .option("--model-only", "Limit the lease to this model and inference endpoint, without tool execution or proxy access")
   .option("--launch-config <file>", "DSH only: JSON with approved executable/entrypoint paths and SHA-256 hashes")
-  .action(async (opts: { agent: string; adapter: string; route: string; model: string; mode: "SUPERVISE" | "SANDBOX"; launchConfig?: string; modelOnly?: boolean }) => {
+  .action(async (opts: { agent: string; adapter: string; route: string; model: string; mode: "SUPERVISE" | "SANDBOX"; launchConfig?: string; modelOnly?: boolean; allowReports?: boolean }) => {
     const out = await adaptersConfigureCliAsync({
       workspace: process.cwd(),
       agentId: opts.agent,
@@ -4590,6 +4591,7 @@ adapters
       model: opts.model,
       launchConfig: opts.launchConfig,
       modelOnly: opts.modelOnly,
+      allowReports: opts.allowReports,
       mode: String(opts.mode).toUpperCase() === "SANDBOX" ? "SANDBOX" : "SUPERVISE"
     });
     console.log(chalk.green(`Configured adapter profile for ${out.agentId}`));
@@ -4662,7 +4664,7 @@ adapters
       console.log("");
       console.log(chalk.hex('#4AEF79')("Unified Clarity:"));
       console.log(`adapter: ${out.adapterId}`);
-      console.log(`mode: ${out.mode}${out.forcedSimulate ? " (forced SIMULATE due unsigned adapters.yaml)" : ""}`);
+      console.log(`mode: ${out.mode}`);
       console.log(`route: ${out.routeUrl}`);
       console.log(`model: ${out.model}`);
       console.log(`session: ${out.sessionId}`);

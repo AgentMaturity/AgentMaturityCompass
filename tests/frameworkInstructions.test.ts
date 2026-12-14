@@ -3,19 +3,25 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
+import examples from "./fixtures/frameworkExamples.json" with { type: "json" };
 import { hasBuiltInAdapter } from "../src/adapters/registry.js";
 
 const text = (path: string) => readFileSync(resolve(path), "utf8");
 
 test("the examples use real launcher IDs, model-only profiles and programs present in this checkout", () => {
   const guide = text("examples/frameworks/README.md");
-  const examples = Array.from(guide.matchAll(/^amc adapters configure --agent default --adapter ([\w-]+) --route (\/[a-z]+) --model [\w.-]+ --model-only\namc adapters run --agent default --adapter \1 -- (?:node|python3) "\$AMC_EXAMPLES\/([^"]+)"$/gm));
-  expect(examples.length).toBe(15);
-  expect(new Set(examples.map(([, , , file]) => file)).size).toBe(14);
-  for (const [, id, , file] of examples) {
-    expect(hasBuiltInAdapter(id!)).toBe(true);
-    expect(text("examples/" + file!)).toBeTruthy();
+  expect(guide.match(/^amc adapters configure .*$/gm)).toHaveLength(15);
+  expect(new Set(examples.map(({file,route}) => file + route)).size).toBe(15);
+  expect(new Set(examples.map(({file}) => file)).size).toBe(14);
+  for (const { id, file, route, model, runtime } of examples) {
+    expect(hasBuiltInAdapter(id)).toBe(true);
+    expect(text("examples/" + file)).toBeTruthy();
+    expect(guide).toContain(
+      `amc adapters configure --agent default --adapter ${id} --route ${route} --model ${model} --model-only\n` +
+      `amc adapters run --agent default --adapter ${id} -- ${runtime} "$AMC_EXAMPLES/${file}"`
+    );
   }
+
   for (const install of guide.matchAll(/install -r "\$AMC_EXAMPLES\/([^"]+)"/g)) expect(text("examples/" + install[1])).toBeTruthy();
 });
 
@@ -55,5 +61,29 @@ exit 41
     expect(result.stdout + result.stderr).not.toContain("fixture-private-argument");
   } finally {
     rmSync(work, { force: true, recursive: true });
+  }
+});
+
+test("the website distinguishes the historic launcher and keeps repository links usable in the docs viewer", () => {
+  const page = text("website/docs/adapters.html");
+  expect(page).toContain("AutoGen compatibility");
+  expect(page).not.toMatch(/pip install pyautogen|Captures state transitions|All model traffic flows|no credential leakage/);
+  const publicPages = ["website/index.html", "website/blog.html", "website/blog/the-84-point-gap.html",
+    "website/lite.html", "website/llms.txt", "docs/AMC_STANDARD_RFC.md", "docs/READING_ORDER.md"];
+  for (const path of publicPages) {
+    for (const line of text(path).split("\n").filter(l => l.includes("AutoGen") || l.includes("adapters/autogen")))
+      expect(line, path).toMatch(/compatibility/i);
+  }
+  const prefix = "https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/";
+  for (const path of ["docs/ADAPTERS.md", ...readdirSync("docs/adapters").filter(file => file.endsWith(".md")).map(file => "docs/adapters/" + file)]) {
+    const body = text(path);
+    expect(body, path).not.toMatch(/\]\((?:\.\.\/)+(?:examples|sdk|tests)\//);
+    for (const [, link] of body.matchAll(/\]\((https:\/\/[^)#]+)(?:#[^)]*)?\)/g)) {
+      if (link?.startsWith(prefix)) expect(text(link.slice(prefix.length)), path).toBeTruthy();
+    }
+  }
+  const guide = text("examples/frameworks/README.md");
+  for (const [, anchor] of page.matchAll(/examples\/frameworks\/README\.md#([^"]+)"/g)) {
+    expect(guide.toLowerCase().replace(/ /g, "-")).toContain("###-" + anchor);
   }
 });

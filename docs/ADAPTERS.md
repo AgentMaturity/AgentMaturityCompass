@@ -1,18 +1,18 @@
 # AMC Adapters Guide
 
-[Try the standard Python example with a local model](../examples/frameworks/README.md). For a particular library or CLI, see the [launcher guides](adapters/README.md) and [SDK examples](agent-framework-compatibility.md).
+[Try the standard Python example with a local model](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). For a particular library or CLI, see the [launcher guides](adapters/README.md) and [SDK examples](agent-framework-compatibility.md).
 
 ## How Adapters Work
 
 1. Choose a trusted program. Use `amc adapters list` to see available IDs. A runtime probe with `amc adapters detect` can find a language interpreter even when the library is missing.
-2. Sign a profile in your test workspace with `amc adapters configure`. For the example clients, use `--model-only` to limit the lease to the named model and a specific inference route. A standard profile can also grant proxy and tool scopes.
+2. Sign a profile in your test workspace with `amc adapters configure`. Use `--model-only` to grant `gateway:inference` for one exact POST path and one case-sensitive model name. Add `--allow-reports` only if the app also needs `bridge:report` for self-reported events. Both profiles exclude AMC tools and proxy connections. A standard profile can grant more access.
 3. The local CLI accepts an explicit Python or Node program after `--` for matching library adapters. With `generic-cli` supply the command and its arguments. For an executable adapter such as `claude-cli` supply just the arguments.
-4. The launcher records `agent_process_started`, captured `agent_stdout` and `agent_stderr`, and `agent_process_exited`. Supervised output is scrubbed for the exact lease and scanned with the configured text rules. Lines over 1 MiB are omitted with a marker. DeepSeek Harness uses the [separate capture policy](adapters/deepseek-harness.md).
+4. The launcher refuses unsigned or changed configurations. A signed sandbox cannot be downgraded to supervised mode at launch. After the operating system starts a child, the launcher records `agent_process_started`, captured `agent_stdout` and `agent_stderr`, and `agent_process_exited`. Supervised output is scrubbed for the exact lease and scanned with the configured text rules. Lines over 1 MiB are omitted with a marker. DeepSeek Harness uses the [separate capture policy](adapters/deepseek-harness.md).
 5. Look in **Records** for `llm_request` and `llm_response`. Only calls routed through the gateway create these records here. A self-report cannot prove a tool ran.
 
 ## Setup
 
-Start in a fresh test folder with `amc up`. The [setup guide](../examples/frameworks/README.md) shows the signed commands, package versions and how to check the ledger. If the adapter configuration fails verification, simulation has no AMC lease. The program still runs on your computer. Use only trusted code and review any separate credentials already on that computer.
+Start in a fresh test folder with `amc up`. The [setup guide](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) shows the signed commands, package versions and how to check the ledger. If the adapter configuration is missing or fails verification, AMC refuses to launch the program. Use only trusted code and review any separate credentials already on that computer.
 
 For a custom launcher, see [the adapter extension guide](CUSTOM_ADAPTER.md).
 
@@ -85,11 +85,11 @@ The help command checks the launcher. Further work requires configuration in the
 
 ## Generic CLI (Any Agent)
 
-Follow [the echo example](../examples/generic-cli/README.md) to check simple process capture. For a model call use its provider route with a client that reads the gateway location and lease.
+Follow [the echo example](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/generic-cli/README.md) to check simple process capture. For a model call use its provider route with a client that reads the gateway location and lease.
 
 ## OpenAI SDK (Node.js)
 
-[Run the OpenAI Agents example](../examples/openai-agents-sdk/README.md). It constructs its client explicitly. The setup applies only to calls through that client.
+[Run the OpenAI Agents example](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/README.md). It constructs its client explicitly. The setup applies only to calls through that client.
 
 ## Mobile Apps (React Native / Flutter)
 

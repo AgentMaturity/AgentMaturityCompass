@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { adapterOutput } from "../src/adapters/adapterOutput.js";
-import { SCRUB_PLACEHOLDER } from "../src/exec/outputCollector.js";
+const SCRUB_PLACEHOLDER = "<AMC_LEASE_REDACTED>";
 
 const lease = "fixture-long-credential";
 function run(parts: Buffer[]) {
@@ -25,4 +25,14 @@ test("overlong lines do not publish any prefix or tail and the next line survive
     Buffer.from("private-tail\nlast\n")]);
   expect(output.join("")).toBe("first\n[amc: output line longer than 1 MiB omitted]\nlast\n");
   expect(run([])).toEqual([]);
+});
+
+test.each(["stdout","stderr"])("prints complete short %s lines immediately without waiting for another chunk", stream => {
+  const output: string[] = [];
+  const capture = adapterOutput(lease, part => output.push(part));
+  capture.push(Buffer.from(stream + ": ready\n"));
+  expect(output.join("")).toBe(stream + ": ready\n");
+  capture.push(Buffer.from("final"));
+  capture.end();
+  expect(output.join("")).toBe(stream + ": ready\nfinal");
 });

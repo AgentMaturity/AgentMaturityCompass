@@ -220,6 +220,7 @@ type ConfigureInput = {
   mode: AdapterRunMode;
   launchConfig?: string;
   modelOnly?: boolean;
+  allowReports?: boolean;
 };
 function prepareConfiguration(input: ConfigureInput) {
   assertOwnerMode(input.workspace, "adapters configure");
@@ -228,6 +229,7 @@ function prepareConfiguration(input: ConfigureInput) {
     throw new Error(`Unknown adapter: ${params.adapterId}`);
   }
   const agentId = resolveAgentId(params.workspace, params.agentId);
+  if (params.allowReports && !params.modelOnly) throw new Error("Use --allow-reports with --model-only.");
   if (params.launchConfig && params.adapterId !== "deepseek-harness") throw new Error("--launch-config is currently supported only by deepseek-harness.");
   const dshLaunch = params.adapterId === "deepseek-harness"
     ? (params.launchConfig ? readDeepseekHarnessLaunch(resolve(params.launchConfig)) : undefined)
@@ -244,7 +246,9 @@ function prepareConfiguration(input: ConfigureInput) {
     preferredProviderRoute: params.route,
     preferredModel: params.model,
     runMode: params.mode,
-    leaseScopes: params.modelOnly ? ["gateway:llm"] : ["gateway:llm", "toolhub:intent", "toolhub:execute", "proxy:connect", "governor:check", "receipt:verify"],
+    leaseScopes: params.modelOnly
+      ? (params.allowReports ? ["gateway:inference", "bridge:report"] : ["gateway:inference"])
+      : ["gateway:llm", "toolhub:intent", "toolhub:execute", "proxy:connect", "governor:check", "receipt:verify"],
     routeAllowlist: [params.modelOnly ? inferenceEndpoint(params.route, params.model) : params.route],
     modelAllowlist: params.modelOnly || params.adapterId === "deepseek-harness" ? [params.model] : ["*"],
     ...(dshLaunch ? { deepseekHarnessLaunch: dshLaunch } : {})

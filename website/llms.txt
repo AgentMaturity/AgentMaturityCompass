@@ -40,7 +40,7 @@ Watching uses hooks. Observe mode records each tool call. Claude Code control mo
 - L0-L5 maturity scale based on evidence. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. These are per-question levels, not overall scores.
 - Ed25519 signatures and hash-chained records (a signature shows who wrote a record and that it is unchanged, not that it is true)
 - 244 default diagnostic questions across 5 trust dimensions, plus a 264-question lifecycle-expanded set
-- 16 framework adapters (LangChain, CrewAI, AutoGen, etc.)
+- 16 adapters. The AutoGen entry is retained for compatibility. Check the signed capability receipt for each agent and verify gateway traffic in Records.
 - Signed adapter capability receipts separate declared/effective events and controls, runtime and version record, hook mode, and lossiness; metadata-only adapters fail closed
 - Domain Proof Lane with amcproof artifacts for source-to-rule correctness checks
 - Evidence sources cap levels: self-reported records reach L1 at most; no trust weight is applied to a level

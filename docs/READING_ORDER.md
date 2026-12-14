@@ -51,7 +51,7 @@ Start: `SOLO_DEV_QUICKSTART` (fast path `curl … \| sh && amc`), then `SOLO_DEV
 | PROVIDERS | Provider routes and native tool-name identity. |
 | COMPATIBILITY_MATRIX, agent-framework-compatibility, ADAPTER_COMPATIBILITY | What is supported and what "supported" is proven by. |
 | ADAPTERS | Current integration path (`amc adapters run`); already labels `wrap` as legacy at :169. |
-| adapters/autogen, claude-code, crewai, gemini, generic-cli, langchain-node, langchain-python, langgraph-python, llamaindex, openai-agents-sdk, openclaw, openhands, python-amc-sdk, semantic-kernel | Per-framework attach recipes (one each). |
+| adapters/autogen (compatibility only), claude-code, crewai, gemini, generic-cli, langchain-node, langchain-python, langgraph-python, llamaindex, openai-agents-sdk, openclaw, openhands, python-amc-sdk, semantic-kernel | Launcher instructions and limits for each integration. |
 | adapters/LANDING_CLAUDE_CODE, LANDING_CREWAI, LANDING_GENERIC_CLI, LANDING_LANGCHAIN, LANDING_OPENAI | Entry pages per framework. |
 | CUSTOM_ADAPTER | Authoring an adapter when none fits. |
 | SDK, SDK_VERSIONING, MCP_SERVER | Wrapper surfaces (reality map: shells around the runtime) and the MCP server. |

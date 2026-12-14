@@ -14,7 +14,11 @@ export function integrateAdapterHint(framework: string): string[] | null {
     ...(framework === "autogen" ? ["Historical launcher only. The AutoGen library has no current qualification."] : []),
     "Start AMC in your workspace. Replace the sample filename with your own program.",
     "amc up",
-    ...commands.map(([id, command]) => `amc adapters run --agent default --adapter ${id} -- ${command}`),
+    "Ask the workspace owner to choose one pair below. The first command replaces the test agent profile. Use your approved route and model.",
+    ...commands.flatMap(([id, command]) => [
+      `amc adapters configure --agent default --adapter ${id} --route /openai --model gpt-4o-mini --model-only`,
+      `amc adapters run --agent default --adapter ${id} -- ${command}`
+    ]),
     "Point your model client at the gateway. AMC records the process, its output and model requests that pass through the gateway.",
     "Check Records for those requests. Steps inside the framework can run outside AMC's view."
   ];

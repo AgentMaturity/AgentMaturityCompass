@@ -1,6 +1,6 @@
 # AMC Adapter Guides
 
-Use [one small task](../../examples/frameworks/README.md) first. The [framework matrix](../agent-framework-compatibility.md) lists the model calls checked with installed SDKs and a local endpoint. Each guide describes the limits of its check.
+Use [one small task](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. The [framework matrix](../agent-framework-compatibility.md) lists the model calls checked with installed SDKs and a local endpoint. Each guide describes the limits of its check.
 
 ## Launcher registry
 

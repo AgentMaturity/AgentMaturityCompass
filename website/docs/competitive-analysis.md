@@ -578,7 +578,7 @@ What AMC has (comparisons with other tools are not verified):
 | **L0-L5 Maturity Scoring** | Progression framework, not pass/fail. Four of the 244 default questions can reach L2; only AMC-5.29 can reach L3–L5. These are question levels, not overall scores. | Other tools' scoring: not verified. |
 | **Evidence source caps the level** | Self-reported records reach L1 at most. AMC-5.29 requires native per-step tool evidence for L3, verified anchored sampling for L4, and a verified independent scoped attestation for L5. | Competitors' approach is not verified. |
 | **Deep diagnostic coverage + broad assurance library** | A large question bank and assurance pack library. | Other tools' coverage: not verified. |
-| **16 framework adapters** | Direct integration with actual agent frameworks (LangChain, CrewAI, AutoGen, etc.) for behavior capture. | Other tools' framework integration: not verified. |
+| **16 framework adapters** | Includes launchers for LangChain and CrewAI. Coverage depends on the installed runtime, gateway routing and hooks. AutoGen is retained for compatibility. | Other tools' framework integration: not verified. |
 | **Gateway behavioral capture** | Sits between agent and LLM, captures real behavior without agent cooperation. | Other tools' capture method: not verified. |
 | **Developer-first + governance depth** | CLI (1,522 command paths) + REST API + Docker + Browser playground. Both developer and governance buyer. | Other tools' audience: not verified. |
 

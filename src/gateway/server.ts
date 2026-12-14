@@ -389,7 +389,7 @@ function verifyLeaseAndMapError(input: {
   expectedWorkspaceId?: string;
   leaseToken: string | undefined;
   expectedAgentId: string;
-  requiredScope: "gateway:llm" | "proxy:connect";
+  requiredScope: "gateway:llm" | "proxy:connect"; requestMethod?: string;
   routePath?: string;
   model?: string | null;
   upstreamId?: string; egress?: { host: string; config: GatewayConfig };
@@ -426,7 +426,7 @@ function verifyLeaseAndMapError(input: {
     expectedWorkspaceId: input.expectedWorkspaceId,
     expectedAgentId: input.expectedAgentId,
     requiredScope: input.requiredScope,
-    routePath: input.routePath,
+    routePath: input.routePath, requestMethod: input.requestMethod,
     model: input.model,
     revokedLeaseIds: revoked
   });
@@ -1100,7 +1100,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         allowQueryCarrier: resolvedConfig.lease.allowQueryCarrier // with the override, as the forward proxy reads it
       });
       const verifyLease = (model?: string | null) => verifyLeaseAndMapError({ workspace: options.workspace, expectedWorkspaceId: options.workspaceId,
-        leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
+        leaseToken: leaseCarrier.leaseToken ?? undefined, expectedAgentId: attributedAgentId, requiredScope: "gateway:llm", requestMethod: method, routePath: incomingUrl.pathname, model, upstreamId: route.upstream });
       // LIVE-RUNTIME-01: a lease that does not verify (all but its model, which the body names) gets no body read, so a
       // forged one cannot make the gateway buffer; past the cap, 413 (audited for the lease's own agent) and nothing forwarded.
       const preVerification = verifyLease();

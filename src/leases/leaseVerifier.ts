@@ -7,6 +7,7 @@ import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredenti
 import { chainLeaf, loadDelegationChain, verifyChain } from "../agent/delegationChain.js";
 import { loadWorkloadTrustConfig } from "../identity/workload/workloadTrust.js";
 import { revokedLeaseIdSet } from "./leaseStore.js";
+import { inferenceEndpoint } from "../gateway/inferenceEndpoint.js";
 import { regulatedLeaseProfile } from "./regulatedProfile.js";
 
 function fromBase64Url(encoded: string): Buffer {
@@ -36,6 +37,7 @@ export interface VerifyLeaseOptions {
   expectedAgentId?: string;
   requiredScope?: LeaseScope;
   routePath?: string;
+  requestMethod?: string;
   model?: string | null;
   revokedLeaseIds?: Set<string>;
   /** The class about to execute; a lease that names `executeActionClasses` must include it (AMC-1546). */
@@ -79,7 +81,35 @@ export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
   if (decision.ok && decision.payload?.scopes.includes("workflow:trigger") &&
     (input.requiredScope !== "workflow:trigger" || decision.payload.scopes.length !== 1))
     return { ok: false, payload: null, error: "Workflow triggers do not grant agent access." };
+  if (decision.ok && decision.payload && limitedProfile(decision.payload) && !input.requiredScope) {
+    return { ok: false, payload: null, error: "A model or reporting lease cannot grant generic access." };
+  }
   return decision;
+}
+
+function limitedProfile(payload: LeasePayload): boolean {
+  return hasScope(payload, "gateway:inference") || hasScope(payload, "bridge:report");
+}
+
+// These scopes cannot widen a legacy credential. A mixed grant is unusable.
+// Verify the verb and path before reading a body, then compare the exact model.
+function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions): VerifyLeaseResult {
+  const denied = (error: string): VerifyLeaseResult => ({ ok: false, payload, error });
+  if (payload.scopes.some(scope => scope !== "gateway:inference" && scope !== "bridge:report")) {
+    return denied("lease scope denied: incompatible grants");
+  }
+  if (input.requiredScope === "bridge:report" && hasScope(payload, "bridge:report")) return { ok: true, payload };
+  if (input.requiredScope !== "gateway:llm" || !hasScope(payload, "gateway:inference")) {
+    return denied(`lease scope denied: ${input.requiredScope}`);
+  }
+  const [route] = payload.routeAllowlist, [model] = payload.modelAllowlist;
+  if (!route || !model || payload.routeAllowlist.length !== 1 || payload.modelAllowlist.length !== 1 ||
+      input.requestMethod !== "POST" || input.routePath !== route) return denied("lease route denied");
+  try {
+    if (inferenceEndpoint(route.slice(0, route.indexOf("/", 1)), model) !== route) return denied("lease route denied");
+  } catch { return denied("lease route denied"); }
+  if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+  return { ok: true, payload };
 }
 
 /** Inspection and revocation only. Access decisions must go through verifyLeaseToken. */
@@ -122,7 +152,10 @@ export function inspectLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult 
     if (input.expectedWorkspaceId && payload.workspaceId !== input.expectedWorkspaceId) {
       return { ok: false, payload, error: "lease workspace mismatch" };
     }
-    if (input.requiredScope && !hasScope(payload, input.requiredScope)) {
+    if (input.requiredScope && limitedProfile(payload)) return verifyLimitedProfile(payload, input);
+    // The historical report routes checked gateway:llm and an unrestricted model. Keep those checks for old leases.
+    const legacyScope = input.requiredScope === "bridge:report" ? "gateway:llm" : input.requiredScope;
+    if (legacyScope && !hasScope(payload, legacyScope)) {
       return { ok: false, payload, error: `lease scope denied: ${input.requiredScope}` };
     }
     if (input.actionClass !== undefined && payload.executeActionClasses !== undefined && !payload.executeActionClasses.includes(input.actionClass)) {

@@ -4,6 +4,9 @@ import type { ActionClass } from "../types.js";
 
 export const leaseScopeSchema = z.enum([
   "gateway:llm",
+  // Exact inference and self-reports are separate opt-in permissions. Older verifiers reject these scopes.
+  "gateway:inference",
+  "bridge:report",
   "proxy:connect",
   "toolhub:intent",
   "toolhub:execute",

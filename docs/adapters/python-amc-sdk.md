@@ -1,14 +1,14 @@
 # Python standard library through AMC
 
-These instructions apply to the current source checkout. Follow [workspace and credential setup](../../examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-**Local check on 14 December 2026.** The standard library example ran against a local Qwen3 4B Instruct model. The [integration checks](../../tests/integrationRecipes.test.ts) also cover a simulated endpoint.
+**Local check on 14 December 2026.** The standard library example ran against a local Qwen3 4B Instruct model. The [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) also cover a simulated endpoint.
 
-This historical adapter ID starts a Python process. The example uses the standard library. See the [native Python SDK](../../sdk/python/README.md) for building native agent tasks.
+This historical adapter ID starts a Python process. The example uses the standard library. See the [native Python SDK](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/sdk/python/README.md) for building native agent tasks.
 
 ## Python
 
-[Read the program](../../examples/python-amc-sdk/main.py).
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/python-amc-sdk/main.py).
 
 ```bash
 amc adapters configure --agent default --adapter python-amc-sdk --route /openai --model gpt-4o-mini --model-only

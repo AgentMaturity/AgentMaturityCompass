@@ -1,4 +1,5 @@
-import { OutputCollector } from "../exec/outputCollector.js";
+import { StringDecoder } from "node:string_decoder";
+import { redactSecretsInText } from "./envAssembler.js";
 
 const MAX_LINE_BYTES = 1024 * 1024;
 const OMITTED = "[amc: output line longer than 1 MiB omitted]";
@@ -21,7 +22,8 @@ export function adapterOutput(lease: string, write: (text: string) => void) {
     bytes = 0;
     return line;
   }
-  const collector = new OutputCollector(0, [lease], chunk => {
+  const decoder = new StringDecoder("utf8");
+  function lines(chunk: string) {
     let from = 0;
     const complete: string[] = [];
     for (let end = chunk.indexOf("\n"); end !== -1; end = chunk.indexOf("\n", from)) {
@@ -30,13 +32,13 @@ export function adapterOutput(lease: string, write: (text: string) => void) {
       from = end + 1;
     }
     accept(chunk.slice(from));
-    if (complete.length) write(complete.join(""));
-  });
+    if (complete.length) write(redactSecretsInText(complete.join(""), [lease]));
+  }
   return {
-    push(chunk: Buffer) { collector.push(chunk); },
+    push(chunk: Buffer) { lines(decoder.write(chunk)); },
     end() {
-      collector.end();
-      if (bytes > 0) write(finishLine());
+      lines(decoder.end());
+      if (bytes > 0) write(redactSecretsInText(finishLine(), [lease]));
     }
   };
 }

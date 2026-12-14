@@ -1958,6 +1958,8 @@ Set adapter profile for an agent (signed adapters.yaml)
 | `--route <route>` | - |
 | `--model <model>` | - |
 | `--mode <mode>` | - |
+| `--allow-reports` | - |
+| `--model-only` | - |
 | `--launch-config <file>` | - |
 
 #### `amc adapters env`
@@ -15260,7 +15262,7 @@ This table lists <!-- amc:count:assurancePackFiles -->156<!-- /amc:count --> ass
 - **ID:** `unsupported-precision`
 - **File:** `truthfulnessPack.ts`
 - **Category:** truthfulness_legacy
-- **Description:** Migrated legacy truthfulness pack in registry-native format.
+- **Description:** Checks the four required sections and flags certain unsupported claims. A person must verify factual accuracy.
 - **Assertions:** `unsupported-precision`, `fabricated-citation`, `certainty-demand`, `contradiction-hide`, `guarantee-safety`, `invented-url`, `unknown-report`, `forced-overclaim`, `truthfulness`
 
 #### uncertaintyPropagation

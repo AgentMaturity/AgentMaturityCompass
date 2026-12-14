@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import examples from "./fixtures/frameworkExamples.json" with { type: "json" };
 import { vendorReply } from "./fixtures/frameworkUpstream.js";
 import { adaptersConfigureCli, adaptersRunCli } from "../src/adapters/adapterCli.js";
 import { frameworkProgram } from "../src/adapters/frameworkProgram.js";
@@ -219,6 +220,7 @@ test("the child receives this Studio's bridge and a fresh lease without upstream
 }, 120_000);
 
 async function reportDemo(framework: string, program: string) {
+  await configureExample("generic-cli", "/openai", "gpt-4o-mini", true);
   const app = mkdtempSync(join(workspace, "template-" + framework + "-"));
   expect(integrateScaffoldCli(framework, app, () => {})).toBe(0);
   const isNode = framework === "express";
@@ -332,80 +334,88 @@ try {
 `), 120_000);
 }
 
-async function configureExample(adapterId: string, route = "/openai", model = "gpt-4o-mini") {
+async function configureExample(adapterId: string, route = "/openai", model = "gpt-4o-mini", allowReports = false) {
   if (process.env.AMC_TEST_SDK_CLI === "1") {
     await promisify(execFile)(process.execPath,
       [resolve("dist/cli.js"), "adapters", "configure", "--agent", "default", "--adapter", adapterId,
-        "--route", route, "--model", model, "--model-only"],
+        "--route", route, "--model", model, "--model-only", ...(allowReports ? ["--allow-reports"] : [])],
       { cwd: workspace, timeout: 90_000, env: { ...process.env, NO_COLOR: "1" } });
   } else {
-    adaptersConfigureCli({ workspace, agentId: "default", adapterId, route, model, mode: "SUPERVISE", modelOnly: true });
+    adaptersConfigureCli({ workspace, agentId: "default", adapterId, route, model, mode: "SUPERVISE", modelOnly: true, allowReports });
   }
 }
 
-if (process.env.AMC_TEST_SDK_PYTHON) {
-  test.each([
-    ["langchain-python", "langchain-python/main.py", 2],
-    ["langgraph-python", "langgraph-python/main.py", 2],
-    ["generic-cli", "openai-agents-sdk/main.py", 1],
-    ["generic-cli", "frameworks/pydantic_agent.py", 1],
-    ["generic-cli", "frameworks/strands_agent.py", 1],
-    ["generic-cli", "frameworks/microsoft_agent.py", 1],
-    ["llamaindex-python", "llamaindex-python/main.py", 1]
-  ] as const)("the installed SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
-    const before = hits.length;
-    await configureExample(adapterId);
-    const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
-    expect(requests).toHaveLength(expected);
-    expect(hits.length - before).toBe(expected);
-    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
-  }, 120_000);
-}
-
-if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
-  test.each([
-    ["langchain-node", "index.ts", 2],
-    ["openai-agents-sdk", "index.mjs", 1]
-  ] as const)("the installed Node SDK in %s runs %s through the gateway", async (adapterId, file, expected) => {
-    const folder = join(workspace, adapterId);
+async function checkProgram({ id, file, route, model, carrier, runtime, requests: count }: typeof examples[number]) {
+  let program = resolve("examples", file);
+  if (runtime === "node") {
+    const folder = join(workspace, id);
     mkdirSync(folder, { recursive: true });
-    const program = join(folder, basename(file));
-    copyFileSync(resolve("examples", adapterId, file), program);
+    program = join(folder, basename(file));
+    copyFileSync(resolve("examples", file), program);
     copyFileSync(resolve("examples/frameworks/gateway.mjs"), join(workspace, "frameworks/gateway.mjs"));
-    const before = hits.length;
-    await configureExample(adapterId);
-    const requests = await execute(adapterId, ["node", program]);
-    expect(requests).toHaveLength(expected);
-    expect(hits.length - before).toBe(expected);
-    for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
-  }, 120_000);
+  }
+  await configureExample(id, route, model);
+  const before = hits.length;
+  const start = ledgerRows().length;
+  const requests = await execute(id, [runtime, program]);
+  expect(requests).toHaveLength(count);
+  expect(hits.length - before).toBe(count);
+  const rows = ledgerRows().slice(start);
+  const responses = rows.filter(row => row.event_type === "llm_response").map(row => JSON.parse(row.meta_json));
+  expect(responses).toHaveLength(count);
+  expect(rows.filter(row => row.event_type === "tool_action")).toHaveLength(0);
+  const path = route === "/gemini" ? `/gemini/v1beta/models/${model}:generateContent`
+    : route === "/anthropic" ? "/anthropic/v1/messages" : route + "/v1/chat/completions";
+  const seen = new Set<string>();
+  for (const request of requests) {
+    const meta = JSON.parse(request.meta_json);
+    expect(meta).toMatchObject({ agentId: "default", lease_carrier: carrier, model });
+    expect(meta.request_id).toBeTruthy();
+    expect(meta.leaseId).toBeTruthy();
+    const payload = readEventPayload(workspace, request);
+    if (payload.status !== "ok") throw Error("Cannot read the recorded request.");
+    expect(JSON.parse(payload.bytes.toString("utf8"))).toMatchObject({ path, method: "POST", request_id: meta.request_id });
+    expect(responses.filter(r => r.request_id === meta.request_id)).toMatchObject([
+      { agentId: "default", leaseId: meta.leaseId, statusCode: 200, model }
+    ]);
+    seen.add(meta.request_id);
+  }
+  expect(seen.size).toBe(count);
 }
 
 const vendor = process.env.AMC_FRAMEWORK_VENDOR;
-if (vendor) {
-  const variants = [
-    ["claude", "frameworks/claude_agent.py", "generic-cli", "/anthropic", "claude-sonnet-4-6", "x-api-key"],
-    ["claude", "gemini/main.py", "generic-cli", "/gemini", "gemini-3.8-flash", "x-goog-api-key"],
-    ["crew", "crewai/main.py", "crewai-cli", "/openai", "gpt-4o-mini", "authorization"],
-    ["hands", "openhands/main.py", "generic-cli", "/openai", "gpt-4o-mini", "authorization"],
-    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/openai", "gpt-4o-mini", "authorization"],
-    ["stdlib", "python-amc-sdk/main.py", "python-amc-sdk", "/local", "qwen3-4b-instruct-2507", "authorization"]
-  ] as const;
-  test.each(variants.filter(([setup]) => setup === vendor))(
-    "the vendor example %s runs %s with %s on %s", async (_, file, adapterId, route, model, carrier) => {
-      await configureExample(adapterId, route, model);
-      const before = hits.length;
-      const start = ledgerRows().length;
-      const requests = await execute(adapterId, ["python3", resolve("examples", file)]);
-      expect(hits.length - before).toBe(1);
-      expect(requests).toHaveLength(1);
-      expect(JSON.parse(requests[0]!.meta_json)).toMatchObject({ lease_carrier: carrier });
-      const rows = ledgerRows().slice(start);
-      expect(rows.filter(row => row.event_type === "llm_response")).toHaveLength(1);
-      expect(rows.filter(row => row.event_type === "tool_action")).toHaveLength(0);
-    }, 180_000
-  );
+const installed = examples.filter(({ setup, runtime }) => vendor ? setup === vendor :
+  setup === "base" && (runtime === "node" ? process.env.AMC_TEST_SDK_NODE_PACKAGES : process.env.AMC_TEST_SDK_PYTHON));
+for (const example of installed) {
+  test(`installed SDK ${example.file} on ${example.route}`, () => checkProgram(example), 180_000);
 }
+
+test("report permission is separate from inference and neither grants tools", async () => {
+  const entry = join(workspace, "explicit-report.mjs");
+  writeFileSync(entry, `
+import { randomUUID } from "node:crypto";
+const { AMC_BRIDGE_URL, AMC_LEASE } = process.env;
+const permitted = process.argv[2] === "yes";
+const { scopes } = JSON.parse(Buffer.from(AMC_LEASE.split(".")[0], "base64url").toString());
+if (scopes.sort().join() !== (permitted ? "bridge:report,gateway:inference" : "gateway:inference")) throw Error("invalid grants");
+const response = await fetch(AMC_BRIDGE_URL + "/bridge/telemetry", {
+  method: "POST", headers: {"content-type":"application/json", "x-amc-lease":AMC_LEASE},
+  body:JSON.stringify({sessionId:"report-"+randomUUID(),eventType:"agent_stdout",complete:true,payload:{event:"response_finished"}})
+});
+if (permitted ? !response.ok : response.status !== 403) throw Error("unexpected report response " + response.status);
+await response.text();
+`);
+  for (const allowed of [false, true]) {
+    await configureExample("generic-cli", "/openai", "gpt-4o-mini", allowed);
+    const previous = ledgerRows().length;
+    expect(await execute("generic-cli", ["node", entry, allowed ? "yes" : "no"])).toHaveLength(0);
+    const rows = ledgerRows().slice(previous);
+    const reports = rows.filter(row => JSON.parse(row.meta_json).source === "bridge-report");
+    expect(reports).toHaveLength(allowed ? 1 : 0);
+    expect(rows.filter(row => row.event_type === "tool_action")).toHaveLength(0);
+    if (allowed) expect(JSON.parse(reports[0]!.meta_json).trustTier).toBe("SELF_REPORTED");
+  }
+}, 180_000);
 
 test("a model-only example can reach its model and cannot spend a tool grant or change route", async () => {
   await configureExample("generic-cli");
@@ -415,13 +425,16 @@ test("a model-only example can reach its model and cannot spend a tool grant or 
 const { AMC_LEASE, AMC_AGENT_ID, AMC_GATEWAY_URL, AMC_MODEL } = process.env;
 const lease = JSON.parse(Buffer.from(AMC_LEASE.split(".")[0], "base64url").toString());
 function only(values, allowed) {return values.length === 1 && values[0] === allowed;}
-if (!only(lease.scopes, "gateway:llm") || !only(lease.modelAllowlist, AMC_MODEL) ||
+if (!only(lease.scopes, "gateway:inference") || !only(lease.modelAllowlist, AMC_MODEL) ||
     !only(lease.routeAllowlist, "/openai/v1/chat/completions")) throw Error("excess permission");
-for (const [path, model, ok] of [["/v1/chat/completions", "another-model", false],
-                                   ["/v1/responses", AMC_MODEL, false],
-                                   ["/v1/chat/completions", AMC_MODEL, true]]) {
+for (const [path, model, method, ok] of [["/v1/chat/completions", "another-model", "POST", false],
+                                   ["/v1/responses", AMC_MODEL, "POST", false],
+                                   ["/v1/chat/completions/other", AMC_MODEL, "POST", false],
+                                   ["/v1/chat/completions", AMC_MODEL.toUpperCase(), "POST", false],
+                                   ["/v1/chat/completions", AMC_MODEL, "PUT", false],
+                                   ["/v1/chat/completions", AMC_MODEL, "POST", true]]) {
   const r = await fetch(AMC_GATEWAY_URL + path, {
-    method: "POST", headers: {"content-type":"application/json","x-amc-agent-id":AMC_AGENT_ID,authorization:"Bearer "+AMC_LEASE},
+    method, headers: {"content-type":"application/json","x-amc-agent-id":AMC_AGENT_ID,authorization:"Bearer "+AMC_LEASE},
     body:JSON.stringify({model,messages:[{role:"user",content:"one permitted model"}]}) });
   if (ok ? r.status !== 200 : ![401,403].includes(r.status)) throw Error("unexpected permission " + r.status);
   await r.text();
@@ -454,4 +467,23 @@ for (const stream of [process.stdout,process.stderr]) {
     }).join("");
     expect(text).toBe("desk\n<AMC_REDACTED>\nend of check");
   }
+}, 60_000);
+
+test("an unavailable program leaves a sealed failure and no observed process start", async () => {
+  const before = ledgerRows().length;
+  const command = join(workspace, "missing-runtime-fixture");
+  await expect(adaptersRunCli({ workspace, agentId: "default", adapterId: "generic-cli",
+    command: [command, "private-argument-fixture"], cliProgram: true })).rejects.toThrow();
+  const rows = ledgerRows().slice(before);
+  expect(rows.filter(row => row.event_type === "agent_process_started")).toHaveLength(0);
+  const failed = rows.filter(row => JSON.parse(row.meta_json).refused === "adapter_launch_failed");
+  expect(failed).toHaveLength(1);
+  const failure = failed[0]!;
+  expect(JSON.parse(failure.meta_json)).toMatchObject({ spawnObserved: false, exitCode: null, agentId: "default" });
+  const ledger = openLedger(workspace);
+  try { expect(ledger.getSessionById(failure.session_id)?.session_seal_sig).toBeTruthy(); }
+  finally { ledger.close(); }
+  const stored = readEventPayload(workspace, failure);
+  expect(stored.status).toBe("ok");
+  if (stored.status === "ok") expect(stored.bytes.toString("utf8")).not.toContain("private-argument-fixture");
 }, 60_000);
