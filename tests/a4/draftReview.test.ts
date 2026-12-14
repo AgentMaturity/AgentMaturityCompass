@@ -17,15 +17,15 @@ const ok = async (request: ReturnType<PublicTaskFixture["request"]>) => {
   return body.data;
 };
 
-async function makeTrial(f: PublicTaskFixture, connection: "sample" | "local", include: string) {
+async function makeTrial(f: PublicTaskFixture, connection: "sample" | "local", include: string, addReviewer = true) {
   const pack = industryStarters().find(p=>p.stationId==="health")!;
   const created = await ok(f.request("/api/v1/a4/projects", { body: { ...requestId(), name: "Notice desk",
     expertise: "novice", packId: pack.id, packDigest: pack.digest } }));
   const path = "/api/v1/a4/projects/" + created.projectId;
   const people = await ok(f.request(path + "/members"));
   const ada = people.candidates.find((u: { username: string })=>u.username===f.identities.ada!.username).principalKey;
-  const member = await ok(f.request(path + "/members", { body: { ...requestId(), expectedHeadSeq: created.seq,
-    event: "added", principalKey: ada, projectRoles: ["approver"] } }));
+  const member = addReviewer ? await ok(f.request(path + "/members", { body: { ...requestId(), expectedHeadSeq: created.seq,
+    event: "added", principalKey: ada, projectRoles: ["approver"] } })) : created;
   const saved = await ok(f.request(path + "/stages/aspire/answers", { body: { ...requestId(), expectedHeadSeq: member.seq,
     answers: aspireAnswers({ agent: "Notice desk. Begin with Notice C. Say what is missing and ask for it in one sentence.",
       problem: "Reviewers need to spot a missing date.", audience: ["records reviewers"], goals: ["Flag missing dates."],
@@ -58,12 +58,17 @@ test("a sample result stays private and cannot open an A4 draft review", async (
   } finally { await f.close(); }
 }, 200_000);
 
-// Opt in to the dedicated loopback fixture port. Never accept a pre-existing provider.
-if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local reviewer can open a checked reply until withdrawal or a project change", async () => {
+async function countedModel() {
   let calls = 0;
   const server = localTaskModel("notice-fixture", () => { calls++; return answer; });
   server.listen(9931, "127.0.0.1");
   await once(server, "listening");
+  return { calls: () => calls, close: () => server.close() };
+}
+
+// Opt in to the dedicated loopback fixture port. Never accept a pre-existing provider.
+if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local reviewer can open a checked reply until withdrawal or a project change", async () => {
+  const model = await countedModel();
   try {
     const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
     try {
@@ -83,6 +88,8 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
         cardId: "draft-review", draftReview: { status: "waiting", ...base } } })).status).toBe(400);
       const first = await ok(send("request", base));
       expect(first.status).toBe("waiting");
+      expect(await ok(send("request", base))).toEqual({ ...first, replay: true });
+      expect((await send("request", { ...base, digest: "1".repeat(64) })).body.code).toBe("REQUEST_CONFLICT");
       const wait = { expectedHeadSeq: first.seq, reviewId: first.reviewId };
       for (const name of ["other","viewer","grace"]) {
         const refused = await send("open", wait, name);
@@ -99,8 +106,11 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       expect((await send("decide", decision)).status).toBe(403);
       expect((await send("decide", { ...decision, choice: "approve" }, "ada")).status).toBe(400);
       expect((await send("decide", { ...decision, digest: "0".repeat(64) }, "ada")).status).toBe(409);
-      const withdrawn = await ok(send("withdraw", { ...wait, ...requestId() }));
+      const cancel = { ...wait, ...requestId() };
+      const withdrawn = await ok(send("withdraw", cancel));
       expect(withdrawn.status).toBe("withdrawn");
+      expect(await ok(send("withdraw", cancel))).toEqual({ ...withdrawn, replay: true });
+      expect(await ok(send("request", base))).toEqual({ ...first, replay: true });
       expect((await send("open", wait, "ada")).status).toBe(409);
       expect((await send("decide", decision, "ada")).status).toBe(409);
       const next = { ...ref, expectedHeadSeq: withdrawn.seq };
@@ -109,8 +119,11 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       expect(second.reviewId).not.toBe(first.reviewId);
       const at = { expectedHeadSeq: second.seq, reviewId: second.reviewId };
       const reviewed = await ok(send("open", at, "ada"));
-      const done = await ok(send("decide", { ...at, ...requestId(), choice: "keep", digest: reviewed.digest }, "ada"));
+      const chosen = { ...at, ...requestId(), choice: "keep", digest: reviewed.digest };
+      const done = await ok(send("decide", chosen, "ada"));
       expect(done).toMatchObject({ status: "kept", effect: "feedback-only" });
+      expect(await ok(send("decide", chosen, "ada"))).toEqual({ ...done, replay: true });
+      expect((await send("decide", { ...chosen, choice: "return" }, "ada")).body.code).toBe("REQUEST_CONFLICT");
       expect((await send("open", at, "ada")).status).toBe(409);
       const project = await ok(f.request(path));
       expect(project.stage).toBe("aspire");
@@ -118,7 +131,7 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       const comments = await ok(f.request(path+"/comments"));
       expect(JSON.stringify(comments)).not.toContain(answer);
       expect(JSON.stringify(comments)).not.toContain(sheet);
-      expect(calls).toBe(1);
+      expect(model.calls()).toBe(1);
       async function again(seq: number) {
         const updated = { ...ref, expectedHeadSeq: seq };
         const { digest } = await ok(send("preview", updated));
@@ -137,6 +150,7 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
         expectedHeadSeq: fourth.expectedHeadSeq, principalKey: ada } }));
       const refused = await send("open", { ...fourth, expectedHeadSeq: removed.seq }, "ada");
       expect([403, 409]).toContain(refused.status);
+      expect((await send("decide", chosen, "ada")).status).toBe(403);
       expect(JSON.stringify(refused.body)).not.toContain(sheet);
       const restored = await ok(f.request(path + "/members", { body: { ...requestId(), event: "added",
         expectedHeadSeq: removed.seq, principalKey: ada, projectRoles: ["reviewer"] } }));
@@ -149,10 +163,11 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
       setUserRoles({ workspace: f.workspace, username: f.identities.ada!.username, roles: ["VIEWER"] });
       const revoked = await send("open", fifth, "ada");
       expect([401, 403]).toContain(revoked.status);
+      expect([401, 403]).toContain((await send("decide", chosen, "ada")).status);
       expect(JSON.stringify(revoked.body)).not.toContain(sheet);
-      expect(calls).toBe(2);
+      expect(model.calls()).toBe(2);
     } finally { await f.close(); }
-  } finally { server.close(); }
+  } finally { model.close(); }
 }, 300_000);
 
 // Run with the packed browser dependencies and the same isolated Studio as the API tests.
@@ -160,16 +175,13 @@ if (process.env.AMC_DRAFT_REVIEW_TEST === "1") test("only the chosen local revie
 if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local people hand off one reply in Studio", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
-  let calls = 0;
-  const server = localTaskModel("notice-fixture", () => { calls++; return answer; });
-  server.listen(9931, "127.0.0.1");
-  await once(server, "listening");
+  const model = await countedModel();
   try {
     const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: true });
     const browser = await (process.env.AMC_REVIEW_WEBKIT === "1" ? webkit : chromium).launch({ headless: true })
       .catch(async error => { await f.close(); throw error; });
     try {
-      const { ref, path } = await makeTrial(f, "local", "notice C");
+      const { ref, path } = await makeTrial(f, "local", "notice C", false);
       const projectId = path.split("/").pop()!;
       const errors: string[] = [];
       async function signIn(person: string, url: string) {
@@ -191,6 +203,18 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
         const region = page.locator(".a4-draft-review");
         if (process.env.AMC_TRIAL_SHOTS) await region.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + step + ".png", animations: "disabled" });
       };
+      const trialUrl = owner.url();
+      await share.getByRole("button", { name: "Preview what to share" }).click();
+      await share.getByRole("link", { name: "See project members" }).click();
+      const members = owner.locator(".a4-members");
+      await check(members).toBeVisible({ timeout: 30_000 });
+      const name = f.identities.ada!.username;
+      await members.getByRole("combobox", { name: "Project role for " + name }).selectOption("reviewer");
+      const added = owner.waitForResponse(response => response.url().endsWith("/members") && response.request().method() === "POST");
+      await members.getByRole("button", { name: "Add " + name + " to the project" }).click();
+      expect((await added).ok()).toBe(true);
+      await check(members.getByRole("combobox", { name: "Project role for " + name })).toHaveCount(0, { timeout: 30_000 });
+      await owner.goto(trialUrl);
       await share.getByRole("button", { name: "Preview what to share" }).click();
       await check(share).toContainText(sheet);
       await check(share).toContainText(answer);
@@ -221,8 +245,8 @@ if (process.env.AMC_DRAFT_REVIEW_BROWSER === "1") test("two signed-in local peop
       await owner.reload();
       await check(share).toContainText("asked for changes", { timeout: 30_000 });
       await picture(owner, "feedback");
-      expect(calls).toBe(1);
+      expect(model.calls()).toBe(1);
       expect(errors).toEqual([]);
     } finally { await browser.close(); await f.close(); }
-  } finally { server.close(); }
+  } finally { model.close(); }
 }, 300_000);

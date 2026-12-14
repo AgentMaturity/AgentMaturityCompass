@@ -14,7 +14,7 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 /** The owner check and signature validation on the descriptor precede this call.
  * Bind to the recorded task even if its original draft has since advanced. */
-function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, proof?: ReplyProof, recordedOnly = false) {
+function trialRecord(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, { proof, recordedOnly = false }: { proof?: ReplyProof; recordedOnly?: boolean } = {}) {
   if (task.sessionId !== sessionId || task.trial?.projectId !== projectId || !task.principalId.startsWith("session:LOCAL_USER:"))
     throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "No matching example was found.");
   if (!task.closed || task.pendingTurn || task.lastFailure)
@@ -42,7 +42,7 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
     const { manifest, keyFingerprint } = trialRecord(workspace, task, sessionId, trial.projectId, trust);
     if (trial.checksDigest) {
       await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before,
-        proof => trialRecord(workspace, task, sessionId, trial.projectId, trust, proof).manifest);
+        proof => trialRecord(workspace, task, sessionId, trial.projectId, trust, { proof }).manifest);
       return;
     }
     const { selection, observation, head } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint));
@@ -50,8 +50,8 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
   } catch { /* Keep the reservation as a visible gap. The signed task is verified separately. */ }
 }
 
-export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, recordedOnly = false) {
-  const exported = trialRecord(workspace, task, sessionId, projectId, trust, undefined, recordedOnly);
+export function signedTrial(workspace: string, task: NativeTaskDescriptor, sessionId: string, projectId: string, trust: TrustContext, options: { recordedOnly?: boolean } = {}) {
+  const exported = trialRecord(workspace, task, sessionId, projectId, trust, options);
   if (task.trial?.checksDigest) {
     const run = verifyRunManifest(exported.manifest, exported.keyFingerprint);
     return { ...exported, replyCheck: verifyReplyCheck(run, exported.keyFingerprint) };

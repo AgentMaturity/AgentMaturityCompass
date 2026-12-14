@@ -1,5 +1,5 @@
 import { apiNativeRequest } from "./api.js";
-import { API, me, params, uuid } from "./a4Send.js";
+import { API, me, uuid } from "./a4Send.js";
 import { replyRuleLabels } from "./a4TrialChecks.js";
 
 const element = (tag, text, style) => {
@@ -15,16 +15,8 @@ const choices = { returned: "The reviewer asked for changes.", kept: "The review
 const boundary = "Feedback only. This cannot approve a release or give the agent permission to act.";
 
 export function mountProjectReview(root, state, stage, reload) {
-  if (params.get("card") === "members" && state.laterRead) {
-    const members = root.querySelector(".a4-members");
-    const more = members?.closest("details");
-    if (more) more.open = true;
-    if (members && !root.dataset.focusedMembers) {
-      root.dataset.focusedMembers = "true";
-      members.tabIndex = -1;
-      members.focus();
-    }
-  }
+
+
   if (stage !== "aspire" || !state.laterRead || !state.comments.some(item => item.cardId === "draft-review")) return;
   const panel = document.createElement("section");
   panel.hidden = true;

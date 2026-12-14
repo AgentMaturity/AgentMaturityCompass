@@ -302,6 +302,14 @@ function mountProject(projectId, options) {
     for (const details of root.querySelectorAll("details[data-a4-open]")) {
       if (toggled.has(detailsKey(details))) details.open = toggled.get(detailsKey(details));
     }
+    if (state.laterRead && params.get("card") === "members" && !root.dataset.focusedMembers) {
+      const members = root.querySelector(".a4-members");
+      if (members) {
+        root.dataset.focusedMembers = "true";
+        members.tabIndex = -1;
+        members.focus();
+      }
+    }
     for (const [key, field] of fields()) {
       if (drafts.has(key)) field.value = drafts.get(key);
       if (key === focused) { field.focus(); if (caret && typeof field.setSelectionRange === "function") field.setSelectionRange(...caret); }
@@ -326,6 +334,7 @@ function mountProject(projectId, options) {
     const step = state.project.stage === stage && !root.querySelector('.a4-step-panel[data-state="stop"]') ? state.project.step : null;
     // A move that sends a person to a card without a button there (the Members card) names it in data-a4-keep.
     const keep = [...(root.querySelector(".a4-start .a4-now")?.dataset.a4Keep ? [root.querySelector(".a4-start .a4-now").dataset.a4Keep] : []), ...(step === "asked" ? ['[data-card="conversation"]'] : []),
+      ...(params.get("card") === "members" ? [".a4-members"] : []),
       ...(["proposed", "reviewed"].includes(step) ? ['[data-card="specification"]', ".a4-approvals"] : []),
       ...(["direction_approved", "built"].includes(step) ? ['[data-card="build"]'] : [])].join(", ");
     const rest = sections.filter((section) => !section.contains(target) && !(keep && section.matches(keep)) && !(also && section.matches(also)));
