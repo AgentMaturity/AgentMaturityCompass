@@ -1,3 +1,4 @@
+import { dispatchWithSecretScope } from "../vault/secretsBroker.js";
 import { randomUUID } from "node:crypto";
 import type { ActionJournal, ActionRequest } from "../actions/actionJournal.js";
 import { authorizationRecordDigest } from "../actions/authorizationRecord.js";
@@ -527,7 +528,7 @@ export class ToolPipeline {
     if (effectDenial !== null) return denialOutcome(effectDenial);
 
     try {
-      return this.bodyOutcome(execution, await body(execution));
+      return this.bodyOutcome(execution, await dispatchWithSecretScope(execution, body));
     } catch (error: unknown) {
       return this.thrown(execution, error);
     }
@@ -661,7 +662,7 @@ export class ToolPipeline {
     heartbeat.unref();
     let settled: { readonly result: ToolBodyResult } | { readonly error: unknown };
     try {
-      settled = { result: await body(execution) };
+      settled = { result: await dispatchWithSecretScope(execution, body) };
     } catch (error: unknown) {
       settled = { error };
     } finally {

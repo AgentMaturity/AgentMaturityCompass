@@ -2481,14 +2481,14 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:9d50f9da9d70fd85:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:76a0e2acec607237:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 153,
+      "line": 155,
       "call": "send",
-      "source": "const request = send(url, { method: \"GET\", headers: REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
+      "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch and each web_search GET carry captured execution workspace/agent and authorization resource facts. checkScopedEgress rechecks after DNS/allowlist admission immediately before the pinned socket. Existing no-redirect, fixed-header and byte-cap constraints remain. Legacy direct-helper scope follows the conservative scoped fallback; a search refusal can follow earlier dispatched GETs, so composition uncertainty is retained. Source-only, not physical-region or legal approval evidence."
+      "reason": "Native web_fetch and each web_search GET carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",

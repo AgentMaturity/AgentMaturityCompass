@@ -2721,6 +2721,15 @@
       "reason": "The passphraseFileStore.ts entry uses its caller-selected path, store, or DB handle. The effect (if (Object.keys(store).length === 0) rmSync(legacy, { force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/vault/secretsBroker.ts:deleteVaultSecret:d9f60b02def5e64f:1",
+      "path": "src/vault/secretsBroker.ts",
+      "line": 165,
+      "call": "deleteVaultSecret",
+      "source": "if (value === null) return { removed: deleteVaultSecret(workspace, slot), origin };",
+      "status": "non-data-exempt",
+      "reason": "The local operator explicitly revokes one live web_search bearer in the unlocked workspace vault for the matching agent, name and origin. This invalidates the access credential only. It cannot remove tool output, evidence, policy, prior decisions or any held project or session record."
+    },
+    {
       "siteId": "src/vault/vault.ts:rmSync:9b42c3543d64f8c6:1",
       "path": "src/vault/vault.ts",
       "line": 297,

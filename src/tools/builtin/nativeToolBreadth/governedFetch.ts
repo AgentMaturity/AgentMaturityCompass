@@ -1,3 +1,4 @@
+import { withSearchCredential, type SearchAuthorization } from "../../../vault/secretsBroker.js";
 import { randomBytes } from "node:crypto";
 import { cleanLabel, neutraliseAmcMarkers } from "../../../utils/untrustedFence.js";
 import { lookup } from "node:dns/promises";
@@ -28,9 +29,9 @@ import { NativeToolRefusal, type OriginPolicy } from "./originPolicy.js";
  * to an allowlisted origin, because the remote server would then choose the
  * destination after the checks ran) and a body over the cap.
  *
- * NO CALLER HEADERS. The request carries a fixed accept and user-agent and
- * nothing the model chose, so these tools cannot attach a cookie or an
- * authorization header. A secret-looking value in the URL itself is refused:
+ * NO CALLER HEADERS. Fixed accept and user-agent. A separate authorized private
+ * search grant can supply a bearer at the pinned socket. No caller controls
+ * any header. A secret-looking value in the URL itself is refused:
  * on an allowlisted origin it would still be an exfiltration channel.
  */
 
@@ -62,6 +63,7 @@ export type ResolveHost = (host: string) => Promise<readonly string[]>;
 const resolveAll: ResolveHost = async (host) => (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
 
 export interface GovernedGetInput {
+  readonly privateSearch?: SearchAuthorization;
   readonly tool: string;
   readonly url: string;
   readonly policy: OriginPolicy;
@@ -140,7 +142,7 @@ async function readCapped(tool: string, response: IncomingMessage, maxBytes: num
 }
 
 /** A GET whose connection can only reach `address`: the lookup answers with it and nothing else. */
-function pinnedGet(tool: string, url: URL, address: string, maxBytes: number, signal: AbortSignal):
+function pinnedGet(tool: string, url: URL, address: string, maxBytes: number, signal: AbortSignal, authorization?: string):
   Promise<{ readonly status: number; readonly contentType: string; readonly body: Buffer }> {
   const family = isIP(address);
   const pinned: LookupFunction = (_name, options, callback) => {
@@ -150,7 +152,7 @@ function pinnedGet(tool: string, url: URL, address: string, maxBytes: number, si
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
     // agent: false, so no pooled socket from an earlier decision is reused.
-    const request = send(url, { method: "GET", headers: REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {
+    const request = send(url, { method: "GET", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         response.destroy();
@@ -176,7 +178,14 @@ export async function governedGet(input: GovernedGetInput): Promise<GovernedResp
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
   checkScopedEgress(input.workspace, "network-tool", url.href,
     { agentId: input.agentId, dataClasses: input.dataClasses, purpose: input.purpose });
-  const response = await pinnedGet(input.tool, url, address, input.maxBytes, signal);
+  const sendPinned = (authorization?: string) => {
+    if (authorization) checkScopedEgress(input.workspace, "network-tool", url.href,
+      { agentId: input.agentId, dataClasses: input.dataClasses, purpose: input.purpose });
+    return pinnedGet(input.tool, url, address, input.maxBytes, signal, authorization);
+  };
+  if (input.policy.searchCredential && (!input.privateSearch || input.tool !== "web_search"))
+    throw new NativeToolRefusal(input.tool, "missing private search authorization");
+  const response = input.privateSearch ? await withSearchCredential(input.privateSearch, url, input.policy, sendPinned) : await sendPinned();
   return { url: url.href, origin: url.origin, address, ...response };
 }
 

@@ -194,6 +194,27 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       "Provider credential references — list, describe, set, unset. Never prints a value"
     );
 
+  credentials.command("bind-search <reference>")
+    .description("Bind a private search bearer to one agent and search origin in this workspace vault")
+    .requiredOption("--agent <id>", "Agent allowed to use this token")
+    .requiredOption("--origin <origin>", "Exact HTTPS origin of the operator's SearXNG service")
+    .option("--revoke", "Withdraw the grant without reading a token")
+    .option("--json", "Output as JSON")
+    .action(async (raw: string, opts: { agent: string; origin: string; revoke?: boolean; json?: boolean }) => {
+      const ref = parseRef(io, raw);
+      if (!ref) return;
+      try {
+        const workspace = process.cwd();
+        const { unlockVaultInteractive } = await import("./vault/vaultCli.js");
+        const { bindSearchCredential } = await import("./vault/secretsBroker.js");
+        await unlockVaultInteractive(workspace);
+        const result = await bindSearchCredential(workspace, { ref, agentId: opts.agent, origin: opts.origin },
+          opts.revoke ? null : (await io.readSecret(ref)).replace(/\r?\n$/, ""));
+        io.log(opts.json ? JSON.stringify({ ...result, agentId: opts.agent, tool: "web_search" })
+          : opts.revoke ? "The private search grant is absent." : "Saved. Set searchCredential in the signed web_search policy.");
+      } catch (error) { reportError(io, error); }
+    });
+
   withStoreOptions(
     credentials
       .command("list")

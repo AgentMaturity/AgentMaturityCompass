@@ -275,7 +275,7 @@ describe("every secret-looking AMC_* variable the source reads stays out of mode
     return [...names].filter((name) => looksSecret.test(name) && !notEnv.test(name)).sort();
   };
   // The SDK child is the AMC runtime: it signs with the vault and reads the credential store (documented exemption).
-  const RUNTIME_CHILD_EXEMPT = ["AMC_CREDENTIALS_FILE", "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE"];
+  const RUNTIME_CHILD_EXEMPT = ["AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE"];
 
   test("the scan finds AMC's secrets, and wrapped agents keep only the agent-facing AMC_TOKEN", () => {
     const names = sourceNames();

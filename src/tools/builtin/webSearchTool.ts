@@ -107,6 +107,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
         }
         // One byte budget across all of a search's requests, not one each.
         const response = await governedGet({
+          ...(policy.searchCredential ? { privateSearch: { execution, record: options.record } } : {}),
           tool: "web_search", url, policy, maxBytes: policy.maxBytes - spent, ...egress,
           recordEgress: (decision) => options.record(execution, { auditType: "NATIVE_WEB_EGRESS", ...decision }),
           ...(options.resolve ? { resolve: options.resolve } : {}),
