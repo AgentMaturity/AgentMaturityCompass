@@ -9,6 +9,8 @@ import {
   loadInferenceStrategyRun,
   type InferenceStrategyInput
 } from "../src/enforce/inferenceStrategy.js";
+import * as contained from "../src/utils/containedFs.js";
+import { verifyEnforceResourceManifest } from "../src/enforce/resourceManifest.js";
 import { signArtifactFile } from "../src/lifecycle/artifactSignature.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { loadFleetLifecycleRunArtifact, writeFleetLifecycleRunArtifact } from "../src/fleet/fleetLifecycle.js";
@@ -264,6 +266,42 @@ describe("strategy run ids stay in the strategy runs folder", () => {
     symlinkSync(outside, backup);
     await refuse(second.run.strategyRunId);
     expect(existsSync(join(dirname(second.path), "rollback-receipt.json"))).toBe(false);
+  });
+
+  test("a large losing candidate cannot leave an active route whose signed run cannot be read", () => {
+    const { ws } = layout();
+    const first = appliedRun(ws);
+    const choices = strategies();
+    const other = choices.find(choice => choice.strategyId !== first.run.recommendedStrategyId)!;
+    other.settings = { notes: "€".repeat(Math.ceil(16 * 1024 * 1024 / 3)) };
+    const before = readFileSync(routeFileOf(ws));
+    const path = first.run.routeChange.resourceManifest!.path;
+    const manifest = readFileSync(path);
+    expect(() => compareInferenceStrategies({ workspace: ws, agentId: AGENT, strategies: choices, applyRoute: true, policyApproval: true }))
+      .toThrow(/strategy.*too large/i);
+    expect(readFileSync(routeFileOf(ws)).equals(before)).toBe(true);
+    expect(readFileSync(path).equals(manifest)).toBe(true);
+    expect(loadInferenceStrategyRun({ workspace: ws, agentId: AGENT, selector: "latest" }).strategyRunId).toBe(first.run.strategyRunId);
+  }, 60_000);
+
+  test("a late strategy publication failure restores the exact active route and signed manifest", () => {
+    const { ws } = layout();
+    const first = appliedRun(ws);
+    const path = first.run.routeChange.resourceManifest!.path;
+    const before = [routeFileOf(ws), path, path + ".sig"].map(file => [file, readFileSync(file)] as const);
+    const original = contained.writeContained;
+    let sawApplied = false;
+    const fault = vi.spyOn(contained, "writeContained").mockImplementation((root, rel, data, mode) => {
+      if (rel !== "strategy-run.json") return original(root, rel, data, mode);
+      sawApplied = !readFileSync(routeFileOf(ws)).equals(before[0]![1]) && !readFileSync(path).equals(before[1]![1]);
+      throw new Error("strategy publication unavailable");
+    });
+    try { expect(() => appliedRun(ws)).toThrow("strategy publication unavailable"); }
+    finally { fault.mockRestore(); }
+    expect(sawApplied).toBe(true);
+    for (const [file, bytes] of before) expect(readFileSync(file).equals(bytes)).toBe(true);
+    expect(verifyEnforceResourceManifest({ workspace: ws, agentId: AGENT }).valid).toBe(true);
+    expect(loadInferenceStrategyRun({ workspace: ws, agentId: AGENT, selector: "latest" }).strategyRunId).toBe(first.run.strategyRunId);
   });
 
   test("a route change with signing disabled leaves the live route alone", () => {

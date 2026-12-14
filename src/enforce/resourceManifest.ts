@@ -777,6 +777,8 @@ function writeEnforceResourceManifestUnlocked(input: {
   agentId?: string;
   manifest?: EnforceResourceManifest;
   requireSignature?: boolean;
+  /** A caller's final receipt belongs inside the same rollback boundary as the active manifest. */
+  finish?: (ref: EnforceResourceManifestRef) => void;
 }): WriteEnforceResourceManifestResult {
   const manifest = input.manifest ?? buildEnforceResourceManifest(input);
   const manifestPath = latestEnforceResourceManifestPath(input.workspace, manifest.agentId);
@@ -842,6 +844,7 @@ function writeEnforceResourceManifestUnlocked(input: {
       } else {
         rmSync(manifestSigPath, { force: true });
       }
+      input.finish?.(enforceResourceManifestRef({ manifest, manifestPath }));
     } catch (error) {
       try {
         if (hadBundle && existsSync(previousBundlePath)) {
@@ -887,15 +890,20 @@ export function writeEnforceResourceManifest(input: { workspace: string; agentId
 }
 
 /** Serialize a route edit with manifest capture. The hook can only publish a signed manifest for this agent. */
-export function withSignedResourceEdit<T>(workspace: string, agentId: string, edit: (publish: () => EnforceResourceManifestRef) => T): T {
+export function withSignedResourceEdit<T>(workspace: string, agentId: string,
+  edit: (publish: (finish: (ref: EnforceResourceManifestRef) => T) => T) => T): T {
   const scope = { workspace: resolve(workspace), agentId: normalizeAgentId(agentId) };
   return withEnforceResourceLifecycleLock({
     ...scope,
-    operation: () => edit(() => enforceResourceManifestRef(writeEnforceResourceManifestUnlocked({ ...scope, requireSignature: true })))
+    operation: () => edit(finish => {
+      let result!: T;
+      writeEnforceResourceManifestUnlocked({ ...scope, requireSignature: true, finish: ref => { result = finish(ref); } });
+      return result;
+    })
   });
 }
 
-export function enforceResourceManifestRef(result: WriteEnforceResourceManifestResult): EnforceResourceManifestRef {
+export function enforceResourceManifestRef(result: Pick<WriteEnforceResourceManifestResult, "manifest" | "manifestPath">): EnforceResourceManifestRef {
   return {
     manifestId: result.manifest.manifestId,
     path: result.manifestPath,

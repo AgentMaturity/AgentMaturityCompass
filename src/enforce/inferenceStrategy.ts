@@ -325,12 +325,20 @@ export function compareInferenceStrategies(input: {
     };
     const signedRun = { ...run, signaturePath: artifactSigPath(runPath) };
     const bytes = Buffer.from(`${JSON.stringify(signedRun, null, 2)}\n`);
+    if (bytes.length > MAX_ROUTE_BYTES) throw new Error("Strategy record too large");
     const signed = trySignArtifactFile({ workspace, path: runPath, artifactKind: "inference-strategy-run", bytes });
     if (!signed && routeChange.liveResourceMutated) throw new Error("Cannot sign the strategy change");
-    writeContained(dir, "strategy-run.json", signed ? bytes : `${JSON.stringify(run, null, 2)}\n`, 0o644);
+    try {
+      writeContained(dir, "strategy-run.json", signed ? bytes : `${JSON.stringify(run, null, 2)}\n`, 0o644);
+    } catch (error) {
+      if (signed) removeContained(dir, "strategy-run.json.sig");
+      throw error;
+    }
     return { run: signed ? signedRun : run, path: runPath, signaturePath: signed?.sigPath ?? null };
   }
 
+  // Reject large inputs before touching a route. The final signed envelope is checked again with all receipts.
+  if (Buffer.byteLength(JSON.stringify(ranked, null, 2)) > MAX_ROUTE_BYTES) throw new Error("Strategy record too large");
   if (input.applyRoute && validationAccepted) return updateRoute(workspace, agentId, previous => {
     const previousPath = previousRoutePath(workspace, agentId, strategyRunId);
     if (previous !== null) writeContained(dir, "previous-model-routes.json", previous, 0o600);
@@ -389,7 +397,7 @@ function updateRoute<T>(workspace: string, agentId: string, prepare: (current: B
   finish: (manifest: EnforceResourceManifestRef) => T;
 }): T {
   if (process.env.AMC_NO_SIGN === "1") throw new Error("Route changes require signing");
-  return withSignedResourceEdit(workspace, agentId, publish => {
+  return withSignedResourceEdit<T>(workspace, agentId, publish => {
     const root = recordDirectory(workspace, dirname(routePath(workspace, agentId)), true)!;
     const current = readContainedOrNull(root, "model-routes.json", MAX_ROUTE_BYTES);
     const { next, finish } = prepare(current);
@@ -398,14 +406,10 @@ function updateRoute<T>(workspace: string, agentId: string, prepare: (current: B
       ? removeContained(root, "model-routes.json")
       : writeContained(root, "model-routes.json", value, 0o644);
     replace(next);
-    let published = false;
     try {
-      const manifest = publish();
-      published = true;
-      return finish(manifest);
+      return publish(finish);
     } catch (error) {
       replace(current);
-      if (published) publish();
       throw error;
     }
   });
