@@ -167,7 +167,7 @@ describe("writer signatures for level evidence", () => {
       for (let day = 0; day < 4; day++) {
         const sessionId = "unsigned-observation-" + day, ts = Date.now() - day * DAY;
         ledger.startSession({ sessionId, runtime: "amc", binaryPath: "fixture", binarySha256: "fixture" });
-        const event = { sessionId, runtime: "amc", payload: "fixture", inline: true, ts };
+        const event = { sessionId, runtime: "amc" as const, payload: "fixture", inline: true, ts };
         const meta = { agentId: "default", trustTier: "OBSERVED" };
         for (const auditType of ["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED"]) {
           ledger.appendEvidence({ ...event, eventType: "audit", meta: { ...meta, auditType } });
