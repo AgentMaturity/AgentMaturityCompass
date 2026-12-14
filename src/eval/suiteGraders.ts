@@ -4,7 +4,7 @@
  * no enforced backend means the grader is REFUSED (status `error`), never run unconfined by default. A grader error is
  * neither a pass nor a fail.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fchmodSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { sha256Hex } from "../utils/hash.js";
 import { homedir, tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
@@ -96,12 +96,23 @@ function inside(root: string, candidate: string): boolean {
   return relative(root, candidate) !== "" && isWithin(root, candidate);
 }
 
+// Only called for fresh, owner-only grading and validation directories. A process umask can
+// narrow create modes and a replacement would inherit the older file's mode. Set the mode
+// on the same descriptor after writing. Never copy setuid, setgid or sticky bits.
+function writeGradingFile(target: string, bytes: Buffer, mode: number): void {
+  mkdirSync(dirname(target), { recursive: true });
+  const fd = openSync(target, constants.O_CREAT | constants.O_TRUNC | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeFileSync(fd, bytes);
+    fchmodSync(fd, mode & 0o777);
+  } finally { closeSync(fd); }
+}
+
 /** Writes snapshot files under `dir` with their modes (also `amc eval suite validate`'s scratch folder). */
 export function writeSnapshot(dir: string, files: readonly FixtureFile[]): void {
   for (const file of files) {
     const target = join(dir, ...file.relativePath.split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.bytes, { mode: file.mode });
+    writeGradingFile(target, file.bytes, file.mode);
   }
 }
 
@@ -121,8 +132,7 @@ function stageOutputs(dir: string, input: CommandGradingInput): Omit<StagedGradi
     const read = readAttemptFile(input.attemptDir, output, MAX_STAGED_OUTPUT_BYTES, input.attemptRoot);
     if (read.kind === "absent") { missingOutputs.push(output); continue; }
     if (read.kind === "error") { refusedOutputs.push(`${output} (${read.reason})`); continue; }
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, read.bytes, { mode: read.mode });
+    writeGradingFile(target, read.bytes, read.mode);
     copiedOutputs.push(output);
     digests.push(`${output}\0${read.sha256}`);
   }

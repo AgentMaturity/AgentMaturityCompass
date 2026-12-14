@@ -39,7 +39,7 @@ import { assertJudgeRoute } from "./judgeGrader.js";
 import { attemptHarness, recordEvaluation, type AttemptEvaluation, type EvaluatorSection } from "./evaluatorRecord.js";
 import { runTimingOf, type RunTiming } from "./runTiming.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
-import { fixtureDigests, selectedInputs, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
+import { fixtureDigests, resultInputsDigest, suiteInputs, type LoadedSuite } from "./suiteLoader.js";
 import type { EvalTask } from "./suiteSchema.js";
 import { gradingManifest, type GradingManifest } from "./gradingManifest.js";
 import type { LoadedVariant, VariantSection } from "./variantFile.js";
@@ -203,7 +203,7 @@ function physicalPath(path: string): string {
 
 function recordRun(workspace: string, results: EvalResults, resultsSha256: string): void {
   appendSealedEvalAudit(workspace, `eval-suite-${results.runId}`, results.suiteSha256, { trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId: results.runId,
-    inputsSha256: sha256Hex(canonicalize(selectedInputs(results, results.tasks.map(task => task.taskId)))),
+    inputsSha256: resultInputsDigest(results, results.tasks),
     suiteId: results.suiteId, suiteSha256: results.suiteSha256, resultsSha256, agentId: results.agentId, attempts: results.summary.attempts, passes: results.summary.passes, errors: results.summary.errors });
 }
 

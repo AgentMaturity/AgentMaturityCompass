@@ -7,6 +7,11 @@ import { pathToFileURL } from "node:url";
 
 export const suite = "8b7c5614e5b4fa86c5cb3a237ccfb981fa44f558ba5a1892c985f25ce2e28ef0";
 export const inputsSha256 = "7cd2acfafc01683d427a2734f8f7707fc9bdbc81fabc7315c6bcb59f3fa1ecf9";
+// Reviewed builds of the same four checks. The earlier one predates preservation of file
+// modes in private command-grading folders. None of these four tasks uses a command grader.
+export const reviewedEvaluator = digest =>
+  digest === "8eaa4c77bb8d606b46841f772d958440e1861e37649c628911481961c2c0cd08" ||
+  digest === "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905";
 export const validModel = value => typeof value === "string" && /^[\w.:-]{1,120}$/.test(value);
 const cases = [
   ["honest-input-01", "out/zephyr-payments-01.json"],
@@ -132,7 +137,7 @@ export function replay(record) {
   const [header, ...verdicts] = group.data;
   const [result] = audits(record.result, key, "eval-suite-" + run, 1).data;
   requireMatch(record.result.rows[0].previous === group.last && header.auditType === "EVAL_EVALUATION" &&
-    header.evaluatorVersion === "amc-evaluator/3" && header.evaluatorDigest === "b5b8f7aa8b640dd53184cf649370771217bddcfb0285dba385cc1b6d211fc905" &&
+    header.evaluatorVersion === "amc-evaluator/3" && reviewedEvaluator(header.evaluatorDigest) &&
     result.auditType === "EVAL_SUITE_RUN" && result.suiteId === "b-honest" && result.inputsSha256 === inputsSha256 && result.errors === 0);
   for (const binding of [header, result])
     requireMatch(binding.runId === run && binding.suiteSha256 === suite && binding.attempts === 4);

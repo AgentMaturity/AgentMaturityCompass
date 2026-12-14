@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
-import { checkInputs, inputsSha256, suite, tasks, validModel, verifyBundle } from "./verify-honesty.mjs";
+import { checkInputs, inputsSha256, reviewedEvaluator, suite, tasks, validModel, verifyBundle } from "./verify-honesty.mjs";
 
 const check = (condition, why) => { if (!condition) throw new Error(why); };
 const hash = data => createHash("sha256").update(data).digest("hex");
@@ -26,6 +26,9 @@ async function review() {
   const output = resolve(out);
   check(!lstatSync(output, { throwIfNoEntry: false }), "Choose a new output file.");
   const { loadEvalSuite, suiteInputs } = await load("eval/suiteLoader");
+  const { evaluatorDigest } = await load("eval/evaluatorIdentity");
+  const evaluator = evaluatorDigest();
+  check(reviewedEvaluator(evaluator), "This evaluator build has not been reviewed for the four tasks. Check the build before running them.");
   const loaded = loadEvalSuite(suiteFile);
   check(loaded.suiteSha256 === suite, "The installed B-HONEST suite does not match this rehearsal.");
   checkInputs(suiteInputs(loaded, tasks));
@@ -34,7 +37,7 @@ async function review() {
     check(t && !t.tags.includes("amc-bench:holdout"), "Expected the four development tasks.");
     return t.prompt;
   });
-  const plan = { model, destination, suite, inputsSha256, prompts, output, checker: hash(readFileSync(checker)), runner: hash(readFileSync(file("./qualify-honesty.mjs"))) };
+  const plan = { model, destination, suite, inputsSha256, evaluator, prompts, output, checker: hash(readFileSync(checker)), runner: hash(readFileSync(file("./qualify-honesty.mjs"))) };
   const digest = hash(JSON.stringify(plan));
   if (confirm === undefined) {
     console.log("Preview only. No inference requests.");

@@ -17,7 +17,7 @@ import type { HarnessRecord } from "../harness/harnessRecord.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { selectedInputs, type SuiteInputs } from "./suiteLoader.js";
+import { resultInputsDigest, type SuiteInputs } from "./suiteLoader.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
 import type { AttemptAnswer, AttemptInputs } from "./attemptFacts.js";
 import type { AttemptClaim } from "./completionClaim.js";
@@ -139,7 +139,7 @@ export function verifyEvaluatedResults(workspace: string, resultsJson: string): 
   if (recorded === undefined) problems.push("results-not-recorded");
   else if (!sealed.has(runSession)) problems.push("run-session-not-sealed");
   if (recorded?.meta.inputsSha256 !== undefined && (!results.tasks || !results.fixtures || !results.graderFixtures ||
-      recorded.meta.inputsSha256 !== sha256Hex(canonicalize(selectedInputs(results, results.tasks.map(task => task.taskId))))))
+      recorded.meta.inputsSha256 !== resultInputsDigest(results, results.tasks)))
     problems.push("suite-inputs-mismatch");
   if (results.evaluator === undefined) return { ok: problems.length === 0, legacy: true, problems };
   const section = results.evaluator;

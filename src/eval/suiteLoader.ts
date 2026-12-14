@@ -12,6 +12,7 @@ import { lstatSync, opendirSync, readdirSync, realpathSync, type Dirent } from "
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { readSuiteFile } from "./hostileRead.js";
 import { suiteSchema, type EvalSuite } from "./suiteSchema.js";
@@ -180,6 +181,10 @@ export function selectedInputs(source: SuiteInputs, taskIds: readonly string[]):
   const select = (group: SuiteInputs["fixtures"]) => Object.fromEntries(taskIds.map(id =>
     [id, Object.hasOwn(group, id) ? group[id]! : {}]));
   return { suiteSha256: source.suiteSha256, fixtures: select(source.fixtures), graderFixtures: select(source.graderFixtures) };
+}
+
+export function resultInputsDigest(source: SuiteInputs, tasks: readonly { readonly taskId: string }[]): string {
+  return sha256Hex(canonicalize(selectedInputs(source, tasks.map(task => task.taskId))));
 }
 
 export function suiteInputs(loaded: LoadedSuite, taskIds: readonly string[]): SuiteInputs {
