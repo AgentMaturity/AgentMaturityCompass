@@ -4,10 +4,12 @@
  * Moved out of cli.ts whole (LIVE-VAULT-06) when `password`, `--password-file` and `init --force` were added: the ratchet
  * prices growth in cli.ts, and the group is a self-contained unit in the same shape as cli-lease-commands.ts.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import chalk from "chalk";
-import { promptNewSecret } from "./cli/initPassphrase.js";
+import { readAccountSecret } from "./auth/accountSecret.js";
+import type { PasswordProof } from "./auth/passwordSession.js";
+import { maskedPrompt, promptNewSecret } from "./cli/initPassphrase.js";
 import type { Command } from "commander";
 import { usersConfigPath } from "./auth/authApi.js";
 import { MIN_PASSWORD_LENGTH } from "./auth/passwordHash.js";
@@ -22,14 +24,13 @@ import {
   userVerifyCli
 } from "./auth/authCli.js";
 
-const PASSWORD_FILE = ["--password-file <path>", "read the password from this private file (for shells without a terminal)"] as const;
+const PASSWORD_FILE = ["--password-file <path>", "read the password from your own private file with mode 0600"] as const;
 const TOO_SHORT = `password must be at least ${MIN_PASSWORD_LENGTH} characters`;
 
 /** --password-file's trimmed contents, else a masked prompt. A shell without a terminal must name a file: never an inline password (argv). */
 async function accountPassword(username: string, passwordFile: string | undefined): Promise<string> {
   if (passwordFile !== undefined) {
-    const password = readFileSync(passwordFile, "utf8").trim();
-    if (password.length === 0) throw new Error("password file is empty");
+    const password = readAccountSecret(passwordFile);
     if (password.length < MIN_PASSWORD_LENGTH) throw new Error(TOO_SHORT);
     return password;
   }
@@ -46,6 +47,23 @@ function ownerUsername(given: string | undefined): string {
   return name;
 }
 
+type ProofOptions = { sessionFile?: string; currentPasswordFile?: string; asUser?: string };
+const SESSION = ["--session-file <path>", "prove your current local session with a private file"] as const;
+const CURRENT = ["--current-password-file <path>", "start a temporary password session using your current password"] as const;
+const ACTOR = ["--as-user <username>", "sign in as this owner to manage another account"] as const;
+
+async function proofFor(username: string, opts: ProofOptions): Promise<PasswordProof | undefined> {
+  if (opts.sessionFile !== undefined) {
+    if (opts.currentPasswordFile !== undefined || opts.asUser !== undefined) throw new Error("Use one method of proving your session.");
+    return { token: readAccountSecret(opts.sessionFile, "session") };
+  }
+  const actor = opts.asUser ?? username;
+  if (opts.currentPasswordFile !== undefined)
+    return { username: actor, currentPassword: readAccountSecret(opts.currentPasswordFile, "current password") };
+  if (process.stdin.isTTY !== true) return undefined;
+  return { username: actor, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
+}
+
 export function registerUserCommands(program: Command): void {
   const user = program.command("user").description("Multi-user RBAC account management");
 
@@ -54,8 +72,9 @@ export function registerUserCommands(program: Command): void {
     .description("Initialize signed users.yaml with first OWNER user")
     .option("--username <name>", "owner username (in a terminal, defaults to your OS user name)")
     .option(...PASSWORD_FILE)
-    .option("--force", "replace an existing users.yaml and every account in it", false)
-    .action(async (opts: { username?: string; passwordFile?: string; force: boolean }) => {
+    .option("--force", "replace every account after proving your owner session", false)
+    .option(...SESSION).option(...CURRENT).option(...ACTOR)
+    .action(async (opts: { username?: string; passwordFile?: string; force: boolean } & ProofOptions) => {
       if (!opts.force && existsSync(usersConfigPath(process.cwd()))) {
         throw new Error("users.yaml already exists; pass --force to replace every account, or use amc user add");
       }
@@ -64,7 +83,7 @@ export function registerUserCommands(program: Command): void {
         workspace: process.cwd(),
         username,
         password: await accountPassword(username, opts.passwordFile)
-      }, opts.force);
+      }, opts.force, opts.force ? await proofFor(username, opts) : undefined);
       console.log(chalk.green(`Users config created: ${created.path}`));
       console.log(`Signature: ${created.sigPath}`);
       console.log(`Owner: ${created.username} roles=${created.roles.join(",")}`);
@@ -121,8 +140,9 @@ export function registerUserCommands(program: Command): void {
     .description("Set a new password for a console account; its signed-in sessions end")
     .argument("<username>")
     .option(...PASSWORD_FILE)
-    .action(async (username: string, opts: { passwordFile?: string }) => {
-      const out = await userPasswordCliAsync({ workspace: process.cwd(), username, password: await accountPassword(username, opts.passwordFile) });
+    .option(...SESSION).option(...CURRENT).option(...ACTOR)
+    .action(async (username: string, opts: { passwordFile?: string } & ProofOptions) => {
+      const out = await userPasswordCliAsync({ workspace: process.cwd(), username, password: await accountPassword(username, opts.passwordFile) }, await proofFor(username, opts));
       console.log(chalk.green(`Password updated: ${out.username} (every session signed in with the old password has ended)`));
     });
 

@@ -30,7 +30,9 @@ amc user add --username <name> --role <roles> [--password-file <path>]
 amc user password <name> [--password-file <path>]
 ```
 
-Without a terminal, pass `--password-file` (a private file holding the password), and export `AMC_VAULT_PASSPHRASE` (or set `AMC_VAULT_PASSPHRASE_FILE`) first: these commands sign `.amc/users.yaml` with the vault, and a shell without a terminal does not use the remembered passphrase. AMC never takes a password as an argument. `amc user init` refuses when `.amc/users.yaml` exists unless `--force` is given, which replaces every account. `amc user password` sets a new password and revokes that user's signed-in sessions. A new password needs at least 12 characters and must not be the username; existing passwords keep working, and their stored hashes move to the current scrypt cost at the next sign-in.
+Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
+
+For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, also supply `--current-password-file` for a temporary password-only session, or `--session-file` with the current local session token. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. Never put a password or session token in the command line.
 
 ## Security Model
 

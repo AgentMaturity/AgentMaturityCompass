@@ -445,6 +445,7 @@ import { ensureBlobKey, verifyBlobCurrentKeySignature } from "./storage/blobs/bl
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { readAccountSecret } from "./auth/accountSecret.js";
 import { registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
 import {
@@ -3788,7 +3789,7 @@ hostCmd
       .requiredOption("--password-file <path>", "password file")
       .option("--host-admin", "grant host-admin privileges", false)
       .action((opts: { dir: string; username: string; passwordFile: string; hostAdmin: boolean }) => {
-        const password = readUtf8(resolve(opts.passwordFile)).trim();
+        const password = readAccountSecret(opts.passwordFile);
         hostUserAddCli({
           hostDir: resolve(opts.dir),
           username: opts.username,

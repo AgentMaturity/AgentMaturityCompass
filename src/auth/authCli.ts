@@ -1,6 +1,7 @@
 import { initUsersConfig, addUser, listUsers, revokeUser, setUserRoles, verifyUsersConfigSignature } from "./authApi.js";
 import { assertNoUsers, initUsersConfigAsync, addUserAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync } from "./authApi.js";
 import { parseUserRoles, type UserRole } from "./roles.js";
+import { withPasswordSession, type PasswordProof } from "./passwordSession.js";
 import { cliActor } from "./userAudit.js";
 
 export function parseRolesCsv(raw: string): UserRole[] {
@@ -85,9 +86,11 @@ export function userVerifyCli(workspace: string): ReturnType<typeof verifyUsersC
 }
 
 /** Maintained CLI authoring paths; synchronous wrapper exports above retain their original contracts. Each records its change (LIVE-VAULT-09). */
-export async function userInitCliAsync(params: Parameters<typeof userInitCli>[0], force = false): Promise<ReturnType<typeof userInitCli>> {
+export async function userInitCliAsync(params: Parameters<typeof userInitCli>[0], force = false, proof?: PasswordProof): Promise<ReturnType<typeof userInitCli>> {
   const workspace = params.workspace;
-  const out = await initUsersConfigAsync({ ...params }, { actor: cliActor(), assertAuthorized: force ? undefined : () => assertNoUsers(workspace) });
+  const input = { ...params };
+  const create = (assertAuthorized: () => void) => initUsersConfigAsync(input, { actor: cliActor(), assertAuthorized });
+  const out = await (force ? withPasswordSession(workspace, input.username, true, proof, create) : create(() => assertNoUsers(workspace)));
   return { username: out.owner.username, roles: out.owner.roles, path: out.path, sigPath: out.sigPath };
 }
 export async function userAddCliAsync(params: Parameters<typeof userAddCli>[0]): Promise<ReturnType<typeof userAddCli>> {
@@ -100,6 +103,9 @@ export async function userRevokeCliAsync(params: Parameters<typeof userRevokeCli
 export async function userRoleSetCliAsync(params: Parameters<typeof userRoleSetCli>[0]): Promise<ReturnType<typeof userRoleSetCli>> {
   const user = await setUserRolesAsync({ ...params, roles: [...params.roles] }, { actor: cliActor() }); return { username: user.username, roles: user.roles };
 }
-export async function userPasswordCliAsync(params: { workspace: string; username: string; password: string }): Promise<{ username: string }> {
-  const user = await setUserPasswordAsync({ ...params }, { actor: cliActor() }); return { username: user.username };
+export async function userPasswordCliAsync(params: { workspace: string; username: string; password: string }, proof?: PasswordProof): Promise<{ username: string }> {
+  const input = { ...params };
+  const user = await withPasswordSession(input.workspace, input.username, false, proof, (assertAuthorized) =>
+    setUserPasswordAsync(input, { actor: cliActor(), assertAuthorized }));
+  return { username: user.username };
 }

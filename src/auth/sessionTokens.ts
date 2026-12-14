@@ -15,7 +15,7 @@ const sessionPayloadSchema = z.object({
   expiresTs: z.number().int(),
   nonce: z.string().min(8),
   /** A narrowed credential (P1-64 follow-up): verifyTrackedSessionToken refuses it except where a caller accepts this scope. */
-  scope: z.literal("a4_comment").optional(),
+  scope: z.enum(["a4_comment", "user_password"]).optional(),
   /** The user's passwordChangedTs when the password that minted it was checked; verifyTrackedSessionToken compares it. */
   passwordChangedTs: z.number().int().optional()
 });

@@ -253,7 +253,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:a18add17a91fc597:1",
       "path": "src/cli.ts",
-      "line": 859,
+      "line": 865,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",
@@ -263,7 +263,7 @@
     {
       "siteId": "src/cli.ts:httpRequest:8be8c0393625a6b5:1",
       "path": "src/cli.ts",
-      "line": 888,
+      "line": 894,
       "call": "httpRequest",
       "source": "const req = httpRequest(",
       "status": "blocked-pending",

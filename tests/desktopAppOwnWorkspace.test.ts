@@ -139,23 +139,20 @@ test.skipIf(process.platform === "win32")("first launch creates the own workspac
   expect(laterCalls).not.toContain("security -i");
 });
 
-// S-14: the app never lands on a sign-in page whose password only the Keychain knows. A refused password is replaced
-// once (Keychain and account, with the vault passphrase from the Keychain, never in an argument); if signing in still
-// fails the app is told why.
-test.skipIf(process.platform === "win32")("a console that refuses the stored password gets a new one, and a vault without its Keychain entry is not replaced", async () => {
+// A Keychain mismatch must preserve the password chosen elsewhere.
+test.skipIf(process.platform === "win32")("a refused password leaves the account and vault unchanged", async () => {
   const box = sandbox();
   const serverPassword = join(box.dir, "server-password");
   writeFileSync(serverPassword, "a password set elsewhere");
   const server = await consoleServer(() => readFileSync(serverPassword, "utf8"));
   const run = await box.run("workspace", { CONSOLE_PORT: String(server.port) });
-  expect(run.status).toBe(0);
-  expect(run.lines).toContain("AMC_SESSION=session-token-0123456789abcdef");
-  // The person is told: a password they set themselves no longer works.
-  expect(run.lines).toContain("AMC_NOTICE=Your console password did not match the one in your macOS Keychain, so AMC set a new one. It is in your Keychain as amc-console (open Keychain Access to see it). A password you set yourself no longer works.");
+  expect(run.status).toBe(1);
+  expect(run.lines.join("\n")).toContain("amc-console");
+  expect(run.lines.join("\n")).not.toContain("AMC_SESSION=");
   const consolePassword = box.secret("amc-console");
-  expect(readFileSync(serverPassword, "utf8")).toBe(consolePassword);
+  expect(readFileSync(serverPassword, "utf8")).toBe("a password set elsewhere");
   const calls = readFileSync(box.calls, "utf8");
-  expect(calls).toMatch(/amc user password [A-Za-z0-9._-]+ --password-file \/dev\/stdin vault=[A-Za-z0-9]{32}/);
+  expect(calls).not.toContain("amc user password");
   expect(calls.split("\n").filter((line) => line.startsWith("security")).join("\n")).not.toContain(consolePassword);
   expect(readFileSync(join(box.support, "Logs", "studio-launcher.log"), "utf8")).not.toContain(consolePassword);
 

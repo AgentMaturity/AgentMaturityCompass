@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -22,7 +22,7 @@ afterEach(() => {
   }
 });
 
-function fixture() {
+function fixture(simulateDifferentOwner = false) {
   const root = mkdtempSync(join(tmpdir(), "amc-cli-users-"));
   roots.push(root);
   const workspace = join(root, "ws");
@@ -30,8 +30,11 @@ function fixture() {
   const secret = (name: string, value: string) => { const file = join(root, name); writeFileSync(file, `${value}\n`, { mode: 0o600 }); return file; };
   const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", AMC_VAULT_REMEMBER: "0" };
   for (const name of AGENT_ENV_MARKERS) delete env[name];
+  // Model a file owned by a different uid without requiring root or changing ownership on the host.
+  const argsBeforeCli = simulateDifferentOwner ? ["--import", "data:text/javascript," +
+    encodeURIComponent("const uid = process.geteuid(); process.geteuid = () => uid + 1;")] : [];
   const amc = (...args: string[]) => {
-    const result = spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: workspace, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const result = spawnSync(process.execPath, [...argsBeforeCli, resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: workspace, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
   };
   return { workspace, secret, amc };
@@ -51,14 +54,37 @@ describe("amc user without a terminal", () => {
     expect(again.out).toContain("users.yaml already exists; pass --force to replace every account, or use amc user add");
     expect(readFileSync(usersConfigPath(workspace))).toEqual(created);
 
-    const forced = amc("user", "init", "--username", "owner", "--password-file", first, "--force");
+    const denied = amc("user", "init", "--username", "owner", "--password-file", first, "--force");
+    expect(denied.status).not.toBe(0);
+    expect(denied.out).toContain("current session");
+    expect(amc("user", "password", "owner", "--password-file", first).status).not.toBe(0);
+    expect(readFileSync(usersConfigPath(workspace))).toEqual(created);
+    const forced = amc("user", "init", "--username", "owner", "--password-file", first, "--force", "--current-password-file", first);
     expect(forced.status, forced.out).toBe(0);
 
-    const reset = amc("user", "password", "owner", "--password-file", secret("owner-new.pw", "owner-cli-pass-456"));
+    const reset = amc("user", "password", "owner", "--password-file", secret("owner-new.pw", "owner-cli-pass-456"), "--current-password-file", first);
     expect(reset.status, reset.out).toBe(0);
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-456" }).ok).toBe(true);
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-123" }).ok).toBe(false);
     expect(`${init.out}${reset.out}`).not.toContain("owner-cli-pass-");
+  });
+
+  test.skipIf(process.platform === "win32").each(["public", "foreign"])("all account commands refuse a %s file before changing state", kind => {
+    const { workspace, secret, amc } = fixture(kind === "foreign");
+    const file = secret("public.pw", "must-never-be-printed");
+    if (kind === "public") chmodSync(file, 0o644);
+    for (const argv of [
+      ["user", "init", "--username", "owner"],
+      ["user", "add", "--username", "another", "--role", "VIEWER"],
+      ["user", "password", "owner"],
+      ["host", "user", "add", "--dir", workspace, "--username", "host-owner"]
+    ]) {
+      const result = amc(...argv, "--password-file", file);
+      expect(result.status, argv.join(" ")).not.toBe(0);
+      expect(result.out).toMatch(/0600|mode 600/);
+      expect(result.out).not.toContain("must-never-be-printed");
+    }
+    expect(existsSync(usersConfigPath(workspace))).toBe(false);
   });
 
   test("without --password-file it names the option instead of failing in the prompt; an empty or short file is refused (LIVE-VAULT-13)", () => {

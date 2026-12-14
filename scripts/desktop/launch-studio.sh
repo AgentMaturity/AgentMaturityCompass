@@ -414,38 +414,14 @@ process.stdin.on("data", (chunk) => { password += chunk; }).on("end", async () =
 });' "$1" "$CONSOLE_USER" 2>>"$LOG_FILE"
 }
 
-# The password in the Keychain no longer opens the owner account (changed elsewhere, or the Keychain entry was lost):
-# a new one goes to the Keychain and to the account, with the vault passphrase from the Keychain.
-reset_console_password() {
-  VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
-  if [ -z "$VAULT_PASSPHRASE" ]; then log "No vault passphrase in the Keychain, so the console password was not reset."; return 1; fi
-  CONSOLE_PASSWORD=$(new_secret)
-  if ! keychain_write amc-console "$KEY" "$CONSOLE_PASSWORD"; then
-    unset VAULT_PASSPHRASE CONSOLE_PASSWORD
-    log "The Keychain did not take a new console password."
-    return 1
-  fi
-  RESET=0
-  printf '%s' "$CONSOLE_PASSWORD" | (cd "$WORKSPACE_DIR" && AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE" "$AMC_BIN" user password "$CONSOLE_USER" --password-file /dev/stdin) >>"$LOG_FILE" 2>&1 || RESET=1
-  unset VAULT_PASSPHRASE CONSOLE_PASSWORD
-  return "$RESET"
-}
-
-# Hands the app a session for the owner. A refused password is replaced once; if signing in still fails the app shows
-# why instead of a sign-in page whose password only the Keychain knows.
+# A missing Keychain item never grants permission to replace an existing account.
 sign_in() {
   CONSOLE_USER=$(cat "$USER_FILE" 2>/dev/null || true)
   [ -n "$CONSOLE_USER" ] || return 0
   STATUS=0
   SESSION=$(console_session "$1") || STATUS=$?
-  if [ "$STATUS" = 3 ] && [ "$PREVIEW" = 0 ]; then
-    log "The console refused the password the Keychain holds for $CONSOLE_USER, so AMC sets a new one."
-    if reset_console_password; then
-      STATUS=0
-      SESSION=$(console_session "$1") || STATUS=$?
-      log "AMC set a new console password for $CONSOLE_USER and keeps it in the Keychain (amc-console)."
-      say "AMC_NOTICE=Your console password did not match the one in your macOS Keychain, so AMC set a new one. It is in your Keychain as amc-console (open Keychain Access to see it). A password you set yourself no longer works."
-    fi
+  if [ "$STATUS" = 3 ]; then
+    fail "AMC started, but could not sign you in to the Compass Console. Your password is unchanged. In Keychain Access, update amc-console for this workspace with your current console password, then click Retry."
   fi
   if [ "$STATUS" != 0 ] || [ -z "$SESSION" ]; then
     fail "AMC started, but could not sign you in to the Compass Console. Unlock your login keychain if macOS asks, then click Retry. Details are in $LOG_FILE."
