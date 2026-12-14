@@ -2340,6 +2340,7 @@ components:
         studioPath: { type: string, pattern: '^/console/evidence\?' }
         sessionId: { type: string, description: 'The native session whose sealed turn is the proof (source native_session only).' }
         sealEventId: { type: string, description: 'The turn seal row of that session (source native_session only).' }
+        standIn: { type: boolean, description: 'True when a sealed native turn recorded the built-in stand-in provider.' }
         sealEventHash: { type: string, pattern: '^[a-f0-9]{64}$', description: 'The hash of that seal row (source native_session only).' }
 
     OnboardingActivationMilestone:

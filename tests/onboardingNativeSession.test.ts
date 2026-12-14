@@ -151,6 +151,7 @@ describe("First steps from a verified native session", () => {
     expect(evidence.studioPath).toMatch(/^\/console\/evidence\?agent=default&session=/);
     expect(activation.milestones[0].evidence).toEqual(evidence);
     expect(activation.milestones[2].evidence).toBeNull();
+    expect(activation.milestones[1].evidence?.standIn).toBe(true);
     expect(activation.milestones[1].summary).toContain("sealed turn of a native session");
     expect(activation.milestones[1].summary).toContain("with the stand-in model, not a real model answer");
     expect(activation.milestones[1].summary).not.toContain("receipt");

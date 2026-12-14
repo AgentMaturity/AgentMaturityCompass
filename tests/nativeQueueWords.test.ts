@@ -80,6 +80,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in owner can run
     await screen("result-mobile");
     await page.locator("#nativeTaskNew").click();
     await check(page.locator("#nativeTaskDetached")).not.toBeChecked();
+    const sessionId = (await f.poll(task.taskId)).task.sessionId;
+    expect(sessionId).toBeTruthy();
+    const session = page.locator(`li.agent-session[data-session="${sessionId}"]`);
+    await page.goto(f.base + "/console/runtime?agent=default");
+    await check(session).toBeVisible({ timeout: 15_000 });
+    await check(page.locator(".stat-row li").filter({ hasText: "finished" }).locator("strong")).toHaveText("1");
+    await check(page.locator(".stat-row li").filter({ hasText: "in all" }).locator("strong")).toHaveText("1");
+    await screen("runs-mobile");
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await screen("runs");
+    await page.goto(f.base + "/console/home?agent=default");
+    await check(page.getByText("This task used a sample reply", { exact: false })).toBeVisible({ timeout: 20_000 });
+    const steps = page.locator(".activation-list");
+    await check(steps).toContainText("stand-in model", { timeout: 20_000 });
+    await check(steps.locator(`a[href*="session=${sessionId}"]`)).toHaveCount(2);
+    await check(steps.locator(".activation-row").nth(2)).toContainText(/waiting/i);
+    await check(steps.locator(".activation-row").nth(3)).toContainText(/waiting/i);
+    await check(session).toBeVisible();
+    await screen("first-steps");
     expect(errors).toEqual([]);
   } finally { await browser.close(); await f.close(); }
 }, 140_000);

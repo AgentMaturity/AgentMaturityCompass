@@ -102,6 +102,12 @@ describe("Home's pieces", () => {
     expect(html).toMatch(/is-done[\s\S]*Connect[\s\S]*is-now" aria-current="step"[\s\S]*First action/);
     expect(activationRouteHtml({ milestones: rows(["BLOCKED", "WAITING", "WAITING", "WAITING"]) })).toMatch(/is-stop" aria-current="step"/);
     expect(activationRouteHtml(null).match(/route-step/g)).toHaveLength(4);
+    const native = rows(["COMPLETE", "COMPLETE", "WAITING", "WAITING"]).map(row =>
+      row.id === "observed_action" ? { ...row, evidence: { source: "native_session", standIn: true } } : row);
+    const progress = activationRouteHtml({ milestones: native });
+    expect(progress).toContain("This task used a sample reply");
+    expect(progress).toContain("First turn");
+    expect(progress).not.toContain("Control on");
   });
 
   test("the approvals tile: nothing when AMC cannot tell, an empty state at zero, the count with the way there", () => {

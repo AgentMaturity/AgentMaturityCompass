@@ -47,6 +47,7 @@ export interface OnboardingActivationEvidenceRef {
   sessionId?: string;
   sealEventId?: string;
   sealEventHash?: string;
+  standIn?: boolean;
 }
 
 export interface OnboardingActivationMilestone {
@@ -288,6 +289,7 @@ function sessionEvidenceRef(agentId: string, proof: NativeSessionProof): Onboard
     sessionId: proof.sessionId,
     sealEventId: proof.sealEventId,
     sealEventHash: proof.sealEventHash,
+    standIn: proof.standIn,
   };
 }
 

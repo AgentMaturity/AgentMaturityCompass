@@ -65,9 +65,15 @@ export function activationRouteHtml(activation) {
   const rows = Array.isArray(activation?.milestones) && activation.milestones.length > 0 ? activation.milestones
     : Object.keys(MILESTONE_LABELS).map((id) => ({ id, status: "WAITING" }));
   const next = rows.findIndex((row) => row?.status !== "COMPLETE");
+  const native = rows.find(row => row.id === "observed_action" && row.status === "COMPLETE" && row.evidence?.source === "native_session");
+  const labels = native ? { connected_agent: "Session", observed_action: "First turn",
+    control_decision: "Decision", signed_proof: "Decision receipt" } : MILESTONE_LABELS;
+  const note = native?.evidence?.standIn === true
+    ? '<p class="muted">This task used a sample reply. Choose Build an agent to try your own model.</p>'
+    : native ? '<p class="muted">AMC checked the record of your first turn. Review the answer for accuracy.</p>' : "";
   return routeTrack(rows.map((row, at) => ({
-    label: MILESTONE_LABELS[row.id] ?? row.label ?? "Step",
+    label: labels[row.id] ?? row.label ?? "Step",
     hint: row.label || "",
     state: row.status === "COMPLETE" ? "done" : row.status === "BLOCKED" ? "stop" : at === next ? "now" : "todo"
-  })), { label: "First steps" });
+  })), { label: "First steps" }) + note;
 }
