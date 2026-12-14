@@ -17,6 +17,8 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   const message = error instanceof Error ? error.message : String(error);
   if (NOT_FOUND.test(message)) return { status: 404, body: { error: message, code: "NOT_FOUND" } };
   if (SAID_PLAINLY.test(message)) return { status: 400, body: { error: message, code: "BAD_INPUT" } };
+  // An id that would leave its own store (pathSafety's containedPath). The thrown text names the id, so it is not echoed.
+  if (message.startsWith("path escapes")) return { status: 400, body: { error: "That id is not valid. Use the id of an item in this workspace.", code: "BAD_INPUT" } };
   if (BAD_INPUT.test(message)) return { status: 400, body: { error: `${message}. Pick roles from the list.`, code: "BAD_INPUT" } };
   // A file the caller named that is not there: say so without the server's full path.
   if (pathname === "/bench/publish" && (error as NodeJS.ErrnoException | null)?.code === "ENOENT") {

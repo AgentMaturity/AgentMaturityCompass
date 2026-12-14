@@ -1,8 +1,9 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import YAML from "yaml";
 import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { verifySignedFileWithAuditor, signFileWithAuditor } from "../org/orgSigner.js";
 import { PASSPORT_POLICY_CONFIGURED, witnessConfiguration } from "../transparency/configWitness.js";
 import { defaultPassportPolicy, passportPolicySchema, type PassportPolicy } from "./passportPolicySchema.js";
@@ -44,7 +45,14 @@ export function passportLatestCachePath(
   scopeType: "WORKSPACE" | "NODE" | "AGENT",
   scopeId: string
 ): string {
-  return join(passportCacheDir(workspace), `latest_${scopeSegment(scopeType)}_${scopeId}.json`);
+  const dir = passportCacheDir(workspace);
+  const name = `latest_${scopeSegment(scopeType)}_${scopeId}.json`;
+  const full = containedPath(dir, "the passport cache folder", name);
+  // A direct child whose name survives resolution unchanged: an id with a separator could otherwise name another scope's cache file.
+  if (basename(full) !== name) {
+    throw new Error(`path escapes the passport cache folder: ${JSON.stringify(name)}`);
+  }
+  return join(dir, name);
 }
 
 export function passportLatestCacheSigPath(

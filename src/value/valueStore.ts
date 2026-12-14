@@ -6,6 +6,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
+import { containedPath } from "../utils/pathSafety.js";
 import {
   defaultValuePolicy,
   defaultValueSchedulerState,
@@ -39,7 +40,9 @@ export function valueWorkspaceContractPath(workspace: string): string {
 }
 
 export function valueAgentContractPath(workspace: string, agentId: string): string {
-  return join(valueContractsDir(workspace), "agents", `${agentId}.yaml`);
+  const dir = join(valueContractsDir(workspace), "agents");
+  containedPath(dir, "the value contracts folder", `${agentId}.yaml`);
+  return join(dir, `${agentId}.yaml`);
 }
 
 export function valueEventsDir(workspace: string): string {
@@ -62,22 +65,25 @@ export function valueSchedulerPath(workspace: string): string {
   return join(valueRoot(workspace), "scheduler.json");
 }
 
-function scopeSegment(scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
+/**
+ * The scope's folder under `base`. A node or agent id is checked against the folder of its own type, so it can neither
+ * leave the store nor name another type's folder (a node id that points at an agent's snapshots).
+ */
+function scopeFolder(base: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
   if (scope.type === "WORKSPACE") {
-    return "workspace";
+    return join(base, "workspace");
   }
-  if (scope.type === "AGENT") {
-    return join("agents", scope.id);
-  }
-  return join("nodes", scope.id);
+  const typeDir = join(base, scope.type === "AGENT" ? "agents" : "nodes");
+  containedPath(typeDir, "the value scope folder", scope.id);
+  return join(typeDir, scope.id);
 }
 
 export function valueSnapshotLatestPath(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): string {
-  return join(valueSnapshotsDir(workspace), scopeSegment(scope), "latest.json");
+  return join(scopeFolder(valueSnapshotsDir(workspace), scope), "latest.json");
 }
 
 function valueReportPath(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }, ts: number): string {
-  return join(valueReportsDir(workspace), scopeSegment(scope), `${ts}.json`);
+  return join(scopeFolder(valueReportsDir(workspace), scope), `${ts}.json`);
 }
 
 function ensureValueDirs(workspace: string): void {
