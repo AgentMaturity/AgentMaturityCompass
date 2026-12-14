@@ -8,7 +8,7 @@ import { htmlPathRefusal, writeHtmlPage } from "./cli-eval-suite-html.js";
 import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/eligibility/adapters.js";
-import { emitClaimResult } from "./cli/claimOutput.js";
+import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import { renderClaimLabel } from "./claims/eligibility/render.js";
 import { sha256Hex } from "./utils/hash.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
@@ -285,6 +285,28 @@ function registerCompare(suite: Command): void {
 export function registerEvalSuiteCommands(program: Command): void {
   // The real CLI creates `eval` first (src/cli.ts); a host that registers the late-stage commands on a bare program gets the group here.
   const evalGroup = program.commands.find((command) => command.name() === "eval") ?? program.command("eval").description("Eval interop import and coverage status");
+  evalGroup.command("channel <runId>").description("Check a signed voice import or text conversation within one channel")
+    .requiredOption("--channel <name>", "voice or text").option("--json", "JSON output")
+    .action(async (runId: string, opts: { channel: string; json?: boolean }) => {
+      const { channelResult } = await import("./eval/channelResult.js");
+      const { loadTrustContext } = await import("./trust/trustContext.js");
+      const { envelopeForExecutedTest } = await import("./claims/eligibility/adapters/results.js");
+      const data = channelResult(process.cwd(), loadTrustContext(), runId, opts.channel);
+      const producer = "eval:channel";
+      if (data.score) {
+        const { matched, total } = data.score;
+        const claim = envelopeForExecutedTest({ producer, now: data.at, measured: total,
+          result: matched === total ? "pass" : "fail", sealVerified: true, evidenceRefs: [data.eventId] });
+        emitClaimResult(`${matched} of ${total} text replies matched. Check the facts separately.`, data, claim, opts);
+      } else {
+        const title = data.status === "wrong-channel" ? "This result belongs to another channel. No score."
+          : data.status === "example" ? "Simulated text replies. No score."
+            : "Voice transcript imported. Delivery unverified. Voice quality unscored.";
+        const label = data.status === "example" ? envelopeForSyntheticExample({ producer, now: Date.now() })
+          : unverifiedClaim(producer, data.status === "unscored" ? data.turns : 0);
+        emitClaimResult(title, data, label, opts);
+      }
+    });
   const suite = evalGroup.command("suite").description("Task suites run against the native agent: graders, pass@k, baselines and gates");
   registerRun(suite);
   registerEvalSuiteEvaluatorCommands(suite, suiteClaim);

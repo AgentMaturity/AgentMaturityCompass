@@ -12,9 +12,8 @@ import { runConversationTurn } from "../targets/runTarget.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { conversationAgent, conversationSystem, nativeConversation } from "./conversationNative.js";
-import { conversationMethod as method, readConversation, type Conversation } from "./conversationScript.js";
+import { conversationMethod as method, conversationType as type, readConversation, type Conversation } from "./conversationScript.js";
 
-const type = "application/vnd.amc.eval-conversation.v1+json";
 const digest = (object: unknown) => sha256Hex(jcs(object)!);
 type Selection = { target?: string; provider?: string; model?: string; approveConversation?: string };
 

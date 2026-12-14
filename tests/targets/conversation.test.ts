@@ -136,6 +136,10 @@ test("the same reviewed script produces one native session and three approved Ga
       turns: 3, matched: 1, replies: [expect.anything(), expect.anything(), expect.anything()] });
     const registered = await cli(...external, ...confirm(gatewayReview));
     expect(registered).toMatchObject({ phase: "result", source: "gateway", claimKind: "observed", tier: "OBSERVED", turns: 3, matched: 3 });
+    const read = (id: string, channel: string) => command("eval", "channel", id, "--channel", channel);
+    expect(await read(registered.runId, "text")).toMatchObject({ status: "measured", score: { matched: 3, total: 3 } });
+    expect(await read(registered.runId, "voice")).toMatchObject({ status: "wrong-channel", score: null });
+    expect(await read(native.runId, "text")).toMatchObject({ status: "example", score: null });
     expect(requests).toHaveLength(3);
     const history: { role: string; content: string }[] = [];
     for (const [i, turn] of turns.entries()) {

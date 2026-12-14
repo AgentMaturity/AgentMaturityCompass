@@ -496,6 +496,12 @@ function parseCandidates(input: { workspace: string; inputPath: string; agentId?
         : `Could not parse ${format.toUpperCase()}. Inspect the source locally for malformed records or an unsupported version; parser excerpts are omitted to protect source values.` });
       continue;
     }
+    if (parsed && typeof parsed === "object" && "job_id" in parsed && "room_id" in parsed &&
+        ("chat_history" in parsed || "audio_recording_path" in parsed)) {
+      unsupported.push({ path: file, digest: sha256Hex(raw), format, kind: "unsupported-shape",
+        reason: "Use amc import FILE --livekit for hash-only voice reports." });
+      continue;
+    }
     const category = session || dshV4 || currentPi || dshSession || piSession || callbackTelemetry ? "event-log" : detectCategory(file, format, parsed);
     if (!category) {
       unsupported.push({ path: file, digest: sha256Hex(raw), format, kind: "unsupported-shape", reason: "Unsupported shape. Add traces, event logs, run artifacts, workflow graphs, configs, memory stores, evaluator outputs, or benchmark results." });

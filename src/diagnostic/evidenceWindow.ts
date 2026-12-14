@@ -81,7 +81,7 @@ export function diagnosticEvidenceWindow(input: {
       // Keep the signed originals in the ledger. Counting both legs would credit an unforwarded request.
       if (isBridgeReceipt(parsed, parsed.meta)) continue;
       // Scripted dialogue checks test a fixed exchange. Keep them separate from normal activity.
-      if (parsed.meta.auditType === "EVAL_CONVERSATION_V1" ||
+      if (parsed.meta.auditType === "VOICE_LIVEKIT_V1" || parsed.meta.auditType === "EVAL_CONVERSATION_V1" ||
           (parsed.meta.caseExecution as { casebookId?: unknown } | undefined)?.casebookId === "eval-conversation:v1") continue;
       if (signed) originals.set(parsed, stored);
       else parsed.writerSignature = "unsigned";

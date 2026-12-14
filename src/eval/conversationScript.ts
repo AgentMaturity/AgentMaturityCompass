@@ -5,6 +5,7 @@ import { readBoundedBytes } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 
+export const conversationType = "application/vnd.amc.eval-conversation.v1+json";
 export const conversationMethod = "amc.eval-conversation/v1";
 export const maxConversationTurns = 8;
 
