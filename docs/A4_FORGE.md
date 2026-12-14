@@ -116,9 +116,13 @@ fingerprint asks you to reopen the project. Check the feedback there before aski
 
 1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.
 2. If a complete, verified reply meets your requirements and passes any text checks, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
-3. Next time, choose **Build an agent → Saved tasks** and select the draft. Enter a fresh fictional example. The old input and reply stay out of the new request.
+3. Next time, choose **Build an agent → Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
 4. Review the job, limits, model, example and checks again. Authorize just that run. AMC rechecks the earlier record and the saved settings. If the setup changed, open the draft, review it and save a new setup.
-5. Compare the two results. If the same checks passed before and fail now, look at the change in input and both replies. This comparison alone cannot show why a result changed. It appears in Studio, outside the signed evidence file.
+5. Compare the two results. With signed text checks on both runs, Studio shows whether the request body and the reply text matched exactly. It names any check that stopped passing. For a repeatability test, enter the same fictional example. A different answer can be ordinary variation. Review the facts before acting.
+
+**Compare saved files offline.** Choose **Save evidence** on both runs. Keep each code separately. Download the offline checker from Studio and open it in your browser. Verify the newer file with its own code. Choose **Compare with an earlier run** and add the older file and its code. The checker verifies both signatures and both text checks on this device. It compares recorded fingerprints without seeing the original text.
+
+The files need the same recorder, signing key, Studio user, agent, job, pack, connection type, model request settings and text rules. Each must cover one completed run without tools. A comparison is calculated from the two signed records. It is outside both records and cannot prove their relationship in the project history. It does not check the provider account, model revision or reason for a change. A matching answer can still be wrong.
 
 **Who can read the setup?** Saving is optional. It puts a link to the recorded run and the text of any checks in an encrypted project note. People with project access can read that note. An **Exact reply** check shares the full expected answer. Use fictional checks and keep sensitive information out. **Remove shortcut** blocks new uses of the saved setup. The notes, recorded runs and earlier comparisons stay in project history.
 

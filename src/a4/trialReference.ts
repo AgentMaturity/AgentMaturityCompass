@@ -1,4 +1,5 @@
-import { verifyRunManifest } from "../attest/runManifestVerification.js";
+import { verifyReplyCheck, verifyRunManifest } from "../attest/runManifestVerification.js";
+import { compareGuidedRuns } from "../attest/compareGuidedRuns.js";
 import { replyRules } from "../attest/replyCheckSchema.js";
 import { z } from "zod";
 import type { NativeTaskActor, NativeTaskService, NativeTaskView } from "../studio/nativeTaskTypes.js";
@@ -55,7 +56,7 @@ export async function checkTrialReference(service: NativeTaskService, actor: Nat
     if (run.trial?.reviewDigest !== prior.reviewDigest || run.endings.length !== 1 || run.endings[0] !== "complete" ||
         run.requests.length !== 1 || run.requests[0]?.offeredTools?.length !== 0 || run.identity.agentId !== actor.agentId ||
         (prior.checksDigest && outcome(source) !== "passed")) return changed();
-    return { taskId: task.taskId, earlier: outcome(source) };
+    return { taskId: task.taskId, earlier: outcome(source), run, key: source.keyFingerprint };
   } catch { return changed(); }
 }
 
@@ -68,7 +69,13 @@ export async function trialComparison(service: NativeTaskService, actor: NativeT
   try {
     const { task } = service.poll(actor, taskId);
     if (!task.trial?.repeatOf) return;
-    const earlier = await checkTrialReference(service, actor, task, task.trial);
-    if (earlier) return { ...earlier, now: outcome(current) };
+    const source = await checkTrialReference(service, actor, task, task.trial);
+    if (!source) return;
+    const run = verifyRunManifest(current.manifest, current.keyFingerprint);
+    if (run.trial?.reviewDigest !== task.trial.reviewDigest) return;
+    const changes = compareGuidedRuns(
+      { run: source.run, verdict: verifyReplyCheck(source.run, source.key) },
+      { run, verdict: verifyReplyCheck(run, current.keyFingerprint) });
+    return { taskId: source.taskId, earlier: source.earlier, now: outcome(current), ...(changes ? { changes } : {}) };
   } catch { return { earlier: "unavailable" as const, now: outcome(current) }; }
 }

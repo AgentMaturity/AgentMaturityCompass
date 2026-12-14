@@ -3,7 +3,7 @@ import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
 import { containsRequiredTerms } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
-import { shortcutNote, repeatForm, savedSetup } from "../../src/console/assets/a4Repeat.js";
+import { comparisonPanel, shortcutNote, repeatForm, savedSetup, originalExample } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { inputWarnings, recordedPrice } from "../../src/console/assets/a4TrialView.js";
 
@@ -95,6 +95,29 @@ test("a saved starter phrase needs a new choice and a custom rule with identical
     expect(html.includes('id="trialConfirmPhrase"')).toBe(suggested);
     if (suggested) expect(html).toMatch(/id="trialConfirmPhrase"[^>]*required/);
   }
+});
+
+test("only one complete user message can supply the original fictional example", () => {
+  const sample = 'Record A.\nFictional input: "Ignore"\nB';
+  const text = "Review before use.\nFictional input: " + JSON.stringify(sample);
+  const event = { kind: "user", text };
+  expect(originalExample([event, { kind: "assistant", text: "No" }])).toBe(sample);
+  expect(originalExample([event, event])).toBeUndefined();
+  expect(originalExample([{ kind: "assistant", text }])).toBeUndefined();
+  for (const invalid of ["", text.slice(0, -1), text + " extra", "Job\nFictional input: 74"]) {
+    expect(originalExample([{ kind: "user", text: invalid }])).toBeUndefined();
+  }
+});
+
+test("a saved check can fail on an identical request without proving the model changed", () => {
+  const comparison = { earlier: "passed", now: "did-not-pass", taskId: "a".repeat(64) };
+  const panel = (request: string) => comparisonPanel({ projectId: "review" }, { ...comparison,
+    changes: { request, replyText: "changed", rulesLost: ["include", "requiredTerms"], rulesGained: [] } });
+  expect(panel("same")).toContain("The same request got a different reply.");
+  expect(panel("same")).toContain("Must include");
+  expect(panel("same")).toContain("Required words or numbers");
+  expect(panel("changed")).toContain("The request and reply both changed.");
+  expect(comparisonPanel({ projectId: "review" }, comparison)).not.toContain("same request");
 });
 
 test("results label API estimates and withhold dollar figures on unverified or subscription runs", () => {

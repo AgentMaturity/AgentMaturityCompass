@@ -232,6 +232,8 @@ export function a4Schemas(): Record<string, unknown> {
   const draftFields = ["clientRequestId", "expectedHeadSeq", "connection", "provider", "level", "drafts"];
   const draftRun = { ...draft, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const trialRef = { taskId: digest, sessionId: { type: "string", minLength: 1, maxLength: 200 } };
+  const match = { type: "string", enum: ["same", "changed"] };
+  const changedRules = { type: "array", maxItems: ruleKinds.length, items: { type: "string", enum: [...ruleKinds] } };
   const reviewId = { type: "string", format: "uuid" };
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
@@ -263,6 +265,8 @@ export function a4Schemas(): Record<string, unknown> {
         description: "Derived from the separate checker signature in the run. Null means no signed result." },
       comparison: { ...object({ taskId: digest,
         earlier: { type: "string", enum: ["passed", "no-automatic-check", "unavailable"] },
+        changes: { ...object({ request: match, replyText: match, rulesLost: changedRules, rulesGained: changedRules }),
+          description: "Exact request body and reply text comparisons and changed rule results for two verified runs. No conclusion about cause." },
         now: { type: "string", enum: ["passed", "did-not-pass", "no-automatic-check", "unavailable"] }
       }, ["earlier", "now"]),
         description: "Status read from two run records when a saved setup was used. This comparison is outside the signed export." },

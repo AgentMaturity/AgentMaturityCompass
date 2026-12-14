@@ -1,6 +1,6 @@
 import { projectControls, secondExample } from "./a4Drafts.js";
 import { esc } from "./a4View.js";
-import { assessmentNote, comparisonPanel, savePanel } from "./a4Repeat.js";
+import { assessmentNote, comparisonPanel, originalExample, savePanel } from "./a4Repeat.js";
 import { previewReplyRules, replyResults, replyRuleFields } from "./a4TrialChecks.js";
 import { QUESTIONNAIRE_NOTICE } from "./industryPackView.js";
 import { icon } from "./iconSet.js";
@@ -91,7 +91,7 @@ export function choose(starters, pack) {
 
     <p class="try-foot">Start with a free sample or choose your own model. A trial runs once with no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
     <details class="try-existing"><summary>Check a saved file</summary>
-      <p>Open the checker in a browser, choose a saved run or exercise and paste the code you kept separately. You can disconnect first. The file stays on your device.</p>
+      <p>Open the checker in a browser, choose a saved run or exercise and paste the code you kept separately. You can also compare two model runs with the same text checks. You can disconnect first. The files stay on your device.</p>
       <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>
     <details id="existingAgent" class="try-existing"><summary>Test an existing gateway agent</summary>
       <div role="alert" hidden></div><div data-agent-content></div></details>`);
@@ -349,13 +349,7 @@ export function inputWarnings(source, answer) {
 }
 
 function compareInput(events, answer) {
-  const marker = "\nFictional input: ";
-  const message = events.find(event => event.kind === "user")?.text ?? "";
-  const start = message.lastIndexOf(marker);
-  let source;
-  if (start >= 0) {
-    try { source = JSON.parse(message.slice(start + marker.length)); } catch { /* an incomplete record has no check */ }
-  }
+  const source = originalExample(events);
   if (typeof source !== "string") return '<p class="try-warn">The original example could not be read. Compare the full record by hand.</p>';
   return compareFacts(source, answer);
 }

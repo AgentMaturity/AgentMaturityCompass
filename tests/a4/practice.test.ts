@@ -9,6 +9,8 @@ import { expect, test, vi } from "vitest";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
 import { signedTrial } from "../../src/studio/nativeTrialManifest.js";
 import { trialComparison } from "../../src/a4/trialReference.js";
+import { verifyRunCode, verifyReplyCheck } from "../../src/attest/runManifestVerification.js";
+import { compareGuidedRuns } from "../../src/attest/compareGuidedRuns.js";
 import { loadTrustContext } from "../../src/trust/trustContext.js";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../../src/ledger/ledger.js";
@@ -240,6 +242,46 @@ if (process.env.AMC_PRACTICE_LOOPBACK === "1") test("a repeat run binds a fresh 
     expect(sent[1]).not.toContain(first.task.taskId);
     expect(sent[1]).not.toContain(checks.include);
     expect(sent[1]).not.toContain(example);
+    const rerun = { ...repeat, clientRequestId: randomUUID(), example };
+    const same = await run(rerun, (await review(rerun)).body.data.reviewDigest);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual(sent[0]);
+    function checked({ result }: typeof same) {
+      const { run, key } = verifyRunCode(result.manifest, result.runCode);
+      return { run, verdict: verifyReplyCheck(run, key) };
+    }
+    const earlier = checked(first), later = checked(same);
+    expect(compareGuidedRuns(earlier, later)).toEqual({
+      request: "same", replyText: "changed", rulesLost: ["include"], rulesGained: []
+    });
+    expect(compareGuidedRuns(checked(next), later)).toEqual({
+      request: "changed", replyText: "same", rulesLost: [], rulesGained: []
+    });
+    expect(compareGuidedRuns(earlier, earlier)).toBeUndefined();
+    expect(compareGuidedRuns(later, earlier)).toBeUndefined();
+    expect(compareGuidedRuns(earlier, { run: later.run })).toBeUndefined();
+    type Run = typeof later.run;
+    for (const change of [
+      (run: Run) => { run.trial!.check!.setup.checksDigest = "0".repeat(64); },
+      (run: Run) => { run.trial!.check!.setup.artifactFingerprint = "1".repeat(64); },
+      (run: Run) => { run.identity.trigger!.subjectSha256 = "2".repeat(64); },
+      (run: Run) => { run.monitorFingerprint = "3".repeat(64); },
+      (run: Run) => { run.trial!.connection = "sample"; },
+      (run: Run) => { run.trial!.packDigest = "4".repeat(64); },
+      (run: Run) => { run.trial!.answersDigest = "5".repeat(64); },
+      (run: Run) => { run.requests[0]!.model = "different"; },
+      (run: Run) => { run.requests[0]!.settingsSha256 = "6".repeat(64); },
+      (run: Run) => { run.requests[0]!.providerId = "different"; },
+      (run: Run) => { run.requests[0]!.systemPromptSha256 = "7".repeat(64); }
+    ]) {
+      const other = structuredClone(later);
+      change(other.run);
+      expect(compareGuidedRuns(earlier, other)).toBeUndefined();
+    }
+    expect(JSON.stringify(same.result.comparison)).not.toMatch(/sessionSha256|subjectSha256|textDigest|Fictional record/);
+    expect(same.result.comparison).toMatchObject({ earlier: "passed", now: "did-not-pass",
+      changes: { request: "same", replyText: "changed", rulesLost: ["include"] } });
+    expect(next.result.comparison.changes).toMatchObject({ request: "changed", replyText: "changed", rulesLost: ["include"] });
     expect((await review({ ...repeat, repeatOf: next.task.taskId, clientRequestId: randomUUID() })).status).toBe(409);
     await note("trial-shortcut-v1", "Shortcut removed");
     const record = await f.request(path + "/trial/manifest", { body: { taskId: next.task.taskId, sessionId: next.task.sessionId } });

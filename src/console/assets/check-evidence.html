@@ -19,13 +19,21 @@ section { background: white; padding: clamp(15px,4vw,28px); border: 1px solid #c
 label { display: block; font-weight: 650; }
 input, textarea, button { border-radius: 6px; padding: 12px; font: inherit; }
 textarea { resize: vertical; overflow-wrap: anywhere; font: .9rem/1.5 monospace; }
+#code, #earlierCode { min-height: 7.1rem; word-break: break-all; }
 input, textarea { width: 100%; margin: 5px 0 16px; border: 1px solid #748887; color: inherit; }
 button { background: #00594d; color: white; padding-inline: 22px; font-weight: 650; border: none; cursor: pointer; }
 button:disabled { opacity: .65; }
 :focus-visible { outline: 3px solid #125cbc; outline-offset: 3px; }
 #status:not(:empty) { margin: 18px 0 0; padding: 14px; border-left: 4px solid; color: #812b18; background: #fff1e9; font-weight: 650; }
 #status.ok:not(:empty) { background: #e3f5ee; color: #00594d; }
-#report { margin-top: 16px; }
+#report, #compare, #pairResult:not(:empty), summary + p { margin-top: 16px; }
+#pairResult:not(:empty) { padding: 12px; border-left: 4px solid #00594d; background: #f3f6f6; }
+#pairResult p:last-child { margin-bottom: 0; }
+@media (max-width: 440px) {
+  section dl { grid-template-columns: minmax(0,1fr); gap: 0; }
+  section dd { margin-bottom: 10px; }
+  #code, #earlierCode { min-height: 11.5rem; }
+}
 dl { display: grid; grid-template-columns: 35% minmax(0,1fr); gap: 8px 15px; }
 dt { font-weight: 650; }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -51,6 +59,16 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <h2>What the signer recorded</h2>
 <dl id="facts"></dl>
 <details><summary>Full signed record</summary><pre id="full"></pre></details>
+<details id="compare" hidden>
+<summary>Compare with an earlier run</summary>
+<p>Use a previous run by the same person with the same agent, job, pack, model settings and text checks. Both runs need the same recorder and signing key.</p>
+<label for="earlierFile">Earlier file</label>
+<input id="earlierFile" type="file" accept=".json,application/json">
+<label for="earlierCode">Earlier code</label>
+<textarea id="earlierCode" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="AMC1-…" maxlength="156"></textarea>
+<button id="compareButton" type="button">Compare replies</button>
+<div id="pairResult" aria-live="polite" aria-atomic="true"></div>
+</details>
 </section>
 <footer>This check confirms the signer and the contents of the saved record. It cannot establish the answer’s accuracy, safety, compliance or whether other records are missing. Use a trusted copy of this checker.</footer>
 </main>
@@ -151,20 +169,34 @@ function show({ run, verdict, exercise, row }) {
   ];
   report(rows, verdict ? { run, verdict } : run);
 }
-function report(rows, detail) {
-  el("facts").replaceChildren();
+function facts(rows, container) {
+  container.replaceChildren();
   for (const [name, value] of rows) {
     const term = document.createElement("dt"), description = document.createElement("dd");
     term.textContent = name;
     description.textContent = String(value);
-    el("facts").append(term, description);
+    container.append(term, description);
   }
+}
+function report(rows, detail) {
+  facts(rows, el("facts"));
   el("full").textContent = JSON.stringify(detail, null, 2);
   el("report").hidden = false;
 }
-let sequence = 0;
+let sequence = 0, pairSequence = 0, current;
+function clearPair() {
+  pairSequence++;
+  el("pairResult").replaceChildren();
+  el("compareButton").disabled = false;
+}
 function reset() {
   sequence++;
+  current = undefined;
+  clearPair();
+  el("compare").hidden = true;
+  el("compare").open = false;
+  el("earlierFile").value = "";
+  el("earlierCode").value = "";
   el("report").hidden = true;
   el("facts").replaceChildren();
   el("full").textContent = "";
@@ -183,6 +215,10 @@ el("check").addEventListener("click", async () => {
     if (attempt !== sequence) return;
     if (typeof result === "string") { el("status").textContent = result; return; }
     show(result);
+    if (result.verdict && result.run.trial.connection !== "sample") {
+      current = result;
+      el("compare").hidden = false;
+    }
     el("status").className = "ok";
     el("status").textContent = result.exercise ? "Signature and exercise match your code." : "Signature and run match your code.";
   } catch (error) {
@@ -195,6 +231,43 @@ el("check").addEventListener("click", async () => {
     }
   } finally {
     if (attempt === sequence) el("check").disabled = false;
+  }
+});
+el("earlierFile").addEventListener("change", clearPair);
+el("earlierCode").addEventListener("input", clearPair);
+el("compareButton").addEventListener("click", async () => {
+  clearPair();
+  if (!current) return;
+  const attempt = pairSequence, output = el("pairResult");
+  el("compareButton").disabled = true;
+  try {
+    const prior = await verify(el("earlierFile").files[0], el("earlierCode").value);
+    if (attempt !== pairSequence) return;
+    if (typeof prior === "string") { output.textContent = prior; return; }
+    const changes = prior.verdict && AMCManifest.compareGuidedRuns(prior, current);
+    if (!changes) {
+      output.textContent = "These runs cannot be compared. Choose a different, earlier run with the same setup and a signed reply check.";
+      return;
+    }
+    const label = { include: "Must include", avoid: "Must avoid", maxCharacters: "Character limit",
+      exact: "Exact reply", requiredTerms: "Required words or numbers" };
+    const rules = items => items.map(id => label[id]).join(", ") || "None";
+    const heading = document.createElement("strong"), table = document.createElement("dl"), note = document.createElement("p");
+    heading.textContent = "Both records verified";
+    facts([
+      ["Earlier run", new Date(prior.run.endedAt).toLocaleString()],
+      ["Later run", new Date(current.run.endedAt).toLocaleString()],
+      ["Request body", changes.request === "same" ? "Identical" : "Changed"],
+      ["Reply text", changes.replyText === "same" ? "Identical" : "Changed"],
+      ["Now failing", rules(changes.rulesLost)],
+      ["Now passing", rules(changes.rulesGained)]
+    ], table);
+    note.textContent = "This comparison uses fingerprints from both records. It cannot tell you why an answer changed or whether it is right.";
+    output.append(heading, table, note);
+  } catch {
+    if (attempt === pairSequence) output.textContent = invalid;
+  } finally {
+    if (attempt === pairSequence) el("compareButton").disabled = false;
   }
 });
 </script>

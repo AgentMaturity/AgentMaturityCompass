@@ -1,7 +1,7 @@
 import { apiNativeRequest } from "./api.js";
 import { API, me, params, root, uuid } from "./a4Send.js";
 import { mountSources } from "./a4Sources.js";
-import { assessmentNote, mountDrafts, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
+import { assessmentNote, mountDrafts, originalExample, repeatForm, savedSetup, shortcutCard, shortcutNote } from "./a4Repeat.js";
 import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
@@ -414,6 +414,26 @@ export async function mountTrial() {
       fail(error);
     }
   }
+  async function reuseOriginal() {
+    const input = el("trialExample"), id = selection.repeatOf;
+    if (!id || !el("repeatTask") || !input || input.value) return;
+    el("trialAlert").hidden = true;
+    const poll = await apiNativeRequest(taskPath(id) + "&cursor=0");
+    const prior = poll.task;
+    const source = originalExample(poll.events);
+    if (!source || poll.truncated || prior.droppedEvents > 0 || prior.history?.status !== "authenticated" ||
+        prior.taskId !== id || prior.agentId !== project.agentId || prior.trial?.projectId !== project.projectId ||
+        prior.trial.practice || prior.archived || !prior.sessionId || prior.state !== "closed" ||
+        prior.tools !== "none" || prior.turnEndReason !== "complete")
+      throw new Error("The original input is unavailable. Enter a fictional example to continue.");
+    await post(path() + "/trial/manifest", { taskId: id, sessionId: prior.sessionId });
+    // Keep edits made while the record was being checked. The normal review rechecks this setup before any model call.
+    if (el("trialExample") !== input || input.value || selection.repeatOf !== id) return;
+    input.value = source;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+    el("trialStatus").textContent = "Original input filled in. Review it before you send it.";
+  }
   root.addEventListener("input", event => {
     if (event.target.id === "trialSearch") {
       const { note, html } = view.findPacks(starters, event.target.value);
@@ -421,7 +441,11 @@ export async function mountTrial() {
       el("trialMatches").innerHTML = html;
       return;
     }
-    if (event.target.id === "trialExample" && el("trialConfirmPhrase")) el("trialConfirmPhrase").checked = false;
+    if (event.target.id === "trialExample") {
+      if (el("trialConfirmPhrase")) el("trialConfirmPhrase").checked = false;
+      if (el("trialReuse")) el("trialReuse").hidden = !!event.target.value;
+      if (el("repeatTask")) el("trialStatus").textContent = "";
+    }
     updateSuggestion();
   });
   root.addEventListener("change", event => {
@@ -482,6 +506,7 @@ export async function mountTrial() {
       await connect(save ? "saved" : "edit");
       el("trialStatus").textContent = save ? "Saved. Choose Build an agent, then Saved tasks to run it again." : "Shortcut removed. Earlier notes and records remain.";
     });
+    else if (action === "reuse") void perform(reuseOriginal);
     else if (action === "repeat" || (action === "back" && selection.repeatOf))
       void perform(() => connect(action === "repeat" ? "saved" : "return"));
     else if (action === "back" || action === "again" || action === "edit-setup") void perform(connect);

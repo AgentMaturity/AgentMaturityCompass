@@ -4797,6 +4797,49 @@ components:
                     - passed
                     - no-automatic-check
                     - unavailable
+                changes:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - request
+                    - replyText
+                    - rulesLost
+                    - rulesGained
+                  properties:
+                    request:
+                      type: string
+                      enum:
+                        - same
+                        - changed
+                    replyText:
+                      type: string
+                      enum:
+                        - same
+                        - changed
+                    rulesLost:
+                      type: array
+                      maxItems: 5
+                      items:
+                        type: string
+                        enum:
+                          - exact
+                          - include
+                          - avoid
+                          - maxCharacters
+                          - requiredTerms
+                    rulesGained:
+                      type: array
+                      maxItems: 5
+                      items:
+                        type: string
+                        enum:
+                          - exact
+                          - include
+                          - avoid
+                          - maxCharacters
+                          - requiredTerms
+                  description: Exact request body and reply text comparisons and changed rule results for two verified runs. No
+                    conclusion about cause.
                 now:
                   type: string
                   enum:

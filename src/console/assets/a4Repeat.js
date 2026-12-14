@@ -1,5 +1,5 @@
 import { esc } from "./a4Html.js";
-import { previewReplyRules } from "./a4TrialChecks.js";
+import { previewReplyRules, replyRuleLabels } from "./a4TrialChecks.js";
 import { providerLabel } from "./nativeTasksView.js";
 
 // The encrypted note holds an ID and any shared rules. Exact checks can include a whole reply.
@@ -65,6 +65,20 @@ export function savedSetup(project, previous, providers, notes) {
     ...(checks ? { checks } : {}) };
 }
 
+/** Read only the single user message in the guided format. Never recover text from an assistant reply. */
+export function originalExample(events) {
+  const marker = "\nFictional input: ";
+  const messages = events.filter(event => event.kind === "user");
+  const message = messages.length === 1 ? messages[0].text : undefined;
+  if (typeof message !== "string") return;
+  const start = message.lastIndexOf(marker);
+  if (start < 0) return;
+  try {
+    const input = JSON.parse(message.slice(start + marker.length));
+    if (typeof input === "string" && input.trim() && input.length <= 6000) return input;
+  } catch { /* An incomplete record has no reusable example. */ }
+}
+
 export function repeatForm(project, draft, choice, example, plan) {
   const server = choice.provider === "ondevice" ? "Qwen3 4B on this Mac" : providerLabel(choice.provider) + " · " + choice.model;
   return `<form id="repeatTask" autocomplete="off"><div class="try-columns">
@@ -73,6 +87,8 @@ export function repeatForm(project, draft, choice, example, plan) {
     <textarea id="trialExample" name="example" rows="5" required maxlength="6000" spellcheck="false"
       placeholder="Paste one example with made-up details.">${esc(example)}</textarea>
     <p>Leave out personal information and secrets. AMC records this run.</p>
+    <button type="button" class="secondary" id="trialReuse" data-trial="reuse"${example ? " hidden" : ""}>Use the original input</button>
+    <p>To check for a different answer, try the same fictional example. You’ll review it before sending.</p>
     ${choice.fromStarter ? `<label class="try-phrase">
       <input type="checkbox" id="trialConfirmPhrase" name="confirmPhrase" required>
       <span>Look for “${esc(choice.checks.include)}” and use the same text rules for this reply</span></label>
@@ -103,6 +119,19 @@ export function savePanel(checks) {
     <button type="button" data-trial="save-setup">Save task for next time</button></details>`;
 }
 
+function describeChanges(changes) {
+  if (!changes) return "<p>Exact request and reply comparison unavailable. Read both examples before deciding what changed.</p>";
+  const { request, replyText, rulesLost, rulesGained } = changes;
+  const summary = request === "same"
+    ? replyText === "same" ? "The request and reply matched exactly." : "The same request got a different reply."
+    : replyText === "same" ? "The request changed. The reply stayed the same." : "The request and reply both changed.";
+  const list = (items, label) => items.length
+    ? `<p><b>${label}</b> · ${items.map(id => esc(replyRuleLabels[id])).join(", ")}</p>` : "";
+  return `<p>${summary}</p>${list(rulesLost, "Now failing")}${list(rulesGained, "Now passing")}
+    <p>AMC compared the recorded request and reply text. A model can answer differently on a repeat run.
+    This comparison cannot tell you why.</p>`;
+}
+
 export function comparisonPanel(project, comparison) {
   if (!comparison) return "";
   const title = comparison.earlier === "unavailable" ? "Earlier result unavailable" :
@@ -111,6 +140,6 @@ export function comparisonPanel(project, comparison) {
     comparison.now === "did-not-pass" ? "A previously passing check failed" : "New result unavailable";
   const href = "./a4?try=1&amp;project=" + encodeURIComponent(project.projectId) + "&amp;task=" + encodeURIComponent(comparison.taskId);
   return `<section id="trialComparison" class="try-assess"><h4>${title}</h4>
-    <p>Compare both examples before deciding what changed. Different inputs can lead to different answers.</p>
+    ${describeChanges(comparison.changes)}
     ${comparison.taskId ? `<a href="${href}">Open the earlier run</a>` : ""}</section>`;
 }

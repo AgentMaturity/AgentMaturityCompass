@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import type { Browser } from "@playwright/test";
 
 test("the guided browser test uses the packaged Studio fixture", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
@@ -14,6 +15,58 @@ test("the guided browser test uses the packaged Studio fixture", () => {
 const scripted = process.env.AMC_REPEAT_BROWSER === "1";
 const repeatSuggestion = scripted && process.env.AMC_SUGGESTION_BROWSER === "1";
 const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
+
+type Downloaded = { file: string; code: string };
+async function compareOffline(browser: Browser, path: string, first: Downloaded, second: Downloaded) {
+  const { expect: check } = await import("@playwright/test");
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 360, height: 800 } });
+  try {
+    const page = await context.newPage(), errors: string[] = [];
+    page.on("request", req => { if (req.url().startsWith("http")) errors.push(req.url()); });
+    page.on("pageerror", error => errors.push(error.message));
+    await context.route(/^https?:/, route => route.abort("blockedbyclient"));
+    await page.goto(pathToFileURL(path).href);
+    const result = page.locator("#pairResult");
+    const compare = () => page.getByRole("button", { name: "Compare replies" }).click();
+    const currentCode = page.getByLabel("Run check code");
+    await page.getByLabel("Evidence file").setInputFiles(second.file);
+    await currentCode.fill(second.code);
+    await page.getByRole("button", { name: "Check this run" }).click();
+    await page.getByText("Compare with an earlier run", { exact: true }).click({ timeout: 8000 });
+    const file = page.getByLabel("Earlier file"), code = page.getByLabel("Earlier code");
+    await file.setInputFiles(first.file);
+    await code.fill(second.code);
+    await compare();
+    await check(result).toContainText("record and code do not match");
+    await code.fill(first.code);
+    await check(result).toBeEmpty();
+    await compare();
+    await check(result).toContainText("Both records verified");
+    await check(result).toContainText("Request bodyChanged");
+    if (scripted) await check(result).toContainText("Reply textIdentical");
+    await check(result).not.toContainText("asteroid lamp");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/compare-" +
+      browser.browserType().name() + ".png", fullPage: true, animations: "disabled" });
+    const tampered = JSON.parse(await readFile(first.file, "utf8"));
+    tampered.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
+    await file.setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(tampered)) });
+    await check(result).toBeEmpty();
+    await compare();
+    await check(result).toContainText("could not be verified");
+    await file.setInputFiles(second.file);
+    await code.fill(second.code);
+    await compare();
+    await check(result).toContainText("Choose a different, earlier run");
+    await file.setInputFiles(first.file);
+    await code.fill(first.code);
+    await compare();
+    await currentCode.fill("");
+    await check(result).toBeEmpty();
+    await check(page.locator("#report")).toBeHidden();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+}
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Health example, reviews, runs, verifies and reopens the saved trial", async () => {
   const { chromium, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
@@ -248,6 +301,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await offline.getByLabel("Run check code").fill(checkCode);
       await verify();
       await check(match).toContainText("Signature and run match");
+      await check(offline.locator("#compare")).toBeHidden();
       await check(offline.locator("body")).toContainText("amc-stub-1");
       await check(offline.locator("#facts")).toContainText("Did not pass");
       if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
@@ -360,7 +414,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#repeatTask")).toContainText(repeatSuggestion ? "Record B" : "asteroid lamp 65294");
       await check(page.locator("#trialExample")).toHaveValue("");
       await check(page.locator("#trialProvider")).toHaveCount(0);
+      const reuse = page.getByRole("button", { name: "Use the original input" });
+      if (scripted) {
+        await page.route("**/trial/manifest", route => route.fulfill({ status: 409, json: {
+          ok: false, code: "A4_EVIDENCE_UNAVAILABLE", error: "Cannot verify this receipt."
+        } }), { times: 1 });
+        await reuse.click();
+        await check(page.locator("#trialAlert")).toBeVisible({ timeout: 15_000 });
+        await check(input).toHaveValue("");
+        await page.route("**/trial/manifest", async route => {
+          await input.fill("New draft written during verification.");
+          await route.continue();
+        }, { times: 1 });
+        await reuse.click();
+        await check(input).toHaveValue("New draft written during verification.", { timeout: 15_000 });
+        await check(page.getByRole("button", { name: "Review this run" })).toBeEnabled({ timeout: 15_000 });
+        await check(input).toHaveValue("New draft written during verification.");
+        await input.fill("");
+        expect(dispatches).toHaveLength(2);
+      }
+      await reuse.click({ timeout: 10_000 });
+      await check(input).toHaveValue(originalInput, { timeout: 20_000 });
+      await check(reuse).toBeHidden();
+      expect(dispatches).toHaveLength(2);
+      await input.fill("");
+      await check(reuse).toBeVisible();
       await page.locator("#trialExample").fill("Record C lists permission code P3.");
+      await check(reuse).toBeHidden();
       const consent = page.locator("#trialConfirmPhrase");
       if (repeatSuggestion) {
         await check(consent).not.toBeChecked();
@@ -397,7 +477,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       expect(dispatches).toHaveLength(2);
       await click("Send and run once");
       await check(page.locator("#trialComparison")).toContainText("Both replies passed", { timeout: 100_000 });
+      if (scripted) await check(page.locator("#trialComparison")).toContainText("The request changed. The reply stayed the same.");
       await see("repeat-result");
+      const before = { file: await liveFile.path(), code: liveCode };
+      const after = { file: await (await downloadEvidence()).path(), code: await page.getByLabel("Run check code").inputValue() };
+      await compareOffline(browser, checkerPath, before, after);
+      if (process.env.AMC_COMPARE_WEBKIT === "1") {
+        const reader = await (await import("@playwright/test")).webkit.launch();
+        try { await compareOffline(reader, checkerPath, before, after); } finally { await reader.close(); }
+      }
       await click("Needs changes");
       await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment", { timeout: 20_000 });
       await check(page.locator("#trialSaveTask")).toHaveCount(0);
