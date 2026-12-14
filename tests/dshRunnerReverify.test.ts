@@ -91,6 +91,21 @@ describe("AMC-1520 adapterRunner.ts — DSH launch files are re-verified at spaw
       expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
     } finally { writer.mockRestore(); }
   });
+  test("a missing runtime after final verification seals a refusal without process output", async () => {
+    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    vi.mocked(childProcess.spawn).mockImplementationOnce(() => actual.spawn(join(workspace, "missing-executable")));
+    await expect(run()).rejects.toThrow(/launch/i);
+    const ledger = openLedger(workspace);
+    try {
+      const processEvents = ledger.getAllEvents().filter(row => ["agent_process_started", "agent_stdout",
+        "agent_stderr", "agent_process_exited"].includes(row.event_type));
+      expect(processEvents.map(row => row.event_type)).toEqual(["agent_process_exited"]);
+      expect(JSON.parse(processEvents[0]!.meta_json)).toMatchObject({
+        spawnObserved: false, exitCode: null, refused: "adapter_launch_failed"
+      });
+    } finally { ledger.close(); }
+    expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
+  });
   test("untouched approved files spawn the runtime once", async () => {
     const result = await run();
     expect(result.exitCode).toBe(0);

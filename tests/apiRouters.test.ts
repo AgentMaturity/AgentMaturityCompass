@@ -936,6 +936,17 @@ import { handleProductRoute } from "../src/api/productRouter.js";
 import { handleShieldRoute } from "../src/api/shieldRouter.js";
 import { handleVaultRoute } from "../src/api/vaultRouter.js";
 
+test.each(["run", "configure"])("adapters %s rejects invalid isolation modes at the API boundary", async action => {
+  for (const mode of ["sandbox", "unknown", "", null, 5, {}]) {
+    const outcome = await callRoute(handleAdaptersRoute, {
+      pathname: "/api/v1/adapters/" + action, method: "POST", workspace: workspace(),
+      body: { command: ["node", "--version"], adapterId: "generic-cli", route: "/local", model: "small", mode }
+    });
+    expect(outcome.status, JSON.stringify(mode)).toBe(400);
+    expect(outcome.body).toMatch(/mode/i);
+  }
+});
+
 const roots: string[] = [];
 
 function workspace(): string {

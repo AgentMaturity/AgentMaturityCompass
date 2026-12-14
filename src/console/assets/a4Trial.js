@@ -114,7 +114,9 @@ export async function mountTrial() {
       const current = savedSetup(project, previous, config.providers, notes);
       if (current && !current.unavailable) {
         const example = mode === "return" && current.repeatOf === selection.repeatOf ? selection.example : "";
-        selection = { ...current, example };
+        const { fromStarter, ...request } = current;
+        selection = { ...request, example };
+        suggestedFor = fromStarter ? selection : undefined;
         const plan = current.provider === "chatgpt" ? view.connectionOptions({ id: "chatgpt" }) : "";
         draw(2, view.frame(2, "Run your saved task", repeatForm(project, draft, current, example, plan), project));
         if (plan) mountChatGPT(post, current.model);
@@ -211,7 +213,10 @@ export async function mountTrial() {
         throw new Error("Reconnect ChatGPT and select the saved model, or choose Change setup.");
       const example = el("trialExample").value.trim();
       if (!example) throw new Error("Write a fictional example first.");
+      const usesStarter = suggestedFor === selection;
+      if (usesStarter && !fields.has("confirmPhrase")) throw new Error("Confirm the wording check or choose Change setup.");
       selection = { ...selection, example };
+      suggestedFor = usesStarter ? selection : undefined;
       return prepareExample();
     }
     const provider = config.providers.find(p => p.id === fields.get("provider"));
@@ -295,7 +300,10 @@ export async function mountTrial() {
       fail(error);
     }
   }
-  root.addEventListener("input", updateSuggestion);
+  root.addEventListener("input", event => {
+    if (event.target.id === "trialExample" && el("trialConfirmPhrase")) el("trialConfirmPhrase").checked = false;
+    updateSuggestion();
+  });
   root.addEventListener("change", event => {
     if (busy) return;
     if (event.target.id === "trialMode" || event.target.id === "trialProvider") practiceFields();
@@ -332,7 +340,7 @@ export async function mountTrial() {
       if (save && (!el("trialSaveTask") || (task.trial?.checksDigest && review?.digest !== task.trial.reviewDigest)))
         throw new Error("Run the task again and review the checks before saving.");
       const checks = save && task.trial?.checksDigest ? review.request.checks : undefined;
-      await saveStep(path() + "/comments", shortcutNote(save ? task : null, checks));
+      await saveStep(path() + "/comments", shortcutNote(save ? task : null, checks, suggestedFor === selection));
       selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
       review = null;
       await loadDraft(project.projectId);

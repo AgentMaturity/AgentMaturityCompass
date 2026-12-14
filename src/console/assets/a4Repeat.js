@@ -6,8 +6,9 @@ import { providerLabel } from "./nativeTasksView.js";
 // The comment is a convenience only. Studio checks the original signed run on every review and submission.
 export const shortcutCard = "trial-shortcut-v1";
 export const assessmentNote = (id, accepted) => `My assessment of trial ${id} — ${accepted ? "Meets my check" : "Needs changes"}`;
-export function shortcutNote(task, checks) {
-  return { cardId: shortcutCard, body: task ? JSON.stringify({ taskId: task.taskId, ...(checks ? { checks } : {}) }) : "Shortcut removed" };
+export function shortcutNote(task, checks, fromStarter = false) {
+  const body = task ? JSON.stringify({ taskId: task.taskId, checks, ...(fromStarter && checks?.include ? { fromStarter: true } : {}) }) : "Shortcut removed";
+  return { cardId: shortcutCard, body };
 }
 
 /** Load the ordinary project index on demand. Only the selected draft needs run history or check text. */
@@ -58,7 +59,8 @@ export function savedSetup(project, previous, providers, notes) {
       task.provider === "stub" || !task.model || !providers.some(p => p.id === task.provider) || task.archived) return blocked;
   const checks = parseRules(saved.checks);
   if (Boolean(task.trial.checksDigest) !== !!checks || (saved.checks !== undefined && !checks)) return blocked;
-  return { repeatOf: task.taskId, provider: task.provider, model: task.model, connection: task.trial.connection,
+  if (saved.fromStarter !== undefined && (saved.fromStarter !== true || !checks?.include)) return blocked;
+  return { ...(saved.fromStarter ? { fromStarter: true } : {}), repeatOf: task.taskId, provider: task.provider, model: task.model, connection: task.trial.connection,
     ...(checks ? { checks } : {}) };
 }
 
@@ -70,6 +72,10 @@ export function repeatForm(project, draft, choice, example, plan) {
     <textarea id="trialExample" name="example" rows="5" required maxlength="6000" spellcheck="false"
       placeholder="Paste one example with made-up details.">${esc(example)}</textarea>
     <p>Leave out personal information and secrets. AMC records this run.</p>
+    ${choice.fromStarter ? `<label class="try-phrase">
+      <input type="checkbox" id="trialConfirmPhrase" name="confirmPhrase" required>
+      <span>Look for “${esc(choice.checks.include)}” in the new reply too</span></label>
+      <p>The original example suggested this phrase. Choose Change setup to leave it out.</p>` : ""}
     ${plan}
     <div class="try-actions"><button type="submit">Review this run</button>
       <button type="button" data-trial="edit-setup" class="secondary">Change setup</button></div></div>

@@ -5,6 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { adapterRunModeSchema } from '../adapters/adapterTypes.js';
 import { KeyProviderError } from '../keys/provider.js';
 
 class AdaptersActorChanged extends Error {
@@ -139,10 +140,15 @@ export async function handleAdaptersRoute(
         apiError(res, 400, 'Required: adapterId, route, model, mode');
         return true;
       }
+      const mode = adapterRunModeSchema.safeParse(body.mode);
+      if (!mode.success) {
+        apiError(res, 400, 'Choose SUPERVISE or SANDBOX for mode.');
+        return true;
+      }
       assertActor();
       const adapters = await import('../adapters/adapterCli.js');
       assertActor(); // Recheck the actual caller after the dynamic-import wait, before preparing Sign.
-      const input = { workspace, agentId: body.agentId, adapterId: body.adapterId, route: body.route, model: body.model, mode: body.mode };
+      const input = { workspace, agentId: body.agentId, adapterId: body.adapterId, route: body.route, model: body.model, mode: mode.data };
       const out = revalidateAuthority === undefined ? adapters.adaptersConfigureCli(input)
         : (await adapters.prepareAdaptersConfigureForHttp(input, assertActor)).publish(assertActor);
       apiSuccess(res, { configured: true, ...out });
@@ -183,7 +189,12 @@ export async function handleAdaptersRoute(
         mode?: 'SUPERVISE' | 'SANDBOX';
         command: string[];
       }>(req);
-      if (!body.command || !Array.isArray(body.command) || body.command.length === 0) {
+      const mode = adapterRunModeSchema.optional().safeParse(body.mode);
+      if (!mode.success) {
+        apiError(res, 400, 'Choose SUPERVISE or SANDBOX for mode.');
+        return true;
+      }
+      if (!Array.isArray(body.command) || !body.command.length || body.command.some(arg => typeof arg !== 'string')) {
         apiError(res, 400, 'Required: command (non-empty string array)');
         return true;
       }
@@ -193,7 +204,7 @@ export async function handleAdaptersRoute(
         agentId: body.agentId,
         adapterId: body.adapterId,
         workOrderId: body.workOrderId,
-        mode: body.mode,
+        mode: mode.data,
         command: body.command,
       });
       apiSuccess(res, out);

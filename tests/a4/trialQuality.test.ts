@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { industryStarters } from "../../src/a4/industryStarters.js";
 import { replyRules } from "../../src/attest/replyCheckSchema.js";
+import { shortcutNote, repeatForm, savedSetup } from "../../src/console/assets/a4Repeat.js";
 import { readReplyRules } from "../../src/console/assets/a4TrialChecks.js";
 import { inputWarnings } from "../../src/console/assets/a4TrialView.js";
 
@@ -34,5 +35,24 @@ test("all 41 starters offer a phrase from the example, with no automatic grading
     fields.delete("include");
     fields.set("exact", "specific");
     expect(readReplyRules(fields)).toEqual({ exact: "specific" });
+  }
+});
+
+test("a saved starter phrase needs a new choice and a custom rule with identical text does not", () => {
+  const project = { name: "Review", projectId: "p", createdByKey: "owner", aspireAnswersDigest: "draft", industryPack: { digest: "pack" } };
+  const task = { taskId: "t", provider: "ondevice", model: "small", trial: {
+    projectId: "p", answersDigest: "draft", packDigest: "pack", checksDigest: "rules", connection: "local"
+  }};
+  const checks = { include: "Record B" };
+  for (const suggested of [true, false]) {
+    const note = shortcutNote(task, checks, suggested);
+    const choice = savedSetup(project, [task], [{ id: task.provider }], {
+      comments: [{ ...note, authorKey: project.createdByKey, via: "studio" }]
+    });
+    expect(choice).toMatchObject({ checks, repeatOf: task.taskId });
+    expect(Boolean(choice && "fromStarter" in choice && choice.fromStarter)).toBe(suggested);
+    const html = repeatForm(project, { job: "Review", never: "No writes", check: "Find omissions" }, choice, "A new example", "");
+    expect(html.includes('id="trialConfirmPhrase"')).toBe(suggested);
+    if (suggested) expect(html).toMatch(/id="trialConfirmPhrase"[^>]*required/);
   }
 });

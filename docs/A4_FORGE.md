@@ -42,7 +42,11 @@ The references under **Rules to check with your team** are separate pack notes. 
 
 ### Check a reply automatically
 
-On **Connect**, expand **Check the reply automatically** for a single example. Leave it closed for a normal run. The sample works without an account. You can also use a connected model. Manual paste and the ten practice tickets use their own review flows.
+On **Connect**, each industry example offers a **Look for** checkbox. Select it to check for a phrase from that example, such as “Record B”. Clear it to skip that check. Editing the fictional input clears the suggestion. To choose a different phrase, expand **Check the reply automatically**. Your own wording takes priority.
+
+The review screen lists the active text checks. For a run without these checks, clear the checkbox and the custom fields. Closing the panel keeps any entries. You can use a free sample or a connected model. Manual paste and the ten practice tickets use their own review flows.
+
+If you save a suggested phrase with a task, AMC asks you to confirm it again for each new example. Select **Change setup** if the old wording no longer applies. A saved custom rule stays in force until you change the setup.
 
 | Choose | What AMC compares |
 |---|---|

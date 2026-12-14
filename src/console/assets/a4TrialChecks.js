@@ -8,7 +8,7 @@ const numberOf = rules => rules.filter(item => item.passed).length;
 export function replyRuleFields(checks = {}, phrase, selected = false) {
   const custom = selected ? { ...checks, include: "" } : checks;
   const suggestion = phrase ? `<div id="trialSuggestion" hidden>
-    <label><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" disabled${selected ? " checked" : ""}>
+    <label class="try-phrase"><input type="checkbox" id="trialSuggested" name="suggestedPhrase" value="${esc(phrase)}" disabled${selected ? " checked" : ""}>
       <span>Look for “${esc(phrase)}”</span></label>
     <p>Optional. AMC checks the wording after the reply arrives. You check the facts.</p>
   </div>` : "";

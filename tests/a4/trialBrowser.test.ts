@@ -12,13 +12,14 @@ test("the guided browser test uses the packaged Studio fixture", () => {
 });
 
 const scripted = process.env.AMC_REPEAT_BROWSER === "1";
+const repeatSuggestion = scripted && process.env.AMC_SUGGESTION_BROWSER === "1";
 const model = scripted ? "inbox-fixture" : process.env.AMC_A4_LLAMA_MODEL;
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Health example, reviews, runs, verifies and reopens the saved trial", async () => {
   const { chromium, expect: check } = await import("@playwright/test");
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
   const browser = await chromium.launch({ headless: true,
     ...(process.env.AMC_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE } : {}) });
-  const reply = "Please check the missing code with a person.";
+  const reply = repeatSuggestion ? "Please review the missing reference for Record B." : "Please check the missing code with a person.";
   const server = scripted && model ? localTaskModel(model, prompt =>
     prompt.includes("Batch ") ? inboxReference("good", prompt) : reply) : null;
   try {
@@ -93,6 +94,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("[data-trial=back]").click();
     await input.fill(originalInput);
     await check(suggested).not.toBeChecked();
+    await suggested.check();
     await page.locator("#trialProvider").selectOption("chatgpt");
     await click("Connect ChatGPT");
     const signIn = page.getByRole("link", { name: "Continue with ChatGPT" });
@@ -108,12 +110,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.locator("#trialProvider").selectOption("anthropic");
     await page.getByLabel("What should the model try?").selectOption("practice");
     await check(page.locator("#trialExample")).toBeHidden();
+    await check(suggested).toBeHidden();
     await click("Review this run");
     await check(page.locator("#trialPrompt")).toContainText("Batch ");
     await check(page.locator("#trialPrompt")).toContainText("10. ");
     await click("Back");
     await page.getByLabel("What should the model try?").selectOption("example");
     await check(page.locator("#trialExample")).toBeVisible();
+    await check(suggested).not.toBeChecked();
     await check(page.locator("#trialModel")).toHaveValue("claude-haiku-5-5");
     await page.locator("#trialConnection").selectOption("key");
     await check(page.locator("#trialKey")).toHaveCount(0);
@@ -269,9 +273,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.locator("select#trialModel").selectOption(model);
       await page.locator("#replyRules summary").click();
       await page.getByLabel("Character limit").fill("8192");
-      await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
-      if (scripted) await page.getByLabel("Exact reply").fill(reply);
-      const passed = scripted ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
+      if (repeatSuggestion) {
+        await suggested.check();
+      } else {
+        await page.getByLabel("Must avoid").fill("asteroid lamp 65294");
+        if (scripted) await page.getByLabel("Exact reply").fill(reply);
+      }
+      const passed = scripted && !repeatSuggestion ? "3 of 3 text rules passed" : "2 of 2 text rules passed";
       await click("Review this run");
       await click("Send and run once");
       await check(page.locator("#trialResult")).toContainText("Model reply", { timeout: 90_000 });
@@ -295,7 +303,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.locator("#trialSaveTask summary").click();
       await check(page.locator("#trialSaveTask")).toContainText("People on this project can read the checks");
       await check(page.locator("#trialSaveTask")).toContainText("Removing a shortcut later keeps this note");
-      if (scripted) await check(page.locator("#trialSaveTask")).toContainText("shares the full expected answer");
+      if (scripted && !repeatSuggestion) await check(page.locator("#trialSaveTask")).toContainText("shares the full expected answer");
       await check(page.locator("#trialSaveTask")).not.toContainText("Checks saved with the task");
       await click("Save task for next time");
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
@@ -306,22 +314,39 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await page.locator("#trialDrafts summary").click({ timeout: 15_000 });
       await page.locator("#trialDrafts").getByRole("link", { name: "Health records desk", exact: true }).click();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
-      await check(page.locator("#repeatTask")).toContainText("asteroid lamp 65294");
+      await check(page.locator("#repeatTask")).toContainText(repeatSuggestion ? "Record B" : "asteroid lamp 65294");
       await check(page.locator("#trialExample")).toHaveValue("");
       await check(page.locator("#trialProvider")).toHaveCount(0);
       await page.locator("#trialExample").fill("Record C lists permission code P3.");
+      const consent = page.locator("#trialConfirmPhrase");
+      if (repeatSuggestion) {
+        await check(consent).not.toBeChecked();
+        await click("Review this run");
+        await check(page.locator("#repeatTask")).toBeVisible();
+        expect(dispatches).toHaveLength(2);
+      } else await check(consent).toHaveCount(0);
       await click("Change setup");
       await check(page.locator("#trialProvider")).toHaveValue("llamacpp");
       await check(page.locator("#trialExample")).toHaveValue("Record C lists permission code P3.");
+      if (repeatSuggestion) {
+        await check(suggested).toBeHidden();
+        await check(page.locator("#trialInclude")).toHaveValue("");
+      }
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await check(page.locator("#trialExample")).toHaveValue("");
       await page.setViewportSize({ width: 390, height: 840 });
       await see("repeat-form");
       await page.locator("#trialExample").fill("Record C lists permission code P3. Record D has no code.");
+      if (repeatSuggestion) {
+        await consent.check();
+        await page.locator("#trialExample").fill("Record D lists permission code P3. Record B has no code.");
+        await check(consent).not.toBeChecked();
+        await consent.check();
+      }
       await click("Review this run");
       await check(page.locator("#trialPrompt")).toContainText("Record D");
-      await check(page.locator("#trialPrompt")).not.toContainText("Record B");
+      if (!repeatSuggestion) await check(page.locator("#trialPrompt")).not.toContainText("Record B");
       await check(page.locator("#trialPrompt")).not.toContainText("asteroid lamp");
       await check(page.locator("#trialRun")).toContainText("Matches your saved setup");
       expect(dispatches).toHaveLength(2);

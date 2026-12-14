@@ -359,6 +359,7 @@ curl -sS http://127.0.0.1:3212/bridge/hooks/aep/0.1/events \
 
       <!-- Evidence Types -->
       <h2 id="evidence-types">Evidence Types Captured</h2>
+      <p>The table covers supervised runs. For sandbox runs the Docker wrapper records a <code>gateway</code> event with <code>stage: "process_start"</code> before launch. That event shows an attempt. Check the wrapper result, available output and exit status before concluding that the program ran.</p>
       <table>
         <thead><tr><th>Evidence Event</th><th>Description</th><th>Trust Tier</th></tr></thead>
         <tbody>

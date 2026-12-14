@@ -20,7 +20,7 @@ import { frameworkProgram } from "./frameworkProgram.js";
 import { loadAdaptersConfig, verifyAdaptersConfigSignature } from "./adapterConfigStore.js";
 import { assembleAdapterEnv, redactSecretsInText } from "./envAssembler.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
-import type { AdapterRunMode } from "./adapterTypes.js";
+import { requireAdapterMode, type AdapterRunMode } from "./adapterTypes.js";
 import { nodeFetchSnippet } from "./snippets/nodeFetch.js";
 import { pythonRequestsSnippet } from "./snippets/pythonRequests.js";
 import { PROVIDER_KEY_ENV_NAMES } from "../utils/providerKeys.js";
@@ -135,7 +135,8 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   const profile = adaptersCfg.adapters.perAgent[agentId];
   const adapterId = input.adapterId ?? profile?.preferredAdapter ?? "generic-cli";
   const adapter = getAdapterDefinition(workspace, adapterId);
-  if (profile?.runMode === "SANDBOX" && input.mode === "SUPERVISE") {
+  const mode = requireAdapterMode(input.mode === undefined ? profile?.runMode ?? adapter.defaultRunMode : input.mode);
+  if (profile?.runMode === "SANDBOX" && mode !== "SANDBOX") {
     throw new Error("This signed adapter profile requires SANDBOX. Reconfigure it explicitly to change isolation.");
   }
   const runtime = frameworkProgram(input);
@@ -164,7 +165,6 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   }
   const routeUrl = `${activeGatewayBase}${routePrefix}`;
   const model = profile?.preferredModel ?? adaptersCfg.adapters.defaults.modelDefault;
-  const mode: AdapterRunMode = input.mode ?? profile?.runMode ?? adapter.defaultRunMode;
   const forcedSimulate = false; // Kept in the public result for compatibility. Unverified configurations cannot launch.
   if (isDsh) {
     if (profile?.preferredAdapter !== adapter.id || !profile.deepseekHarnessLaunch) {
@@ -321,6 +321,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   let stdoutOmitted = false;
   let spawnObserved = false;
   let recordingFailure: Error | undefined;
+  let processFailure: Error | undefined;
   let requestedSignal: "SIGINT" | "SIGTERM" | null = null;
   let childExitCode: number | null = null;
   let childSignal: NodeJS.Signals | null = null;
@@ -449,14 +450,18 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
         stderrBytes += chunk.length;
       });
       child.on("error", (error) => {
-        if (!isDsh) rejectPromise(error);
-        // DSH close still follows a failed spawn; retain failure without echoing diagnostics.
+        // Wait for close so a failed launch cannot print or append output.
+        processFailure = isDsh ? Error("Could not launch or supervise the approved runtime.") : error;
       });
       child.on("close", (code, signal) => {
         if (isDsh) {
           process.off("SIGINT", onInterrupt);
           process.off("SIGTERM", onTerminate);
           if (stopTimer) clearTimeout(stopTimer);
+        }
+        if (!spawnObserved) {
+          rejectPromise(processFailure ?? Error("The adapter did not launch."));
+          return;
         }
         record(() => {
           if (!isDsh) {
@@ -485,7 +490,8 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     const termination = {
       exitCode,
       ...(isDsh ? { requestedSignal, childExitCode, childSignal } : {}),
-      ...(recordingFailure ? { spawnObserved, recordingFailed: true } : {})
+      ...(recordingFailure ? { spawnObserved, recordingFailed: true } : {}),
+      ...(processFailure ? { processError: true } : {})
     };
     ledger.appendEvidence({
       sessionId,
@@ -503,6 +509,7 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     });
     ledger.sealSession(sessionId);
     if (recordingFailure) throw recordingFailure;
+    if (processFailure) throw processFailure;
   } finally {
     try { ledger.close(); } finally { dshLaunch?.dispose(); }
   }

@@ -229,12 +229,13 @@ describe("lease carriers, adapters, and doctor", () => {
     });
     try {
       const marker = join(workspace, "unexpected-host-launch");
-      const run = () => adaptersRunCli({
-        mode: "SUPERVISE",
+      const run = (mode: unknown = "SUPERVISE") => adaptersRunCli({
+        mode: mode as "SUPERVISE",
         workspace, agentId: "default", adapterId: "generic-cli",
         command: ["node", "-e", "require('node:fs').writeFileSync(process.argv[1], 'unexpected')", marker]
       });
       await expect(run()).rejects.toThrow(/requires SANDBOX/);
+      for (const mode of ["sandbox", "typo", null]) await expect(run(mode)).rejects.toThrow(/mode/i);
       expect(existsSync(marker)).toBe(false);
       writeFileSync(init.configPath, `${readFileSync(init.configPath, "utf8")}\n# tamper\n`, "utf8");
       expect(adaptersVerifyCli(workspace).valid).toBe(false);

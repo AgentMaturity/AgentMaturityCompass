@@ -14,7 +14,10 @@ function changed(): never {
 }
 
 const shortcut = "trial-shortcut-v1";
-const note = z.strictObject({ taskId: z.string(), checks: replyRules.optional() });
+// The flag controls an extra reminder in Studio only. Authorization still
+// requires the original run, its exact rules and the owner's current decision.
+const note = z.strictObject({ taskId: z.string(), checks: replyRules.optional(), fromStarter: z.literal(true).optional() })
+  .refine(value => !value.fromStarter || !!value.checks?.include);
 
 /** Only the creator's latest assessment and later opt-in are eligible.
  * Withdrawing either blocks new requests without rewriting earlier comparisons. */

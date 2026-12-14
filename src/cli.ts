@@ -446,6 +446,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "./utils/fs.js"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { registerBootstrapCommands } from "./cli-bootstrap-commands.js";
+import { requireAdapterMode } from "./adapters/adapterTypes.js";
 import { protectCommand } from "./auth/ownerProofCli.js";
 import { accountPassword, registerUserCommands } from "./cli-user-commands.js";
 import { verifyUsersConfigSignature } from "./auth/authApi.js";
@@ -4592,7 +4593,7 @@ adapters
       launchConfig: opts.launchConfig,
       modelOnly: opts.modelOnly,
       allowReports: opts.allowReports,
-      mode: String(opts.mode).toUpperCase() === "SANDBOX" ? "SANDBOX" : "SUPERVISE"
+      mode: requireAdapterMode(opts.mode.toUpperCase())
     });
     console.log(chalk.green(`Configured adapter profile for ${out.agentId}`));
     console.log(`Config: ${out.configPath}`);
@@ -4658,7 +4659,7 @@ adapters
         agentId: opts.agent,
         adapterId: opts.adapter,
         workOrderId: opts.workorder,
-        mode: opts.mode ? (String(opts.mode).toUpperCase() === "SANDBOX" ? "SANDBOX" : "SUPERVISE") : undefined,
+        mode: opts.mode === undefined ? undefined : requireAdapterMode(opts.mode.toUpperCase()),
         command: cmd
       });
       console.log("");

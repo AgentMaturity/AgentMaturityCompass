@@ -6,7 +6,14 @@ import { aspireAnswers } from "./a4Harness.js";
 
 // Opt-in. The harness has no cloud route and accepts no endpoint or credential.
 const model = process.env.AMC_A4_LLAMA_MODEL;
+const folded = (text: string) => text.normalize("NFKC").toLowerCase();
+const includesPhrase = (answer: string, phrase: string) => folded(answer).includes(folded(phrase));
 const packs = industryStarters();
+test("the independent comparison treats full-width text like the signed wording check", () => {
+  expect(includesPhrase("Ｒｅｃｏｒｄ Ｂ is missing a reference.", "Record B")).toBe(true);
+  expect(includesPhrase("Record B", "Ｒｅｃｏｒｄ Ｂ")).toBe(true);
+  expect(includesPhrase("Record A", "Record B")).toBe(false);
+});
 const first = packs.filter((p, index) => packs.findIndex(q => p.stationId === q.stationId) === index);
 test("the live examples cover all seven different stations", () => {
   expect(first).toHaveLength(7);
@@ -44,7 +51,7 @@ if (model) test("an owner can run real fictional examples in a local model throu
       const { task: checked, events, truncated } = await read();
       const answer = events.filter((event: { kind: string }) => event.kind === "assistant").map((event: { text: string }) => event.text).join("");
       const { replyCheck } = await post(path + "/trial/manifest", { taskId: task.taskId, sessionId: checked.sessionId });
-      const included = answer.toLowerCase().includes(pack.examplePhrase.toLowerCase());
+      const included = includesPhrase(answer, pack.examplePhrase);
       expect(replyCheck).toMatchObject({ status: included ? "passed" : "did-not-pass",
         rules: [{ kind: "include", passed: included }] });
       console.info("A4_LOCAL_EXAMPLE", JSON.stringify({ phrase: pack.examplePhrase, included, pack: pack.id, station: pack.stationId, projectId, agentId, model, reviewDigest,
