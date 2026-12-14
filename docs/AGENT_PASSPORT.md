@@ -1,13 +1,13 @@
 # Agent Passport
 
-Agent Passport (`.amcpass`) is a signed, privacy-safe summary of an agent's or workspace's latest AMC results that you can hand to someone else. They can check it offline, with AMC (`amc passport verify`) or without it (the standalone verifier `amc-verify`, docs/STANDALONE_VERIFIER.md), against a key they pinned themselves.
+An Agent Passport (`.amcpass`) summarizes the latest results for an agent or workspace. Treat the file as private. It can include internal model names, tool names, identifiers and configuration paths. Review it before sharing. For a smaller public summary, see [Signed A2A discovery](A2A_DISCOVERY.md). They can check it offline, with AMC (`amc passport verify`) or without it (the standalone verifier `amc-verify`, docs/STANDALONE_VERIFIER.md), against a key they pinned themselves.
 
 Every passport is **self-issued**: the workspace signs it, with its own key and its own clock, about its own agent. The signature shows who wrote it and that it is unchanged, not that its figures are true. Nobody outside the workspace checked them.
 
 It is designed for continuous recurrence and unified clarity:
 - generated from current signed AMC checkpoints
 - anchored to transparency and Merkle proof bindings
-- safe for ecosystem comparison without sharing prompts, logs, or PII
+- designed for comparison without attaching raw transcripts or logs
 
 ## What It Is
 

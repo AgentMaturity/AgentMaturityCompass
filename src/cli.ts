@@ -185,6 +185,7 @@ import {
   generateTrustCompositionReportAsync,
   type DelegationEdge
 } from "./fleet/trustComposition.js";
+import { registerPassportCard } from "./cli/passportCard.js";
 import { registerAgentAdd } from "./cli/agentAdd.js";
 import { fleetStatusExtras, fleetTagOwner, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
@@ -8786,6 +8787,7 @@ passport
     console.log(`Signature: ${verify.sigPath}`);
   });
 
+registerPassportCard(passport);
 const passportPolicy = passport.command("policy").description("Passport policy operations");
 
 passportPolicy
