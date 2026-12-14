@@ -12,6 +12,7 @@ import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import { loadEpisodeRecord, type EpisodeRecord } from "../lifecycle/episodeRecord.js";
 import { loadTraceFailureIndex, type TraceFailureCluster, type TraceFailureIndex, type TraceFailureClass } from "../watch/traceFailureIndex.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 
 export type AgentCallValidatorId =
@@ -349,7 +350,7 @@ function fixerRcaDir(workspace: string, agentId?: string): string {
 }
 
 function fixerRcaPath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(fixerRcaDir(workspace, agentId), `${runId}.json`);
+  return containedPath(fixerRcaDir(workspace, agentId), "the fixer reports folder", `${runId}.json`);
 }
 
 export function writeFixerRcaReport(input: { workspace: string; agentId?: string; selector: string; contrasts?: readonly FixerContrastEvidence[] }): { report: FixerRcaReport; path: string; signaturePath: string | null } {

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import type { DiagnosticReport } from "../types.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import type { ObservabilityLaneRef } from "./observabilityLane.js";
 import { writeTraceFailureIndex, type TraceFailureIndexRef } from "../watch/traceFailureIndex.js";
 
@@ -167,7 +168,7 @@ function episodeRecordsDir(workspace: string, agentId?: string): string {
 }
 
 export function episodeRecordPath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(episodeRecordsDir(workspace, agentId), `${runId}.json`);
+  return containedPath(episodeRecordsDir(workspace, agentId), "the episode records folder", `${runId}.json`);
 }
 
 export function listEpisodeRecords(input: { workspace: string; agentId?: string; limit?: number }): EpisodeRecord[] {
@@ -185,7 +186,7 @@ export function listEpisodeRecords(input: { workspace: string; agentId?: string;
 export function loadEpisodeRecord(input: { workspace: string; selector: string; agentId?: string }): EpisodeRecord {
   const dir = episodeRecordsDir(input.workspace, input.agentId);
   const directRunId = input.selector.startsWith("episode-") ? input.selector.slice("episode-".length) : input.selector;
-  const directPath = join(dir, `${directRunId}.json`);
+  const directPath = containedPath(dir, "the episode records folder", `${directRunId}.json`);
   if (existsSync(directPath)) {
     return JSON.parse(readUtf8(directPath)) as EpisodeRecord;
   }

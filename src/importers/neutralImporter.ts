@@ -16,6 +16,7 @@ import { tracesFromCandidate } from "./traceMapping.js";
 import { parseDetectedCallbackTelemetry, parseCallbackTelemetry, callbackTelemetryTraces, callbackTelemetryWarnings,
   type ParsedCallbackTelemetry } from "./callbackTelemetryImport.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { neutralExternalEvidenceProfiles } from "./externalEvidenceExport.js";
@@ -197,7 +198,7 @@ function importRunsDir(workspace: string): string {
 }
 
 function importRunDir(workspace: string, importId: string): string {
-  return join(importRunsDir(workspace), importId);
+  return containedPath(importRunsDir(workspace), "the import runs folder", importId);
 }
 
 function importManifestsDir(workspace: string): string {
@@ -205,7 +206,7 @@ function importManifestsDir(workspace: string): string {
 }
 
 function importManifestPath(workspace: string, importId: string): string {
-  return join(importManifestsDir(workspace), `${importId}.json`);
+  return containedPath(importManifestsDir(workspace), "the import manifests folder", `${importId}.json`);
 }
 
 function rollbackDir(workspace: string): string {

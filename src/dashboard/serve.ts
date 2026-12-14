@@ -1,10 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { handleApiRoute } from "../api/index.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { agentDashboardDir } from "./build.js";
 
 export interface ServeDashboardInput {
@@ -80,14 +81,21 @@ function buildPdfHtml(data: any): string {
   return `<!doctype html><html><head><meta charset=\"utf-8\"><title>AMC Dashboard Export</title><style>body{font-family:Arial,sans-serif;padding:24px}h1{font-size:24px} .bad{color:#b00}.good{color:#090}</style></head><body onload=\"window.print()\"><h1>AMC Dashboard Export</h1><pre>${buildMarkdown(data).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre></body></html>`;
 }
 
-function safeResolve(root: string, pathname: string): string {
-  const normalized = normalize(pathname).replace(/^\/+/, "");
-  const file = normalized.length > 0 ? normalized : "index.html";
-  const full = resolve(root, file);
-  if (!full.startsWith(resolve(root))) {
-    return resolve(root, "index.html");
+/**
+ * The regular file under `root` that a request pathname names, or null. Real paths are compared by whole segments, so a
+ * folder, a sibling folder whose name shares a prefix, and a link that leaves the folder are all refused.
+ */
+export function resolveDashboardFile(root: string, pathname: string): string | null {
+  try {
+    let candidate = resolve(root, pathname.replace(/^\/+/, "") || "index.html");
+    if (!pathExists(candidate) && !extname(candidate)) {
+      candidate = `${candidate}.html`;
+    }
+    const realFile = realpathSync.native(candidate);
+    return isWithin(realpathSync.native(root), realFile) && statSync(realFile).isFile() ? realFile : null;
+  } catch {
+    return null;
   }
-  return full;
 }
 
 const DASHBOARD_CAPABILITY_COOKIE = "amc_dashboard_cap";
@@ -141,7 +149,15 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
   const dashboardCapability = randomBytes(32).toString("base64url");
 
   const server: Server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      res.statusCode = 400;
+      res.setHeader("content-type", "text/plain; charset=utf-8");
+      res.end("Bad request");
+      return;
+    }
 
     if (url.pathname === "/api/v1/health" || url.pathname.startsWith("/api/v1/guardrails")) {
       res.setHeader("cache-control", "no-store");
@@ -195,11 +211,8 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
       }
     }
 
-    let file = safeResolve(rootDir, url.pathname === "/" ? "index.html" : url.pathname);
-    if (!pathExists(file) && !extname(file)) {
-      file = `${file}.html`;
-    }
-    if (!pathExists(file)) {
+    const file = resolveDashboardFile(rootDir, url.pathname);
+    if (!file) {
       res.statusCode = 404;
       res.setHeader("content-type", "text/plain; charset=utf-8");
       res.end("Not found");
@@ -214,7 +227,17 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
       );
       res.setHeader("cache-control", "no-store");
     }
-    createReadStream(file).pipe(res);
+    const stream = createReadStream(file);
+    stream.on("error", (error: NodeJS.ErrnoException) => {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.removeHeader("set-cookie");
+      res.writeHead(error.code === "ENOENT" ? 404 : 500, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Unable to read file");
+    });
+    stream.pipe(res);
   });
 
   await new Promise<void>((resolvePromise, rejectPromise) => {
