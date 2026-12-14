@@ -22,7 +22,7 @@ export function bindTrialWorker(workspace: string, descriptors: NativeTaskDescri
       !matchesTrialConnection(provider, trial.connection)) return refused();
   const submission = task.submissions[0]!;
   const checkContext = () => {
-    const context = trialContext(workspace, agentId, provider);
+    const context = trialContext(workspace, agentId, provider, trial.practice);
     if (context.contextDigest !== trial.contextDigest || context.systemPrompt !== review.systemPrompt) refused();
   };
   checkContext();

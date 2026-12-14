@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { practiceBatch, profileDigest } from "../diagnostic/practice/profile.js";
+import { commitment } from "../diagnostic/practice/receipts.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
@@ -16,7 +18,7 @@ export const modelName = z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9./:_+@-]
 const reviewBody = z.strictObject({
   expectedHeadSeq: headSeqSchema, clientRequestId: z.string().uuid(), provider: z.enum(STUDIO_TRIAL_PROVIDERS),
   model: modelName.optional(),
-  connection: trialConnection, example: z.string().trim().min(1).max(6000)
+  connection: trialConnection, example: z.string().trim().min(1).max(6000).optional(), practice: z.literal(true).optional()
 });
 const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
   apiKey: z.string().regex(/^[!-~]{8,4096}$/).optional() });
@@ -65,16 +67,18 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   if (body.provider === "ondevice" && body.model !== onDeviceModel())
     throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Choose the model included with this app or a different connection.");
   const lines = (key: string) => listValue(values.get(key)).join(" • ");
-  const context = trialContext(route.workspace, project.agent_id, body.provider);
-  const prompt = [
+  const practice = body.practice ? commitment([profileDigest, native.principalId, projectId, body.clientRequestId]).slice(0, 24) : undefined;
+  const context = trialContext(route.workspace, project.agent_id, body.provider, practice);
+  const brief = [
     "Agent and job: " + lines("agent"), "Audience: " + lines("audience"),
     ...(!lines("agent").endsWith(lines("goals")) ? ["Goal: " + lines("goals")] : []),
     "Constraints: " + lines("constraints"), "Prohibited actions: " + lines("forbiddenActions"),
     "Risk: " + lines("riskTier") + ". Governance: " + lines("governance") + ".",
     ...(industryPack ? ["Industry Pack: " + industryPack.name + "."] : []),
-    ...(lines("markets") ? ["Markets for human review: " + lines("markets")] : []),
-    "Fictional input: " + JSON.stringify(body.example)
+    ...(lines("markets") ? ["Markets for human review: " + lines("markets")] : [])
   ].join("\n");
+  const prompt = practice ? "Job for context only: " + JSON.stringify(brief) + "\n" + practiceBatch(practice).prompt
+    : brief + "\nFictional input: " + JSON.stringify(body.example);
   if (body.provider === "ondevice" && (prompt.includes("<|") || context.systemPrompt.includes("<|")))
     throw a4Fail(400, "INPUT_INVALID", "Remove model control markers from the example and instructions.");
   assertNoSecrets({ prompt, systemPrompt: context.systemPrompt, model: body.model ?? null }, "The trial instructions");
@@ -83,6 +87,7 @@ function prepareReview(route: A4Route, projectId: string, body: z.infer<typeof r
   const input: NativeTaskStart = { clientRequestId: body.clientRequestId, agentId: actor.agentId, provider: body.provider,
     ...(body.model ? { model: body.model } : {}), tools: "none", maxSteps: 1, maxTokens: 1024, prompt };
   const binding = trialReview(actor, input, { projectId, headSeq: project.head_seq, headDigest: project.head_digest,
+    ...(practice ? { practice } : {}),
     ...(body.connection === "chatgpt" ? { connectionId: planBinding(route, body.model!) } : {}),
     contextDigest: context.contextDigest, answersDigest: answersDigestOf(answers), connection: body.connection, packDigest: industryPack?.digest ?? null });
   return { input, actor, binding, industryPack, systemPrompt: context.systemPrompt, native };
@@ -114,6 +119,8 @@ export async function handleTrialManifest(route: A4Route, projectId: string): Pr
 export async function handleTrial(route: A4Route, projectId: string, run: boolean): Promise<void> {
   localOwner(route);
   const { body } = run ? await readJson(route, runBody) : await readJson(route, reviewBody);
+  if (body.practice ? body.example !== undefined || body.connection === "sample" : !body.example)
+    throw a4Fail(400, "INPUT_INVALID", "Use either one example or the practice checks. Practice needs a connected model.");
   if (!matchesTrialConnection(body.provider, body.connection) || (body.model === undefined) !== (body.provider === "stub"))
     throw a4Fail(400, "INPUT_INVALID", "Choose a connection and model that match this provider.");
   try {

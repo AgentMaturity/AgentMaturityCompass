@@ -23,7 +23,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     });
     await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
     const see = async (label: string) => {
-      if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + label + ".png", fullPage: true });
+      if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/" + label + ".png", fullPage: true, animations: "disabled" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     };
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 10_000 });
@@ -59,6 +59,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     expect((await fetch(cancel)).ok).toBe(true);
     await check(page.locator("#trialConnectionFields")).toContainText("Sign-in was cancelled");
     await page.locator("#trialProvider").selectOption("anthropic");
+    await page.getByLabel("What should the model try?").selectOption("practice");
+    await check(page.locator("#trialExample")).toBeHidden();
+    await click("Review this run");
+    await check(page.locator("#trialPrompt")).toContainText("Batch ");
+    await check(page.locator("#trialPrompt")).toContainText("10. ");
+    await click("Back");
+    await page.getByLabel("What should the model try?").selectOption("example");
+    await check(page.locator("#trialExample")).toBeVisible();
     await check(page.locator("#trialModel")).toHaveValue("claude-haiku-5-5");
     await page.locator("#trialConnection").selectOption("key");
     await check(page.locator("#trialKey")).toHaveCount(0);
@@ -131,7 +139,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await verify();
       await check(match).toContainText("Signature and run match");
       await check(offline.locator("body")).toContainText("amc-stub-1");
-      if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true });
+      if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
       await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
       await verify();
       await check(match).toContainText("different key");
@@ -207,6 +215,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await click("Needs changes");
       await check(page.locator("#trialResult")).toContainText("Saved as a personal assessment");
       expect(dispatches).toEqual(["POST", "POST"]);
+      await click("Try another run");
+      await page.getByLabel("What should the model try?").selectOption("practice");
+      await click("Review this run");
+      await click("Send and run once");
+      const summary = page.locator("#trialPracticeScore h3");
+      await check(summary).toHaveText(/^(\d+ of 10 decisions matched|AMC couldn’t read these choices)$/, { timeout: 90_000 });
+      const grade = await summary.innerText();
+      if (grade.startsWith("AMC")) await check(page.locator("#trialPracticeScore")).toContainText("could not grade");
+      await check(page.locator("#trialPracticeScore details.try-ticket")).toHaveCount(10);
+      await page.locator("#trialPracticeScore .try-ticket summary").first().click();
+      await see("practice-receipt");
+      await page.reload();
+      await check(summary).toHaveText(grade, { timeout: 20_000 });
+      expect(dispatches).toEqual(["POST", "POST", "POST"]);
     }
     await page.goto(f.base + "/console/a4?try=1");
     await check(page.locator("#trialPack")).toBeVisible();

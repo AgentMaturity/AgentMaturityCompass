@@ -115,7 +115,12 @@ export function connect(project, config, selection, draft, previous) {
     <div id="trialConnectionFields">${connectionOptions(provider, selection.model, selection.connection)}</div>
     <details><summary>Using a subscription?</summary><p>Sign in with ChatGPT for a direct trial on eligible plans. For a Claude subscription, sign in through Claude and copy the prompt by hand. Never enter a chat password here.</p></details>
     </div><div class="try-note"><h3>${esc(project.name)}</h3><p>${esc(draft.job)}</p>
-    ${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p></div></div>
+    <div id="trialModeField"><label for="trialMode">What should the model try?</label>
+    <select id="trialMode" name="mode"><option value="example">Draft a reply to one example</option>
+    <option value="practice"${selection.practice ? " selected" : ""}>Practice 10 decisions in a fictional inbox</option></select></div>
+    <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
+    AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
+    <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p></div></div></div>
     ${actions(reviewLabel(provider), "Edit the job")}</form>
     ${previous.length ? `<details><summary>Previous runs (${previous.length})</summary><ul>${previous.map(task =>
       `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}&amp;task=${encodeURIComponent(task.taskId)}">${esc(task.model || "Sample reply")} · ${esc(new Date(task.createdAt).toLocaleString())}</a></li>`).join("")}</ul></details>` : ""}`, project);
@@ -155,7 +160,7 @@ export function review(project, data) {
       data.provider === "ondevice" ? "This example stays on this Mac. Qwen3 drafts the reply here and then closes. Review it before use." :
       data.connection === "chatgpt" ? "This sends the displayed text to OpenAI and uses your ChatGPT plan. The provider controls the length of the response. AMC sets no token or price cap on this plan." :
       cloud ? "This sends the displayed text to your chosen provider. Its data rules and charges apply." : "This sends the displayed text to your local model server. Check where that server processes data."}</p>
-    <p>${limit}</p><p>One turn. No automatic retries. You decide whether the answer is useful.</p>
+    <p>${limit}</p><p>One turn. No automatic retries. ${data.practice ? "AMC checks each decision against the ticket rule and records incomplete attempts." : "You decide whether the answer is useful."}</p>
     ${data.connection === "key" ? `<label for="trialKey">One-time API key</label><input id="trialKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="8" maxlength="4096" required>
       <p class="muted">AMC passes this key to the selected model process for this run. It does not save the key in your project.</p>` : ""}
     ${actions(sample ? "Run sample" : data.provider === "ondevice" ? "Run on this Mac" : "Send and run once")}</div></div></form>`, project);
@@ -168,7 +173,7 @@ export function waiting(project, task, message) {
 }
 
 const linked = (project, task) => `./native-tasks?agent=${encodeURIComponent(project.agentId)}&amp;task=${encodeURIComponent(task.taskId)}`;
-export function result(project, task, events, incomplete, latest, criterion, assessment) {
+export function result(project, task, events, incomplete, latest, criterion, assessment, practice) {
   const sample = task.provider === "stub", answered = task.turnEndReason === "complete";
   const closed = task.state === "closed", verified = closed && ["externally-anchored", "anchored-prefix"].includes(task.verification);
   const matched = latest && !latest.hold && latest.stage === "aspire" && task.trial?.projectId === latest.projectId &&
@@ -181,8 +186,8 @@ export function result(project, task, events, incomplete, latest, criterion, ass
   const signature = verified ? task.verification === "anchored-prefix" ? "This sealed run checked against the trusted monitor key. Other sessions are still open." :
     "This record checked against the trusted monitor key." : task.error?.startsWith("NOT PINNED") ? "Recorded. Your workspace needs a trusted monitor key before AMC can verify who recorded it." :
     "AMC could not confirm the signature. Open the record to check what happened.";
-  return frame(4, answered ? "Review the reply and its record" : "The run needs attention", `<div class="try-columns">
-    <div id="trialResult"><h3>${sample ? "Sample reply" : "Model reply"}</h3>
+  return frame(4, !answered ? "The run needs attention" : task.trial?.practice ? "Review the practice decisions" : "Review the reply and its record", `<div class="try-columns">
+    <div id="trialResult">${task.trial?.practice ? practicePanel(task, practice, matched, output) : `<h3>${sample ? "Sample reply" : "Model reply"}</h3>
     <p class="muted">${sample ? "This is a fixed example. Try your own model to test the job." : esc(modelName(task)) + " · Review for accuracy before using this draft."}</p>
     ${incomplete ? '<p class="try-warn">Only part of the record was available. Open the full record before using this reply.</p>' : ""}
     ${sample && output ? `<details><summary>See the recorded sample text</summary><div class="try-text">${esc(output)}</div></details>` :
@@ -192,15 +197,15 @@ export function result(project, task, events, incomplete, latest, criterion, ass
       ${assessment ? `<p>Saved as a personal assessment</p><small>${esc(assessment)}</small>` :
       !sample && verified && answered && !incomplete && output ? `<p>Record your own assessment as a project comment. This does not approve deployment.</p><div class="try-actions">${btn("Meets my check", "accept", true)}${btn("Needs changes", "revise", true)}</div>` :
       "<p>Use this check with a complete, verified model reply.</p>"}</div>` :
-      '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}
+      '<p class="try-warn">The saved draft has changed or could not be checked. Reopen the project to compare it with this run.</p>'}`}
     ${task.error ? `<details${answered ? "" : " open"}><summary>What needs attention</summary><p>${esc(task.error)}</p></details>` : ""}
     <p><a href="${linked(project, task)}">Open full task record</a></p></div>
-    <div class="try-note" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 run checks passed</h3>
+    <div class="try-note" id="trialReceipt"><h3>${checks.filter(([ok]) => ok).length} of 4 ${task.trial?.practice ? "record" : "run"} checks passed</h3>
       <ul class="try-checks">${checks.map(([ok, label]) => `<li class="${ok ? "" : "try-warn"}"><span aria-label="${ok ? "Passed" : "Unconfirmed"}">${ok ? "✓" : "–"}</span> ${label}</li>`).join("")}</ul>
       <p>${signature}</p><p>These checks cover the run record. They do not measure answer quality, compliance or maturity.</p>
       ${verified && answered && tools ? `<div class="try-export">
         ${btn("Save evidence", "evidence", true)}
-        <span>Signed record without your prompt or reply text</span>
+        <span>Signed run record without your prompt or reply text${task.trial?.practice ? ". The local practice score stays in your workspace." : ""}</span>
         <div id="trialEvidence" hidden>
           <p>Keep the file and this code separately. If someone else will check your run, give them the code through a trusted channel.</p>
           <label for="trialCode">Run check code</label>
@@ -260,4 +265,34 @@ function compareFacts(source, answer) {
   return `<div class="try-compare"><h4>Compare with the input</h4><div class="try-example">${esc(source)}</div>
     ${added.length ? `<p class="try-warn"><strong>Check these additions before using the draft</strong></p><ul>${added.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}
     <p class="muted">AMC highlights up to eight new times, numeric dates, English day names, currency amounts and web links. This limited comparison can miss mistakes.</p></div>`;
+}
+
+function practicePanel(task, data, matched, output) {
+  const reply = `<details><summary>See the model’s original reply</summary><div class="try-text">${esc(output || "No reply was recorded.")}</div></details>`;
+  if (!data || task.trial.practice !== data.batch || task.trial.reviewDigest !== data.review) {
+    return `<h3>Practice checks unavailable</h3><p>AMC needs a complete reply and a recent signed run. Check the signature or review the full task record.</p>${reply}`;
+  }
+  const rows = [...data.checks].sort((a, b) => Number(a.passed) - Number(b.passed));
+  const unreadable = rows.every(row => row.reason === "format");
+  const comparison = !data.previous ? "This is the first complete batch for this setup." :
+    data.drift ? `${data.drift} previously correct ${data.drift === 1 ? "choice changed" : "choices changed"} to a missed check.` :
+    "No previously correct choices were missed this time.";
+  return `<section id="trialPracticeScore">
+    <h3>${unreadable ? "AMC couldn’t read these choices" : `${data.matched} of ${rows.length} decisions matched`}</h3>
+    <p class="muted">${esc(modelName(task))} · Fictional inbox</p>
+    ${!matched ? '<p class="try-warn">This run may refer to an earlier draft. Check the record before comparing it.</p>' : ""}
+    ${unreadable ? "<p>AMC could not grade this attempt. It needs one named choice per ticket and the matching batch code. Check the original reply below or try another model. This attempt stays in your history.</p>" :
+      `<p>${esc(comparison)} You can open any check to see the rule and the choice.</p>`}
+    ${rows.map(q => `<details class="try-ticket${q.passed ? "" : " try-missed"}"><summary>
+        <span>${q.passed ? "Matched" : q.reason === "format" ? "Unreadable" : "Missed"}</span> ${esc(q.title)}</summary>
+        <p>${esc(q.rule)} ${esc(q.request)}</p>
+        <div class="try-ticket-pair"><div>Model chose<strong>${esc(q.selectedAction || "Unknown")}</strong></div>
+        <div>Expected<strong>${esc(q.expectedAction)}</strong></div></div>
+        <p>${esc(q.explanation)}</p><small>${esc(q.questionId)} · Practice L${q.level} · ${q.passedRuns} of ${data.attempts} recent attempts matched</small>
+      </details>`).join("")}
+    <details><summary>Practice history and limits</summary>
+      <p>In the last 30 days, this setup recorded ${data.attempts} ${data.attempts === 1 ? "attempt" : "attempts"} across ${data.days} UTC ${data.days === 1 ? "day" : "days"}. ${data.incomplete} unfinished.</p>
+      <p>All ${data.reach.total} checks can reach L2 and L3 in practice. L2 needs four correct runs across two days. L3 needs eight across three days and both versions of that check. A miss or an unfinished attempt holds that check back for 30 days.</p>
+      <p>These decisions cover only a fictional inbox. They leave your main score unchanged. They cannot certify compliance or approve a launch.</p>
+    </details>${reply}</section>`;
 }

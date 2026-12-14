@@ -64,6 +64,7 @@ export interface NativeTaskServiceOptions {
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
   const environment = { ...(options.environment ?? process.env) };
+  const operatorTrust = () => loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) });
   const validationConfig = options.validationConfig ?? environment.AMC_NATIVE_VALIDATION_CONFIG;
   // Studio's only shell opt-in (P0-06): the operator's environment at Studio start, read once, exactly "1".
   // Never forwarded to the child; the explicit option becomes its --unsafe-unconfined-shell, recorded as "cli-flag".
@@ -348,7 +349,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
     entry.runtimeStartedAt = Date.now();
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
-    const agentContext = trial ? trialContext(workspace, d.agentId, d.provider)
+    if (d.trial?.practice) (await import("./nativePractice.js")).commitStudioPractice(workspace, d, operatorTrust());
+    const agentContext = trial ? trialContext(workspace, d.agentId, d.provider, d.trial?.practice)
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
@@ -417,13 +419,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     try {
       if (entry.client) { await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
         entry.projectionAt = 0; if (refresh(entry) && entry.projection?.closed) persist(entry, { closed: true }); }
-      entry.projectionAt = 0;
-      const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
-      // P0-51: the operator's trust (the AMC home trust list, AMC_EXPECTED_MONITOR_FINGERPRINT in Studio's environment)
-      // decides, as `amc agent-loop verify` does; with it, report.ok also needs the monitor key admitted.
-      const trust = loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) });
-      // P0-14: Studio's own gateway session stays open while it serves. The verdict may name it as unfinalized, as a
-      // separate "anchored-prefix" state; any throw or unexpected result is "failed" (nativeTaskVerdict.ts).
+      const d = entry.descriptor, trust = operatorTrust();
+      if (d.trial?.practice && d.closed && d.sessionId && !d.lastFailure)
+        (await import("./nativeTrialManifest.js")).signedTrial(workspace, d, d.sessionId, d.trial.projectId, trust);
+      entry.projectionAt = 0; const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
+      // P0-51/P0-14: use the operator's trust, even for the anchored prefix of Studio's open gateway (nativeTaskVerdict.ts).
       const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);
       entry.projectionAt = 0;
       const sameHead = refresh(entry) && verificationHead !== undefined && verificationHead === entry.projection?.storeHeadEventHash;
@@ -503,8 +503,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const service: InternalTaskService = {
     async trialManifest(actor, taskId, sessionId, projectId) {
       const { signedTrial } = await import("./nativeTrialManifest.js");
-      return signedTrial(workspace, owned(actor, taskId).descriptor, sessionId, projectId,
-        loadTrustContext({ env: environment, ...(options.credentialsHome ? { amcHome: options.credentialsHome } : {}) }));
+      return signedTrial(workspace, owned(actor, taskId).descriptor, sessionId, projectId, operatorTrust());
     },
     shellOptIn: unconfinedShell ? "cli-flag" : null,
     configuration,

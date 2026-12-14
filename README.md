@@ -455,6 +455,10 @@ So 240 of the 244 default questions cannot rise above L1 today, and a self-repor
 
 No AMC maturity level is a legal compliance threshold. Compliance depends on the system, role, use case, jurisdiction, obligations, and current evidence.
 
+**Practice profile · 10 checks · 10 eligible for L2 · 10 eligible for L3**
+
+The [opt-in practice profile](docs/adr/022-evidence-specs.md) tests how an agent handles a fictional inbox. You see each choice and its consequence on the first run. Repeated checks over several days can establish a track record for those specific decisions. Practice leaves the default diagnostic above unchanged.
+
 ---
 
 ## Product Family

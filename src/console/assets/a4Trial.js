@@ -99,6 +99,7 @@ export async function mountTrial() {
     previous = runs.tasks.filter(item => item.trial?.projectId === project.projectId);
     if (setup.executionBlocked) throw new Error("This workspace is read-only. Resolve its trust or signing check in Workspace settings first.");
     draw(2, view.connect(project, config, selection, draft, previous));
+    practiceFields();
     if (selection.provider === "chatgpt") mountChatGPT(post, selection.model);
   }
   async function loadDraft(id) {
@@ -144,12 +145,22 @@ export async function mountTrial() {
     project = await apiNativeRequest(path());
     await connect();
   }
+  function practiceFields() {
+    const allowed = !["stub", "handoff"].includes(el("trialProvider").value);
+    const practice = allowed && el("trialMode").value === "practice";
+    el("trialModeField").hidden = !allowed;
+    el("trialMode").disabled = !allowed;
+    el("trialExampleField").hidden = practice;
+    el("trialExample").disabled = practice;
+    el("trialPracticeNote").hidden = !practice;
+  }
   async function preview(form) {
     const fields = new FormData(form);
     const provider = config.providers.find(p => p.id === fields.get("provider"));
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
-    const example = fields.get("Example").trim();
-    if (!example) throw new Error("Write a fictional example first.");
+    const practice = fields.get("mode") === "practice";
+    const example = el("trialExample").value.trim();
+    if (!practice && !example) throw new Error("Write a fictional example first.");
     // Reuse Studio's validation without an executable request. Only copy the user's brief, never a workspace system prompt.
     if (provider.id === "handoff") {
       selection = { provider: provider.id, example };
@@ -160,8 +171,9 @@ export async function mountTrial() {
       return;
     }
     selection = { provider: provider.id, ...(provider.id === "stub" ? {} : { model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim() }),
-      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example };
-    const request = { ...selection, clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
+      connection: provider.id === "stub" ? "sample" : provider.local ? "local" : fields.get("connection"), example, practice };
+    const request = { ...selection, example: practice ? undefined : example, practice: practice || undefined,
+      clientRequestId: uuid(), expectedHeadSeq: project.headSeq };
     const data = await post(path() + "/trial/review", request);
     review = { request, digest: data.reviewDigest };
     draw(3, view.review(project, data));
@@ -202,14 +214,16 @@ export async function mountTrial() {
         if (!current()) return;
         task = poll.task;
       }
-      const [currentProject, discussion] = await Promise.all([
+      const [currentProject, discussion, report] = await Promise.all([
         apiNativeRequest(path()).catch(() => null),
-        apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null)
+        task.trial?.practice ? null : apiNativeRequest(path() + "/comments?card=trial-" + id).catch(() => null),
+        task.trial?.practice && task.sessionId && task.state === "closed" && ["externally-anchored", "anchored-prefix"].includes(task.verification)
+          ? post(path() + "/trial/manifest", { taskId: id, sessionId: task.sessionId }).catch(() => null) : null
       ]);
       if (!current()) return;
       const assessment = discussion?.comments?.filter(item => item.authorKey === project.createdByKey && item.via === "studio").at(-1);
       draw(4, view.result(project, task, poll.events, poll.truncated || task.droppedEvents > 0,
-        currentProject, draft.check, assessment?.body));
+        currentProject, draft.check, assessment?.body, report?.practice));
     } catch (error) {
       if (!current()) return;
       el("trialAlert").after(Object.assign(document.createElement("a"), { textContent: "Reopen the task",
@@ -219,6 +233,7 @@ export async function mountTrial() {
   }
   root.addEventListener("change", event => {
     if (busy) return;
+    if (event.target.id === "trialMode" || event.target.id === "trialProvider") practiceFields();
     if (event.target.id === "trialPack") choose(starters.find(item => item.id === event.target.value), "#trialPack");
     if (event.target.id === "trialProvider") {
       const selected = config.providers.find(item => item.id === event.target.value);

@@ -64,3 +64,12 @@
   .try-actions, .try-actions button, .try-note > button { width: 100%; }
   .try-actions { flex-direction: column-reverse; }
 }
+
+.try-forge [hidden] { display: none !important; }
+#trialPracticeNote, #trialExampleField { margin-top: 16px; }
+#trialPracticeScore .try-ticket { padding: 8px 2px; margin: 0; border-block-start: 1px solid var(--line); }
+#trialPracticeScore .try-ticket summary { line-height: 1.4; cursor: pointer; }
+#trialPracticeScore .try-ticket summary span { display: inline-block; font-size: .84rem; margin-inline-end: 8px; color: var(--accent); }
+#trialPracticeScore .try-missed summary span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.try-ticket-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; background: var(--surface); margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.try-ticket-pair strong { display: block; padding-top: 4px; }
