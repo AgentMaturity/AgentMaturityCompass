@@ -6924,7 +6924,7 @@ tags:
   - name: runtime
     description: Connected-agent runtime run state and redacted event streams
   - name: identity
-    description: Identity, SCIM tokens, OIDC providers (the standards-based single sign-on path), compact signed-JSON sign-in providers (not SAML 2.0), group mapping
+    description: Identity, SCIM tokens, OIDC providers (the standards-based single sign-on path), compact signed-JSON sign-in providers (not SAML 2.0), group mapping. Served by a single-workspace Studio only; a workspace Studio behind the host router answers 404 for every identity route.
   - name: adapters
     description: Adapter management — init, verify, list, detect, configure, and portable signed capability receipts
   - name: assurance
