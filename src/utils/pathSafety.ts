@@ -11,6 +11,12 @@ export const safeIdSchema = z.string().regex(
   "must be one safe path segment of letters, digits, dot, underscore or hyphen (at most 128 characters, no leading dot)"
 );
 
+/** One unnormalized filename, including human labels with spaces. */
+export function isRecordName(value: unknown): value is string {
+  return typeof value === "string" && value.trim() === value && value.length > 0 && Buffer.byteLength(value) <= 255
+    && value !== "." && value !== ".." && !/[\\/\p{Cc}]/u.test(value) && (process.platform !== "win32" || !value.includes(":"));
+}
+
 /**
  * `parts` resolved under `root`, refusing a result that is `root` itself or outside it. The second gate at the point of
  * use, behind the schemas: an id or path that reaches here unchecked still cannot leave its root.

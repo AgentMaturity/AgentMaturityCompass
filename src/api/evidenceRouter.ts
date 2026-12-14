@@ -6,7 +6,8 @@ import { runHashHttpOptions } from "./runHashPublication.js";
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { isRecordName } from '../utils/pathSafety.js';
 import { readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -334,14 +335,14 @@ export async function handleEvidenceRoute(
       if (!body.type || !body.content) { apiError(res, 400, 'type and content required'); return true; }
       const agentId = body.agentId ?? 'default';
       // Write content to temp file, then ingest it
-      const fileName = body.filename ?? `evidence.${body.type === 'generic_json' ? 'json' : 'txt'}`;
-      const tmpDir = resolve(tmpdir(), `amc-ingest-${randomUUID()}`);
-      const tmpFile = resolve(tmpDir, fileName);
-      // The name must stay one file directly inside the fresh folder; it is checked before anything is made.
-      if (dirname(tmpFile) !== tmpDir) {
+      const fileName = body.filename === undefined ? `evidence.${body.type === 'generic_json' ? 'json' : 'txt'}` : body.filename;
+      if (!isRecordName(fileName)) {
         apiError(res, 400, 'filename must be a plain file name');
         return true;
       }
+      const tmpDir = resolve(tmpdir(), `amc-ingest-${randomUUID()}`);
+      const tmpFile = join(tmpDir, fileName);
+
       mkdirSync(tmpDir, { recursive: true });
       writeFileSync(tmpFile, body.content, 'utf8');
       const { ingestEvidence } = await import('../ingest/ingest.js');

@@ -6,7 +6,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
-import { containedPath } from "../utils/pathSafety.js";
+import { containedPath, isRecordName } from "../utils/pathSafety.js";
 import {
   defaultValuePolicy,
   defaultValueSchedulerState,
@@ -74,7 +74,7 @@ function scopeFolder(base: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"
     return join(base, "workspace");
   }
   const typeDir = join(base, scope.type === "AGENT" ? "agents" : "nodes");
-  containedPath(typeDir, "the value scope folder", scope.id);
+  if (!isRecordName(scope.id)) throw new Error("path escapes the value scope folder");
   return join(typeDir, scope.id);
 }
 
@@ -265,12 +265,17 @@ export function saveValueSnapshot(workspace: string, snapshot: ValueSnapshot): {
   return { ...publishOrgPairs(workspace, [{ path, bytes: Buffer.from(payload) }])[0]!, sha256: sha256Hex(payload) };
 }
 
+function sameSnapshotScope(snapshot: ValueSnapshot, requested: { type: string; id: string }): boolean {
+  return snapshot.scope.type === requested.type && snapshot.scope.id === requested.id;
+}
+
 export function loadValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
   const path = valueSnapshotLatestPath(workspace, scope);
   if (!pathExists(path)) {
     return null;
   }
-  return valueSnapshotSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+  const snapshot = valueSnapshotSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+  return sameSnapshotScope(snapshot, scope) ? snapshot : null;
 }
 
 /**
@@ -283,7 +288,7 @@ export function loadVerifiedValueSnapshot(workspace: string, scope: { type: "WOR
     const captured = captureOrgPairs([path]), body = orgPairBytes(captured, path), sidecar = orgPairBytes(captured, `${path}.sig`);
     if (body === null || sidecar === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar).valid) return null;
     const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
-    return snapshot.scope.type === scope.type && snapshot.scope.id === scope.id ? snapshot : null;
+    return sameSnapshotScope(snapshot, scope) ? snapshot : null;
   } catch {
     return null;
   }

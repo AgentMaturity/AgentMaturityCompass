@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { Readable } from "node:stream";
@@ -13,7 +13,7 @@ import { getAgentPaths } from "../src/fleet/paths.js";
 import { loadFleetLifecycleRunArtifact, writeFleetLifecycleRunArtifact } from "../src/fleet/fleetLifecycle.js";
 import type { FleetScoringResult } from "../src/fleet/fleetScoring.js";
 import { evaluateRuntimeFirewall, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { appendRuntimeRunEvent, createRuntimeRun, runtimeRunStatePath } from "../src/runtime/runManager.js";
+import { appendRuntimeRunEvent, createRuntimeRun, loadRuntimeRun, listRuntimeRuns, runtimeRunStatePath } from "../src/runtime/runManager.js";
 import { handleStudioApiDelegation } from "../src/studio/apiDelegation.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -255,6 +255,32 @@ describe("fleet lifecycle run ids stay in the lifecycle runs folder", () => {
 });
 
 describe("runtime run ids stay in the runtime runs folder", () => {
+  test("a saved run cannot point at another folder through a link", () => {
+    const { ws, scratch } = layout();
+    const made = createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "linked", stage: MARKER });
+    const moved = join(scratch, "moved-state.json");
+    renameSync(made.statePath, moved);
+    symlinkSync(moved, made.statePath);
+    expect(() => loadRuntimeRun({ workspace: ws, agentId: AGENT, runId: "linked" })).toThrow();
+    expect(() => listRuntimeRuns({ workspace: ws, agentId: AGENT })).toThrow();
+    const outside = join(scratch, "events");
+    mkdirSync(outside);
+    symlinkSync(outside, join(runtimeRootOf(ws), "empty-group"), "junction");
+    expect(() => createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "empty-group/other" })).toThrow();
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  test("a runtime export cannot leave the workspace through a linked parent", async () => {
+    const { ws, scratch } = layout();
+    createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "safe-export" });
+    symlinkSync(scratch, join(ws, "linked-exports"), "junction");
+    const exported = await asRole("OPERATOR", ws, "POST", "/api/v1/runtime/events/export", {
+      agentId: AGENT, runId: "safe-export", outputPath: "linked-exports/events.jsonl"
+    });
+    expect(exported.status).toBe(400);
+    expect(readdirSync(scratch)).toEqual([]);
+  });
+
   test("a viewer cannot read a run moved outside the folder", async () => {
     const { ws, scratch } = layout();
     const made = createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "planted-run", stage: MARKER });
@@ -403,6 +429,13 @@ describe("an ingested file keeps a plain name inside the ingest folder", () => {
     expect(JSON.parse(refused.body).error).toBe("filename must be a plain file name");
     expect(listing(scratch)).toEqual([]);
     expect(readdirSync(ownTemp)).toEqual(before);
+  });
+
+  test("an ingest filename must be one plain string before normalization", async () => {
+    for (const filename of [17, null, [], "a/../notes.txt", "sub\\file", "split\nname", ".", ""]) {
+      const result = await asRole("OPERATOR", ws, "POST", "/api/v1/evidence/ingest", { type: "generic_text", content: MARKER, filename });
+      expect(result.status, JSON.stringify(filename)).toBe(400);
+    }
   });
 
   test("a plain name and the default name each ingest one file", async () => {

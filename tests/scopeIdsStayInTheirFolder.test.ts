@@ -10,7 +10,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { valueContractInitForApi, valueInitForApi } from "../src/value/valueApi.js";
 import { valueContractTemplate } from "../src/value/valueContracts.js";
 import { createValueSnapshot } from "../src/value/valueReports.js";
-import { valueAgentContractPath, valueContractsDir, valueSnapshotLatestPath } from "../src/value/valueStore.js";
+import { loadValueSnapshot, valueAgentContractPath, valueContractsDir, valueSnapshotLatestPath } from "../src/value/valueStore.js";
 import { unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -87,6 +87,18 @@ describe("a scope id stays inside its own store", () => {
     expect(readdirSync(f.scratch)).toEqual([]);
     expect(filesUnder(f.base).filter((path) => !path.startsWith(`workspace${sep}`))).toEqual(before);
   }, 120_000);
+
+  test("another node cannot reuse a snapshot by an alias or a moved file", async () => {
+    const { workspace } = prepareWorkspace();
+    const requested = { type: "NODE" as const, id: "example" };
+    await createValueSnapshot({ workspace, scopeType: "NODE", scopeId: requested.id });
+    expect(() => valueSnapshotLatestPath(workspace, { ...requested, id: "other/../example" })).toThrow();
+    const destination = { ...requested, id: "another" };
+    const moved = valueSnapshotLatestPath(workspace, destination);
+    mkdirSync(dirname(moved), { recursive: true });
+    renameSync(valueSnapshotLatestPath(workspace, requested), moved);
+    expect(loadValueSnapshot(workspace, destination)).toBeNull();
+  });
 
   test("the value snapshot route does not read a snapshot moved outside the snapshots folder", async () => {
     const f = await studio();

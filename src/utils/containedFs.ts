@@ -13,7 +13,8 @@ import {
   closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { isRecordName } from "./pathSafety.js";
 import { boundedRead } from "./boundedRead.js";
 import { noteCheckPassWrite, statIdentityInPass } from "./checkPass.js";
 
@@ -175,7 +176,15 @@ export function removeContained(root: string, rel: string): void {
   if (stat !== null) unlinkSync(path);
 }
 
-/** Makes sure a contained directory exists as a real directory; returns its path. */
+/** Check record directories that permit human-readable names, without relaxing the plain-file APIs. */
+export function recordDirectory(root: string, dir: string, create = false): string | null {
+  const rel = relative(root, dir);
+  const parts = rel.split(sep);
+  if (isAbsolute(rel) || !parts.every(isRecordName)) throw new Error("Invalid record directory");
+  return directoryChain(root, parts, create);
+}
+
+/** Makes sure a contained directory exists as a real directory. Returns its path. */
 export function ensureContainedDir(root: string, rel: string): string {
   return directoryChain(root, segmentsOf(rel), true)!;
 }

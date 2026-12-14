@@ -3,7 +3,7 @@
  * verification against a trust list; tamper and unpinned-key failures; idempotent re-export. Each export carries two
  * more objects since P2-36: the ledger side-table snapshot and its manifest (tests/wormSideTables.test.ts).
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -89,6 +89,19 @@ describe("WORM export (P2-09b)", () => {
     expect(again.uploaded).toEqual([]);
     expect(again.indexSha256).toBe(receipt.indexSha256);
     expect(target.puts).toHaveLength(9);
+  });
+
+  it("rejects a symbolic link even when its bytes still verify", async () => {
+    const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
+    const indexFile = join(bucket, receipt.indexKey);
+    const signed = JSON.parse(readFileSync(indexFile, "utf8"));
+    const segment = join(bucket, signed.index.segments[0].segment);
+    const outside = join(roots[0]!, "outside-segment");
+    renameSync(segment, outside);
+    symlinkSync(outside, segment);
+    const verdict = verifyWormExport({ indexFile, objectsDir: bucket, trustList: trustList() });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.errors.join(" ")).toMatch(/object .*folder|refused/i);
   });
 
   it("fails offline verification when one segment byte flips", async () => {

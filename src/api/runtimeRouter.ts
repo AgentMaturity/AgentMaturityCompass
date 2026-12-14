@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
+import { recordDirectory } from "../utils/containedFs.js";
+import { isRecordName, isWithin } from "../utils/pathSafety.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { apiError, apiSuccess, bodyJson, queryParam } from "./apiHelpers.js";
 import {
@@ -81,9 +83,10 @@ function exportPath(workspace: string, requested: unknown): string {
     ? requested.trim()
     : ".amc/runtime-runs/events.jsonl";
   const out = resolve(root, raw);
-  if (out !== root && !out.startsWith(`${root}/`)) {
+  if (out === root || !isWithin(root, out) || !isRecordName(basename(out))) {
     throw new Error("export path must stay inside the workspace");
   }
+  if (dirname(out) !== root) recordDirectory(root, dirname(out));
   return out;
 }
 

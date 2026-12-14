@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { handleApiRoute } from "../src/api/index.js";
+import { verifyArtifactFileSignature } from "../src/lifecycle/artifactSignature.js";
 import { writeLifecycleRunArtifact } from "../src/lifecycle/lifecycleRunArtifact.js";
 import { evaluateRuntimeFirewall, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import {
@@ -151,6 +152,9 @@ describe("runtime run manager", () => {
     expect(existsSync(created.statePath)).toBe(true);
     expect(created.run.eventCount).toBe(1);
     expect(created.signaturePath).toBeTruthy();
+    for (const [path, artifactKind] of [[created.statePath, "runtime-run-state"], [created.eventPath, "runtime-run-event"]] as const) {
+      expect(verifyArtifactFileSignature({ workspace: ws, path, artifactKind, requireDomainSeparated: true })).toMatchObject({ valid: true });
+    }
 
     const trace = appendRuntimeRunEvent({
       workspace: ws,
