@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import type { EvidenceEvent } from "../../types.js";
+import { visitAlternateReferences } from "./alternateReferences.js";
 import { pathExists } from "../../utils/fs.js";
 import { openLedger } from "../../ledger/ledger.js";
 import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex } from "./blobStore.js";
@@ -33,44 +35,46 @@ export function verifyBlobStore(
   let checkedBlobRefs = 0;
   let checkedRows = 0;
   if (verifyLedgerRefs) {
-    const ledger = openLedger(workspace);
-    try {
-      for (const event of ledger.getAllEvents()) {
-        if (!event.canonical_payload_path && !event.payload_path && !event.blob_ref) continue;
-        checkedRows += 1;
-        // A rolled-back index and its matching sidecar can still be internally valid.
-        // The ledger independently records the id and payload hash the later event needs.
-        if (!matchesBlobIndex(event, indexed))
-          errors.push(`blob missing from the signed index or changed for event ${event.id}`);
-        const payloadPath = event.payload_path;
-        if (!payloadPath) continue;
-        const full = join(workspace, payloadPath);
-        if (!pathExists(full)) {
-          const meta = (() => {
-            try {
-              return JSON.parse(event.meta_json) as Record<string, unknown>;
-            } catch {
-              return {};
-            }
-          })();
-          const pruned = meta.payload_pruned === true || meta.payloadPruned === true || meta.payloadPrunedTs;
-          if (!pruned) {
-            errors.push(`missing blob file for event ${event.id}: ${payloadPath}`);
+    const check = (event: EvidenceEvent) => {
+      if (!event.canonical_payload_path && !event.payload_path && !event.blob_ref) return;
+      checkedRows += 1;
+      // A rolled-back index and its matching sidecar can still be internally valid.
+      // The ledger independently records the id and payload hash the later event needs.
+      if (!matchesBlobIndex(event, indexed))
+        errors.push(`blob missing from the signed index or changed for event ${event.id}`);
+      const payloadPath = event.payload_path;
+      if (!payloadPath) return;
+      const full = join(workspace, payloadPath);
+      if (!pathExists(full)) {
+        const meta = (() => {
+          try {
+            return JSON.parse(event.meta_json) as Record<string, unknown>;
+          } catch {
+            return {};
           }
-          continue;
+        })();
+        const pruned = meta.payload_pruned === true || meta.payloadPruned === true || meta.payloadPrunedTs;
+        if (!pruned) {
+          errors.push(`missing blob file for event ${event.id}: ${payloadPath}`);
         }
-        checkedBlobRefs += 1;
-        const metadata = loadBlobMetadata(workspace, payloadPath);
-        if (metadata.payloadSha256 !== event.payload_sha256) {
-          errors.push(`payload sha mismatch for event ${event.id}`);
-        }
-        if (decrypt && metadata.encrypted) {
-          const decrypted = loadBlobPlaintext(workspace, payloadPath);
-          if (decrypted.payloadSha256 !== event.payload_sha256) {
-            errors.push(`decrypted payload sha mismatch for event ${event.id}`);
-          }
+        return;
+      }
+      checkedBlobRefs += 1;
+      const metadata = loadBlobMetadata(workspace, payloadPath);
+      if (metadata.payloadSha256 !== event.payload_sha256) {
+        errors.push(`payload sha mismatch for event ${event.id}`);
+      }
+      if (decrypt && metadata.encrypted) {
+        const decrypted = loadBlobPlaintext(workspace, payloadPath);
+        if (decrypted.payloadSha256 !== event.payload_sha256) {
+          errors.push(`decrypted payload sha mismatch for event ${event.id}`);
         }
       }
+    };
+    const ledger = openLedger(workspace);
+    try {
+      for (const event of ledger.getAllEvents()) check(event);
+      visitAlternateReferences(workspace, check);
     } finally {
       ledger.close();
     }

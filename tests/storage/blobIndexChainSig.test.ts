@@ -211,6 +211,20 @@ describe("blob index chain-head signature", () => {
     });
   });
 
+  it("verification and publication agree that an empty line interrupts the signed history", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 2);
+      const path = indexPath(workspace);
+      const original = readFileSync(path, "utf8");
+      writeFileSync(path, original.replace("\n", "\n\n"));
+      expect(verifyBlobStore(workspace).ok).toBe(false);
+      expect(() => storeN(workspace, 1)).toThrow();
+      writeFileSync(path, original);
+      expect(verifyBlobStore(workspace).ok).toBe(true);
+      storeN(workspace, 1);
+    });
+  });
+
   it("permits a legacy plaintext reference even if migration 5 used the filename as its blob hint", () => {
     withWorkspace(workspace => {
       const ledger = openLedger(workspace);

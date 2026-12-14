@@ -309,6 +309,36 @@ test("a real local append prepared before another writer chains to the live vali
   expect(verifyBlobIndexChain(f.workspace, f.trust)).toMatchObject({ ok: true, rows: 2 }); // scheduling interleave, not interprocess evidence
 });
 
+test.each(["sqlite", "jsonl"] as const)("a provider writer refuses a valid earlier head from the same epoch when %s retains a later object", async backend => {
+  const f = fixture();
+  await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS });
+  storeEncryptedBlob(f.workspace, Buffer.from("first signed row"));
+  const path = ".amc/blobs/index.jsonl";
+  const before = [f.read(path), f.read(path + ".sig")] as const;
+  const store = openSessionEventStore(f.workspace, backend);
+  try {
+    const sessionId = "later-retained";
+    store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+    store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "second signed row", meta: {} });
+    store.sealSession(sessionId);
+  } finally { store.close(); }
+  const after = [f.read(path), f.read(path + ".sig")] as const;
+  const restore = ([rows, signature]: readonly [Buffer, Buffer]) => {
+    writeFileSync(f.target(path), rows);
+    writeFileSync(f.target(path + ".sig"), signature);
+  };
+  const files = readdirSync(f.target(".amc/blobs")), calls = f.signatures();
+  restore(before);
+  try {
+    expect(() => storeEncryptedBlob(f.workspace, Buffer.from("do not publish"))).toThrow(/signed index|continuity/i);
+    expect(readdirSync(f.target(".amc/blobs"))).toEqual(files);
+    expect(f.read(path)).toEqual(before[0]);
+    expect(f.signatures()).toBe(calls);
+  } finally { restore(after); }
+  storeEncryptedBlob(f.workspace, Buffer.from("restored"));
+  expect(verifyBlobIndexChain(f.workspace, f.trust).ok).toBe(true);
+});
+
 test("a malformed live prefix selected under the real append lock refuses before another payload and restores", async () => {
   const f = fixture(); await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS }); storeEncryptedBlob(f.workspace, Buffer.from("existing actual prefix"));
   const index = f.read(".amc/blobs/index.jsonl"), before = readdirSync(f.target(".amc/blobs")), count = f.signatures(), original = blobState.withBlobIndexLock;

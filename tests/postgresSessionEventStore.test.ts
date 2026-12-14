@@ -6,6 +6,8 @@ import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { storeEncryptedBlob } from "../src/storage/blobs/blobStore.js";
+import { verifyBlobStore } from "../src/storage/blobs/blobVerify.js";
 import { getPublicKeyPem, verifyHexDigest } from "../src/crypto/keys.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../src/persistence/openSessionEventStore.js";
 import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMigration.js";
@@ -79,6 +81,44 @@ function workspace(): string {
   writeUrl(created.workspace);
   return created.workspace;
 }
+
+it("a cold Postgres writer and the blob check reject an older signed pair missing retained content", () => {
+  const ws = workspace(), sessionId = "postgres-blob-history";
+  process.env[POSTGRES_URL_FILE_ENV] = join(pgDir(ws), "url");
+  setDefaultPostgresDriver(FAKE_PG);
+  try {
+    storeEncryptedBlob(ws, Buffer.from("earlier"));
+    const path = join(ws, ".amc/blobs/index.jsonl");
+    const pair = () => [readFileSync(path), readFileSync(path + ".sig")] as const;
+    const restore = ([index, signature]: ReturnType<typeof pair>) => {
+      writeFileSync(path, index);
+      writeFileSync(path + ".sig", signature);
+    };
+    const original = pair();
+    const store = openSessionEventStore(ws, "postgres");
+    try {
+      store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+      store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "retained", meta: {} });
+      store.sealSession(sessionId);
+    } finally { store.close(); }
+    const full = pair();
+    expect(verifyBlobStore(ws)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+    restore(original);
+    try {
+      expect(verifyBlobStore(ws).errors.join(" ")).toMatch(/signed index/);
+      expect(() => {
+        const next = openSessionEventStore(ws, "postgres");
+        try {
+          const sessionId = "another";
+          next.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+          next.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "fail closed", meta: {} });
+        } finally { next.close(); }
+      }).toThrow(/signed index|continuity/i);
+      expect(pair()).toEqual(original);
+    } finally { restore(full); }
+    expect(verifyBlobStore(ws).ok).toBe(true);
+  } finally { setDefaultPostgresDriver("pg"); }
+}, TIMEOUT_MS);
 
 it("Postgres writes session-bound seals for both nonempty and rowless sessions", () => {
   const ws = workspace();

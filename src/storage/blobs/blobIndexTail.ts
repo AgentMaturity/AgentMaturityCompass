@@ -8,14 +8,12 @@ import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
 import { blobRowHash } from "../../keys/blobIndexState.js";
 import { ensureContainedDir, readContainedOrNull, readContainedStream } from "../../utils/containedFs.js";
 import { writeFileAtomic } from "../../utils/fs.js";
-import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
+import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, parseBlobIndexLine, maxBlobIndexRowBytes as maximumRow } from "./blobSchema.js";
 import { checkContinuity, rememberPublication } from "./blobIndexContinuity.js";
 
 const index = ".amc/blobs/index.jsonl";
 const sidecar = index + ".sig";
 export const unsignedBlobIndex = ".amc/unsigned/blobs/index.jsonl";
-// AMC writes fixed-length ids, relative paths and hashes. Refuse an oversized or torn tail.
-const maximumRow = 4096;
 function mismatchedHead(): never {
   throw new Error("The blob index and its last signature do not match. Check the workspace before appending.");
 }
@@ -26,9 +24,9 @@ function tail(fd: number, opened: Stats) {
   if (!count || readSync(fd, bytes, 0, count, opened.size - count) !== count || bytes[count - 1] !== 10) return mismatchedHead();
   const start = count > 1 ? bytes.lastIndexOf(10, count - 2) + 1 : count;
   if (!start && opened.size > count) return mismatchedHead();
-  const parsed = blobIndexRowSchema.safeParse(JSON.parse(bytes.toString("utf8", start, count - 1)));
-  if (!parsed.success || parsed.data.v !== 1 || blobRowHash(parsed.data) !== parsed.data.hash) return mismatchedHead();
-  return { hash: parsed.data.hash, keyVersion: parsed.data.keyVersion, opened };
+  const parsed = parseBlobIndexLine(bytes.toString("utf8", start, count - 1));
+  if (parsed.v !== 1 || blobRowHash(parsed) !== parsed.hash) return mismatchedHead();
+  return { hash: parsed.hash, keyVersion: parsed.keyVersion, opened };
 }
 
 export function lastBlobIndexHash(workspace: string): string {
@@ -76,7 +74,7 @@ export function publishDefaultBlob(workspace: string, row: RowInput, privateKeyP
           !verifyHexDigestAny(prior.hash, sig.signature, getPurposeKeyHistory(workspace, "artifact-seal")))
         throw new Error("The previous blob index signature does not verify for the artifact-seal purpose.");
     } else if (sigBytes) return mismatchedHead();
-    checkContinuity(workspace, prior, maximumRow);
+    checkContinuity(workspace, prior);
   }
 
   const pending = { v: 1 as const, ...row, prev: prior?.hash ?? "" };

@@ -27,6 +27,7 @@
  * Provider-delegated ledger signing is refused here rather than half-supported:
  * its usage accounting reads the SQLite and JSONL streams only.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID, type KeyObject } from "node:crypto";
 import { join } from "node:path";
 import type { EvidenceEvent, SessionRecord } from "../../types.js";
@@ -103,6 +104,15 @@ function toEvent(row: Record<string, unknown>): EvidenceEvent {
 
 function toSession(row: Record<string, unknown>): SessionRecord {
   return { ...(row as unknown as SessionRecord), started_ts: Number(row.started_ts), ended_ts: numberOrNull(row.ended_ts) };
+}
+
+// Blob publication can need a cold continuity check while the writer already
+// holds the chain-head lock. Use its transaction and its selected driver. A
+// separate connection could wait on this writer or see an earlier snapshot.
+const publishing = new AsyncLocalStorage<{ workspace: string; rows: () => EvidenceEvent[] }>();
+export function postgresPublicationRows(workspace: string): EvidenceEvent[] | null {
+  const current = publishing.getStore();
+  return current?.workspace === workspace ? current.rows() : null;
 }
 
 function payloadSha(payload: string | Buffer | undefined): string {
@@ -198,7 +208,10 @@ export class PostgresSessionEventStore implements SessionEventStore {
         assertSessionWriteAllowed(input, last === undefined ? null : toEvent(last), this.readSessionRecord(input.sessionId));
         const prevHash = String(head.head_hash);
         const seq = Number(head.head_seq) + 1;
-        const stored = storeSessionPayload(this.workspace, this.getOpsPolicy(), input.payload);
+        const stored = publishing.run({ workspace: this.workspace,
+          rows: () => this.client.query(`${EVENT_SELECT} WHERE chain_id = $1 AND (canonical_payload_path IS NOT NULL OR payload_path IS NOT NULL OR blob_ref IS NOT NULL)`,
+            [this.chainId]).rows.map(toEvent)
+        }, () => storeSessionPayload(this.workspace, this.getOpsPolicy(), input.payload));
         const row = buildSessionEventRow({ id, ts, input, metaJson, stored, prevHash, sign: (digest) => this.signMonitorDigest(digest) });
         const values = [this.chainId, seq, ...EVENT_READ_COLUMNS.map((column) => row[column as keyof EvidenceEvent] ?? null)];
         this.client.query(

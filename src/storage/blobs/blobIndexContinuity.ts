@@ -7,7 +7,8 @@ import { openLedgerConnection } from "../../ledger/ledgerConnection.js";
 import { blobRowHash } from "../../keys/blobIndexState.js";
 import type { EvidenceEvent } from "../../types.js";
 import { readContainedStream } from "../../utils/containedFs.js";
-import { blobIndexRowSchema, type BlobIndexRow } from "./blobSchema.js";
+import { parseBlobIndexLine, maxBlobIndexRowBytes as rowLimit, type BlobIndexRow } from "./blobSchema.js";
+import { visitAlternateReferences } from "./alternateReferences.js";
 
 type Locator = Pick<EvidenceEvent, "canonical_payload_path" | "payload_path" | "payload_sha256" | "blob_ref">;
 type Entry = Pick<BlobIndexRow, "path" | "payloadSha256">;
@@ -20,13 +21,18 @@ const portable = (path: string) => path.replaceAll("\\", "/");
 export function matchesBlobIndex(event: Locator, indexed: ReadonlyMap<string, Entry>): boolean {
   const path = portable(event.canonical_payload_path ?? event.payload_path ?? "");
   const id = blob.exec(path)?.[1];
-  if (!id) return !/^blob_[a-z2-7]{26}$/.test(event.blob_ref ?? "") && !blob.test(portable(event.payload_path ?? ""));
+  if (!id) return !/^blob_[a-z2-7]{26}$/.test(event.blob_ref ?? "") &&
+    !path.endsWith(".blob") && !event.payload_path?.endsWith(".blob");
   const row = indexed.get(id);
   return !!row && (!event.blob_ref || event.blob_ref === id) && portable(row.path) === path &&
     (!event.payload_path || portable(event.payload_path) === path) && row.payloadSha256 === event.payload_sha256;
 }
 
-function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, Entry>) {
+export function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, Entry>) {
+  const check = (event: Locator) => {
+    if (!matchesBlobIndex(event, indexed)) throw new Error("The signed index no longer covers the retained ledger. Check the workspace before appending.");
+  };
+  visitAlternateReferences(workspace, check);
   const path = join(workspace, ".amc", "evidence.sqlite");
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return;
@@ -34,9 +40,7 @@ function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, E
   const { db } = openLedgerConnection(workspace, { readonly: true, unsignedSignatures: false });
   try {
     const rows = db.prepare("SELECT canonical_payload_path, payload_path, payload_sha256, blob_ref FROM evidence_events WHERE canonical_payload_path IS NOT NULL OR payload_path IS NOT NULL OR blob_ref IS NOT NULL");
-    for (const event of rows.iterate() as Iterable<Locator>) {
-      if (!matchesBlobIndex(event, indexed)) throw new Error("The signed index no longer covers the retained ledger. Check the workspace before appending.");
-    }
+    for (const event of rows.iterate() as Iterable<Locator>) check(event);
   } finally { db.close(); }
 }
 
@@ -51,7 +55,7 @@ export function rememberPublication(workspace: string, head: string, file: Stats
   publications.set(key, { head, stamp: stamp(file) });
 }
 
-export function checkContinuity(workspace: string, prior: { hash: string; opened: Stats } | null, rowLimit: number) {
+export function checkContinuity(workspace: string, prior: { hash: string; opened: Stats } | null) {
   const last = publications.get(resolve(workspace));
   if (prior && last && prior.hash === last.head && stamp(prior.opened) === last.stamp) return;
   const indexed = new Map<string, Entry>();
@@ -68,7 +72,7 @@ export function checkContinuity(workspace: string, prior: { hash: string; opened
       let start = 0;
       for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
         if (end - start >= rowLimit) throw new Error("An oversized row prevents checking the blob chain.");
-        const row = blobIndexRowSchema.parse(JSON.parse(chunk.toString("utf8", start, end)));
+        const row = parseBlobIndexLine(chunk.toString("utf8", start, end));
         if (row.v !== 1 || row.prev !== previous || row.hash !== blobRowHash(row) || indexed.has(row.blobId))
           throw new Error("The blob index chain changed before its signed head.");
         previous = row.hash;

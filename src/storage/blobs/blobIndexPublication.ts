@@ -1,5 +1,6 @@
 /** Blob-only local publication. Provider Sign never occurs in this module or its short final lock. */
 import { sign } from "node:crypto";
+import { checkLedgerReferences } from "./blobIndexContinuity.js";
 import { resolve } from "node:path";
 import { canonicalize } from "../../utils/json.js";
 import { readContainedOrNull } from "../../utils/containedFs.js";
@@ -52,6 +53,7 @@ export function finishBlobAppend(plan: PreparedBlobAppend, row: Omit<BlobIndexRo
   currentAuthority(plan.workspace, current);
   // Local signing occurs under the common lock: chain to the actual current valid head, including another legitimate append.
   const snapshot = snapshotBlobIndex(plan.workspace); verifyBlobAuthorityIndex(plan.workspace, current, snapshot);
+  checkLedgerReferences(plan.workspace, new Map(snapshot.rows.map(entry => [entry.blobId, entry])));
   const metadata = requirePreparedBlobMetadata(plan.workspace);
   if (!metadata.body.equals(plan.metadata.body) || !metadata.sidecar.equals(plan.metadata.sidecar)) throw new Error("blob-key metadata changed while write was prepared; retry");
   const child = getBlobIndexChildKey(plan.workspace); // rechecks the live vault/session and committed ciphertext, including cached keys

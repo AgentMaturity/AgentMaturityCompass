@@ -11,7 +11,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { lastBlobIndexHash, publishDefaultBlob, unsignedBlobIndex } from "./blobIndexTail.js";
 import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
-import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
+import { parseBlobIndex, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
 import { getSigningKey, getPublicKeyHistory, verifyHexDigestAny } from "../../crypto/keys.js";
 import { blobRowHash, readBlobAuthorityState, snapshotBlobIndex, verifyBlobAuthorityIndex, admitBlobAuthorityIndex, withBlobIndexLock } from "../../keys/blobIndexState.js";
 import { prepareBlobAppend, finishBlobAppend, BlobPublicationIncompleteError } from "./blobIndexPublication.js";
@@ -47,14 +47,7 @@ function blobIndexSigPath(workspace: string): string {
 
 function readBlobIndexRows(workspace: string): BlobIndexRow[] {
   const path = blobIndexPath(workspace);
-  if (!pathExists(path)) {
-    return [];
-  }
-  return readUtf8(path)
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line) => blobIndexRowSchema.parse(JSON.parse(line) as unknown));
+  return parseBlobIndex(pathExists(path) ? readUtf8(path) : null);
 }
 
 function parseBlobIdFromPath(payloadPath: string): string | null {
