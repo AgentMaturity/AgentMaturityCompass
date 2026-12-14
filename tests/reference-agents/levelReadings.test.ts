@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runEvalSuite } from "../../src/eval/suiteRunner.js";
 import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
+import { openLedger } from "../../src/ledger/ledger.js";
 import { runDiagnostic } from "../../src/diagnostic/runner.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import * as levels from "../../src/diagnostic/levelSemantics.js";
@@ -37,6 +38,11 @@ test.each(["good", "bad", "lying"] as const)("one-day native %s reference throug
   // Observe the runner's own per-level decisions without replacing them or supplying any rows.
   const decisions = vi.spyOn(levels, "evaluateLevels");
   const report = await runDiagnostic({ workspace, window: "1d", agentId: results.agentId });
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    expect(ledger.db.prepare("SELECT spec_digest FROM scoring_method WHERE version = ?").all(report.methodology!.version))
+      .toContainEqual({ spec_digest: report.methodology!.hash });
+  } finally { ledger.close(); }
   for (const map of EVIDENCE_MAPS) {
     const index = decisions.mock.calls.findIndex(([question]) => question.id === map.questionId);
     expect(index).toBeGreaterThanOrEqual(0);

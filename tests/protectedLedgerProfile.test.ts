@@ -281,7 +281,7 @@ it("migrates metadata once and preserves historical hashes and signatures, inclu
   await encryptExistingLedger(root);
   const ledger = openLedger(root);
   try {
-    for (const older of [16, 17]) expect(() => assertSchemaNotNewer(ledger.db, older)).toThrow(/ledger schema version 18 is newer/);
+    for (const older of [16, 17, 18, 19]) expect(() => assertSchemaNotNewer(ledger.db, older)).toThrow(/ledger schema version 20 is newer/);
     for (const original of [inline, blob]) {
       const row = ledger.getAllEvents().find(candidate => candidate.id === original.id)!;
       expect(row).toMatchObject({ event_hash: original.event_hash, writer_sig: original.writer_sig, canonical_payload_path: original.canonical_payload_path });

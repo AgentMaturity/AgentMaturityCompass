@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { Ledger } from "../ledger/ledger.js";
+import { indexScoringMethod } from "../ledger/scoringMethod.js";
 import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
 import { captureRunReportOutputs, runReportFailure } from "../ledger/runReportOutputs.js";
 import type { RunHashPublicationOptions } from "../ledger/runHashSignature.js";
@@ -14,6 +15,7 @@ function insertDiagnosticRun(ledger: Ledger, report: DiagnosticReport, targetPro
   runImmediateTransaction(ledger.db, () => {
     ledger.insertRun({ run_id: report.runId, window_start_ts: report.windowStartTs, window_end_ts: report.windowEndTs,
       target_profile_id: targetProfileId, report_json_sha256: report.reportJsonSha256, run_seal_sig: report.runSealSig, status: report.status });
+    if (report.methodology) indexScoringMethod(ledger, report.methodology.version, report.methodology.hash, Date.now());
     appendDiagnosticFailureReceipt(ledger, report);
   });
 }

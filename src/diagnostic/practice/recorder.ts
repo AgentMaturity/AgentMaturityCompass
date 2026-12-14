@@ -3,13 +3,14 @@ import { ed25519Signer, signDsse } from "../../attest/dsse.js";
 import { getSigningKey, getSigningPublicKeyPem } from "../../crypto/keys.js";
 import { getPurposeKeyHistory } from "../../keys/purposeKeys.js";
 import { openLedger, type Ledger } from "../../ledger/ledger.js";
+import { indexScoringMethod } from "../../ledger/scoringMethod.js";
 import { issuanceChecks, verifyLedgerForIssuance } from "../../ledger/issuanceVerification.js";
 import { resolveSessionStoreBackend } from "../../persistence/openSessionEventStore.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import type { TrustContext } from "../../trust/trustContext.js";
 import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { profileDigest } from "./profile.js";
+import { method, profileDigest } from "./profile.js";
 import { commitment, historyOf, matchResult, PRACTICE_PAYLOAD, practiceEntry, practiceResult, practiceSession, readProof,
   type PracticeBinding, type PracticeEntry, type PracticeObservation } from "./receipts.js";
 
@@ -34,6 +35,7 @@ function record(ledger: Ledger, item: PracticeEntry) {
   try {
     ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload, payloadExt: "json", inline: true,
       ts: item.at, meta: { auditType: "PRACTICE_V1", phase: item.phase } });
+    if (item.phase === "begin") indexScoringMethod(ledger, method, item.profile, item.at);
   } finally { ledger.sealSession(sessionId); }
 }
 

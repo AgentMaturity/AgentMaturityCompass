@@ -668,6 +668,28 @@ const migrations: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_task_queue_due ON task_queue(state, next_attempt_ts);
     `
+  },
+  {
+    version: 19,
+    // Query index only. The report or practice receipt carries the commitment. Never label older runs retroactively.
+    sql: `
+      CREATE TABLE IF NOT EXISTS scoring_method (
+        version TEXT NOT NULL, spec_digest TEXT NOT NULL CHECK(length(spec_digest) = 64), created_ts INTEGER NOT NULL,
+        PRIMARY KEY(version, spec_digest)
+      );
+    `
+  },
+  {
+    version: 20,
+    // The address and model live in signed configuration. Recheck the signed registration before use.
+    sql: `
+      CREATE TABLE IF NOT EXISTS external_targets (
+        target_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind = 'gateway'),
+        endpoint_ref TEXT NOT NULL, producer_key_id TEXT NOT NULL, created_ts INTEGER NOT NULL,
+        registration_event_id TEXT NOT NULL UNIQUE
+      );
+      CREATE INDEX IF NOT EXISTS idx_external_targets_agent ON external_targets(agent_id, created_ts);
+    `
   }
 ];
 
