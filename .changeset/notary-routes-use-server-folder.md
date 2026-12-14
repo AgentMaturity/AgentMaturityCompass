@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 The notary status, public key, log verification, sign and attestation HTTP routes no longer take a notary folder from the request. They use the folder the server process was started with: `AMC_NOTARY_DIR`, or `.amc-notary` in the server user's home folder. A request that names a notary folder, even with an empty or null value, is refused with 400, and the refusal names the `notaryDir` field.

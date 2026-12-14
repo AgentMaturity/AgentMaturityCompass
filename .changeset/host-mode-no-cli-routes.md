@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Host mode (Studio started with `AMC_HOST_DIR` set to a host folder; `amc up --demo` also runs in host mode) no longer offers Studio's CLI bridge. This is a breaking change for anyone who used it through the host router: every `/cli` path of a workspace (`/w/<id>/api/cli/...` and `/w/<id>/cli/...`) now answers 404 to every workspace role and to a host administrator; a caller signed in to the workspace gets the same answer as for an unknown path. A bridged command can name any folder and runs as the host's operating-system user, and a workspace owner is an owner of one workspace only. Run such commands in a terminal on the host instead.

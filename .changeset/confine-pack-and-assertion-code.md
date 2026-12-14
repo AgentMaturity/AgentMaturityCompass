@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Assertion code given to the custom assertion engine as JavaScript or Python text is now refused. The engine no longer compiles JavaScript text inside AMC's process or starts a Python child that inherits AMC's environment; the error names an eval suite's `script` or `tests` grader, which runs a check as code confined. No suite, pack, route or console action supplied such text before this change. `docs/security/custom-assertion-callers.md` lists every path that runs a check someone else wrote and what confines it.

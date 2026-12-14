@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Behind the host router, a workspace Studio no longer serves the identity configuration routes (every path under `/api/v1/identity`) or the adapter run route (`POST /api/v1/adapters/run`). It answers 404 to every caller, whatever their role, before reading the request body, as it already does for the CLI bridge. These routes act on the host (its folder, its signed sign-in configuration, a program run as its operating-system user), and a workspace role is scoped to one workspace.

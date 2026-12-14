@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 Studio's CLI bridge is now least privilege. This is a breaking change for anything that used the bridge as an OPERATOR or relied on Studio's environment in a bridged command.

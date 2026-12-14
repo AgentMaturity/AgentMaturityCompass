@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 A compact sign-in assertion must now carry both validity times, `notBefore` and `notOnOrAfter`, as finite numbers in milliseconds since the Unix epoch, with `notOnOrAfter` after `notBefore` and a declared lifetime of at most 10 minutes. The configured clock skew (`saml.security.acceptedClockSkewMs` in the signed `identity.yaml`) is honoured up to 5 minutes; a larger value still loads and is treated as 5 minutes. Before, an assertion without these times, or with a time that was not a number, never expired inside the verifier. This is a breaking change for an issuer of the compact format that omits a time, sends one that is not a number, or declares a window longer than 10 minutes: it must send both times and a window of at most 10 minutes. The sign-in route still answers 401 with `invalid SAML response` when an assertion is refused.

@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 `amc audit request create` and `amc audit request approve` now take their user from a signed-in session. This is a breaking change for unauthenticated use: both commands refuse to run without `--session-token-file <file>` (written by `amc approvals login`), and nothing is written when they refuse.

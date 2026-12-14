@@ -57,6 +57,17 @@ describe("release notes generator (P0-34)", () => {
     ]);
   });
 
+  test("does not hide a declared breaking change in a minor or patch list", () => {
+    const root = fixture({
+      auth: ["minor", "Changes login. This is a breaking change for old scripts."],
+      net: ["patch", "Changes a default.\n\nBreaking change: update the host list."],
+      docs: ["minor", "This is not a breaking change."]
+    }, NOTES(""));
+    expect(generateReleaseNotes(root, "2.0.0").problems).toEqual([
+      expect.stringMatching(/auth.*major/), expect.stringMatching(/net.*major/)
+    ]);
+  });
+
   test("refuses a changeset whose changelog-page line names an unknown command or a forbidden name (P0-34)", () => {
     const root = fixture({ ghost: ["patch", "`amc ghost run` is fixed.\n\nMore."], net: ["patch", "Refuses multicast addresses."],
       named: ["patch", "Mentions Multica by name."], real: ["patch", "`amc real` works."] }, NOTES(""));

@@ -164,6 +164,9 @@ export function generateReleaseNotes(root, version, changesets = readChangesets(
   const before = exists ? readFileSync(path, "utf8") : "";
   const after = applyBlocks(before || trainNotes(version, changesets), renderBlocks(changesets));
   const problems = [
+    ...changesets.filter(({ level, body }) => level !== "major" &&
+      /(?:^|[.!?]\s+)(?:this is a breaking change\b|breaking change:)/im.test(body))
+      .map(({ slug }) => `changeset \`${slug}\` declares a breaking change and needs a major bump with migration steps`),
     ...uncoveredBreaking(after, changesets).map((slug) => `breaking changeset \`${slug}\` is not cited in the Migration section`),
     ...findTruthClaims(relative, after).map((claim) => `line ${claim.line}: banned claim word "${claim.match}": ${claim.context}`),
     ...pageLineProblems(root, changesets)

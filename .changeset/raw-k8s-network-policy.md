@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": minor
+"agent-maturity-compass": major
 ---
 
 The raw Kubernetes manifests (`kubectl apply -k deploy/k8s`) now apply a NetworkPolicy, `deploy/k8s/networkpolicy.yaml`. It admits only ingress-nginx pods in the ingress-nginx namespace, and only on the Studio port (3212). It has effect only on a cluster whose network plug-in enforces NetworkPolicy; on any other cluster it changes nothing. Before this change the directory had no NetworkPolicy, so any pod in the cluster could connect to the Studio, gateway and proxy ports through the Service.
