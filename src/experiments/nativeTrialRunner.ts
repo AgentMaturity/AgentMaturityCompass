@@ -1,6 +1,8 @@
 import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { maxConversationTurns } from "../eval/conversationScript.js";
+import { deviceExerciseTransport, onDeviceModel, ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
+import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
@@ -45,6 +47,7 @@ export interface NativeTrialRunnerOptions {
   /** One more deny-only guard composed after the case-scope guard (D55: it can refuse a call, never allow one). */
   readonly extraGuard?: { readonly label: string; readonly guard: ToolGuard };
   /** Told the session id as soon as the session opens, so a caller can find its signed rows. */
+  readonly assertTurn?: () => void;
   readonly onSession?: (sessionId: string) => void;
   /** HP-36 third review: the folder the file tools confine every path to, in the resolution that opens it (an eval attempt). */
   readonly fileBoundary?: FileBoundary;
@@ -137,9 +140,11 @@ function configuredTrialRunner(options: NativeTrialRunnerOptions): TrialRunner {
     signal.addEventListener("abort", cancel, { once: true });
     let outcome: { ok: true } | { ok: false; reason: string };
     try {
+      options.assertTurn?.();
       outcome = signal.aborted ? { ok: false, reason: "trial aborted before its prompt" } : outcomeOf(await session.prompt(options.verbatimPrompt ? view.prompt : taskText(view)));
       for (const turn of turns) {
         if (!outcome.ok) break;
+        options.assertTurn?.();
         outcome = signal.aborted ? { ok: false, reason: "trial aborted before its follow-up" } : outcomeOf(await session.prompt(turn));
       }
     } catch (error) {
@@ -183,6 +188,17 @@ export interface TrialProviderSelection {
   readonly leaseToken?: string;
 }
 
+function trialRoute(selection: TrialProviderSelection, device: boolean): ReturnType<typeof nativeRouteFor> {
+  if (!device) return nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
+    ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
+  if (selection.providerId !== "ondevice" || !selection.model || selection.model !== onDeviceModel() ||
+      selection.baseUrl !== undefined || selection.credential !== undefined || selection.leaseToken !== undefined ||
+      (selection.maxTokens ?? 1024) !== 1024)
+    throw new Error("Choose the model included with AMC Preview for a station exercise.");
+  return { providerId: "ondevice", baseUrl: ON_DEVICE_ORIGIN, credentialRef: null,
+    models: [selection.model], adapter: openaiCompatibleAdapter, retry: { mode: "normal", maxRetries: 0 } };
+}
+
 /** The output token limit a trial request carries when the selection names none. */
 const DEFAULT_TRIAL_MAX_TOKENS = 1024;
 
@@ -191,9 +207,8 @@ const DEFAULT_TRIAL_MAX_TOKENS = 1024;
  * (never a value) and the effective token limit. The route is checked by the adapter registry first (an endpoint with
  * embedded credentials, a query or a fragment throws), so nothing invalid is ever recorded.
  */
-export function resolvedTrialRoute(selection: TrialProviderSelection): { providerId: string; model: string; baseUrl: string; credential: string | null; maxTokens: number } {
-  const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
-    ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
+export function resolvedTrialRoute(selection: TrialProviderSelection, deviceExercise?: true): { providerId: string; model: string; baseUrl: string; credential: string | null; maxTokens: number } {
+  const route = trialRoute(selection, deviceExercise !== undefined);
   new AdapterRegistry().register(route);
   return { providerId: route.providerId, model: route.models?.[0] ?? "", baseUrl: route.baseUrl,
     credential: route.credentialRef === null ? null : credentialRefName(route.credentialRef), maxTokens: selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS };
@@ -216,19 +231,22 @@ function checkedResponse(adapter: LlmAdapter, expected: string): LlmAdapter {
  * provider always dials through the runtime's own transport.
  */
 export function providerTrialRunner(workspace: string, agentId: string, selection: TrialProviderSelection,
-  options: Pick<NativeTrialRunnerOptions, "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "conversation" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport } = {}): { runTrial: TrialRunner; executorIdentity: string } {
-  const { stubTransport, ...extra } = options;
+  options: Pick<NativeTrialRunnerOptions, "assertTurn" | "verbatimPrompt" | "extraGuard" | "onSession" | "tools" | "fileBoundary" | "fixedContext" | "switches" | "personaSha256" | "instructionFiles" | "followUp" | "conversation" | "scriptedApproval"> & { readonly stubTransport?: HttpTransport; deviceExercise?: { system: string; prompts: string[] } } = {}): { runTrial: TrialRunner; executorIdentity: string } {
+  const { stubTransport, deviceExercise, ...extra } = options;
+  if (deviceExercise && (!options.conversation || options.conversation.length !== 1 ||
+      options.conversation[0] !== deviceExercise.prompts[1] || selection.maxSteps !== 1 || stubTransport))
+    throw new Error("A built-in station exercise requires exactly two reviewed prompts.");
   if (options.scriptedApproval !== undefined && (!stubTransport || selection.providerId !== STUB_PROVIDER_ID || selection.baseUrl))
     throw new Error("Scripted approval requires a scripted stub model.");
-  const route = nativeRouteFor(selection.providerId, { ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
-    ...(selection.credential === undefined ? {} : { credential: selection.credential }) }, selection.model);
+  const route = trialRoute(selection, deviceExercise !== undefined);
   const registry = new AdapterRegistry();
   const model = route.models?.[0] ?? "";
   // A scripted turn approves exactly one transmission, including on a rate limit.
   registry.register(options.conversation ? { ...route, retry: { mode: "normal", maxRetries: 0 },
     adapter: route.providerId === STUB_PROVIDER_ID ? route.adapter : checkedResponse(route.adapter, model) } : route);
   const credentials = new LocalCredentialsService({ projectDir: workspace, watch: false, projectEnvAdmitted });
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
+  const transport = deviceExercise ? deviceExerciseTransport(deviceExercise.system, deviceExercise.prompts) :
+    route.providerId === STUB_PROVIDER_ID ? stubTransport ?? stubProviderTransport({}) : undefined;
   return {
     executorIdentity: `native:${route.providerId}/${model}`,
     runTrial: nativeTrialRunner({ workspace, agentId, harnessVersion: amcVersion,

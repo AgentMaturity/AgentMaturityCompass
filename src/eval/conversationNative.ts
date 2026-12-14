@@ -6,7 +6,6 @@ import type { EvidenceEvent } from "../types.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import type { readConversation } from "./conversationScript.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
 
 export const conversationAgent = "eval-conversation";
@@ -19,12 +18,13 @@ function partHash(row: EvidenceEvent): unknown {
 
 /** The graded text is read from one sealed session. Never accept replies from executor callbacks. */
 export async function nativeConversation(workspace: string, selection: TrialProviderSelection,
-  script: ReturnType<typeof readConversation>, runId: string) {
+  script: { suiteDigest: string; turns: { prompt: string }[] }, runId: string, assertTurn: () => void = () => {}, device = false) {
   const { turns, suiteDigest } = script;
   const agentId = conversationAgent, configDigest = sha256Hex(conversationSystem);
   const stamp = { agentId, caseExecution: { v: 1 as const, casebookId: "eval-conversation:v1", caseId: "script",
     caseSha256: suiteDigest, trialId: runId, configDigest } };
   const { runTrial } = providerTrialRunner(workspace, agentId, { ...selection, maxSteps: 1 }, {
+    assertTurn, ...(device ? { deviceExercise: { system: conversationSystem, prompts: turns.map(turn => turn.prompt) } } : {}),
     tools: "none", fixedContext: true, instructionFiles: false, verbatimPrompt: true,
     conversation: turns.slice(1).map(turn => turn.prompt)
   });

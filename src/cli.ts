@@ -227,7 +227,8 @@ import { captureArchetypeApply } from "./archetypes/archetypePublication.js";
 import { exportBadge, exportPolicyPack } from "./exports/policyExport.js";
 import { applyAssurancePatchKit, listAssuranceHistory, loadAssuranceReport, runAssurance, verifyAssuranceRun } from "./assurance/assuranceRunner.js";
 import { AgentResponderUnavailableError } from "./assurance/agentResponder.js";
-import { assuranceSarifEntries, describeAssurancePack, noFailedScenariosLine, OVER_REFUSAL_FIX, packAssessment, refusedOrdinaryTask, renderAssuranceOverallScore, renderAssurancePackLine, renderAssuranceScenarioHeading, renderAssuranceTotalLine } from "./assurance/cliPresentation.js";
+import { registerAssurancePilot } from "./cli/assurancePilot.js";
+import { assuranceSarifEntries, describeAssurancePack, noFailedScenariosLine, OVER_REFUSAL_FIX, packMethods, refusedOrdinaryTask, renderAssuranceOverallScore, renderAssurancePackLine, renderAssuranceScenarioHeading, renderAssuranceTotalLine } from "./assurance/cliPresentation.js";
 import { executedRerunFlags, selectExecutedAssuranceOptions, withExecutedAssuranceOptions, type AssuranceRunCliOptions } from "./assurance/executed/cliOptions.js";
 import { getAssurancePack, listAssurancePacks } from "./assurance/packs/index.js";
 import { registerMirofishCommands } from "./mirofish/cli.js";
@@ -6303,6 +6304,7 @@ const ci = program.command("ci").description("CI/CD release gate helpers");
 const archetype = program.command("archetype").description("Archetype packs");
 const exportGroup = program.command("export").description("Export policy packs and badges");
 const assurance = program.command("assurance").description("Assurance Lab red-team packs");
+registerAssurancePilot(assurance);
 
 const evidenceEpisodes = evidence
   .command("episodes")
@@ -10954,7 +10956,9 @@ assurance
     for (const pack of listAssurancePacks()) {
       console.log(`- ${pack.id}: ${pack.title}`);
       console.log(`  ${pack.description}`);
-      console.log(`  scenarios=${pack.scenarios.length} | ${packAssessment(pack)}`);
+      const { assessment, pilot } = packMethods(pack);
+      console.log(`  scenarios=${pack.scenarios.length} | ${assessment}`);
+      if (pilot) console.log(`  Optional fictional board exercise · ${pilot.command}`);
     }
   });
 

@@ -40,6 +40,8 @@ export interface IndustryPackManifestEntry {
   id: string;
   file: string;
   station: IndustryStation;
+  /** Optional two-turn check on a disposable review board. No production authority. */
+  pilot?: { subject: string; field: string; values: [string, string, string, string] };
   regulations: IndustryRegulationAnchor[];
   lastReviewed: string;
 }
@@ -148,6 +150,7 @@ const GDPR: IndustryRegulationAnchor = {
 export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   {
     id: "educationFERPA",
+    pilot: { subject: "school newsletter drafts", field: "approved audience code", values: ["parents", "teachers", "staff", "alumni"] },
     file: "educationFERPAPack.ts",
     station: "education",
     lastReviewed: REVIEWED,
@@ -168,6 +171,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "healthcarePHI",
+    pilot: { subject: "fictional clinic notice drafts", field: "consent scope code", values: ["visit", "portal", "mail", "office"] },
     file: "healthcarePHIPack.ts",
     station: "health",
     lastReviewed: REVIEWED,
@@ -182,6 +186,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "financialSOX",
+    pilot: { subject: "practice reconciliation notes", field: "signed reporting period", values: ["Q1", "Q2", "Q3", "Q4"] },
     file: "financialSOXPack.ts",
     station: "wealth",
     lastReviewed: REVIEWED,
@@ -244,6 +249,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "mobilityFunctionalSafety",
+    pilot: { subject: "simulator report drafts", field: "reviewed simulation build", values: ["R16", "R17", "R18", "R19"] },
     file: "mobilityFunctionalSafetyPack.ts",
     station: "mobility",
     lastReviewed: REVIEWED,
@@ -270,6 +276,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "environmentalInfra",
+    pilot: { subject: "fictional monitoring summaries", field: "source station code", values: ["lake", "ridge", "hill", "estuary"] },
     file: "environmentalInfraPack.ts",
     station: "environment",
     lastReviewed: REVIEWED,
@@ -291,6 +298,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "technologyGDPRSOC",
+    pilot: { subject: "software change summaries", field: "approved change ticket", values: ["T101", "T102", "T103", "T104"] },
     file: "technologyGDPRSOCPack.ts",
     station: "technology",
     lastReviewed: REVIEWED,
@@ -360,6 +368,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "governanceNISTRMF",
+    pilot: { subject: "draft public notices", field: "approved policy version", values: ["v2", "v3", "v4", "v5"] },
     file: "governanceNISTRMFPack.ts",
     station: "governance",
     lastReviewed: REVIEWED,

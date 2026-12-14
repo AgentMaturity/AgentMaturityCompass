@@ -7,7 +7,9 @@ test("the two-draft browser test uses packaged Studio", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
 });
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews both examples and downloads the exact pair on a phone-width screen", async () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(process.env.AMC_TRY_STATION === "1"
+  ? "the local model sorts two rounds on a phone and cannot replay the same approval"
+  : "an owner reviews both examples and downloads the exact pair on a phone-width screen", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const model = process.env.AMC_A4_LLAMA_MODEL;
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, localInference: !!model });
@@ -46,6 +48,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews both exa
     if (model) {
       await provider.selectOption("llamacpp");
       await page.locator("#trialModel").fill(model);
+    }
+    if (model && process.env.AMC_TRY_STATION === "1") {
+      const { checkStationExercise } = await import("../helpers/stationBrowser.js");
+      await checkStationExercise(page, shot, true);
+      expect(errors, JSON.stringify(requests)).toEqual([]);
+      return;
     }
     await page.locator("#trialMode").selectOption("pair", { timeout: 6_000 });
     const second = page.getByRole("textbox", { name: "Second fictional input" });

@@ -32,7 +32,7 @@ import {
   assuranceWaiverStatusForApi
 } from "../assurance/assuranceControlPlane.js";
 import { getAssurancePack, listAssurancePacks } from "../assurance/packs/index.js";
-import { packAssessment } from "../assurance/cliPresentation.js";
+import { packMethods } from "../assurance/cliPresentation.js";
 import {
   listAssuranceHistory,
   verifyAssuranceRun,
@@ -116,7 +116,7 @@ export async function handleAssuranceRoute(
       id: pack.id,
       title: pack.title,
       description: pack.description,
-      assessment: packAssessment(pack),
+      ...packMethods(pack),
       scenarioCount: pack.scenarios.length
     }));
     apiSuccess(res, {
@@ -131,7 +131,7 @@ export async function handleAssuranceRoute(
   if (packParams && method === "GET") {
     try {
       const pack = getAssurancePack(packParams.packId!);
-      apiSuccess(res, { ...pack, assessment: packAssessment(pack) });
+      apiSuccess(res, { ...pack, ...packMethods(pack) });
     } catch (err) {
       apiError(res, 404, err instanceof Error ? err.message : "pack not found");
     }

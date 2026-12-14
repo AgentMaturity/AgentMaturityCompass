@@ -163,7 +163,8 @@ function registerRun(suite: Command): void {
           throw new Error("Use --conversation on a JSON file, with either a native provider and model or one registered --target. Remove other overrides.");
         const { runConversation } = await import("./eval/conversation.js");
         const { loadTrustContext } = await import("./trust/trustContext.js");
-        const data = await runConversation(process.cwd(), loadTrustContext(), suitePath, opts);
+        const selection = opts.target === undefined ? opts : { target: opts.target, approveConversation: opts.approveConversation };
+        const data = await runConversation(process.cwd(), loadTrustContext(), suitePath, selection);
         if (data.phase === "review") {
           const label = envelopeForUnboundResult({ producer: "eval-conversation:review", method: "executed_test", now: Date.now() });
           if (!emitClaimResult(`Review ${data.turns} scripted turns for ${t(data.model)} via ${t(data.destination)}. No messages sent.`, data, label, opts)) {

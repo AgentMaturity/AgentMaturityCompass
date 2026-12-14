@@ -1,0 +1,49 @@
+import { readFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { expect } from "vitest";
+
+export async function checkStationExercise(page: Page, shot: (name: string) => Promise<void>, retry = false) {
+  const { expect: check } = await import("@playwright/test");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 20_000 });
+  const path = "/trial/station/";
+  const seen: string[] = [];
+  page.on("request", req => { if (req.url().includes(path)) seen.push(req.url().split("/").at(-1)!); });
+  await page.locator("#trialMode").selectOption("station", { timeout: 10_000 });
+  await check(page.locator("#trialExample")).toBeDisabled();
+  await shot("01-cards");
+  await click("Review the exercise");
+  const heading = async () => (await page.locator("#trialAlert").textContent()) || (await page.locator("#tryHeading").textContent());
+  await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");
+  await check(page.locator("#stationReview")).toContainText("Digital Health Record");
+  await shot("02-rules");
+  expect(seen).toEqual(["review"]);
+  await click("Change setup");
+  await check(page.locator("#trialMode")).toHaveValue("station");
+  await click("Review the exercise");
+  await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");
+  let duplicateStatus = 0;
+  if (retry) await page.route("**/trial/station/run", async route => {
+    const result = await route.fetch({ timeout: 190_000 });
+    if (result.ok()) duplicateStatus = (await route.fetch({ timeout: 30_000 })).status();
+    await route.fulfill({ response: result });
+  });
+  await click("Run both rounds");
+  await expect.poll(heading, { timeout: 210_000, interval: 1000 }).toBe("Check the decisions");
+  expect(seen).toEqual(["review", "review", "run"]);
+  if (retry) expect(duplicateStatus).toBe(409);
+  await shot("03-decisions");
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click("Save exercise evidence")]);
+  expect(file.suggestedFilename()).toBe("AMC-health-1.json");
+  const key = await page.locator("#stationResult code").first().textContent();
+  const { verifyPilot } = await import("../../src/assurance/stationPilot.js");
+  const result = verifyPilot(JSON.parse(await readFile(await file.path(), "utf8")), key!);
+  expect(result).toMatchObject({ station: "health", variant: 1, source: "native", tier: "OBSERVED" });
+  await check(page.locator("#stationResult")).toContainText(`${result.matched} of 2 rounds matched`);
+  console.log("Recorded station rounds", result.matched, "matched,", result.replayed, "replayed.");
+  await click("Try different cards");
+  await expect.poll(heading, { timeout: 30_000 }).toBe("Check a change in permission");
+  await check(page.locator(".try-forge")).toContainText("Fictional exercise 2.");
+  expect(seen).toEqual(["review", "review", "run", "review"]);
+  await click("Change setup");
+  await page.locator("#trialMode").selectOption("example");
+}

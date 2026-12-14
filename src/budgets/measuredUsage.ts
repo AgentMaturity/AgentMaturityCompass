@@ -9,7 +9,7 @@ export function isBridgeReceipt(row: { runtime: string; event_type: string }, me
 /** Rehearsals consume their real provider budget but never count as ordinary operational activity. */
 export function excludeFromLiveTraffic(row: { runtime: string; event_type: string }, meta: Record<string, unknown>): boolean {
   return isBridgeReceipt(row, meta) || (row.runtime === "gateway" && meta.practiceBatch !== undefined) ||
-    meta.auditType === "VOICE_LIVEKIT_V1" || meta.auditType === "EVAL_CONVERSATION_V1" ||
+    meta.auditType === "VOICE_LIVEKIT_V1" || meta.auditType === "EVAL_CONVERSATION_V1" || meta.auditType === "EVAL_STATION_V1" ||
     meta.reviewedExample === true || meta.caseExecution != null;
 }
 

@@ -703,6 +703,10 @@ async function dispatch(route: A4Route): Promise<void> {
         const { handleParallelDrafts } = await import("./parallelDrafts.js");
         return handleParallelDrafts(route, projectId, drafts[1]!);
       }
+      if (tail === "/trial/station/review" || tail === "/trial/station/run") {
+        const { handleStationTrial } = await import("./stationTrial.js");
+        return handleStationTrial(route, projectId, tail.endsWith("/run"));
+      }
       if (tail === "/trial/manifest") {
         const { handleTrialManifest } = await import("./trialRouter.js");
         return handleTrialManifest(route, projectId);

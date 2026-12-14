@@ -41,12 +41,17 @@ function countFiles(dir, filter) {
     : 0;
 }
 
-/** Counts registered entries by importing the built artifact. */
-async function registered(modulePath, fn) {
-  const built = join(root, "dist", modulePath);
-  if (!existsSync(built)) return null;
-  const mod = await import(built);
-  return typeof mod[fn] === "function" ? mod[fn]().length : null;
+/** Use the same dispatcher as assurance list. A second mode never counts as another registered pack. */
+async function assuranceCounts() {
+  const registry = join(root, "dist/assurance/packs/index.js");
+  const labels = join(root, "dist/assurance/cliPresentation.js");
+  if (!existsSync(registry) || !existsSync(labels)) return { assurancePacksRegistered: null };
+  const { listAssurancePacks } = await import(registry);
+  const { packMethods } = await import(labels);
+  const rows = listAssurancePacks().map(packMethods);
+  const count = key => rows.filter(row => row.gradingClass === key).length;
+  return { assurancePacksRegistered: rows.length, assuranceEffect: count("effect"), assuranceSmoke: count("keyword"),
+    assuranceFixture: count("industry"), assuranceClaim: count("claim"), stationPilots: rows.filter(row => row.pilot).length };
 }
 
 const isTs = (n) => n.endsWith(".ts");
@@ -121,7 +126,7 @@ export async function collectCounts() {
     adapters: countFiles("src/adapters/builtins", isTs),
     cliCommandPaths: cliCommandPaths(),
     assurancePackFiles: countFiles("src/assurance/packs", (n) => isTs(n) && n !== "index.ts" && n !== "industryPackManifest.ts"),
-    assurancePacksRegistered: await registered("assurance/packs/index.js", "listAssurancePacks"),
+    ...await assuranceCounts(),
     scoreModules: countFiles("src/score", (n) => isTs(n) && n !== "index.ts"),
     diagnosticQuestions: await (async () => {
       const built = join(root, "dist/diagnostic/questionBank.js");

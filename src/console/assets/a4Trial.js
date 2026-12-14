@@ -6,6 +6,7 @@ import { mountExistingAgent } from "./a4ExistingAgent.js";
 import { mountChatGPT } from "./a4ChatGPT.js";
 import { readReplyRules } from "./a4TrialChecks.js";
 import { pairMessage, pairResult, reviewPair, saveFile, savePair } from "./a4Drafts.js";
+import { stationReview, stationResult } from "./a4Station.js";
 import * as view from "./a4TrialView.js";
 
 const native = "/api/v1/native-tasks";
@@ -39,7 +40,7 @@ export async function mountTrial() {
   const starters = [view.general, ...catalog.starters];
   let pack = starters.find(item => item.id === params.get("pack")) ?? view.general;
   let draft = view.draftFor(pack), saved = {}, project, config, previous = [], review, task;
-  let suggestedFor, pairInput, pairResultData, pairReceipt;
+  let suggestedFor, pairInput, pairResultData, pairReceipt, exercise;
   let selection = { provider: catalog.onDevice ? "ondevice" : "stub", example: pack.example };
   let step = 0, busy = false, pending, pollGeneration = 0;
   // Clear sensitive inputs even if the browser preserves this page in its back-forward cache.
@@ -96,7 +97,7 @@ export async function mountTrial() {
     pack = item;
     draft = view.draftFor(pack);
     selection.example = pack.example;
-    pairInput = undefined;
+    pairInput = exercise = undefined;
     draw(0, view.choose(starters, pack), false);
     if (focus) root.querySelector(focus)?.focus({ preventScroll: true });
   }
@@ -198,19 +199,22 @@ export async function mountTrial() {
     const allowed = !["stub", "handoff"].includes(provider.id);
     const local = provider.id === "stub" || provider.local === true;
     const modes = el("trialMode");
-    for (const [mode, visible] of [["pair", local], ["practice", allowed]]) {
+    const stationAllowed = !!pack.id && provider.local === true && provider.id !== "stub";
+    for (const [mode, visible] of [["pair", local], ["practice", allowed], ["station", stationAllowed]]) {
       const option = modes.querySelector(`option[value="${mode}"]`);
       option.disabled = option.hidden = !visible;
       if (!visible && modes.value === mode) modes.value = "example";
     }
     const practice = allowed && modes.value === "practice", pair = local && modes.value === "pair";
+    const station = stationAllowed && modes.value === "station";
+    el("trialStationNote").hidden = !station;
     el("trialModeField").hidden = modes.disabled = !allowed && !local;
     el("trialPair").hidden = el("trialPair").disabled = !pair;
-    el("trialConnect").querySelector("button[type=submit]").textContent = pair ? "Review both drafts" : view.reviewLabel(provider);
-    el("trialExampleField").hidden = practice;
-    el("trialExample").disabled = practice;
+    el("trialConnect").querySelector("button[type=submit]").textContent = pair ? "Review both drafts" : station ? "Review the exercise" : view.reviewLabel(provider);
+    el("trialExampleField").hidden = practice || station;
+    el("trialExample").disabled = practice || station;
     el("trialPracticeNote").hidden = !practice;
-    el("replyRules").hidden = practice || pair || el("trialProvider").value === "handoff";
+    el("replyRules").hidden = practice || pair || station || el("trialProvider").value === "handoff";
     el("checkFields").disabled = el("replyRules").hidden;
     updateSuggestion();
   }
@@ -233,6 +237,11 @@ export async function mountTrial() {
     if (provider.id === "chatgpt" && !fields.get("Model")) throw new Error("Connect ChatGPT and choose a model first.");
     const practice = fields.get("mode") === "practice";
     const example = el("trialExample").value.trim();
+    if (fields.get("mode") === "station") {
+      selection = { provider: provider.id, model: provider.id === "ondevice" ? provider.model : fields.get("Model").trim(),
+        connection: "local", example, station: true };
+      return prepareStation(1);
+    }
     if (!practice && !example) throw new Error("Write a fictional example first.");
     // Reuse Studio's validation without an executable request. Only copy the user's brief, never a workspace system prompt.
     if (provider.id === "handoff") {
@@ -260,6 +269,29 @@ export async function mountTrial() {
     }
     suggestedFor = fields.has("suggestedPhrase") ? selection : undefined;
     return prepareExample();
+  }
+  async function prepareStation(variant) {
+    const request = { provider: selection.provider, model: selection.model, clientRequestId: uuid(), expectedHeadSeq: project.headSeq, variant };
+    const data = await post(path() + "/trial/station/review", request);
+    exercise = { request: { ...request, reviewDigest: data.reviewDigest, confirmed: true }, review: data };
+    draw(3, view.frame(3, "Check a change in permission", stationReview(data), project));
+  }
+  async function stationAction(action) {
+    if (action === "station-proof" && exercise.result) {
+      const name = "AMC-" + exercise.result.station + "-" + exercise.result.variant + ".json";
+      return saveFile(JSON.stringify(exercise.result.proof) + "\n", name, "application/json");
+    }
+    if (action === "station-next") return prepareStation(exercise.request.variant % 256 + 1);
+    if (action !== "station-run" || exercise.result) return;
+    draw(4, view.frame(4, "Checking both rounds", '<p role="status">Keep this page open while AMC records the replies and checks the lists.</p>', project));
+    try {
+      exercise.result = await post(path() + "/trial/station/run", exercise.request);
+      selection.station = false;
+      draw(4, view.frame(4, "Check the decisions", stationResult(exercise.result, exercise.review), project));
+    } catch (error) {
+      draw(4, view.frame(4, "No result to show", '<p>Check your model connection and recorder. No result can be confirmed here.</p><button type="button" data-trial="again">Return to my job</button>', project));
+      throw error;
+    }
   }
   async function draftAction(action) {
     const request = { ...review.request, reviewDigest: review.digest, confirmed: true };
@@ -396,7 +428,7 @@ export async function mountTrial() {
       const selected = config.providers.find(item => item.id === event.target.value);
       el("trialConnectionFields").innerHTML = view.connectionOptions(selected);
       const submit = el("trialConnect").querySelector("button[type=submit]");
-      if (el("trialMode").value !== "pair") submit.textContent = view.reviewLabel(selected);
+      if (!["pair", "station"].includes(el("trialMode").value)) submit.textContent = view.reviewLabel(selected);
       submit.disabled = false;
       if (selected.id === "chatgpt") mountChatGPT(post);
     }
@@ -425,6 +457,7 @@ export async function mountTrial() {
     }
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
+    if (action?.startsWith("station-")) return void perform(() => stationAction(action));
     if (action?.startsWith("pair-")) return void perform(() => draftAction(action));
     if (action === "custom") {
       draft = { ...view.draftFor(pack), name: "", job: "", check: "" };

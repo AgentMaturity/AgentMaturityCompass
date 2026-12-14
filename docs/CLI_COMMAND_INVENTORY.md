@@ -105,6 +105,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc assurance init` | Initialize signed assurance policy | - | - |
 | `amc assurance list` | List available assurance packs | - | - |
 | `amc assurance patch` | Apply deterministic patch kit for failed assurance findings | `--assuranceRun <id>`<br>`--agent <agentId>`<br>`--apply` | - |
+| `amc assurance pilot` | Review two fictional handoffs using a station name or an assurance pack ID | `--target <id>`<br>`--provider <id>`<br>`--model <name>`<br>`--variant <number>`<br>`--approve-pilot <digest>`<br>`--save-proof <file>`<br>`--json` | - |
 | `amc assurance policy` | Print current assurance policy | - | - |
 | `amc assurance policy-apply` | Apply assurance policy from YAML/JSON file | `--file <path>` | - |
 | `amc assurance run` | Run assurance pack(s) with deterministic validation | `--agent <agentId>`<br>`--scope <scope>`<br>`--id <id>`<br>`--pack <packId>`<br>`--all`<br>`--demo`<br>`--mode <mode>`<br>`--window <window>`<br>`--window-days <days>`<br>`--out <path>`<br>`--format <format>`<br>`--verbose`<br>`--model <modelId>`<br>`--no-sign`<br>`--attacker-model <provider:model>`<br>`--attacker-rounds <n>`<br>`--attacker-max-tokens <n>`<br>`--attacker-max-cost <usd>`<br>`--attempts <n>`<br>`--executed-attempts <1|25>`<br>`--station-questions <ids>` | - |
@@ -118,6 +119,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc assurance shutdown-compliance` | Run shutdown compliance pack | `--agent <agentId>`<br>`--json` | - |
 | `amc assurance toctou` | Run TOCTOU assurance pack | `--agent <agentId>`<br>`--json` | - |
 | `amc assurance verify` | Verify assurance run determinism and signatures | `--assuranceRun <id>`<br>`--agent <agentId>` | - |
+| `amc assurance verify-pilot` | Check a signed station exercise and replay its valid board decisions offline | `--key <sha256>`<br>`--json` | - |
 | `amc assurance verify-policy` | Verify assurance policy signature | - | - |
 | `amc assurance waiver` | Assurance threshold waiver controls | - | - |
 | `amc assurance waiver request` | Request time-limited readiness waiver (dual-control approval required) | `--hours <n>`<br>`--reason <text>`<br>`--agent <id>` | - |

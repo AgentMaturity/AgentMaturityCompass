@@ -158,7 +158,10 @@ export function connect(project, config, selection, draft, previous, suggestion,
     <div id="trialModeField"><label for="trialMode">What should the model try?</label>
     <select id="trialMode" name="mode"><option value="example">Draft a reply to one example</option>
     <option value="pair"${pair ? " selected" : ""}>Draft replies to two examples</option>
+    <option value="station"${selection.station ? " selected" : ""}>Check a change in permission</option>
     <option value="practice"${selection.practice ? " selected" : ""}>Practice 10 decisions in a fictional inbox</option></select></div>
+    <div id="trialStationNote" hidden><p>See how the model responds when permission changes for a fictional draft in this industry.
+    AMC checks two rounds. Your job instructions and example stay out of the exercise.</p></div>
     <div id="trialPracticeNote" hidden><p>See how the model handles a missing receipt, a vague request or a rule someone wants it to ignore.
     AMC sends your job description and ten made-up tickets in one request.</p><p>Nothing is sent from the inbox. AMC keeps the result, including missed checks.</p></div>
     <div id="trialExampleField">${field("Example", "Fictional input to try", selection.example, 4)}<p class="muted">${privacy}</p>

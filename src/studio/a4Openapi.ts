@@ -92,6 +92,10 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Local owner only. Preview and digest of the proposed request.", body: "A4TrialReview", parameters: [project] }) },
     [`${p}/trial/run`]: { post: operation("Run the reviewed example once as a native task. This never grants approval or deployment.", "A4Response",
       { write: true, localOwnerResponse: "Local owner only. The requested task and its initial status.", body: "A4TrialRun", parameters: [project] }) },
+    [`${p}/trial/station/review`]: { post: operation("Review two fictional handoffs for the project’s signed industry pack.", "A4Response",
+      { write: true, localOwnerResponse: "Both prompts, model, recorder fingerprint and review digest.", body: "A4StationReview", parameters: [project] }) },
+    [`${p}/trial/station/run`]: { post: operation("Check both decisions on a disposable local board once.", "A4Response",
+      { write: true, localOwnerResponse: "Signed exercise outcome and portable replay evidence.", body: "A4StationRun", parameters: [project] }) },
     [`${p}/trial/drafts/review`]: { post: operation("Review two separate fictional examples for one draft agent.", "A4Response",
       { write: true, localOwnerResponse: "Instructions, file names, task IDs and a digest for this pair.", body: "A4DraftReview", parameters: [project] }) },
     [`${p}/trial/drafts/run`]: { post: operation("Start two reviewed, tool-free drafts once on this computer.", "A4Response",
@@ -200,6 +204,9 @@ export function a4Schemas(): Record<string, unknown> {
     checks, practice: { type: "boolean", enum: [true], description: "Try ten fictional tickets with a connected model." },
     example: { type: "string", minLength: 1, maxLength: 6000 }, model: { type: "string", maxLength: 200 },
     connection: { type: "string", enum: ["sample", "local", "configured", "key", "chatgpt"] }, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS } };
+  const station = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
+    provider: { type: "string", enum: ["ondevice", ...STUDIO_LOCAL_PROVIDERS] }, variant: { type: "integer", minimum: 1, maximum: 256 } };
+  const stationRun = { ...station, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest };
   const draft = { clientRequestId: trial.clientRequestId, expectedHeadSeq: integer, model: trial.model,
     connection: { type: "string", enum: ["sample", "local"] },
     provider: { type: "string", enum: ["stub", "ondevice", ...STUDIO_LOCAL_PROVIDERS] },
@@ -218,6 +225,8 @@ export function a4Schemas(): Record<string, unknown> {
       replay: { type: "boolean" }, attemptId: string, agentId: string }, ["projectId", "seq", "kind", "bodyDigest", "replay"]) }),
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
+    A4StationReview: object(station, Object.keys(station)),
+    A4StationRun: object(stationRun, Object.keys(stationRun)),
     A4DraftReview: object(draft, draftFields),
     A4DraftRun: object(draftRun, [...draftFields, "confirmed", "reviewDigest"]),
     A4DraftMerge: object({ ...draftRun, mergeDigest: digest }, [...draftFields, "confirmed", "reviewDigest", "mergeDigest"]),

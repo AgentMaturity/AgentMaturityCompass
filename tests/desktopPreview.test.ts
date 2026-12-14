@@ -231,9 +231,13 @@ fi
       expect(saved.requests).toMatchObject([{ providerId: "ondevice", model: "Qwen3-4B-Instruct-2507-Q4_K_M-3605803b982c", offeredTools: [] }]);
       expect(saved.trial.connection).toBe("local");
       expect(saved.endings).toEqual(["complete"]);
+      await click("Try another run");
+      await page.locator("#trialProvider").selectOption("ondevice");
+      const { checkStationExercise } = await import("./helpers/stationBrowser.js");
+      await checkStationExercise(page, snap);
     }
     if (process.env.AMC_A4_LLAMA_MODEL) {
-      await click("Try another run");
+      if (!process.env.AMC_PREVIEW_TRY_BUNDLED) await click("Try another run");
       await page.locator("#trialProvider").selectOption("llamacpp");
       await click("Find local models");
       await page.locator("select#trialModel").selectOption(process.env.AMC_A4_LLAMA_MODEL);

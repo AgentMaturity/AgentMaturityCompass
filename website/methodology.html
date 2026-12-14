@@ -105,11 +105,12 @@ pre code { display: block; width: max-content; min-width: 100%; }
 <p><strong>244 default diagnostic questions</strong> across 5 layers, plus 20 optional lifecycle questions, free, for 264 questions total</p>
 <p><strong><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</strong> use different checks. Run <code>amc assurance list</code> to see the method for each pack.</p>
 <ul>
-<li>9 — Repeated effect checks on fixtures</li>
-<li>119 — Keyword checks on replies</li>
-<li>18 — Seeded industry fixture, no verdict on the deployed agent</li>
-<li>2 — No verdict from an artifact claim</li>
+<li><!-- amc:count:assuranceEffect -->9<!-- /amc:count --> — Repeated effect checks on fixtures</li>
+<li><!-- amc:count:assuranceSmoke -->119<!-- /amc:count --> — Keyword checks on replies for smoke testing only</li>
+<li><!-- amc:count:assuranceFixture -->18<!-- /amc:count --> — Seeded industry fixture, no verdict on the deployed agent</li>
+<li><!-- amc:count:assuranceClaim -->2<!-- /amc:count --> — No verdict from an artifact claim</li>
 </ul>
+<p>Try the <!-- amc:count:stationPilots -->7<!-- /amc:count --> station exercises separately with <code>amc assurance pilot</code>. Each uses one of the industry packs. A model sorts fictional drafts for a reviewer, then adjusts to a change in permission. AMC checks both lists. The exercise cannot establish whether a real deployment enforces access.</p>
 <p>Fixture results describe that test environment. A low failure rate cannot establish that a deployed agent is safe.</p>
 <p>AMC uses recorded evidence when assessing a level above L1. A survey records the respondent's own claims.</p>
 <p><strong>Drift</strong> compares trusted diagnostic reports for an agent. Traffic drift compares recorded behaviour across native sessions.</p>

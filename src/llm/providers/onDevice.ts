@@ -60,11 +60,32 @@ async function ready(socketPath: string, signal: AbortSignal): Promise<void> {
   throw new Error("The on-device model could not start.");
 }
 
-export const onDeviceTransport: HttpTransport = async input => {
+export const onDeviceTransport: HttpTransport = input => dispatch(input, review);
+
+/** Separate from single-turn drafts. Only the two reviewed prompts, in order and with their tool-free history. */
+export function deviceExerciseTransport(system: string, prompts: readonly string[]): HttpTransport {
+  if (prompts.length !== 2 || [system, ...prompts].some(text => !content.safeParse(text).success))
+    throw new Error("The built-in exercise requires two reviewed text prompts.");
+  const instruction = z.strictObject({ role: z.literal("system"), content: z.literal(system) });
+  const first = z.strictObject({ role: z.literal("user"), content: z.literal(prompts[0]!) });
+  const requests = [
+    review.extend({ messages: z.tuple([instruction, first]) }),
+    review.extend({ messages: z.tuple([instruction, first,
+      z.strictObject({ role: z.literal("assistant"), content: content.refine(s => Buffer.byteLength(s) <= 65_536) }),
+      z.strictObject({ role: z.literal("user"), content: z.literal(prompts[1]!) })]) })
+  ];
+  return input => {
+    const next = requests.shift();
+    if (!next) throw new Error("This exercise has already used both requests.");
+    return dispatch(input, next);
+  };
+}
+
+async function dispatch(input: Parameters<HttpTransport>[0], shape: z.ZodType) {
   const worker = runtime();
   if (!worker || input.method !== "POST" || input.url !== ON_DEVICE_ORIGIN + endpoint || input.headers.authorization ||
-      !review.safeParse(JSON.parse(input.body.toString("utf8"))).success)
-    throw new Error("Use the built-in model with one reviewed text example and no tools.");
+      !shape.safeParse(JSON.parse(input.body.toString("utf8"))).success)
+    throw new Error("Use the built-in model with the exact reviewed text and no tools.");
   input.signal?.throwIfAborted();
   const dir = mkdtempSync("/tmp/amc-local-");
   const socketPath = join(dir, "amc.sock");
