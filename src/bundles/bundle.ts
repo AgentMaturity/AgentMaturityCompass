@@ -874,7 +874,7 @@ export async function verifyEvidenceBundle(bundleFile: string, trust: TrustConte
 
       for (const entry of manifest.files) {
         const full = join(extracted.rootDir, entry.path);
-        if (!pathExists(full)) {
+        if (!actualFiles.includes(entry.path)) {
           continue;
         }
         const bytes = readFileSync(full);

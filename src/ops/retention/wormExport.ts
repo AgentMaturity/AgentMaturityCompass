@@ -29,6 +29,7 @@ import type { EvidenceEvent } from "../../types.js";
 import { ensureDir, pathExists } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
+import { containedPath } from "../../utils/pathSafety.js";
 import { listRetentionSegments, verifyRetentionSegment } from "./retentionArchive.js";
 import { sideTableSegment, verifySideTableSegment } from "./wormSideTables.js";
 import { retentionSegmentManifestSchema, retentionSegmentSignatureSchema } from "./retentionSchema.js";
@@ -170,7 +171,13 @@ export async function exportRetentionSegments(p: { workspace: string; target: Wo
 }
 
 function readObject(objectsDir: string, object: WormObject, errors: string[]): Buffer | null {
-  const path = join(objectsDir, object.key);
+  let path: string;
+  try {
+    path = containedPath(objectsDir, "the objects folder", object.key);
+  } catch {
+    errors.push(`object key leaves the objects folder: ${object.key}`);
+    return null;
+  }
   if (!pathExists(path)) { errors.push(`object missing: ${object.key}`); return null; }
   const bytes = readFileSync(path);
   if (sha256Hex(bytes) !== object.sha256) { errors.push(`object sha256 mismatch: ${object.key}`); return null; }
