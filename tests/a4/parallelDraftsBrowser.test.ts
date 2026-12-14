@@ -73,6 +73,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews both exa
       await check(page.locator(".try-forge")).not.toContainText("stub provider:");
     }
     await shot("03-result");
+    if (process.env.AMC_DRAFT_KEEP === "1") {
+      await click("Keep replies separate");
+      await check(page.locator(".try-forge")).toContainText("These drafts stay separate.");
+      await check(page.getByRole("button", { name: "Combine and save both" })).toHaveCount(0);
+      expect(sent).toEqual(["review", "review", "run", "keep"]);
+      expect(errors, JSON.stringify(requests)).toEqual([]);
+      await shot("04-separate");
+      return;
+    }
     const download = page.waitForEvent("download", { timeout: 45_000 });
     await click("Combine and save both");
     const result = await download;

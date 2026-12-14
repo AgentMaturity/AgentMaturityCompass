@@ -40,7 +40,7 @@ Use this when you want the same job tried on two different inputs. For example, 
 2. Choose **Draft replies to two examples**. Type a second fictional example. Leave **Offer to save both replies together** off to keep them separate. Turn it on if you may want a ZIP.
 3. Choose **Review both drafts**. Read the inputs and instructions. Select **Make two drafts** to start the two text requests. Neither request has tools, a shell or permission to send messages. A local server can have its own forwarding and logging settings.
 4. Read both replies and compare them with the inputs. Open **See the records** to save each signed record and check code separately. Keep this tab open for the combined download. You can reopen individual runs under **Previous runs**.
-5. If you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. If you only need one reply, copy it directly.
+5. If you chose the ZIP, select **Combine and save both**. This requires Git 2.38 or newer at `/usr/bin/git` on macOS or Linux. Select **Keep replies separate** to finish without a ZIP. The combined download closes 30 minutes after starting. After a restart, Studio checks abandoned reviews on its next sweep and discards only worktrees matching the signed directory record.
 
 AMC records a parent task and two child tasks in the signed workspace ledger. Only fingerprints of the reviewed inputs go into the queue. Each trial keeps its own transcript. A signature can show that a recorded reply changed. It cannot tell you whether the reply is correct. The ZIP contains two plain text files without signatures. Keep its SHA-256 and the signed records if you need to check it later.
 

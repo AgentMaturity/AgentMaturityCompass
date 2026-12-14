@@ -171,6 +171,8 @@ export interface NativeTaskPoll {
   readonly page?: NativeTaskPage;
 }
 export interface NativeTaskService {
+  assertDraftCapacity?(): void;
+  stopDraftPair?(parentId: string): Promise<void>;
   trialManifest?(actor: NativeTaskActor, taskId: string, sessionId: string, projectId: string):
     Promise<ReturnType<typeof import("./nativeTrialManifest.js").signedTrial>>;
   triggerWorkflow?(id: string, token: string): Promise<string>;

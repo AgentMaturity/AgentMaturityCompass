@@ -131,11 +131,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision !== entry.descriptor.revision) throw new NativeTaskServiceError("STALE_REVISION", 409,
       "The task revision changed. Refresh before controlling a newer turn.");
   }
-  function capacity(): void {
+  function capacity(needed = 1): void {
     if (shuttingDown) throw new NativeTaskServiceError("SHUTTING_DOWN", 409, "Studio is stopping; no new native work was admitted.");
     for (const entry of entries.values()) reconcileClosedClient(entry);
-    if ([...entries.values()].filter(e => e.client || e.preparation || e.state === "starting").length >= LIMITS.maxActive)
-      throw new NativeTaskServiceError("CAPACITY", 429, "Four native tasks are active. Release an idle task before starting another.");
+    if ([...entries.values()].filter(e => e.client || e.preparation || e.state === "starting").length + needed > LIMITS.maxActive)
+      throw new NativeTaskServiceError("CAPACITY", 429, needed === 2 ? "Two drafts need two free slots. Close an idle task and try again." : "Four native tasks are active. Release an idle task before starting another.");
   }
   function assertUniqueSubmission(actor: NativeTaskActor, taskId: string, requestId: string): void {
     for (const d of descriptors.scan()) {

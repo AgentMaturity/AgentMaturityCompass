@@ -275,6 +275,12 @@ export async function mountTrial() {
       el("pairCode" + i).textContent = "Keep this check code separately. " + runCode;
       return;
     }
+    if (action === "pair-keep") {
+      const data = await post(endpoint + "keep", { ...request, mergeDigest: pairResultData.mergeDigest });
+      if (data.state !== "separate") return status(data);
+      pairResultData = data;
+      return render();
+    }
     if (action === "pair-combine") {
       el("trialStatus").textContent = "Checking the replies and preparing both files…";
       try {

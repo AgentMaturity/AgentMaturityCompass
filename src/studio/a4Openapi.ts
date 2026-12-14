@@ -98,6 +98,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       { write: true, localOwnerResponse: "Parent task ID and startup status.", body: "A4DraftRun", parameters: [project] }) },
     [`${p}/trial/drafts/read`]: { post: operation("Read both replies after their recorded requests and seals verify.", "A4Response",
       { write: true, localOwnerResponse: "Current status and, when available, each reply and the exact digest to combine.", body: "A4DraftRun", parameters: [project] }) },
+    [`${p}/trial/drafts/keep`]: { post: operation("Decline the ZIP and finish both trials separately.", "A4Response",
+      { write: true, localOwnerResponse: "Parent task ID and both replies. This pair cannot be merged later.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/drafts/merge`]: { post: operation("Confirm both replies and combine them in a private repository.", "A4Response",
       { write: true, localOwnerResponse: "Either a blocked task or a base64 ZIP with its SHA-256, commit IDs and ledger event ID.", body: "A4DraftMerge", parameters: [project] }) },
     [`${p}/trial/manifest`]: { post: operation("Save the signed record of a completed example as its local Studio owner. Requires a trusted monitor and loopback access.", "A4SignedTrial",

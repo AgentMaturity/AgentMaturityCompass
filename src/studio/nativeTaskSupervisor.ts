@@ -3,6 +3,7 @@
  * Process memory only identifies handles we can close; execution needs both original signed records each time.
  */
 import { randomUUID } from "node:crypto";
+import { recoverDrafts, settleDraft, stopPair } from "./draftRecovery.js";
 import type { FileProof } from "../attest/fileCheck.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { reserveFiles, type FileChecker } from "./nativeFileCheck.js";
@@ -35,7 +36,7 @@ interface SupervisorHooks {
   descriptors: NativeTaskDescriptors;
   active(id: string): Entry | undefined;
   assertToolPin(d: NativeTaskDescriptor): void;
-  capacity(): void;
+  capacity(needed?: number): void;
   stop(entry: Entry): Promise<void>;
   start(actor: NativeTaskActor, d: NativeTaskDescriptor, input: NativeTaskStartRequest): Promise<void>;
 }
@@ -93,7 +94,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     checkers.get(id)?.close();
     checkers.delete(id);
   }
-  let closing = false, nextScan = 0;
+  let closing = false, nextScan = 0, nextDraftCheck = 0, draftWarning = false;
+  let recovering: Promise<void> | undefined;
+  const settleChild = settleDraft(hooks);
   const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input) => assertAdmission(actor, input, false));
   function authority(principalId: string): void {
     if (!enabled || closing || resolveSessionStoreBackend(workspace) !== "sqlite")
@@ -330,6 +333,13 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   function tick(): void {
     if (closing) return;
     if (enabled) workflows.tick();
+    if (!recovering && Date.now() >= nextDraftCheck) {
+      nextDraftCheck = Date.now() + 60_000;
+      recovering = recoverDrafts(workspace, settleChild).then(() => { draftWarning = false; }, () => {
+        if (!draftWarning) process.stderr.write("Could not check old draft records. Review the local SQLite ledger and recorder.\n");
+        draftWarning = true;
+      }).finally(() => { recovering = undefined; });
+    }
     if (Date.now() >= nextScan) {
       nextScan = enabled ? Date.now() + 30_000 : Infinity;
       try {
@@ -375,6 +385,12 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   const publicService: NativeTaskService = {
     ...service,
+    assertDraftCapacity() {
+      hooks.capacity(2);
+      if (descriptors.list().length > 254) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409,
+        "Two drafts need space for two task records. Archive earlier completed tasks first.");
+    },
+    stopDraftPair: id => stopPair(workspace, id, settleChild),
     ...(enabled ? { triggerWorkflow: workflows.trigger } : {}),
     async configuration(actor) {
       const config = await service.configuration(actor);
@@ -414,7 +430,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     async close() {
       closing = true;
       clearInterval(timer);
-      await Promise.allSettled([...inFlight.values(), workflows.drained()]);
+      await Promise.allSettled([...inFlight.values(), workflows.drained(), recovering]);
       for (const id of checkers.keys()) discard(id);
       await service.close();
     }

@@ -80,3 +80,10 @@ export function isExactIsoTime(value: string): boolean {
   const date = new Date(value);
   return !Number.isNaN(date.getTime()) && date.toISOString() === value;
 }
+
+/** Scripted evaluations require a single unambiguous provider label. Parse valid JSON before checking its keys. */
+export function parseProviderFrame(text: string, requireUnique: boolean): unknown {
+  const parsed: unknown = JSON.parse(text);
+  if (requireUnique) assertNoDuplicateJsonKeys(text);
+  return parsed;
+}

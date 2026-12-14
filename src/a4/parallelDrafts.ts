@@ -5,6 +5,7 @@ import { verifyRunManifest } from "../attest/runManifestVerification.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { assertActionPolicyWriterReady, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
+import { reviewWindow } from "../studio/draftRecovery.js";
 import { readTrialReply } from "../studio/nativePractice.js";
 import { nativeTaskId, NativeTaskDescriptors, taskBodyHash } from "../studio/nativeTaskDescriptors.js";
 import { NativeTaskServiceError, STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
@@ -95,7 +96,7 @@ async function handle(route: A4Route, projectId: string, action: string) {
     const { body } = await readJson(route, request);
     return prepare(route, projectId, body).review;
   }
-  const { body } = action === "merge" ? await readJson(route, combine) : await readJson(route, approved);
+  const { body } = action === "merge" || action === "keep" ? await readJson(route, combine) : await readJson(route, approved);
   const { pair, parent, actor, native, review } = prepare(route, projectId, body);
   const { parentTaskId, level, policyDigest, reviewDigest } = review;
   const assertCurrent = () => {
@@ -104,20 +105,24 @@ async function handle(route: A4Route, projectId: string, action: string) {
   if (reviewDigest !== body.reviewDigest) throw changed();
   const queue = taskQueue(route.workspace);
   const ids = [parentTaskId, pair[0].taskId, pair[1].taskId];
+  const stop = async () => {
+    try { await native.service.stopDraftPair!(parentTaskId); }
+    catch { throw a4Fail(409, "A4_DRAFT_PENDING", "AMC could not confirm that both requests stopped. Check Previous runs before trying again."); }
+    return { state: "blocked", parentTaskId, reason: "DRAFT_FAILED" };
+  };
   if (action === "run") {
+    if (!native.service.assertDraftCapacity || !native.service.stopDraftPair) throw blocked();
+    native.service.assertDraftCapacity();
     assertNativeExecutionIdentity({ actor: native.admissionActor, provider: parent.provider, tools: "none" });
     const descriptors = new NativeTaskDescriptors(route.workspace);
     if (ids.some(id => descriptors.read(id))) throw changed();
-    const heads = queue.claimDrafts(actor.principalId, [parent, ...pair.map(c => c.input)], { level, policyDigest, reviewDigest });
+    queue.claimDrafts(actor.principalId, [parent, ...pair.map(c => c.input)], { level, policyDigest, reviewDigest });
     const started = await Promise.allSettled(pair.map(async ({ input, binding, taskId }) => {
       assertCurrent();
       const task = await native.service.start(actor, input, { binding, assertCurrent });
       if (task.state === "failed" || task.taskId !== taskId) throw changed();
     }));
-    if (started.some(result => result.status === "rejected")) {
-      queue.finishDrafts(heads, "DRAFT_FAILED");
-      return { state: "blocked", parentTaskId, reason: "DRAFT_FAILED" };
-    }
+    if (started.some(result => result.status === "rejected")) return stop();
     return { state: "working", parentTaskId };
   }
   const heads = queue.series(ids);
@@ -127,14 +132,15 @@ async function handle(route: A4Route, projectId: string, action: string) {
     return { state: "blocked", parentTaskId, reason: heads[0]!.reason };
   const separate = level === "separate";
   if (action === "merge" && separate) throw blocked();
-  const finished = separate && heads[0]!.reason === "DRAFTS_SEPARATE";
+  const finished = heads[0]!.reason === "DRAFTS_SEPARATE";
+  if (finished && action !== "read" || (!finished && Date.now() - heads[0]!.ts >= reviewWindow)) throw changed();
   if (!finished && heads.some(h => h.state !== "CLAIMED")) throw changed();
   const a = native.service.poll(actor, pair[0].taskId).task;
   const b = native.service.poll(actor, pair[1].taskId).task;
   if ([a, b].some(task => task.state === "failed" || task.state === "released" ||
       (task.state === "closed" && (task.turnEndReason !== "complete" || !task.sessionId)))) {
-    if (!finished) queue.finishDrafts(heads, "DRAFT_FAILED");
-    return { state: "blocked", parentTaskId, reason: "DRAFT_FAILED" };
+    if (finished) throw changed();
+    return stop();
   }
   if (a.state !== "closed" || b.state !== "closed" || !a.sessionId || !b.sessionId) {
     if (action !== "read") throw changed();
@@ -146,18 +152,25 @@ async function handle(route: A4Route, projectId: string, action: string) {
   const delivery: DraftDelivery = { mergeDigest, children: [pair[0].taskId, pair[1].taskId],
     replies: [children[0].replySha256, children[1].replySha256] };
   assertCurrent();
-  if (separate) {
+  if (action === "keep" && (!("mergeDigest" in body) || body.mergeDigest !== mergeDigest)) throw changed();
+  if (finished || separate || action === "keep") {
     if (!finished) queue.finishDrafts(heads, "SEPARATE", { sessionIds, delivery });
     else if (heads[0]!.delivery?.mergeDigest !== mergeDigest) throw changed();
     return { state: "separate", parentTaskId, children };
   }
   if (action === "read") return { state: "review", parentTaskId, children, mergeDigest };
   if (!("mergeDigest" in body) || body.mergeDigest !== mergeDigest) throw changed();
-  const combined = await combineDrafts(children, index => {
+  const combined = await combineDrafts(children, identity => {
+    assertCurrent();
+    if (Date.now() - heads[0]!.ts >= reviewWindow) throw changed();
+    heads[0] = queue.stageDrafts(heads[0]!, { ...identity, mergeDigest });
+  }, index => {
     assertCurrent();
     const head = heads[index + 1]!;
     if (queue.read(head.taskId)?.digest !== head.digest) throw changed();
-  }).catch(() => { throw a4Fail(409, "A4_COMBINE_FAILED",
+  }).catch(async () => {
+    if (heads[0]?.stage) await stop();
+    throw a4Fail(409, "A4_COMBINE_FAILED",
     "AMC could not combine these drafts. Check that Git 2.38 or newer is available on this computer. You can still copy each reply."); });
   assertCurrent();
   if (!combined) {

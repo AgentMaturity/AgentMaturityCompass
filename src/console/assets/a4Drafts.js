@@ -1,4 +1,7 @@
 import { esc } from "./a4View.js";
+import { providerLabel } from "./nativeTasksView.js";
+
+export const projectControls = data => data.controls ? `<p id="trialControls"><strong>Project settings</strong><br>${esc(data.controls.riskTier)} risk · ${esc(data.controls.governance)} review${data.controls.markets ? " · " + esc(data.controls.markets) : ""}</p>` : "";
 
 export function secondExample(pair) {
   return `<fieldset id="trialPair" hidden disabled><legend>Second draft</legend>
@@ -17,10 +20,13 @@ const columns = (rows, content) => `<div class="try-columns">${rows.map((row, i)
 export function reviewPair(data, inputs) {
   const model = data.provider === "stub" ? "Sample replies only. No AI model will run."
     : "AMC will send each example once to " + (data.provider === "ondevice" ? "Qwen3 4B on this Mac." : data.model + " through your local server.");
-  return `<p><strong>${esc(model)}</strong> The model can only return text. It cannot use tools, contact anyone or read the other reply.</p>
+  const destination = data.provider === "stub" ? "Free sample" : data.provider === "ondevice" ? "Built into this Mac" : providerLabel(data.provider);
+  return `<div class="try-note"><h3>${esc(destination)}</h3><p>${esc(model)}</p>${projectControls(data)}
+    ${data.connection === "local" && data.provider !== "ondevice" ? "<p>Check where your local server processes data. It may forward or log these examples.</p>" : ""}
+    <p>Each request can only return text. It cannot use tools, contact anyone or read the other reply.</p></div>
     ${columns(inputs, row => row.example)}
     <p>AMC records both requests and replies in this workspace. Use fictional details only.</p>
-    <p>${data.level === "review-merge" ? "You decide whether to save the two replies together after you read them." : "You chose to keep the replies separate."}</p>
+    <p>${data.level === "review-merge" ? "You have 30 minutes from the start to save both replies together. You can also keep them separate." : "You chose to keep the replies separate."}</p>
     <details><summary>See the full instructions and file names</summary>
       <p>Shared instructions</p><div class="try-text">${esc(data.children[0].systemPrompt)}</div>
       ${data.children.map(child => `<h3>${esc(child.file)}</h3><div class="try-text">${esc(child.prompt)}</div>`).join("")}
@@ -49,7 +55,7 @@ export function pairResult(result, request, receipt) {
     ${receipt ? `<p role="status">Both files are ready. Save AMC-drafts.zip to keep them.</p><details><summary>Check the ZIP</summary>
       <p>SHA-256 <code>${esc(receipt.archiveSha256)}</code></p><p>Record <code>${esc(receipt.eventId)}</code></p></details>`
       : `<p>${separate ? "These drafts stay separate. You can copy either reply." : "Save both replies as draft-one.txt and draft-two.txt in a single ZIP. Nothing is published."}</p>`}
-    <div class="try-actions">${button("Try another example", "again", true)}
+    <div class="try-actions">${receipt || separate ? button("Try another example", "again", true) : button("Keep replies separate", "pair-keep", true)}
     ${receipt ? button("Save ZIP again", "pair-save") : separate ? "" : button("Combine and save both", "pair-combine")}</div>`;
 }
 

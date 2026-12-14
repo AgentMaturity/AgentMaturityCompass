@@ -35,7 +35,7 @@
  * path yet, and quietly ending the turn would be a behavioural bug wearing a
  * clean stop reason.
  */
-import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
+import { parseProviderFrame } from "../../utils/json.js";
 import { ANTHROPIC_CAPABILITIES } from "../adapter/providerCapabilities.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { toolCallId } from "../streamChunk.js";
@@ -111,10 +111,10 @@ function reportedInteger(value: unknown): number | undefined {
   return count;
 }
 
-function parseFrame(data: string): Record<string, unknown> {
+function parseFrame(data: string, requireUnique: boolean): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(data);
+    parsed = parseProviderFrame(data, requireUnique);
   } catch {
     throw protocolFailure("received an event whose data is not JSON");
   }
@@ -185,8 +185,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
   try {
   for await (const event of sseEvents(response.body)) {
     if (event.event === "ping") continue;
-    if (response.reportModel) assertNoDuplicateJsonKeys(event.data);
-    const frame = parseFrame(event.data);
+    const frame = parseFrame(event.data, !!response.reportModel);
     const type = typeof frame.type === "string" ? frame.type : (event.event ?? "");
 
     if (type === "error") {

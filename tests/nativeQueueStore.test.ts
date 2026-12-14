@@ -126,3 +126,55 @@ test("a substituted audit hash cannot authorize dispatch or index repair", () =>
     expect(ledger.db.prepare("SELECT state FROM task_queue WHERE task_id=?").get(head.taskId)).toEqual({ state: "QUEUED" });
   } finally { ledger.close(); }
 });
+
+test("a restarted supervisor closes abandoned drafts and disposes only of the signed scratch checkout", async () => {
+  const { existsSync, writeFileSync } = await import("node:fs");
+  const { createDraftDirectory, discardDraftDirectory } = await import("../src/a4/draftWorktrees.js");
+  const { recoverDrafts, reviewWindow } = await import("../src/studio/draftRecovery.js");
+  const queue = taskQueue(workspace);
+  const draft = () => ({ ...input(), detached: undefined, maxSteps: 1, maxTokens: 1024 });
+  const reserve = () => queue.claimDrafts(owner, [draft(), draft(), draft()], {
+    level: "review-merge", policyDigest: sha256Hex("policy"), reviewDigest: sha256Hex(randomUUID()) });
+  const waiting = reserve(), combining = reserve();
+  const scratch = createDraftDirectory();
+  const parent = queue.stageDrafts(combining[0]!, { ...scratch.identity, mergeDigest: sha256Hex("preview") });
+  writeFileSync(join(scratch.root, "draft-one.txt"), "made-up example");
+  expect(() => discardDraftDirectory({ ...scratch.identity, fingerprint: sha256Hex("elsewhere") })).toThrow();
+  const none = async () => ({ sessionId: null, teardown: "not-started" as const });
+  await recoverDrafts(workspace, none, Date.now());
+  expect(existsSync(scratch.root)).toBe(true);
+  expect(queue.read(parent.taskId)?.state).toBe("RUNNING");
+  const later = Date.now() + reviewWindow + 1;
+  await recoverDrafts(workspace, none, later);
+  await recoverDrafts(workspace, none, later);
+  expect(existsSync(scratch.root)).toBe(false);
+  for (const group of [waiting, combining]) {
+    expect(queue.read(group[0]!.taskId)).toMatchObject({ state: "FAILED", reason: "REVIEW_EXPIRED", teardown: "not-started" });
+    for (const child of group.slice(1))
+      expect(queue.read(child.taskId)).toMatchObject({ state: "FAILED", teardown: "not-started" });
+  }
+}, 60_000);
+
+test("failed pairs wait for both workers and retain a recorded sibling when the other never starts", async () => {
+  const { stopPair } = await import("../src/studio/draftRecovery.js");
+  const queue = taskQueue(workspace);
+  const draft = () => ({ ...input(), detached: undefined, maxSteps: 1, maxTokens: 1024 });
+  const [parent, first, second] = queue.claimDrafts(owner, [draft(), draft(), draft()], {
+    level: "review-merge", policyDigest: sha256Hex("policy"), reviewDigest: sha256Hex(randomUUID()) });
+  const sessionId = randomUUID();
+  const recorded = { sessionId, teardown: "sealed" as const, complete: true };
+  let siblingFinished = false;
+  await expect(stopPair(workspace, parent!.taskId, async child => {
+    if (child.taskId === second!.taskId) throw new Error("still in flight");
+    await new Promise(resolve => setTimeout(resolve, 10));
+    siblingFinished = true;
+    return recorded;
+  })).rejects.toThrow(/authenticated/);
+  expect(siblingFinished).toBe(true);
+  for (const head of [parent, first, second]) expect(queue.read(head!.taskId)?.state).toBe("CLAIMED");
+  await stopPair(workspace, parent!.taskId, async child =>
+    child.taskId === first!.taskId ? recorded : { sessionId: null, teardown: "not-started" });
+  expect(queue.read(parent!.taskId)).toMatchObject({ state: "FAILED", reason: "DRAFT_FAILED" });
+  expect(queue.read(first!.taskId)).toMatchObject({ state: "NOT_CHECKABLE", reason: "DRAFT_RECORDED", teardown: "sealed", sessionId });
+  expect(queue.read(second!.taskId)).toMatchObject({ state: "FAILED", reason: "DRAFT_NOT_STARTED", teardown: "not-started", sessionId: null });
+}, 60_000);

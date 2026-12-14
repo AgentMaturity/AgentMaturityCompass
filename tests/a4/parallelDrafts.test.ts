@@ -165,3 +165,40 @@ test("keeping replies separate only permits viewing the two recorded texts, even
     expect((await send("merge", { ...more, level: "review-merge" })).status).toBe(409);
   } finally { await f.close(); }
 }, 300_000);
+
+test("declining the ZIP closes the pair, preserves the separate replies and blocks a late merge", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const { reviewDigest, parentTaskId } = (await send("review", body)).body.data;
+    const approved = { ...body, reviewDigest, confirmed: true };
+    await send("run", approved);
+    const seen = await waitForDrafts(send, approved);
+    const decision = { ...approved, mergeDigest: seen.mergeDigest };
+    const declined = await send("keep", decision);
+    expect(declined.status, JSON.stringify(declined.body)).toBe(200);
+    expect(declined.body.data).toMatchObject({ state: "separate", parentTaskId, children: seen.children });
+    expect((await send("merge", decision)).status).toBe(409);
+    const queue = taskQueue(f.workspace);
+    expect(queue.read(parentTaskId)).toMatchObject({ reason: "DRAFTS_SEPARATE", sessionId: null, teardown: "not-started" });
+    for (const child of seen.children)
+      expect(queue.read(child.taskId)).toMatchObject({ reason: "DRAFT_SEPARATE", sessionId: child.sessionId, teardown: "sealed" });
+  } finally { await f.close(); }
+}, 300_000);
+
+test("a pair needs two free native slots before either child can start", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const { body, send } = await project(f);
+    const { reviewDigest, parentTaskId } = (await send("review", body)).body.data;
+    for (let index = 0; index < 3; index++) {
+      const started = await f.request("/api/v1/native-tasks", { body: {
+        clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "none", prompt: "Please keep this task open."
+      } });
+      expect(started.status, JSON.stringify(started.body)).toBeLessThan(300);
+    }
+    const refused = await send("run", { ...body, reviewDigest, confirmed: true });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(429);
+    expect(taskQueue(f.workspace).read(parentTaskId)).toBeNull();
+  } finally { await f.close(); }
+}, 300_000);

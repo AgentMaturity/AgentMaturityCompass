@@ -1,4 +1,4 @@
-import { artifactClaim, printClaimResult, withClaimFields } from "./claimOutput.js";
+import { artifactClaim, emitClaimResult, withClaimFields } from "./claimOutput.js";
 import type { Command } from "commander";
 
 export function registerPassportCard(passport: Command) {
@@ -18,9 +18,10 @@ export function registerPassportCard(passport: Command) {
       const { openPassportCard } = await import("../passport/agentCard.js");
       const result = await openPassportCard(process.cwd(), { ...opts, port: Number(opts.port), file });
       const claim = artifactClaim("passport");
-      printClaimResult(claim, opts);
-      if (opts.json) console.log(JSON.stringify(withClaimFields(result, claim)));
-      else if (result.phase === "review") {
+      // The approved listener keeps stdout open. Emit its entire machine-readable handshake on one line.
+      if (opts.json) return console.log(JSON.stringify(withClaimFields(result, claim)));
+      emitClaimResult(result.phase === "review" ? "Agent Card review" : "Local Agent Card discovery", result, claim, opts);
+      if (result.phase === "review") {
         console.log("No listener is running. Review the fields that anyone with access to the card could see.");
         console.log(JSON.stringify({ ...result.card, evidence: result.evidence, keyId: result.keyId }, null, 2));
         console.log("Your workspace signs these facts. They do not certify safety, compliance or the service at this address.");

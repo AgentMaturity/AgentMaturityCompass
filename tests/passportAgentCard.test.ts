@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,3 +128,11 @@ test("a publication requires the ordinary owner signing gate", async () => {
   expect(GOVERNANCE_SIGNING_PATHS).toContain("passport card");
   expect(OWNER_ONLY_COMMAND_PATHS).toContain("passport card");
 });
+
+test("card review prints the title, claim and preview before opening any listener", async () => {
+  const { workspace, args } = await fixture();
+  const output = execFileSync(process.execPath, [join(process.cwd(), "dist", "amc.js"), "passport", "card", args.file,
+    "--name", args.name, "--bundle", args.bundle, "--endpoint", args.endpoint, "--replay-origin", args.replayOrigin],
+    { cwd: workspace, encoding: "utf8", timeout: 90_000, env: { ...process.env, NO_COLOR: "1", AMC_CLAIM_LABELS_STRICT: "1" } });
+  expect(output).toMatch(/^Agent Card review\nClaim: .+ · Evidence: .+\nNo listener is running\./m);
+}, 150_000);

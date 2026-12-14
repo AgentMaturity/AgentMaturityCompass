@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -10,13 +10,41 @@ export const draftName = z.string().regex(/^[a-z][a-z0-9-]{0,35}\.txt$/)
   .refine(name => !/^(con|prn|aux|nul|com\d|lpt\d)\./.test(name));
 const exec = promisify(execFile);
 const id = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+export interface DraftDirectory { name: string; fingerprint: string }
+function identify(root: string): string {
+  const info = lstatSync(root, { bigint: true });
+  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077n) !== 0n ||
+      (typeof process.getuid === "function" && info.uid !== BigInt(process.getuid())))
+    throw new Error("The private draft directory has changed.");
+  return sha256Hex(JSON.stringify([root, String(info.dev), String(info.ino), String(info.birthtimeNs)]));
+}
+
+export function createDraftDirectory() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "amc-drafts-"));
+  const identity = { name: basename(root), fingerprint: identify(root) };
+  return { root, identity };
+}
+
+/** A name alone never authorizes removing a checkout. Only a directory created for this exact operation qualifies. */
+export function discardDraftDirectory(identity: DraftDirectory): void {
+  if (!/^amc-drafts-[a-zA-Z0-9]{6}$/.test(identity.name)) throw new Error("Invalid private draft directory.");
+  const root = join(realpathSync(tmpdir()), identity.name);
+  try {
+    if (identify(root) !== identity.fingerprint) throw new Error("Private draft directory identity changed.");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  rmSync(root, { recursive: true, force: true });
+}
+
 type Reply = { file: string; text: string };
 
 /** An empty, private repository for this one delivery. Only AMC writes the already reviewed replies.
  * No checked-out code, inherited Git settings, hooks, user repository, remotes, model shell or peer calls. */
-export async function combineDrafts(replies: [Reply, Reply], assertChild: (index: number) => void) {
+export async function combineDrafts(replies: [Reply, Reply], register: (identity: DraftDirectory) => void, assertChild: (index: number) => void) {
   if (process.platform === "win32") throw new Error("Git integration unavailable.");
-  const root = mkdtempSync(join(tmpdir(), "amc-drafts-"));
+  const { root, identity } = createDraftDirectory();
   const parent = join(root, "review");
   const env = {
     HOME: root, PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1",
@@ -39,6 +67,7 @@ export async function combineDrafts(replies: [Reply, Reply], assertChild: (index
     return revision(dir, "rev-parse", "HEAD");
   }
   try {
+    register(identity); // Signed before any reply bytes enter the private directory.
     await git(root, "init", "--quiet", "--template=", "--initial-branch=review", parent);
     await git(parent, "commit", "--allow-empty", "-qm", "Empty starting point");
     const base = await revision(parent, "rev-parse", "HEAD");
@@ -58,6 +87,6 @@ export async function combineDrafts(replies: [Reply, Reply], assertChild: (index
     return { archive: zip.toString("base64"), receipt: { parentCommit, commits, archiveSha256: sha256Hex(zip) } };
   } finally {
     // Lifecycle of one isolated delivery. No checkout or content owned by the operator enters this directory.
-    rmSync(root, { recursive: true, force: true });
+    discardDraftDirectory(identity);
   }
 }

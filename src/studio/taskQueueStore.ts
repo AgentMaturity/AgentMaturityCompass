@@ -40,8 +40,14 @@ const count = z.number().int().nonnegative().safe();
 const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
 const draftAdmission = z.strictObject({
   role: z.enum(["parent", "first", "second"]), level: z.enum(["separate", "review-merge"]),
-  reviewDigest: hex, policyDigest: hex, inputDigest: hex
+  reviewDigest: hex, policyDigest: hex, inputDigest: hex, children: z.tuple([hex, hex]).optional()
 });
+const draftStage = z.strictObject({ name: z.string().regex(/^amc-drafts-[a-zA-Z0-9]{6}$/), fingerprint: hex, mergeDigest: hex });
+export interface DraftStop {
+  sessionId: string | null;
+  teardown: "sealed" | "released" | "not-started" | "unconfirmed";
+  complete?: boolean;
+}
 const draftDelivery = z.strictObject({
   mergeDigest: hex, children: z.tuple([hex, hex]), replies: z.tuple([hex, hex]),
   combined: z.strictObject({ archiveSha256: hex, parentCommit: revision, commits: z.tuple([revision, revision]) }).optional()
@@ -60,7 +66,7 @@ const body = z.strictObject({
   sessionId: z.string().min(1).max(200).nullable(), epoch: count.nullable(),
   reason: z.string().regex(/^[A-Z0-9_]{2,80}$/).nullable(),
   teardown: z.enum(["sealed", "released", "not-started", "unconfirmed"]).nullable(),
-  admission: registration.optional(), delivery: draftDelivery.optional(), verifier: fileSetup.optional(), proof: fileProof.optional()
+  admission: registration.optional(), stage: draftStage.optional(), delivery: draftDelivery.optional(), verifier: fileSetup.optional(), proof: fileProof.optional()
 });
 type Body = z.infer<typeof body>;
 const queueAudit = (row: Body) => row.proof ? { auditType: "COMPLETION_VERDICT" } : { auditType: "NATIVE_TASK_QUEUE" };
@@ -129,14 +135,20 @@ function assertChange(workspace: string, old: QueueHead | null, row: Body, archi
       (old.sessionId && row.sessionId !== old.sessionId) || (old.epoch !== null && (row.epoch === null || row.epoch < old.epoch))) refuse();
   }
   const draft = old?.admission.draft;
-  if (draft && ((old!.state === "QUEUED" && row.state !== "CLAIMED") ||
-      (old!.state === "CLAIMED" && row.state !== "FAILED" && row.state !== "NOT_CHECKABLE"))) refuse();
+  const isParent = draft?.role === "parent";
+  if (row.stage && (!isParent || draft.level !== "review-merge" || row.state !== "RUNNING" || old?.state !== "CLAIMED" ||
+      row.sessionId || row.epoch)) refuse();
+  if (draft && (old?.state === "QUEUED" ? row.state !== "CLAIMED" :
+      !row.stage && row.state !== "FAILED" && row.state !== "NOT_CHECKABLE")) refuse();
+  if (isParent && (row.sessionId || (queueTerminal(row.state) && row.teardown !== "not-started"))) refuse();
   if (row.delivery && (!draft || draft.role !== "parent" || !queueTerminal(row.state) ||
-      (row.delivery.combined && (draft.level !== "review-merge" || row.state !== "NOT_CHECKABLE")))) refuse();
+      (row.delivery.combined && (draft.level !== "review-merge" || row.state !== "NOT_CHECKABLE" ||
+        old?.stage?.mergeDigest !== row.delivery.mergeDigest)))) refuse();
   const unlinked = assertFileCheck(workspace, old, row, archived);
   if (queueTerminal(row.state) !== (row.teardown !== null))
     throw new NativeTaskServiceError("QUEUE_TEARDOWN", 409, "A terminal task must record its teardown.");
-  if (row.state === "RUNNING" && (!row.sessionId || !row.epoch) || outcomes.includes(row.state) && row.teardown !== "sealed") refuse();
+  if (row.state === "RUNNING" && !row.stage && (!row.sessionId || !row.epoch) ||
+      outcomes.includes(row.state) && !isParent && row.teardown !== "sealed") refuse();
   return unlinked;
 }
 
@@ -253,7 +265,7 @@ export function taskQueue(workspace: string) {
       seq: 0, previous: null, state: "QUEUED", ts, nextTs: ts, claimId: null, attempt: 0, sessionId: null,
       epoch: null, reason: null, teardown: null, admission }));
   }
-  function advance(ledger: Ledger, expected: QueueHead, state: QueueState, patch: Update & { delivery?: DraftDelivery } = {}): QueueHead {
+  function advance(ledger: Ledger, expected: QueueHead, state: QueueState, patch: Update & { delivery?: DraftDelivery; stage?: z.infer<typeof draftStage> } = {}): QueueHead {
     const old = authenticate(ledger, expected.taskId);
     if (!old || old.digest !== expected.digest) throw new NativeTaskServiceError("QUEUE_CHANGED", 409, "Task ownership or state changed. Refresh before continuing.");
     const ts = Math.max(Date.now(), old.ts), claim = state === "CLAIMED";
@@ -291,7 +303,7 @@ export function taskQueue(workspace: string) {
       return using(true, ledger => advance(ledger, expected, state, patch));
     },
     /** Reserve the parent and both single-use child IDs under one writer lock. No detached worker owns these. */
-    claimDrafts(principalId: string, inputs: readonly NativeTaskStartRequest[], approval: Omit<z.infer<typeof draftAdmission>, "role" | "inputDigest">) {
+    claimDrafts(principalId: string, inputs: readonly NativeTaskStartRequest[], approval: Pick<z.infer<typeof draftAdmission>, "reviewDigest" | "policyDigest" | "level">) {
       if (inputs.length !== 3 || inputs.some(input => input.agentId !== inputs[0]!.agentId)) refuse();
       // Keep only the commitment in this audit stream. Each native trial owns its one transcript.
       const records = inputs.map(({ clientRequestId, agentId, provider, model, tools, maxSteps, maxTokens }, index) => ({
@@ -299,31 +311,62 @@ export function taskQueue(workspace: string) {
         prompt: ["Two reviewed drafts.", "First reviewed example.", "Second reviewed example."][index]!
       }));
       records.forEach(assertQueueText);
-      const parent = nativeTaskId(principalId, inputs[0]!.clientRequestId);
+      const [parent, ...children] = inputs.map(input => nativeTaskId(principalId, input.clientRequestId));
+      if (!parent || new Set([parent, ...children]).size !== 3) refuse();
       return using(true, ledger => records.map((input, i) => {
         const role = (["parent", "first", "second"] as const)[i]!;
         const head = admit(ledger, principalId, input, { parentTaskId: i ? parent : null, scheduleId: null,
-          occurrence: null, draft: { ...approval, role, inputDigest: taskBodyHash(inputs[i]) } });
+          occurrence: null, draft: { ...approval, role, inputDigest: taskBodyHash(inputs[i]),
+            ...(i ? {} : { children: [children[0]!, children[1]!] }) } });
         if (head.seq !== 0) throw new NativeTaskServiceError("DRAFT_RESERVED", 409, "These drafts already started. Open their results.");
         return advance(ledger, head, "CLAIMED");
       }));
     },
-    /** Finish all three or none. The signed parent binds the exact files. No reply earns execution or correctness credit. */
-    finishDrafts(heads: readonly QueueHead[], outcome: "COMBINED" | "SEPARATE" | "MERGE_CONFLICT" | "DRAFT_FAILED",
-        evidence?: { sessionIds: [string, string]; delivery: DraftDelivery }) {
-      const approval = heads[0]?.admission.draft;
-      if (!approval || heads.length !== 3 || heads.some((h, i) => h.state !== "CLAIMED" ||
-          h.admission.draft?.role !== ["parent", "first", "second"][i] ||
-          h.admission.draft?.reviewDigest !== approval.reviewDigest ||
-          h.admission.parentTaskId !== (i ? heads[0]!.taskId : null) ||
-          (evidence && i > 0 && evidence.delivery.children[i - 1] !== h.taskId)) ||
-          !!evidence !== (outcome !== "DRAFT_FAILED") || !!evidence?.delivery.combined !== (outcome === "COMBINED")) refuse();
-      const blocked = outcome === "DRAFT_FAILED" || outcome === "MERGE_CONFLICT";
-      return using(true, ledger => heads.map((head, index) => advance(ledger, head, blocked ? "FAILED" : "NOT_CHECKABLE", {
-        reason: blocked ? outcome : (index ? "DRAFT_" : "DRAFTS_") + outcome,
-        teardown: evidence ? "sealed" : "unconfirmed",
-        ...(evidence && (index ? { sessionId: evidence.sessionIds[index - 1]! } : { delivery: evidence.delivery }))
-      })));
+    /** The index only locates candidates. Read all three signed heads before cleanup. */
+    oldDraftParents(before: number): string[] {
+      return using(false, ledger => {
+        const rows = ledger.db.prepare(`SELECT task_id FROM task_queue WHERE parent_task_id IS NULL AND session_id IS NULL
+          AND schedule_id IS NULL AND state IN ('CLAIMED','RUNNING') AND updated_ts<=? ORDER BY updated_ts`).all(before) as { task_id: string }[];
+        return rows.map(row => row.task_id);
+      });
+    },
+    stageDrafts(parent: QueueHead, stage: z.infer<typeof draftStage>) {
+      if (parent.admission.draft?.role !== "parent") refuse();
+      return using(true, ledger => advance(ledger, parent, "RUNNING", { stage }));
+    },
+    stopDrafts(heads: readonly QueueHead[], reason: "DRAFT_FAILED" | "REVIEW_EXPIRED", stops: readonly DraftStop[]) {
+      assertPair(heads);
+      if (stops.length !== 2) refuse();
+      return using(true, ledger => heads.map((head, i) => {
+        if (!i) return advance(ledger, head, "FAILED", { reason, teardown: "not-started" });
+        const { sessionId, teardown, complete } = stops[i - 1]!;
+        if (complete && (!sessionId || teardown !== "sealed")) refuse();
+        return advance(ledger, head, complete ? "NOT_CHECKABLE" : "FAILED", { sessionId, teardown,
+          reason: complete ? "DRAFT_RECORDED" : teardown === "not-started" ? "DRAFT_NOT_STARTED" : "DRAFT_INTERRUPTED" });
+      }));
+    },
+    /** Finish all three or none. The parent never runs a session. A conflict cannot invalidate a recorded reply. */
+    finishDrafts(heads: readonly QueueHead[], outcome: "COMBINED" | "SEPARATE" | "MERGE_CONFLICT",
+        evidence: { sessionIds: [string, string]; delivery: DraftDelivery }) {
+      assertPair(heads);
+      const { sessionIds, delivery } = evidence;
+      const blocked = outcome === "MERGE_CONFLICT";
+      if (delivery.children.some((id, i) => id !== heads[i + 1]!.taskId) || sessionIds[0] === sessionIds[1] ||
+          !!delivery.combined !== (outcome === "COMBINED") ||
+          (outcome === "SEPARATE" ? heads[0]!.stage : heads[0]!.stage?.mergeDigest !== delivery.mergeDigest)) refuse();
+      return using(true, ledger => heads.map((head, index) => index
+        ? advance(ledger, head, "NOT_CHECKABLE", { reason: "DRAFT_" + (blocked ? "SEPARATE" : outcome),
+          teardown: "sealed", sessionId: sessionIds[index - 1]! })
+        : advance(ledger, head, blocked ? "FAILED" : "NOT_CHECKABLE",
+          { reason: blocked ? outcome : "DRAFTS_" + outcome, teardown: "not-started", delivery })));
     }
   };
+}
+
+function assertPair(heads: readonly QueueHead[]) {
+  const parent = heads[0], approval = parent?.admission.draft;
+  if (!parent || !approval?.children || heads.length !== 3 || heads.some((h, i) =>
+      h.state !== (!i && h.stage ? "RUNNING" : "CLAIMED") || h.admission.draft?.role !== ["parent", "first", "second"][i] ||
+      h.admission.draft?.reviewDigest !== approval.reviewDigest || h.admission.principalId !== parent.admission.principalId ||
+      h.admission.parentTaskId !== (i ? parent.taskId : null) || (i > 0 && approval.children![i - 1] !== h.taskId))) refuse();
 }

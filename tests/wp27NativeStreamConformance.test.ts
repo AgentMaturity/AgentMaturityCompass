@@ -270,3 +270,14 @@ describe("shared SSE byte framing", () => {
     await expect((async () => { for await (const _event of sseEvents((async function* () { yield bytes; })())) { /* drain */ } })()).rejects.toBeDefined();
   });
 });
+
+test("ambiguous or malformed Anthropic labels fail as typed stream errors", async () => {
+  const source = corpus.cases.find(row => row.key === "anthropic")!;
+  for (const data of ['{"model":"first","mo\\u0064el":"second"}', '{"model":"broken']) {
+    const read = async () => {
+      const stream = response(source, Buffer.from("event: message_start\ndata: " + data + "\n\n"));
+      for await (const _chunk of anthropicAdapter.decode({ ...stream, reportModel: () => undefined })) { /* consume */ }
+    };
+    await expect(read()).rejects.toMatchObject({ code: LLM_FAILURE_CODE.TRANSPORT });
+  }
+});
