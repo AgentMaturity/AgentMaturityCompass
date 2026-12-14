@@ -12850,7 +12850,8 @@ outcomes
     });
     console.log(chalk.green(`Outcome report generated: ${out.jsonPath}`));
     console.log(`markdown=${out.mdPath}`);
-    console.log(`ValueScore=${out.valueScore.toFixed(2)} EconomicSignificanceIndex=${out.economicSignificanceIndex.toFixed(2)} (${out.trustLabel})`);
+    console.log(`ValueScore=${out.valueScore.toFixed(2)} EconomicSignificanceIndex=${out.economicSignificanceIndex.toFixed(2)} (contract ${out.trustLabel})`);
+    for (const label of out.workLabels) console.log(label);
   });
 
 outcomes

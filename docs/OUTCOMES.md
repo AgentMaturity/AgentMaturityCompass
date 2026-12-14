@@ -1,6 +1,18 @@
 # Outcomes
 
-AMC Outcomes adds a value layer on top of maturity scoring. It answers: "Is this agent creating measurable value over time without compromising trust and safety?"
+Use this report to review what AMC checked, what the agent did and which values people supplied.
+
+## Read an outcome report
+
+Run `amc outcomes report --agent default --window 7d` after setting up the agent’s signed contract. Use the monitor fingerprint recorded when the workspace was created. The command prints paths to the signed JSON and its Markdown summary.
+
+**Checked work** counts one separate checker decision per recorded run. Model requests and built-in samples have separate totals. An agent asking for more time can trigger the optional completion wording detector. That signal never decides whether the work passed.
+
+Each decision lists its signed event ID. A file decision also links the approved read receipts. The journal lists the last recorded state for each action in this period. A successful read of the wrong file is one completed action and one failed comparison. Actions can include test runs. An operator’s resolution is self-reported. If AMC cannot verify a source, the report withholds the counts or refuses to sign.
+
+**Self-reported values** lists the source records behind manual entries, imports and webhook data. The value score can include those entries under the contract’s rules. A trusted contract confirms who signed the metric definitions. A signature on the report protects the record. Neither establishes business value, safety or regulatory compliance.
+
+For integrations, use `observedWork.verdicts`, `observedWork.actions` and `reportedInputs`. Match `eventId` to the evidence ledger. Only `observedWork.status` equal to `checked` reports observed activity. The other states are `none` and `unavailable`. Older reports may omit these fields. Treat missing fields as unknown.
 
 ## Outcome Contracts
 

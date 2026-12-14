@@ -1,3 +1,4 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createHmac } from "node:crypto";
 import { createServer, IncomingMessage } from "node:http";
@@ -8,6 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initIntegrationsConfig } from "../src/integrations/integrationStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { renderOutcomeReportMarkdown, runOutcomeReport } from "../src/outcomes/outcomeReport.js";
 import { outcomesAttestCli, outcomesInitCli } from "../src/outcomes/outcomeCli.js";
 import { outcomeContractSchema } from "../src/outcomes/outcomeContractSchema.js";
 import { computeMetric, outcomeTrustTier } from "../src/outcomes/outcomeScoring.js";
@@ -60,9 +62,16 @@ async function post(url: string, body: string, headers: Record<string, string>):
 describe("outcome ingestion trust tier", () => {
   test("amc outcomes attest records a self-attested SELF_REPORTED signal", () => {
     const dir = workspace();
+    pinWorkspaceMonitor(dir);
     outcomesInitCli({ workspace: dir });
     const out = outcomesAttestCli({ workspace: dir, metricId: "functional.task_success_rate", value: "0.9", reason: "weekly review" });
     expect(out.trustTier).toBe("SELF_REPORTED");
+    const { report } = runOutcomeReport({ workspace: dir, window: "7d" });
+    expect(report.reportedInputs).toContainEqual({ eventId: out.outcomeEventId, metricId: "functional.task_success_rate",
+      source: "manual", trust: "SELF_REPORTED" });
+    expect(report.observedWork).toMatchObject({ status: "none", verdicts: [], actions: [] });
+    expect(renderOutcomeReportMarkdown(report)).toContain("Self-reported");
+    expect(renderOutcomeReportMarkdown(report)).toContain(out.outcomeEventId);
     const row = outcomeRows(dir).find((candidate) => candidate.metric_id === "functional.task_success_rate");
     expect(row?.trust_tier).toBe("SELF_REPORTED");
     expect(row?.meta.attestation).toMatchObject({ kind: "self_attested" });

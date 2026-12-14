@@ -15,7 +15,7 @@ import { replyProof, replySetup, type ReplyProof, type ReplySetup } from "./repl
 const roles = ["monitor", "auditor", "lease", "session"] as const;
 const id = (review: string, phase: "begin" | "result") => "reply-check-" + phase + "-" + review;
 const unavailable = () => new Error("Unable to authenticate the reserved checker and its verdict.");
-const signedResult = z.strictObject({ proof: replyProof, manifest: fileSchema });
+export const signedResult = z.strictObject({ proof: replyProof, manifest: fileSchema });
 
 export function recorderScope(workspace: string, trust: TrustContext, reviewDigest: string, checksDigest: string) {
   function fingerprint(role: typeof roles[number]) {

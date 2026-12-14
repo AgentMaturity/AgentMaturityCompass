@@ -70,6 +70,14 @@ export async function outcomesInitCliAsync(params: { workspace: string; agentId?
   return initOutcomeContractAsync(params.workspace, params.agentId, params.archetype);
 }
 
+function workLabels(report: ReturnType<typeof runOutcomeReport>["report"]): string[] {
+  const work = report.observedWork;
+  const checked = work?.status === "checked" && work.model && work.sample
+    ? `Signed checks · model runs ${work.model.passed} passed and ${work.model.didNotPass} did not pass. Sample runs ${work.sample.passed} passed and ${work.sample.didNotPass} did not pass. Journaled actions ${work.actions.length}.`
+    : work?.status === "none" ? "No signed checks or action receipts in this period." : "Signed counts unavailable.";
+  return [checked, `Self-reported values · ${report.reportedInputs?.length ?? 0}. See the report for source records.`];
+}
+
 export function outcomesReportCli(params: { workspace: string; agentId?: string; window: string; outFile?: string }): {
   jsonPath: string;
   mdPath: string;
@@ -77,6 +85,7 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
   economicSignificanceIndex: number;
   trustLabel: string;
   reportId: string;
+  workLabels: string[];
 } {
   const out = runOutcomeReport({
     workspace: params.workspace,
@@ -90,14 +99,14 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
     valueScore: out.report.valueScore,
     economicSignificanceIndex: out.report.economicSignificanceIndex,
     trustLabel: out.report.trustLabel,
-    reportId: out.report.reportId
+    reportId: out.report.reportId, workLabels: workLabels(out.report)
   };
 }
 
 export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof outcomesReportCli>> {
   const out = await runOutcomeReportAsync(params, options);
   return { jsonPath: out.jsonPath, mdPath: out.mdPath, valueScore: out.report.valueScore,
-    economicSignificanceIndex: out.report.economicSignificanceIndex, trustLabel: out.report.trustLabel, reportId: out.report.reportId };
+    economicSignificanceIndex: out.report.economicSignificanceIndex, trustLabel: out.report.trustLabel, reportId: out.report.reportId, workLabels: workLabels(out.report) };
 }
 
 export function outcomesFleetReportCli(params: { workspace: string; window: string; outFile?: string }): {

@@ -12,6 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
+import { reportedInputs, observedWork, renderWork } from "./observedWork.js";
 import { computeMetric, outcomeTrustTier, scoreCategory, type ComputedMetric } from "./outcomeScoring.js";
 import { loadOutcomeContract, outcomeContractPath, verifyOutcomeContractSignature } from "./outcomeContractEngine.js";
 
@@ -110,7 +111,7 @@ function metricToMarkdown(metric: OutcomeReport["metrics"][number]): string {
     `### ${metric.metricId}`,
     `- Category: ${metric.category}`,
     `- Status: ${metric.status}`,
-    `- Value: ${String(metric.measuredValue)}`,
+    `- Value: ${String(metric.measuredValue)}${metric.trustCoverage.selfReported > 0 ? " (includes self-reported data)" : ""}`,
     `- Sample size: ${metric.sampleSize}`,
     `- Trust coverage: ${coverage}`,
     `- Evidence refs: ${metric.evidenceRefs.join(", ") || "none"}`,
@@ -133,6 +134,7 @@ export function renderOutcomeReportMarkdown(report: OutcomeReport): string {
     `- EconomicSignificanceIndex: ${report.economicSignificanceIndex.toFixed(2)}`,
     `- ValueRegressionRisk: ${report.valueRegressionRisk.toFixed(2)}`,
     "",
+    ...renderWork(report),
     "## Category Scores",
     ...Object.entries(report.categoryScores).map(([name, score]) => `- ${name}: ${Number(score).toFixed(2)}`),
     "",
@@ -153,11 +155,13 @@ function reportEvidenceStoreIdentity(workspace: string): string | null {
 function readReportEvidence(workspace: string, agentId: string, start: number, end: number, readonly = false) {
   const storeIdentity = readonly ? reportEvidenceStoreIdentity(workspace) : null;
   // The old writer initialized an empty store here. The async observation keeps that result without creating it.
-  if (readonly && storeIdentity === null) return { outcomeEvents: [], evidence: [], storeIdentity };
+  if (readonly && storeIdentity === null) return { outcomeEvents: [], evidence: [], storeIdentity, work: undefined };
   const ledger = openLedger(workspace, { readonly });
   let failed = false, failure: unknown;
   try {
-    const data = { outcomeEvents: ledger.getOutcomeEventsBetween(start, end, agentId), evidence: ledger.getEventsBetween(start, end), storeIdentity };
+    const evidence = ledger.getEventsBetween(start, end);
+    const data = { outcomeEvents: ledger.getOutcomeEventsBetween(start, end, agentId), evidence, storeIdentity,
+      work: observedWork(ledger, agentId, evidence) };
     if (readonly && reportEvidenceStoreIdentity(workspace) !== storeIdentity) throw new Error("Outcome report evidence store changed while being read");
     return data;
   } catch (cause) { failed = true; failure = cause; throw cause; }
@@ -327,9 +331,11 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
     valueRegressionRisk,
     observedCoverageRatio,
     metrics,
+    reportedInputs: reportedInputs(outcomeEvents),
+    ...(data.work ? { observedWork: data.work } : {}),
     nonClaims: [
       "This is not legal advice.",
-      "Value signals are deterministic and evidence-backed only.",
+      "A signed contract confirms its origin. Value scores can include self-reported figures.",
       "This report cannot infer value controls that are not evidenced."
     ]
   } satisfies Omit<OutcomeReport, "reportJsonSha256" | "reportSealSig">;

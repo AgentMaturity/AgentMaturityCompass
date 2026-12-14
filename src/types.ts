@@ -3652,8 +3652,7 @@ export interface OutcomeMetricResult {
   evidenceRefs: string[];
   checklist: string[];
 }
-
-export interface OutcomeReport {
+export interface OutcomeReport extends Partial<import("./outcomes/observedWork.js").ReportEvidence> {
   reportId: string;
   agentId: string;
   ts: number;

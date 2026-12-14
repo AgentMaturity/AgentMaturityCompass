@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { checkReport } from "./helpers/checkedWork.js";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 import { openLedger } from "../src/ledger/ledger.js";
 
@@ -70,6 +71,11 @@ test("a single governed read qualifies a pinned file only after detached verific
     expect((await inspect()).completion).toMatchObject({ status: "checks-passed", reason: "selected-checks" });
     expect(f.operator.effect()).toBeNull();
     const event = (await inspect()).queue!.eventId;
+    const report = await checkReport(f.workspace, "default");
+    expect(report).toMatchObject({ status: "checked", sample: { passed: 1, didNotPass: 0 }, model: { passed: 0, didNotPass: 0 },
+      actionCounts: { completed: 1 }, verdicts: [{ eventId: event, scope: "file-digests", status: "passed" }],
+      actions: [{ state: "completed", trust: "OBSERVED" }] });
+    expect(report.verdicts[0].actionEventIds).toEqual([report.actions[0].eventId]);
     const ledger = openLedger(f.workspace);
     try {
       ledger.db.exec("DROP TRIGGER protect_evidence_immutable");
@@ -98,6 +104,9 @@ test("a different file gets a signed negative verdict even after approval on a p
       error: result.error, completion: result.completion?.reason }).toMatchObject({ validation: "failed", reason: "CHECKS_UNCONFIRMED" });
     expect(result.queue?.verdict).toMatchObject({ role: "verifier", status: "did-not-pass", count: 1 });
     expect(result.completion?.status).not.toBe("checks-passed");
+    const report = await checkReport(f.workspace, "default");
+    expect(report).toMatchObject({ status: "checked", sample: { passed: 0, didNotPass: 1 },
+      verdicts: [{ eventId: result.queue!.eventId, status: "did-not-pass" }], actionCounts: { completed: 1 } });
     expect(f.operator.effect()).toBeNull();
   } finally { await f.close(); }
 }, 120_000);

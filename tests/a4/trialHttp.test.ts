@@ -10,6 +10,7 @@ import { loadSessionEventHistory } from "../../src/session/sessionEventHistory.j
 import { readEventPayload } from "../../src/session/eventPayload.js";
 import { foldSurfaceEntries } from "../../src/session/surfaceProjection.js";
 import { aspireAnswers } from "./a4Harness.js";
+import { checkReport } from "../helpers/checkedWork.js";
 
 test.each([true, false])("real Studio verifies a tool-free A4 sample without a second dispatch (reply rules %s)", async checked => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
@@ -137,6 +138,10 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       const rotated = await download();
       expect(rotated.status, JSON.stringify(rotated.body)).toBe(200);
       expect(rotated.body.data).toEqual(response.body.data);
+      const report = await checkReport(f.workspace, agentId);
+      expect(report).toMatchObject({ status: "checked", sample: { passed: 0, didNotPass: 1 }, model: { passed: 0, didNotPass: 0 },
+        verdicts: [{ scope: "reply-text", source: "sample", status: "did-not-pass" }], actions: [] });
+      expect(JSON.stringify(report)).not.toContain("secret-free-purple-lantern");
     }
     const ledger = openLedger(f.workspace);
     try {
