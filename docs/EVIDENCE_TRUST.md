@@ -11,15 +11,20 @@ AMC maturity scoring is evidence-derived. Agents cannot raise their own scores b
 
 ## Where tiers come from
 
-Since 2.0.0 the tier comes from who produced the evidence (`src/claims/evidenceProvenance.ts`), not from a value the operator chooses. The producer is read from the event's `meta`:
+This source build derives each tier from the producer of the evidence (`src/claims/evidenceProvenance.ts`). AMC reads the event metadata and recognizes older bridge report formats.
 
 | Producer | Identified by | Tier |
 |---|---|---|
-| synthetic | `meta.provenance: "dogfood"`, `meta.claimKind: "synthetic_example"` or `source: "dogfood-maturity"` | excluded: never counts for a level or a compliance result |
+| synthetic | `meta.provenance: "dogfood"`, `meta.claimKind: "synthetic_example"` or `source: "dogfood-maturity"` or `"sample"` | excluded: never counts for a level or a compliance result |
 | import | `source` `eval_import`, `import`, `watch`, `attested_ingest`, `chatgpt`, `claude_console`, `gemini_ui`, `generic_json`, `generic_text` | `SELF_REPORTED`, or `ATTESTED` with a verified third-party attestation |
 | manual | `source` `manual`, `operator`, `feedback.ingest` | `SELF_REPORTED`, or `ATTESTED` with a verified third-party attestation |
-| external-report | `source: "webhook"` | `SELF_REPORTED`, or `ATTESTED` with a verified third-party attestation |
-| amc-runtime | any other source | the tier AMC wrote; a missing or unknown tier reads `SELF_REPORTED` |
+| external-report | `source: "webhook"` or `"bridge-report"` | `SELF_REPORTED`, or `ATTESTED` with a verified third-party attestation |
+| amc-runtime | a recognized runtime source, or a legacy row without a source that does not match the old bridge report format | the tier AMC wrote. A missing or unknown tier reads `SELF_REPORTED` |
+| unknown-source | unrecognized source | `SELF_REPORTED` |
+
+**Bridge reports.** A valid lease identifies the sender. AMC treats events posted to `/bridge/telemetry` and `/bridge/evidence` as self-reported. The signature records what AMC received. For a supervised program, AMC can observe its start, exit and printed bytes. The words it prints can still be wrong. A model request needs a separate gateway or bridge request record.
+
+New report sessions are bound to their opening lease and cannot be reopened after sealing. Start a new report when the lease changes. When the original runtime, event type and metadata are available, the reader also treats old unlabelled bridge process entries as self-reported. Historical signed bytes and previously issued reports stay unchanged. Reassess older findings against the full records before relying on them.
 
 The ledger refuses a write that claims `OBSERVED` or `OBSERVED_HARDENED` for any producer but AMC's runtime, a write that claims `ATTESTED` without an attestation record (`keyId`, `sigB64`, `digestSha256`), and a write that claims `ATTESTED` with the workspace's own monitor or auditor key. Readers (the diagnostic, the compliance engine, `amc eval status`, and the level-5 `OBSERVED` check behind `amc gate` and certificate verification) re-check every row: an `ATTESTED` row counts only while its attestation verifies and is bound to that row (its signed bundle hashes to the signed digest and lists the row's original event with this row's payload hash, the row's `meta.agentId` and the row's session), so a signature copied onto another row, or into another agent's or session's row, reads `SELF_REPORTED`. A bundle whose entries do not name an agent and session binds nothing, and its rows read `SELF_REPORTED`. Neither does an entry whose time is more than five minutes after the time of the row that copies it, or a row read without its time: an attestation cannot claim an event the ledger had not yet recorded. The diagnostic and the compliance engine also refuse the workspace's own keys when they read, and count an attested event once: rows that name the same original event for the same agent count as their earliest copy, whichever key, bundle or session attests them, and only when the attested event's own time (`ts` in its bundle entry) lies in the evaluation window, so a copy written later does not move attested evidence into a later window. An attested row is fetched by the time it was written and counts only when its bundle entry's time also lies in the window, so it counts only in a window that holds both the ingest time and the attestation: an attestation recorded more than one evaluation window after ingest counts in no window. `amc eval status` still counts its tier breakdown per row. An imported row stored by 1.x as `ATTESTED` or `OBSERVED`, or a row with no tier, now reads `SELF_REPORTED`. Stored rows are not rewritten, so scores in existing workspaces drop where they rested on imported or seeded evidence.
 

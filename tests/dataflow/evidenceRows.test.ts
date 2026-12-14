@@ -140,7 +140,7 @@ describe("bridge evidence rows", () => {
     const stdout = events().find(event => event.event_type === "agent_stdout")!;
     expect(payload(stdout)).toBe("charged <AMC_REDACTED>\nreceipt to <AMC_REDACTED>\n<AMC_REDACTED>\n"); // the MRN span includes its keyword
     expect(stdout.payload_sha256).toBe(sha256Hex(Buffer.from(payload(stdout), "utf8")));
-    expect(meta(stdout)).toMatchObject({ trustTier: "OBSERVED", agentId: "default" });
+    expect(meta(stdout)).toMatchObject({ trustTier: "SELF_REPORTED", source: "bridge-report", agentId: "default" });
     const started = events().find(event => event.event_type === "agent_process_started")!;
     expect(JSON.parse(payload(started))).toEqual({ command: "deploy", args: ["--password=<AMC_REDACTED>", "--region", "eu-west-1"], note: "for <AMC_REDACTED>" });
     expect(plantedIn(everything())).toEqual([]);

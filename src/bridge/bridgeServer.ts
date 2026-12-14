@@ -9,9 +9,9 @@ import { bridgeConfigSchema } from "./bridgeConfigSchema.js";
 import { loadBridgeConfig, verifyBridgeConfigSignature } from "./bridgeConfigStore.js";
 import { verifyBridgeLease } from "./bridgeAuth.js";
 import { resolveBridgeRoute, buildModelIntent } from "./bridgeRoutes.js";
-import { summarizeBridgeBody, bridgeSha256, bridgeEvidenceRedactor } from "./bridgeRedaction.js";
+import { summarizeBridgeBody, bridgeSha256 } from "./bridgeRedaction.js";
 import { appendBridgeAudit, appendBridgeOutputValidated, appendBridgeRequestReceipt, appendBridgeResponseReceipt } from "./bridgeReceipts.js";
-import { appendBridgeTelemetryEvent, bridgeTelemetryEventSchema } from "./bridgeTelemetry.js";
+import { appendBridgeEvidence, appendBridgeTelemetryEvent, bridgeTelemetryEventSchema } from "./bridgeTelemetry.js";
 import { enforceBridgePolicy } from "./bridgePolicyEnforcer.js";
 import { preparePromptForBridgeRequest, validateBridgeResponseWithPromptPolicy } from "../prompt/promptPackApi.js";
 import type { PromptPackProvider } from "../prompt/promptPackSchema.js";
@@ -569,36 +569,11 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
         writeControlError(options.res, 400, "event_type, session_id, and payload are required");
         return true;
       }
-      const redact = bridgeEvidenceRedactor(options.workspace);
-      const ledger = openLedger(options.workspace);
-      try {
-        try {
-          ledger.startSession({
-            sessionId,
-            runtime: "any",
-            binaryPath: "amc-wrap",
-            binarySha256: hashBinaryOrPath("amc-wrap", "1")
-          });
-        } catch {
-          // Session may already exist.
-        }
-        const eventId = ledger.appendEvidence({
-          sessionId,
-          runtime: "any",
-          eventType: "agent_process_started",
-          // Stored like bridge telemetry: secrets in every key and leaf, and the protected-data detectors where opted in.
-          payload: JSON.stringify({ event_type: redact.text(eventType), payload: redact.json(payload) }),
-          payloadExt: "json",
-          inline: false,
-          meta: {
-            trustTier: "OBSERVED",
-            agentId: auth.payload.agentId
-          }
-        });
-        writeJson(options.res, 200, { received: true, eventId, sessionId });
-      } finally {
-        ledger.close();
-      }
+      const appended = appendBridgeEvidence({
+        workspace: options.workspace, agentId: auth.payload.agentId, leaseId: auth.payload.leaseId,
+        sessionId, eventType, payload
+      });
+      writeJson(options.res, 200, { received: true, ...appended });
     } catch (error) {
       if (String(error).includes("PAYLOAD_TOO_LARGE")) {
         writeControlError(options.res, 413, "payload too large");
@@ -630,6 +605,7 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
       const appended = appendBridgeTelemetryEvent({
         workspace: options.workspace,
         agentId: auth.payload.agentId,
+        leaseId: auth.payload.leaseId,
         event: parsed
       });
       writeJson(options.res, 200, {

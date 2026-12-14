@@ -1,3 +1,4 @@
+import { evidenceProducer } from "../../claims/evidenceProvenance.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { loadAgentConfig } from "../../fleet/registry.js";
 import { openLedger } from "../../ledger/ledger.js";
@@ -107,7 +108,7 @@ export function resolveAgentProfile(params: {
       if (event.event_type === "stdin") {
         stdinCount += 1;
       }
-      if (event.event_type === "agent_process_started") {
+      if (event.event_type === "agent_process_started" && evidenceProducer(event) === "amc-runtime") {
         processStartCount += 1;
       }
       if (event.event_type === "tool_action") {
