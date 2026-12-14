@@ -121,3 +121,18 @@ test("a sample label cannot count as an observation", () => {
   expect(evidenceProducer(row)).toBe("synthetic");
   expect(effectiveTrustTier(row, readerTrustFor(workspace))).toBeNull();
 });
+
+test("the TypeScript SDK closes a one-event report without trusting a redirect", async () => {
+  const { sendBridgeTelemetry } = await import("../src/sdk/amcTelemetry.js");
+  const sessionId = "typescript-sdk-report";
+  const bridgeUrl = new URL(url).origin;
+  await sendBridgeTelemetry({ bridgeUrl, token: lease,
+    event: { sessionId, eventType: "agent_stdout", complete: true, payload: "sample" },
+    fetchImpl: async (input, options) => {
+      expect(options?.redirect).toBe("error");
+      return fetch(input, options);
+    }
+  });
+  expect(sessionsNamed(sessionId)).toEqual([{ n: 1 }, { n: 1 }]);
+  expect((await post("telemetry", sessionId)).status).toBe(400);
+});

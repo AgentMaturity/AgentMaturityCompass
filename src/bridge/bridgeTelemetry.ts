@@ -6,6 +6,7 @@ import { bridgeEvidenceRedactor, bridgeSha256 } from "./bridgeRedaction.js";
 const sessionName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/, "Supply a short session identifier.");
 export const bridgeTelemetryEventSchema = z.object({
   sessionId: sessionName,
+  complete: z.boolean().optional(),
   eventType: z.enum(["agent_process_started", "agent_stdout", "agent_stderr", "agent_process_exited"]),
   payload: z.union([z.string(), z.record(z.string(), z.unknown())]),
   correlationId: z.string().min(1).max(256).optional(),
@@ -66,7 +67,7 @@ function appendReport(params: Report, event: BridgeTelemetryEvent | {
         })
       }
     });
-    if (event.eventType === "agent_process_exited") ledger.sealSession(sessionId);
+    if (event.eventType === "agent_process_exited" || (event.eventType !== "artifact" && event.complete)) ledger.sealSession(sessionId);
     return { eventId, sessionId };
   } finally {
     ledger.close();

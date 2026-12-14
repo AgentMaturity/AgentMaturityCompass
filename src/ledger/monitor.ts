@@ -4,7 +4,7 @@ import type { AMCConfig, RuntimeName } from "../types.js";
 import { openLedger, hashBinaryOrPath } from "./ledger.js";
 import { runProcess } from "../exec/runProcess.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { dummyProviderKeyEnv, stripProviderKeys } from "../utils/providerKeys.js";
+import { commandEnv, dummyProviderKeyEnv, stripProviderKeys } from "../utils/providerKeys.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
 
 /** How long any single `--version` attempt may take before it is abandoned. */
@@ -29,7 +29,7 @@ export function probeBinaryVersion(command: string): string {
   for (const args of attempts) {
     const out = spawnSync(command, args, {
       encoding: "utf8",
-      env: stripProviderKeys(process.env),
+      env: commandEnv(process.env),
       timeout: VERSION_PROBE_TIMEOUT_MS,
       // A probe has nothing to say to the program and must not inherit a
       // terminal it could read from.

@@ -12,6 +12,7 @@ import { captureLeaseTokenIssuance } from "../leases/leaseSigner.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { ensureDir } from "../utils/fs.js";
 import { studioStatus } from "../studio/studioSupervisor.js";
+import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { getAdapterDefinition } from "./catalog.js";
 import { detectAdapter } from "./adapterDetection.js";
 import { frameworkProgram } from "./frameworkProgram.js";
@@ -137,11 +138,20 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
   // DSH execution probes only the explicitly approved artifact, never a different PATH candidate.
   const detection = isDsh
     ? { installed: false, command: null as string | null, version: null as string | null }
-    : detectAdapter(runtime ? { ...adapter, detection: { ...adapter.detection, commandCandidates: [runtime] } } : adapter);
+    : detectAdapter(runtime ? { ...adapter, detection: { ...adapter.detection, commandCandidates: [runtime], versionArgs: ["--version"] } } : adapter);
   const runtimeConfig = loadAMCConfig(workspace);
   const gatewayConfig = loadGatewayConfig(workspace);
-  const activeGatewayBase = `http://${status.state.host}:${status.state.gatewayPort}`;
-  const activeProxyBase = `http://${status.state.host}:${status.state.proxyPort}`;
+  // The local state file can move between machines. It must never steer
+  // a child holding a lease to an arbitrary origin.
+  const host = status.state.host;
+  if (!["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"].includes(host)
+      || !Number.isInteger(status.state.gatewayPort) || status.state.gatewayPort < 1 || status.state.gatewayPort > 65535
+      || !Number.isInteger(status.state.proxyPort) || status.state.proxyPort < 0 || status.state.proxyPort > 65535) {
+    throw Error("Use a running local AMC Studio for this adapter.");
+  }
+  const localHost = host === "::1" ? "[::1]" : "127.0.0.1";
+  const activeGatewayBase = `http://${localHost}:${status.state.gatewayPort}`;
+  const activeProxyBase = `http://${localHost}:${status.state.proxyPort}`;
   const routePrefix = profile?.preferredProviderRoute ?? "/openai";
   const route = gatewayConfig.routes.find((row) => row.prefix === routePrefix);
   if (!route) {
@@ -232,6 +242,22 @@ export async function runAdapterCommand(input: AdapterRunInput): Promise<Adapter
     includeProxyEnv: runtimeConfig.supervise.includeProxyEnv,
     inheritHostEnv: mode !== "SANDBOX"
   });
+  // A provider may use a custom name outside the built-in key list. Remove
+  // inherited values without deleting the lease already installed by the adapter.
+  for (const upstream of Object.values(gatewayConfig.upstreams)) {
+    if (upstream.auth.type === "none") continue;
+    const key = upstream.auth.env;
+    if (env[key] !== undefined && env[key] === process.env[key]) delete env[key];
+  }
+  delete env.AMC_TOKEN;
+  delete env.AMC_BRIDGE_URL;
+  if (!isDsh && mode !== "SANDBOX") {
+    const bridge = runningStudioBridgeBase(workspace);
+    if (bridge) {
+      env.AMC_BRIDGE_URL = bridge.replace("://localhost:", "://127.0.0.1:");
+      env.AMC_TOKEN = lease.token;
+    }
+  }
   env.AMC_REQUESTED_MODE = forcedSimulate ? "SIMULATE" : "EXECUTE";
   env.AMC_ADAPTER_ROUTE = routePrefix;
   env.AMC_ADAPTER_MODE = mode;

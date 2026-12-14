@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { probeBinaryVersion } from "../src/ledger/monitor.js";
 
 /**
@@ -18,6 +18,7 @@ import { probeBinaryVersion } from "../src/ledger/monitor.js";
 const dirs: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) {
     const dir = dirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -38,8 +39,10 @@ describe("probing a binary's version", () => {
     const dir = mkdtempSync(join(tmpdir(), "amc-probe-out-"));
     dirs.push(dir);
     const seen = join(dir, "seen.txt");
-    const binary = scriptNamed(`echo "[$OPENAI_API_KEY][$ANTHROPIC_API_KEY]" > ${seen}\necho v1.0.0`);
+    const binary = scriptNamed(`echo "[$OPENAI_API_KEY][$ANTHROPIC_API_KEY][$AMC_TOKEN][$RECIPE_OWNER_CREDENTIAL]" > ${seen}\necho v1.0.0`);
 
+    vi.stubEnv("AMC_TOKEN", "dummy-must-not-leak");
+    vi.stubEnv("RECIPE_OWNER_CREDENTIAL", "custom-must-not-leak");
     const prior = { o: process.env["OPENAI_API_KEY"], a: process.env["ANTHROPIC_API_KEY"] };
     process.env["OPENAI_API_KEY"] = "sk-openai-must-not-leak";
     process.env["ANTHROPIC_API_KEY"] = "sk-anthropic-must-not-leak";

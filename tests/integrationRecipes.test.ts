@@ -13,6 +13,8 @@ import { pickFreePort } from "../src/e2e/smokeSteps.js";
 import { initGatewayConfig } from "../src/gateway/config.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runStudioForeground } from "../src/studio/studioSupervisor.js";
+import { integrateScaffoldCli } from "../src/setup/integrateScaffoldCli.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
 import { initWorkspace } from "../src/workspace.js";
 
 // Stand-ins exercise the actual launcher, lease, gateway, process observations and ledger.
@@ -76,6 +78,9 @@ print("demo request received")
   vi.stubEnv("PATH", [workspace, ...(python ? [dirname(python)] : []), process.env.PATH].join(delimiter));
   vi.stubEnv("PYTHONPATH", workspace);
   vi.stubEnv("PYTHONDONTWRITEBYTECODE", "1");
+  vi.stubEnv("AMC_BRIDGE_URL", "http://127.0.0.1:1");
+  vi.stubEnv("AMC_TOKEN", "parent-bridge-fixture");
+  vi.stubEnv("RECIPE_OWNER_CREDENTIAL", "local-gateway-credential");
   if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
     // Copy the disposable npm installation. The workspace must never point cleanup at the user's packages.
     cpSync(resolve(process.env.AMC_TEST_SDK_NODE_PACKAGES), join(workspace, "node_modules"), {
@@ -109,12 +114,20 @@ else process.exitCode=3;
   initGatewayConfig(workspace, {
     listen: { host: "127.0.0.1", port: await pickFreePort() },
     redaction: { headerKeysDenylist: ["authorization", "x-api-key"], jsonPathsDenylist: ["$.api_key"], textRegexDenylist: [] },
-    upstreams: { local: { baseUrl: "http://127.0.0.1:" + address.port, auth: { type: "none" }, allowLocalhost: true } },
+    upstreams: { local: { baseUrl: "http://127.0.0.1:" + address.port, auth: { type: "none" }, allowLocalhost: true },
+      unrelated: { baseUrl: "https://example.invalid", auth: { type: "bearer_env", env: "RECIPE_OWNER_CREDENTIAL" } }
+    },
     routes: [{ prefix: "/openai", upstream: "local", stripPrefix: true, openaiCompatible: true }],
     streamPassthrough: false, proxy: { enabled: false, port: await pickFreePort(), allowlistHosts: [], denyByDefault: true },
     lease: { allowQueryCarrier: false }
   });
-  studio = await runStudioForeground({ workspace, apiPort: await pickFreePort(), dashboardPort: await pickFreePort() });
+  const apiPort = await pickFreePort();
+  writeFileSync(join(workspace, "adapter-environment.cjs"), `
+const { AMC_BRIDGE_URL, AMC_LEASE, AMC_TOKEN, RECIPE_OWNER_CREDENTIAL } = process.env;
+if (AMC_BRIDGE_URL !== "http://127.0.0.1:${apiPort}") throw Error("wrong Studio origin");
+if (!AMC_LEASE || AMC_TOKEN !== AMC_LEASE || RECIPE_OWNER_CREDENTIAL) throw Error("incorrect credential boundary");
+`);
+  studio = await runStudioForeground({ workspace, apiPort, dashboardPort: await pickFreePort() });
 }, 120_000);
 
 afterAll(async () => {
@@ -216,4 +229,102 @@ if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
     expect(hits.length - before).toBe(expected);
     for (const row of requests) expect(JSON.parse(row.meta_json)).toMatchObject({ lease_carrier: "authorization" });
   }, 120_000);
+}
+
+test("the child receives this Studio's bridge and a fresh lease without upstream credentials", async () => {
+  expect(await execute("generic-cli", ["node", join(workspace, "adapter-environment.cjs")])).toHaveLength(0);
+}, 120_000);
+
+async function reportDemo(framework: string, program: string) {
+  const app = mkdtempSync(join(workspace, "template-" + framework + "-"));
+  expect(integrateScaffoldCli(framework, app, () => {})).toBe(0);
+  const isNode = framework === "express";
+  const file = join(app, isNode ? "main.mjs" : "main.py");
+  writeFileSync(file, program);
+  const previous = ledgerRows().length;
+  expect(await execute("generic-cli", [isNode ? "node" : "python3", file])).toHaveLength(0);
+  const reports = ledgerRows().slice(previous).filter(row => JSON.parse(row.meta_json).source === "bridge-report");
+  expect(reports).toHaveLength(1);
+  const report = reports[0]!;
+  const ledger = openLedger(workspace);
+  try {
+    expect(ledger.getSessionById(report.session_id)?.session_seal_sig).toBeTruthy();
+    expect(JSON.parse(report.meta_json)).toMatchObject({ trustTier: "SELF_REPORTED", agentId: "default" });
+    const result = readEventPayload(workspace, report);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      const data = JSON.parse(result.bytes.toString("utf8"));
+      expect(data).toEqual({ framework, event: isNode || ["fastapi", "flask"].includes(framework) ? "response_finished" : "model_callback" });
+    }
+  } finally { ledger.close(); }
+}
+
+test("the generated reporter confirms a valid receipt and warns on missing, invalid or off-machine settings", () =>
+  reportDemo("express", `
+import { reportResponse } from "./src/middleware/amcReport.ts";
+const { AMC_BRIDGE_URL, AMC_LEASE } = process.env;
+const messages = [];
+console.warn = (...args) => messages.push(args.join(" "));
+delete process.env.AMC_LEASE;
+await reportResponse();
+process.env.AMC_LEASE = "invalid-credential-fixture";
+await reportResponse();
+process.env.AMC_LEASE = AMC_LEASE;
+process.env.AMC_BRIDGE_URL = "https://example.invalid";
+await reportResponse();
+process.env.AMC_BRIDGE_URL = AMC_BRIDGE_URL;
+await reportResponse();
+if (messages.length !== 3 || !messages[0].includes("skipped") || !messages[1].includes("could not confirm")
+  || !messages[2].includes("skipped") || messages.some(x => x.includes(AMC_LEASE) || x.includes("invalid-credential-fixture"))) {
+  throw Error("Unexpected reporting result");
+}
+`), 120_000);
+
+if (process.env.AMC_TEST_SDK_PYTHON) {
+  const apps = {
+    fastapi: `from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from middleware.amc_middleware import AMCEvidenceMiddleware
+app = FastAPI()
+app.add_middleware(AMCEvidenceMiddleware)
+@app.get("/private-route")
+def index(): return "private result"
+assert TestClient(app).get("/private-route", headers={"Authorization":"Bearer incoming-fixture"}).status_code == 200`,
+    flask: `from flask import Flask
+from middleware.amc_flask import init_amc
+app = Flask(__name__)
+init_amc(app)
+@app.get("/private-route")
+def index(): return "private result"
+assert app.test_client().get("/private-route", headers={"Authorization":"Bearer incoming-fixture"}).status_code == 200`,
+    langchain: `from callbacks.amc_callback import AMCCallbackHandler
+from langchain_core.language_models.fake import FakeListLLM
+llm = FakeListLLM(responses=["private result"], callbacks=[AMCCallbackHandler()])
+assert llm.invoke("private question") == "private result"`,
+    llamaindex: `from callbacks.amc_llamaindex import AMCLlamaIndexHandler
+from llama_index.core.callbacks import CallbackManager
+from llama_index.core.llms import MockLLM
+llm = MockLLM(callback_manager=CallbackManager([AMCLlamaIndexHandler()]))
+assert llm.complete("private question").text`
+  };
+  test.each(Object.entries(apps))("the generated %s integration leaves one sealed self-report", reportDemo, 120_000);
+}
+
+if (process.env.AMC_TEST_SDK_NODE_PACKAGES) {
+  test("the generated express integration leaves one sealed self-report", () => reportDemo("express", `
+import express from "express";
+import { once } from "node:events";
+import { amcEvidenceMiddleware } from "./src/middleware/amcMiddleware.ts";
+const app = express();
+app.use(amcEvidenceMiddleware());
+app.get("/private-route", (_, res) => res.send("private result"));
+const server = app.listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  const response = await fetch("http://127.0.0.1:" + server.address().port + "/private-route", {
+    headers: { authorization: "Bearer incoming-fixture", "x-amc-lease":"private client header" }
+  });
+  if ((await response.text()) !== "private result") throw Error("Incorrect response");
+} finally { server.close(); }
+`), 120_000);
 }

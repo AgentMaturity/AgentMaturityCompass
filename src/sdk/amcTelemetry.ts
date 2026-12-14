@@ -4,6 +4,8 @@ export interface AMCTelemetryEvent {
   sessionId: string;
   eventType: "agent_process_started" | "agent_stdout" | "agent_stderr" | "agent_process_exited";
   payload: string | Record<string, unknown>;
+  /** Ask the bridge to seal this self-report after the event. */
+  complete?: boolean;
   correlationId?: string;
   runId?: string;
   provider?: string;
@@ -26,6 +28,7 @@ export async function sendBridgeTelemetry(params: {
   try {
     response = await fetchImpl(`${params.bridgeUrl.replace(/\/+$/, "")}/bridge/telemetry`, {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify(params.event)
     });
