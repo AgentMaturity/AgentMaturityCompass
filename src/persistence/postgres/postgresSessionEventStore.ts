@@ -120,13 +120,8 @@ export function postgresPublication(workspace: string) {
  * all the selected references. The publication caller reads the floor before this snapshot. */
 export function authenticatedPostgresEvents(workspace: string, snapshot: SessionSnapshot,
     signed: ReturnType<typeof readSignedPostgresHeadForCheck>) {
-  // A signed migration preserves SQLite rowids, which can have gaps. Only the new Postgres suffix
-  // must advance by one from the signed position. Position numbers themselves are outside the row hash.
-  const floor = signed.head?.headSeq ?? 0;
-  if (!snapshot.head || postgresChainProblems(workspace, snapshot, signed).length > 0 ||
-      (!snapshot.events.length && snapshot.head.hash !== GLOBAL_GENESIS) ||
-      snapshot.events.some(({ seq }, i, rows) => !Number.isSafeInteger(seq) || seq < 1 ||
-        (seq > floor && seq !== (rows[i - 1]?.seq ?? 0) + 1))) return null;
+  if (!snapshot.head || postgresChainProblems(workspace, snapshot, signed).length > 0) return null;
+
   const prior = snapshot.events.map(entry => entry.event);
   if (prior.length && !verifyStoredSessionEventMetadata(workspace, prior,
     { sessionRecords: snapshot.sessions, trust: workspaceSelfTrust(workspace) }).ok) return null;
@@ -359,6 +354,7 @@ export class PostgresSessionEventStore implements SessionEventStore {
     const same = existing.session_id === input.sessionId && existing.event_type === input.eventType
       && (input.ts === undefined || input.ts === existing.ts)
       && existing.runtime === input.runtime && existing.meta_json === metaJson
+      && (existing.payload_path === null) === (input.payload === undefined)
       && existing.payload_sha256 === payloadSha(input.payload);
     if (!same) throw new Error(`duplicate event id: ${existing.id}`);
     return { id: existing.id, ts: existing.ts, payloadSha256: existing.payload_sha256, eventHash: existing.event_hash, writerSig: existing.writer_sig };

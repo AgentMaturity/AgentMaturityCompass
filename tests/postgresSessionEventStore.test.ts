@@ -15,7 +15,7 @@ import { migrateSqliteToPostgres } from "../src/persistence/postgres/postgresMig
 import { verifySignedMigrationReceipt } from "../src/ledger/signedMigrationReceipt.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { ensurePostgresChainId, PostgresSessionEventStore } from "../src/persistence/postgres/postgresSessionEventStore.js";
-import { recordSignedPostgresHead } from "../src/persistence/postgres/postgresHead.js";
+import { recordSignedPostgresHead, signPostgresHead } from "../src/persistence/postgres/postgresHead.js";
 import { ensurePostgresSchema, POSTGRES_MIRROR_TABLES } from "../src/persistence/postgres/postgresSchema.js";
 import { POSTGRES_URL_FILE_ENV, PostgresStatementError, readPostgresUrl, setDefaultPostgresDriver, SyncPgClient } from "../src/persistence/postgres/syncPgClient.js";
 import type { SessionEventStore } from "../src/persistence/sessionEventStore.js";
@@ -179,6 +179,11 @@ function append(store: SessionEventStore, sessionId: string, seq: number, prev: 
   });
 }
 
+function appendAudit(store: SessionEventStore, sessionId: string, id: string, payload?: string | Buffer) {
+  return store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {},
+    ...(payload === undefined ? {} : { payload }) });
+}
+
 function startedStore(ws: string, sessionId: string): PostgresSessionEventStore {
   const store = openPg(ws);
   store.startSession({ sessionId, runtime: "amc", binaryPath: "pg-test", binarySha256: sha256Hex("pg-test") });
@@ -296,7 +301,7 @@ describe("Postgres session store: failover and retries fail closed", () => {
   it.each([false, true])("after a lost first commit a retry authenticates the event and the next append works (reopen=%s)", reopen => {
     const ws = workspace(), sessionId = "first-unknown";
     let store = startedStore(ws, sessionId);
-    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    const add = (id: string) => appendAudit(store, sessionId, id);
     try {
       writeFileSync(dbFile(ws) + ".drop-after-commit", "");
       expect(() => add("first")).toThrow(/outcome of the statement in flight is unknown/);
@@ -681,7 +686,7 @@ describe("security review fixes (P2-09d)", () => {
   it("a successful retry advances the signed floor and even a surviving ID refuses a rewind", () => {
     const ws = workspace(), sessionId = "lost-reply";
     const store = startedStore(ws, sessionId);
-    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    const add = (id: string) => appendAudit(store, sessionId, id);
     try {
       add("one");
       writeFileSync(dbFile(ws) + ".drop-after-commit", "");
@@ -698,7 +703,7 @@ describe("security review fixes (P2-09d)", () => {
   it("signed imported SQLite row IDs can be sparse but a new Postgres suffix must have consecutive positions", () => {
     const ws = workspace(), sessionId = "sparse-copy";
     const store = startedStore(ws, sessionId);
-    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    const add = (id: string) => appendAudit(store, sessionId, id);
     try {
       const first = add("first");
       // Migration preserves SQLite rowid and signs the final copied position.
@@ -707,7 +712,7 @@ describe("security review fixes (P2-09d)", () => {
     } finally { store.close(); }
     const reopened = openPg(ws);
     try {
-      const addNext = (id: string) => reopened.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+      const addNext = (id: string) => appendAudit(reopened, sessionId, id);
       expect(addNext("second").id).toBe("second");
       expect(addNext("first").id).toBe("first");
       writeFileSync(dbFile(ws) + ".drop-after-commit", "");
@@ -720,7 +725,7 @@ describe("security review fixes (P2-09d)", () => {
   it("an identical ID with edited event bytes cannot be returned on a warm writer", () => {
     const ws = workspace(), sessionId = "edited-retry";
     const store = startedStore(ws, sessionId);
-    const add = (id: string) => store.appendSessionEvent({ id, sessionId, runtime: "unknown", eventType: "audit", meta: {} });
+    const add = (id: string) => appendAudit(store, sessionId, id);
     try {
       add("one");
       add("two");
@@ -749,6 +754,35 @@ describe("security review fixes (P2-09d)", () => {
     const again = openPg(one, { readOnly: true });
     expect(again.readAllEvents().map((row) => row.event_hash)).toEqual([theirs.eventHash]);
     again.close();
+  }, TIMEOUT_MS);
+
+  it("the read-only verifier refuses an unsigned position gap above a retained checkpoint", () => {
+    const ws = pinnedWorkspace();
+    const store = openPg(ws, { readOnly: true });
+    const first = store.readAllEvents()[0]!;
+    store.close();
+    // This reader holds the checkpoint from the first row. A second writer added two valid rows.
+    const checkpoint = signPostgresHead(ws, ensurePostgresChainId(ws), first.event_hash, 1);
+    writeFileSync(join(ws, ".amc/postgres-store-head.json"), JSON.stringify(checkpoint));
+    expect(verifyAlternateBackendEvidence(ws, null)).toEqual([]);
+    sql(ws, "UPDATE evidence_events SET chain_seq = 5 WHERE chain_seq = 3; UPDATE amc_chain_heads SET head_seq = 5");
+    expect(verifyLedgerIntegrity(ws).errors).toContainEqual(expect.stringMatching(/Postgres.*position/i));
+    expect(() => openPg(ws)).toThrow(/authentication/);
+  }, TIMEOUT_MS);
+
+  it("a retry distinguishes an absent payload from a zero-byte blob", () => {
+    const ws = workspace(), sessionId = "payload-retry";
+    const store = startedStore(ws, sessionId);
+    const add = (id: string, payload?: string | Buffer) => appendAudit(store, sessionId, id, payload);
+    try {
+      const omitted = add("omitted");
+      expect(add("omitted")).toEqual(omitted);
+      expect(() => add("omitted", "")).toThrow(/duplicate event id/);
+      const empty = add("empty", "");
+      expect(add("empty", Buffer.alloc(0))).toEqual(empty);
+      expect(() => add("empty")).toThrow(/duplicate event id/);
+      expect(store.readAllEvents()).toHaveLength(2);
+    } finally { store.close(); }
   }, TIMEOUT_MS);
 
   it("a clean Postgres workspace verifies", () => {

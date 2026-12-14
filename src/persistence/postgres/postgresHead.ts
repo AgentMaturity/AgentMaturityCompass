@@ -15,6 +15,7 @@
 import { join } from "node:path";
 import { getPublicKeyHistory, signHexDigestWith, verifyHexDigestAny } from "../../crypto/keys.js";
 import { cachedSigningKey } from "../../keys/cachedSigningKey.js";
+import { GLOBAL_GENESIS } from "../sessionEventRows.js";
 import type { EvidenceEvent } from "../../types.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -99,11 +100,19 @@ export function postgresChainProblems(
 ): string[] {
   const problems: string[] = [];
   if (signed.error !== null) problems.push(signed.error);
+  // SQLite migrations retain sparse rowids. Only the new suffix above the signed
+  // checkpoint must be consecutive. Position numbers are outside the signed row.
+  const floor = signed.head?.headSeq ?? 0;
+  if (snapshot.events.some(({ seq }, i, rows) => !Number.isSafeInteger(seq) || seq < 1 ||
+      (seq > floor && seq !== (rows[i - 1]?.seq ?? 0) + 1))) {
+    problems.push("the Postgres chain has an invalid or missing position above the signed checkpoint");
+  }
   const last = snapshot.events.at(-1);
   if (snapshot.head === null) {
     if (last !== undefined || signed.head !== null) problems.push("the Postgres chain head row is missing");
   } else if (last === undefined) {
     if (snapshot.head.seq !== 0) problems.push(`the Postgres chain is empty but its chain head names seq ${snapshot.head.seq}`);
+    if (snapshot.head.hash !== GLOBAL_GENESIS) problems.push("the empty Postgres chain has an invalid starting hash");
   } else if (last.seq !== snapshot.head.seq || last.event.event_hash !== snapshot.head.hash) {
     problems.push("the last Postgres row does not match the database chain head: rows were deleted or written outside AMC");
   }
@@ -124,6 +133,6 @@ export function signedFloorProblems(workspace: string, stream: PostgresHeadStrea
   if (!verifyHexDigestAny(headDigest(floor.chainId, floor.headHash, floor.headSeq, stream), floor.sig, getPublicKeyHistory(workspace, "monitor"))) {
     return [`the workspace's signed ${head} head does not verify under the monitor key`];
   }
-  if (floor.headSeq === 0 || hashAt(floor.headSeq) === floor.headHash) return [];
+  if (floor.headSeq === 0 ? floor.headHash === GLOBAL_GENESIS : floor.headSeq > 0 && hashAt(floor.headSeq) === floor.headHash) return [];
   return [`the ${what} does not contain the workspace's signed head (seq ${floor.headSeq}): truncated or rewritten`];
 }
