@@ -96,6 +96,18 @@ describe("HL-47 (a): the attempt record", () => {
     expect(verifyEvaluatedResults(ws, file).problems).toEqual(["verdict-mismatch:write#1"]);
   });
 
+  it("refuses a sealed run with the correct results hash but a different signed input inventory", async () => {
+    const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1,
+      provider: STUB, taskIds: ["write"] });
+    const runId = "d".repeat(16);
+    const evaluator = recordEvaluation(ws, runId, results.suiteSha256, signedRows(results));
+    const file = JSON.stringify({ ...results, runId, evaluator });
+    appendSealedEvalAudit(ws, `eval-suite-${runId}`, results.suiteSha256, {
+      trustTier: "OBSERVED", auditType: EVAL_SUITE_RUN_AUDIT, runId, resultsSha256: sha256Hex(file), inputsSha256: "0".repeat(64)
+    });
+    expect(verifyEvaluatedResults(ws, file)).toEqual({ ok: false, legacy: false, problems: ["suite-inputs-mismatch"] });
+  });
+
   it("a results file written before HL-47 (no new keys) still verifies and still makes a baseline", async () => {
     const { results } = await runEvalSuite({ workspace: ws, loaded: loadEvalSuite(writeRecordSuite(suiteDir)), attempts: 1, provider: STUB });
     const strip = <T extends object>(value: T) => { const { answer: _a, inputs: _i, turnStarted: _t, failureCode: _f, ...rest } = value as Record<string, unknown>; return rest; };
