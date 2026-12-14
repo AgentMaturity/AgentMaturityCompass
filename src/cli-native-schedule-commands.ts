@@ -46,9 +46,8 @@ export function registerNativeScheduleCommands(program: Command, io: AgentLoopCl
     io.error(error instanceof Error ? error.message : "Native schedule operation failed; no successful closure is claimed.");
     io.fail();
   };
-  // D-12: never qualified (AMC-1548), so hidden from help and the inventory; the commands still parse.
-  const group = program.command("native-schedule", { hidden: true })
-    .description("Experimental, not qualified: manage signed native goals and explicitly own one due pass or a foreground polling lifecycle");
+  const group = program.command("native-schedule")
+    .description("Manage signed schedules. Enable each explicitly and run due goals or watch in the foreground.");
   group.command("trigger-key <id>").description("Create one private, short-lived event permission for a signed Studio workflow")
     .requiredOption("--expect-digest <digest>", "reviewed signed schedule digest from list")
     .requiredOption("--out <file>", "new private file outside the workspace for the event sender")

@@ -337,6 +337,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc costs` | Track and analyze agent costs from imported observability traces (for native sessions use `amc usage`) | - | - |
 | `amc costs show` | Show cost report for an agent | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
 | `amc credentials` | Provider credential references — list, describe, set, unset. Never prints a value | - | - |
+| `amc credentials bind-search` | Bind a private search bearer to one agent and search origin in this workspace vault | `--agent <id>`<br>`--origin <origin>`<br>`--revoke`<br>`--json` | - |
 | `amc credentials describe` | Report whether a reference is configured, by which layer, and whether AMC may write it | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
 | `amc credentials list` | List every reference the file-backed layers configure, plus any named explicitly | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
 | `amc credentials set` | Store a value for a reference. The value is read from stdin or prompted — never from argv | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
@@ -899,6 +900,17 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc native-extension inspect` | Read manifest/content hashes and workspace signature status without loading or writing | `--expect-digest <sha256>`<br>`--preview-command <name>`<br>`--arguments <text>`<br>`--json` | - |
 | `amc native-extension install` | Copy an already signed extension into the local plugin store without activation | `--expect-digest <sha256>`<br>`--json` | - |
 | `amc native-extension sign` | Sign the exact reviewed manifest with existing AMC workspace BUNDLE signing policy | `--expect-digest <sha256>`<br>`--json` | - |
+| `amc native-schedule` | Manage signed schedules. Enable each explicitly and run due goals or watch in the foreground. | - | - |
+| `amc native-schedule disable` | Prevent future claims; does not pretend to cancel an already running owner | `--expect-digest <digest>` | - |
+| `amc native-schedule enable` | Explicitly enable a schedule without discarding its cadence or claim history | `--expect-digest <digest>` | - |
+| `amc native-schedule inspect-file` | Preview an operator JSON definition and hash its exact bytes; does not sign or activate it | - | - |
+| `amc native-schedule list` | Read signed configuration, its digest and operational due/in-flight status without running jobs | - | - |
+| `amc native-schedule put` | Add or replace one reviewed definition using the existing workspace signer; does not start a runner | `--expect-input-sha256 <digest>`<br>`--expect-digest <digest>`<br>`--objective-action <action>`<br>`--expect-objective-revision <revision>` | - |
+| `amc native-schedule remove` | Explicitly remove a schedule without discarding its cadence or claim history | `--expect-digest <digest>` | - |
+| `amc native-schedule reset-failures` | Explicitly reset-failures a schedule without discarding its cadence or claim history | `--expect-digest <digest>`<br>`--close-interrupted <claim-id>` | - |
+| `amc native-schedule run-due` | Execute the currently due signed goals once through the native composed runtime | `--agent <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--expect-digest <digest>`<br>`--expect-tools-digest <digest>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--trust-workspace`<br>`--max-tokens <n>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>` | - |
+| `amc native-schedule trigger-key` | Create one private, short-lived event permission for a signed Studio workflow | `--expect-digest <digest>`<br>`--out <file>` | - |
+| `amc native-schedule watch` | Own foreground serial due passes until Ctrl-C/SIGTERM; never daemonizes or installs OS tasks | `--agent <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--expect-digest <digest>`<br>`--expect-tools-digest <digest>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--trust-workspace`<br>`--max-tokens <n>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--poll-ms <ms>` | - |
 | `amc notary` | AMC Notary signing boundary operations | - | - |
 | `amc notary attest` | Generate signed notary runtime attestation bundle (.amcattest) | `--out <file>`<br>`--notary-dir <dir>`<br>`--workspace <dir>` | - |
 | `amc notary init` | Initialize AMC Notary config and signing backend | `--notary-dir <dir>`<br>`--external-command <cmd>`<br>`--external-args <args...>` | - |

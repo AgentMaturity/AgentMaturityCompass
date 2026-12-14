@@ -56,14 +56,14 @@ describe("the native public management contract", () => {
     expect(timer).not.toHaveBeenCalled(); expect(output.log).not.toHaveBeenCalled();
   });
 
-  it("is hidden from help and the command inventory, labelled experimental and not qualified (D-12)", () => {
+  it("lists the signed scheduler in help and the public inventory after the two local six-hour checks", () => {
     const program = new Command();
     registerAgentCommands(program, io());
     const group = program.commands.find(command => command.name() === "native-schedule");
-    expect(group?.description()).toMatch(/^Experimental, not qualified: /);
-    expect(program.helpInformation()).not.toContain("native-schedule");
-    expect(buildCommandInventory(program).map(entry => entry.path).filter(path => path.startsWith("native-schedule"))).toEqual([]);
-    expect(buildCommandInventory(program, { includeInternal: true }).map(entry => entry.path)).toContain("native-schedule list");
+    expect(group?.description()).toMatch(/signed.*schedule/i);
+    expect(program.helpInformation()).toContain("native-schedule");
+    expect(buildCommandInventory(program).map(entry => entry.path))
+      .toEqual(expect.arrayContaining(["native-schedule list", "native-schedule run-due", "native-schedule trigger-key"]));
   });
 
   it("previews, signs a disabled definition, enables, disables and removes through current digest pins", async () => {

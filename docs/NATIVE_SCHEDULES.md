@@ -5,12 +5,15 @@ from assessment `amc loop schedule` and prompt/assurance scheduling. Registratio
 imports, `list` and `inspect-file` start no timers or jobs. Existing goals stay with the
 foreground runner. The optional Studio preview below only runs definitions with a signed `dispatch` section.
 
-**Qualification:** the original contract was authored on 2026-09-10 under
-AMC-1548. WP19's regression tests are `tests/scheduleWp19.test.ts` and the schedule,
-objective, goal and `nativeSchedule*` suites under `tests/`; its local source checks,
-regression results and mutation evidence are recorded in the
-[WP19 handoff note](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/AMC_OS/INBOX/REV_FULLSTACK_ENGINEER.md). Installed-package and platform
-acceptance remain **UNEXECUTED**. The command group remains hidden and experimental.
+On 14 December 2026 the Studio runner completed two local six-hour tests. One
+[scheduled workflow](checks/workflow-six-hours.json) produced 25 sealed sessions.
+A [single task](checks/workflow-six-hour-task.json) released its worker, waited
+six hours, then completed its second turn with a new worker in the same session.
+Both used a scripted model on macOS arm64 with Node 22.23.1 and no connected client.
+The records show when work ran and how it closed. No objective was supplied, so
+task correctness remains `NOT_CHECKABLE`. These checks cover the two builds identified
+in the reports. Validate your provider, operating system and deployment separately.
+
 Do not treat the commands below as instructions to activate an existing production
 workspace without its normal operator, signing, approval and deployment gates.
 
