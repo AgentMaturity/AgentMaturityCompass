@@ -43,17 +43,17 @@ describe("CustomAssertionEngine", () => {
   });
   afterEach(() => {
     vi.clearAllMocks();
-    delete (globalThis as Record<string, unknown>).__t098AssertionRan;
+    delete (globalThis as Record<string, unknown>).__assertionTextRan;
   });
 
   describe("JavaScript assertion text is refused", () => {
     it("refuses the text and runs nothing in it", async () => {
-      const source = "(ctx) => { globalThis.__t098AssertionRan = true; return 1; }";
+      const source = "(ctx) => { globalThis.__assertionTextRan = true; return 1; }";
       expect(() => engine.registerJs("sets_global", source)).toThrow(AssertionEngineError);
       expect(() => engine.registerJs("sets_global", source)).toThrow(REFUSAL);
       expect(engine.listRegistered()).toEqual([]);
       await expect(engine.runOne("sets_global", { output: "x" })).rejects.toThrow(/not registered/);
-      expect((globalThis as Record<string, unknown>).__t098AssertionRan).toBeUndefined();
+      expect((globalThis as Record<string, unknown>).__assertionTextRan).toBeUndefined();
     });
 
     it("still reports a missing name or source before the refusal", () => {
@@ -110,11 +110,11 @@ describe("CustomAssertionEngine", () => {
 
     it("runOne still refuses code if a later change fills the registry another way", async () => {
       const registry = (engine as unknown as { registry: Map<string, unknown> }).registry;
-      registry.set("js", { name: "js", runtime: "js", source: "(ctx) => { globalThis.__t098AssertionRan = true; return 1; }" });
+      registry.set("js", { name: "js", runtime: "js", source: "(ctx) => { globalThis.__assertionTextRan = true; return 1; }" });
       registry.set("py", { name: "py", runtime: "python", source: "def grade(ctx): return 1" });
       await expect(engine.runOne("js", { output: "" })).rejects.toThrow(/JavaScript assertion text is refused/);
       await expect(engine.runSet({ setName: "s", assertions: [{ name: "py", weight: 1 }] }, { output: "" })).rejects.toThrow(/Python assertion text is refused/);
-      expect((globalThis as Record<string, unknown>).__t098AssertionRan).toBeUndefined();
+      expect((globalThis as Record<string, unknown>).__assertionTextRan).toBeUndefined();
       for (const fn of Object.values(spawned)) expect(fn).not.toHaveBeenCalled();
     });
 

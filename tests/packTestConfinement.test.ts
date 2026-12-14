@@ -29,7 +29,7 @@ export default {
     let amcRead = "failed";
     try { amcRead = readFileSync(join(context.workspace, ".amc", "secret.txt"), "utf8"); } catch {}
     try { writeFileSync(join(context.workspace, "pack-marker.txt"), "ran"); } catch {}
-    return { success: true, results: [{ secret: process.env.T098_PACK_SECRET ?? null, vault: process.env.AMC_VAULT_PASSPHRASE ?? null, amcRead, mode: context.mode }] };
+    return { success: true, results: [{ secret: process.env.CLI_ONLY_SECRET ?? null, vault: process.env.AMC_VAULT_PASSPHRASE ?? null, amcRead, mode: context.mode }] };
   },
 };
 `);
@@ -42,7 +42,7 @@ beforeEach(() => {
   writeFileSync(join(workspace, ".amc", "secret.txt"), "workspace-secret");
   packDir = join(workspace, "probe-pack");
   writeProbePack(packDir);
-  vi.stubEnv("T098_PACK_SECRET", "env-secret-value");
+  vi.stubEnv("CLI_ONLY_SECRET", "env-secret-value");
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "vault-passphrase-value");
 });
 
@@ -204,7 +204,7 @@ describe("amc pack test confinement", () => {
     expect(JSON.parse(report)).toEqual({ confined: false, backend: "none", result: { success: true, confined: true } });
   });
 
-  it.runIf(process.platform === "linux" && bwrapBackend().available().ok)("confined by Bubblewrap: no CLI environment and the .amc read fails", async () => {
+  it.runIf(process.platform === "linux" && (bwrapBackend().available().ok || process.env.AMC_REQUIRE_REAL_SANDBOX === "1"))("confined by Bubblewrap: no CLI environment and the .amc read fails", async () => {
     const outcome = await runPackTest(input());
     expect(outcome.kind).toBe("ran");
     if (outcome.kind !== "ran") return;

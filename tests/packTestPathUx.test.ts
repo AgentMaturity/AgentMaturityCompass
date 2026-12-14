@@ -31,7 +31,7 @@ function writeProbePack(dir: string): void {
     "export default { async execute(context) {",
     '  let amcRead = "failed"; try { amcRead = readFileSync(context.workspace + "/.amc/secret.txt", "utf8"); } catch {}',
     '  try { writeFileSync(context.workspace + "/pack-marker.txt", "ran"); } catch {}',
-    "  return { success: true, results: [{ secret: process.env.T098_PACK_SECRET ?? null, amcRead }] };",
+    "  return { success: true, results: [{ secret: process.env.CLI_ONLY_SECRET ?? null, amcRead }] };",
     "} };"
   ].join("\n"), "utf8");
 }
@@ -62,7 +62,7 @@ describe("pack test path UX", () => {
   test.runIf(process.platform === "darwin")("on macOS refuses to run pack code without the unconfined option and claims no sandbox", () => {
     const root = tempRoot();
     writeProbePack(root);
-    const result = runCli(root, ["pack", "test", "probe"], { T098_PACK_SECRET: "env-secret-value" });
+    const result = runCli(root, ["pack", "test", "probe"], { CLI_ONLY_SECRET: "env-secret-value" });
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(1);
     expect(result.stderr).toContain("--unsafe-unconfined-pack");
     expect(result.stdout).not.toContain("Sandbox");
@@ -72,7 +72,7 @@ describe("pack test path UX", () => {
   test("with the unconfined option the pack does not see the CLI's environment and the output says it was not confined", () => {
     const root = tempRoot();
     writeProbePack(root);
-    const result = runCli(root, ["pack", "test", "probe", "--unsafe-unconfined-pack"], { T098_PACK_SECRET: "env-secret-value" });
+    const result = runCli(root, ["pack", "test", "probe", "--unsafe-unconfined-pack"], { CLI_ONLY_SECRET: "env-secret-value" });
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout).toContain('"secret":null');
     expect(result.stdout).not.toContain("env-secret-value");
