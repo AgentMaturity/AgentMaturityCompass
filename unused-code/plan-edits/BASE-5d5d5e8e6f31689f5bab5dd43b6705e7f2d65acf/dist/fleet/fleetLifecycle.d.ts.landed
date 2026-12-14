@@ -1,0 +1,91 @@
+import type { EnforceResourceManifestRef } from "../enforce/resourceManifest.js";
+import type { FleetScoringResult } from "./fleetScoring.js";
+import { type TypedMultiAgentGraphRef } from "./typedGraph.js";
+export type FleetCascadeFailureType = "shared_question_weakness" | "weak_link_dependency" | "partial_failure" | "graph_validation_risk";
+export type FleetCascadeFailureSeverity = "low" | "medium" | "high" | "critical";
+export interface FleetCascadeFailure {
+    failureId: string;
+    type: FleetCascadeFailureType;
+    severity: FleetCascadeFailureSeverity;
+    agentIds: string[];
+    questionIds: string[];
+    summary: string;
+    recommendation: string;
+}
+export interface FleetLifecycleChildRun {
+    agentId: string;
+    diagnosticRunId: string | null;
+    lifecycleRunId: string | null;
+    lifecycleArtifactPath: string | null;
+    episodePath: string | null;
+    resourceManifestId: string | null;
+    status: "VALID" | "INVALID" | "UNSIGNED" | "failed" | "skipped";
+    overallScore: number | null;
+    integrityIndex: number | null;
+    evidenceCoverage: number | null;
+}
+export interface FleetLifecycleRunArtifact {
+    schemaVersion: "2026-05-22";
+    fleetLifecycleRunId: string;
+    parentRunId: string;
+    fleetRunId: string;
+    workspace: string;
+    createdAt: string;
+    status: "complete" | "partial" | "degraded";
+    agentCount: number;
+    scoredAgentCount: number;
+    failedAgentCount: number;
+    childRuns: FleetLifecycleChildRun[];
+    aggregate: FleetScoringResult["aggregate"];
+    weakLinks: FleetScoringResult["weakLinks"];
+    cascadeFailures: FleetCascadeFailure[];
+    topology: Array<{
+        agentId: string;
+        dependsOn: string[];
+        riskLabel: string;
+        lifecycleRunId: string | null;
+    }>;
+    sharedResources: {
+        manifest: EnforceResourceManifestRef | null;
+        perAgentManifestIds: Array<{
+            agentId: string;
+            manifestId: string | null;
+        }>;
+    };
+    typedGraph: TypedMultiAgentGraphRef | null;
+    evidenceSummary: {
+        childLifecycleRunIds: string[];
+        childEpisodePaths: string[];
+        childResourceManifestIds: string[];
+        reportSha256: string;
+    };
+    recommendations: string[];
+    artifactPath: string | null;
+    signaturePath: string | null;
+}
+export interface FleetLifecycleWriteResult {
+    artifact: FleetLifecycleRunArtifact;
+    artifactPath: string;
+    signaturePath: string | null;
+}
+export declare function detectFleetCascadeFailures(result: FleetScoringResult): FleetCascadeFailure[];
+export declare function buildFleetLifecycleRunArtifact(input: {
+    workspace: string;
+    result: FleetScoringResult;
+    sharedResourceManifest?: EnforceResourceManifestRef | null;
+}): FleetLifecycleRunArtifact;
+export declare function writeFleetLifecycleRunArtifact(input: {
+    workspace: string;
+    result: FleetScoringResult;
+    sharedResourceManifest?: EnforceResourceManifestRef | null;
+}): FleetLifecycleWriteResult;
+export declare function listFleetLifecycleRunArtifacts(input: {
+    workspace: string;
+    limit?: number;
+    redacted?: boolean;
+}): FleetLifecycleRunArtifact[];
+export declare function loadFleetLifecycleRunArtifact(input: {
+    workspace: string;
+    selector: string;
+    redacted?: boolean;
+}): FleetLifecycleRunArtifact;
