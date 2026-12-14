@@ -874,7 +874,9 @@ function writeEnforceResourceManifestUnlocked(input: {
       snapshotSigPath: stagedSnapshotSignature ? snapshotSigPath : null,
     };
   } finally {
-    rmSync(transactionRoot, { recursive: true, force: true });
+    // Cleanup cannot undo the signed publication or replace its original failure.
+    try { rmSync(transactionRoot, { recursive: true, force: true }); }
+    catch { process.emitWarning("Manifest staging data remains in the workspace.", { code: "AMC_MANIFEST_TEMP_RETAINED" }); }
   }
 }
 

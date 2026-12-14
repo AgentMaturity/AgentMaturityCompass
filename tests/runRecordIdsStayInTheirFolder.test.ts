@@ -30,6 +30,18 @@ import { initWorkspace } from "../src/workspace.js";
  * test made, never written out.
  */
 
+const cleanupFault = vi.hoisted(() => ({ active: false }));
+vi.mock("node:fs", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, rmSync: (...args: Parameters<typeof actual.rmSync>) => {
+    if (cleanupFault.active && String(args[0]).includes(".snapshot-txn-")) {
+      cleanupFault.active = false;
+      throw new Error("temporary folder unavailable");
+    }
+    return actual.rmSync(...args);
+  } };
+});
+
 const MARKER = "planted-marker-value";
 const AGENT = "agent-ids";
 const parents: string[] = [];
@@ -283,6 +295,20 @@ describe("strategy run ids stay in the strategy runs folder", () => {
     expect(readFileSync(path).equals(manifest)).toBe(true);
     expect(loadInferenceStrategyRun({ workspace: ws, agentId: AGENT, selector: "latest" }).strategyRunId).toBe(first.run.strategyRunId);
   }, 60_000);
+
+  test("a cleanup error after commit keeps the route and its published manifest together", () => {
+    const { ws } = layout();
+    appliedRun(ws);
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    cleanupFault.active = true;
+    try {
+      const change = appliedRun(ws);
+      expect(cleanupFault.active).toBe(false);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/workspace|manifest/i), expect.objectContaining({ code: "AMC_MANIFEST_TEMP_RETAINED" }));
+      expect(JSON.parse(readFileSync(routeFileOf(ws), "utf8")).strategyRunId).toBe(change.run.strategyRunId);
+      expect(verifyEnforceResourceManifest({ workspace: ws, agentId: AGENT }).valid).toBe(true);
+    } finally { cleanupFault.active = false; warn.mockRestore(); }
+  });
 
   test("a late strategy publication failure restores the exact active route and signed manifest", () => {
     const { ws } = layout();
