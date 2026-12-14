@@ -1,6 +1,6 @@
 # What verify can show, and what it cannot
 
-`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` read a workspace offline. This page says what a passing result establishes about the evidence ledger, and which changes to a workspace those commands do not detect. It describes the ledger checks only; the other checks of `amc verify all` are listed in the [verifier inventory](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/security/verifier-inventory.md).
+`amc verify`, `amc verify all`, `amc evidence verify`, `amc session verify` and `amc agent-loop verify` read a workspace offline. This page says what a passing result establishes about the evidence ledger, and which changes to a workspace those commands do not detect. It describes the ledger checks only; the other checks of `amc verify all` are listed in the [verifier inventory](verifier-inventory.md).
 
 ## Who this is about
 

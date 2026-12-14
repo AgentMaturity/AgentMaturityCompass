@@ -82,6 +82,29 @@ describe("public Docs Pages artifact", () => {
     await expect(runInNewContext(docsScript + "\npreloadSearchIndex()", { fetch, crypto: globalThis.crypto, TextDecoder })).rejects.toThrow(/integrity/);
   }, 120000);
 
+  test("points source records to this build's revision, or names the file for an unversioned preview", () => {
+    const render = runInNewContext(docsScript + `
+      ((revision, href) => {
+        sourceRevision = revision;
+        const link = { href, dataset: {}, textContent: "Source", getAttribute: () => href,
+          replaceWith(...parts) { this.parts = parts.map(value => value.textContent || value); },
+          removeAttribute(name) { delete this[name]; }, setAttribute(name, value) { this[name] = value; } };
+        rewriteRenderedGuideLinks({ querySelectorAll: () => [link] }, "adapters/pi");
+        return link;
+      })`, { URL, document: { createElement: () => ({}) } });
+    const base = "https://github.com/AgentMaturity/AgentMaturityCompass/";
+    expect(render(revision, "./manifests/pi.json#schema").href)
+      .toBe(base + "blob/" + revision + "/docs/adapters/manifests/pi.json#schema");
+    expect(render(revision, "./manifests").href).toBe(base + "tree/" + revision + "/docs/adapters/manifests");
+    expect(render(revision, base + "blob/main/examples/frameworks/README.md#case").href)
+      .toBe(base + "blob/" + revision + "/examples/frameworks/README.md#case");
+    expect(render(revision, base + "blob/previous/examples/frameworks/README.md").href)
+      .toBe(base + "blob/previous/examples/frameworks/README.md");
+    expect(render(null, "./manifests/pi.json").parts.join("")).toBe("Source (local source file docs/adapters/manifests/pi.json)");
+    expect(render(revision, "./manifests/internal.json").href).toBeUndefined();
+    expect(render(revision, "./manifests/pi.json?other=1").href).toBeUndefined();
+  });
+
   test("uses only same-origin runtime inputs and a lockfile-pinned renderer", () => {
     const html = readFileSync(resolve(root, "website/docs/index.html"), "utf8");
     const script = readFileSync(resolve(root, "website/docs/docs.js"), "utf8");

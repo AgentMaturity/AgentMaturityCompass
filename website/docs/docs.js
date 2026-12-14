@@ -69,7 +69,7 @@ const CATEGORIES = [
     name: 'Trust & Evidence',
     icon: '11',
     docs: [
-      'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
+      'security/verify-limits', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
       'EVIDENCE_TRUST', 'adr/026-public-log-anchoring-dependency', 'EVIDENCE_REQUESTS', 'ATTESTATION_EVIDENCE_PATHS', 'CLAIM_PROVENANCE', 'CLAIM_KINDS', 'NOTARY', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'RECEIPTS', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE', 'AGENT_PASSPORT','A2A_DISCOVERY', 'TRUSTED_TIME', 'PUBLIC_ANCHORING', 'STANDALONE_VERIFIER']
   },
   {
@@ -103,7 +103,7 @@ const CATEGORIES = [
 const ALL_DOCS = [
   'DESKTOP_PACKAGES', 'NATIVE_PROVIDERS',
   'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
-  'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
+  'security/verify-limits', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
   
   'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
   'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
@@ -184,10 +184,42 @@ const INTERNAL_DOCS = new Set([
   'wave4-supply-chain-audit',
   'wave4-test-coverage-audit'
 ]);
+// These references stay in the source tree. A published guide links to the exact
+// commit behind the validated website build. Never infer a target from an unknown link.
+const SOURCE_RECORDS = new Set([
+  'docs/adr/030-separate-reply-checker.md',
+  'docs/security/verifier-inventory.md',
+  'docs/security/custom-assertion-callers.md',
+  'docs/adapters/manifests',
+  'docs/adapters/manifests/pi.json',
+  'docs/checks/completion-claims.json',
+  'docs/checks/completion-files.json',
+  'examples/eval-suites/conversation/notice.json',
+  'tests/fixtures/livekit/notice-desk.json',
+  'examples/autogen/README.md',
+  'examples/crewai/main.py',
+  'examples/frameworks/README.md',
+  'examples/gemini/README.md',
+  'examples/generic-cli/README.md',
+  'examples/langchain-node/index.ts',
+  'examples/langchain-python/main.py',
+  'examples/langgraph-python/main.py',
+  'examples/llamaindex-python/main.py',
+  'examples/openai-agents-sdk/README.md',
+  'examples/openai-agents-sdk/index.mjs',
+  'examples/openai-agents-sdk/main.py',
+  'examples/openhands/main.py',
+  'examples/python-amc-sdk/main.py',
+  'examples/semantic-kernel/README.md',
+  'sdk/python/README.md',
+  'tests/integrationRecipes.test.ts',
+  'README.md',
+]);
+
 const PUBLIC_DOC_IDS = new Set([
   'DESKTOP_PACKAGES', 'NATIVE_PROVIDERS',
   'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
-  'security/verify-limits', 'adr/030-separate-reply-checker', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
+  'security/verify-limits', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
   
   'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
   'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
@@ -275,6 +307,7 @@ const docCache = {};
 let currentDoc = null;
 let searchIndex = []; // {doc, title, content}
 let contentManifestPromise = null;
+let sourceRevision = null;
 let searchMetadata = null;
 let searchReady = null;
 
@@ -332,6 +365,7 @@ async function contentManifest() {
     if (!response.ok) throw new Error(`Docs content manifest returned HTTP ${response.status}.`);
     const manifest = await response.json();
     const entries = validateContentManifest(manifest);
+    sourceRevision = manifest.sourceRevision;
     searchMetadata = manifest.search;
     return entries;
   })();
@@ -428,15 +462,22 @@ function parseDocsRoute(hash) {
 function resolveRenderedGuideLink(docName, href) {
   // An in-page anchor stays on the current guide; a bare '#' is left alone.
   if (href && href.length > 1 && href.startsWith('#')) return { available: true, docName, section: safeDecode(href.slice(1)) };
+  // The adapter manuals are also readable on their own. In this viewer their
+  // known source links must use the commit from the checked content manifest.
+  if (href?.startsWith('https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/')) {
+    const [path, ...fragment] = href.slice('https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/'.length).split('#');
+    if (SOURCE_RECORDS.has(path)) return { source: path, fragment: fragment.length ? '#' + fragment.join('#') : '' };
+  }
   if (!href || href.startsWith('#') || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return null;
 
   try {
-    const base = new URL(`${docName}.md`, 'https://amc-docs.invalid/');
+    const base = new URL(`docs/${docName}.md`, 'https://amc-docs.invalid/');
     const resolved = new URL(href, base);
-    if (resolved.origin !== base.origin || !resolved.pathname.toLowerCase().endsWith('.md')) {
-      return { available: false };
-    }
-    const target = safeDecode(resolved.pathname.replace(/^\//, '').slice(0, -3));
+    if (resolved.origin !== base.origin || resolved.search || href.includes('\\')) return { available: false };
+    const path = resolved.pathname.slice(1);
+    if (SOURCE_RECORDS.has(path)) return { source: path, fragment: resolved.hash };
+    if (!path.startsWith('docs/') || !path.toLowerCase().endsWith('.md')) return { available: false };
+    const target = safeDecode(path.slice(5, -3));
     if (!PUBLIC_DOCS.includes(target)) return { available: false };
     return { available: true, docName: target, section: safeDecode(resolved.hash.replace(/^#/, '')) };
   } catch {
@@ -465,6 +506,19 @@ function rewriteRenderedGuideLinks(article, docName) {
   article.querySelectorAll('a[href]').forEach(link => {
     const route = resolveRenderedGuideLink(docName, link.getAttribute('href'));
     if (route === null) return;
+    if (route.source) {
+      if (sourceRevision) {
+        const kind = route.source === 'docs/adapters/manifests' ? 'tree' : 'blob';
+        link.href = `https://github.com/AgentMaturity/AgentMaturityCompass/${kind}/${sourceRevision}/${route.source}${route.fragment}`;
+        link.dataset.sourceRecord = route.source;
+      } else {
+        // An unversioned local preview cannot claim that any published commit matches it.
+        const local = document.createElement('code');
+        local.textContent = route.source + route.fragment;
+        link.replaceWith(link.textContent + ' (local source file ', local, ')');
+      }
+      return;
+    }
     if (!route.available) {
       link.removeAttribute('href');
       link.setAttribute('aria-disabled', 'true');
