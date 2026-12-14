@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
-import { checks as backupChecks, countTurnWrites, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
+import { checks as backupChecks, countTurnWrites, recordBackupWindow, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
 import { createBackup, governedTurn, isPrefix, isRestoredPrefix, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
@@ -30,6 +30,19 @@ describe("reference deployment operator", () => {
     expect(countTurnWrites(source, { started: 3, finished: 6 })).toBe(0);
     expect(countTurnWrites(source, {})).toBe(0);
     expect(countTurnWrites(null, { started: 1, finished: 24 })).toBe(0);
+  });
+
+  it("shows every backup window, stops on an error and never counts time between backups", () => {
+    const windows: unknown[] = [];
+    const capture = (index: number) => ({ ok: true, backupId: `b${index}`, started: 10 * index, finished: 10 * index + 3 });
+    const sample = () => ({ turnWrites: [8, 26, 31] });
+    expect(recordBackupWindow(capture, sample, windows).backupId).toBe("b3");
+    expect(windows).toMatchObject([{ turnWrites: 0 }, { turnWrites: 0 }, { turnWrites: 1 }]);
+    expect(recordBackupWindow(() => ({ ok: false, error: "interrupted" }), sample, windows)).toMatchObject({ ok: false });
+    expect(windows).toHaveLength(4);
+    const empty: unknown[] = [];
+    recordBackupWindow(capture, () => ({ turnWrites: [] }), empty);
+    expect(empty).toHaveLength(4);
   });
 
   it("requires independent confirmation of a revoked probe in the restored workspace", () => {

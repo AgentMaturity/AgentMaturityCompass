@@ -35,6 +35,25 @@ export function countTurnWrites(source, backup) {
   return source?.turnWrites?.filter(ts => ts >= backup.started && ts <= backup.finished).length ?? 0;
 }
 
+/** The hook may spend several seconds signing in. Only restore one actual backup with concurrent writes. */
+export function recordBackupWindow(capture, readSource, windows) {
+  for (let index = 1; index <= 4; index++) {
+    const result = capture(index);
+    if (!result.ok) {
+      windows.push({ ok: false, error: result.error });
+      return result;
+    }
+    const source = readSource();
+    const { started, finished, backupId, sha256 } = result;
+    const turnWrites = countTurnWrites(source, result);
+    windows.push({ ok: true, backupId, sha256, started, finished, turnWrites });
+    if (!source || !Number.isSafeInteger(started) || !Number.isSafeInteger(finished) || finished < started)
+      return { ok: false, error: "Missing ledger snapshot or invalid command timing." };
+    if (turnWrites || index === 4) return result;
+  }
+  throw new Error("No backup attempt was recorded.");
+}
+
 /** The backup can contain the still-active operator. Revoke it on the isolated copy before allowing the copy to be used. */
 export function retireRestoredOperator(ctx, namespace, username) {
   if (!/^amc-probe-[a-f0-9]{24}$/.test(username)) return false;
@@ -47,6 +66,7 @@ export function retireRestoredOperator(ctx, namespace, username) {
 
 async function br1(ctx) {
   const criteria = [];
+  const windows = [];
   const { backup, turn, username } = await withDeploymentOperator(ctx, async (username) => {
     const load = turnInBackground(ctx);
     let turn;
@@ -55,7 +75,8 @@ async function br1(ctx) {
       const pod = `pod/${fullname(ctx)}-governed-turn`;
       const running = kubectl(ctx, ["wait", "--for=create", pod, "--timeout=60s"]).status === 0
         && kubectl(ctx, ["wait", "--for=condition=Ready", pod, "--timeout=60s"]).status === 0;
-      backup = running ? createBackup(ctx, "under-load", ctx.state.monitor?.fingerprint)
+      backup = running ? recordBackupWindow(index => createBackup(ctx, `under-load-${index}`, ctx.state.monitor?.fingerprint),
+        () => ledgerSnapshot(ctx), windows)
         : { ok: false, error: "The governed workload did not start." };
     } finally {
       turn = await load;
@@ -64,7 +85,8 @@ async function br1(ctx) {
   });
 
   ctx.state.loadBackup = null;
-  criteria.push(criterion("amc backup create during a governed turn", backup.ok && turn.exit === 0, { backup: backup.ok ? backup.backupId : backup.error, turn }));
+  criteria.push(criterion("amc backup create and governed turn both complete", backup.ok && turn.exit === 0,
+    { backup: backup.ok ? backup.backupId : backup.error, turn, windows }));
   if (!backup.ok) return verdict(criteria);
   const source = ledgerSnapshot(ctx);
   const turnWrites = countTurnWrites(source, backup);
