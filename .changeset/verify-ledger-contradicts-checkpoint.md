@@ -11,5 +11,5 @@ The verify commands compare the evidence ledger with its own signed checkpoints,
 - On a machine that holds no head record for the workspace, a workspace with a signed checkpoint gains one sentence that starts with "Evidence end:". Where the head record is checked, the output is as before. With a verified public log anchor it names the checkpoint, the log and where the checkpoint's head stands among the events held now, and explains why the available receipts cannot establish where the evidence ends. Without one it says the checkpoint is signed with the workspace's own key and kept in the workspace, so it is not an outside record. `verify all` and `evidence verify` carry it in `checkpointNotes` of their JSON output.
 - A host-mode workspace verified from a copy whose folder path no longer names its workspace id fails with "the checkpoint files name another workspace id".
 - Bundle and certificate verification are unchanged: an exported copy carries no checkpoint files.
-- `amc verify all` lists possible repair receipt files and labels them unverified.
+- `amc verify all` reports the number of possible repair receipts and the alphabetically last path. These files remain unverified.
 - New page `docs/security/verify-limits.md` lists what verify shows and the cases it does not detect.

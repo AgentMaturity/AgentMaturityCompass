@@ -69,6 +69,12 @@ function checkedFile(path: string, stat: Stats): void {
   if (stat.nlink !== 1) throw new Error(`${path} has a link count of ${stat.nlink}; refusing a hard link`);
 }
 
+/** Validate just the final name after checking its directory chain. */
+export function assertRegularFileIfPresent(path: string): void {
+  const stat = lstatOrNull(path);
+  if (stat) checkedFile(path, stat);
+}
+
 const REPLACE_RETRIES = 3;
 const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 

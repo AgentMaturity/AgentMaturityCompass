@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -10,7 +10,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { valueContractInitForApi, valueInitForApi } from "../src/value/valueApi.js";
 import { valueContractTemplate } from "../src/value/valueContracts.js";
 import { createValueSnapshot } from "../src/value/valueReports.js";
-import { loadValueSnapshot, valueAgentContractPath, valueContractsDir, valueSnapshotLatestPath } from "../src/value/valueStore.js";
+import { loadValueSnapshot, loadVerifiedValueSnapshot, verifyValueSnapshotSignature, valueAgentContractPath, valueContractsDir, valueSnapshotLatestPath } from "../src/value/valueStore.js";
 import { unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -87,6 +87,27 @@ describe("a scope id stays inside its own store", () => {
     expect(readdirSync(f.scratch)).toEqual([]);
     expect(filesUnder(f.base).filter((path) => !path.startsWith(`workspace${sep}`))).toEqual(before);
   }, 120_000);
+
+  test("an external file with a matching scope is still outside both snapshot readers", async () => {
+    const { workspace, scratch } = prepareWorkspace();
+    const requested = { type: "NODE" as const, id: "linked" };
+    await createValueSnapshot({ workspace, scopeType: "NODE", scopeId: requested.id });
+    const path = valueSnapshotLatestPath(workspace, requested);
+    expect(verifyValueSnapshotSignature(workspace, requested).valid).toBe(true);
+    const outside = join(scratch, "latest.json");
+    renameSync(path, outside);
+    symlinkSync(outside, path);
+    expect(loadValueSnapshot(workspace, requested)).toBeNull();
+    expect(loadVerifiedValueSnapshot(workspace, requested)).toBeNull();
+    expect(verifyValueSnapshotSignature(workspace, requested).valid).toBe(false);
+    renameSync(path, join(scratch, "link"));
+    renameSync(outside, path);
+    renameSync(dirname(path), join(scratch, "node"));
+    symlinkSync(join(scratch, "node"), dirname(path), "junction");
+    expect(loadValueSnapshot(workspace, requested)).toBeNull();
+    expect(loadVerifiedValueSnapshot(workspace, requested)).toBeNull();
+    expect(verifyValueSnapshotSignature(workspace, requested).valid).toBe(false);
+  });
 
   test("another node cannot reuse a snapshot by an alias or a moved file", async () => {
     const { workspace } = prepareWorkspace();

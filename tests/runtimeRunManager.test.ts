@@ -152,9 +152,12 @@ describe("runtime run manager", () => {
     expect(existsSync(created.statePath)).toBe(true);
     expect(created.run.eventCount).toBe(1);
     expect(created.signaturePath).toBeTruthy();
-    for (const [path, artifactKind] of [[created.statePath, "runtime-run-state"], [created.eventPath, "runtime-run-event"]] as const) {
-      expect(verifyArtifactFileSignature({ workspace: ws, path, artifactKind, requireDomainSeparated: true })).toMatchObject({ valid: true });
-    }
+    const verifySaved = (written: typeof created) => {
+      for (const [path, artifactKind] of [[written.statePath, "runtime-run-state"], [written.eventPath, "runtime-run-event"]] as const) {
+        expect(verifyArtifactFileSignature({ workspace: ws, path, artifactKind, requireDomainSeparated: true })).toMatchObject({ valid: true });
+      }
+    };
+    verifySaved(created);
 
     const trace = appendRuntimeRunEvent({
       workspace: ws,
@@ -168,6 +171,7 @@ describe("runtime run manager", () => {
       payload: { text: "token sk-live-secret-token-1234567890 for sid@example.com" },
       links: { traceId: "trace-1" }
     });
+    verifySaved(trace);
     expect(trace.event.payloadPreview).toContain("[REDACTED_SECRET]");
     expect(trace.event.payloadPreview).toContain("[REDACTED_EMAIL]");
     expect(trace.event.redacted).toBe(true);

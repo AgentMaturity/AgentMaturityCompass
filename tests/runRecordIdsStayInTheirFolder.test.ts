@@ -270,6 +270,20 @@ describe("runtime run ids stay in the runtime runs folder", () => {
     expect(readdirSync(outside)).toEqual([]);
   });
 
+  test("a runtime export cannot replace an existing symbolic link", async () => {
+    const { ws, scratch } = layout();
+    createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "linked-export" });
+    const outside = join(scratch, "events.jsonl");
+    writeFileSync(outside, "retained");
+    const path = join(ws, "events.jsonl");
+    symlinkSync(outside, path);
+    const exported = await asRole("OPERATOR", ws, "POST", "/api/v1/runtime/events/export", {
+      agentId: AGENT, runId: "linked-export", outputPath: "events.jsonl"
+    });
+    expect(exported.status).toBe(400);
+    expect(realpathSync(path)).toBe(realpathSync(outside));
+  });
+
   test("a runtime export cannot leave the workspace through a linked parent", async () => {
     const { ws, scratch } = layout();
     createRuntimeRun({ workspace: ws, agentId: AGENT, runId: "safe-export" });

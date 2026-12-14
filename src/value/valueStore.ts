@@ -1,9 +1,10 @@
-import { dirname, join } from "node:path";
-import { readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { assertRegularFileIfPresent, readContainedStream, recordDirectory } from "../utils/containedFs.js";
+import { readdirSync, readFileSync } from "node:fs";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
+import { captureOrgPairsAuthority, captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { canonicalize } from "../utils/json.js";
 import { containedPath, isRecordName } from "../utils/pathSafety.js";
@@ -265,16 +266,28 @@ export function saveValueSnapshot(workspace: string, snapshot: ValueSnapshot): {
   return { ...publishOrgPairs(workspace, [{ path, bytes: Buffer.from(payload) }])[0]!, sha256: sha256Hex(payload) };
 }
 
+function readValuePair(workspace: string, path: string) {
+  if (!recordDirectory(workspace, dirname(path))) return { body: null, sidecar: null };
+  const sigPath = `${path}.sig`;
+  assertRegularFileIfPresent(path);
+  assertRegularFileIfPresent(sigPath);
+  const snapshot = captureOrgFiles([path, sigPath], workspace);
+  return { body: orgPairBytes(snapshot, path), sidecar: orgPairBytes(snapshot, sigPath) };
+}
+
 function sameSnapshotScope(snapshot: ValueSnapshot, requested: { type: string; id: string }): boolean {
   return snapshot.scope.type === requested.type && snapshot.scope.id === requested.id;
 }
 
 export function loadValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
   const path = valueSnapshotLatestPath(workspace, scope);
-  if (!pathExists(path)) {
-    return null;
-  }
-  const snapshot = valueSnapshotSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+  let bytes: Buffer | null;
+  try {
+    const dir = recordDirectory(workspace, dirname(path));
+    bytes = dir ? readContainedStream(dir, basename(path), fd => readFileSync(fd)) : null;
+  } catch { return null; }
+  if (!bytes) return null;
+  const snapshot = valueSnapshotSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
   return sameSnapshotScope(snapshot, scope) ? snapshot : null;
 }
 
@@ -285,7 +298,7 @@ export function loadValueSnapshot(workspace: string, scope: { type: "WORKSPACE" 
 export function loadVerifiedValueSnapshot(workspace: string, scope: { type: "WORKSPACE" | "NODE" | "AGENT"; id: string }): ValueSnapshot | null {
   const path = valueSnapshotLatestPath(workspace, scope);
   try {
-    const captured = captureOrgPairs([path]), body = orgPairBytes(captured, path), sidecar = orgPairBytes(captured, `${path}.sig`);
+    const { body, sidecar } = readValuePair(workspace, path);
     if (body === null || sidecar === null || !verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar).valid) return null;
     const snapshot = valueSnapshotSchema.parse(JSON.parse(body.toString("utf8")) as unknown);
     return sameSnapshotScope(snapshot, scope) ? snapshot : null;
@@ -338,11 +351,11 @@ export function verifyValueSchedulerSignature(workspace: string) {
 /** Same-read, exact BUNDLE admission for migrated value consumers. */
 function verifyValuePair(workspace: string, path: string) {
   try {
-    const before = captureOrgPairs([path]), body = orgPairBytes(before, path), sidecar = orgPairBytes(before, `${path}.sig`);
+    const { body, sidecar } = readValuePair(workspace, path);
     const verdict = body === null || sidecar === null ? { valid: false, reason: body === null ? "file missing" : "signature missing" }
       : verifyAuditorSignatureBytes(workspace, "BUNDLE", body, sidecar);
     return { ...verdict, signatureExists: sidecar !== null, path, sigPath: `${path}.sig` };
-  } catch { return { valid: false, signatureExists: pathExists(`${path}.sig`), reason: "invalid value signed pair", path, sigPath: `${path}.sig` }; }
+  } catch { return { valid: false, signatureExists: false, reason: "invalid value signed pair", path, sigPath: `${path}.sig` }; }
 }
 async function saveValuePolicyAsync(workspace: string, policy: ValuePolicy, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
   return (await publishOrgPairsAsync(workspace, [{ path: valuePolicyPath(workspace), bytes: Buffer.from(YAML.stringify(valuePolicySchema.parse(policy))) }], options, previous))[0]!;
