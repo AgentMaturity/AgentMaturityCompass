@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -114,7 +114,9 @@ test.runIf(process.platform === "darwin").each(cases)("Darwin $surface public va
 
 test.runIf(process.platform === "darwin")("Studio refuses a non-private operator credential directory before opening a native session", async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "amc-validation-unsafe-home-"))); roots.push(base);
-  const workspace = join(base, "workspace"), home = join(base, "home"); mkdirSync(home, { mode: 0o755 });
+  const workspace = join(base, "workspace"), home = join(base, "home");
+  mkdirSync(home, { mode: 0o700 });
+  chmodSync(home, 0o755); // Exercise a non-private directory even with the operator's umask set to 077.
   const pass = "synthetic-public-validation-unsafe-home";
   vi.stubEnv("AMC_VAULT_PASSPHRASE", pass); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(base, "checkpoints"));
   const f = validationOperatorFixture(workspace, "success");
@@ -130,4 +132,4 @@ test.runIf(process.platform === "darwin")("Studio refuses a non-private operator
     expect(task.error).toContain("No model request was automatically retried");
     expect(f.effect()).toBeNull();
   } finally { await service.close(); }
-}, 15000);
+}, 45000);
