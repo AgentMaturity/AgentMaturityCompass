@@ -57,14 +57,27 @@ export function inPod(ctx, script, opts = {}) {
 
 const VAULT_ENV = 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")"';
 
-/** LAN mode refuses login without a one-time pairing code: mint it in the pod, hand it over as <fullname>-test-pairing. */
-export function pair(ctx) {
+/** The label also prevents teardown from retiring a later replacement of the same name. */
+async function withTestSecret(ctx, name, kind, stringData, use) {
+  const tag = randomBytes(16).toString("hex");
+  const labels = { "amc.test/probe": tag };
+  const input = JSON.stringify({ apiVersion: "v1", kind: "Secret", metadata: { name, namespace: ctx.namespace, labels },
+    type: "Opaque", stringData });
+  if (kubectl(ctx, ["create", "-f", "-"], { input, quiet: true }).status !== 0)
+    throw new Error(`Could not create ${kind} secret ${name}. Check for an existing secret or a permission error.`);
+  try { return await use(); }
+  finally {
+    if (kubectl(ctx, ["delete", "secret", "--field-selector", `metadata.name=${name}`, "-l", `amc.test/probe=${tag}`,
+      "--ignore-not-found"], { quiet: true }).status !== 0) throw new Error(`Could not retire test secret ${name}.`);
+  }
+}
+
+/** Only the Helm hook can use this single-use code. Never overwrite another rehearsal's credentials. */
+async function withPairingCode(ctx, use) {
   const run = inPod(ctx, `cd /data/amc && ${VAULT_ENV} amc pair create --ttl 10m`, { quiet: true });
   const code = /Pairing code: (\d+)/.exec(run.stdout)?.[1];
-  if (!code) return false;
-  const manifest = JSON.stringify({ apiVersion: "v1", kind: "Secret", metadata: { name: `${fullname(ctx)}-test-pairing`, namespace: ctx.namespace },
-    type: "Opaque", data: { code: Buffer.from(code).toString("base64") } });
-  return kubectl(ctx, ["apply", "-f", "-"], { input: manifest, quiet: true }).status === 0;
+  if (run.status !== 0 || !code) throw new Error("Could not pair the test operator.");
+  return withTestSecret(ctx, `${fullname(ctx)}-test-pairing`, "pairing", { code }, use);
 }
 
 /** The Helm hook logs in as an OPERATOR. Never pass the bootstrap owner's password to it. */
@@ -73,27 +86,17 @@ export async function withDeploymentOperator(ctx, use) {
   if (!ctx.ephemeralSecrets) {
     if (kubectl(ctx, ["get", "secret", name, "-o", "name"], { quiet: true }).status !== 0)
       throw new Error(`Provision the operator secret ${name} before running this check.`);
-    return use(null);
+    return withPairingCode(ctx, () => use(null));
   }
   return withProbeAccount((action, username, source) =>
     kubectl(ctx, ["exec", "-i", `deploy/${fullname(ctx)}`, "-c", "amc-studio", "--", "node", "--input-type=module", "-", action, username],
-      { input: source, quiet: true }), async ({ username, password }) => {
-    const input = JSON.stringify({ apiVersion: "v1", kind: "Secret", metadata: { name, namespace: ctx.namespace },
-      type: "Opaque", stringData: { username, password } });
-    if (kubectl(ctx, ["create", "-f", "-"], { input, quiet: true }).status !== 0)
-      throw new Error(`Could not create operator secret ${name}. Check for an existing secret or a permission error.`);
-    try { return await use(username); }
-    finally {
-      if (kubectl(ctx, ["delete", "secret", name, "--ignore-not-found"], { quiet: true }).status !== 0)
-        throw new Error(`Could not retire the test operator secret ${name}.`);
-    }
-  });
+      { input: source, quiet: true }), ({ username, password }) =>
+    withTestSecret(ctx, name, "operator", { username, password }, () => withPairingCode(ctx, () => use(username))));
 }
 
 /** One governed synthetic turn through the same Helm hook operators use after installation. */
 export async function governedTurn(ctx) {
   return withDeploymentOperator(ctx, () => {
-    if (!pair(ctx)) return { ok: false, status: "pairing-failed", taskId: null };
     const run = helm(ctx, ["test", ctx.release, "--logs", "--timeout", "10m"]);
     const status = /"kind": "amc\.governed-turn-probe\/1",\s*"status": "([a-z-]+)"/.exec(run.stdout)?.[1] ?? null;
     const taskId = /"taskId": "([^"]+)"/.exec(run.stdout)?.[1] ?? null;
@@ -115,12 +118,13 @@ export function pinMonitor(ctx) {
 const SNAPSHOT_SCRIPT = `
 const Database = require("/opt/amc/node_modules/better-sqlite3");
 const db = new Database(process.argv[1], { readonly: true, fileMustExist: true });
-const rows = db.prepare("SELECT event_hash, prev_event_hash, session_id FROM evidence_events ORDER BY rowid").all();
+const rows = db.prepare("SELECT event_hash, prev_event_hash, session_id, ts, event_type FROM evidence_events ORDER BY rowid").all();
 let linked = true;
 for (let i = 1; i < rows.length; i += 1) if (rows[i].prev_event_hash !== rows[i - 1].event_hash) linked = false;
 const migrations = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version);
 const integrity = db.prepare("PRAGMA integrity_check").all().map((row) => Object.values(row)[0]).join(";");
-process.stdout.write(JSON.stringify({ count: rows.length, head: rows.at(-1)?.event_hash ?? null, hashes: rows.map((row) => row.event_hash), sessions: rows.map((row) => row.session_id), linked, migrations, integrity }));
+const turnWrites = rows.filter(row => ["turn/start", "turn/end", "turn/seal", "step/start", "step/end", "request/response"].includes(row.event_type)).map(row => row.ts);
+process.stdout.write(JSON.stringify({ turnWrites, count: rows.length, head: rows.at(-1)?.event_hash ?? null, hashes: rows.map((row) => row.event_hash), sessions: rows.map((row) => row.session_id), linked, migrations, integrity }));
 `;
 
 /** Ledger head, event count, chain links, applied migrations and PRAGMA integrity_check, read in the pod. */
@@ -211,12 +215,13 @@ const BACKUP_ENV = `${VAULT_ENV} AMC_BACKUP_PASSPHRASE_FILE="$AMC_VAULT_PASSPHRA
 export function createBackup(ctx, label, monitor) {
   if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return { ok: false, error: "No pinned monitor for backup and recovery." };
   const path = `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`;
-  const created = inPod(ctx, `cd /data/amc && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path}`);
+  const created = inPod(ctx, `cd /data/amc && echo started=$(date +%s%3N) && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path} && echo finished=$(date +%s%3N)`);
   if (created.status !== 0) return { ok: false, error: created.stderr.trim().split("\n").at(-1) ?? "backup create failed" };
   const bytes = inPod(ctx, `cat ${path}`, { binary: true, quiet: true });
   const auditor = inPod(ctx, "cat /data/amc/.amc/keys/auditor_ed25519.pub", { quiet: true });
   if (bytes.status !== 0 || bytes.stdout.length === 0 || !auditor.stdout.includes("PUBLIC KEY")) return { ok: false, error: "could not copy the backup out" };
-  return { ok: true, monitor, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId: /backupId=(\S+)/.exec(created.stdout)?.[1] ?? null,
+  const [started, finished] = [/^started=(\d+)$/m, /^finished=(\d+)$/m].map(pattern => Number(pattern.exec(created.stdout)?.[1]));
+  return { ok: true, monitor, started, finished, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId: /backupId=(\S+)/.exec(created.stdout)?.[1] ?? null,
     sha256: createHash("sha256").update(bytes.stdout).digest("hex"), createdAt: Date.now() };
 }
 

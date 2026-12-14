@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
-import { checks as backupChecks } from "../qualification/reference-deployment/checks/backup.mjs";
+import { checks as backupChecks, countTurnWrites, retireRestoredOperator } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
 import { createBackup, governedTurn, isPrefix, isRestoredPrefix, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
@@ -24,6 +24,28 @@ const matrix = loadMatrix();
 const passedAll = () => IDS.map((id) => ({ id, status: "passed" }));
 
 describe("reference deployment operator", () => {
+  it("counts only governed writes recorded during the backup command", () => {
+    const source = { turnWrites: [1, 9, 12, 13, 20, 24] };
+    expect(countTurnWrites(source, { started: 10, finished: 19 })).toBe(2);
+    expect(countTurnWrites(source, { started: 3, finished: 6 })).toBe(0);
+    expect(countTurnWrites(source, {})).toBe(0);
+    expect(countTurnWrites(null, { started: 1, finished: 24 })).toBe(0);
+  });
+
+  it("requires independent confirmation of a revoked probe in the restored workspace", () => {
+    const username = "amc-probe-" + "2".repeat(24);
+    const calls: string[][] = [];
+    const ctx = { run: (_cmd: string, args: string[]) => {
+      calls.push(args);
+      return { status: 0, stdout: username + " | roles=OPERATOR | status=" + (calls.length > 2 ? "REVOKED" : "ACTIVE") + " | created=s" };
+    } };
+    expect(retireRestoredOperator(ctx, "other", username)).toBe(false);
+    expect(retireRestoredOperator(ctx, "other", username)).toBe(true);
+    expect(calls.flat().join(" ")).toMatch(/cd \/data\/amc\/br1.*user revoke.*user list/);
+    expect(retireRestoredOperator(ctx, "other", "owner")).toBe(false);
+    expect(calls.length).toBe(4);
+  });
+
   function fixture(mode: "pass" | "helm" | "taken" | "revoke" | "external") {
     const events: string[] = [];
     const password = "synthetic".padEnd(32, "_");
@@ -43,11 +65,12 @@ describe("reference deployment operator", () => {
       }
       if (args.includes("create") && args.includes("-f")) {
         expect(opts.quiet).toBe(true);
+        if (JSON.parse(opts.input!).metadata.name === "probe-amc-test-pairing") return reply();
         expect(JSON.parse(opts.input!).metadata.name).toBe("probe-amc-test-operator");
         events.push("attach");
         return reply("", mode === "taken" ? 1 : 0);
       }
-      if (args.includes("delete") && args.includes("probe-amc-test-operator")) events.push("detach");
+      if (args.includes("delete") && args.some(arg => arg.includes("probe-amc-test-operator"))) events.push("detach");
       return reply("Pairing code: 111111");
     };
     return { events, turn: () => governedTurn({ kubeContext: "kind-local", namespace: "lab", release: "probe",
@@ -260,6 +283,14 @@ describe("which image each check qualifies (H1, H2)", () => {
     cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "-----BEGIN PUBLIC KEY-----\n" };
     await silenced(() => backupChecks["BR-3"](cluster.ctx));
     expect(cluster.podImages()).toEqual([B]);
+  });
+
+  it("does not count a failed tenant setup or transport failure as a restore refusal", async () => {
+    const cluster = fakeCluster("transfer-failed");
+    cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "k", monitor: "a".repeat(64) };
+    const result = await silenced(() => backupChecks["BR-3"](cluster.ctx));
+    expect(result.status).toBe("failed");
+    expect(result.criteria.every((row: { ok: boolean }) => !row.ok)).toBe(true);
   });
 
   it("RB-2 restores with N-1 on the upgrade release, by design", async () => {
