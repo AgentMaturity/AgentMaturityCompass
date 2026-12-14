@@ -164,7 +164,7 @@ export async function completeOidcCallback(params: {
       revokedPriorSessionCount: priorSessionIds.length,
       // The level the verified ID token stated, so the session's authentication level can be shown later.
       acr: typeof claims.acr === "string" ? claims.acr : null,
-      amr: Array.isArray(claims.amr) && claims.amr.every((value) => typeof value === "string") ? claims.amr : null
+      amr: authenticationMethods(claims.amr)
     });
     return {
       token: session.token,
@@ -182,6 +182,10 @@ export async function completeOidcCallback(params: {
   }
 }
 
+function authenticationMethods(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every(item => typeof item === "string") ? value : null;
+}
+
 /**
  * The provider enforces the factor; AMC checks the provider's statement of it in the verified ID token. A missing or
  * malformed claim is a refusal: `acr` must equal the required value and `amr` must be a list holding every required one.
@@ -190,6 +194,6 @@ function meetsRequiredLevel(provider: OidcProvider, claims: Record<string, unkno
   const { requiredAcr, requiredAmr } = provider.oidc;
   if (requiredAcr !== undefined && claims.acr !== requiredAcr) return false;
   if (requiredAmr === undefined) return true;
-  const amr = claims.amr;
-  return Array.isArray(amr) && requiredAmr.every((value) => amr.includes(value));
+  const amr = authenticationMethods(claims.amr);
+  return amr !== null && requiredAmr.every(value => amr.includes(value));
 }

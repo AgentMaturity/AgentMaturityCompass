@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse, request as httpRequest } from "node:http";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
@@ -640,7 +641,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       expect(acrOk.status, acrOk.body).toBe(302);
       expect(acrOk.session).toBe(true);
 
-      for (const [label, tokenClaims] of [["only a password", { amr: ["pwd"] }], ["no amr", {}], ["amr as a string", { amr: "pwd otp" }]] as const) {
+      for (const [label, tokenClaims] of [["only a password", { amr: ["pwd"] }], ["no amr", {}], ["amr as a string", { amr: "pwd otp" }], ["mixed claim", { amr: ["pwd", "otp", 1] }]] as const) {
         const refused = await signIn("amrlevel", tokenClaims);
         expect(refused.acrValues, label).toBeNull();
         expect(refused.status, label).toBe(401);
@@ -663,7 +664,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       })();
       const refusedRows = rows.filter((row) => row.event_type === "OIDC_LOGIN_REFUSED").map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
       expect(refusedRows).toEqual([...Array(3).fill({ providerId: "acrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" }),
-        ...Array(3).fill({ providerId: "amrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" })]);
+        ...Array(4).fill({ providerId: "amrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" })]);
       for (const row of rows.filter((item) => item.event_type === "OIDC_LOGIN_REFUSED")) {
         expect(row.meta_json).not.toMatch(/eyJ|urn:example|pwd|otp/);
       }
@@ -726,6 +727,36 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     }
   });
 
+  test("the OIDC add and configure commands keep sign-in requirements through rotation and refuse an empty method", () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-command-");
+    identityInitCli(hostDir);
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    const configure = (command: string[], ...options: string[]) => spawnSync(process.execPath, [
+      resolve("dist/cli.js"), ...command, "oidc", "--host-dir", hostDir, "--id", "methods",
+      "--issuer", "https://idp.example", "--client-id", "app", "--client-secret-file", clientSecretFile,
+      "--redirect-uri", "https://amc.example/host/api/auth/oidc/methods/callback", ...options
+    ], { encoding: "utf8", cwd: hostDir, timeout: 60_000 });
+    const level = { requiredAcr: "urn:example:mfa", requiredAmr: ["pwd", "otp"] };
+    const provider = () => loadIdentityConfig(hostDir).identity.providers.find(row => row.id === "methods");
+    writeFileSync(clientSecretFile, "initial-fixture-secret");
+    const added = configure(["identity", "provider", "add"], "--required-acr", level.requiredAcr, "--required-amr", "pwd, otp");
+    expect(added.status, added.stderr).toBe(0);
+    expect(provider()).toMatchObject({ oidc: level });
+
+    writeFileSync(clientSecretFile, "rotated-fixture-secret");
+    const rotated = configure(["sso", "configure"]);
+    expect(rotated.status, rotated.stderr).toBe(0);
+    expect(provider()).toMatchObject({ oidc: level });
+
+    writeFileSync(clientSecretFile, "rejected-fixture-secret");
+    const refused = configure(["sso", "configure"], "--required-amr", "pwd,,otp");
+    expect(refused.status).toBe(1);
+    expect(refused.stdout + refused.stderr).toContain("requiredAmr");
+    expect(refused.stdout + refused.stderr).not.toContain("rejected-fixture-secret");
+    expect(provider()).toMatchObject({ oidc: level });
+    expect(getHostVaultSecret(hostDir, "identity/methods/oidc/clientSecret")).toBe("rotated-fixture-secret");
+  }, 200_000);
+
   test("re-adding an OIDC provider keeps its required level unless told otherwise, and a bad setting changes nothing", () => {
     const { hostDir } = initHostWorkspace("amc-identity-oidc-level-keep-");
     const clientSecretFile = join(hostDir, "oidc-secret.txt");
@@ -739,7 +770,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     };
     identityProviderAddOidcCli({ ...base, requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
 
-    // The terminal command has no flag for the level, so re-running it (to rotate the secret) must not drop it.
+    // Rotating the secret without repeating the flags must keep the existing level.
     writeFileSync(clientSecretFile, "second-secret");
     identityProviderAddOidcCli(base);
     expect(oidc()).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });

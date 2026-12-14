@@ -1,3 +1,4 @@
+import { hostFixtureLogin } from "../helpers/ownerFactor.js";
 /* In host mode one process serves every workspace, so a workspace Studio behind the host router does not serve the
    routes that act on the host itself: the identity configuration routes (they take a host folder and sign with the
    host's keys) and the adapter run route (it starts a program as the host's operating-system user). */
@@ -86,7 +87,7 @@ function cookieOf(answer: Answer): string {
   return (Array.isArray(raw) ? raw[0] ?? "" : String(raw ?? "")).split(";")[0] ?? "";
 }
 
-async function hostWithMembers(): Promise<{ port: number; close: () => Promise<void> }> {
+async function hostWithMembers(): Promise<{ hostDir: string; port: number; close: () => Promise<void> }> {
   const hostDir = tempDir("amc-host-routes-");
   initHostDb(hostDir);
   createWorkspaceRecord({ hostDir, workspaceId: "ws-a", name: "Workspace A" });
@@ -97,11 +98,11 @@ async function hostWithMembers(): Promise<{ port: number; close: () => Promise<v
   grantMembership({ hostDir, username: "owna", workspaceId: "ws-a", role: "OWNER" });
   const port = await pickFreePort();
   const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port, defaultWorkspaceId: "ws-a" });
-  return { port, close: () => host.close() };
+  return { hostDir, port, close: () => host.close() };
 }
 
-async function signIn(port: number, username: string, password: string): Promise<string> {
-  const login = await send(`http://127.0.0.1:${port}/w/ws-a/api/login`, "POST", JSON.stringify({ username, password }));
+async function signIn(hostDir: string, port: number, username: string, password: string): Promise<string> {
+  const login = await send(`http://127.0.0.1:${port}/w/ws-a/api/login`, "POST", JSON.stringify({ username, password, ...hostFixtureLogin(hostDir, username) }));
   expect(login.status, `${username} signs in to ws-a`).toBe(200);
   return cookieOf(login);
 }
@@ -133,7 +134,7 @@ describe("a workspace Studio behind the host router does not serve host-level ro
     const host = await hostWithMembers();
     try {
       const scratch = tempDir("amc-host-routes-probe-");
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       const answer = await send(`http://127.0.0.1:${host.port}/w/ws-a/api/v1/identity/verify`, "POST", JSON.stringify({ hostDir: scratch }), { cookie });
       expect({ status: answer.status, body: answer.body }).toEqual({ status: 404, body: JSON.stringify({ error: "not found" }) });
     } finally {
@@ -148,7 +149,7 @@ describe("a workspace Studio behind the host router does not serve host-level ro
       writeFileSync(join(scratch, "client-secret.txt"), "made-up-client-secret\n");
       writeFileSync(join(scratch, "idp-cert.pem"), "made-up-certificate\n");
       const before = readdirSync(scratch, { recursive: true }).sort();
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       for (const route of identityWrites(scratch)) {
         const answer = await send(`http://127.0.0.1:${host.port}/w/ws-a${route.path}`, "POST", JSON.stringify(route.body), { cookie });
         expect(parsed(answer), route.path).toEqual(NOT_FOUND);
@@ -163,7 +164,7 @@ describe("a workspace Studio behind the host router does not serve host-level ro
     const host = await hostWithMembers();
     try {
       for (const signer of [{ username: "opa", password: "opa-pass-12345" }, { username: "owna", password: "owna-pass-12345" }]) {
-        const cookie = await signIn(host.port, signer.username, signer.password);
+        const cookie = await signIn(host.hostDir, host.port, signer.username, signer.password);
         const answer = await send(`http://127.0.0.1:${host.port}/w/ws-a/api/v1/adapters/run`, "POST",
           JSON.stringify({ adapterId: "generic-cli", command: ["made-up-program", "--flag"] }), { cookie });
         expect(parsed(answer), signer.username).toEqual(NOT_FOUND);
@@ -178,7 +179,7 @@ describe("a workspace Studio behind the host router does not serve host-level ro
     const host = await hostWithMembers();
     try {
       const scratch = tempDir("amc-host-routes-raw-");
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       const paths = ["/api/v1/identity/verify", ...identityWrites(scratch).map((route) => route.path), "/api/v1/adapters/run"];
       for (const path of paths) {
         const answer = await send(`http://127.0.0.1:${host.port}/w/ws-a${path}`, "POST", "{not json", { cookie });
@@ -194,7 +195,7 @@ describe("a workspace Studio behind the host router does not serve host-level ro
   test("an ordinary read route still answers behind the host router, and the command bridge still does not", async () => {
     const host = await hostWithMembers();
     try {
-      const cookie = await signIn(host.port, "owna", "owna-pass-12345");
+      const cookie = await signIn(host.hostDir, host.port, "owna", "owna-pass-12345");
       const read = await send(`http://127.0.0.1:${host.port}/w/ws-a/api/v1/adapters/list`, "GET", "", { cookie });
       expect(read.status, read.body).toBe(200);
       const bridge = await send(`http://127.0.0.1:${host.port}/w/ws-a/api/cli/exec`, "POST", JSON.stringify({ command: "version" }), { cookie });

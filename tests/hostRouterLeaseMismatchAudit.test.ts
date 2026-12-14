@@ -33,7 +33,7 @@ async function pickFreePort(): Promise<number> {
   return address.port;
 }
 
-async function postIntent(port: number, workspaceId: string, lease: string): Promise<{ status: number; body: string }> {
+async function postIntent(port: number, workspaceId: string, lease: string, cookie?: string): Promise<{ status: number; body: string }> {
   const raw = JSON.stringify({ agentId: "default", toolName: "git.status", requestedMode: "SIMULATE", args: {} });
   return new Promise((resolvePromise, rejectPromise) => {
     const req = httpRequest(
@@ -44,6 +44,7 @@ async function postIntent(port: number, workspaceId: string, lease: string): Pro
           connection: "close",
           "content-type": "application/json",
           "content-length": Buffer.byteLength(raw),
+          ...(cookie ? { cookie } : {}),
           "x-amc-lease": lease
         }
       },
@@ -156,6 +157,19 @@ describe("host router lease workspace mismatch", () => {
       setWorkspaceStatus(hostDir, "ws-a", "SUSPENDED");
       expect(await postIntent(port, "ws-b", token)).toEqual(first);
       expect(ledgerCounts(workspaceB)).toEqual(after);
+    });
+  }, 60_000);
+
+  test("a stale session presented with a lease cannot provision a requested workspace", async () => {
+    const { hostDir, workspaceA } = setupHost();
+    const token = issueLeaseOfA(workspaceA);
+    await withRouter(hostDir, async port => {
+      createWorkspaceRecord({ hostDir, workspaceId: "ws-new", name: "Unused" });
+      const target = hostWorkspaceDir(hostDir, "ws-new");
+      expect(existsSync(target)).toBe(false);
+      const response = await postIntent(port, "ws-new", token, "amc_session=expired");
+      expect(response.status).toBe(403);
+      expect(existsSync(target)).toBe(false);
     });
   }, 60_000);
 

@@ -38,7 +38,9 @@ This check applies only to this OIDC provider. Local passwords and compact sign-
 
 A sign-in refused for its level writes an `OIDC_LOGIN_REFUSED` row to the host audit with the provider id and the reason code `AUTHENTICATION_LEVEL_INSUFFICIENT` and no token content, and the `OIDC_LOGIN_COMPLETED` row of a completed sign-in records the `acr` and `amr` that the verified ID token carried.
 
-The `amc identity provider add oidc` command has no flag for these settings yet. Set them through the Studio API, `POST /api/v1/identity/provider/add-oidc` (OWNER), with `requiredAcr` and `requiredAmr` in the body beside the other provider fields. It writes the signed identity configuration. Adding the same provider again, from the command (for example to rotate the client secret) or from the API, keeps both settings unless the body gives a new value; `null` removes a setting. A malformed value or an unknown setting name is refused before the stored secret or the configuration changes, and a signed configuration with an unknown key in a provider's `oidc` block fails to load.
+On the host, add `--required-acr urn:example:loa:mfa --required-amr pwd,otp` to the example above. Use the values your provider issues. Both `amc identity provider add oidc` and `amc sso configure oidc` support these flags. Omitted requirements survive a client secret rotation. AMC rejects empty methods and malformed settings before changing the stored secret or signed configuration.
+
+Host mode returns 404 for the workspace identity configuration API. In single-workspace Studio only, an OWNER can use `POST /api/v1/identity/provider/add-oidc` with `hostDir`, the other provider fields, `requiredAcr` as a string and `requiredAmr` as a string array. An explicit JSON `null` clears that requirement. Unknown keys in the provider's signed `oidc` block prevent loading the configuration.
 
 ## Login Flow
 

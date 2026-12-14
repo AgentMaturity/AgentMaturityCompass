@@ -11957,6 +11957,8 @@ interface IdentityProviderConfigureCliOptions {
   authorizationEndpoint?: string;
   tokenEndpoint?: string;
   jwksUri?: string;
+  requiredAcr?: string;
+  requiredAmr?: string;
   entryPoint?: string;
   idpCertFile?: string;
   spEntityId?: string;
@@ -11987,7 +11989,9 @@ function configureIdentityProviderFromCli(type: string, opts: IdentityProviderCo
       useWellKnown: String(opts.useWellKnown ?? "true").toLowerCase() !== "false",
       authorizationEndpoint: opts.authorizationEndpoint,
       tokenEndpoint: opts.tokenEndpoint,
-      jwksUri: opts.jwksUri
+      jwksUri: opts.jwksUri,
+      requiredAcr: opts.requiredAcr?.trim(),
+      requiredAmr: opts.requiredAmr?.split(",").map(value => value.trim())
     });
     console.log(chalk.green(`OIDC provider configured: ${opts.id}`));
     console.log(`Identity config: ${out.path}`);
@@ -11995,6 +11999,7 @@ function configureIdentityProviderFromCli(type: string, opts: IdentityProviderCo
     return;
   }
   if (normalized === "saml") {
+    if (opts.requiredAcr !== undefined || opts.requiredAmr !== undefined) throw new Error("Authentication level options require an OIDC provider.");
     if (!opts.entryPoint || !opts.issuer || !opts.idpCertFile || !opts.spEntityId || !opts.acsUrl) {
       throw new Error("Compact sign-in requires --entry-point, --issuer, --idp-cert-file, --sp-entity-id, and --acs-url.");
     }
@@ -12034,6 +12039,8 @@ identityProvider
   .option("--authorization-endpoint <url>", "OIDC authorization endpoint")
   .option("--token-endpoint <url>", "OIDC token endpoint")
   .option("--jwks-uri <url>", "OIDC JWKS URI")
+  .option("--required-acr <level>", "Require this exact OIDC authentication context")
+  .option("--required-amr <methods>", "Require every listed OIDC method, separated by commas")
   .option("--entry-point <url>", "Compact sign-in IdP entry point")
   .option("--idp-cert-file <path>", "Compact sign-in IdP certificate file")
   .option("--sp-entity-id <id>", "Compact sign-in SP entity ID")
@@ -12056,6 +12063,8 @@ sso
   .option("--authorization-endpoint <url>", "OIDC authorization endpoint")
   .option("--token-endpoint <url>", "OIDC token endpoint")
   .option("--jwks-uri <url>", "OIDC JWKS URI")
+  .option("--required-acr <level>", "Require this exact OIDC authentication context")
+  .option("--required-amr <methods>", "Require every listed OIDC method, separated by commas")
   .option("--entry-point <url>", "Compact sign-in IdP entry point")
   .option("--idp-cert-file <path>", "Compact sign-in IdP certificate file")
   .option("--sp-entity-id <id>", "Compact sign-in SP entity ID")

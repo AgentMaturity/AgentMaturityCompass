@@ -42,6 +42,8 @@ export function identityVerifyCli(hostDir: string): {
   };
 }
 
+export class OidcSettingError extends Error {}
+
 /** Every setting the add-oidc command and route accept; any other key (a misspelled level setting) is refused, not dropped. */
 const OIDC_PROVIDER_SETTINGS = new Set(["hostDir", "providerId", "displayName", "issuer", "clientId", "clientSecretFile", "redirectUri",
   "scopes", "useWellKnown", "authorizationEndpoint", "tokenEndpoint", "jwksUri", "requiredAcr", "requiredAmr"]);
@@ -67,7 +69,7 @@ export function identityProviderAddOidcCli(params: {
 }): { path: string; sigPath: string } {
   const unknown = Object.keys(params).filter((key) => !OIDC_PROVIDER_SETTINGS.has(key));
   if (unknown.length > 0) {
-    throw new Error(`Unknown OIDC provider setting: ${unknown.join(", ")}. Nothing was changed.`);
+    throw new OidcSettingError(`Unknown OIDC provider setting: ${unknown.join(", ")}. Nothing was changed.`);
   }
   if (!hostVaultExists(params.hostDir)) {
     initHostVault(params.hostDir);
@@ -112,7 +114,7 @@ export function identityProviderAddOidcCli(params: {
   if (!parsed.success) {
     // Name the settings, never the values: a value the caller sent is not echoed back.
     const settings = [...new Set(parsed.error.issues.map((issue) => issue.path.filter((part): part is string => typeof part === "string").pop() ?? "provider"))];
-    throw new Error(`Invalid OIDC provider setting: ${settings.join(", ")}. Nothing was changed.`);
+    throw new OidcSettingError(`Invalid OIDC provider setting: ${settings.join(", ")}. Nothing was changed.`);
   }
   const record = parsed.data;
   // The record is valid before the stored secret is replaced, so a refused setting leaves both as they were.

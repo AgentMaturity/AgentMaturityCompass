@@ -6,16 +6,28 @@ dispatched. The manual fallback below works when AMC itself is down.
 
 ## 1. Activate through AMC (OWNER)
 
-Sign in as an OWNER first. `$LOGIN_FILE` is a private file that holds
-`{"username":"<owner>","password":"<password>"}`, and `$COOKIES` is a private
-file where curl keeps the session cookie (`amc_session`). Then activate with
-that cookie:
+These steps use single-workspace Studio and a named OWNER. Pair an authenticator
+in advance with `amc user protect <owner>`. On the Studio machine use loopback.
+For remote administration use HTTPS.
+
+Set `$LOGIN_FILE` and `$COOKIES` to private files readable and writable only
+by you (mode 0600). Start with an empty cookie file. In the login file put
+`{"username":"<owner>","password":"<password>","oneTimeCode":"<fresh six digits>"}`.
+Use a fresh code from the paired authenticator and keep leading zeroes. Keep the
+file and cookies out of the incident record. A 202 response asks for another
+sign-in step. Only a 200 response with the session cookie permits this procedure
+to continue.
 
 ```bash
-curl -s -c "$COOKIES" -X POST "$AMC_URL/auth/login" \
-  -H "content-type: application/json" --data @"$LOGIN_FILE"
+status=$(curl --silent --show-error --fail -c "$COOKIES" -o /dev/null \
+  --write-out '%{http_code}' -X POST "$AMC_URL/auth/login" \
+  -H "content-type: application/json" --data-binary @"$LOGIN_FILE") || exit 1
+if [ "$status" != 200 ] || ! grep -q '[[:space:]]amc_session[[:space:]]' "$COOKIES"; then
+  echo "Sign-in incomplete. Use the emergency stop or manual fallback." >&2
+  exit 1
+fi
 
-curl -s -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
+curl --silent --show-error --fail -b "$COOKIES" -X POST "$AMC_URL/api/v1/runtime/kill-switch" \
   -H "content-type: application/json" \
   -d '{"scope":{"kind":"workspace","id":"workspace"},"mode":"stop_new_effects","reason":"<why>","incidentId":"<incident id or null>"}'
 ```

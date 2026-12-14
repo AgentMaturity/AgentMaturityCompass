@@ -416,7 +416,7 @@ function verifyWorkspaceSession(
     return { ok: false, payload: null };
   }
   try {
-    const workspace = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
+    const workspace = manager.existingWorkspaceDir(workspaceId);
     const verified = verifyTrackedSessionToken({
       workspace,
       token

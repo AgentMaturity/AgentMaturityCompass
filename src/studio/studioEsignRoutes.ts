@@ -138,10 +138,17 @@ function answerError(ctx: StudioEsignContext, error: unknown): boolean {
   return true;
 }
 
+function refuseUnsignedDecision(ctx: StudioEsignContext): void {
+  ctx.json(ctx.res, 403, {
+    error: "Only a signed-in workspace user can sign; the admin token cannot. Nothing was signed.",
+    ...(ctx.auth.isAdmin ? { code: ADMIN_TOKEN_REFUSED_CODE } : {})
+  });
+}
+
 async function signingStatementRoute(ctx: StudioEsignContext, agentId: string, approvalId: string): Promise<void> {
   if (!ctx.requireRouteRoles(DECIDER_ROLES)) return;
   const signer = sessionSigner(ctx);
-  if (signer === null) { ctx.json(ctx.res, 403, { error: "Only a signed-in workspace user can sign; the admin token cannot." }); return; }
+  if (signer === null) return refuseUnsignedDecision(ctx);
   const decisionParam = ctx.query.get("decision") ?? "APPROVE_EXECUTE";
   const reasonParam = ctx.query.get("reason")?.trim();
   const meaning = ctx.query.get("meaning") ?? "";
@@ -190,11 +197,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
       const transport = transportRefusal(ctx);
       if (transport !== null) { ctx.json(ctx.res, 403, { error: transport }); return; }
       const signer = sessionSigner(ctx);
-      if (signer === null) {
-        ctx.json(ctx.res, 403, { error: "Only a signed-in workspace user can sign; the admin token cannot. Nothing was signed.",
-          ...(ctx.auth.isAdmin ? { code: ADMIN_TOKEN_REFUSED_CODE } : {}) });
-        return;
-      }
+      if (signer === null) return refuseUnsignedDecision(ctx);
       if (input.expectedRequestDigestSha256 === undefined) {
         ctx.json(ctx.res, 400, { error: "A signature needs expectedRequestDigestSha256, the request digest you reviewed. Nothing was signed." });
         return;

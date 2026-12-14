@@ -150,7 +150,9 @@ describe("signing statement", () => {
   test("is refused for the admin token, a host-router session and an agent lease", async () => {
     const request = await requiredRequest();
     const base = { method: "GET" as const, path: statementPath(request), query: { meaning: "approval" } };
-    expect((await call({ ...base, auth: { isAdmin: true } })).status).toBe(403);
+    expect(await call({ ...base, auth: { isAdmin: true } })).toMatchObject({
+      status: 403, body: { code: "ADMIN_TOKEN_REFUSED" }
+    });
     expect((await call({ ...base, auth: { source: "WORKSPACE_ROUTER" } })).status).toBe(403);
     expect((await call({ ...base, auth: { agentId: "default" } })).status).toBe(403);
   });

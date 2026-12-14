@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
@@ -188,7 +189,7 @@ describe("the admin token cannot approve in Studio", () => {
   it("follows the kill switch runbook: sign in, then activate and release with the session cookie alone", async () => {
     // Exactly the headers the runbook's curl lines send: a JSON body and, after sign-in, the session cookie.
     const login = await fetch(origin + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "fixture-owner", password: "fixture-owner-password" }) });
+      body: JSON.stringify({ username: "fixture-owner", password: "fixture-owner-password", ...fixtureLogin(workspace, "fixture-owner") }) });
     expect(login.status, await login.clone().text()).toBe(200);
     const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect(cookie).toMatch(/^amc_session=./);
