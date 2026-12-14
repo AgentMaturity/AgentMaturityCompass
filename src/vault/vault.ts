@@ -1,4 +1,4 @@
-import { generateKeyPairSync, type KeyObject } from "node:crypto";
+import { createSecretKey, generateKeyPairSync, randomBytes, type KeyObject } from "node:crypto";
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ensureDir, pathExists, writeFileAtomic, readUtf8 } from "../utils/fs.js";
@@ -17,7 +17,7 @@ import { RECEIPT_AUTHORITY_CURRENT, RECEIPT_CHILD_FILE, receiptAuthorityDigest, 
 import { canonicalize } from "../utils/json.js";
 import { captureVaultPurposeMaterial } from "./vaultPurposeContinuity.js";
 import {
-  LOCAL_PURPOSES, ROLE_PRIMARY_PURPOSE, isLocalPurpose, parseVaultPayload, payloadFromRoleKeys, purposeKey, roleOfPurpose, safeSecrets,
+  LOCAL_PURPOSES, ROLE_PRIMARY_PURPOSE, assertSafeSecretKey, isLocalPurpose, parseVaultPayload, payloadFromRoleKeys, purposeKey, roleOfPurpose, safeSecrets,
   type LocalPurpose, type VaultPayloadV2
 } from "./vaultPayload.js";
 import { noteCheckPassWrite } from "../utils/checkPass.js";
@@ -78,17 +78,6 @@ function evictStaleSessions(): void {
   }
   for (const [key, cached] of readOnlySecrets) {
     if (now - cached.lastReadTs > VAULT_SESSION_TTL_MS) readOnlySecrets.delete(key);
-  }
-}
-
-const UNSAFE_SECRET_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-function assertSafeSecretKey(secretKey: string): void {
-  if (!secretKey || secretKey.trim().length === 0) {
-    throw new Error("Secret key is required.");
-  }
-  if (UNSAFE_SECRET_KEYS.has(secretKey)) {
-    throw new Error(`Unsafe secret key: ${secretKey}`);
   }
 }
 
@@ -676,9 +665,7 @@ function requireUnlockedPayload(workspace: string): VaultPayload {
 function rewriteUnlockedVault(workspace: string, payload: VaultPayload): void {
   const session = sessionFor(workspace);
   const passphrase = session.passphrase ?? process.env.AMC_VAULT_PASSPHRASE;
-  if (!passphrase || passphrase.length === 0) {
-    throw new Error("AMC_VAULT_PASSPHRASE is required to persist vault secret updates.");
-  }
+  if (!passphrase) throw new Error("AMC_VAULT_PASSPHRASE is required to persist vault secret updates.");
   const paths = vaultPaths(workspace);
   for (const kind of KEY_KINDS) {
     const pem = roleKeyPem(payload, kind);
@@ -690,6 +677,18 @@ function rewriteUnlockedVault(workspace: string, payload: VaultPayload): void {
   try { chmodSync(paths.vaultFile, 0o600); } catch { /* chmod not supported on this platform */ }
   session.envelopeDigest = null;
   unlockVault(workspace, passphrase);
+}
+
+/** Reserved encrypted key material. It is never part of the name-addressable secrets map. */
+export function workspaceFactorKey(workspace: string, create: boolean): KeyObject {
+  const existing = requireUnlockedPayload(workspace).operatorRoot;
+  if (existing) return createSecretKey(Buffer.from(existing, "hex"));
+  if (!create) throw new Error("Authenticator key unavailable.");
+  return withVaultEnvelopeLock(workspace, () => {
+    const payload = requireUnlockedPayload(workspace);
+    if (!payload.operatorRoot) rewriteUnlockedVault(workspace, { ...payload, operatorRoot: randomBytes(32).toString("hex") });
+    return workspaceFactorKey(workspace, false);
+  });
 }
 
 export function setVaultSecret(workspace: string, secretKey: string, value: string): void {

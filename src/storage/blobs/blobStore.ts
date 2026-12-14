@@ -1,3 +1,4 @@
+import { toBase32 } from "../../utils/base32.js";
 import { randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, readdirSync } from "node:fs";
@@ -30,25 +31,6 @@ const containedReadLimit = new AsyncLocalStorage<number>();
 /** Use contained bounded blob reads throughout a verification, including async request re-derivation. */
 export function withContainedBlobReads<T>(maxBytes: number, verify: () => T): T {
   return containedReadLimit.run(maxBytes, verify);
-}
-
-function toBase32(input: Buffer): string {
-  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (const byte of input) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += alphabet[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    out += alphabet[(value << (5 - bits)) & 31];
-  }
-  return out;
 }
 
 function nextBlobId(): string {

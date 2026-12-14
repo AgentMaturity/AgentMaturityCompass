@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign, verify } from "node:crypto";
+import { createSecretKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { canonicalize } from "../utils/json.js";
 
 const payloadSchema = z.object({
   v: z.literal(1),
+  operatorRoot: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   createdTs: z.number().int(),
   auditorPrivateKeyPem: z.string().min(1),
   sessionPrivateKeyPem: z.string().min(1),
@@ -244,6 +245,19 @@ function persistCurrentPayload(hostDir: string): void {
   const auditorPub = readUtf8(paths.auditorPub);
   const sessionPub = readUtf8(paths.sessionPub);
   writePayload(hostDir, session.payload, session.passphrase, auditorPub, sessionPub);
+}
+
+/** Kept outside the secret map so a caller cannot request this key by name. */
+export function hostFactorKey(hostDir: string, create: boolean) {
+  const payload = unlockedPayload(hostDir);
+  if (!payload.operatorRoot) {
+    if (!create) throw new Error("Authenticator key unavailable.");
+    const key = randomBytes(32).toString("hex");
+    payload.operatorRoot = key;
+    try { persistCurrentPayload(hostDir); }
+    catch (error) { delete payload.operatorRoot; throw error; }
+  }
+  return createSecretKey(Buffer.from(payload.operatorRoot, "hex"));
 }
 
 export function setHostVaultSecret(hostDir: string, key: string, value: string): void {

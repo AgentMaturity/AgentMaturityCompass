@@ -1,0 +1,77 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { initWorkspace } from "../src/workspace.js";
+import { getVaultSecret, lockVault, unlockVault } from "../src/vault/vault.js";
+import { initHostVault, lockHostVault, unlockHostVault, listHostVaultSecrets } from "../src/identity/hostVault.js";
+import { authenticatorCode } from "../src/auth/totp.js";
+import { beginEnrollment, factorGeneration, ownerFactorPath, checkOwnerCode, type FactorAccount } from "../src/auth/ownerFactor.js";
+
+const password = "factor-test-passphrase-local";
+const now = 1_850_000_000_000;
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+test("the six digit authenticator matches RFC 6238 appendix B SHA-1 vectors", () => {
+  const key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  for (const [second, code] of [[59, "287082"], [1111111109, "081804"], [1111111111, "050471"],
+    [1234567890, "005924"], [2000000000, "279037"], [20000000000, "353130"]] as const)
+    expect(authenticatorCode(key, second * 1000)).toBe(code);
+});
+
+test.each(["workspace", "host"] as const)("%s owner enrollment requires the app, rejects replays and supports single-use recovery", kind => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", password);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  const root = mkdtempSync(join(tmpdir(), "amc-factor-"));
+  if (kind === "workspace") initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  else initHostVault(root, password);
+  const account: FactorAccount = { root, kind, userId: "user_1", username: "Ada" };
+  expect(factorGeneration(account)).toBeNull();
+  const setup = beginEnrollment(account);
+  expect(setup.view.manualKey).toMatch(/^[A-Z2-7]{32}$/);
+  expect(setup.view.qr).toMatch(/^data:image\/gif;base64,/);
+  expect(setup.view.recoveryCodes).toHaveLength(8);
+  const otp = authenticatorCode(setup.view.manualKey, now);
+  expect(setup.confirm("invalid")).toBeNull();
+  expect(factorGeneration(account)).toBeNull();
+  const generation = setup.confirm(otp)!;
+  expect(generation).toMatch(/^[0-9a-f]{32}$/);
+  expect(factorGeneration(account)).toBe(generation);
+  expect(checkOwnerCode(account, otp)).toBeNull();
+  expect(() => beginEnrollment(account)).toThrow();
+  const stored = readFileSync(ownerFactorPath(account), "utf8");
+  expect(stored).not.toContain(setup.view.manualKey);
+  for (const value of setup.view.recoveryCodes) expect(stored).not.toContain(value);
+  if (kind === "workspace") {
+    expect(getVaultSecret(root, "operatorRoot")).toBeNull();
+    lockVault(root);
+    expect(() => factorGeneration(account)).toThrow();
+    unlockVault(root, password);
+  } else {
+    expect(listHostVaultSecrets(root)).toEqual([]);
+    lockHostVault(root);
+    unlockHostVault(root, password);
+  }
+  vi.setSystemTime(now + 30_000);
+  const code = authenticatorCode(setup.view.manualKey, Date.now());
+  expect(checkOwnerCode(account, code)).toBe(generation);
+  expect(checkOwnerCode(account, code)).toBeNull();
+  const copy = { ...account, userId: "user_2" };
+  writeFileSync(ownerFactorPath(copy), readFileSync(ownerFactorPath(account)));
+  expect(() => factorGeneration(copy)).toThrow();
+  vi.setSystemTime(now + 60_000);
+  for (let i = 0; i < 5; i++) expect(checkOwnerCode(account, "incorrect")).toBeNull();
+  expect(checkOwnerCode(account, authenticatorCode(setup.view.manualKey, Date.now()))).toBeNull();
+  vi.setSystemTime(now + 150_000);
+  const replacement = beginEnrollment(account, setup.view.recoveryCodes[0]);
+  expect(() => beginEnrollment(account, setup.view.recoveryCodes[0])).toThrow();
+  expect(checkOwnerCode(account, authenticatorCode(setup.view.manualKey, Date.now()))).toBeNull();
+  const renewed = replacement.confirm(authenticatorCode(replacement.view.manualKey, Date.now()));
+  expect(renewed).toBeTruthy();
+  expect(renewed).not.toBe(generation);
+  expect(factorGeneration(account)).toBe(renewed);
+  expect(() => beginEnrollment(account, setup.view.recoveryCodes[1])).toThrow();
+  if (kind === "workspace") lockVault(root);
+  else lockHostVault(root);
+});
