@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { registerApiCommands } from "../src/api/apiCli.js";
+import { createApiKeyForCli, listApiKeysForCli, revokeApiKeyForCli } from "../src/auth/apiKeyCli.js";
 import { buildCommandInventory } from "../src/cliUx.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -71,6 +72,7 @@ describe("amc api names credentials that Studio accepts", () => {
     expect(out).toContain("x-amc-admin-token");
     expect(out).toContain("amc_session");
     expect(out).toContain(".amc/studio/admin.token");
+    expect(out).toMatch(/accepts only a console session[\s\S]*some routes accept only a console session/);
     expect(printedCommands(out)).toEqual(["api docs"]);
     expect(apiPaths()).toContain("api docs");
   });
@@ -83,6 +85,13 @@ describe("amc api names credentials that Studio accepts", () => {
     expect(out).toContain("amc_session");
     expect(out).toContain(".amc/studio/admin.token");
     expect(out).toMatch(/no scoped service credential/);
+    // Studio does not re-check the mode of a token file it reuses, so the help instructs rather than asserts privacy.
+    expect(out).not.toMatch(/Its file is private/);
+    expect(out).toMatch(/Keep its file private to the account\s+that runs Studio \(Studio creates it with mode 600\)/);
+    expect(out).toMatch(/accepts only a console session[\s\S]*some routes accept only a console session/);
+    // The token must not reach curl's argument list, where other local accounts can read it.
+    expect(out).not.toMatch(/curl[^\n]*\$\(/);
+    expect(out).toMatch(/\| curl -H @- /);
     // `amc up` is registered outside the api group; `api routes` is checked against the registered tree.
     expect(printedCommands(out)).toEqual(["api routes", "up"]);
     expect(apiPaths()).toContain("api routes");
@@ -103,6 +112,89 @@ describe("amc api names credentials that Studio accepts", () => {
       expect(admitted.status).toBe(200);
       const anonymous = await fetch(`${url}${example![1]}`);
       expect(anonymous.status).toBe(401);
+    });
+  });
+});
+
+const NOT_ACCEPTED = /Studio does not accept (API|these) keys/;
+
+describe("the api key commands say that Studio accepts no such key", () => {
+  function keyGroup(): Command {
+    const api = apiProgram().commands.find((command) => command.name() === "api")!;
+    return api.commands.find((command) => command.name() === "key")!;
+  }
+
+  test("the api key descriptions say Studio accepts no such key", () => {
+    const group = keyGroup();
+    expect(group.description()).toMatch(NOT_ACCEPTED);
+    expect(group.commands.find((command) => command.name() === "create")!.description()).toMatch(NOT_ACCEPTED);
+  });
+
+  test("create says Studio accepts no such key before it shows the key", async () => {
+    const out = await run(["api", "key", "create", "--label", "local service"], tempDir());
+    const secret = /amc_key_\S+/.exec(out);
+    expect(secret).not.toBeNull();
+    const sentence = out.search(NOT_ACCEPTED);
+    expect(sentence).toBeGreaterThanOrEqual(0);
+    expect(sentence).toBeLessThan(secret!.index);
+    // The existing note is still printed after the key.
+    expect(out.indexOf("Note: Studio HTTP routes do not accept API keys yet")).toBeGreaterThan(secret!.index);
+  });
+
+  test("list says once under its heading that Studio accepts no such key", async () => {
+    const dir = tempDir();
+    createApiKeyForCli({ workspace: dir, scope: "read-only", label: "first" });
+    createApiKeyForCli({ workspace: dir, scope: "write", label: "second" });
+    const out = await run(["api", "key", "list"], dir);
+    expect(out.match(new RegExp(NOT_ACCEPTED, "g"))).toHaveLength(1);
+    expect(out.search(NOT_ACCEPTED)).toBeLessThan(out.indexOf("first"));
+  });
+
+  test("create --json output parses and keeps its fields", async () => {
+    const out = await run(["api", "key", "create", "--json"], tempDir());
+    const parsed = JSON.parse(out) as Record<string, unknown>;
+    expect(Object.keys(parsed).sort()).toEqual(["apiKey", "keyId", "note", "record", "storePath"]);
+    expect(parsed.apiKey).toMatch(/^amc_key_/);
+  });
+
+  test("a store written by the helper is listed and revoked by the registered commands", async () => {
+    const dir = tempDir();
+    const created = createApiKeyForCli({ workspace: dir, scope: "write", label: "existing store" });
+    const listed = await run(["api", "key", "list"], dir);
+    expect(listed).toContain(created.keyId);
+    expect(listed).toContain("existing store");
+    expect(listed).not.toContain(created.apiKey);
+    const revoked = await run(["api", "key", "revoke", created.keyId], dir);
+    expect(revoked).toContain(`API key revoked: ${created.keyId}`);
+    expect(listApiKeysForCli({ workspace: dir }).keys[0]!.status).toBe("revoked");
+  });
+
+  test("the four api key command paths are still in the inventory", () => {
+    expect(apiPaths().filter((path) => path.startsWith("api key"))).toEqual(
+      ["api key", "api key create", "api key list", "api key revoke"]
+    );
+  });
+
+  test("a minted API key authenticates no Studio route", async () => {
+    await withStudio(async ({ url, workspace }) => {
+      const route = `${url}/api/v1/config/status`;
+      const active = createApiKeyForCli({ workspace, scope: "admin", label: "active" });
+      const revoked = createApiKeyForCli({ workspace, scope: "admin", label: "revoked" });
+      revokeApiKeyForCli({ workspace, keyId: revoked.keyId });
+      // The route is protected and reachable: the admin token gets 200 on it.
+      expect((await fetch(route, { headers: { "x-amc-admin-token": ADMIN } })).status).toBe(200);
+      for (const key of [active.apiKey, revoked.apiKey, "amc_key_unknown_made_up_value"]) {
+        const carriers: Record<string, string>[] = [
+          { "x-api-key": key },
+          { "api-key": key },
+          { authorization: `Bearer ${key}` },
+          { "x-amc-api-key": key }
+        ];
+        for (const headers of carriers) {
+          const response = await fetch(route, { headers });
+          expect({ carrier: Object.keys(headers)[0], status: response.status }).toEqual({ carrier: Object.keys(headers)[0], status: 401 });
+        }
+      }
     });
   });
 });
