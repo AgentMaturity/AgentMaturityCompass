@@ -1,5 +1,8 @@
 # Native signed schedules
 
+Run `amc help native-schedule` for instructions or `amc native-schedule list` to inspect
+the current workspace. The group also appears in `amc --help --all` and `amc commands`.
+
 `amc native-schedule` manages the existing native goal scheduler. It is distinct
 from assessment `amc loop schedule` and prompt/assurance scheduling. Registration,
 imports, `list` and `inspect-file` start no timers or jobs. Existing goals stay with the
