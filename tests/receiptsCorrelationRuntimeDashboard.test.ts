@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import Database from "better-sqlite3";
 import { initWorkspace } from "../src/workspace.js";
 import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
@@ -26,6 +26,8 @@ import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.j
 const roots: string[] = [];
 
 function newWorkspace(): string {
+  // A new fixture has its own monitor. Pin it after creation, without carrying the previous test's pin into init.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   const dir = mkdtempSync(join(tmpdir(), "amc-receipt-test-"));
   roots.push(dir);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
