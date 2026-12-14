@@ -72,7 +72,7 @@ async function withTestSecret(ctx, name, kind, stringData, use) {
   }
 }
 
-/** Only the Helm hook can use this single-use code. Never overwrite another rehearsal's credentials. */
+/** Supply a single-use pairing code to the hook without overwriting an existing Secret. */
 async function withPairingCode(ctx, use) {
   const run = inPod(ctx, `cd /data/amc && ${VAULT_ENV} amc pair create --ttl 10m`, { quiet: true });
   const code = /Pairing code: (\d+)/.exec(run.stdout)?.[1];

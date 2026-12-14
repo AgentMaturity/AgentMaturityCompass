@@ -1,6 +1,6 @@
 // BR-1, BR-2 and BR-3 (docs/deploy/reference/BACKUP_RESTORE.md).
 import { spawn } from "node:child_process";
-import { createBackup, criterion, imageUnderTest, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, restoreInPod, restoreNamespace, restoreWarnings,
+import { createBackup, criterion, fullname, imageUnderTest, isRestoredPrefix, kubectl, ledgerSnapshot, notRun, restoreInPod, restoreNamespace, restoreWarnings,
   startToolPod, summary, verdict, withDeploymentOperator } from "./lib.mjs";
 
 /** The restore namespace with its own volume and the bootstrap Secret copied in (created out of band, as at install). */
@@ -52,8 +52,11 @@ async function br1(ctx) {
     let turn;
     let backup;
     try {
-      await new Promise((done) => setTimeout(done, 750));
-      backup = createBackup(ctx, "under-load", ctx.state.monitor?.fingerprint);
+      const pod = `pod/${fullname(ctx)}-governed-turn`;
+      const running = kubectl(ctx, ["wait", "--for=create", pod, "--timeout=60s"]).status === 0
+        && kubectl(ctx, ["wait", "--for=condition=Ready", pod, "--timeout=60s"]).status === 0;
+      backup = running ? createBackup(ctx, "under-load", ctx.state.monitor?.fingerprint)
+        : { ok: false, error: "The governed workload did not start." };
     } finally {
       turn = await load;
     }

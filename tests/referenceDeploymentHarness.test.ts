@@ -290,7 +290,7 @@ describe("which image each check qualifies (H1, H2)", () => {
     cluster.ctx.state.loadBackup = { bytes: Buffer.from("backup"), auditorPem: "k", monitor: "a".repeat(64) };
     const result = await silenced(() => backupChecks["BR-3"](cluster.ctx));
     expect(result.status).toBe("failed");
-    expect(result.criteria.every((row: { ok: boolean }) => !row.ok)).toBe(true);
+    expect("criteria" in result && result.criteria.every((row: { ok: boolean }) => !row.ok)).toBe(true);
   });
 
   it("RB-2 restores with N-1 on the upgrade release, by design", async () => {
