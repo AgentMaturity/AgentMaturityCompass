@@ -392,6 +392,13 @@ The SDK's deprecated `ModelRouter` stays available for compatibility and offline
 
 ## Live provider qualification
 
+Read the **Text** and **Structured reply** columns separately. The first check asks for the word “ready”.
+A different answer stops the test before another request. The second check asks for a single boolean set to true.
+`invalid-output` means the model failed the requested format twice. `wrong-value` means the shape was valid
+but the answer was false. `not-run` leaves the corresponding capability open. Each structured attempt goes
+through the cost check before dispatch. A refused attempt can appear in **Schema attempts** without adding
+to **Requests**. Neither column contains an actual reply or a provider diagnostic.
+
 The **Native route qualification** workflow runs on the default branch. It creates a seven-day artifact containing a dated row for each native route and a separate [ACP result](ACP_DELEGATES.md). The checked-in capability matrix records fixture tests. Use the artifact's live section for the tested revision. A pass covers a streamed response, normal stop, reported usage and a validated function reply. It covers the default reasoning configuration and sends an image when the adapter claims image support. Other reasoning settings and cross-vendor ACP remain unqualified.
 
 The `provider-qualification` environment needs `AMC_CANARY_KEYS` as a secret mapping provider IDs to isolated credentials. Use `AMC_CANARY_SETTINGS` for a JSON map from each provider ID to its `model`, `ceilingMicroUsd` per request and ISO `expiresAt`. Azure also needs its `azureOrigin`. Only loopback routes omit keys. They need pre-provisioned model servers on the runner. An ordinary hosted runner without these servers fails those rows.

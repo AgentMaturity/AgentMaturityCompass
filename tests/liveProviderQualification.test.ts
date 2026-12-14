@@ -27,11 +27,38 @@ describe("live route qualification boundaries", () => {
           expect(request.redirect).toBe("error");
           return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([responses.shift()!]) };
         });
-      expect(rows.find(row => row.route === "openai")).toMatchObject({ result: "pass", attempts: 3 });
+      expect(rows.find(row => row.route === "openai")).toMatchObject({ result: "pass", attempts: 3,
+        text: "verified", structured: "valid", structuredAttempts: 2 });
+      expect(renderLiveMatrix(rows)).toContain("| verified | valid | 2 |");
       expect(JSON.stringify(rows)).not.toContain(secret);
       expect(responses).toHaveLength(0);
     } finally { vi.unstubAllEnvs(); }
   }, 60000);
+  test.each([
+    { replies: ["Goodbye"], text: "different-reply", structured: "not-run", attempts: 1 },
+    { replies: ["ready" + " ".repeat(80) + "extra text"], text: "different-reply", structured: "not-run", attempts: 1 },
+    { replies: ["ready", "unusable", "unusable twice"], text: "verified", structured: "invalid-output", attempts: 3 },
+    { replies: ["ready", false], text: "verified", structured: "wrong-value", attempts: 2 }
+  ])("a failed live check records the stage and no raw reply ($structured)", async ({ replies, text, structured, attempts }) => {
+    const home = mkdtempSync(join(tmpdir(), "amc-check-stages-"));
+    vi.stubEnv("AMC_HOME", home);
+    vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(home, "checkpoints"));
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+    try {
+      let sent = 0;
+      const rows = await qualify({ llamacpp: { ...valid, expiresAt: new Date(Date.now() + 120_000).toISOString() } }, {}, 15,
+        Date.now(), async () => {
+          const reply = replies[sent++];
+          const sse = typeof reply === "string" ? chatSse({ text: reply }) :
+            chatSse({ tool: { id: "call_value", name: providerToolWireName("amc_output"), args: '{"ready":false}' } });
+          return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([sse]) };
+        });
+      expect(rows.find(row => row.route === "llamacpp")).toMatchObject({ result: "fail", text, structured, attempts, structuredAttempts: attempts - 1 });
+      expect(sent).toBe(attempts);
+      expect(JSON.stringify(rows) + renderLiveMatrix(rows)).not.toMatch(/Goodbye|unusable|call_value|extra text/);
+    } finally { vi.unstubAllEnvs(); }
+  }, 60_000);
+
   test("missing keys fail closed on every paid route without transport or secret output", async () => {
     const rows = await qualify({ openai: valid }, {}, 10, now, async () => { throw Error("unexpected transport"); });
     expect(rows).toHaveLength(17);
@@ -39,6 +66,8 @@ describe("live route qualification boundaries", () => {
     expect(rows.find(row => row.route === "openai")).toMatchObject({ reason: "missing-key", attempts: 0 });
     expect(JSON.stringify(rows)).not.toContain("test-model");
     expect(renderLiveMatrix(rows, now)).toContain("openai | fail");
+    const inconsistent = rows.map(row => row.route === "openai" ? { ...row, result: "pass" as const, reason: "verified" as const } : row);
+    expect(() => renderLiveMatrix(inconsistent, now)).toThrow(/inconsistent/i);
     expect(() => renderLiveMatrix(rows.slice(1), now)).toThrow();
     expect(() => renderLiveMatrix(rows, now + 8 * 86400000)).toThrow();
   });

@@ -8,6 +8,7 @@ import { LocalCredentialsService } from "../src/credentials/localCredentialsServ
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime, type LlmCallSpec, type PreparedCall } from "../src/llm/adapter/llmRuntime.js";
 import { fetchTransport, type HttpTransport } from "../src/llm/adapter/transport.js";
+import type { StructuredResult } from "../src/llm/adapter/structuredOutput.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -17,7 +18,12 @@ const local = new Set(["ollama", "llamacpp", "vllm", "lmstudio"]);
 const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ1sAAAAASUVORK5CYII=";
 type Settings = { model: string; ceilingMicroUsd: number; expiresAt: string; azureOrigin?: string };
 type Outcome = "missing-key" | "missing-settings" | "budget-refused" | "request-failed" | "verified";
-type Row = { route: string; time: string; result: "pass" | "fail"; reason: Outcome; attempts: number; image: boolean };
+type Checks = {
+  text: "not-run" | "different-reply" | "incomplete" | "verified";
+  structured: "not-run" | "valid" | "wrong-value" | Extract<StructuredResult, { ok: false }>["reason"];
+  structuredAttempts: number;
+};
+type Row = Checks & { route: string; time: string; result: "pass" | "fail"; reason: Outcome; attempts: number; image: boolean };
 
 export function canaryBudget(maxMicroUsd: number) {
   if (!Number.isSafeInteger(maxMicroUsd) || maxMicroUsd <= 0) throw Error("Set a positive total cap in integer microdollars");
@@ -41,7 +47,7 @@ class RecordedProbe extends LlmRuntime {
 }
 
 // One fixed question. No model-suggested operations, arbitrary URLs, response bodies or provider diagnostics are exported.
-async function probe(route: string, settings: Settings, key: string, image: boolean,
+async function probe(route: string, settings: Settings, key: string, image: boolean, checks: Checks,
   transport: (request: Parameters<HttpTransport>[0], origin: string) => ReturnType<HttpTransport>) {
   const azure = route === "azure-openai";
   if (azure && !/^https:\/\/[a-z0-9-]+\.openai\.azure\.com(?:\/openai)?$/.test(settings.azureOrigin ?? "")) return false;
@@ -70,12 +76,21 @@ async function probe(route: string, settings: Settings, key: string, image: bool
     const spec = { providerId: route, model: settings.model, params: paramsFor(route, 128), tools: null,
       systemPromptEventId: system.eventId, signal: AbortSignal.timeout(90000) };
     const text = runtime.prepare(spec);
-    let visible = false;
-    for await (const chunk of text.stream()) if (chunk.type === "block-end" && chunk.block.kind === "text" && chunk.block.text.trim()) visible = true;
-    if (!visible || text.settled?.assembly.finishReason?.kind !== "stop") return false;
+    checks.text = "incomplete";
+    let answer = "";
+    for await (const chunk of text.stream()) if (chunk.type === "block-end" && chunk.block.kind === "text" && answer.length <= 64)
+      answer += chunk.block.text.slice(0, 65);
+    if (text.settled?.failure || text.settled?.assembly.finishReason?.kind !== "stop") return false;
+    if (answer.length > 64 || !/^ready[.!]?$/i.test(answer.trim())) {
+      checks.text = "different-reply";
+      return false;
+    }
+    checks.text = "verified";
     session.recordUserMessage("Now use amc_output once with the boolean property ready set to true.");
     const output = await runtime.structured(spec, { type: "object", properties: { ready: { type: "boolean" } }, required: ["ready"], additionalProperties: false });
-    if (!output.ok || output.value.ready !== true) return false;
+    checks.structuredAttempts = output.attempts;
+    checks.structured = !output.ok ? output.reason : output.value.ready === true ? "valid" : "wrong-value";
+    if (checks.structured !== "valid") return false;
     let inputTokens = 0, outputTokens = 0;
     for (const call of runtime.calls) {
       const usage = call.settled?.assembly.usage;
@@ -103,13 +118,14 @@ export async function qualify(settings: Record<string, Settings>, keys: Record<s
   for (const { providerId: route, capabilities } of routes) {
     const config = settings[route], key = keys[route];
     const image = capabilities?.features["image-input"] === "supported";
+    const checks: Checks = { text: "not-run", structured: "not-run", structuredAttempts: 0 };
     let attempts = 0, denied = false;
     let reason: Outcome = "request-failed";
     if (!config?.model?.trim()) reason = "missing-settings";
     else if (!local.has(route) && !key?.trim()) reason = "missing-key";
     else {
       try {
-        const passed = await probe(route, config, local.has(route) ? "" : key!, image, async (request, origin) => {
+        const passed = await probe(route, config, local.has(route) ? "" : key!, image, checks, async (request, origin) => {
           try {
             if (attempts >= 3) throw Error("Attempt limit");
             admit(config, origin, request, Date.now());
@@ -121,7 +137,7 @@ export async function qualify(settings: Record<string, Settings>, keys: Record<s
       } catch { /* Never include vendor exceptions, request bodies or credential values in an artifact. */ }
       if (denied) reason = "budget-refused";
     }
-    rows.push({ route, image, time: new Date(now).toISOString(), attempts, result: reason === "verified" ? "pass" : "fail", reason });
+    rows.push({ route, image, time: new Date(now).toISOString(), attempts, result: reason === "verified" ? "pass" : "fail", reason, ...checks });
   }
   return rows;
 }
@@ -133,10 +149,15 @@ export function renderLiveMatrix(rows: Row[], now = Date.now()) {
     const row = matches[0];
     const age = now - Date.parse(row?.time ?? "");
     if (matches.length !== 1 || !row || !(age >= 0 && age <= 7 * 86400000)) throw Error("Missing or stale row");
-    return `| ${providerId} | ${row.result} | ${row.time} | ${row.reason} | ${row.attempts} | ${row.image ? "required" : "outside contract"} |`;
+    if ((row.result === "pass") !== (row.reason === "verified") ||
+        (row.result === "pass" && (row.text !== "verified" || row.structured !== "valid" ||
+          ![1, 2].includes(row.structuredAttempts) || row.attempts !== row.structuredAttempts + 1)))
+      throw Error("Inconsistent live route check");
+    return `| ${providerId} | ${row.result} | ${row.time} | ${row.reason} | ${row.attempts} | ${row.text} | ${row.structured} | ${row.structuredAttempts} | ${row.image ? "required" : "outside contract"} |`;
   });
-  return ["## Live native route checks", "", "Each pass requires a streamed text reply, normal stop, reported usage and a validated function reply at the route defaults. Invalid structured output permits one retry. The image column records which routes require an image input.", "",
-    "| Route | Result | UTC | Status | Requests | Image input |", "|---|---|---|---|---:|---|", ...lines, ""].join("\n");
+  return ["## Live native route checks", "", "A pass requires the word “ready”, a normal stop, reported usage and one valid function reply with ready set to true. A malformed reply gets one retry. Requests count network calls. Schema attempts count prepared calls, even if a cost limit stops them. The image column shows which routes require an attachment.", "",
+    "| Route | Result | UTC | Status | Requests | Text | Structured reply | Schema attempts | Image input |",
+    "|---|---|---|---|---:|---|---|---:|---|", ...lines, ""].join("\n");
 }
 
 async function main() {
