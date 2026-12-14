@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { validateQualificationDir } from "../scripts/check-qualification-receipts.mjs";
 import { checks as backupChecks } from "../qualification/reference-deployment/checks/backup.mjs";
 import { checks as installChecks, keyedState } from "../qualification/reference-deployment/checks/install.mjs";
-import { governedTurn, isPrefix, isRestoredPrefix } from "../qualification/reference-deployment/checks/lib.mjs";
+import { createBackup, governedTurn, isPrefix, isRestoredPrefix, restoreInPod } from "../qualification/reference-deployment/checks/lib.mjs";
 import { checks as rollbackChecks } from "../qualification/reference-deployment/checks/rollback.mjs";
 import { checks as upgradeChecks } from "../qualification/reference-deployment/checks/upgrade.mjs";
 import { buildReceipt, evaluateResults, loadMatrix, main, MATRIX_DIR, parseArgs, runChecks, targetProblems } from "../scripts/qualify-reference-deployment.mjs";
@@ -192,17 +192,24 @@ describe("receipt verdict", () => {
  * A fake cluster: records every command and stdin, answers 0 with empty output, and fails `helm install` so a check
  * stops right after choosing its image. `kubectl get secret … -o json` returns an empty Secret.
  */
-function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "clean" = "refused") {
+function fakeCluster(stage: "refused" | "ready" | "busy" | "different" | "warning-failed" | "transfer-failed" | "clean" = "refused") {
   const calls: { args: string[]; input: string }[] = [];
   const run = (cmd: string, args: string[], opts: { input?: string | Buffer } = {}) => {
     calls.push({ args: [cmd, ...args], input: opts.input === undefined ? "" : String(opts.input) });
+    if ((stage === "warning-failed" && args.some(arg => arg.includes("RESTORE_WARNING.txt"))) ||
+        (stage === "transfer-failed" && args.some(arg => arg.includes("cat > /tmp/restore.amcbackup"))))
+      return { status: 1, stdout: "", stderr: "unavailable", durationMs: 0 };
+    if (cmd === "kubectl" && args.some(arg => arg.includes("amc pair create")))
+      return { status: 0, stdout: "Pairing code: 123456", stderr: "", durationMs: 0 };
+    if (cmd === "helm" && args.includes("test"))
+      return { status: 0, stdout: '{"kind": "amc.governed-turn-probe/1", "status": "verified", "taskId": "proof"}', stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("rollout") && args.includes("--timeout=120s") && stage !== "ready")
       return { status: 1, stdout: "", stderr: "not ready", durationMs: 0 };
     if (cmd === "kubectl" && args.includes("logs") && stage !== "ready")
       return { status: 0, stdout: "ledger schema version 21 is newer than this AMC", stderr: "", durationMs: 0 };
     if (cmd === "kubectl" && stage === "busy" && args.includes("--for=delete"))
       return { status: 1, stdout: "", stderr: "still writing", durationMs: 0 };
-    if (cmd === "kubectl" && args.includes("node") && args.includes("-e"))
+    if (cmd === "kubectl" && args.includes("node") && args.some(arg => arg.includes("PRAGMA integrity_check")))
       return { status: 0, stdout: JSON.stringify({ linked: true, integrity: "ok", hashes: [stage === "different" ? "elsewhere" : "seed"] }),
         stderr: "", durationMs: 0 };
     if (cmd === "helm" && args.includes("install")) return { status: 1, stdout: "", stderr: "fake install refused", durationMs: 0 };
@@ -263,15 +270,34 @@ describe("which image each check qualifies (H1, H2)", () => {
     expect(cluster.podClaims()).toEqual(["amc-rd-upg-amc"]);
   });
 
-  it.each(["ready", "busy", "different", "clean"] as const)("RB-2 preserves the migrated ledger when the fixture is %s", async (stage) => {
+  it("runs the current backup CLI with an initialized operator and the independently pinned monitor", () => {
+    const cluster = fakeCluster();
+    const monitor = "a".repeat(64);
+    createBackup(cluster.ctx, "test", monitor);
+    const backup = { bytes: Buffer.from("test"), auditorPem: "k", monitor };
+    restoreInPod(cluster.ctx, { pod: "restore", backup, target: "/data/amc/proof" });
+    const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
+    expect(commands).toContain("amc backup create --workspace /data/amc");
+    expect(commands).toMatch(/amc backup restore [^\n]+--workspace \/data\/amc\/.p206-operator/);
+    expect(commands).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT=" + monitor);
+  });
+
+  it("keeps recovery resources by default without requiring --keep", () => {
+    expect(parseArgs([...ARGS, "--out", "receipt"]).keep).toBe(true);
+    expect(parseArgs([...ARGS, "--keep", "--out", "receipt"]).keep).toBe(true);
+  });
+
+  it.each(["ready", "busy", "different", "warning-failed", "transfer-failed", "clean"] as const)("RB-2 preserves the migrated ledger when the fixture is %s", async (stage) => {
     const cluster = fakeCluster(stage);
-    Object.assign(cluster.ctx.state, { preUpgradeRevision: 2, preUpgradeBackup: { bytes: Buffer.from("b"), auditorPem: "k" },
+    Object.assign(cluster.ctx.state, { preUpgradeRevision: 2, preUpgradeBackup: { bytes: Buffer.from("b"), auditorPem: "k", monitor: "a".repeat(64) },
       preUpgradeSnapshot: { hashes: ["seed"] } });
     const result = await silenced(() => rollbackChecks["RB-2"](cluster.ctx));
     const commands = cluster.calls.map(call => call.args.join(" ")).join("\n");
     expect(commands).not.toContain("rm -rf .amc");
-    if (stage === "clean") expect(commands).toContain("mv .amc .p206-migrated");
-    else {
+    if (stage === "clean") {
+      expect(commands).toMatch(/mv \.amc \.p206-migrated[\s\S]*--replicas=1[\s\S]*helm .* test /);
+      expect(result.status).toBe("passed");
+    } else {
       expect(result.status).toBe("failed");
       expect(commands).not.toContain("mv .amc");
     }

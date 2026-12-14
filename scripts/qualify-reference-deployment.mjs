@@ -7,6 +7,8 @@
 //     --image-a REPO@sha256:A --image-b REPO@sha256:B --out qualification/YYYY-MM-DD-P2-06/kind \
 //     [--namespace NS] [--targets FILE] [--ephemeral-secrets] [--ha] [--keep] [--only ID,ID]
 //
+// Use an isolated namespace. Recovery volumes and their supporting resources are retained by default.
+// The legacy --keep spelling still works. The harness never uninstalls an unverified release.
 // --only runs the named checks and records every other one as not run, so a partial rerun never passes.
 // --check-targets [--targets FILE] only reports whether recovery targets are configured (see checkTargets).
 //
@@ -76,7 +78,7 @@ function checkTargets(argv) {
 }
 
 export function parseArgs(argv) {
-  const opts = { namespace: "default", targets: join(MATRIX_DIR, "targets.json"), ephemeralSecrets: false, ha: false, keep: false,
+  const opts = { namespace: "default", targets: join(MATRIX_DIR, "targets.json"), ephemeralSecrets: false, ha: false, keep: true,
     only: /** @type {string[] | undefined} */ (undefined) };
   const flags = { "--kube-context": "kubeContext", "--release": "release", "--image-a": "imageA", "--image-b": "imageB",
     "--out": "out", "--namespace": "namespace", "--targets": "targets", "--only": "only" };
@@ -238,7 +240,7 @@ export async function main(argv, { now = new Date() } = {}) {
   const ctx = { ...opts, targets, run, root: ROOT, chartDir: join(ROOT, "deploy/helm/amc"), outDir: out, state: {},
     artifact: (name, data) => writeFileSync(join(out, "checks", name), typeof data === "string" ? data : `${JSON.stringify(data, null, 2)}\n`) };
   const results = await runChecks({ matrix, registry, ctx });
-  if (!opts.keep) (await import(pathToFileURL(join(MATRIX_DIR, "checks/lib.mjs")).href)).cleanup(ctx);
+  console.log("Rehearsal resources retained. Keep the workspace and state volumes together until recovery review is complete.");
   for (const result of results) ctx.artifact(`${result.id}.json`, result);
   const files = readdirSync(join(out, "checks")).sort().map((name) => `checks/${name}`);
   writeFileSync(join(out, "commands.json"), `${JSON.stringify(commandLog, null, 2)}\n`);

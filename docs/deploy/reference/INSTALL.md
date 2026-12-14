@@ -13,3 +13,7 @@ Topology: [TOPOLOGY.md](TOPOLOGY.md). Full chart reference: [docs/KUBERNETES_HEL
 8. After the governed turn, confirm encryption in the workspace, not only in the values: `amc ops verify` passes, the signed ops policy has `ledgerEncryptionEnabled: true`, `.amc/keys/ledger-dek.json` names the chosen provider, and every inline payload in `.amc/evidence.sqlite` starts with `amcenc:v1:`. (check INS-1)
 
 The PKCS#11 (SoftHSM) variant of INS-1 is pending: the repository image has no PKCS#11 wrapper or pkcs11js, and adding them is a new dependency.
+
+## Keeping the recovery evidence
+
+Run the reference harness only in an isolated test cluster. Give each run its own namespace. The harness retains the releases, claims and bootstrap material so you can inspect a failed recovery and preserve the migrated history. Treat the test environment as sensitive. Restrict access to the namespace and keep its state and workspace together until the owner approves retirement. The earlier `--keep` flag still works.

@@ -73,7 +73,7 @@ export async function withDeploymentOperator(ctx, use) {
   if (!ctx.ephemeralSecrets) {
     if (kubectl(ctx, ["get", "secret", name, "-o", "name"], { quiet: true }).status !== 0)
       throw new Error(`Provision the operator secret ${name} before running this check.`);
-    return use();
+    return use(null);
   }
   return withProbeAccount((action, username, source) =>
     kubectl(ctx, ["exec", "-i", `deploy/${fullname(ctx)}`, "-c", "amc-studio", "--", "node", "--input-type=module", "-", action, username],
@@ -82,7 +82,7 @@ export async function withDeploymentOperator(ctx, use) {
       type: "Opaque", stringData: { username, password } });
     if (kubectl(ctx, ["create", "-f", "-"], { input, quiet: true }).status !== 0)
       throw new Error(`Could not create operator secret ${name}. Check for an existing secret or a permission error.`);
-    try { return await use(); }
+    try { return await use(username); }
     finally {
       if (kubectl(ctx, ["delete", "secret", name, "--ignore-not-found"], { quiet: true }).status !== 0)
         throw new Error(`Could not retire the test operator secret ${name}.`);
@@ -205,22 +205,22 @@ export async function deployVerify(ctx, name, monitorPem) {
 const BACKUP_ENV = `${VAULT_ENV} AMC_BACKUP_PASSPHRASE_FILE="$AMC_VAULT_PASSPHRASE_FILE"`;
 
 /**
- * `amc backup create` in the Studio pod, copied to a host temp dir (never into the receipt folder) together with
+ * `amc backup create` in the Studio pod, copied into private runner memory (never into the receipt folder) together with
  * the auditor public key that signs it (trust on first use, read through the cluster API).
  */
-export function createBackup(ctx, label) {
-  const path = `/tmp/p206-${label}.amcbackup`;
-  const created = inPod(ctx, `cd /data/amc && rm -f ${path} && ${BACKUP_ENV} amc backup create --out ${path}`);
+export function createBackup(ctx, label, monitor) {
+  if (!/^[a-f0-9]{64}$/.test(monitor ?? "")) return { ok: false, error: "No pinned monitor for backup and recovery." };
+  const path = `/tmp/p206-${label}-${randomBytes(12).toString("hex")}.amcbackup`;
+  const created = inPod(ctx, `cd /data/amc && ${BACKUP_ENV} amc backup create --workspace /data/amc --out ${path}`);
   if (created.status !== 0) return { ok: false, error: created.stderr.trim().split("\n").at(-1) ?? "backup create failed" };
   const bytes = inPod(ctx, `cat ${path}`, { binary: true, quiet: true });
   const auditor = inPod(ctx, "cat /data/amc/.amc/keys/auditor_ed25519.pub", { quiet: true });
   if (bytes.status !== 0 || bytes.stdout.length === 0 || !auditor.stdout.includes("PUBLIC KEY")) return { ok: false, error: "could not copy the backup out" };
-  ctx.state.scratch ??= mkdtempSync(join(tmpdir(), "amc-p206-backups-"));
-  const local = join(ctx.state.scratch, `${label}.amcbackup`);
-  writeFileSync(local, bytes.stdout, { mode: 0o600 });
-  return { ok: true, local, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId: /backupId=(\S+)/.exec(created.stdout)?.[1] ?? null,
+  return { ok: true, monitor, bytes: bytes.stdout, auditorPem: auditor.stdout, backupId: /backupId=(\S+)/.exec(created.stdout)?.[1] ?? null,
     sha256: createHash("sha256").update(bytes.stdout).digest("hex"), createdAt: Date.now() };
 }
+
+const OPERATOR = "/data/amc/.p206-operator";
 
 /** A pod running the release image with `claim` mounted at /data/amc and the bootstrap Secret at /run/secrets. */
 export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, image }) {
@@ -234,23 +234,33 @@ export function startToolPod(ctx, { namespace = ctx.namespace, name, claim, imag
       volumes: [{ name: "data", persistentVolumeClaim: { claimName: claim } },
         { name: "secrets", secret: { secretName: "amc-bootstrap", items: [{ key: "vaultPassphrase", path: "amc_vault_passphrase" }] } }] } };
   if (kubectl(ctx, ["apply", "-f", "-"], { namespace, input: JSON.stringify(pod) }).status !== 0) return false;
-  return kubectl(ctx, ["wait", "--for=condition=Ready", `pod/${name}`, "--timeout=180s"], { namespace }).status === 0;
+  if (kubectl(ctx, ["wait", "--for=condition=Ready", `pod/${name}`, "--timeout=180s"], { namespace }).status !== 0) return false;
+  return kubectl(ctx, ["exec", name, "--", "sh", "-c",
+    `umask 077; mkdir ${OPERATOR} && cd ${OPERATOR} && AMC_WORKSPACE_DIR=${OPERATOR} ${VAULT_ENV} amc init --trust-boundary isolated`],
+    { namespace, quiet: true }).status === 0;
 }
 
 /** Copy a backup and its auditor key into a tool pod, then run `amc backup restore`. */
 export function restoreInPod(ctx, { namespace = ctx.namespace, pod, backup, bytes = backup.bytes, target, force = false, passphrase = true }) {
-  kubectl(ctx, ["exec", "-i", pod, "--", "sh", "-c", "cat > /tmp/restore.amcbackup"], { namespace, input: bytes, quiet: true });
-  kubectl(ctx, ["exec", "-i", pod, "--", "sh", "-c", "cat > /tmp/auditor.pub"], { namespace, input: backup.auditorPem, quiet: true });
+  const unavailable = (stderr) => ({ status: 1, stderr, unavailable: true });
+  if (!/^[a-f0-9]{64}$/.test(backup.monitor ?? "")) return unavailable("No monitor pin for restore.");
+  const send = (file, input) => kubectl(ctx, ["exec", "-i", pod, "--", "sh", "-c", `umask 077; cat > /tmp/${file}`],
+    { namespace, input, quiet: true }).status === 0;
+  if (!send("restore.amcbackup", bytes) || !send("auditor.pub", backup.auditorPem)) return unavailable("Could not transfer the restore inputs.");
   const env = passphrase ? BACKUP_ENV : VAULT_ENV;
   return kubectl(ctx, ["exec", pod, "--", "sh", "-c",
-    `cd /tmp && ${env} amc backup restore /tmp/restore.amcbackup --to ${target} --pubkey /tmp/auditor.pub${force ? " --force" : ""}`], { namespace });
+    `cd /tmp && ${env} AMC_EXPECTED_MONITOR_FINGERPRINT=${backup.monitor} amc backup restore /tmp/restore.amcbackup --workspace ${OPERATOR} --to ${target} --pubkey /tmp/auditor.pub${force ? " --force" : ""}`], { namespace });
 }
 
-/** Lines of .amc/RESTORE_WARNING.txt other than seals missing on sessions that were still open at backup time. */
+/** A successful restore reports open sessions separately. Any warning file, or a failure to check it, blocks activation. */
 export function restoreWarnings(ctx, { namespace = ctx.namespace, pod, target }) {
-  const run = kubectl(ctx, ["exec", pod, "--", "sh", "-c", `cat ${target}/.amc/RESTORE_WARNING.txt 2>/dev/null || true`], { namespace, quiet: true });
-  const lines = run.stdout.split("\n").slice(1).filter((line) => line.trim() !== "");
-  return { all: lines, unexpected: lines.filter((line) => !/missing seal/i.test(line)) };
+  const run = kubectl(ctx, ["exec", pod, "--", "node", "-e",
+    'const fs=require("node:fs"); process.chdir(process.argv[1]); try { process.stdout.write(fs.readFileSync("RESTORE_WARNING.txt")); } ' +
+    'catch (error) { if (error.code === "ENOENT") process.exit(0); throw error; } process.exitCode=1;',
+    `${target}/.amc`], { namespace, quiet: true });
+  const lines = run.stdout.split("\n").filter(line => line.trim());
+  if (run.status !== 0 && !lines.length) lines.push("Could not establish a warning-free restore.");
+  return { all: lines, unexpected: lines };
 }
 
 /**
@@ -263,20 +273,4 @@ export function installRelease(ctx, image, values = []) {
   const started = Date.now();
   const install = helm(ctx, ["install", ctx.release, ctx.chartDir, ...imageArgs(image), ...values, "--wait", "--timeout", `${STARTUP_BUDGET_SECONDS}s`]);
   return { secret, install, readyMs: Date.now() - started };
-}
-
-/** Remove what the harness created: both releases, their volumes, the restore namespace and ephemeral secrets. */
-export function cleanup(ctx) {
-  cleanupRelease(upgradeCtx(ctx));
-  cleanupRelease(ctx);
-}
-
-function cleanupRelease(ctx) {
-  if (ctx.state.scratch) rmSync(ctx.state.scratch, { recursive: true, force: true });
-  kubectl(ctx, ["delete", "pod", "-l", "app.kubernetes.io/component=p206-tool", "--ignore-not-found", "--wait=true"], { quiet: true });
-  helm(ctx, ["uninstall", ctx.release, "--wait"], { quiet: true });
-  kubectl(ctx, ["delete", "pvc", "-l", `app.kubernetes.io/instance=${ctx.release}`, "--wait=true"], { quiet: true });
-  kubectl(ctx, ["delete", "secret", `${fullname(ctx)}-test-pairing`, "--ignore-not-found"], { quiet: true });
-  kubectl(ctx, ["delete", "namespace", restoreNamespace(ctx), "--ignore-not-found", "--wait=true"], { quiet: true });
-  if (ctx.ephemeralSecrets) kubectl(ctx, ["delete", "secret", "amc-bootstrap", "--ignore-not-found"], { quiet: true });
 }

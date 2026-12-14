@@ -42,7 +42,7 @@ TLS stack:
 2. Create the bundle and stream it out (the CLI's own messages go to stderr):
 
     ```bash
-    docker compose -f docker-compose.tls.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' > ./amc-$ts.amcbackup
+    docker compose -f docker-compose.tls.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --workspace /data/amc --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' > ./amc-$ts.amcbackup
     ```
 
     A non-zero exit means no usable bundle: delete the output file and read the message.
@@ -59,7 +59,7 @@ TLS stack:
 HTTP stack: the same commands with `-f docker-compose.yml` and service `studio`. The source stack mounts no backup secret, so its step 2 feeds the backup passphrase on stdin (its `/tmp` holds 64 MB):
 
 ```bash
-docker compose -f docker/docker-compose.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE; AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' < ./backup-passphrase.txt > ./amc-$ts.amcbackup
+docker compose -f docker/docker-compose.yml run --rm --no-deps -T -w /data/amc --entrypoint sh amc-studio -c 'read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE; AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup create --workspace /data/amc --out /tmp/amc-backup.amcbackup >&2 && cat /tmp/amc-backup.amcbackup' < ./backup-passphrase.txt > ./amc-$ts.amcbackup
 ```
 
 `/tmp` is a tmpfs: without a size it may grow to half the host's memory, and its pages count against the Studio container's 2 GB memory limit; the source stack sets `size=64m`. For a workspace whose bundle does not fit, an owner-signed ops-policy change that adds `.amc/backups` to `backups.excludePaths`, followed by `--out /data/amc/.amc/backups/<file>`, is the alternative; copy the bundle off the host the same way.
@@ -104,11 +104,11 @@ Before starting an older image, verify on an offline copy that it reads the chec
 2. Across a ledger migration the older image refuses the newer ledger (`ledger schema version <n> is newer than this AMC; restore the pre-upgrade backup or upgrade AMC`, the P2-09 downgrade guard, as in [ROLLBACK.md](ROLLBACK.md) step 2) and never becomes healthy. That is the designed outcome, not a fault.
 3. To go back anyway, restore the pre-upgrade backup with the older image:
     1. `docker compose -f docker-compose.tls.yml stop amc-studio`.
-    2. Restore into a fresh directory, never with `--force` over the live workspace. The bundle goes in on stdin, so the container user needs no access to your files; only the public key is mounted:
+    2. Initialize a separate operator workspace at `/data/amc/.operator` on the same volume. Use the `AMC_EXPECTED_MONITOR_FINGERPRINT` you recorded at bootstrap. Restore into a fresh directory, never with `--force` over the live workspace. The bundle goes in on stdin, so the container user needs no access to your files; only the public key is mounted:
 
         ```bash
         docker compose -f docker-compose.tls.yml run --rm --no-deps -T -v "$PWD/artifact-seal.pub":/in/artifact-seal.pub:ro --entrypoint sh amc-studio \
-          -c 'cat > /tmp/restore.amcbackup && cd /data/amc && AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup restore /tmp/restore.amcbackup --to /data/amc/.restore --pubkey /in/artifact-seal.pub' < ./amc-<ts>.amcbackup
+          -c 'cat > /tmp/restore.amcbackup && cd /data/amc && AMC_VAULT_PASSPHRASE="$(cat "$AMC_VAULT_PASSPHRASE_FILE")" amc backup restore /tmp/restore.amcbackup --workspace /data/amc/.operator --to /data/amc/.restore --pubkey /in/artifact-seal.pub' < ./amc-<ts>.amcbackup
         ```
 
         On the source stack, which mounts no backup secret, send the passphrase line first: `{ cat ./backup-passphrase.txt; cat ./amc-<ts>.amcbackup; } | docker compose -f docker/docker-compose.yml run ...` with `read -r AMC_BACKUP_PASSPHRASE; export AMC_BACKUP_PASSPHRASE;` at the start of the `sh -c` script (documented; not run).

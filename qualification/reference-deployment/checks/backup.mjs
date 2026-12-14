@@ -39,7 +39,7 @@ async function br1(ctx) {
     let backup;
     try {
       await new Promise((done) => setTimeout(done, 3_000));
-      backup = createBackup(ctx, "under-load");
+      backup = createBackup(ctx, "under-load", ctx.state.monitor?.fingerprint);
     } finally {
       turn = await load;
     }

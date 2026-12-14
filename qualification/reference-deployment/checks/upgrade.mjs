@@ -19,9 +19,10 @@ async function upg1(ctx) {
   ctx.state.preUpgradeRevision = helmRevision(ctx);
   ctx.state.preUpgradeSnapshot = before;
   // RB-2 restores this backup after rolling back across the migration.
-  const backup = createBackup(ctx, "pre-upgrade");
+  const backup = createBackup(ctx, "pre-upgrade", pin?.fingerprint);
   ctx.state.preUpgradeBackup = backup.ok ? backup : null;
   criteria.push(criterion("pre-upgrade backup created", backup.ok, backup.ok ? { backupId: backup.backupId, sha256: backup.sha256 } : backup.error));
+  if (!backup.ok || !ctx.state.preUpgradeRevision) return verdict([...criteria, criterion("rollback inputs available", false)]);
   const started = Date.now();
   // Recreate strategy: the old pod stops before the new one starts, so the wait covers the whole outage.
   const upgrade = helm(ctx, ["upgrade", ctx.release, ctx.chartDir, "--reuse-values", ...imageArgs(imageUnderTest(ctx)), "--wait", "--timeout", "10m"]);
