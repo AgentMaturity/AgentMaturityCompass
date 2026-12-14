@@ -384,19 +384,24 @@ export async function prepareVerifyRepairAsync(workspace: string, input: RepairP
   return Object.freeze({ apply: () => publishRepair(plan, signatureBytes, () => { firstCurrent(); secondCurrent(); }) });
 }
 
-/** Receipts of archived stores (oldest first) and quarantine folders holding a plan but no receipt (interrupted). */
-/**
- * The note verify all prints when this workspace holds a repair archive: the ledger it verified began after it. The date
- * comes from the archive's folder name, which nothing signs, so the note says what is held and checks nothing.
- */
+/** Report discovered files. Only a separate signature and content check can establish what was archived. */
 export function repairArchiveNote(workspace: string): string | undefined {
-  const { receipts } = archivedStores(workspace);
-  const newest = receipts.at(-1);
-  if (newest === undefined) return undefined;
-  const dated = /\/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-[0-9a-f]+\/repair-receipt\.json$/.exec(newest);
-  const when = dated ? ` (folder dated ${dated[1]}-${dated[2]}-${dated[3]}T${dated[4]}:${dated[5]}:${dated[6]}Z)` : "";
-  return `Note: this workspace holds ${receipts.length} repair archive(s) of an earlier evidence store; the newest${when} is at ${oneLineText(newest, 512)}`;
+  try {
+    const { receipts, interrupted } = archivedStores(workspace);
+    const last = receipts.at(-1);
+    const notes = [];
+    if (last !== undefined) {
+      notes.push(`Found ${receipts.length} unverified repair receipt file${receipts.length === 1 ? "" : "s"}. `
+        + `Check the contents and signature separately. Last path in name order: ${oneLineText(last, 512)}`);
+    }
+    if (interrupted.length) notes.push("A repair plan has no matching receipt. Check for interrupted work.");
+    return notes.join(" ") || undefined;
+  } catch {
+    return "AMC could not inspect the quarantine directory. Repair history is unverified.";
+  }
 }
+
+/** Receipt filenames and quarantine folders holding a plan but no receipt, in name order. */
 
 export function archivedStores(workspace: string): { receipts: string[]; interrupted: string[] } {
   const root = join(workspace, QUARANTINE_DIR);

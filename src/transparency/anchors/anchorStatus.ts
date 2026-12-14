@@ -86,10 +86,12 @@ export function evidenceEndSentence(anchor: PublicAnchorStatus, newest: { sequen
       + "and kept in this workspace, so it is not an outside record: where the evidence ends is unproven.";
   }
   const later = anchor.eventCount - anchor.headPosition;
-  const after = later === 0 ? "No event follows it now, and no record outside this workspace says what followed it"
-    : `The ${later} later event${later === 1 ? " is" : "s are"} covered by no record outside this workspace`;
+  const after = later === 0 ? "The local ledger ends there. The available receipts cannot rule out later events."
+    : `The available receipts do not cover the ${later} later event${later === 1 ? "" : "s"}.`;
   return `Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint ${anchor.sequence} in ${oneLineText(anchor.log, 256)}, `
-    + `up to event ${anchor.headPosition} of ${anchor.eventCount}. ${after}: end unproven.`;
+    + `up to event ${anchor.headPosition} of ${anchor.eventCount}. ${after} The evidence end remains unproven.`;
+
+
 }
 
 function publicAnchorStateText(status: PublicAnchorStatus): string {

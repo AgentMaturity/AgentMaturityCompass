@@ -3,7 +3,7 @@
  * the workspace is never called an outside record; a verified public log anchor is named only up to the event it covers.
  * No test here needs OpenSSL or a network: the anchored wording is asserted on the function that words it.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -98,11 +98,11 @@ test("the anchored wording names the checkpoint, the log and the covered event, 
   const anchored = { status: "anchored" as const, sequence: 7, log: "rekor", detail: "x", headPosition: 40, eventCount: 52 };
   expect(evidenceEndSentence(anchored, { sequence: 9, position: 50, total: 52 })).toBe(
     "Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint 7 in rekor, up to event 40 of 52. "
-    + "The 12 later events are covered by no record outside this workspace: end unproven.");
+    + "The available receipts do not cover the 12 later events. The evidence end remains unproven.");
   expect(evidenceEndSentence({ ...anchored, headPosition: 51 }, { sequence: 9, position: 50, total: 52 })).toContain(
-    "up to event 51 of 52. The 1 later event is covered by no record outside this workspace: end unproven.");
+    "up to event 51 of 52. The available receipts do not cover the 1 later event. The evidence end remains unproven.");
   expect(evidenceEndSentence({ ...anchored, headPosition: 52 }, { sequence: 9, position: 52, total: 52 })).toContain(
-    "up to event 52 of 52. No event follows it now, and no record outside this workspace says what followed it: end unproven.");
+    "up to event 52 of 52. The local ledger ends there. The available receipts cannot rule out later events. The evidence end remains unproven.");
   // A log name comes from a file in the workspace: it is printed on one line with control characters escaped.
   const hostile = evidenceEndSentence({ ...anchored, log: "rekor\n\u001b[2Kstatus: PASS" }, { sequence: 9, position: 50, total: 52 });
   expect(hostile).not.toMatch(/[\n\u001b]/);
@@ -119,7 +119,25 @@ test("an anchor that does not verify is never worded as an outside record", () =
   }
 });
 
-test("verify all says when a repair archived an earlier evidence store of the workspace", async () => {
+test("an unreadable quarantine index cannot abort the other verification checks", async () => {
+  const root = await checkpointedWorkspace(roots);
+  writeFileSync(join(root, ".amc", "quarantine"), "not a directory", { flag: "wx" });
+  const report = await verifyAll({ workspace: root, trust: workspaceKeyTrust(root), sessionQuarantine: true });
+  expect(report.repairArchiveNote).toContain("could not inspect");
+  expect(report.checks.some(check => check.id === "ledger-hash-chain")).toBe(true);
+});
+
+test("a filename alone proves nothing about past repairs", async () => {
+  const root = await checkpointedWorkspace(roots);
+  const folder = join(root, ".amc", "quarantine", "untrusted");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "repair-receipt.json"), "{}");
+  const report = await verifyAll({ workspace: root, trust: workspaceKeyTrust(root), sessionQuarantine: true });
+  expect(report.repairArchiveNote).toContain("unverified repair receipt");
+  expect(report.repairArchiveNote).not.toContain("earlier evidence store");
+});
+
+test("verify all locates an unverified receipt after a repair", async () => {
   const root = await checkpointedWorkspace(roots);
   removeSessions(root, ["after", "covered"]);
   applyVerifyRepair(root, planVerifyRepair(root), { legalHolds: () => ({ state: "none" }),
@@ -127,7 +145,8 @@ test("verify all says when a repair archived an earlier evidence store of the wo
   appendSession(root, "restarted", ["evidence after the archive"]);
   freshHome(roots);
   const all = await verifyAll({ workspace: root, trust: workspaceKeyTrust(root), sessionQuarantine: true });
-  expect(all.repairArchiveNote).toMatch(/^Note: this workspace holds 1 repair archive\(s\) of an earlier evidence store; the newest \(folder dated \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\) is at \.amc\/quarantine\/\d{8}T\d{6}Z-[0-9a-f]+\/repair-receipt\.json$/);
+  expect(all.repairArchiveNote).toMatch(/^Found 1 unverified repair receipt file\. Check the contents and signature separately\. Last path in name order: \.amc\/quarantine\/\d{8}T\d{6}Z-[0-9a-f]+\/repair-receipt\.json$/);
+
   expect(workspaceVerificationHeadline(all).split("\n").at(-1)).toBe(all.repairArchiveNote);
 });
 

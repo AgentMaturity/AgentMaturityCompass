@@ -257,7 +257,7 @@ optionalAnchorTest("anchors only the covered prefix and verifies the receipt and
         trimmedDb.exec("DELETE FROM sessions WHERE session_id NOT IN (SELECT session_id FROM evidence_events)");
       } finally { trimmedDb.close(); }
       const trimmedReport = await verifyAll({ workspace: trimmed, trust, sessionQuarantine: true });
-      const END = /^Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint 1 in fixture, up to event (\d+) of (\d+)\. The (\d+) later events? (?:is|are) covered by no record outside this workspace: end unproven\.$/;
+      const END = /^Evidence end: the newest public log anchor this workspace holds covers signed ledger checkpoint 1 in fixture, up to event (\d+) of (\d+)\. The available receipts do not cover the (\d+) later events?\. The evidence end remains unproven\.$/;
       expect(trimmedReport.checks.find(check => check.id === "ledger-hash-chain")).toMatchObject({ status: "PASS" });
       expect(trimmedReport.checkpointNotes).toEqual([expect.stringMatching(END)]);
       const [, coveredUpTo, held, following] = END.exec(trimmedReport.checkpointNotes![0]!)!.map(Number);

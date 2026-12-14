@@ -20,13 +20,13 @@ Someone who holds the workspace's signing keys can rewrite and re-sign the whole
 
 If one of the checkpoint checks fails, every verify command fails with exit code 1, on every machine, and the message starts with "Signed ledger checkpoints:". The scheduler signs no further checkpoint over that ledger and says so once in Studio's log. Evidence rows are still written, so recording does not stop during an incident.
 
-The line "Public log anchor: verified" is printed only when the stored receipt verifies and the ledger still holds the head of the anchored checkpoint. Otherwise the line reads `INVALID (the ledger no longer holds the head of anchored checkpoint N)`.
+The line “Public log anchor: verified” requires both a valid local receipt and a ledger containing the anchored head. A valid receipt for a missing head produces an `INVALID` result. AMC also reports invalid receipts and distinguishes them from an unanchored workspace where no log is configured or no receipt was verified.
 
 ## What verify says about the end of the evidence
 
 On a machine that holds no head record for the workspace, verify prints one sentence that starts with "Evidence end:" when the workspace has a signed checkpoint and the ledger agrees with it. Where this machine's head record is checked, verify reports against that record instead and adds no such sentence.
 
-- With a public log anchor that verifies, it names the checkpoint, the log, and the position K of the checkpoint's head among the T rows the ledger holds now. The rows after K are covered by no record outside the workspace. The sentence says "end unproven" for that reason.
+- With a verified public log anchor, the report names the checkpoint, the log and the position K of the checkpoint's head among the T events currently in the ledger. The available receipts do not cover any later rows. Even if K equals T, those receipts cannot establish whether events once followed the checkpoint.
 - With checkpoints and no verified public log anchor, it says that the checkpoint is signed with the workspace's own key and kept in the workspace. It is not an outside record, and it proves nothing about the end to a reader who doubts the workspace.
 
 The sentence speaks of "the newest public log anchor this workspace holds". Verify works offline and never asks the public log. If a newer anchor was made and its files were then removed, verify cannot see it.
@@ -44,7 +44,9 @@ The sentence speaks of "the newest public log anchor this workspace holds". Veri
 
 - If a backup holds the missing rows, restore them. The default backup includes `.amc`, so it holds the checkpoint files too.
 - If the rows are lost, `amc verify --repair` shows a plan and `amc verify --repair --apply` carries it out: the ledger, its signed checkpoints and its public log anchors move together into `.amc/quarantine/<id>/`, and a signed receipt lists each file with its digest. Nothing is deleted. The next checkpoint starts a new chain at sequence 1.
-- A workspace that an earlier version repaired still holds the checkpoint files of the archived ledger. Verify fails on it until `amc verify --repair --apply` archives the present ledger together with those files. There is no lighter command for this case yet.
+- Earlier repairs may have left checkpoints for an archived ledger. Preserve the original evidence and inspect the plan before accepting a new archive. Archiving starts a new chain. It cannot recover missing events.
+- Run `amc verify all` after recovery. Even when the ledger check passes, a workspace with witnessing enabled can still fail the transparency-log check because the current ledger lacks the earlier `WITNESSING_ENABLED` event. Treat that as unresolved. Keep the archive and the witnessing records for the workspace owner to reconcile before relying on the result.
+- A repair receipt path is a hint. The report lists filenames without validating their content, signatures or dates. Check the receipt against the archived bytes and your trusted signing key before relying on any recovery history.
 - After a repair archive, a public log may still hold entries for checkpoint numbers of the archived ledger. A new checkpoint with the same number has a different digest. A reader who compares the log with the workspace needs the repair receipt to tell the two chains apart.
 - Checkpoint files name the workspace id they were written under. In host mode that id comes from the folder path (`workspaces/<id>`). A copy of such a workspace under a path that no longer names the id fails with "the checkpoint files name another workspace id". Verify the copy under a path that ends in `workspaces/<id>`.
 
