@@ -61,7 +61,10 @@ export function estimateNativeUsage(metadata: unknown, value: unknown): NativeCo
       const rate = table[rateField];
       // The pinned tariff covers the whole prompt with two counters. Keep the source's
       // missing write count intact and require a real cache read count, even for a miss.
-      if (field === "cacheWriteTokens" && tokens === null && rates.inputAccounting === "uncached-and-read" &&
+      // Earlier v1 pins described this particular two-period tariff before the accounting field existed.
+      const legacyDeepSeek = rates.inputAccounting === undefined && rates.peak &&
+        snapshot.canonicalProviderId === "deepseek" && snapshot.protocol === "deepseek-chat-completions";
+      if (field === "cacheWriteTokens" && tokens === null && (rates.inputAccounting === "uncached-and-read" || legacyDeepSeek) &&
           count(usage.cacheReadTokens) !== null) continue;
 
       if (tokens === null) { missing.push(field); continue; }

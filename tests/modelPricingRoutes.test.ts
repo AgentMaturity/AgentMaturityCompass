@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { canonicalize } from "../src/utils/json.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { estimateNativeUsage } from "../src/budgets/nativeCostProjection.js";
 import { createModelMetadataSnapshot, listModelMetadata, parseModelMetadataSnapshot } from "../src/llm/modelCatalog.js";
 import { trialPrice } from "../src/a4/trialPrice.js";
@@ -80,6 +82,11 @@ it("computes a range for DeepSeek's native hit and miss counters with no separat
   const summary = estimateNativeUsage(pin, { reported: true, complete: true, ...counters });
   expect(summary.estimatedRangeUsd).toEqual({ low: expect.closeTo(0.0025762, 10), high: expect.closeTo(0.0051524, 10) });
   expect(summary.missingComponents).toEqual(["billing-period"]);
+  const { digest: _digest, ...earlier } = structuredClone(pin!);
+  Reflect.deleteProperty(earlier.pricing!, "inputAccounting");
+  const legacy = { ...earlier, digest: sha256Hex(canonicalize(earlier)) };
+  expect(parseModelMetadataSnapshot(legacy)).not.toBeNull();
+  expect(estimateNativeUsage(legacy, { reported: true, complete: true, ...counters }).estimatedRangeUsd).toEqual(summary.estimatedRangeUsd);
   expect(estimateNativeUsage(pin, { reported: true, complete: true, ...counters, cacheReadTokens: null }).estimatedRangeUsd).toBeUndefined();
   expect(estimateNativeUsage(pin, { reported: true, complete: true, ...counters, cacheWriteTokens: 3 }).estimatedRangeUsd).toBeUndefined();
 });
@@ -99,6 +106,7 @@ it("refreshes an offline router across price cutoffs without changing earlier de
     expect(router.listModels().find(model => model.id === "gpt-4o-mini")?.inputCostPer1K).toBeNull();
     expect(new ModelRouter().getAllModels().find(model => model.id === "gpt-4o-mini")?.inputCostPer1K).toBeNull();
     expect(first.selectedModel.inputCostPer1K).toBe(0.00015);
+    expect(first.selectedProvider.models.find(row => row.id === "gpt-4o-mini")?.inputCostPer1K).toBe(0.00015);
     const comparison = new CostLatencyRouter().route("summarize");
     expect(comparison.profile.model).not.toMatch(/^gpt-4o/);
     expect(comparison.profile.estimatedLatencyMs).toBeNull();

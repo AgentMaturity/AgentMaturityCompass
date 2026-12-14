@@ -292,7 +292,7 @@ export class ModelRouter {
     const decision: RoutingDecision = {
       requestId: randomUUID(),
       selectedModel: selected,
-      selectedProvider: provider,
+      selectedProvider: { ...provider, models: [...provider.models] },
       strategy: request.strategy,
       reason,
       alternativeModels: candidates.filter(m => m.id !== selected.id).slice(0, 3),
