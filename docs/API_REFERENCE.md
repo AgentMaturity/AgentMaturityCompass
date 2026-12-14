@@ -5754,6 +5754,7 @@ Run every task of a suite N times through the governed native agent and grade ea
 | `--agent <agentId>` | - |
 | `--max-steps <n>` | - |
 | `--unsafe-unconfined-graders` | - |
+| `--expect-evaluator <sha256>` | - |
 | `--expect-inputs <sha256>` | - |
 | `--keep-dirs` | - |
 | `--fresh` | - |
